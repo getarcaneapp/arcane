@@ -183,7 +183,7 @@ func federatedCredentialManagementError(err error) error {
 	switch {
 	case errors.Is(err, common.ErrFederatedCredentialNotFound):
 		return huma.Error404NotFound("federated credential not found")
-	case errors.Is(err, common.ErrFederatedCredentialInvalid), errors.Is(err, common.ErrFederatedCredentialInvalidRequest):
+	case errors.Is(err, common.ErrFederatedCredentialInvalid), errors.Is(err, common.ErrFederatedCredentialInvalidRequest), errors.Is(err, common.ErrInvalidRoleAssignment):
 		return huma.Error400BadRequest("invalid federated credential")
 	case errors.Is(err, common.ErrFederatedCredentialPermissionEscalation):
 		return huma.Error403Forbidden("permission denied")

@@ -11,9 +11,10 @@
 		envVars: string[];
 		nameOnlyLabel: string;
 		valueTitle?: string;
+		secretKeys?: string[];
 	}
 
-	let { envVars, nameOnlyLabel, valueTitle }: Props = $props();
+	let { envVars, nameOnlyLabel, valueTitle, secretKeys = [] }: Props = $props();
 
 	const revealed = new SvelteSet<string>();
 	let revealAll = $state(false);
@@ -27,7 +28,7 @@
 				entryKey,
 				key,
 				value,
-				sensitive: key !== null && isSensitiveEnvKey(key, value)
+				sensitive: key !== null && (secretKeys.includes(key) || isSensitiveEnvKey(key, value))
 			};
 		})
 	);
@@ -72,7 +73,7 @@
 				{value}
 			</KeyValueCard>
 		{:else if sensitive}
-			{@const shown = revealAll || revealed.has(entryKey)}
+			{const shown = $derived(revealAll || revealed.has(entryKey))}
 			<KeyValueCard label={key} {valueTitle}>
 				<span class="flex items-start gap-2">
 					{#if shown}

@@ -32,25 +32,25 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	gitopssync "getarcane.dev/arcane/v3/internal/gitops/children/sync"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
-	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
+	"getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -59,11 +59,11 @@ type (
 	GitOpsSyncService struct {
 		db              *database.DB
 		dockerService   *dockerInternal.DockerClientService
-		repoService     *gitrepo.GitRepositoryService
-		projectService  *projectpkg.ProjectService
-		swarmService    *swarm.SwarmService
-		eventService    *event.EventService
-		settingsService *settings.SettingsService
+		repoService     *gitrepoInternal.GitRepositoryService
+		projectService  *projectInternal.ProjectService
+		swarmService    *swarmInternal.SwarmService
+		eventService    *eventInternal.EventService
+		settingsService *settingsInternal.SettingsService
 
 		jobs         *entityjobs.Registry
 		engine       *flow.Engine
@@ -98,12 +98,12 @@ type (
 		fx.In
 
 		DB              *database.DB
-		RepoService     *gitrepo.GitRepositoryService
+		RepoService     *gitrepoInternal.GitRepositoryService
 		DockerService   *dockerInternal.DockerClientService
-		ProjectService  *projectpkg.ProjectService
-		SwarmService    *swarm.SwarmService
-		EventService    *event.EventService
-		SettingsService *settings.SettingsService
+		ProjectService  *projectInternal.ProjectService
+		SwarmService    *swarmInternal.SwarmService
+		EventService    *eventInternal.EventService
+		SettingsService *settingsInternal.SettingsService
 		Ctx             context.Context
 		Scheduler       types.DynamicScheduler
 		Admission       *runs.Admission
@@ -121,10 +121,12 @@ type (
 	}
 
 	SyncRequest struct {
-		EnvironmentID string
-		SyncID        string
-		Actor         types.Actor
-		Resolve       string
+		Actor            types.Actor
+		EnvironmentID    string
+		SyncID           string
+		Resolve          string
+		Attempt          int
+		ChangedFilesOnly bool
 	}
 )
 
@@ -155,13 +157,13 @@ func validateSwarmStackName(targetType, stackName string) error {
 	if strings.TrimSpace(targetType) != "swarm_stack" {
 		return nil
 	}
-	if err := libswarm.ValidateStackName(strings.TrimSpace(stackName)); err != nil {
+	if err := swarm.ValidateStackName(strings.TrimSpace(stackName)); err != nil {
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "name", Err: err})
 	}
 	return nil
 }
 
-func (s *GitOpsSyncService) validateLifecycleConfig(ctx context.Context, current *projectpkg.GitOpsSync, in lifecycleConfigInput) error {
+func (s *GitOpsSyncService) validateLifecycleConfig(ctx context.Context, current *projectInternal.GitOpsSync, in lifecycleConfigInput) error {
 	var currentScript, currentRunner *string
 	currentTargetType, currentSyncDirectory := "", false
 	if current != nil {
@@ -212,10 +214,10 @@ func (s *GitOpsSyncService) validateLifecycleConfig(ctx context.Context, current
 			return invalid("preDeployTimeoutSec", fmt.Sprintf("Timeout %ds exceeds the lifecycleMaxTimeoutSec setting (%ds).", *in.timeoutSec, maxTimeoutSec))
 		}
 	}
-	if _, err := projectpkg.ParseEnvText(in.env); err != nil {
+	if _, err := projectInternal.ParseEnvText(in.env); err != nil {
 		return invalid("preDeployEnv", err.Error())
 	}
-	if _, err := projectpkg.ParseExtraMountsText(in.extraMounts); err != nil {
+	if _, err := projectInternal.ParseExtraMountsText(in.extraMounts); err != nil {
 		return invalid("preDeployExtraMounts", err.Error())
 	}
 	return nil
@@ -239,10 +241,10 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		}),
 		backups: &backupRuntime{branches: map[string]*sync.Mutex{}, timers: map[string]*time.Timer{}, debounce: backup.DefaultBackupSaveDebounce},
 	}
-	logError := func(ctx context.Context, syncRecord *projectpkg.GitOpsSync, actor types.Actor, errorMsg string) {
-		_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-			Type:          event.EventTypeGitSyncError,
-			Severity:      event.EventSeverityError,
+	logError := func(ctx context.Context, syncRecord *projectInternal.GitOpsSync, actor types.Actor, errorMsg string) {
+		_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeGitSyncError,
+			Severity:      eventInternal.EventSeverityError,
 			Title:         "Git sync failed",
 			Description:   fmt.Sprintf("Failed to sync '%s': %s", syncRecord.Name, errorMsg),
 			ResourceType:  new("git_sync"),
@@ -259,7 +261,6 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		ProjectService: p.ProjectService,
 		SwarmService:   p.SwarmService,
 		EventService:   p.EventService,
-		Limits:         s.getEffectiveSyncLimits,
 		LogError:       logError,
 		UnregisterJob:  s.jobs.Unregister,
 	})
@@ -268,7 +269,6 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		RepoService:    p.RepoService,
 		ProjectService: p.ProjectService,
 		EventService:   p.EventService,
-		Limits:         s.getEffectiveSyncLimits,
 		LogError:       logError,
 		BranchLock:     s.backups.branchLock,
 	})
@@ -311,6 +311,7 @@ func (s *GitOpsSyncService) RegisterWorkflows(engine *flow.Engine) error {
 					return nil, runningErr
 				}
 				result, err := s.PerformSync(ctx, SyncRequest{
+					Attempt:       t.Attempt(),
 					EnvironmentID: target.EnvironmentID,
 					SyncID:        target.SyncID,
 					Actor:         types.SystemUser,
@@ -367,6 +368,9 @@ func (s *GitOpsSyncService) registerSyncJob(ctx context.Context, syncID, environ
 			if !s.sync.Unchanged(runCtx, syncRecord) {
 				return ""
 			}
+			if _, driftErr := s.checkDrift(runCtx, syncRecord); driftErr != nil {
+				slog.WarnContext(runCtx, "Failed to check GitOps drift", "syncId", syncID, "error", driftErr)
+			}
 			return "Branch " + syncRecord.Branch + " is unchanged at " + kit.FromPtr(syncRecord.LastSyncCommit)
 		},
 	})
@@ -379,7 +383,7 @@ func (s *GitOpsSyncService) kickSync(ctx context.Context, syncID, trigger string
 }
 
 func (s *GitOpsSyncService) RegisterAutoSyncJobsOnStartup(ctx context.Context) {
-	var syncs []projectpkg.GitOpsSync
+	var syncs []projectInternal.GitOpsSync
 	if err := s.db.WithContext(ctx).
 		Where("auto_sync = ? AND environment_id IN (SELECT id FROM environments)", true).
 		Find(&syncs).Error; err != nil {
@@ -392,7 +396,7 @@ func (s *GitOpsSyncService) RegisterAutoSyncJobsOnStartup(ctx context.Context) {
 			continue
 		}
 		overdue := syncRecord.LastSyncAt == nil || time.Since(*syncRecord.LastSyncAt) > time.Duration(max(syncRecord.SyncInterval, 1))*time.Minute
-		if overdue || (slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) && syncRecord.BackupPending) {
+		if overdue || (slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode) && syncRecord.BackupPending) {
 			s.kickSync(ctx, syncRecord.ID, "startup")
 		}
 	}
@@ -407,23 +411,16 @@ func (s *GitOpsSyncService) getEnvironmentSyncLimits(_ context.Context) (int, in
 	return maxFiles, int64(maxTotalSizeMB) << 20, int64(maxBinarySizeMB) << 20
 }
 
-func (s *GitOpsSyncService) getEffectiveSyncLimits(ctx context.Context, syncRecord *projectpkg.GitOpsSync) (int, int64, int64) {
+func (s *GitOpsSyncService) getEffectiveSyncLimits(ctx context.Context, syncRecord *projectInternal.GitOpsSync) (int, int64, int64) {
 	maxFiles, maxTotalSize, maxBinarySize := s.getEnvironmentSyncLimits(ctx)
-	if syncRecord == nil {
-		return maxFiles, maxTotalSize, maxBinarySize
-	}
-	envPinned := func(key string) bool {
-		_, reason := s.settingsService.IsLocked(key)
-		return reason == settings.LockReasonEnv
-	}
-	return kit.Ternary(envPinned("gitSyncMaxFiles"), maxFiles, syncRecord.MaxSyncFiles),
-		kit.Ternary(envPinned("gitSyncMaxTotalSizeMb"), maxTotalSize, syncRecord.MaxSyncTotalSize),
-		kit.Ternary(envPinned("gitSyncMaxBinarySizeMb"), maxBinarySize, syncRecord.MaxSyncBinarySize)
+	return kit.Ternary(s.settingsService.IsConfigured("gitSyncMaxFiles"), maxFiles, syncRecord.MaxSyncFiles),
+		kit.Ternary(s.settingsService.IsConfigured("gitSyncMaxTotalSizeMb"), maxTotalSize, syncRecord.MaxSyncTotalSize),
+		kit.Ternary(syncRecord.Mode != types.GitOpsSyncModeBidirectional && s.settingsService.IsConfigured("gitSyncMaxBinarySizeMb"), maxBinarySize, syncRecord.MaxSyncBinarySize)
 }
 
 func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID string, params pagination.QueryParams) ([]types.GitOpsSync, pagination.Response, types.GitOpsSyncCounts, error) {
-	var syncs []projectpkg.GitOpsSync
-	q := s.db.WithContext(ctx).Model(&projectpkg.GitOpsSync{}).
+	var syncs []projectInternal.GitOpsSync
+	q := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).
 		Where("environment_id = ?", environmentID)
 	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermGitOpsList, environmentID) {
 		syncIDs := ps.ResourceIDs(authz.PermGitOpsList, environmentID, authz.ResourceTypeGitOps)
@@ -480,12 +477,25 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 		BidirectionalSyncs: int(row.Bidirectional),
 	}
 
-	paginationResp, err := pagination.PaginateAndSortDB(params, q.Preload("Repository").Preload("Project"), &syncs)
+	paginationResp, err := pagination.PaginateAndSortDB(pagination.QueryParams{ //exhaustruct:enforce
+		Filters:     params.Filters,
+		SortParams:  params.SortParams,
+		SearchQuery: params.SearchQuery,
+		Params: pagination.Params{ //exhaustruct:enforce
+			KnownTotal: &row.Total,
+			Start:      params.Start,
+			Limit:      params.Limit,
+			SkipCount:  params.SkipCount,
+		},
+	}, q.Preload("Repository").Preload("Project"), &syncs)
 	if err != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to paginate gitops syncs: %w", err)
 	}
 
-	out, mapErr := mapping.MapSlice[projectpkg.GitOpsSync, types.GitOpsSync](syncs)
+	for i := range syncs {
+		syncs[i].MaxSyncFiles, syncs[i].MaxSyncTotalSize, syncs[i].MaxSyncBinarySize = s.getEffectiveSyncLimits(ctx, &syncs[i])
+	}
+	out, mapErr := mapping.MapSlice[projectInternal.GitOpsSync, types.GitOpsSync](syncs)
 	if mapErr != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to map syncs: %w", mapErr)
 	}
@@ -533,7 +543,7 @@ func (s *GitOpsSyncService) AggregateSyncs(ctx context.Context, params paginatio
 	}, nil
 }
 
-func (s *GitOpsSyncService) GetSyncByID(ctx context.Context, environmentID, id string) (*projectpkg.GitOpsSync, error) {
+func (s *GitOpsSyncService) GetSyncByID(ctx context.Context, environmentID, id string) (*projectInternal.GitOpsSync, error) {
 	syncRecord, err := s.getSyncByID(ctx, environmentID, id, true)
 	if err != nil {
 		if errors.Is(err, common.ErrNotFound) {
@@ -543,11 +553,12 @@ func (s *GitOpsSyncService) GetSyncByID(ctx context.Context, environmentID, id s
 		slog.ErrorContext(ctx, "Failed to get GitOps sync", "syncId", id, "environmentId", environmentID, "error", err)
 		return nil, err
 	}
+	syncRecord.MaxSyncFiles, syncRecord.MaxSyncTotalSize, syncRecord.MaxSyncBinarySize = s.getEffectiveSyncLimits(ctx, syncRecord)
 	return syncRecord, nil
 }
 
-func (s *GitOpsSyncService) getSyncByID(ctx context.Context, environmentID, id string, preloadAssociations bool) (*projectpkg.GitOpsSync, error) {
-	var syncRecord projectpkg.GitOpsSync
+func (s *GitOpsSyncService) getSyncByID(ctx context.Context, environmentID, id string, preloadAssociations bool) (*projectInternal.GitOpsSync, error) {
+	var syncRecord projectInternal.GitOpsSync
 	q := s.db.WithContext(ctx).Where("id = ?", id)
 	if preloadAssociations {
 		q = q.Preload("Repository").Preload("Project")
@@ -564,7 +575,7 @@ func (s *GitOpsSyncService) getSyncByID(ctx context.Context, environmentID, id s
 	return &syncRecord, nil
 }
 
-func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string, change SyncUpdate) (*projectpkg.GitOpsSync, error) {
+func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string, change SyncUpdate) (*projectInternal.GitOpsSync, error) {
 	if environmentID == "0" && !s.dockerService.LocalDockerEnabled() {
 		return nil, common.ErrLocalDockerDisabled
 	}
@@ -578,9 +589,9 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is required")})
 	case strings.TrimSpace(change.Request.Branch) == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "branch", Err: errors.New("branch is required")})
-	case mode != types.GitOpsSyncModeDeploy && !slices.Contains(projectpkg.GitOpsPushModes, mode):
+	case mode != types.GitOpsSyncModeDeploy && !slices.Contains(projectInternal.GitOpsPushModes, mode):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: fmt.Errorf("unsupported sync mode %q", change.Request.Mode)})
-	case mode == types.GitOpsSyncModeDeploy && (change.Request.BackupDirectory != "" || len(change.Request.BackupPaths) > 0 || change.Submitted["backupOnSave"]):
+	case mode == types.GitOpsSyncModeDeploy && (change.Request.BackupDirectory != "" || len(change.Request.BackupPaths) > 0 || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options require mode \"backup\" or \"bidirectional\"")})
 	case mode == types.GitOpsSyncModeBidirectional && change.Request.TargetType != "" && change.Request.TargetType != "project":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "targetType", Err: errors.New("a bidirectional sync must target a project")})
@@ -638,7 +649,7 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	}
 
 	defaultMaxFiles, defaultMaxTotalSize, defaultMaxBinarySize := s.getEnvironmentSyncLimits(ctx)
-	syncRecord := projectpkg.GitOpsSync{
+	syncRecord := projectInternal.GitOpsSync{
 		Name:                 change.Request.Name,
 		EnvironmentID:        environmentID,
 		RepositoryID:         change.Request.RepositoryID,
@@ -684,9 +695,9 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		}
 	}
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncCreate,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncCreate,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Git sync created",
 		Description:   fmt.Sprintf("Created git sync configuration '%s'", syncRecord.Name),
 		ResourceType:  new("git_sync"),
@@ -712,14 +723,16 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	return s.GetSyncByID(ctx, "", syncRecord.ID)
 }
 
-func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *projectpkg.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, mode string) (*projectpkg.Project, error) {
-	var adoptedProject *projectpkg.Project
+func (s *GitOpsSyncService) insertSyncRecord(
+	ctx context.Context, syncRecord *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, mode string,
+) (*projectInternal.Project, error) {
+	var adoptedProject *projectInternal.Project
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if mode != types.GitOpsSyncModeBackup && strings.TrimSpace(kit.FromPtr(req.ProjectID)) != "" {
 			if strings.TrimSpace(req.TargetType) == "swarm_stack" {
 				return common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: errors.New("an existing project cannot be linked to a swarm stack sync")})
 			}
-			project, err := projectpkg.LockProjectForSync(tx, kit.FromPtr(req.ProjectID))
+			project, err := projectInternal.LockProjectForSync(tx, kit.FromPtr(req.ProjectID))
 			if err != nil {
 				return err
 			}
@@ -727,7 +740,7 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 				return common.Classify(common.ErrConflict, errors.New("project is already deployed from Git"))
 			}
 			var backups int64
-			if countErr := tx.Model(&projectpkg.GitOpsSync{}).Where("mode IN ? AND project_id = ?", projectpkg.GitOpsPushModes, project.ID).Count(&backups).Error; countErr != nil {
+			if countErr := tx.Model(&projectInternal.GitOpsSync{}).Where("mode IN ? AND project_id = ?", projectInternal.GitOpsPushModes, project.ID).Count(&backups).Error; countErr != nil {
 				return fmt.Errorf("failed to check existing backups: %w", countErr)
 			}
 			if backups > 0 {
@@ -740,7 +753,7 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 			syncRecord.ProjectID = &project.ID
 			syncRecord.ProjectName = project.Name
 		}
-		if slices.Contains(projectpkg.GitOpsPushModes, mode) {
+		if slices.Contains(projectInternal.GitOpsPushModes, mode) {
 			if err := s.backup.ApplyCreate(ctx, tx, req, submitted, syncRecord); err != nil {
 				return err
 			}
@@ -758,7 +771,7 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 		if adoptedProject == nil {
 			return nil
 		}
-		linked := tx.Model(&projectpkg.Project{}).
+		linked := tx.Model(&projectInternal.Project{}).
 			Where("id = ? AND (gitops_managed_by IS NULL OR gitops_managed_by = '')", adoptedProject.ID).
 			Update("gitops_managed_by", syncRecord.ID)
 		if linked.Error != nil {
@@ -772,8 +785,29 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 	return adoptedProject, err
 }
 
-func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id string, change SyncUpdate) (*projectpkg.GitOpsSync, error) {
+// A push-mode destination change waits for the running sync and holds its lease, so the baseline checked against the new branch cannot move before the save.
+func (s *GitOpsSyncService) leaseDestinationChange(ctx context.Context, syncRecord *projectInternal.GitOpsSync, change SyncUpdate) (*projectInternal.GitOpsSync, *runs.Lease, error) {
+	repositoryChanged := change.Submitted["repositoryId"] && change.Request.RepositoryID != syncRecord.RepositoryID
+	branchChanged := change.Submitted["branch"] && change.Request.Branch != syncRecord.Branch
+	if !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode) || (!repositoryChanged && !branchChanged) {
+		return syncRecord, nil, nil
+	}
+	lease, err := s.jobs.Acquire(ctx, syncRecord.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", err)
+	}
+	reloaded, err := s.GetSyncByID(ctx, syncRecord.EnvironmentID, syncRecord.ID)
+	return reloaded, lease, err
+}
+
+func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id string, change SyncUpdate) (*projectInternal.GitOpsSync, error) {
 	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
+	if err != nil {
+		return nil, err
+	}
+
+	syncRecord, destinationLease, err := s.leaseDestinationChange(ctx, syncRecord, change)
+	defer destinationLease.Release(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -805,12 +839,10 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		return nil, limitsErr
 	}
 	if syncRecord.Mode != types.GitOpsSyncModeBackup {
-		if sourceErr := validateDeploySource(projectpkg.GitOpsSync{
+		if sourceErr := validateDeploySource(projectInternal.GitOpsSync{
 			ComposePath:         kit.Ternary(change.Submitted["composePath"], change.Request.ComposePath, syncRecord.ComposePath),
 			ComposeOverridePath: kit.Ternary(change.Submitted["composeOverridePath"], change.Request.ComposeOverridePath, syncRecord.ComposeOverridePath),
 			EnvContent:          kit.Ternary(change.Submitted["envContent"], change.Request.EnvContent, syncRecord.EnvContent),
-			TargetType:          kit.Ternary(change.Submitted["targetType"], change.Request.TargetType, syncRecord.TargetType),
-			SyncDirectory:       kit.Ternary(change.Submitted["syncDirectory"], change.Request.SyncDirectory, syncRecord.SyncDirectory),
 		}); sourceErr != nil {
 			return nil, sourceErr
 		}
@@ -889,8 +921,8 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
 	}
 	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
-	if (slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode)) ||
-		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting) {
+	if destinationLease == nil && ((slices.Contains(changed, true) && !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode)) ||
+		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting)) {
 		lease, leaseErr := s.jobs.Acquire(ctx, syncRecord.ID)
 		if leaseErr != nil {
 			return nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", leaseErr)
@@ -907,7 +939,7 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		return nil, policyErr
 	}
 	changed = append(changed, policyChanged)
-	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
+	if slices.Contains(changed, true) && !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode) {
 		updates["last_sync_status"] = "pending"
 	}
 
@@ -916,9 +948,9 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		if updateErr := s.db.WithContext(ctx).Model(syncRecord).Omit(clause.Associations).Updates(updates).Error; updateErr != nil {
 			return nil, fmt.Errorf("failed to update sync: %w", updateErr)
 		}
-		_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-			Type:          event.EventTypeGitSyncUpdate,
-			Severity:      event.EventSeveritySuccess,
+		_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeGitSyncUpdate,
+			Severity:      eventInternal.EventSeveritySuccess,
 			Title:         "Git sync updated",
 			Description:   fmt.Sprintf("Updated git sync configuration '%s'", syncRecord.Name),
 			ResourceType:  new("git_sync"),
@@ -970,13 +1002,13 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Keyed on the sync ID, so orphaned managed flags clear even when the row could not be loaded.
-		if err := tx.Model(&projectpkg.Project{}).
+		if err := tx.Model(&projectInternal.Project{}).
 			Where("gitops_managed_by = ?", id).
 			Update("gitops_managed_by", nil).Error; err != nil {
 			return fmt.Errorf("failed to clear gitops_managed_by: %w", err)
 		}
 		// The handler enforced the delete permission, so the delete is not environment-scoped, and deleting nothing succeeds.
-		if err := tx.Where("id = ?", id).Delete(&projectpkg.GitOpsSync{}).Error; err != nil {
+		if err := tx.Where("id = ?", id).Delete(&projectInternal.GitOpsSync{}).Error; err != nil {
 			return fmt.Errorf("failed to delete sync: %w", err)
 		}
 		return nil
@@ -989,9 +1021,9 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 		return nil
 	}
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncDelete,
-		Severity:      event.EventSeverityInfo,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncDelete,
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Git sync deleted",
 		Description:   fmt.Sprintf("Deleted git sync configuration '%s'", syncRecord.Name),
 		ResourceType:  new("git_sync"),
@@ -1064,43 +1096,93 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		pushed, backupErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
 		return pushed.Result, backupErr
 	}
+	syncRecord.ChangedFilesOnly = req.ChangedFilesOnly
 	if syncRecord.Mode == types.GitOpsSyncModeBidirectional && kit.FromPtr(syncRecord.ProjectID) != "" {
-		return s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
+		syncResult, syncErr = s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
+	} else {
+		syncResult, syncErr = s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
 	}
-
-	return s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
+	if report := syncRecord.Deployment; report != nil && ctx.Err() == nil {
+		retrying := req.Attempt > 0 && req.Attempt < 3 && flow.Retryable(syncErr)
+		if report.Failure == "" || !retrying {
+			s.projectService.Deployments.Publish(*report)
+		}
+	}
+	if _, driftErr := s.GetSyncStatus(syncCtx, GetSyncStatusInput{EnvironmentID: req.EnvironmentID, SyncID: req.SyncID, CheckDrift: true}); driftErr != nil {
+		slog.WarnContext(syncCtx, "Failed to check GitOps drift", "syncId", syncRecord.ID, "error", driftErr)
+	}
+	return syncResult, syncErr
 }
 
-func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, syncRecord *projectpkg.GitOpsSync, req SyncRequest, result *types.GitOpsSyncResult) (*types.GitOpsSyncResult, error) {
-	hadBaseline := syncRecord.BackupSnapshot() != nil
+func (s *GitOpsSyncService) performBidirectional(
+	ctx, syncCtx context.Context, syncRecord *projectInternal.GitOpsSync, req SyncRequest, result *types.GitOpsSyncResult,
+) (*types.GitOpsSyncResult, error) {
 	pendingBefore := syncRecord.PendingRedeploy
-	pulled := gitopssync.PullResult{Result: result}
-	var pullErr error
-	for range backup.BackupSnapshotMaxRetry {
+	synced, deployCommit, err := s.reconcileBidirectional(ctx, syncCtx, syncRecord, req, result)
+	if err != nil {
+		if deployCommit != nil {
+			// Keep the sync failure intact if deploying already-pulled files also fails.
+			deployErr := s.sync.Deploy(ctx, syncRecord, req.Actor, &types.GitOpsSyncResult{SyncedAt: result.SyncedAt}, *deployCommit)
+			return synced, errors.Join(err, deployErr)
+		}
+		return synced, err
+	}
+	var deployErr error
+	if deployCommit != nil {
+		deployErr = s.sync.Deploy(ctx, syncRecord, req.Actor, result, *deployCommit)
+	} else if syncRecord.PendingRedeploy && !pendingBefore {
+		s.sync.ClearPendingRedeploy(ctx, syncRecord)
+	}
+	return &types.GitOpsSyncResult{
+		SyncedAt: result.SyncedAt,
+		Message:  synced.Message + "; " + result.Message,
+		Success:  result.Success && deployErr == nil,
+		Error:    cmp.Or(synced.Error, result.Error),
+	}, deployErr
+}
+
+func (s *GitOpsSyncService) reconcileBidirectional(
+	ctx, syncCtx context.Context, syncRecord *projectInternal.GitOpsSync, req SyncRequest, result *types.GitOpsSyncResult,
+) (*types.GitOpsSyncResult, *string, error) {
+	lock := s.backups.branchLock(syncRecord.RepositoryID, syncRecord.Branch)
+	lock.Lock()
+	defer lock.Unlock()
+
+	willDeployOnPush := syncRecord.BackupSnapshot() != nil || req.Resolve == types.GitOpsBackupConflictUseArcane
+	strategy := req.Resolve
+	var pulledCommit *string
+	var needsDeploy bool
+	for attempt := range backup.BackupPushAttempts {
 		plan, err := s.backup.Plan(syncCtx, backup.PlanRequest{
 			Sync:     syncRecord,
 			Actor:    req.Actor,
 			Result:   result,
-			Strategy: req.Resolve,
+			Strategy: strategy,
 		})
 		if err != nil {
-			return result, err
+			return result, pulledCommit, err
 		}
-		pulled, pullErr = s.sync.Pull(ctx, syncCtx, gitopssync.PullRequest{
+		commit := plan.Checkout.HeadCommit
+		pulled, pullErr := s.sync.Pull(ctx, syncCtx, gitopssync.PullRequest{
 			Sync:        syncRecord,
 			Actor:       req.Actor,
 			Result:      &types.GitOpsSyncResult{SyncedAt: result.SyncedAt},
 			Expected:    plan.Expected,
-			Commit:      plan.Commit,
+			Commit:      commit,
 			Files:       plan.Files,
 			Removed:     plan.Removed,
 			DeferDeploy: true,
 		})
-		switch {
-		case errors.Is(pullErr, common.ErrConflict) && !errors.Is(pullErr, common.ErrProjectLocked):
-			continue
-		case pullErr != nil:
-			return pulled.Result, pullErr
+		if pullErr != nil {
+			s.repoService.DiscardCheckout(syncCtx, plan.Checkout)
+			if attempt+1 < backup.BackupPushAttempts && errors.Is(pullErr, common.ErrConflict) && !errors.Is(pullErr, common.ErrProjectLocked) {
+				continue
+			}
+			return pulled.Result, pulledCommit, pullErr
+		}
+		needsDeploy = needsDeploy || pulled.NeedsDeploy
+		if pulled.Changed && pulled.NeedsDeploy {
+			pulledCommit = new(commit)
 		}
 		if recordErr := s.backup.RecordPull(syncCtx, backup.RecordPullRequest{
 			Sync:   syncRecord,
@@ -1108,11 +1190,12 @@ func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, s
 			Result: result,
 			Plan:   plan,
 		}); recordErr != nil {
-			return result, recordErr
+			s.repoService.DiscardCheckout(syncCtx, plan.Checkout)
+			return result, pulledCommit, recordErr
 		}
-		willDeployOnPush := hadBaseline || req.Resolve == types.GitOpsBackupConflictUseArcane
 		pushed, pushErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{
-			Baseline: plan.Baseline,
+			Plan:    plan,
+			Attempt: attempt,
 			BeforePush: func(pushCtx context.Context) error {
 				if !willDeployOnPush {
 					return nil
@@ -1120,37 +1203,38 @@ func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, s
 				return s.sync.MarkPendingRedeploy(pushCtx, syncRecord)
 			},
 		})
+		s.repoService.DiscardCheckout(syncCtx, plan.Checkout)
+		if errors.Is(pushErr, git.ErrPushRejected) {
+			// A manual resolution must not overwrite changes that arrived after planning.
+			strategy = ""
+			continue
+		}
 		if pushErr != nil {
-			if pulled.Changed {
-				deployErr := s.sync.Deploy(ctx, syncRecord, req.Actor, pulled.Result, plan.Commit)
-				return pushed.Result, errors.Join(pushErr, deployErr)
-			}
-			return pushed.Result, pushErr
+			return pushed.Result, pulledCommit, pushErr
 		}
-		var deployErr error
-		if pulled.NeedsDeploy || (pushed.Committed && willDeployOnPush) {
-			deployErr = s.sync.Deploy(ctx, syncRecord, req.Actor, pushed.Result, cmp.Or(pushed.Commit, plan.Commit))
-		} else if syncRecord.PendingRedeploy && !pendingBefore {
-			s.sync.ClearPendingRedeploy(ctx, syncRecord)
+		if needsDeploy || (pushed.Committed && willDeployOnPush) {
+			return pulled.Result, new(cmp.Or(pushed.Commit, commit)), nil
 		}
-		errMsg := cmp.Or(pulled.Result.Error, pushed.Result.Error)
-		return &types.GitOpsSyncResult{
-			SyncedAt: pushed.Result.SyncedAt,
-			Message:  pulled.Result.Message + "; " + pushed.Result.Message,
-			Success:  pushed.Result.Success && deployErr == nil,
-			Error:    errMsg,
-		}, deployErr
+		return pulled.Result, nil, nil
 	}
-	return pulled.Result, pullErr
+	return result, pulledCommit, git.ErrPushRejected
 }
 
-func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, environmentID, id string) (*types.GitOpsSyncStatus, error) {
-	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
+func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, input GetSyncStatusInput) (*types.GitOpsSyncStatus, error) {
+	syncRecord, err := s.GetSyncByID(ctx, input.EnvironmentID, input.SyncID)
 	if err != nil {
 		return nil, err
 	}
+	drift := syncRecord.Drift
+	if input.CheckDrift && syncRecord.Mode != types.GitOpsSyncModeBackup {
+		drift, err = s.checkDrift(ctx, syncRecord)
+		if err != nil {
+			return nil, err
+		}
+	}
 
-	return &types.GitOpsSyncStatus{
+	return &types.GitOpsSyncStatus{ //exhaustruct:enforce
+		Drift:               drift,
 		ID:                  syncRecord.ID,
 		AutoSync:            syncRecord.AutoSync,
 		LastSyncAt:          syncRecord.LastSyncAt,
@@ -1169,6 +1253,31 @@ func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, environmentID, id
 			return new(syncRecord.LastSyncAt.Add(time.Duration(syncRecord.SyncInterval) * time.Minute))
 		}(),
 	}, nil
+}
+
+// ObserveMetrics reports the last check without touching project files or Docker during collection.
+func (s *GitOpsSyncService) ObserveMetrics(meter metric.Meter) error {
+	_, err := meter.Int64ObservableGauge("arcane.gitops.drift",
+		metric.WithDescription("GitOps syncs by last observed drift state"), metric.WithUnit("{sync}"),
+		metric.WithInt64Callback(func(ctx context.Context, observer metric.Int64Observer) error {
+			var records []projectInternal.GitOpsSync
+			if queryErr := s.db.WithContext(ctx).Select("drift").Where("mode <> ?", types.GitOpsSyncModeBackup).Find(&records).Error; queryErr != nil {
+				return queryErr
+			}
+			counts := map[string]int64{"unknown": 0, "in_sync": 0, "configuration": 0, "runtime": 0, "both": 0}
+			for _, record := range records {
+				status := kit.FromPtr(record.Drift).Status
+				if _, known := counts[status]; !known {
+					status = "unknown"
+				}
+				counts[status]++
+			}
+			for status, count := range counts {
+				observer.Observe(count, metric.WithAttributes(attribute.String("status", status)))
+			}
+			return nil
+		}))
+	return err
 }
 
 func (s *GitOpsSyncService) CleanupLeakedScratchDirsOnStartup(ctx context.Context) error {
@@ -1217,7 +1326,7 @@ func (s *GitOpsSyncService) CleanupLeakedCloneDirsOnStartup(ctx context.Context)
 
 func (s *GitOpsSyncService) CleanupOrphanedSyncsOnStartup(ctx context.Context) error {
 	var syncIDs []string
-	if err := s.db.WithContext(ctx).Model(&projectpkg.GitOpsSync{}).
+	if err := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).
 		Where("environment_id NOT IN (SELECT id FROM environments)").
 		Pluck("id", &syncIDs).Error; err != nil {
 		return fmt.Errorf("failed to list orphaned gitops syncs: %w", err)
@@ -1227,12 +1336,12 @@ func (s *GitOpsSyncService) CleanupOrphanedSyncsOnStartup(ctx context.Context) e
 	}
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&projectpkg.Project{}).
+		if err := tx.Model(&projectInternal.Project{}).
 			Where("gitops_managed_by IN ?", syncIDs).
 			Update("gitops_managed_by", nil).Error; err != nil {
 			return fmt.Errorf("failed to clear orphaned gitops project references: %w", err)
 		}
-		if err := tx.Where("id IN ?", syncIDs).Delete(&projectpkg.GitOpsSync{}).Error; err != nil {
+		if err := tx.Where("id IN ?", syncIDs).Delete(&projectInternal.GitOpsSync{}).Error; err != nil {
 			return fmt.Errorf("failed to delete orphaned gitops syncs: %w", err)
 		}
 		return nil
@@ -1245,7 +1354,7 @@ func (s *GitOpsSyncService) CleanupOrphanedSyncsOnStartup(ctx context.Context) e
 }
 
 func (s *GitOpsSyncService) ReconcileDirectorySyncProjectsOnStartup(ctx context.Context) error {
-	var syncs []projectpkg.GitOpsSync
+	var syncs []projectInternal.GitOpsSync
 	if err := s.db.WithContext(ctx).
 		Where("sync_directory = ?", true).
 		Find(&syncs).Error; err != nil {
@@ -1439,16 +1548,16 @@ func (s *GitOpsSyncService) ResolveBackupConflict(ctx context.Context, environme
 func (s *GitOpsSyncService) SubscribeProjectFileChanges() {
 	runCtx := s.jobs.Context()
 	s.projectService.FilesChanged.Subscribe(func(projectID string) {
-		var syncs []projectpkg.GitOpsSync
+		var syncs []projectInternal.GitOpsSync
 		if err := s.db.WithContext(runCtx).
-			Where("mode IN ? AND project_id = ?", projectpkg.GitOpsPushModes, projectID).
+			Where("mode IN ? AND project_id = ?", projectInternal.GitOpsPushModes, projectID).
 			Find(&syncs).Error; err != nil {
 			slog.ErrorContext(runCtx, "Failed to load git backups for changed project", "projectId", projectID, "error", err)
 			return
 		}
 		now := time.Now()
 		for _, syncRecord := range syncs {
-			if err := s.db.WithContext(runCtx).Model(&projectpkg.GitOpsSync{}).Where("id = ?", syncRecord.ID).
+			if err := s.db.WithContext(runCtx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).
 				Updates(map[string]any{"backup_pending": true, "backup_pending_since": now}).Error; err != nil {
 				slog.ErrorContext(runCtx, "Failed to mark git backup pending", "syncId", syncRecord.ID, "error", err)
 				continue
@@ -1515,7 +1624,7 @@ func (s *GitOpsSyncService) GetBackupRevision(ctx context.Context, environmentID
 }
 
 func (s *GitOpsSyncService) ReconcileInterruptedBackupsOnStartup(ctx context.Context, protectedIDs ...string) error {
-	query := s.db.WithContext(ctx).Model(&projectpkg.GitOpsSync{}).Where("mode IN ? AND last_sync_status = ?", projectpkg.GitOpsPushModes, backup.BackupStatusRunning)
+	query := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("mode IN ? AND last_sync_status = ?", projectInternal.GitOpsPushModes, backup.BackupStatusRunning)
 	if len(protectedIDs) > 0 {
 		query = query.Where("id NOT IN ?", protectedIDs)
 	}
@@ -1532,12 +1641,12 @@ func (s *GitOpsSyncService) ReconcileInterruptedBackupsOnStartup(ctx context.Con
 	return nil
 }
 
-func (s *GitOpsSyncService) getBackupSync(ctx context.Context, environmentID, id string) (*projectpkg.GitOpsSync, error) {
+func (s *GitOpsSyncService) getBackupSync(ctx context.Context, environmentID, id string) (*projectInternal.GitOpsSync, error) {
 	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
+	if !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode) {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("sync does not back up to Git"))
 	}
 	if syncRecord.Repository == nil {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
@@ -9,8 +10,10 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
 	import type { GitRepository } from '#lib/types/gitops.js';
 	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -83,62 +86,38 @@
 	const form = createForm<typeof formSchema>(formSchema, formData);
 	let inputs = $derived(form.inputs);
 
-	let hasToken = $derived(!!repositoryToEdit?.hasToken);
-	let hasSshKey = $derived(!!repositoryToEdit?.hasSshKey);
+	const credentials = createQuery(() => ({ ...gitCredentialsQuery, enabled: open }));
+	let credentialId = $state(untrack(() => repositoryToEdit?.credentialId ?? ''));
+	const saved = $derived(credentials.data?.find((item) => item.id === credentialId));
+	let hasToken = $derived(!credentialId && !!repositoryToEdit?.hasToken);
+	let hasSshKey = $derived(!credentialId && !!repositoryToEdit?.hasSshKey);
 	let hasSigningKey = $derived(!!repositoryToEdit?.hasSigningKey);
 	let urlChanged = $derived(isEditMode && inputs.url.value.trim() !== repositoryToEdit?.url);
 	let tokenNeedsAttention = $derived(urlChanged && hasToken && !clearToken && !inputs.token?.value?.trim());
 	let sshKeyNeedsAttention = $derived(urlChanged && hasSshKey && !clearSshKey && !inputs.sshKey?.value?.trim());
 
-	let selectedAuthType = $state<{ value: string; label: string }>({
-		value: formData.authType,
-		label: getAuthTypeLabel(formData.authType)
-	});
-
-	let selectedSshHostKeyVerification = $state<{ value: string; label: string }>({
-		value: formData.sshHostKeyVerification,
-		label: getSshHostKeyVerificationLabel(formData.sshHostKeyVerification)
-	});
-
-	function getAuthTypeLabel(type: string): string {
-		switch (type) {
-			case 'http':
-				return m.git_repository_auth_http();
-			case 'ssh':
-				return m.git_repository_auth_ssh();
-			default:
-				return m.none();
-		}
-	}
-
-	function getSshHostKeyVerificationLabel(mode: string): string {
-		switch (mode) {
-			case 'strict':
-				return m.git_repository_ssh_host_key_strict();
-			case 'skip':
-				return m.git_repository_ssh_host_key_skip();
-			default:
-				return m.git_repository_ssh_host_key_accept_new();
-		}
-	}
+	const authLabels = { none: m.none(), http: m.git_repository_auth_http(), ssh: m.git_repository_auth_ssh() };
+	const hostKeyLabels = {
+		strict: m.git_repository_ssh_host_key_strict(),
+		accept_new: m.git_repository_ssh_host_key_accept_new(),
+		skip: m.git_repository_ssh_host_key_skip()
+	};
 
 	function clearCredentialErrors() {
 		if (inputs.token) inputs.token.error = null;
 		if (inputs.sshKey) inputs.sshKey.error = null;
 	}
 
-	function repositoryFields(
-		values: z.infer<typeof formSchema>,
-		authType: string,
-		sshHostKeyVerification: string
-	): GitRepositoryCreate {
+	function repositoryFields(values: z.infer<typeof formSchema>, id = ''): GitRepositoryCreate {
+		const authType = values.authType;
 		return {
 			name: values.name,
 			url: values.url,
 			provider: values.provider,
 			authType,
-			username: authType === 'http' ? values.username : undefined,
-			sshHostKeyVerification: authType === 'ssh' ? sshHostKeyVerification : undefined,
+			credentialId: id,
+			username: !id && authType === 'http' ? values.username : undefined,
+			sshHostKeyVerification: authType === 'ssh' ? values.sshHostKeyVerification : undefined,
 			commitAuthorName: values.commitAuthorName?.trim() ?? '',
 			commitAuthorEmail: values.commitAuthorEmail?.trim() ?? '',
 			description: values.description,
@@ -152,16 +131,14 @@
 		if (sshKeyNeedsAttention && inputs.sshKey) inputs.sshKey.error = m.git_repository_ssh_key_url_change();
 		if (!data || tokenNeedsAttention || sshKeyNeedsAttention) return;
 
-		const fields = repositoryFields(data, selectedAuthType.value, selectedSshHostKeyVerification.value);
-		let payload: GitRepositoryCreate | GitRepositoryUpdate = fields;
-		if (isEditMode) {
-			payload = changedFields(repositoryFields(formData, formData.authType, formData.sshHostKeyVerification), fields);
-		}
-
+		if (credentialId && !saved) return;
+		const fields = repositoryFields(data, credentialId);
+		const payload = isEditMode ? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId), fields) : fields;
+		if (payload.credentialId === '') payload.authType = fields.authType;
 		if (hasToken && clearToken) payload.token = '';
-		else if ((selectedAuthType.value === 'http' || hasToken) && data.token) payload.token = data.token;
+		else if (!saved && (data.authType === 'http' || hasToken) && data.token) payload.token = data.token;
 		if (hasSshKey && clearSshKey) payload.sshKey = '';
-		else if ((selectedAuthType.value === 'ssh' || hasSshKey) && data.sshKey) payload.sshKey = data.sshKey;
+		else if (!saved && (data.authType === 'ssh' || hasSshKey) && data.sshKey) payload.sshKey = data.sshKey;
 
 		if (hasSigningKey && clearSigningKey) payload.signingKey = '';
 		else {
@@ -218,29 +195,40 @@
 			<Label for="authType">{m.git_repository_auth_type()}</Label>
 			<Select.Root
 				type="single"
-				bind:value={selectedAuthType.value}
+				value={credentialId || inputs.authType.value}
 				onValueChange={(v) => {
 					if (v === 'none' || v === 'http' || v === 'ssh') {
-						selectedAuthType = { value: v, label: getAuthTypeLabel(v) };
+						credentialId = '';
 						inputs.authType.value = v;
+					} else if (v) {
+						const credential = credentials.data?.find((item) => item.id === v);
+						if (!credential) return;
+						credentialId = v;
+						inputs.authType.value = credential.authType;
+						if (inputs.sshHostKeyVerification.value === 'skip') inputs.sshHostKeyVerification.value = 'accept_new';
+						clearCredentialErrors();
 					}
 				}}
 			>
 				<Select.Trigger id="authType" class="w-full">
-					<span>{selectedAuthType.label}</span>
+					<span>{credentialId ? (saved?.name ?? m.saved_credential()) : authLabels[inputs.authType.value]}</span>
 				</Select.Trigger>
 				<Select.Content>
 					<Select.Item value="none">{m.none()}</Select.Item>
+					{#each credentials.data ?? [] as item (item.id)}
+						<Select.Item value={item.id}>{m.saved_credential()}: {item.name} · {item.host}</Select.Item>
+					{/each}
 					<Select.Item value="http">{m.git_repository_auth_http()}</Select.Item>
 					<Select.Item value="ssh">{m.git_repository_auth_ssh()}</Select.Item>
 				</Select.Content>
 			</Select.Root>
 		</div>
 
-		{#if selectedAuthType.value === 'http'}
+		{#if credentials.isError}<p class="text-sm text-destructive">{extractApiErrorMessage(credentials.error)}</p>{/if}
+		{#if !credentialId && inputs.authType.value === 'http'}
 			<FormInput label={m.common_username()} type="text" bind:input={inputs.username} />
 		{/if}
-		{#if selectedAuthType.value === 'http' || hasToken}
+		{#if !credentialId && (inputs.authType.value === 'http' || hasToken)}
 			<FormInput
 				label={m.common_token()}
 				type="password"
@@ -259,7 +247,7 @@
 				/>
 			{/if}
 		{/if}
-		{#if selectedAuthType.value === 'ssh' || hasSshKey}
+		{#if !credentialId && (inputs.authType.value === 'ssh' || hasSshKey)}
 			<FormInput
 				label={m.git_repository_ssh_key_label()}
 				type="textarea"
@@ -279,21 +267,12 @@
 				/>
 			{/if}
 		{/if}
-		{#if selectedAuthType.value === 'ssh'}
+		{#if inputs.authType.value === 'ssh'}
 			<div class="space-y-2">
 				<Label for="sshHostKeyVerification">{m.git_repository_ssh_host_key_verification()}</Label>
-				<Select.Root
-					type="single"
-					bind:value={selectedSshHostKeyVerification.value}
-					onValueChange={(v) => {
-						if (v === 'strict' || v === 'accept_new' || v === 'skip') {
-							selectedSshHostKeyVerification = { value: v, label: getSshHostKeyVerificationLabel(v) };
-							inputs.sshHostKeyVerification.value = v;
-						}
-					}}
-				>
+				<Select.Root type="single" bind:value={inputs.sshHostKeyVerification.value}>
 					<Select.Trigger id="sshHostKeyVerification" class="w-full">
-						<span>{selectedSshHostKeyVerification.label}</span>
+						<span>{hostKeyLabels[inputs.sshHostKeyVerification.value]}</span>
 					</Select.Trigger>
 					<Select.Content>
 						<Select.Item value="accept_new">
@@ -308,7 +287,7 @@
 								<span class="text-xs text-muted-foreground">{m.git_repository_ssh_host_key_strict_description()}</span>
 							</div>
 						</Select.Item>
-						<Select.Item value="skip">
+						<Select.Item value="skip" disabled={!!credentialId}>
 							<div class="flex flex-col">
 								<span>{m.git_repository_ssh_host_key_skip()}</span>
 								<span class="text-xs text-muted-foreground">{m.git_repository_ssh_host_key_skip_description()}</span>
@@ -379,9 +358,9 @@
 			onCancel={() => handleOpenChange(false)}
 			bind:open
 			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitForm="git-repository-form"
-			submitDisabled={isLoading}
+			submitDisabled={isLoading || (!!credentialId && !saved)}
 			submitLoading={isLoading}
 			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.resource_repository_cap() })}
 		/>

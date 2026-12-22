@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/actor"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/types/v3"
 )

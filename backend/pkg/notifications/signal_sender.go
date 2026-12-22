@@ -6,7 +6,8 @@ import (
 	"fmt"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/signal"
-	"github.com/samber/mo"
+
+	kit "kit.getarcane.app"
 )
 
 func BuildSignalURL(config SignalConfig) (string, error) {
@@ -19,7 +20,7 @@ func BuildSignalURL(config SignalConfig) (string, error) {
 		Source:     config.Source,
 		Recipients: config.Recipients,
 		DisableTLS: config.DisableTLS,
-		NotifySelf: mo.PointerToOption(config.NotifySelf).OrElse(true),
+		NotifySelf: kit.PointerToOption(config.NotifySelf).OrElse(true),
 	}
 
 	return signalConfig.GetURL().String(), nil

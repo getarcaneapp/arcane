@@ -1,9 +1,14 @@
 <script lang="ts">
+	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 
 	import AllEnvironmentsView from './components/all-environments-view.svelte';
+	import DashboardPanel from './components/dashboard-panel.svelte';
 
+	const hooks = usePluginHooks();
+	const widgets = $derived(hooks.at('dashboard.widget'));
 	const currentUser = $derived(userStore.current);
 
 	const greetingBase = $derived.by(() => {
@@ -22,4 +27,15 @@
 	});
 </script>
 
-<AllEnvironmentsView heroGreeting={dashboardHeroGreeting} />
+<div class="flex flex-col gap-4 pb-6">
+	<AllEnvironmentsView heroGreeting={dashboardHeroGreeting} />
+	{#if widgets.length}
+		<div class={['grid grid-cols-1 gap-4', widgets.length > 1 && 'lg:grid-cols-2']}>
+			{#each widgets as { environments, plugin, target, title } (plugin.id)}
+				<DashboardPanel {title}>
+					<PluginFrame {environments} {plugin} {target} />
+				</DashboardPanel>
+			{/each}
+		</div>
+	{/if}
+</div>

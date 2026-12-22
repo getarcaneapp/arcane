@@ -80,6 +80,16 @@ func RegisterEvents(api huma.API, eventService *EventService, resolveEnvironment
 	}, authz.PermEventsDelete, h.DeleteEvent)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "deleteEvents",
+		Method:      "DELETE",
+		Path:        "/events",
+		Summary:     "Delete events",
+		Description: "Delete every system event, optionally only those of the given environments",
+		Tags:        []string{"Events"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermEventsDelete, h.DeleteEvents)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "getEventsByEnvironment",
 		Method:      "GET",
 		Path:        "/events/agent/{environmentId}",

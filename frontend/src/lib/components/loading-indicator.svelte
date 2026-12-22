@@ -11,8 +11,7 @@
 </script>
 
 <div
-	class={`loading pointer-events-none fixed inset-x-0 top-0 z-(--arcane-z-loading) ${thickness} ${className}`}
-	class:active
+	class={['loading pointer-events-none fixed inset-x-0 top-0 z-(--arcane-z-loading)', thickness, className, { active }]}
 	role="progressbar"
 	aria-hidden={!active}
 	aria-busy={active}

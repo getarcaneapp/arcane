@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -66,7 +66,7 @@ func (h *Handler) PruneAll(ctx context.Context, input *PruneAllInput) (*handleru
 		"networks", input.Body.Networks,
 		"buildCache", input.Body.BuildCache)
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	result := h.service.StartPruneAll(runtimeCtx, input.EnvironmentID, input.Body)
 
 	slog.InfoContext(runtimeCtx, "System prune background activity started", "activityId", result.ActivityID)

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
@@ -35,8 +36,9 @@
 		showFloatingHeader
 	}: Props = $props();
 
+	const shortViewport = new MediaQuery('max-height: 540px');
 	let scrollTop = $state(0);
-	const floatingHeaderVisible = $derived(showFloatingHeader ?? scrollTop > 100);
+	const floatingHeaderVisible = $derived(showFloatingHeader ?? (!shortViewport.current && scrollTop > 100));
 </script>
 
 {#snippet fullHeader()}

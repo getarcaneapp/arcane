@@ -1,9 +1,8 @@
-import { error } from '@sveltejs/kit';
-
 import { m } from '#lib/paraglide/messages.js';
 import { containerDetailQuery } from '#lib/query/containers.js';
 import { volumeDetailQuery } from '#lib/query/volumes.js';
-import { extractApiErrorStatus } from '#lib/utils/api.js';
+import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import { throwPageLoadError } from '#lib/utils/api.js';
 import { resolveDetailEnvironmentId } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -13,29 +12,27 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	const { queryClient } = await parent();
 	const envId = await resolveDetailEnvironmentId(url);
 
-	const { volumeName } = params;
-
-	const volume = await tryCatch(queryClient.query(volumeDetailQuery(envId, volumeName)));
+	const volume = await tryCatch(queryClient.query(volumeDetailQuery(envId, params.volumeName)));
 	if (volume.error !== null) {
-		console.error('Failed to load volume:', volume.error);
-		if (extractApiErrorStatus(volume.error) === 404) throw volume.error;
-		throw error(500, volume.error.message || m.failed_to_load_volume_details());
+		throwPageLoadError(volume.error, m.failed_to_load_volume_details());
 	}
 
-	const containersDetailed = await Promise.all(
-		(volume.data.containers ?? []).map(async (id: string) => {
-			const container = await tryCatch(queryClient.query(containerDetailQuery(envId, id)));
-			if (container.error !== null) {
-				return { id, name: id.substring(0, 12) };
-			}
-			const idVal = container.data?.id || id;
-			return { id: idVal, name: container.data?.name || idVal.substring(0, 12) };
-		})
-	);
+	const ids = volume.data.containers ?? [];
+	const { containerNames } = volume.data;
+	// Updated agents omit the map when none of the attached containers are readable.
+	const needsLookup =
+		containerNames === undefined &&
+		envId !== LOCAL_DOCKER_ENVIRONMENT_ID &&
+		!environmentStore.available.find((env) => env.id === envId)?.agentCapabilities?.includes('volume-container-names-v1');
+	const containersDetailed = needsLookup
+		? await Promise.all(
+				ids.map(async (id) => {
+					const { data } = await tryCatch(queryClient.query(containerDetailQuery(envId, id)));
+					const containerId = data?.id || id;
+					return { id: containerId, name: data?.name || containerId.substring(0, 12) };
+				})
+			)
+		: ids.map((id) => ({ id, name: containerNames?.[id] || id.substring(0, 12) }));
 
-	return {
-		envId,
-		volume: volume.data,
-		containersDetailed
-	};
+	return { envId, volume: volume.data, containersDetailed };
 };

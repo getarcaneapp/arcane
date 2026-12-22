@@ -13,10 +13,11 @@ import (
 
 	"kit.getarcane.app/docker/streams/logs"
 
-	"getarcane.dev/arcane/v3/internal/diagnostics"
+	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/jsonx"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -31,9 +32,9 @@ const (
 
 var defaultLogBroadcaster = logs.New(logs.Config{Capacity: 1000})
 
-func buildDiagnostics(diag *diagnostics.DiagnosticsService) types.Diagnostics {
+func buildDiagnostics(diag *diagnosticsInternal.DiagnosticsService) types.Diagnostics {
 	runtime, memory, gc := diag.Collect()
-	runtime.WSWorkerGoroutines = int(wshub.WorkerGoroutines.Load())
+	runtime.WSWorkerGoroutines = int(ws.WorkerGoroutines.Load())
 	return types.Diagnostics{
 		Timestamp: time.Now().UTC(),
 		Runtime:   runtime,
@@ -184,7 +185,11 @@ func (h *WebSocketHandler) ServerLogsStream(c *echo.Context) error {
 	ctx := c.Request().Context()
 	done := diagnosticsReadLoop(ctx, conn, nil)
 	write := func(e logs.Entry) bool {
-		return writeWSJSON(ctx, conn, e) == nil
+		b, err := json.Marshal(e, jsonx.DurationNano)
+		if err != nil {
+			return true
+		}
+		return writeWSMessage(ctx, conn, b) == nil
 	}
 
 	for _, e := range defaultLogBroadcaster.Recent() {

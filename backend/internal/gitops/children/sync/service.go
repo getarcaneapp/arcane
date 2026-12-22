@@ -17,23 +17,23 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/transport"
+	goGit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/transport"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
-	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	"getarcane.dev/arcane/v3/internal/swarm"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -41,12 +41,11 @@ import (
 type (
 	Service struct {
 		db             *database.DB
-		repoService    *gitrepo.GitRepositoryService
-		projectService *projectpkg.ProjectService
-		swarmService   *swarm.SwarmService
-		eventService   *event.EventService
-		limits         func(context.Context, *projectpkg.GitOpsSync) (int, int64, int64)
-		logError       func(context.Context, *projectpkg.GitOpsSync, types.Actor, string)
+		repoService    *gitrepoInternal.GitRepositoryService
+		projectService *projectInternal.ProjectService
+		swarmService   *swarmInternal.SwarmService
+		eventService   *eventInternal.EventService
+		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		unregisterJob  func(context.Context, string)
 	}
 	syncRevision struct {
@@ -58,13 +57,14 @@ type (
 		pull             *PullRequest
 		repoPath         string
 		commitHash       string
+		commitMessage    string
 		composeContent   string
 		overrideFileName string
 		// replay marks a retry of a pinned revision, which redeploys even when the files are unchanged.
 		replay bool
 	}
 	stagedDirectorySync struct {
-		project       *projectpkg.Project
+		project       *projectInternal.Project
 		gitEnvContent *string
 		stagePath     string
 		// stageLogical is stagePath relative to the projects directory, the root every staging mutation is confined to.
@@ -82,7 +82,7 @@ type (
 	}
 
 	PullRequest struct {
-		Sync        *projectpkg.GitOpsSync
+		Sync        *projectInternal.GitOpsSync
 		Actor       types.Actor
 		Result      *types.GitOpsSyncResult
 		Expected    map[string]string
@@ -100,12 +100,11 @@ type (
 
 	Params struct {
 		DB             *database.DB
-		RepoService    *gitrepo.GitRepositoryService
-		ProjectService *projectpkg.ProjectService
-		SwarmService   *swarm.SwarmService
-		EventService   *event.EventService
-		Limits         func(context.Context, *projectpkg.GitOpsSync) (int, int64, int64)
-		LogError       func(context.Context, *projectpkg.GitOpsSync, types.Actor, string)
+		RepoService    *gitrepoInternal.GitRepositoryService
+		ProjectService *projectInternal.ProjectService
+		SwarmService   *swarmInternal.SwarmService
+		EventService   *eventInternal.EventService
+		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		UnregisterJob  func(context.Context, string)
 	}
 )
@@ -117,14 +116,16 @@ func New(p Params) *Service {
 		projectService: p.ProjectService,
 		swarmService:   p.SwarmService,
 		eventService:   p.EventService,
-		limits:         p.Limits,
 		logError:       p.LogError,
 		unregisterJob:  p.UnregisterJob,
 	}
 }
 
-func (s *Service) Unchanged(ctx context.Context, sync *projectpkg.GitOpsSync) bool {
-	if slices.Contains(projectpkg.GitOpsPushModes, sync.Mode) || sync.PendingRedeploy || kit.FromPtr(sync.LastSyncStatus) != "success" || sync.Repository == nil {
+func (s *Service) Unchanged(ctx context.Context, sync *projectInternal.GitOpsSync) bool {
+	if run, ok := jobcontext.Run(ctx); ok && run.Trigger == "manual" && sync.EffectiveRedeployPolicy() == types.GitOpsRedeployPolicyAlways {
+		return false
+	}
+	if slices.Contains(projectInternal.GitOpsPushModes, sync.Mode) || sync.PendingRedeploy || kit.FromPtr(sync.LastSyncStatus) != "success" || sync.Repository == nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -137,10 +138,10 @@ func (s *Service) Unchanged(ctx context.Context, sync *projectpkg.GitOpsSync) bo
 	if err != nil || !exists || head != kit.FromPtr(sync.LastSyncCommit) {
 		return false
 	}
-	return s.db.WithContext(ctx).Model(&projectpkg.GitOpsSync{}).Where("id = ?", sync.ID).Update("last_sync_at", time.Now()).Error == nil
+	return s.db.WithContext(ctx).Model(sync).Update("last_sync_at", time.Now()).Error == nil
 }
 
-func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *projectpkg.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*types.GitOpsSyncResult, error) {
+func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*types.GitOpsSyncResult, error) {
 	pinned := ""
 	if run, ok := jobcontext.Run(ctx); ok {
 		index := slices.IndexFunc(run.Outcome.Targets, func(target types.TargetOutcome) bool {
@@ -154,7 +155,7 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 		}
 		pinned = revision.Commit
 	}
-	if pinned != "" && kit.FromPtr(sync.LastSyncCommit) == pinned && kit.FromPtr(sync.LastSyncStatus) == "success" {
+	if pinned != "" && !sync.PendingRedeploy && kit.FromPtr(sync.LastSyncCommit) == pinned && kit.FromPtr(sync.LastSyncStatus) == "success" {
 		result.Success = true
 		result.Message = "Revision " + pinned + " is already synced"
 		return result, nil
@@ -171,9 +172,12 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 		return result, err
 	}
 
+	if result.Skipped {
+		return result, nil
+	}
 	var syncFiles []projects.SyncFile
 	if sync.SyncDirectory {
-		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source.repoPath); err != nil {
+		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source); err != nil {
 			return result, s.failSync(ctx, result, sync, actor, "Failed to walk directory", err)
 		}
 	}
@@ -199,7 +203,7 @@ func (s *Service) Pull(ctx, stageCtx context.Context, req PullRequest) (PullResu
 	return PullResult{Result: res, Changed: changed, NeedsDeploy: needsDeploy}, err
 }
 
-func (s *Service) MarkPendingRedeploy(ctx context.Context, sync *projectpkg.GitOpsSync) error {
+func (s *Service) MarkPendingRedeploy(ctx context.Context, sync *projectInternal.GitOpsSync) error {
 	if sync.TargetType == "swarm_stack" || sync.PendingRedeploy {
 		return nil
 	}
@@ -213,7 +217,7 @@ func (s *Service) MarkPendingRedeploy(ctx context.Context, sync *projectpkg.GitO
 	return nil
 }
 
-func (s *Service) ClearPendingRedeploy(ctx context.Context, sync *projectpkg.GitOpsSync) {
+func (s *Service) ClearPendingRedeploy(ctx context.Context, sync *projectInternal.GitOpsSync) {
 	if !sync.PendingRedeploy {
 		return
 	}
@@ -224,7 +228,7 @@ func (s *Service) ClearPendingRedeploy(ctx context.Context, sync *projectpkg.Git
 	sync.PendingRedeploy = false
 }
 
-func (s *Service) Deploy(ctx context.Context, sync *projectpkg.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult, commit string) error {
+func (s *Service) Deploy(ctx context.Context, sync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult, commit string) error {
 	if sync.TargetType == "swarm_stack" {
 		return nil
 	}
@@ -262,7 +266,7 @@ func (s *Service) Deploy(ctx context.Context, sync *projectpkg.GitOpsSync, actor
 		result.Success = false
 		result.Message = "Sync completed but redeploy failed"
 		result.Error = &errMsg
-		s.updateSyncStatus(ctx, sync.ID, "failed", errMsg, commit, nil)
+		s.updateSyncStatus(ctx, sync, "failed", errMsg, commit, nil, nil)
 		s.logError(ctx, sync, actor, errMsg)
 		return err
 	}
@@ -271,26 +275,24 @@ func (s *Service) Deploy(ctx context.Context, sync *projectpkg.GitOpsSync, actor
 
 func (s *Service) deliver(
 	ctx, stageCtx context.Context,
-	sync *projectpkg.GitOpsSync,
+	sync *projectInternal.GitOpsSync,
 	actor types.Actor,
 	result *types.GitOpsSyncResult,
 	source *preparedSyncSource,
 	syncFiles []projects.SyncFile,
 ) (*types.GitOpsSyncResult, bool, bool, error) {
 	pendingBefore := sync.PendingRedeploy
-	if sync.TargetType != "swarm_stack" && !pendingBefore && s.shouldRedeploy(ctx, sync, kit.FromPtr(sync.ProjectID)) {
-		if markErr := s.setPendingRedeploy(ctx, sync.ID, true); markErr != nil {
-			return result, false, false, s.failSync(ctx, result, sync, actor, "Failed to record pending redeploy", markErr)
-		}
-		sync.PendingRedeploy = true
+	if markErr := s.MarkPendingRedeploy(ctx, sync); markErr != nil {
+		return result, false, false, s.failSync(ctx, result, sync, actor, "Failed to record pending redeploy", markErr)
 	}
 	project, syncedFiles, changed, err := s.syncTarget(ctx, stageCtx, sync, actor, result, source, syncFiles)
-	if sync.PendingRedeploy && !pendingBefore && !errors.Is(err, common.ErrProjectRollbackFailed) && (err != nil || (!changed && !source.replay)) {
-		if clearErr := s.setPendingRedeploy(ctx, sync.ID, false); clearErr != nil {
-			slog.WarnContext(ctx, "Failed to clear unused pending redeploy after Git sync", "error", clearErr, "syncId", sync.ID)
-		} else {
-			sync.PendingRedeploy = false
-		}
+	// Direct syncs (button and webhook) can refresh a mutable image tag without a Git change.
+	run, hasRun := jobcontext.Run(ctx)
+	policy := sync.EffectiveRedeployPolicy()
+	explicitDeploy := source.pull == nil && policy == types.GitOpsRedeployPolicyAlways && (!hasRun || run.Trigger == "manual" || (run.JobID == "" && run.Trigger == ""))
+	deployRequested := changed || source.replay || pendingBefore || explicitDeploy
+	if !pendingBefore && !errors.Is(err, common.ErrProjectRollbackFailed) && (err != nil || !deployRequested) {
+		s.ClearPendingRedeploy(ctx, sync)
 	}
 	if err != nil {
 		return result, false, false, err
@@ -305,29 +307,33 @@ func (s *Service) deliver(
 		}
 	}
 
-	filesOnly := sync.EffectiveRedeployPolicy() == types.GitOpsRedeployPolicyNever && !sync.PullImageAfterSync && !pendingBefore
-	needsDeploy := project != nil && !filesOnly && (changed || source.replay || pendingBefore)
+	filesOnly := policy == types.GitOpsRedeployPolicyNever && !sync.PullImageAfterSync && !pendingBefore
+	needsDeploy := project != nil && !filesOnly && deployRequested
 	if needsDeploy && !kit.FromPtr(source.pull).DeferDeploy {
 		if err = s.deployOnce(ctx, sync, project, actor, source); err != nil {
 			// The files reached disk, so the row keeps their revision and list.
 			errMsg := err.Error()
-			result.Message = "Sync wrote files but redeploy failed"
+			result.Message = "Sync completed but redeploy failed"
 			result.Error = &errMsg
-			s.updateSyncStatus(ctx, sync.ID, "failed", errMsg, source.commitHash, syncedFiles)
+			s.updateSyncStatus(ctx, sync, "failed", errMsg, source.commitHash, syncedFiles, nil)
 			s.logError(ctx, sync, actor, errMsg)
 			return result, changed, needsDeploy, err
 		}
 	}
 
-	s.updateSyncStatus(ctx, sync.ID, "success", "", source.commitHash, syncedFiles)
+	var hashes map[string]string
+	if source.pull == nil {
+		hashes = s.managedHashes(ctx, project, source, syncFiles, sync.ManagedHashes)
+	}
+	s.updateSyncStatus(ctx, sync, "success", "", source.commitHash, syncedFiles, hashes)
 	result.Success = true
 	targetKind, targetName := "swarm stack", sync.ProjectName
 	if project != nil {
 		targetKind, targetName = "project", project.Name
 	}
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncRun,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncRun,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         kit.Ternary(project == nil, "Git sync completed for stack", "Git sync completed"),
 		Description:   fmt.Sprintf("Successfully synced '%s' to %s '%s'", sync.Name, targetKind, targetName),
 		ResourceType:  new("git_sync"),
@@ -343,16 +349,33 @@ func (s *Service) deliver(
 
 func (s *Service) syncTarget(
 	ctx, stageCtx context.Context,
-	sync *projectpkg.GitOpsSync,
+	sync *projectInternal.GitOpsSync,
 	actor types.Actor,
 	result *types.GitOpsSyncResult,
 	source *preparedSyncSource,
 	syncFiles []projects.SyncFile,
-) (*projectpkg.Project, []string, bool, error) {
-	var project *projectpkg.Project
+) (*projectInternal.Project, []string, bool, error) {
+	var project *projectInternal.Project
 	var syncedFiles []string
 	changed := false
 	var err error
+	// A single-file sync saves only the compose, override and .env: other files they reference never reach the target.
+	// A swarm stack first deploys from the clone, where files .env.global references exist, then redeploys without them.
+	globalEnvDir := ""
+	if !sync.SyncDirectory && sync.TargetType == "swarm_stack" {
+		if globalEnvDir, err = s.projectService.GetProjectsDirectory(ctx); err != nil {
+			return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to get projects directory", err)
+		}
+	}
+	if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(ctx, projects.DirectorySyncCheck{
+		GlobalEnvDirectory: globalEnvDir,
+		ComposePath:        sync.ComposePath,
+		OverrideFileName:   source.overrideFileName,
+		EnvContent:         source.envContent,
+	}) {
+		return nil, nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
+			errors.New("the synced .env or global variables reference additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
+	}
 	switch {
 	case sync.TargetType == "swarm_stack":
 		swarmFiles := make([]types.SwarmSyncFile, len(syncFiles))
@@ -361,6 +384,15 @@ func (s *Service) syncTarget(
 			syncedFiles = append(syncedFiles, file.RelativePath)
 		}
 		composeDir := path.Dir(path.Join("/", filepath.ToSlash(sync.ComposePath)))
+		// The stack saves its override as compose.override.yaml: also write it under its own name to the stack source
+		// and clone working dir so COMPOSE_FILE resolves identical content on first deploy and later redeploys.
+		if !sync.SyncDirectory && source.overrideFileName != "" && source.overrideFileName != projects.DefaultComposeOverrideFileName {
+			overrideBytes := []byte(kit.FromPtr(source.overrideContent))
+			swarmFiles = append(swarmFiles, types.SwarmSyncFile{RelativePath: source.overrideFileName, Content: overrideBytes})
+			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, source.overrideFileName), overrideBytes, acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
+				return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to write compose override file", writeErr)
+			}
+		}
 		if !sync.SyncDirectory && sync.EnvContent != nil {
 			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, ".env"), []byte(kit.FromPtr(source.envContent)), acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
 				return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to write sync environment variables", writeErr)
@@ -380,9 +412,21 @@ func (s *Service) syncTarget(
 			// Neither the repository nor the sync supplies variables, so the stack's saved .env stays in effect.
 			KeepSavedEnv: source.envContent == nil,
 		}
-		if _, deployErr := s.swarmService.DeployStack(stageCtx, sync.EnvironmentID, request); deployErr != nil {
+		started := time.Now()
+		model, deployErr := s.swarmService.DeployStack(stageCtx, sync.EnvironmentID, request)
+		var failure string
+		if deployErr != nil {
+			failure = deployErr.Error()
+		}
+		sync.Deployment = source.deployment(sync, &types.NotificationDispatchDeployment{
+			Project: sync.ProjectName,
+			Elapsed: time.Since(started).Round(time.Millisecond).String(),
+			Failure: failure,
+		})
+		if deployErr != nil {
 			return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to deploy swarm stack", deployErr)
 		}
+		sync.DeployedServices = projectInternal.NewGitOpsDeployment(model)
 		result.Message = fmt.Sprintf("Successfully deployed swarm stack %s from %s", sync.ProjectName, sync.ComposePath)
 	case source.pull != nil:
 		if project, syncedFiles, _, changed, err = s.syncProjectDirectory(stageCtx, sync, syncFiles, source.pull, actor); err != nil {
@@ -405,7 +449,7 @@ func (s *Service) syncTarget(
 	return project, syncedFiles, changed, nil
 }
 
-func (s *Service) deployOnce(ctx context.Context, sync *projectpkg.GitOpsSync, project *projectpkg.Project, actor types.Actor, source *preparedSyncSource) error {
+func (s *Service) deployOnce(ctx context.Context, sync *projectInternal.GitOpsSync, project *projectInternal.Project, actor types.Actor, source *preparedSyncSource) error {
 	revision, err := json.Marshal(syncRevision{Commit: source.commitHash})
 	if err != nil {
 		return err
@@ -430,7 +474,7 @@ func (s *Service) deployOnce(ctx context.Context, sync *projectpkg.GitOpsSync, p
 	if progressErr := jobcontext.Progress(ctx, target); progressErr != nil {
 		return progressErr
 	}
-	deployErr := s.redeployIfRunningAfterSync(ctx, sync, project, actor)
+	deployErr := s.redeployIfRunningAfterSync(ctx, sync, project, actor, source)
 	// Interrupted mid-deploy, its effects are unknown, so the deploy stays running for the replay to refuse.
 	if ctx.Err() != nil {
 		return cmp.Or(deployErr, ctx.Err())
@@ -439,7 +483,7 @@ func (s *Service) deployOnce(ctx context.Context, sync *projectpkg.GitOpsSync, p
 	return errors.Join(deployErr, jobcontext.Progress(ctx, target))
 }
 
-func (s *Service) prepareSyncSource(ctx context.Context, sync *projectpkg.GitOpsSync, result *types.GitOpsSyncResult, actor types.Actor, pinned string) (*preparedSyncSource, error) {
+func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.GitOpsSync, result *types.GitOpsSyncResult, actor types.Actor, pinned string) (*preparedSyncSource, error) {
 	repository := sync.Repository
 	if repository == nil {
 		return nil, s.failSync(ctx, result, sync, actor, "Repository not found", errors.New("repository not found"))
@@ -449,7 +493,13 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectpkg.GitOps
 		return nil, s.failSync(ctx, result, sync, actor, "Failed to get authentication config", err)
 	}
 	// Replaying a pinned revision needs full history.
-	repoPath, err := s.repoService.Clone(ctx, repository.URL, sync.Branch, authConfig, kit.Ternary(pinned == "", 1, 0))
+	depth := 1
+	if pinned != "" {
+		depth = 0
+	} else if sync.ChangedFilesOnly {
+		depth = 32
+	}
+	repoPath, err := s.repoService.Clone(ctx, repository.URL, sync.Branch, authConfig, depth)
 	if err != nil {
 		// Anything but a rejected or missing repository is worth another attempt.
 		if !errors.Is(err, transport.ErrAuthenticationRequired) && !errors.Is(err, transport.ErrAuthorizationFailed) && !errors.Is(err, transport.ErrRepositoryNotFound) {
@@ -459,26 +509,37 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectpkg.GitOps
 	}
 	source := &preparedSyncSource{repoPath: repoPath, replay: pinned != ""}
 
-	source.commitHash, err = s.repoService.GetCurrentCommit(ctx, repoPath)
+	repo, err := goGit.PlainOpen(repoPath)
 	if err != nil {
-		slog.WarnContext(ctx, "Failed to get commit hash", "error", err)
+		return source, s.failSync(ctx, result, sync, actor, "Failed to open repository", err)
 	}
-	if pinned != "" && pinned != source.commitHash {
-		repo, openErr := git.PlainOpen(repoPath)
-		if openErr != nil {
-			return source, s.failSync(ctx, result, sync, actor, "Failed to open repository", openErr)
+	defer func() { _ = repo.Close() }()
+	head, err := repo.Head()
+	if err != nil {
+		return source, s.failSync(ctx, result, sync, actor, "GitOps source revision is unavailable", err)
+	}
+	hash := head.Hash()
+	if pinned != "" && pinned != hash.String() {
+		var ok bool
+		hash, ok = plumbing.FromHex(pinned)
+		if !ok || hash.IsZero() {
+			return source, s.failSync(ctx, result, sync, actor, "Invalid pinned revision", git.ErrInvalidCommit)
 		}
 		tree, treeErr := repo.Worktree()
 		if treeErr != nil {
 			return source, s.failSync(ctx, result, sync, actor, "Failed to open repository worktree", treeErr)
 		}
-		if checkoutErr := tree.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(pinned)}); checkoutErr != nil {
+		if checkoutErr := tree.Checkout(&goGit.CheckoutOptions{Hash: hash}); checkoutErr != nil {
 			return source, s.failSync(ctx, result, sync, actor, "Failed to check out revision "+pinned, checkoutErr)
 		}
-		source.commitHash = pinned
 	}
-	if source.commitHash == "" {
-		return source, s.failSync(ctx, result, sync, actor, "GitOps source revision is unavailable", errors.New("GitOps source revision is unavailable"))
+	source.commitHash = hash.String()
+	if commit, loadErr := repo.CommitObject(hash); loadErr == nil {
+		source.commitMessage, _, _ = strings.Cut(strings.TrimSpace(commit.Message), "\n")
+		if sync.ChangedFilesOnly && unaffected(ctx, repo, commit, sync) {
+			result.Success, result.Skipped, result.Message = true, true, "No managed files changed"
+			return source, nil
+		}
 	}
 	revision, err := json.Marshal(syncRevision{Commit: source.commitHash})
 	if err != nil {
@@ -522,7 +583,7 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectpkg.GitOps
 	return source, nil
 }
 
-func (s *Service) resolveSyncOverride(ctx context.Context, sync *projectpkg.GitOpsSync, source *preparedSyncSource) error {
+func (s *Service) resolveSyncOverride(ctx context.Context, sync *projectInternal.GitOpsSync, source *preparedSyncSource) error {
 	if overridePath := strings.TrimSpace(sync.ComposeOverridePath); overridePath != "" {
 		if !s.repoService.FileExists(ctx, source.repoPath, overridePath) {
 			return errors.New("compose override file not found: " + overridePath)
@@ -553,14 +614,10 @@ func (s *Service) resolveSyncOverride(ctx context.Context, sync *projectpkg.GitO
 	return nil
 }
 
-func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult, source *preparedSyncSource) (*projectpkg.Project, bool, error) {
+func (s *Service) syncComposeFile(
+	ctx context.Context, sync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult, source *preparedSyncSource,
+) (*projectInternal.Project, bool, error) {
 	slog.InfoContext(ctx, "Using single file sync mode", "syncId", sync.ID, "composePath", sync.ComposePath)
-	// Files referenced through COMPOSE_FILE or COMPOSE_ENV_FILES never reach a single-file project.
-	if projects.ComposeEnvRequiresDirectorySync(sync.ComposePath, source.overrideFileName, source.envContent) {
-		return nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
-			errors.New("the synced .env references additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
-	}
-
 	if projectID := kit.FromPtr(sync.ProjectID); projectID != "" {
 		project, found, err := s.projectService.FindProjectByID(ctx, projectID)
 		if err != nil {
@@ -580,8 +637,9 @@ func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSy
 	}
 
 	// The non-suffixing create: a name collision means the binding is broken, never a "-N" duplicate.
-	project, err := s.projectService.CreateProject(ctx, projectpkg.CreateProjectOptions{
+	project, err := s.projectService.CreateProject(ctx, projectInternal.CreateProjectOptions{
 		EnvContent:      source.envContent,
+		GitOpsSync:      sync,
 		Actor:           actor,
 		Name:            sync.ProjectName,
 		ComposeContent:  source.composeContent,
@@ -596,12 +654,6 @@ func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSy
 	if err != nil {
 		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to create project", err)
 	}
-	if err = s.db.WithContext(ctx).Model(&projectpkg.GitOpsSync{}).Where("id = ?", sync.ID).Update("project_id", project.ID).Error; err != nil {
-		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to update sync with project ID", err)
-	}
-	if err = s.db.WithContext(ctx).Model(&projectpkg.Project{}).Where("id = ?", project.ID).Update("gitops_managed_by", sync.ID).Error; err != nil {
-		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to mark project as GitOps-managed", err)
-	}
 	if _, _, err = s.projectService.ApplyGitSyncProjectFiles(ctx, project.ID, source.composeContent, source.envContent, source.overrideContent, source.overrideFileName, actor); err != nil {
 		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to sync project env files", err)
 	}
@@ -609,7 +661,7 @@ func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSy
 	return project, true, nil
 }
 
-func (s *Service) shouldRedeploy(ctx context.Context, sync *projectpkg.GitOpsSync, projectID string) bool {
+func (s *Service) shouldRedeploy(ctx context.Context, sync *projectInternal.GitOpsSync, projectID string) bool {
 	switch sync.EffectiveRedeployPolicy() {
 	case types.GitOpsRedeployPolicyNever:
 		return false
@@ -620,7 +672,7 @@ func (s *Service) shouldRedeploy(ctx context.Context, sync *projectpkg.GitOpsSyn
 	}
 }
 
-func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectpkg.GitOpsSync, project *projectpkg.Project, actor types.Actor) error {
+func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectInternal.GitOpsSync, project *projectInternal.Project, actor types.Actor, source *preparedSyncSource) error {
 	policy := sync.EffectiveRedeployPolicy()
 	if policy == types.GitOpsRedeployPolicyNever {
 		if sync.PendingRedeploy {
@@ -635,7 +687,8 @@ func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectp
 	switch {
 	case running || policy == types.GitOpsRedeployPolicyAlways || sync.PendingRedeploy:
 		slog.InfoContext(ctx, "Redeploying project after Git sync", "projectName", project.Name, "projectId", project.ID, "wasRunning", running, "pending", sync.PendingRedeploy)
-		redeployErr := s.projectService.RedeployProject(ctx, project.ID, actor, &types.ProjectDeployOptions{Build: true})
+		redeployErr := s.projectService.RedeployProject(ctx, projectInternal.RedeployRequest{ProjectID: project.ID, Actor: actor, Options: &types.ProjectDeployOptions{Build: true}, Sync: sync})
+		sync.Deployment = source.deployment(sync, sync.Deployment)
 		if redeployErr == nil || errors.Is(redeployErr, common.ErrSelfRedeployBlocked) {
 			if clearErr := s.setPendingRedeploy(ctx, sync.ID, false); clearErr != nil {
 				slog.WarnContext(ctx, "Failed to clear pending redeploy after Git sync", "error", clearErr, "syncId", sync.ID)
@@ -653,7 +706,7 @@ func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectp
 	return nil
 }
 
-func (s *Service) pullImagesAfterSync(ctx context.Context, project *projectpkg.Project, actor types.Actor) error {
+func (s *Service) pullImagesAfterSync(ctx context.Context, project *projectInternal.Project, actor types.Actor) error {
 	slog.InfoContext(ctx, "Pulling project images after Git sync (no redeploy)", "projectName", project.Name, "projectId", project.ID)
 	if pullErr := s.projectService.PullProjectImages(ctx, project.ID, io.Discard, actor, nil); pullErr != nil {
 		slog.ErrorContext(ctx, "failed to pull project images after Git sync", "error", pullErr, "projectId", project.ID)
@@ -667,42 +720,103 @@ func (s *Service) projectRunning(ctx context.Context, projectID string) bool {
 		return false
 	}
 	details, err := s.projectService.GetProjectDetails(ctx, projectID, types.ProjectDetailsOptions{})
-	return err == nil && (details.Status == string(projectpkg.ProjectStatusRunning) || details.Status == string(projectpkg.ProjectStatusPartiallyRunning))
+	return err == nil && (details.Status == string(projectInternal.ProjectStatusRunning) || details.Status == string(projectInternal.ProjectStatusPartiallyRunning))
 }
 
 func (s *Service) setPendingRedeploy(ctx context.Context, id string, pending bool) error {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return s.db.WithContext(writeCtx).Model(&projectpkg.GitOpsSync{}).Where("id = ?", id).Update("pending_redeploy", pending).Error
+	return s.db.WithContext(writeCtx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", id).Update("pending_redeploy", pending).Error
 }
 
-func (s *Service) updateSyncStatus(ctx context.Context, id, status, errorMsg, commitHash string, syncedFiles []string) {
-	updates := map[string]any{
-		"last_sync_at":     time.Now(),
-		"last_sync_status": status,
-		"last_sync_error":  kit.Ternary[any](errorMsg != "", errorMsg, nil),
+// Hash only the delivered payload; local overrides, reserved env files and bind mounts are not Git-owned.
+func (s *Service) managedHashes(ctx context.Context, project *projectInternal.Project, source *preparedSyncSource, files []projects.SyncFile, previous map[string]string) map[string]string {
+	hashes := make(map[string]string, len(files))
+	if len(files) == 0 && project != nil {
+		compose, err := s.projectService.ResolveProjectComposeFile(ctx, project)
+		if err != nil {
+			return nil
+		}
+		hashes[filepath.Base(compose)] = kit.SHA256Hex([]byte(source.composeContent))
+		if source.overrideFileName != "" {
+			hashes[source.overrideFileName] = kit.SHA256Hex([]byte(kit.FromPtr(source.overrideContent)))
+		}
 	}
+	// A previously managed file may now be a directory containing delivered files.
+	if len(files) > 0 {
+		for name := range previous {
+			hashes[name] = ""
+		}
+	}
+	for _, file := range files {
+		if slices.Contains(projects.ReservedRootEnvFiles, file.RelativePath) {
+			continue
+		}
+		for dir := path.Dir(file.RelativePath); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			delete(hashes, dir)
+		}
+		hashes[file.RelativePath] = kit.SHA256Hex(file.Content)
+	}
+	if project == nil {
+		// Swarm persists canonical filenames even when the repository uses other names.
+		hashes[projects.DefaultComposeFileName] = kit.SHA256Hex([]byte(source.composeContent))
+		if content := kit.FromPtr(source.overrideContent); content != "" {
+			hashes[projects.DefaultComposeOverrideFileName] = kit.SHA256Hex([]byte(content))
+			if source.overrideFileName != "" {
+				hashes[source.overrideFileName] = hashes[projects.DefaultComposeOverrideFileName]
+			}
+		}
+	}
+	// The reverse: a previously managed directory may now be a delivered file.
+	for name, hash := range hashes {
+		for dir := path.Dir(name); hash == "" && dir != "." && dir != "/"; dir = path.Dir(dir) {
+			if hashes[dir] != "" {
+				delete(hashes, name)
+				break
+			}
+		}
+	}
+	return hashes
+}
+
+func (s *Service) updateSyncStatus(ctx context.Context, sync *projectInternal.GitOpsSync, status, errorMsg, commitHash string, syncedFiles []string, hashes map[string]string) {
+	fields := []string{"LastSyncAt", "LastSyncStatus", "LastSyncError", "Drift"}
 	if commitHash != "" {
-		updates["last_sync_commit"] = commitHash
+		fields = append(fields, "LastSyncCommit")
 	}
 	if syncedFiles != nil {
-		updates["synced_files"] = projectpkg.EncodeSyncedFiles(syncedFiles)
+		fields = append(fields, "SyncedFiles")
+		if status == "success" {
+			fields = append(fields, "ManagedHashes")
+			if sync.TargetType == "swarm_stack" {
+				fields = append(fields, "DeployedServices")
+			}
+		}
+	}
+	updates := projectInternal.GitOpsSync{
+		LastSyncAt:       new(time.Now()),
+		LastSyncStatus:   &status,
+		LastSyncError:    kit.Ternary(errorMsg != "", &errorMsg, nil),
+		LastSyncCommit:   &commitHash,
+		SyncedFiles:      projectInternal.EncodeSyncedFiles(syncedFiles),
+		ManagedHashes:    hashes,
+		DeployedServices: sync.DeployedServices,
 	}
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := s.db.WithContext(writeCtx).Model(&projectpkg.GitOpsSync{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-		slog.ErrorContext(ctx, "Failed to update sync status", "error", err, "syncId", id)
+	if err := s.db.WithContext(writeCtx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", sync.ID).Select(fields).Updates(updates).Error; err != nil {
+		slog.ErrorContext(ctx, "Failed to update sync status", "error", err, "syncId", sync.ID)
 	}
 }
 
-func (s *Service) failSync(ctx context.Context, result *types.GitOpsSyncResult, sync *projectpkg.GitOpsSync, actor types.Actor, message string, err error) error {
+func (s *Service) failSync(ctx context.Context, result *types.GitOpsSyncResult, sync *projectInternal.GitOpsSync, actor types.Actor, message string, err error) error {
 	errMsg := err.Error()
 	result.Message = message
 	result.Error = &errMsg
-	s.updateSyncStatus(ctx, sync.ID, "failed", errMsg, "", nil)
+	s.updateSyncStatus(ctx, sync, "failed", errMsg, "", nil, nil)
 	s.logError(ctx, sync, actor, errMsg)
 	if errors.Is(err, common.ErrGitOpsSyncProjectBindingBroken) {
-		if disableErr := s.db.WithContext(ctx).Model(&projectpkg.GitOpsSync{}).Where("id = ?", sync.ID).Update("auto_sync", false).Error; disableErr != nil {
+		if disableErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", sync.ID).Update("auto_sync", false).Error; disableErr != nil {
 			slog.ErrorContext(ctx, "Failed to disable GitOps auto-sync after broken project binding", "syncId", sync.ID, "error", disableErr)
 		}
 		sync.AutoSync = false
@@ -713,18 +827,25 @@ func (s *Service) failSync(ctx context.Context, result *types.GitOpsSyncResult, 
 
 func (s *Service) syncProjectDirectory(
 	ctx context.Context,
-	sync *projectpkg.GitOpsSync,
+	sync *projectInternal.GitOpsSync,
 	syncFiles []projects.SyncFile,
 	pull *PullRequest,
 	actor types.Actor,
-) (*projectpkg.Project, []string, bool, bool, error) {
+) (*projectInternal.Project, []string, bool, bool, error) {
 	projectsDir, err := s.projectService.GetProjectsDirectory(ctx)
 	if err != nil {
 		return nil, nil, false, false, fmt.Errorf("failed to get projects directory: %w", err)
 	}
 	stageLogical, err := acfs.Root{Path: projectsDir}.MkdirTemp(ctx, "/", ".gitops-sync-stage-*")
 	if err != nil {
-		return nil, nil, false, false, fmt.Errorf("failed to create staging directory: %w", err)
+		// acfs reports the path relative to the projects directory, so a bare error reads like a write to the filesystem root.
+		if errors.Is(err, os.ErrPermission) {
+			return nil, nil, false, false, fmt.Errorf(
+				"failed to create staging directory: projects directory %s is not writable by the runtime user (uid %d, gid %d); fix its ownership or set PUID/PGID to a user that can write to it: %w",
+				projectsDir, os.Geteuid(), os.Getegid(), err,
+			)
+		}
+		return nil, nil, false, false, fmt.Errorf("failed to create staging directory in projects directory %s: %w", projectsDir, err)
 	}
 	stage := &stagedDirectorySync{
 		stagePath:       filepath.Join(projectsDir, filepath.FromSlash(strings.TrimPrefix(stageLogical, "/"))),
@@ -758,7 +879,7 @@ func (s *Service) syncProjectDirectory(
 			slog.WarnContext(ctx, "dropping reserved Arcane env file from git payload; will be re-derived from override merge", "path", file.RelativePath)
 		}
 	}
-	if sync.EnvContent != nil {
+	if sync.EnvContent != nil && strings.TrimSpace(sync.ComposeOverridePath) == "" {
 		merged, mergeErr := projects.BuildEffectiveEnvContent(kit.FromPtr(stage.gitEnvContent), *sync.EnvContent, nil)
 		if mergeErr != nil {
 			return nil, nil, false, false, fmt.Errorf("failed to merge sync environment variables: %w", mergeErr)
@@ -770,6 +891,12 @@ func (s *Service) syncProjectDirectory(
 		return nil, nil, false, false, err
 	}
 	if stage.project != nil {
+		project, unlock, lockErr := s.projectService.LockMutableProjectWorkspace(ctx, "sync git project directory", stage.project.ID)
+		if lockErr != nil {
+			return nil, nil, false, false, lockErr
+		}
+		defer unlock()
+		stage.project = project
 		if prepareErr := prepareStageFromProject(ctx, projectsDir, stage); prepareErr != nil {
 			return nil, nil, false, false, prepareErr
 		}
@@ -830,9 +957,9 @@ func prepareStageFromProject(ctx context.Context, projectsDir string, stage *sta
 	return nil
 }
 
-func (s *Service) seedStageEnvFromCandidateDir(ctx context.Context, sync *projectpkg.GitOpsSync, projectsDir, stagePath string) error {
+func (s *Service) seedStageEnvFromCandidateDir(ctx context.Context, sync *projectInternal.GitOpsSync, projectsDir, stagePath string) error {
 	candidatePath := filepath.Join(projectsDir, projects.SanitizeProjectName(sync.ProjectName))
-	entry, err := (acfs.Host{}).Stat(ctx, candidatePath, acfstypes.StatOptions{FollowFinal: true})
+	entry, err := (acfs.Host{}).Stat(ctx, candidatePath, acfs.StatOptions{FollowFinal: true})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -857,7 +984,7 @@ func (s *Service) seedStageEnvFromCandidateDir(ctx context.Context, sync *projec
 	return nil
 }
 
-func (s *Service) DirectoryProject(ctx context.Context, sync *projectpkg.GitOpsSync) (*projectpkg.Project, error) {
+func (s *Service) DirectoryProject(ctx context.Context, sync *projectInternal.GitOpsSync) (*projectInternal.Project, error) {
 	projectID := kit.FromPtr(sync.ProjectID)
 	if projectID != "" {
 		project, found, err := s.projectService.FindProjectByID(ctx, projectID)
@@ -881,12 +1008,12 @@ func (s *Service) DirectoryProject(ctx context.Context, sync *projectpkg.GitOpsS
 	return project, err
 }
 
-func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSync) (*projectpkg.Project, error) {
-	var managed []projectpkg.Project
+func (s *Service) recoverProject(ctx context.Context, sync *projectInternal.GitOpsSync) (*projectInternal.Project, error) {
+	var managed []projectInternal.Project
 	if err := s.db.WithContext(ctx).Where("gitops_managed_by = ?", sync.ID).Find(&managed).Error; err != nil {
 		return nil, fmt.Errorf("failed to list GitOps-managed projects for sync %s: %w", sync.ID, err)
 	}
-	var recovered []projectpkg.Project
+	var recovered []projectInternal.Project
 	for i := range managed {
 		if err := s.projectService.EnsureProjectPathUnderRoot(ctx, &managed[i]); err != nil {
 			return nil, err
@@ -926,7 +1053,7 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 			continue
 		}
 		candidatePath := filepath.Join(projectsDir, entry.Name)
-		composeEntry, statErr := acfs.Root{Path: projectsDir}.Stat(ctx, path.Join(entry.Path, composeFileName), acfstypes.StatOptions{FollowFinal: true})
+		composeEntry, statErr := acfs.Root{Path: projectsDir}.Stat(ctx, path.Join(entry.Path, composeFileName), acfs.StatOptions{FollowFinal: true})
 		switch {
 		case statErr == nil && !composeEntry.IsDirectory:
 			matches = append(matches, candidatePath)
@@ -942,7 +1069,7 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 		return nil, fmt.Errorf("multiple candidate project directories match sync %s; refusing automatic relink", sync.ID)
 	}
 
-	var project projectpkg.Project
+	var project projectInternal.Project
 	err = s.db.WithContext(ctx).Where("path = ?", matches[0]).First(&project).Error
 	if err == nil {
 		if ensureErr := s.projectService.EnsureProjectPathUnderRoot(ctx, &project); ensureErr != nil {
@@ -954,18 +1081,18 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 		return nil, fmt.Errorf("failed to get project by path %s: %w", matches[0], err)
 	}
 
-	project = projectpkg.Project{
+	project = projectInternal.Project{
 		Name:            sync.ProjectName,
 		DirName:         new(filepath.Base(matches[0])),
 		Path:            matches[0],
-		Status:          projectpkg.ProjectStatusUnknown,
+		Status:          projectInternal.ProjectStatusUnknown,
 		StatusReason:    new("Project recovered from existing GitOps-managed directory"),
 		GitOpsManagedBy: &sync.ID,
 	}
 	if project.ServiceCount, err = s.projectService.CountServicesFromCompose(ctx, project); err != nil {
 		slog.WarnContext(ctx, "Failed to count services while recovering GitOps project", "syncId", sync.ID, "path", matches[0], "error", err)
 	}
-	if createErr := s.projectService.CreateGitOpsManagedProject(ctx, projectpkg.GitOpsProjectRequest{
+	if createErr := s.projectService.CreateGitOpsManagedProject(ctx, projectInternal.GitOpsProjectRequest{
 		Sync:      sync,
 		Project:   &project,
 		SkipEvent: true,
@@ -975,12 +1102,26 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 	return &project, nil
 }
 
-func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpkg.GitOpsSync, repoPath string) ([]projects.SyncFile, error) {
+func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectInternal.GitOpsSync, source *preparedSyncSource) ([]projects.SyncFile, error) {
 	slog.InfoContext(ctx, "Starting directory walk", "syncId", sync.ID, "composePath", sync.ComposePath)
 
-	maxFiles, maxTotalSize, maxBinarySize := s.limits(ctx, sync)
-
-	walkResult, err := s.repoService.WalkDirectory(ctx, repoPath, sync.ComposePath, maxFiles, maxTotalSize, maxBinarySize)
+	composeFileName := filepath.Base(sync.ComposePath)
+	selectedOverride := sync.TargetType != "swarm_stack" && strings.TrimSpace(sync.ComposeOverridePath) != ""
+	envContent := source.envContent
+	var excluded []string
+	if selectedOverride {
+		var selectionErr error
+		envContent, excluded, selectionErr = projects.SelectSyncOverride(envContent, composeFileName, source.overrideFileName)
+		if selectionErr != nil {
+			return nil, fmt.Errorf("select compose override: %w", selectionErr)
+		}
+	}
+	walkResult, err := s.repoService.WalkDirectory(ctx, source.repoPath, sync.ComposePath, git.DirectoryWalkOptions{
+		Exclude:       excluded,
+		MaxFiles:      sync.MaxSyncFiles,
+		MaxTotalSize:  sync.MaxSyncTotalSize,
+		MaxBinarySize: sync.MaxSyncBinarySize,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to walk directory: %w", err)
 	}
@@ -993,16 +1134,18 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 
 	// WalkDirectory roots the walk at filepath.Dir(sync.ComposePath), so the
 	// compose file is always emitted at the top level as filepath.Base(sync.ComposePath).
-	composeFileName := filepath.Base(sync.ComposePath)
 	composeFound := false
-
-	syncFiles := make([]projects.SyncFile, len(walkResult.Files))
-	for i, f := range walkResult.Files {
-		syncFiles[i] = projects.SyncFile{
+	usePreparedEnv := selectedOverride && envContent != nil
+	syncFiles := make([]projects.SyncFile, 0, len(walkResult.Files))
+	for _, f := range walkResult.Files {
+		if usePreparedEnv && f.RelativePath == projects.EffectiveEnvFileName {
+			continue
+		}
+		syncFiles = append(syncFiles, projects.SyncFile{
 			RelativePath: f.RelativePath,
 			Content:      f.Content,
 			Executable:   f.Executable,
-		}
+		})
 		if f.RelativePath == composeFileName {
 			composeFound = true
 		}
@@ -1012,6 +1155,19 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 		return nil, fmt.Errorf("compose file %s not found in walked directory", composeFileName)
 	}
 
+	if selectedOverride {
+		content := kit.FromPtr(source.overrideContent)
+		if sync.MaxSyncFiles > 0 && walkResult.TotalFiles >= sync.MaxSyncFiles {
+			return nil, fmt.Errorf("file count limit exceeded (max %d files)", sync.MaxSyncFiles)
+		}
+		if sync.MaxSyncTotalSize > 0 && walkResult.TotalSize+int64(len(content)) > sync.MaxSyncTotalSize {
+			return nil, fmt.Errorf("total size limit exceeded (max %d bytes)", sync.MaxSyncTotalSize)
+		}
+		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: source.overrideFileName, Content: []byte(content)})
+	}
+	if usePreparedEnv {
+		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: projects.EffectiveEnvFileName, Content: []byte(*envContent)})
+	}
 	return syncFiles, nil
 }
 
@@ -1030,7 +1186,7 @@ func (s *Service) applyDirectorySync(ctx context.Context, targetPath string, sta
 			if slices.Contains(stage.syncedFiles, removed) {
 				continue
 			}
-			if _, statErr := (acfs.Root{Path: targetPath}).Stat(ctx, "/"+removed, acfstypes.StatOptions{}); statErr == nil {
+			if _, statErr := (acfs.Root{Path: targetPath}).Stat(ctx, "/"+removed, acfs.StatOptions{}); statErr == nil {
 				return "", "", fmt.Errorf("failed to remove %s from the project", removed)
 			}
 		}
@@ -1049,7 +1205,7 @@ func (s *Service) applyDirectorySync(ctx context.Context, targetPath string, sta
 	return s.projectService.ApplyGitSyncEnvToDirectory(ctx, targetPath, projectRoot, stage.gitEnvContent)
 }
 
-func (s *Service) createDirectorySyncProject(ctx context.Context, sync *projectpkg.GitOpsSync, stage *stagedDirectorySync, actor types.Actor) (*projectpkg.Project, error) {
+func (s *Service) createDirectorySyncProject(ctx context.Context, sync *projectInternal.GitOpsSync, stage *stagedDirectorySync, actor types.Actor) (*projectInternal.Project, error) {
 	projectsDir, err := s.projectService.GetProjectsDirectory(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects directory: %w", err)
@@ -1092,16 +1248,16 @@ func (s *Service) createDirectorySyncProject(ctx context.Context, sync *projectp
 		return nil, fmt.Errorf("failed to set project directory permissions: %w", chmodErr)
 	}
 
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		Name:         sync.ProjectName,
 		DirName:      new(folderName),
 		Path:         projectPath,
-		Status:       projectpkg.ProjectStatusStopped,
+		Status:       projectInternal.ProjectStatusStopped,
 		ServiceCount: stage.serviceCount,
 		RunningCount: 0,
 	}
 
-	if createGitOpsManagedProjectErr := s.projectService.CreateGitOpsManagedProject(ctx, projectpkg.GitOpsProjectRequest{
+	if createGitOpsManagedProjectErr := s.projectService.CreateGitOpsManagedProject(ctx, projectInternal.GitOpsProjectRequest{
 		Sync:    sync,
 		Project: project,
 		Actor:   actor,
@@ -1113,7 +1269,7 @@ func (s *Service) createDirectorySyncProject(ctx context.Context, sync *projectp
 	return project, nil
 }
 
-func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectpkg.GitOpsSync, stage *stagedDirectorySync) (*projectpkg.Project, error) {
+func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectInternal.GitOpsSync, stage *stagedDirectorySync) (*projectInternal.Project, error) {
 	project := stage.project
 	projectPath := filepath.Clean(project.Path)
 	existed := true
@@ -1122,17 +1278,12 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectp
 		return nil, fmt.Errorf("failed to get projects directory: %w", rootErr)
 	}
 	if stage.partial {
-		unlock, lockErr := s.projectService.LockProject(ctx, "pull git changes", project.ID)
-		if lockErr != nil {
-			return nil, lockErr
-		}
-		defer unlock()
 		if verifyErr := verifyPullExpectations(ctx, projectPath, stage.expected); verifyErr != nil {
 			return nil, verifyErr
 		}
 	}
 
-	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, acfstypes.StatOptions{FollowFinal: true}); err == nil {
+	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, acfs.StatOptions{FollowFinal: true}); err == nil {
 		if !entry.IsDirectory {
 			return nil, fmt.Errorf("project path is not a directory: %s", projectPath)
 		}
@@ -1189,7 +1340,7 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectp
 		return nil, restore(fmt.Errorf("failed to promote staged project directory: %w", err))
 	}
 
-	if err := s.db.WithContext(ctx).Model(&projectpkg.Project{}).Where("id = ?", project.ID).Updates(map[string]any{
+	if err := s.db.WithContext(ctx).Model(&projectInternal.Project{}).Where("id = ?", project.ID).Updates(map[string]any{
 		"service_count":     stage.serviceCount,
 		"gitops_managed_by": sync.ID,
 		"updated_at":        time.Now(),
@@ -1203,7 +1354,7 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectp
 func verifyPullExpectations(ctx context.Context, projectPath string, expected map[string]string) error {
 	var changed []string
 	root := acfs.Root{Path: projectPath}
-	visit := func(child acfstypes.Entry) error {
+	visit := func(child acfs.Entry) error {
 		if _, planned := expected[strings.TrimPrefix(child.Path, "/")]; !child.IsDirectory && !planned {
 			changed = append(changed, strings.TrimPrefix(child.Path, "/"))
 		}
@@ -1213,7 +1364,7 @@ func verifyPullExpectations(ctx context.Context, projectPath string, expected ma
 		content, err := root.ReadFile(ctx, "/"+file)
 		switch {
 		case errors.Is(err, acfs.ErrIsDirectory):
-			if _, walkErr := root.Walk(ctx, "/"+file, acfstypes.WalkOptions{}, visit); walkErr != nil {
+			if _, walkErr := root.Walk(ctx, "/"+file, acfs.WalkOptions{}, visit); walkErr != nil {
 				return fmt.Errorf("failed to inspect %s before pulling: %w", file, walkErr)
 			}
 		case errors.Is(err, syscall.ENOTDIR):

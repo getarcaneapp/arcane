@@ -2,12 +2,14 @@ package types
 
 import (
 	"cmp"
+	"regexp"
 	"strings"
 	"time"
 )
 
 type (
 	VersionInfo struct {
+		SignInProvider   string   `json:"signInProvider,omitempty"`
 		CurrentVersion   string   `json:"currentVersion"`
 		CurrentTag       string   `json:"currentTag,omitempty"`
 		CurrentDigest    string   `json:"currentDigest,omitempty"`
@@ -24,6 +26,8 @@ type (
 		ReleaseNotes     string   `json:"releaseNotes,omitempty"`
 		ReleasedAt       string   `json:"releasedAt,omitempty"`
 		EnabledFeatures  []string `json:"enabledFeatures,omitempty"`
+		Buildables       []string `json:"buildables,omitempty"`
+		DigestPinned     bool     `json:"digestPinned,omitempty"`
 		IsSemverVersion  bool     `json:"isSemverVersion"`
 		IsStableVersion  bool     `json:"isStableVersion"`
 		UpdateAvailable  bool     `json:"updateAvailable"`
@@ -43,8 +47,20 @@ type (
 	}
 )
 
+var exactReleaseTagPattern = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+].*)?$`)
+
 func (i *VersionInfo) AlreadyOnNewest() bool {
 	if i == nil || i.UpdateAvailable {
+		return false
+	}
+
+	currentTag := strings.TrimSpace(i.CurrentTag)
+	currentVersion := strings.TrimPrefix(strings.TrimSpace(i.CurrentVersion), "v")
+	newestVersion := strings.TrimPrefix(strings.TrimSpace(i.NewestVersion), "v")
+	// Mutable channel tags (e.g. :next, :latest) and digest-pinned refs pull in place and ignore NewestVersion;
+	// exact release tags (or unknown tags) move to NewestVersion, so matching digests on an old tag do not mean current.
+	tracksReleaseTag := !i.DigestPinned && (currentTag == "" || exactReleaseTagPattern.MatchString(currentTag))
+	if tracksReleaseTag && newestVersion != "" && currentVersion != newestVersion {
 		return false
 	}
 
@@ -56,8 +72,8 @@ func (i *VersionInfo) AlreadyOnNewest() bool {
 	switch {
 	case cmp.Or(currentDigest, newestDigest) != "":
 		return currentDigest == newestDigest
-	case i.NewestVersion != "":
-		return strings.TrimPrefix(i.NewestVersion, "v") == strings.TrimPrefix(i.CurrentVersion, "v")
+	case newestVersion != "":
+		return tracksReleaseTag && currentVersion == newestVersion
 	default:
 		return false
 	}

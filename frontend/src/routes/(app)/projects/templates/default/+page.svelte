@@ -8,6 +8,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ComposeTemplateEditor from '#lib/components/compose-template-editor.svelte';
 	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -17,7 +18,7 @@
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		createTemplateContentSchema,
-		getTemplateEditorSaveState,
+		hasTemplateEditorErrors,
 		resetTemplateEditorFields,
 		runTemplateEditorSave
 	} from '#lib/utils/template-editor.js';
@@ -54,13 +55,12 @@
 	const hasChanges = $derived(
 		form.inputs.composeContent.value !== originalComposeContent || form.inputs.envContent.value !== originalEnvContent
 	);
-	const saveState = $derived(getTemplateEditorSaveState(validation, hasChanges));
-	const validationState = $derived(saveState.validationState);
-	const canSave = $derived(saveState.canSave);
+	useUnsavedChangesGuard(() => hasChanges);
+	const canSave = $derived(hasChanges && !hasTemplateEditorErrors(validation));
 
 	async function handleSave() {
 		await runTemplateEditorSave({
-			validationState,
+			validationState: validation,
 			validate: form.validate,
 			save: ({ composeContent, envContent }) => templateService.saveDefaultTemplates(composeContent, envContent),
 			failureMessage: m.templates_save_failed(),
@@ -106,7 +106,7 @@
 	}
 </script>
 
-<div class="container mx-auto flex h-full min-h-0 max-w-full flex-col gap-6 overflow-hidden p-2 pb-10 sm:p-6 sm:pb-10">
+<div class="flex h-full min-h-0 flex-col gap-6 overflow-hidden pb-10">
 	<div class="space-y-3 sm:space-y-4">
 		<ArcaneButton action="base" tone="ghost" onclick={() => goto(resolve('/(app)/projects/templates'))} class="w-fit gap-2">
 			<ArrowLeftIcon class="size-4" />

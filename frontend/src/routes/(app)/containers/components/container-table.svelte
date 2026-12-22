@@ -7,9 +7,10 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
+	import type { GroupedData, SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -18,6 +19,7 @@
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
+	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -35,6 +37,7 @@
 		ImagesIcon,
 		NetworksIcon,
 		ProjectsIcon,
+		EnvironmentsIcon,
 		InspectIcon,
 		UpdateIcon,
 		RedeployIcon,
@@ -42,21 +45,35 @@
 		ZapIcon,
 		AlertIcon,
 		InfoIcon,
-		HealthIcon
+		HealthIcon,
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { invalidateContainerUpdateQueries } from '#lib/query/containers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
-	import { COMPOSE_PROJECT_LABEL, getContainerIpAddresses, getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import {
+		COMPOSE_PROJECT_LABEL,
+		SWARM_TASK_LABEL,
+		getContainerIpAddresses,
+		getThemedIconUrl,
+		parseImageRef
+	} from '#lib/utils/docker.js';
+	import {
+		type EnvironmentPage,
+		type EnvironmentRow,
+		environmentName,
+		hasShownPermission,
+		rowKey
+	} from '#lib/utils/environments.js';
+	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
@@ -69,7 +86,6 @@
 		getContainerDisplayName,
 		getProjectName,
 		getStateBadgeVariant,
-		getUsageTone,
 		getContainerStatusLabel,
 		type ActionStatus
 	} from '../container-table.helpers';
@@ -89,7 +105,6 @@
 		containers,
 		selectedIds = $bindable(),
 		requestOptions = $bindable(),
-		groupByProject = $bindable(false),
 		withoutFilters = false,
 		loading = false,
 		onRetry,
@@ -99,8 +114,7 @@
 		scope: string;
 		containers: ContainerPage;
 		selectedIds: string[];
-		requestOptions: SearchPaginationSortRequest;
-		groupByProject?: boolean;
+		requestOptions: ContainerListRequestOptions;
 		withoutFilters?: boolean;
 		loading?: boolean;
 		onRetry: () => Promise<unknown>;
@@ -124,14 +138,7 @@
 		() => environmentStore.shown.map((env) => env.id),
 		() => {
 			if (!updateTableMounted || scope !== environmentStore.shownKey) return;
-			for (const listScope of listScopes(environmentStore.shown.map((env) => env.id))) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(listScope) });
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(listScope) });
-			}
-			for (const env of environmentStore.shown) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.containers.environment(env.id) });
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.environment(env.id) });
-			}
+			void invalidateContainerUpdateQueries(queryClient, 'containers');
 		}
 	);
 
@@ -143,9 +150,10 @@
 
 	const resourceRefreshIntervalMs = 5000;
 	const resourcePoller = new ContainerResourcePoller(resourceRefreshIntervalMs);
+	const ENVIRONMENT_GROUP_PREFIX = 'environment:';
 	const defaultSort: SortState = { column: 'created', direction: 'desc' };
 
-	function isResourceSort(sort: SearchPaginationSortRequest['sort']): boolean {
+	function isResourceSort(sort: ContainerListRequestOptions['sort']): boolean {
 		return sort?.column === 'cpuUsage' || sort?.column === 'memoryUsage';
 	}
 
@@ -160,7 +168,7 @@
 		return requestOptions;
 	});
 
-	function withSupportedSort(next: SearchPaginationSortRequest): SearchPaginationSortRequest {
+	function withSupportedSort(next: ContainerListRequestOptions): ContainerListRequestOptions {
 		if (containers.resourceSortSupported === true || !isResourceSort(next?.sort)) return next;
 		tablePreferences?.persistSort(defaultSort);
 		return {
@@ -179,9 +187,7 @@
 		requestKey: 'includeInternal' | 'includeHidden',
 		value: boolean
 	) {
-		const currentSetting = (customSettings[settingsKey] as boolean) ?? false;
-		const currentRequest = requestOptions?.[requestKey] ?? false;
-		if (value === currentSetting && value === currentRequest) return;
+		if (value === requestOptions[requestKey]) return;
 
 		customSettings = { ...customSettings, [settingsKey]: value };
 		tablePreferences?.persistCustomSettings(customSettings);
@@ -225,11 +231,9 @@
 		persistSort(sort: SortState | undefined): void;
 	}>();
 	let customSettings = $state<Record<string, unknown>>({});
-	let showInternal = $derived.by(() => {
-		return (customSettings['showInternalContainers'] as boolean) ?? false;
-	});
-	let showHidden = $derived((customSettings['showHiddenContainers'] as boolean) ?? false);
+	const groupByProject = $derived(requestOptions.groupByProject === true);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
+	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
 	let hideExposedPorts = $derived.by(() => {
 		return (customSettings['hideExposedPorts'] as boolean) ?? false;
 	});
@@ -243,6 +247,19 @@
 			items: group.items
 		})) ?? null
 	);
+	const tableGroupedRows = $derived.by((): GroupedData<ContainerRow>[] | null => {
+		if (groupByProject) return backendGroupedRows;
+		if (!groupByEnvironment) return null;
+		// Keyed by id: environment names are not unique.
+		return Array.from(
+			Map.groupBy(containers.data ?? [], (row) => row.environmentId),
+			([environmentId, items]) => ({
+				groupName: `${ENVIRONMENT_GROUP_PREFIX}${environmentId}`,
+				label: environmentName(environmentId),
+				items
+			})
+		);
+	});
 
 	const shouldConnect = $derived.by(() => {
 		if (!resourcesCurrent || resourceSortActive) {
@@ -250,7 +267,9 @@
 		}
 		const cpuVisible = columnVisibility['cpuUsage'] !== false;
 		const memoryVisible = columnVisibility['memoryUsage'] !== false;
-		const statsVisible = cpuVisible || memoryVisible || viewMode === 'grid';
+		// The network columns and card fields are hidden by default.
+		const networkVisible = ['networkRx', 'networkTx'].some((id) => columnVisibility[id] === true || mobileFieldVisibility[id]);
+		const statsVisible = cpuVisible || memoryVisible || networkVisible || viewMode === 'grid';
 
 		if (!statsVisible) {
 			return new Set<string>();
@@ -270,7 +289,7 @@
 			showSwarmTaskHostnames &&
 			resourcesCurrent &&
 			!loading &&
-			item.labels?.['com.docker.swarm.task.id'] &&
+			item.labels?.[SWARM_TASK_LABEL] &&
 			hasPermission('containers:read', item.environmentId)
 		) {
 			return hostnames.watch(item);
@@ -293,6 +312,14 @@
 
 	const activeUpdateKeys = $derived(activityStore.activeUpdateKeys);
 
+	function networkRateLabel(item: ContainerSummary, field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'): string {
+		if (item.state !== 'running') return m.common_na();
+		const rate = (resourceSortActive ? item.resourceSample : statsManager.getSample(rowKey(item)))?.[field];
+		if (rate !== undefined) return m.bytes_per_second({ value: bytes.format(rate) ?? '' });
+		if (resourceSortActive ? !item.resourceSample : statsManager.hasError(rowKey(item))) return m.common_unavailable();
+		return '—';
+	}
+
 	function getRowActionStatus(item: ContainerRow): ActionStatus {
 		return actionStatus[rowKey(item)] || (activeUpdateKeys.has(`${item.environmentId}:${item.id}`) ? 'updating' : '');
 	}
@@ -312,32 +339,25 @@
 	const canConvertToCompose = $derived(
 		hasShownPermission('projects:create') && settingsStore.current?.experimentalFeaturesEnabled === true
 	);
-	const selectedEnvironmentIds = $derived(
-		new Set(containers.data?.filter((c) => selectedIds?.includes(rowKey(c))).map((c) => c.environmentId))
-	);
+	const updatableIds = $derived(new Set(containers.data.filter((c) => c.updateInfo?.hasUpdate).map(rowKey)));
+	const selectedUpdatableIds = $derived(selectedIds.filter((id) => updatableIds.has(id)));
+	const selectedContainers = $derived.by(() => {
+		if (!selectedIds.length) return [];
+		const ids = new Set(selectedIds);
+		return containers.data.filter((c) => ids.has(rowKey(c)));
+	});
+	const selectedEnvironmentIds = $derived(new Set(selectedContainers.map((c) => c.environmentId)));
 
-	function handleBulkConvert(ids: string[]) {
-		const convertible = (containers.data ?? []).filter((c) => ids.includes(rowKey(c)) && !c.labels?.[COMPOSE_PROJECT_LABEL]);
+	function handleBulkConvert() {
+		const convertible = selectedContainers.filter((c) => !c.labels?.[COMPOSE_PROJECT_LABEL]);
 		if (convertible.length === 0) return;
 		const fromEnv = encodeURIComponent(convertible[0]!.environmentId);
 		goto(resolve(`/(app)/projects/new?fromContainers=${convertible.map((c) => c.id).join(',')}&fromEnv=${fromEnv}`));
 	}
 
-	function filterUpdatableContainerIds() {
-		return selectedIds?.filter((id) => {
-			const container = containers.data?.find((c) => rowKey(c) === id);
-			return container?.updateInfo?.hasUpdate;
-		});
-	}
-
 	function handleSelectedBulkUpdate(ids: string[]) {
-		const validUpdateIds = filterUpdatableContainerIds();
-
-		if (!validUpdateIds?.length) {
-			return;
-		}
-
-		handleBulkUpdate(validUpdateIds, ids);
+		if (!selectedUpdatableIds.length) return;
+		handleBulkUpdate(selectedUpdatableIds, ids);
 	}
 
 	// Mounted only while a row is targeted, so each open gets fresh state.
@@ -354,22 +374,6 @@
 		tablePreferencesReady = ready;
 		if (!ready || wasReady) return;
 
-		const persistedInternal = (customSettings['showInternalContainers'] as boolean) ?? false;
-		const persistedHidden = (customSettings['showHiddenContainers'] as boolean) ?? false;
-		const includeFlagsChanged =
-			persistedInternal !== (requestOptions?.includeInternal ?? false) ||
-			persistedHidden !== (requestOptions?.includeHidden ?? false);
-		const persistedGroupByProject = (customSettings['groupByProject'] as boolean) ?? false;
-		groupByProject = persistedGroupByProject;
-
-		if (includeFlagsChanged || persistedGroupByProject) {
-			requestOptions = {
-				...requestOptions,
-				includeInternal: persistedInternal,
-				includeHidden: persistedHidden,
-				pagination: { page: 1, limit: getCurrentLimit() }
-			};
-		}
 		requestOptions = withSupportedSort(requestOptions);
 	}
 
@@ -386,13 +390,20 @@
 	});
 
 	function setGroupByProject(value: boolean) {
-		customSettings = { ...customSettings, groupByProject: value };
+		// The two groupings are mutually exclusive.
+		customSettings = { ...customSettings, groupByProject: value, ...(value && { groupByEnvironment: false }) };
 		tablePreferences?.persistCustomSettings(customSettings);
-		groupByProject = value;
 		requestOptions = {
 			...requestOptions,
+			groupByProject: value,
 			pagination: { page: 1, limit: getCurrentLimit() }
 		};
+	}
+
+	function setGroupByEnvironment(value: boolean) {
+		if (value && groupByProject) setGroupByProject(false);
+		customSettings = { ...customSettings, groupByEnvironment: value };
+		tablePreferences?.persistCustomSettings(customSettings);
 	}
 
 	function toggleGroup(groupName: string) {
@@ -450,7 +461,33 @@
 			card: 'meter',
 			cell: MemoryCell
 		},
-		{ accessorKey: 'status', title: m.common_status(), card: 'footerEnd', cell: StatusCell },
+		{
+			id: 'networkRx',
+			accessorFn: (row) => row.resourceSample?.networkRxBytesPerSecond,
+			title: m.network_received(),
+			sortable: false,
+			align: 'center',
+			card: 'field',
+			cell: NetworkRxCell,
+			hidden: true
+		},
+		{
+			id: 'networkTx',
+			accessorFn: (row) => row.resourceSample?.networkTxBytesPerSecond,
+			title: m.network_sent(),
+			sortable: false,
+			align: 'center',
+			card: 'field',
+			cell: NetworkTxCell,
+			hidden: true
+		},
+		{
+			accessorKey: 'status',
+			title: m.common_status(),
+			card: 'footerEnd',
+			cell: StatusCell,
+			filterOptions: containerStatusFilters
+		},
 		{
 			accessorKey: 'networkSettings',
 			id: 'ipAddress',
@@ -498,6 +535,8 @@
 		{ id: 'updates', label: m.updates(), defaultVisible: true },
 		{ id: 'cpuUsage', label: m.cpu_usage(), defaultVisible: false },
 		{ id: 'memoryUsage', label: m.memory_usage(), defaultVisible: false },
+		{ id: 'networkRx', label: m.network_received(), defaultVisible: false },
+		{ id: 'networkTx', label: m.network_sent(), defaultVisible: false },
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'image', label: m.common_image(), defaultVisible: true },
 		{
@@ -524,12 +563,10 @@
 				icon: PlayIcon
 			});
 		}
-		if (canUpdateContainers && filterUpdatableContainerIds()?.length > 0) {
+		if (canUpdateContainers && selectedUpdatableIds.length > 0) {
 			actions.push({
 				id: 'update',
-				label: m.containers_bulk_update({
-					count: filterUpdatableContainerIds()?.length ?? 0
-				}),
+				label: m.containers_bulk_update({ count: selectedUpdatableIds.length }),
 				action: 'update',
 				onclick: handleSelectedBulkUpdate,
 				loading: isBulkLoading.update,
@@ -591,8 +628,8 @@
 		return actions;
 	});
 
-	function getGroupIcon(_groupName: string) {
-		return ProjectsIcon;
+	function getGroupIcon(groupName: string) {
+		return groupName.startsWith(ENVIRONMENT_GROUP_PREFIX) ? EnvironmentsIcon : ProjectsIcon;
 	}
 
 	function getGroupName(item: ContainerRow): string {
@@ -612,7 +649,7 @@
 {/if}
 
 {#snippet IPAddressCell({ item, view }: { item: ContainerSummary; view: TableViewMode })}
-	{@const ipAddresses = getContainerIpAddresses(item)}
+	{const ipAddresses = $derived(getContainerIpAddresses(item))}
 	{#if view === 'grid'}
 		<span class="font-mono">{ipAddresses.length > 0 ? ipAddresses.join(', ') : m.common_na()}</span>
 	{:else if ipAddresses.length > 0}
@@ -657,8 +694,8 @@
 	percent: number | undefined;
 	unavailable: boolean;
 })}
-	{@const stopped = item.state !== 'running'}
-	{@const meterValue = stopped ? 0 : Math.min(100, percent ?? 0)}
+	{const stopped = $derived(item.state !== 'running')}
+	{const meterValue = $derived(stopped ? 0 : Math.min(100, percent ?? 0))}
 	<div class="flex min-w-0 flex-col gap-2">
 		<div class="flex items-baseline justify-between gap-2 text-xs">
 			<span class="truncate text-muted-foreground">{title}</span>
@@ -698,9 +735,11 @@
 
 {#snippet MemoryCell({ item, view }: { item: ContainerSummary; view: TableViewMode })}
 	{#if view === 'grid'}
-		{@const memoryData = resourceSortActive
-			? { usage: item.resourceSample?.memoryUsageBytes, limit: item.resourceSample?.memoryLimitBytes }
-			: statsManager.getMemoryUsage(rowKey(item))}
+		{const memoryData = $derived(
+			resourceSortActive
+				? { usage: item.resourceSample?.memoryUsageBytes, limit: item.resourceSample?.memoryLimitBytes }
+				: statsManager.getMemoryUsage(rowKey(item))
+		)}
 		{@render UsageTile({
 			item,
 			title: m.memory_usage(),
@@ -716,7 +755,7 @@
 			type="memory"
 		/>
 	{:else}
-		{@const memoryData = statsManager.getMemoryUsage(rowKey(item))}
+		{const memoryData = $derived(statsManager.getMemoryUsage(rowKey(item)))}
 		<ContainerStatsCell
 			value={memoryData?.usage}
 			limit={memoryData?.limit}
@@ -725,6 +764,14 @@
 			type="memory"
 		/>
 	{/if}
+{/snippet}
+
+{#snippet NetworkRxCell({ item }: { item: ContainerSummary })}
+	<span class="text-sm whitespace-nowrap tabular-nums">{networkRateLabel(item, 'networkRxBytesPerSecond')}</span>
+{/snippet}
+
+{#snippet NetworkTxCell({ item }: { item: ContainerSummary })}
+	<span class="text-sm whitespace-nowrap tabular-nums">{networkRateLabel(item, 'networkTxBytesPerSecond')}</span>
 {/snippet}
 
 {#snippet PortsCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
@@ -739,21 +786,21 @@
 {/snippet}
 
 {#snippet StatusCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const healthMatch = item.status?.match(HEALTH_SUFFIX)}
-	{@const health = healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined}
+	{const healthMatch = $derived(item.status?.match(HEALTH_SUFFIX))}
+	{const health = $derived(healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined)}
 	<span class="inline-flex min-w-0 items-center gap-1.5">
 		{#if view === 'grid'}
 			<ClockIcon class="size-3.5 shrink-0" />
 		{:else if health}
-			<HealthIcon class="size-4 shrink-0 {health.class}" aria-label={health.label()} />
+			<HealthIcon class="size-4 shrink-0 {health.class}" aria-hidden={false} aria-label={health.label()} />
 		{/if}
 		<span class="truncate">{item.status?.replace(HEALTH_SUFFIX, '')}</span>
 	</span>
 {/snippet}
 
 {#snippet HealthIndicator(item: ContainerRow)}
-	{@const healthMatch = item.status?.match(HEALTH_SUFFIX)}
-	{@const health = healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined}
+	{const healthMatch = $derived(item.status?.match(HEALTH_SUFFIX))}
+	{const health = $derived(healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined)}
 	{#if health}
 		<span class="inline-flex items-center gap-1 text-xs font-medium {health.class}">
 			<HealthIcon class="size-4 shrink-0" />
@@ -763,7 +810,7 @@
 {/snippet}
 
 {#snippet NameBadges(item: ContainerRow)}
-	{@const quadletHref = quadletUnitHref(item.labels, item.environmentId)}
+	{const quadletHref = $derived(quadletUnitHref(item.labels, item.environmentId))}
 	{#if item.hidden}
 		<Badge variant="gray" size="sm">{m.hidden()}</Badge>
 	{/if}
@@ -775,14 +822,16 @@
 {/snippet}
 
 {#snippet NameCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const dockerName = getContainerDisplayName(item)}
-	{@const name = displayedContainerName(item)}
-	{@const iconUrl = getThemedIconUrl(item, mode.current)}
-	{@const projectLabel = groupByProject ? undefined : item.labels?.[COMPOSE_PROJECT_LABEL]}
-	{@const iconVariant = getContainerIconVariant(item.state)}
-	{@const href = resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
-		containerId: item.id
-	})}
+	{const dockerName = $derived(getContainerDisplayName(item))}
+	{const name = $derived(displayedContainerName(item))}
+	{const iconUrl = $derived(getThemedIconUrl(item, mode.current))}
+	{const projectLabel = $derived(groupByProject ? undefined : item.labels?.[COMPOSE_PROJECT_LABEL])}
+	{const iconVariant = $derived(getContainerIconVariant(item.state))}
+	{const href = $derived(
+		resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
+			containerId: item.id
+		})
+	)}
 	{#if view === 'grid'}
 		<div class="flex min-w-0 items-center gap-3">
 			<IconImage
@@ -829,8 +878,9 @@
 					class="block w-0 min-w-full truncate font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
 					title={item.image}
 					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
-					>{item.image}</a
 				>
+					{item.image}
+				</a>
 			</div>
 		</div>
 	{/if}
@@ -841,7 +891,7 @@
 {/snippet}
 
 {#snippet StateCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const status = getRowActionStatus(item)}
+	{const status = $derived(getRowActionStatus(item))}
 	<div class="flex items-center gap-2">
 		{#if status === 'updating'}
 			<Badge variant="primary" minWidth="20" beam>{getActionStatusMessage(status)}</Badge>
@@ -912,7 +962,7 @@
 {/snippet}
 
 {#snippet ContainerUpdateItem(item: ContainerRow)}
-	{@const imageRef = parseImageRef(item.image)}
+	{const imageRef = $derived(parseImageRef(item.image))}
 	<ImageUpdateItem
 		updateInfo={item.updateInfo}
 		imageId={item.imageId}
@@ -1053,6 +1103,20 @@
 				icon: ClockIcon,
 				iconVariant: 'purple' as const,
 				show: mobileFieldVisibility['memoryUsage'] ?? false
+			},
+			{
+				label: m.network_received(),
+				getValue: (item: ContainerSummary) => networkRateLabel(item, 'networkRxBytesPerSecond'),
+				icon: NetworksIcon,
+				iconVariant: 'sky' as const,
+				show: mobileFieldVisibility['networkRx'] ?? false
+			},
+			{
+				label: m.network_sent(),
+				getValue: (item: ContainerSummary) => networkRateLabel(item, 'networkTxBytesPerSecond'),
+				icon: NetworksIcon,
+				iconVariant: 'sky' as const,
+				show: mobileFieldVisibility['networkTx'] ?? false
 			}
 		]}
 		footer={(mobileFieldVisibility['created'] ?? false)
@@ -1070,13 +1134,13 @@
 
 {#snippet RowActions({ item, view }: { item: ContainerRow; view?: TableViewMode })}
 	{#if resourcesCurrent}
-		{@const status = actionStatus[rowKey(item)]}
-		{@const envId = item.environmentId}
-		{@const inlineStateActions = view === 'grid' || (view === 'list' && columnVisibility['state'] !== false)}
+		{const status = $derived(actionStatus[rowKey(item)])}
+		{const envId = $derived(item.environmentId)}
+		{const inlineStateActions = $derived(view === 'grid' || (view === 'list' && columnVisibility['state'] !== false))}
 		{#if view === 'grid'}
 			{@render StateActions(item, getRowActionStatus(item))}
 		{/if}
-		<RowActionsMenu name={getContainerDisplayName(item)}>
+		<RowActionsMenu resource={{ type: 'container', id: item.id, envId: item.environmentId }} name={getContainerDisplayName(item)}>
 			<DropdownMenu.Item
 				onclick={() =>
 					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}
@@ -1247,9 +1311,10 @@
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
-	groupedRows={groupByProject ? backendGroupedRows : null}
+	viewActions={GroupByMenu}
+	groupedRows={tableGroupedRows}
 	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
-	groupIcon={groupByProject ? getGroupIcon : undefined}
+	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}
 	groupCollapsedState={collapsedGroups}
 	onGroupToggle={toggleGroup}
 >
@@ -1259,9 +1324,6 @@
 </ArcaneTable>
 
 {#snippet CustomViewOptions()}
-	<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
-		{m.containers_group_by_project()}
-	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
 		checked={showSwarmTaskHostnames}
 		aria-label={m.show_swarm_task_hostnames()}
@@ -1277,13 +1339,13 @@
 		</span>
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
-		checked={showInternal}
+		checked={requestOptions.includeInternal}
 		onCheckedChange={(v) => setIncludeFlag('showInternalContainers', 'includeInternal', !!v)}
 	>
 		{`${m.common_show()} ${m.internal()} ${m.containers()}`}
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
-		checked={showHidden}
+		checked={requestOptions.includeHidden}
 		onCheckedChange={(v) => setIncludeFlag('showHiddenContainers', 'includeHidden', !!v)}
 	>
 		{`${m.common_show()} ${m.hidden()} ${m.containers()}`}
@@ -1297,6 +1359,31 @@
 	>
 		{m.containers_hide_unexposed_ports()}
 	</DropdownMenu.CheckboxItem>
+{/snippet}
+
+{#snippet GroupByMenu()}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<ArcaneButton
+					{...props}
+					action="base"
+					tone="ghost"
+					icon={LayersIcon}
+					customLabel={m.group_by()}
+					class="border border-input hover:bg-card/60 hover:text-inherit"
+				/>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end">
+			<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
+				{m.project()}
+			</DropdownMenu.CheckboxItem>
+			<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
+				{m.environment()}
+			</DropdownMenu.CheckboxItem>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
 {/snippet}
 
 {#if killTarget}

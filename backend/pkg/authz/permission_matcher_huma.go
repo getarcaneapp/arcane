@@ -42,7 +42,7 @@ func (m *PermissionMatcher) CollectFromHumaAPI(humaAPI huma.API) {
 				continue
 			}
 			if aggregate, _ := op.Metadata[MetaEnvironmentAggregate].(bool); aggregate {
-				m.aggregates[method+" "+suffix] = struct{}{}
+				m.aggregates[method+" "+strings.Join(templateSegments(suffix), "/")] = struct{}{}
 			}
 			param, hasParam := op.Metadata[MetaActionParam].(string)
 			perms, hasPerms := op.Metadata[MetaActionPermissions].(map[string]string)

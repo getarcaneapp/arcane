@@ -29,15 +29,15 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	usergroup "getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/ldap"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/internal/version"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	versionInternal "getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/cookie"
 	"getarcane.dev/arcane/v3/pkg/oidc"
@@ -57,14 +57,14 @@ type (
 
 	AuthService struct {
 		db                *database.DB
-		userService       *user.UserService
-		settingsService   *settings.SettingsService
-		eventService      *event.EventService
-		sessionService    *session.SessionService
-		roleService       *role.RoleService
-		ldapService       *ldap.LdapService
-		environmentLister *environment.Lister
-		versionService    *version.VersionService
+		userService       *userInternal.UserService
+		settingsService   *settingsInternal.SettingsService
+		eventService      *eventInternal.EventService
+		sessionService    *sessionInternal.SessionService
+		roleService       *roleInternal.RoleService
+		ldapService       *ldapInternal.LdapService
+		environmentLister *environmentInternal.Lister
+		versionService    *versionInternal.VersionService
 		signingKey        *mldsa.PrivateKey
 		config            *config.Config
 		tokens            *TokenCache
@@ -79,15 +79,15 @@ type (
 		fx.In
 
 		DB                *database.DB
-		UserService       *user.UserService
-		SettingsService   *settings.SettingsService
-		EventService      *event.EventService
-		SessionService    *session.SessionService
-		RoleService       *role.RoleService
-		LdapService       *ldap.LdapService
-		EnvironmentLister *environment.Lister
+		UserService       *userInternal.UserService
+		SettingsService   *settingsInternal.SettingsService
+		EventService      *eventInternal.EventService
+		SessionService    *sessionInternal.SessionService
+		RoleService       *roleInternal.RoleService
+		LdapService       *ldapInternal.LdapService
+		EnvironmentLister *environmentInternal.Lister
 		TokenCache        *TokenCache
-		VersionService    *version.VersionService
+		VersionService    *versionInternal.VersionService
 		Config            *config.Config
 	}
 
@@ -108,7 +108,6 @@ var (
 	ErrLocalAuthDisabled  = errors.New("local authentication is disabled")
 	ErrOidcAuthDisabled   = errors.New("OIDC authentication is disabled")
 	ErrMFARequired        = errors.New("multi-factor authentication is required")
-	ErrUserDisabled       = common.Classify(common.ErrForbidden, errors.New("user account is disabled"))
 
 	ErrPasswordChangeRequired = common.Classify(common.ErrForbidden, errors.New("password change required"))
 
@@ -212,13 +211,13 @@ func (s *AuthService) IsOidcEnabled() bool {
 	return s.settingsService.GetSettingsConfig().OidcEnabled.IsTrue()
 }
 
-func (s *AuthService) GetOidcConfig(ctx context.Context) (*settings.OidcConfig, error) {
+func (s *AuthService) GetOidcConfig(ctx context.Context) (*settingsInternal.OidcConfig, error) {
 	appSettings := s.settingsService.GetSettingsConfig()
 	if !appSettings.OidcEnabled.IsTrue() || (appSettings.OidcClientId.Value == "" && appSettings.OidcIssuerUrl.Value == "") {
 		return nil, ErrOidcAuthDisabled
 	}
 
-	return &settings.OidcConfig{
+	return &settingsInternal.OidcConfig{
 		ClientID:                    appSettings.OidcClientId.Value,
 		ClientSecret:                appSettings.OidcClientSecret.Value,
 		IssuerURL:                   appSettings.OidcIssuerUrl.Value,
@@ -233,7 +232,7 @@ func (s *AuthService) GetOidcConfig(ctx context.Context) (*settings.OidcConfig, 
 	}, nil
 }
 
-func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, password string) (*user.User, error) {
+func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, password string) (*userInternal.User, error) {
 	localSettings := s.settingsService.GetSettingsConfig()
 	localEnabled := localSettings.AuthLocalEnabled.IsTrue()
 	ldapEnabled := localSettings.LdapEnabled.IsTrue()
@@ -261,8 +260,9 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 		}
 	}
 
-	ldapID := kit.Ternary(ldapEnabled, kit.FromPtr(localUser).LdapID, nil)
-	localHash := kit.Ternary(localEnabled && ldapID == nil, kit.FromPtr(localUser).PasswordHash, "")
+	isServiceAccount := localUser != nil && localUser.IsServiceAccount
+	ldapID := kit.Ternary(ldapEnabled && !isServiceAccount, kit.FromPtr(localUser).LdapID, nil)
+	localHash := kit.Ternary(localEnabled && !isServiceAccount && ldapID == nil, kit.FromPtr(localUser).PasswordHash, "")
 	dummyHash, err := s.dummyPasswordHash(ctx)
 	if err != nil {
 		return nil, err
@@ -270,7 +270,7 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 	passwordErr := s.userService.ValidatePassword(ctx, cmp.Or(localHash, dummyHash), password)
 	if ldapID != nil {
 		passwordErr = s.ldapService.Authenticate(ctx, *ldapID, password)
-		if passwordErr != nil && !errors.Is(passwordErr, ldap.ErrInvalidCredentials) {
+		if passwordErr != nil && !errors.Is(passwordErr, ldapInternal.ErrInvalidCredentials) {
 			slog.ErrorContext(ctx, "LDAP login failed", "username", localUser.Username, "error", passwordErr)
 		}
 	}
@@ -278,7 +278,7 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 		return nil, ErrInvalidCredentials
 	}
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 
 	userID := localUser.ID
@@ -294,23 +294,26 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 	return localUser, nil
 }
 
-func (s *AuthService) PrepareOidcLogin(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, bool, error) {
+func (s *AuthService) PrepareOidcLogin(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*userInternal.User, bool, error) {
 	if userInfo.Subject == "" {
 		return nil, false, errors.New("missing OIDC subject identifier")
 	}
 	return s.findOrCreateOidcUser(ctx, userInfo, tokenResp)
 }
 
-func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, meta types.SessionMeta, source, mfaMethod string, eventMetadata ...database.JSON) (*TokenPair, error) {
+func (s *AuthService) CompleteLogin(ctx context.Context, localUser *userInternal.User, meta types.SessionMeta, source, mfaMethod string, eventMetadata ...database.JSON) (*TokenPair, error) {
 	if localUser == nil {
 		return nil, common.ErrUserNotFound
 	}
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
-	source = cmp.Or(strings.TrimSpace(source), session.UserSessionSourceLocal)
+	if localUser.IsServiceAccount {
+		return nil, ErrInvalidCredentials
+	}
+	source = cmp.Or(strings.TrimSpace(source), sessionInternal.UserSessionSourceLocal)
 	mfaMethod = strings.TrimSpace(mfaMethod)
-	if localUser.PasskeyMFAEnabled && source != session.UserSessionSourcePasskey && mfaMethod != session.PasskeyMFAMethod && mfaMethod != session.RecoveryCodeMFAMethod {
+	if localUser.PasskeyMFAEnabled && source != sessionInternal.UserSessionSourcePasskey && mfaMethod != sessionInternal.PasskeyMFAMethod && mfaMethod != sessionInternal.RecoveryCodeMFAMethod {
 		return nil, ErrMFARequired
 	}
 	sessionMeta := types.SessionMeta{
@@ -340,13 +343,13 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, m
 	logUserID := localUser.ID
 	logUsername := localUser.Username
 	s.runInBackground(ctx, "log_user_login", func(ctx context.Context) error {
-		return s.eventService.LogUserEvent(ctx, event.EventTypeUserLogin, logUserID, logUsername, metadata)
+		return s.eventService.LogUserEvent(ctx, eventInternal.EventTypeUserLogin, logUserID, logUsername, metadata)
 	})
 
 	return tokenPair, nil
 }
 
-func (s *AuthService) Login(ctx context.Context, username, password string, meta types.SessionMeta) (*user.User, *TokenPair, error) {
+func (s *AuthService) Login(ctx context.Context, username, password string, meta types.SessionMeta) (*userInternal.User, *TokenPair, error) {
 	localUser, err := s.AuthenticateLocalPrimary(ctx, username, password)
 	if err != nil {
 		return nil, nil, err
@@ -354,14 +357,14 @@ func (s *AuthService) Login(ctx context.Context, username, password string, meta
 	if localUser.PasskeyMFAEnabled {
 		return nil, nil, ErrMFARequired
 	}
-	tokenPair, err := s.CompleteLogin(ctx, localUser, meta, session.UserSessionSourceLocal, "")
+	tokenPair, err := s.CompleteLogin(ctx, localUser, meta, sessionInternal.UserSessionSourceLocal, "")
 	if err != nil {
 		return nil, nil, err
 	}
 	return localUser, tokenPair, nil
 }
 
-func (s *AuthService) LogLogout(ctx context.Context, localUser *user.User) {
+func (s *AuthService) LogLogout(ctx context.Context, localUser *userInternal.User) {
 	if localUser == nil {
 		return
 	}
@@ -373,11 +376,11 @@ func (s *AuthService) LogLogout(ctx context.Context, localUser *user.User) {
 	userID := localUser.ID
 	username := localUser.Username
 	s.runInBackground(ctx, "log_user_logout", func(ctx context.Context) error {
-		return s.eventService.LogUserEvent(ctx, event.EventTypeUserLogout, userID, username, metadata)
+		return s.eventService.LogUserEvent(ctx, eventInternal.EventTypeUserLogout, userID, username, metadata)
 	})
 }
 
-func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, bool, error) {
+func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*userInternal.User, bool, error) {
 	if err := normalization.Normalize(&userInfo); err != nil {
 		return nil, false, err
 	}
@@ -400,10 +403,12 @@ func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.O
 		case !userInfo.EmailVerified:
 			// Only a provider-verified email may claim an existing account.
 			return nil, false, common.Classify(common.ErrForbidden, errors.New("email not verified by OIDC provider; cannot merge accounts"))
+		case existingUser.Disabled:
+			return nil, false, common.ErrUserDisabled
 		default:
 			slog.InfoContext(ctx, "Merging OIDC account with existing user", "email", userInfo.Email, "subject", userInfo.Subject)
 			// Perform the merge atomically to avoid races when multiple OIDC subjects share the same email
-			merged, mergeErr := s.userService.AttachOidcSubjectTransactional(ctx, existingUser.ID, userInfo.Subject, func(u *user.User) {
+			merged, mergeErr := s.userService.AttachOidcSubjectTransactional(ctx, existingUser.ID, userInfo.Subject, func(u *userInternal.User) {
 				if userInfo.Name != "" && u.DisplayName == nil {
 					u.DisplayName = new(userInfo.Name)
 				}
@@ -434,23 +439,15 @@ func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.O
 	return created, true, nil
 }
 
-func (s *AuthService) createOidcUser(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, error) {
+func (s *AuthService) createOidcUser(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*userInternal.User, error) {
 	username, err := s.resolveOidcUsername(ctx, userInfo)
 	if err != nil {
 		return nil, err
 	}
 
-	var displayName *string
-	switch {
-	case userInfo.Name != "":
-		displayName = new(userInfo.Name)
-	case userInfo.GivenName != "" || userInfo.FamilyName != "":
-		displayName = new(strings.TrimSpace(fmt.Sprintf("%s %s", userInfo.GivenName, userInfo.FamilyName)))
-	default:
-		displayName = new(username)
-	}
+	displayName := new(cmp.Or(oidcDisplayName(userInfo), username))
 
-	localUser := &user.User{
+	localUser := &userInternal.User{
 		ID:            uuid.New().String(),
 		Username:      username,
 		DisplayName:   displayName,
@@ -485,35 +482,45 @@ func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.Oi
 	// CreateUser trims usernames; check availability using the same value.
 	username := strings.TrimSpace(cmp.Or(userInfo.PreferredUsername, generateUsernameFromEmail(userInfo.Email, userInfo.Subject)))
 
-	if _, lookupErr := s.userService.GetUserByUsername(ctx, username); errors.Is(lookupErr, common.ErrUserNotFound) {
-		return username, nil
-	} else if lookupErr != nil {
-		return "", lookupErr
-	}
-
 	base := uniqueOidcUsername(username, userInfo.Subject)
-	unique := base
-	for i := 2; ; i++ {
-		_, candidateErr := s.userService.GetUserByUsername(ctx, unique)
-		if errors.Is(candidateErr, common.ErrUserNotFound) {
-			slog.InfoContext(ctx, "OIDC username already taken by an existing account; assigning a unique username instead",
-				"username", username, "uniqueUsername", unique, "subject", userInfo.Subject)
-			return unique, nil
+	candidate := username
+	for i := 1; ; i++ {
+		var count int64
+		if err := userInternal.WhereUsernameEqualFold(s.db.WithContext(ctx).Model(&userInternal.User{}), candidate).Count(&count).Error; err != nil {
+			return "", fmt.Errorf("failed to check OIDC username: %w", err)
 		}
-		if candidateErr != nil {
-			return "", candidateErr
+		if count == 0 {
+			if candidate != username {
+				slog.InfoContext(ctx, "OIDC username already taken by an existing account; assigning a unique username instead",
+					"username", username, "uniqueUsername", candidate, "subject", userInfo.Subject)
+			}
+			return candidate, nil
 		}
-		unique = base + "_" + strconv.Itoa(i)
+		candidate = base
+		if i > 1 {
+			candidate += "_" + strconv.Itoa(i)
+		}
 	}
 }
 
-func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, error) {
-	updated, err := s.userService.AttachOidcSubjectTransactional(ctx, localUser.ID, userInfo.Subject, func(u *user.User) {
-		if userInfo.Name != "" && u.DisplayName == nil {
-			u.DisplayName = new(userInfo.Name)
+func (s *AuthService) updateOidcUser(ctx context.Context, localUser *userInternal.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*userInternal.User, error) {
+	if localUser.Disabled {
+		return nil, common.ErrUserDisabled
+	}
+	mergeAccounts := s.settingsService.GetSettingsConfig().OidcMergeAccounts.IsTrue()
+	displayName := oidcDisplayName(userInfo)
+	email := strings.TrimSpace(userInfo.Email)
+
+	updated, err := s.userService.AttachOidcSubjectTransactional(ctx, localUser.ID, userInfo.Subject, func(u *userInternal.User) {
+		if displayName != "" && displayName != kit.FromPtr(u.DisplayName) {
+			u.DisplayName = new(displayName)
 		}
-		if userInfo.Email != "" && u.Email == nil {
-			u.Email = new(userInfo.Email)
+		if email != "" && email != kit.FromPtr(u.Email) {
+			if canSyncOidcEmail(userInfo, mergeAccounts) {
+				u.Email = new(email)
+			} else if !strings.EqualFold(email, kit.FromPtr(u.Email)) {
+				slog.WarnContext(ctx, "Skipping OIDC email update because email is not verified", "userId", u.ID, "email", email)
+			}
 		}
 		s.persistOidcTokens(u, tokenResp)
 		u.LastLogin = new(time.Now())
@@ -521,6 +528,7 @@ func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, 
 	if err != nil {
 		return nil, err
 	}
+	s.tokens.InvalidateUser(updated.ID)
 	if syncErr := s.syncOidcRoleAssignments(ctx, updated, userInfo, tokenResp); syncErr != nil {
 		return nil, fmt.Errorf("failed to sync OIDC role assignments on user update: %w", syncErr)
 	}
@@ -528,7 +536,7 @@ func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, 
 }
 
 // Manual assignments are untouched.
-func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *user.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) error {
+func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *userInternal.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) error {
 	if localUser == nil {
 		return nil
 	}
@@ -540,17 +548,17 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *us
 	}
 
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, localUser.ID, role.RoleAssignmentSourceOidc, role.MappedAssignments(mappings, groups)); assignErr != nil {
+		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, localUser.ID, roleInternal.RoleAssignmentSourceOidc, roleInternal.MappedAssignments(mappings, groups)); assignErr != nil {
 			return assignErr
 		}
-		claimGroups, loadErr := usergroup.LoadClaimGroupsInDB(ctx, tx)
+		claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, tx)
 		if loadErr != nil {
 			return loadErr
 		}
-		if groupErr := usergroup.SyncUserMembershipsInDB(ctx, tx, usergroup.MembershipSync{
+		if groupErr := groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{
 			ClaimGroups: claimGroups,
 			UserID:      localUser.ID,
-			Source:      usergroup.SourceOidc,
+			Source:      groupInternal.SourceOidc,
 			Claims:      groups,
 		}); groupErr != nil {
 			return groupErr
@@ -589,7 +597,7 @@ func (s *AuthService) extractOidcGroups(_ context.Context, userInfo types.OidcUs
 	return userInfo.Groups
 }
 
-func (s *AuthService) persistOidcTokens(localUser *user.User, tokenResp *types.OidcTokenResponse) {
+func (s *AuthService) persistOidcTokens(localUser *userInternal.User, tokenResp *types.OidcTokenResponse) {
 	if tokenResp == nil {
 		return
 	}
@@ -672,7 +680,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 	if userSession.UserID != claims.UserID {
 		return nil, common.ErrInvalidToken
 	}
-	if validateActiveErr := session.ValidateActive(userSession); validateActiveErr != nil {
+	if validateActiveErr := sessionInternal.ValidateActive(userSession); validateActiveErr != nil {
 		return nil, validateActiveErr
 	}
 
@@ -680,7 +688,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 	if err != nil {
 		return nil, err
 	}
-	if localUser.Disabled {
+	if localUser.Disabled || localUser.IsServiceAccount {
 		return nil, common.ErrInvalidToken
 	}
 
@@ -692,83 +700,84 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 	return s.buildTokenPair(ctx, localUser, rotatedSession, refreshJTI)
 }
 
-func (s *AuthService) VerifyToken(ctx context.Context, accessToken string) (*user.User, string, error) {
+func (s *AuthService) VerifyToken(ctx context.Context, accessToken string) (*userInternal.User, string, string, error) {
 	tokenHash := kit.SHA256Hex(accessToken)
-	if localUser, sessionID, ok := s.tokens.lookup(tokenHash); ok {
-		return localUser, sessionID, nil
+	if localUser, sessionID, sessionSource, ok := s.tokens.lookup(tokenHash); ok {
+		return localUser, sessionID, sessionSource, nil
 	}
 	signingKey, err := s.loadSigningKey(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	claims, err := parseAccessToken(ctx, accessToken, signingKey.PublicKey())
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	return s.verifyTokenClaims(ctx, tokenHash, claims)
 }
 
-func (s *AuthService) VerifyBrowserToken(ctx context.Context, browserToken string) (*user.User, string, error) {
+func (s *AuthService) VerifyBrowserToken(ctx context.Context, browserToken string) (*userInternal.User, string, string, error) {
 	tokenHash := "browser:" + kit.SHA256Hex(browserToken)
-	if localUser, sessionID, ok := s.tokens.lookup(tokenHash); ok {
-		return localUser, sessionID, nil
+	if localUser, sessionID, sessionSource, ok := s.tokens.lookup(tokenHash); ok {
+		return localUser, sessionID, sessionSource, nil
 	}
 	algorithm, ok := signedTokenAlgorithm(browserToken)
 	if !ok {
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 	switch algorithm {
 	case jwa.HS512().String():
 		key, err := s.loadBrowserSigningKey(ctx)
 		if err != nil {
-			return nil, "", err
+			return nil, "", "", err
 		}
 		claims, err := parseBrowserToken(ctx, browserToken, key)
 		if err != nil {
-			return nil, "", err
+			return nil, "", "", err
 		}
 		return s.verifyTokenClaims(ctx, tokenHash, claims)
 	case jwa.MLDSA87().String():
 		return s.VerifyToken(ctx, browserToken)
 	default:
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 }
 
-func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, claims *accessTokenClaims) (*user.User, string, error) {
+func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, claims *accessTokenClaims) (*userInternal.User, string, string, error) {
 	gen := s.tokens.gen.Load()
 	if claims.AppVersion != "" && claims.AppVersion != config.Version {
 		slog.InfoContext(ctx, "Token version mismatch detected", "tokenVersion", claims.AppVersion, "currentVersion", config.Version, "user", claims.Username)
-		return nil, "", common.ErrTokenVersionMismatch
+		return nil, "", "", common.ErrTokenVersionMismatch
 	}
 
 	dbUser, err := s.userService.GetUserByID(ctx, claims.UserID)
 	if err != nil {
-		return nil, "", kit.Ternary[error](errors.Is(err, common.ErrUserNotFound), common.ErrInvalidToken, err)
+		return nil, "", "", kit.Ternary[error](errors.Is(err, common.ErrUserNotFound), common.ErrInvalidToken, err)
 	}
 	if dbUser.Disabled {
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 
 	userSession, err := s.sessionService.GetSessionByID(ctx, claims.SessionID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if userSession.UserID != dbUser.ID {
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
-	if validateActiveErr := session.ValidateActive(userSession); validateActiveErr != nil {
-		return nil, "", validateActiveErr
+	if validateActiveErr := sessionInternal.ValidateActive(userSession); validateActiveErr != nil {
+		return nil, "", "", validateActiveErr
 	}
 
 	s.tokens.store(gen, tokenHash, verifiedTokenEntry{
 		User:             *dbUser,
 		SessionID:        userSession.ID,
+		SessionSource:    userSession.Source,
 		TokenExpiresAt:   claims.ExpiresAt,
 		SessionExpiresAt: userSession.ExpiresAt,
 	})
 
-	return dbUser, userSession.ID, nil
+	return dbUser, userSession.ID, userSession.Source, nil
 }
 
 // CheckSessionActive fails once the session is revoked or expired, or its user is disabled or deleted.
@@ -778,17 +787,20 @@ func (s *AuthService) CheckSessionActive(ctx context.Context, userID, sessionID 
 		return err
 	}
 	if localUser.Disabled {
-		return ErrUserDisabled
+		return common.ErrUserDisabled
 	}
 	userSession, err := s.sessionService.GetSessionByID(ctx, sessionID)
 	if err != nil {
 		return err
 	}
-	return session.ValidateActive(userSession)
+	return sessionInternal.ValidateActive(userSession)
 }
 
-func (s *AuthService) RequirePasswordChanged(localUser *user.User, operationID string) error {
-	if !localUser.RequiresPasswordChange || buildables.HasBuildFeature("autologin") || slices.Contains(passwordChangeAllowedOperations, operationID) {
+func (s *AuthService) RequirePasswordChanged(localUser *userInternal.User, operationID string) error {
+	if !localUser.RequiresPasswordChange || slices.Contains(passwordChangeAllowedOperations, operationID) {
+		return nil
+	}
+	if buildables.HasBuildFeature("autologin") && s.config.AutoLoginUsername != "" && strings.EqualFold(localUser.Username, s.config.AutoLoginUsername) {
 		return nil
 	}
 	return ErrPasswordChangeRequired
@@ -800,6 +812,9 @@ func (s *AuthService) ChangePassword(ctx context.Context, req ChangePasswordRequ
 		return err
 	}
 
+	if localUser.IsServiceAccount {
+		return userInternal.ErrServiceAccountPassword
+	}
 	if localUser.PasswordHash == "" && kit.FromPtr(localUser.OidcSubjectId) != "" {
 		return common.Classify(common.ErrForbidden, errors.New("local passwords cannot be set for accounts managed by an identity provider"))
 	}
@@ -872,7 +887,7 @@ func signSessionJWT(jwtID, subject, userID, sessionID string, issuedAt, expiresA
 	return string(signed), nil
 }
 
-func userIdentityClaims(localUser *user.User) map[string]any {
+func userIdentityClaims(localUser *userInternal.User) map[string]any {
 	claims := map[string]any{}
 	if localUser.Username != "" {
 		claims[claimUsername] = localUser.Username
@@ -886,7 +901,7 @@ func userIdentityClaims(localUser *user.User) map[string]any {
 	return claims
 }
 
-func (s *AuthService) buildTokenPair(ctx context.Context, localUser *user.User, localSession *session.UserSession, refreshJTI string) (*TokenPair, error) {
+func (s *AuthService) buildTokenPair(ctx context.Context, localUser *userInternal.User, localSession *sessionInternal.UserSession, refreshJTI string) (*TokenPair, error) {
 	minutes := s.settingsService.GetSettingsConfig().AuthSessionTimeout.AsInt()
 	sessionTimeout := kit.Ternary(minutes <= 0, 60, min(max(minutes, 15), 525600))
 	now := time.Now()
@@ -932,7 +947,7 @@ func (s *AuthService) buildTokenPair(ctx context.Context, localUser *user.User, 
 	}, nil
 }
 
-func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *user.User, credentialID string, ttlSeconds int) (*TokenPair, error) {
+func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *userInternal.User, credentialID string, ttlSeconds int) (*TokenPair, error) {
 	if localUser == nil {
 		return nil, common.ErrUserNotFound
 	}
@@ -951,7 +966,7 @@ func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *user.U
 		return nil, err
 	}
 	claims := userIdentityClaims(localUser)
-	claims[claimTokenType] = session.UserSessionSourceFederated
+	claims[claimTokenType] = sessionInternal.UserSessionSourceFederated
 	claims[claimFederatedCredentialID] = credentialID
 
 	accessToken, err := signSessionJWT(localUser.ID, accessTokenSubject, localUser.ID, federatedSession.ID, now, accessTokenExpiry, claims, jwt.WithKey(jwa.MLDSA87(), signingKey))
@@ -963,6 +978,27 @@ func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *user.U
 		AccessToken: accessToken,
 		ExpiresAt:   accessTokenExpiry,
 	}, nil
+}
+
+func oidcDisplayName(userInfo types.OidcUserInfo) string {
+	if userInfo.Name != "" {
+		return userInfo.Name
+	}
+	if userInfo.GivenName != "" || userInfo.FamilyName != "" {
+		return strings.TrimSpace(userInfo.GivenName + " " + userInfo.FamilyName)
+	}
+	return ""
+}
+
+func canSyncOidcEmail(userInfo types.OidcUserInfo, mergeAccounts bool) bool {
+	if userInfo.EmailVerified {
+		return true
+	}
+	if mergeAccounts {
+		return false
+	}
+	_, claimPresent := userInfo.Extra["email_verified"]
+	return !claimPresent
 }
 
 func generateUsernameFromEmail(email, subject string) string {

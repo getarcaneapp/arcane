@@ -133,9 +133,25 @@ export interface ProjectUrl {
 	label?: string;
 }
 
+export interface ProjectRevision {
+	id: string;
+	createdAt: string;
+	createdBy: string;
+	source: 'manual' | 'image_update' | 'restore';
+}
+
+export interface ProjectRevisionDetail extends ProjectRevision {
+	composeFileName: string;
+	composeContent: string;
+	overrideFileName: string | null;
+	overrideContent: string | null;
+	restoreSupported: boolean;
+}
+
 export interface Project {
 	id: string;
 	name: string;
+	composeName?: string;
 	dirName?: string;
 	relativePath?: string;
 	projectsRoot?: string;
@@ -167,6 +183,8 @@ export interface Project {
 	runtimeServices?: ProjectRuntimeService[];
 	jobs?: ProjectJob[];
 	composeContent?: string;
+	composeHash?: string;
+	composeHistoryLimit?: number;
 	composeFileName?: string;
 	composeFiles?: string[];
 	overrideContent?: string;
@@ -187,6 +205,7 @@ export interface ProjectStatusCounts {
 export type ProjectDeployOptions = {
 	pullPolicy?: 'missing' | 'always' | 'never';
 	forceRecreate?: boolean;
+	build?: boolean;
 	removeOrphans?: boolean;
 	recreateVolumes?: boolean;
 };
@@ -246,7 +265,7 @@ export interface ProjectTransferStarted {
 	activityId: string;
 }
 
-export type ProjectVolumeKind = 'named' | 'external' | 'driverOpts';
+export type ProjectVolumeKind = 'named' | 'external' | 'driverOpts' | 'bind';
 
 export interface ProjectVolume {
 	key: string;

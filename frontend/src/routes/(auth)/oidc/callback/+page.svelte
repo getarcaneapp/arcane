@@ -62,6 +62,7 @@
 				page.data['permissionsManifestLoadFailed'] ?? false,
 				landingPage
 			) ?? requestedTarget;
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Preserve the resolved auth redirect.
 		await goto(target, { replace: true });
 	}
 
@@ -170,7 +171,11 @@
 {#if mfaChallenge}
 	<div class="flex min-h-dvh items-center justify-center p-6">
 		<div class="w-full max-w-md">
-			<MFAChallenge challenge={mfaChallenge} onComplete={completeMFA} />
+			<MFAChallenge
+				challenge={mfaChallenge}
+				onComplete={completeMFA}
+				onCancel={() => goto(resolve('/(auth)/login/[[mode]]', {}), { replace: true })}
+			/>
 		</div>
 	</div>
 {:else}

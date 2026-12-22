@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
 
-	"getarcane.dev/arcane/v3/internal/federated"
+	federatedInternal "getarcane.dev/arcane/v3/internal/federated"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 )
@@ -16,7 +16,7 @@ import (
 type (
 	playwrightHandler struct {
 		service   *PlaywrightService
-		federated *federated.FederatedCredentialService
+		federated *federatedInternal.FederatedCredentialService
 	}
 
 	createTestAPIKeysRequest struct {
@@ -32,7 +32,7 @@ type (
 	}
 )
 
-func RegisterRoutes(api huma.API, service *PlaywrightService, federatedService *federated.FederatedCredentialService) {
+func RegisterRoutes(api huma.API, service *PlaywrightService, federatedService *federatedInternal.FederatedCredentialService) {
 	handler := &playwrightHandler{
 		service:   service,
 		federated: federatedService,

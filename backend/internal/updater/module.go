@@ -59,6 +59,23 @@ func RegisterUpdater(api huma.API, updaterService *UpdaterService, appCtx handle
 	}, authz.PermImageUpdatesApply, h.RunUpdater)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "list-patch-deployments",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/updater/patches",
+		Summary:     "List patch deployments",
+		Tags:        []string{"Updater"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermImageUpdatesRead, h.ListPatchDeployments)
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "decide-patch-deployment",
+		Method:      http.MethodPost,
+		Path:        "/agents/{id}/updater/patches/{deploymentId}",
+		Summary:     "Approve, reject or roll back a patch deployment",
+		Tags:        []string{"Updater"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermImageUpdatesApply, h.DecidePatchDeployment)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "get-updater-status",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/updater/status",
@@ -78,6 +95,17 @@ func RegisterUpdater(api huma.API, updaterService *UpdaterService, appCtx handle
 		Security:    handlerutil.DefaultOperationSecurity(),
 		Metadata:    map[string]any{authz.MetaEnvironmentAggregate: true},
 	}, authz.PermImageUpdatesList, h.GetUpdaterHistory)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-updater-overview",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/updater/overview",
+		Summary:     "Get updater overview",
+		Description: "Summarize applied container updates: totals, daily trend, most updated containers and projects, and recent updates",
+		Tags:        []string{"Updater"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+		Metadata:    map[string]any{authz.MetaEnvironmentAggregate: true},
+	}, authz.PermImageUpdatesList, h.GetUpdaterOverview)
 
 	acceptedSchema := huma.SchemaFromType(api.OpenAPI().Components.Schemas, reflect.TypeFor[types.ApiResponse[types.Activity]]())
 	completedSchema := huma.SchemaFromType(api.OpenAPI().Components.Schemas, reflect.TypeFor[types.ApiResponse[*types.UpdaterResult]]())

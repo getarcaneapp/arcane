@@ -14,9 +14,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -289,9 +289,9 @@ func TestTunnelServer_resolveEnvironment_TrimsToken(t *testing.T) {
 		MTLS: NewMTLS(MTLSConfig{}),
 	})
 
-	envID, err := server.resolveEnvironment(t.Context(), "  valid-token  ")
+	identity, err := server.resolveEnvironment(t.Context(), "  valid-token  ", nil)
 	require.NoError(t, err)
-	assert.Equal(t, "env-trimmed", envID)
+	assert.Equal(t, "env-trimmed", identity.environmentID)
 	assert.Equal(t, "valid-token", resolvedToken)
 }
 
@@ -303,7 +303,7 @@ func TestTunnelServer_resolveEnvironment_Errors(t *testing.T) {
 			MTLS:            NewMTLS(MTLSConfig{}),
 			StreamWindowMiB: testStreamWindowMiB,
 		})
-		_, err := server.resolveEnvironment(t.Context(), "token")
+		_, err := server.resolveEnvironment(t.Context(), "token", nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "agent resolver is not configured")
 	})
@@ -318,7 +318,7 @@ func TestTunnelServer_resolveEnvironment_Errors(t *testing.T) {
 			MTLS: NewMTLS(MTLSConfig{}),
 		})
 
-		_, err := server.resolveEnvironment(t.Context(), "   ")
+		_, err := server.resolveEnvironment(t.Context(), "   ", nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "agent token required")
 	})

@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
-	import LogControls from '#lib/components/logs/log-controls.svelte';
-	import LogViewer from '#lib/components/logs/log-viewer.svelte';
+	import LogsPanel from '#lib/components/logs/logs-panel.svelte';
 	// Dozzle reference: the compact CPU/memory monitors in the logs header were informed
 	// by amir20/dozzle's ContainerLog.vue and MultiContainerStat.vue.
 	import { UseLogPreferences } from '#lib/hooks/use-log-preferences.svelte.js';
@@ -41,9 +40,8 @@
 	} = $props();
 
 	let isStreaming = $state(false);
-	let viewer = $state<ReturnType<typeof LogViewer>>();
+	let panel = $state<ReturnType<typeof LogsPanel>>();
 	const preferences = new UseLogPreferences();
-	let logSearchTerm = $state('');
 	let hasAutoStarted = $state(false);
 	const cpuHistory = $derived((stats?.statsHistory ?? []).map(toCPUHistoryPoint));
 	const memoryHistory = $derived((stats?.statsHistory ?? []).map(toMemoryHistoryPoint));
@@ -105,18 +103,6 @@
 		};
 	}
 
-	function handleStart() {
-		viewer?.startLogStream();
-	}
-
-	function handleStop() {
-		viewer?.stopLogStream();
-	}
-
-	async function handleRefresh() {
-		await viewer?.clearLogs({ hard: true, restart: true });
-	}
-
 	async function handleDownload() {
 		if (!containerId) return;
 		const result = await tryCatch(containerService.downloadContainerLogs(containerId, environmentId));
@@ -125,20 +111,10 @@
 		}
 	}
 
-	function handleStreamStart() {
-		isStreaming = true;
-		onStart?.();
-	}
-
-	function handleStreamStop() {
-		isStreaming = false;
-		onStop?.();
-	}
-
 	$effect(() => {
-		if (preferences.autoStartLogs && !hasAutoStarted && !isStreaming && containerId && viewer) {
+		if (preferences.autoStartLogs && !hasAutoStarted && !isStreaming && containerId && panel) {
 			hasAutoStarted = true;
-			handleStart();
+			panel.start();
 		}
 	});
 </script>
@@ -168,40 +144,21 @@
 			testId="container-log-memory-monitor"
 		/>
 	</div>
-	<div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-table-head">
-		<div class="flex h-11 shrink-0 items-center gap-2 pr-1.5 pl-3">
-			<h2 class="text-sm font-medium">{m.common_logs()}</h2>
-			<div class="ml-auto min-w-0">
-				<LogControls
-					bind:searchTerm={logSearchTerm}
-					bind:autoScroll
-					{preferences}
-					{isStreaming}
-					disabled={!containerId}
-					onStart={handleStart}
-					onStop={handleStop}
-					onRefresh={handleRefresh}
-					onDownload={handleDownload}
-				/>
-			</div>
-		</div>
-		<LogViewer
-			class="min-h-0 flex-1"
-			searchTerm={logSearchTerm}
-			bind:this={viewer}
-			bind:autoScroll
-			type="container"
-			{containerId}
-			{environmentId}
-			bind:showParsedJson={preferences.showParsedJson}
-			showStreamLabels={preferences.showStreamLabels}
-			tailLines={preferences.tailLines}
-			maxLines={500}
-			showTimestamps={preferences.showTimestamps}
-			groupAdjacentLines={true}
-			height="100%"
-			onStart={handleStreamStart}
-			onStop={handleStreamStop}
-		/>
-	</div>
+	<LogsPanel
+		bind:this={panel}
+		bind:autoScroll
+		bind:isStreaming
+		class="min-h-0 flex-1"
+		viewerClass="min-h-0 flex-1"
+		{preferences}
+		type="container"
+		{containerId}
+		{environmentId}
+		disabled={!containerId}
+		groupAdjacentLines
+		height="100%"
+		{onStart}
+		{onStop}
+		onDownload={handleDownload}
+	/>
 </div>

@@ -223,6 +223,7 @@ class AuthService extends BaseAPIService {
 
 		const user = await this.completeAuthentication(data);
 		await refreshAll();
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- The landing page is already resolved.
 		void goto(getEffectiveLandingPage());
 
 		return user;
@@ -326,8 +327,8 @@ class AuthService extends BaseAPIService {
 		return result.data;
 	}
 
-	async attemptAutoLogin(): Promise<User | null> {
-		const result = await tryCatch(this.handleResponse<AuthenticationResponse>(this.api.post('/auth/autologin')));
+	async attemptSignIn(provider: 'autologin' | 'plugins'): Promise<User | null> {
+		const result = await tryCatch(this.handleResponse<AuthenticationResponse>(this.api.post(`/auth/${provider}`)));
 		if (result.error !== null || result.data.status === 'mfa_required') return null;
 		return this.completeAuthentication(result.data);
 	}

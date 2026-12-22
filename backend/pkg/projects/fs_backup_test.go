@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 )
 
 func TestRestoreProjectUpdateBackup_UndoesRenameWhenSourceWasRecreated(t *testing.T) {
@@ -28,7 +28,7 @@ func TestRestoreProjectUpdateBackup_UndoesRenameWhenSourceWasRecreated(t *testin
 
 	require.NoError(t, RestoreProjectUpdateBackup(t.Context(), projectDir, backup))
 
-	require.NoDirExists(t, filepath.Join(projectDir, "b"))
+	require.DirNotExists(t, filepath.Join(projectDir, "b"))
 	require.FileExists(t, filepath.Join(projectDir, "a", "keep.txt"))
 }
 

@@ -44,8 +44,8 @@
 {#snippet editorStatus(className: string)}
 	{#if status}
 		<div class={cn('items-center gap-3 text-2xs whitespace-nowrap text-muted-foreground', className)}>
-			<span>{status.errors} {m.editor_errors()}</span>
-			<span>{status.warnings} {m.editor_warnings()}</span>
+			<span>{status.errors} {status.errors === 1 ? m.common_error() : m.editor_errors()}</span>
+			<span>{status.warnings} {status.warnings === 1 ? m.warning() : m.editor_warnings()}</span>
 			<span>{m.editor_schema()}: {status.schemaStatus}</span>
 			<span>{m.editor_line()} {status.cursorLine}, {m.editor_column()} {status.cursorCol}</span>
 			<span>{m.diagnostics()}: {status.diagnostics}</span>
@@ -64,7 +64,7 @@
 		<div class="flex h-10 shrink-0 items-center gap-2 px-1.5 pointer-coarse:h-touch-target">
 			<div class="scrollbar-hide flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto">
 				{#each tabs as tab (tab.key)}
-					{@const isActive = activeKey === tab.key}
+					{const isActive = $derived(activeKey === tab.key)}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
 						class={cn(

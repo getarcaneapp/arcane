@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -154,6 +154,9 @@ func TestTunnelClient_GRPC_EndToEnd(t *testing.T) {
 		return tunnels.Active(envID).IsPresent()
 	}, 5*time.Second, 20*time.Millisecond)
 	assert.Contains(t, tunnels.Active(envID).MustGet().Capabilities, tunnelCapabilityMuxWindowPrefix+"16")
+	assert.Contains(t, tunnels.Active(envID).MustGet().Capabilities, TunnelCapabilityVolumeContainerNames)
+	assert.Contains(t, tunnels.Active(envID).MustGet().Capabilities, TunnelCapabilityBuiltinVariables)
+	assert.Contains(t, tunnels.Active(envID).MustGet().Capabilities, tunnelCapabilityProjectLogResume)
 
 	proxyCtx, proxyCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer proxyCancel()

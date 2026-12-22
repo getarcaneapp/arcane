@@ -37,14 +37,12 @@
 		nodeVersion: 'v26.0.0',
 		svelteKitVersion: '3.0.0-next.1',
 		buildTime: '2026-04-15T12:00:00Z',
-		enabledFeatures: ['autologin'],
 		currentDigest: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
 		releaseUrl: 'https://github.com/getarcaneapp/arcane/releases/tag/v1.2.4'
 	} as VersionInfo;
 
 	const displayInfo = $derived(debugMode ? mockVersionInfo : versionInfo);
 
-	const enabledFeatures = $derived((displayInfo.enabledFeatures ?? []).filter(Boolean).join(', '));
 	const logoColor = $derived(resolveLogoColor(mode.current === 'dark'));
 	const branding = $derived(logoBranding());
 	const logoUrl = $derived(getApplicationLogo(false, logoColor, logoColor, branding));
@@ -81,7 +79,7 @@
 	</div>
 {/snippet}
 
-<ResponsiveDialog {open} {onOpenChange} contentClass="sm:max-w-xl">
+<ResponsiveDialog {open} {onOpenChange} contentClass="sm:max-w-2xl">
 	{#snippet title()}
 		<div class="flex items-center gap-3">
 			<img src={logoUrl} alt="Arcane" class={branding.development ? 'size-10' : 'size-7 object-contain'} />
@@ -108,8 +106,6 @@
 		{#if displayInfo.buildTime && displayInfo.buildTime !== 'unknown'}
 			{@render infoRow(m.build_time(), displayInfo.buildTime, false)}
 		{/if}
-
-		{@render infoRow(m.version_info_build_features(), enabledFeatures || '-')}
 
 		{#if canToggleSettings}
 			{@render settingToggle(
@@ -163,8 +159,10 @@
 		<span class="text-sm font-medium text-foreground">{label}</span>
 		<span
 			class="text-sm break-all {mono ? 'font-mono text-xs text-muted-foreground' : 'text-muted-foreground'}"
-			title={value ?? ''}>{value || '-'}</span
+			title={value ?? ''}
 		>
+			{value || '-'}
+		</span>
 	</div>
 {/snippet}
 
@@ -172,9 +170,9 @@
 	<div class="flex flex-col items-start gap-1 border-b border-border/50 py-3 last:border-0">
 		<span class="text-sm font-medium text-foreground">{label}</span>
 		<div class="flex w-full items-start justify-between gap-2">
-			<span class="mt-0.5 font-mono text-xs break-all text-muted-foreground" title={fullValue ?? ''}
-				>{fullValue || displayValue}</span
-			>
+			<span class="mt-0.5 font-mono text-xs break-all text-muted-foreground" title={fullValue ?? ''}>
+				{fullValue || displayValue}
+			</span>
 			{#if fullValue && fullValue !== 'unknown'}
 				<CopyButton text={fullValue} size="icon" class="-mt-0.5 size-6 shrink-0" />
 			{/if}

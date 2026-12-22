@@ -5,17 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sync"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	buildtypes "kit.getarcane.app/builds/types"
+	kit "kit.getarcane.app"
+	"kit.getarcane.app/builds/api"
 
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -23,8 +25,9 @@ import (
 
 type (
 	builder interface {
-		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
-		BuildSettings() buildtypes.BuildSettings
+		BuildImage(ctx context.Context, environmentID string, req types.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*api.BuildResult, error)
+		BuildSettings() api.BuildSettings
+		RebuildFromSource(ctx context.Context, imageRef string, options buildInternal.SourceRebuildOptions) (bool, error)
 	}
 
 	projectMetadataEnv struct {
@@ -73,16 +76,16 @@ func (env *projectMetadataEnv) composeFile(projectID string, resolve func() (str
 	return path, nil
 }
 
-func (c *composeNameCache) projectID(normalizedName string) mo.Option[string] {
+func (c *composeNameCache) projectID(normalizedName string) kit.Option[string] {
 	if normalizedName == "" {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	projectID, ok := c.byName[normalizedName]
-	return mo.TupleToOption(projectID, ok)
+	return kit.TupleToOption(projectID, ok)
 }
 
 func (c *composeNameCache) put(normalizedName, projectID string) {
@@ -107,9 +110,10 @@ func (c *composeNameCache) invalidate(normalizedName string) {
 	delete(c.byName, normalizedName)
 }
 
+// replace copies byName: callers keep reading their map without the lock.
 func (c *composeNameCache) replace(byName map[string]string) {
 	c.mu.Lock()
-	c.byName = byName
+	c.byName = maps.Clone(byName)
 	c.mu.Unlock()
 }
 
@@ -133,8 +137,41 @@ func deleteProjectWithTags(tx *gorm.DB, projectID string) error {
 		return fmt.Errorf("delete project: %w", err)
 	}
 	// After the project row: that delete waits for an update check holding the row lock, so its rows are visible here.
-	if err := tx.Where("project_id = ?", projectID).Delete(&imageupdate.ImageUpdateRecord{}).Error; err != nil {
+	if err := tx.Where("project_id = ?", projectID).Delete(&imageupdateInternal.ImageUpdateRecord{}).Error; err != nil {
 		return fmt.Errorf("delete project image updates: %w", err)
+	}
+	return nil
+}
+
+func insertProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error {
+	if err := tx.Create(project).Error; err != nil {
+		return err
+	}
+	if gitOpsSync == nil {
+		return nil
+	}
+	return linkGitOpsProject(tx, gitOpsSync, project)
+}
+
+func deleteCreatedProject(tx *gorm.DB, gitOpsSync *GitOpsSync, projectID string) error {
+	if gitOpsSync != nil {
+		if err := tx.Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", gitOpsSync.ID, projectID).Update("project_id", nil).Error; err != nil {
+			return fmt.Errorf("unlink GitOps sync: %w", err)
+		}
+	}
+	return deleteProjectWithTags(tx, projectID)
+}
+
+func linkGitOpsProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error {
+	if kit.FromPtr(gitOpsSync.ProjectID) != project.ID {
+		if err := tx.Model(&GitOpsSync{}).Where("id = ?", gitOpsSync.ID).Update("project_id", project.ID).Error; err != nil {
+			return fmt.Errorf("failed to update sync with project ID: %w", err)
+		}
+	}
+	if kit.FromPtr(project.GitOpsManagedBy) != gitOpsSync.ID {
+		if err := tx.Model(&Project{}).Where("id = ?", project.ID).Update("gitops_managed_by", gitOpsSync.ID).Error; err != nil {
+			return fmt.Errorf("failed to mark project as GitOps-managed: %w", err)
+		}
 	}
 	return nil
 }

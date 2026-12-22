@@ -21,7 +21,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -140,25 +140,25 @@ func projectsDirectoryContainerPaths(value string) ([]string, error) {
 	if err := json.Unmarshal([]byte(value), &entries); err != nil {
 		return nil, fmt.Errorf("projectsDirectories must be a JSON array of {\"path\", \"enabled\"} entries: %w", err)
 	}
-	paths := make([]string, 0, len(entries))
+	directories := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		raw := strings.TrimSpace(entry.Path)
-		containerPath := kit.Ternary(projects.IsWindowsDrivePath(raw), raw, strings.SplitN(raw, ":", 2)[0])
-		if raw == "" || (!projects.IsWindowsDrivePath(raw) && !strings.HasPrefix(containerPath, "/")) {
+		containerPath := kit.Ternary(paths.IsWindowsDrivePath(raw), raw, strings.SplitN(raw, ":", 2)[0])
+		if raw == "" || (!paths.IsWindowsDrivePath(raw) && !strings.HasPrefix(containerPath, "/")) {
 			return nil, fmt.Errorf("projectsDirectories entry %q must be an absolute path starting with '/'", entry.Path)
 		}
 		cleaned := filepath.Clean(containerPath)
-		if slices.Contains(paths, cleaned) {
+		if slices.Contains(directories, cleaned) {
 			return nil, fmt.Errorf("projectsDirectories contains %q more than once", cleaned)
 		}
-		for _, existing := range paths {
-			if projects.IsSafeSubdirectory(existing, cleaned) || projects.IsSafeSubdirectory(cleaned, existing) {
+		for _, existing := range directories {
+			if paths.IsSafeSubdirectory(existing, cleaned) || paths.IsSafeSubdirectory(cleaned, existing) {
 				return nil, fmt.Errorf("projectsDirectories entries %q and %q overlap; one is inside the other", existing, cleaned)
 			}
 		}
-		paths = append(paths, cleaned)
+		directories = append(directories, cleaned)
 	}
-	return paths, nil
+	return directories, nil
 }
 
 func resolveSymlinks(target string) (string, error) {
@@ -188,11 +188,11 @@ func validateProjectsDirectoriesOverlap(ctx context.Context, extrasValue, primar
 		name string
 		path string
 	}{
-		{name: "projects directory", path: projects.ResolveConfiguredContainerDirectory(ctx, primaryValue, "/app/data/projects")},
-		{name: "templates directory", path: projects.ResolveConfiguredContainerDirectory(ctx, templatesValue, "/app/data/templates")},
+		{name: "projects directory", path: paths.ResolveConfiguredContainerDirectory(ctx, primaryValue, "/app/data/projects")},
+		{name: "templates directory", path: paths.ResolveConfiguredContainerDirectory(ctx, templatesValue, "/app/data/templates")},
 	} {
 		for _, extra := range extras {
-			if projects.IsSafeSubdirectory(reserved.path, extra) || projects.IsSafeSubdirectory(extra, reserved.path) {
+			if paths.IsSafeSubdirectory(reserved.path, extra) || paths.IsSafeSubdirectory(extra, reserved.path) {
 				return fmt.Errorf("projectsDirectories entry %q overlaps the %s %q", extra, reserved.name, reserved.path)
 			}
 		}

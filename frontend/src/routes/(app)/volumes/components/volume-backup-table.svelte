@@ -5,7 +5,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
@@ -20,6 +20,7 @@
 	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
+	import BackupS3DestinationsAlert from '#lib/components/backup-s3-destinations-alert.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -50,7 +51,6 @@
 	import { volumeBackupListQuery, volumeBackupPoliciesQuery } from '#lib/query/volumes.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { volumeService } from '#lib/services/volume-service.js';
-	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import type { BackupRestoreSelection, S3Destination } from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { BackupFileProvider } from '#lib/types/ui/backup.js';
@@ -60,13 +60,9 @@
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import {
-		backupDestinationDisplay,
-		backupTriggerLabel,
-		s3DestinationOptions as buildS3DestinationOptions
-	} from '#lib/utils/backups.js';
+	import { s3DestinationOptions as buildS3DestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -580,32 +576,15 @@
 	item: VolumeBackupEntry;
 	mobileFieldVisibility: MobileFieldVisibility;
 })}
+	{const card = $derived(backupRunCardFields(mobileFieldVisibility, ClockIcon))}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: VolumesIcon, variant: 'blue' }}
 		title={(item) => item.id}
 		fields={[
-			{
-				label: m.volume_backup_trigger(),
-				getValue: (item) => backupTriggerLabel(item.trigger),
-				icon: ClockIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['trigger'] ?? true
-			},
-			{
-				label: m.common_size(),
-				getValue: (item) => bytes.format(item.size) ?? '-',
-				icon: InfoIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['size'] ?? true
-			},
-			{
-				label: m.backups_destination_label(),
-				getValue: (item) => backupDestinationDisplay(item),
-				icon: DownloadIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['destination'] ?? true
-			},
+			card.trigger,
+			card.size,
+			card.destination,
 			{
 				label: m.volume_backup_remote_snapshot(),
 				getValue: (item) => item.remoteSnapshotId || m.volume_backup_not_uploaded(),
@@ -624,20 +603,6 @@
 {/snippet}
 
 <div class="space-y-4">
-	{#each backupActivity.activeIds as activityId (activityId)}
-		<Alert.Root
-			><Alert.Description>
-				{m.backups_running()}
-				{#if canReadActivities}
-					<ArcaneButton
-						action="inspect"
-						customLabel={m.activity_view_activity()}
-						onclick={() => activityStore.openCenter(activityId, undefined, currentEnvId)}
-					/>
-				{/if}
-			</Alert.Description></Alert.Root
-		>
-	{/each}
 	<div class="flex items-center justify-between">
 		<h2 class="text-lg font-semibold">{m.volumes_backups_title()}</h2>
 	</div>
@@ -673,14 +638,7 @@
 		</Alert.Root>
 	{/if}
 
-	{#if s3DestinationsError}
-		<Alert.Root variant="destructive" size="sm">
-			<AlertIcon class="size-4" />
-			<Alert.Description>
-				{m.s3_destinations_load_failed()}: {s3DestinationsError}
-			</Alert.Description>
-		</Alert.Root>
-	{/if}
+	<BackupS3DestinationsAlert error={s3DestinationsError} />
 
 	<ArcaneTable
 		persistKey="arcane-volume-backup-table"

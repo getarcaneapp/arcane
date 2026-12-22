@@ -5,7 +5,7 @@
 	import { formatTime } from '#lib/utils/formatting.js';
 	import { isRecord } from '#lib/utils/payload.js';
 
-	import { getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
+	import { getRawLogHtml, getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
 	import StructuredLogEntry from './structured-log-entry.svelte';
 
 	interface Props {
@@ -53,15 +53,15 @@
 </script>
 
 {#snippet message(entry: LogViewerEntry)}
-	{@const structured = showParsedJson ? getStructuredLog(entry) : null}
+	{const structured = $derived(showParsedJson ? getStructuredLog(entry) : null)}
 	{#if structured?.isStructured && isRecord(structured.parsed)}
 		<div class="min-w-0 flex-1">
 			<StructuredLogEntry data={structured.parsed} rawJson={entry.message} />
 		</div>
 	{:else}
-		<div class="min-w-0 flex-1 break-words whitespace-pre-wrap">
+		<div class="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansiToHtml escapes markup before adding color spans -->
-			{@html entry.html}
+			{@html getRawLogHtml(entry)}
 		</div>
 	{/if}
 {/snippet}

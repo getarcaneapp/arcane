@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"sync"
@@ -68,12 +69,13 @@ type (
 	commandRouteIndex map[commandRouteKey]*commandRouteNode
 
 	AgentTunnel struct {
-		ConnectedAt    time.Time
-		LastHeartbeat  time.Time
-		Conn           TunnelConnection
-		HTTPClient     *http.Client
-		deadlineClient *http.Client
-		done           chan struct{}
+		DedicatedListenerPort string
+		ConnectedAt           time.Time
+		LastHeartbeat         time.Time
+		Conn                  TunnelConnection
+		HTTPClient            *http.Client
+		deadlineClient        *http.Client
+		done                  chan struct{}
 
 		mux           *muxSession
 		Host          *AgentHostInfo
@@ -89,18 +91,22 @@ type (
 		closeOnce     sync.Once
 		leaseMu       sync.Mutex
 		leaseLapsed   bool
+		currentCA     bool
 	}
 
 	TunnelRegistry struct {
 		tunnels    *concurrency.StateMap[string, *AgentTunnel]
 		history    *concurrency.StateMap[string, TunnelHistory]
 		registered *concurrency.Signal[string]
+		pending    sync.Map // *streamIdentity -> environment ID until registration
 		leases     sync.Map
+		deletions  atomic.Uint64
 		stopped    atomic.Bool
 	}
 
 	TunnelHistory struct {
 		LastDisconnectAt     time.Time
+		lastSynced           *atomic.Int64
 		LastDisconnectReason string
 		Sessions             int
 	}
@@ -130,6 +136,7 @@ type (
 	streamIdentity struct {
 		environmentID string
 		securityMode  string
+		currentCA     bool
 	}
 
 	contextualServerStream struct {
@@ -201,6 +208,10 @@ type (
 
 	MTLS struct {
 		MTLSConfig
+
+		legacyCA atomic.Pointer[x509.Certificate]
+		// migrated holds environments that connected with a non-legacy certificate since startup.
+		migrated sync.Map
 	}
 
 	IssueClientOptions struct {
@@ -228,24 +239,25 @@ type (
 	}
 
 	TunnelRuntimeState struct {
-		RoundTripTime *time.Duration
-		RTTMin        *time.Duration
-		RTTAvg        *time.Duration
-		RTTMax        *time.Duration
-		ConnectedAt   *time.Time
-		LastHeartbeat *time.Time
-		Host          *AgentHostInfo
-		Transport     string
-		SessionID     string
-		AgentInstance string
-		SecurityMode  string
-		State         string
-		RemoteAddr    string
-		Capabilities  []string
-		OpenStreams   int
-		BytesIn       int64
-		BytesOut      int64
-		StreamsOpened int64
+		DedicatedListenerPort string
+		RoundTripTime         *time.Duration
+		RTTMin                *time.Duration
+		RTTAvg                *time.Duration
+		RTTMax                *time.Duration
+		ConnectedAt           *time.Time
+		LastHeartbeat         *time.Time
+		Host                  *AgentHostInfo
+		Transport             string
+		SessionID             string
+		AgentInstance         string
+		SecurityMode          string
+		State                 string
+		RemoteAddr            string
+		Capabilities          []string
+		OpenStreams           int
+		BytesIn               int64
+		BytesOut              int64
+		StreamsOpened         int64
 	}
 
 	TunnelMessage struct {

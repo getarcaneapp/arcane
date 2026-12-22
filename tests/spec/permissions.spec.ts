@@ -14,6 +14,9 @@ import { baseURL } from '../utils/report';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 import { setCodeMirrorValue } from '../utils/playwright.util';
 
+const PASSWORD_RULES = 'an uppercase letter, a lowercase letter, a number, and a symbol.';
+const PASSWORD_REQUIREMENTS = `At least 12 characters with ${PASSWORD_RULES}`;
+
 type TestRole = {
 	id: string;
 	name: string;
@@ -136,7 +139,6 @@ async function createRestrictedUserThroughUI(
 	await expect(dialog).toBeVisible();
 
 	await dialog.getByLabel('Username', { exact: true }).fill(username);
-	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Scoped Browser User');
 	await dialog.getByLabel('Email', { exact: true }).fill(`${username}@example.test`);
 
@@ -154,13 +156,10 @@ async function createRestrictedUserThroughUI(
 	page.on('request', countCreateRequests);
 
 	await dialog.getByLabel('Username', { exact: true }).fill('   ');
-	await dialog.getByLabel('Password *', { exact: true }).fill('short');
 	await dialog.getByLabel('Display Name', { exact: true }).fill('x'.repeat(256));
 	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
 	await expect(dialog.getByText('Username is required', { exact: true })).toBeVisible();
-	await expect(
-		dialog.getByText('Password must be at least 8 characters', { exact: true })
-	).toBeVisible();
+	await expect(dialog.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 	await expect(
 		dialog.getByText('Display Name must be 255 characters or fewer', { exact: true })
 	).toBeVisible();
@@ -194,12 +193,7 @@ async function createRestrictedUserThroughUI(
 		status: 400,
 		type: 'urn:arcane:problem:password-policy'
 	});
-	await expect(
-		page.getByText(
-			'At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol.',
-			{ exact: true }
-		)
-	).toBeVisible();
+	await expect(page.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 
 	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 
@@ -230,6 +224,54 @@ async function createRestrictedUserThroughUI(
 	return user;
 }
 
+async function checkPasswordMinimums(page: Page, existingUsername: string) {
+	const path = '/api/settings/authentication';
+	const response = await page.request.get(path);
+	expect(response.ok()).toBe(true);
+	const { settings }: { settings: Array<{ key: string; value: string }> } = await response.json();
+	const original = settings.find(({ key }) => key === 'authPasswordMinLength');
+	if (!original) throw new Error('Missing authPasswordMinLength setting');
+
+	try {
+		for (const minimum of [8, 16]) {
+			const updated = await page.request.patch(path, {
+				data: { authPasswordMinLength: String(minimum) }
+			});
+			expect(updated.ok()).toBe(true);
+			await page.goto('/system/users');
+			await page.getByRole('button', { name: 'Create User', exact: true }).click();
+			const dialog = page.getByRole('dialog', { name: 'Create New User' });
+			await dialog.getByLabel('Username', { exact: true }).fill(existingUsername);
+			await dialog.getByRole('button', { name: 'Add assignment', exact: true }).click();
+			const password = dialog.getByLabel('Password *', { exact: true });
+			const submit = dialog.getByRole('button', { name: 'Create User', exact: true });
+			const requirements = dialog.getByText(
+				`At least ${minimum} characters with ${PASSWORD_RULES}`,
+				{ exact: true }
+			);
+
+			const valid = 'Aa1!' + 'x'.repeat(minimum - 4);
+			await password.fill(valid.slice(0, -1));
+			await submit.click();
+			await expect(requirements).toBeVisible();
+
+			// A duplicate username proves the exact minimum passed both validators without creating a user.
+			await password.fill(valid);
+			const result = page.waitForResponse(
+				(res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/users'
+			);
+			await submit.click();
+			await expect(requirements).toBeHidden();
+			expect((await result).status()).toBe(409);
+		}
+	} finally {
+		const restored = await page.request.patch(path, {
+			data: { authPasswordMinLength: original.value }
+		});
+		expect(restored.ok()).toBe(true);
+	}
+}
+
 async function editUserThroughUI(page: Page, user: TestUser) {
 	await page.goto('/system/users');
 	await page.getByPlaceholder('Search…').fill(user.username);
@@ -239,7 +281,7 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 
 	const dialog = page.getByRole('dialog', { name: 'Edit User' });
 	await expect(dialog).toBeVisible();
-	await dialog.getByLabel('Password', { exact: true }).fill('short');
+	await dialog.getByLabel('Password', { exact: true }).fill('abcdefgh');
 
 	let profileUpdateRequests = 0;
 	const countProfileUpdateRequests = (request: Request) => {
@@ -252,14 +294,12 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 	};
 	page.on('request', countProfileUpdateRequests);
 	await dialog.getByRole('button', { name: 'Save Changes', exact: true }).click();
-	await expect(
-		dialog.getByText('Password must be at least 8 characters', { exact: true })
-	).toBeVisible();
+	await expect(dialog.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 	await expect.poll(() => profileUpdateRequests).toBe(0);
 	page.off('request', countProfileUpdateRequests);
 
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Discarded Browser Edit');
-	await dialog.getByLabel('Password', { exact: true }).fill('abcdefgh');
+	await dialog.getByLabel('Password', { exact: true }).fill('abcdefghijkl');
 	const policyResponsePromise = page.waitForResponse(
 		(response) =>
 			response.status() === 400 &&
@@ -272,12 +312,7 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 		status: 400,
 		type: 'urn:arcane:problem:password-policy'
 	});
-	await expect(
-		page.getByText(
-			'At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol.',
-			{ exact: true }
-		)
-	).toBeVisible();
+	await expect(page.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 
 	await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await expect(dialog).toBeHidden();
@@ -418,7 +453,7 @@ async function deleteRoleThroughUI(page: Page, role: TestRole) {
 	await expect(row).toHaveCount(0);
 }
 
-test(
+test.concurrent(
 	'administers scoped identities and enforces their browser access immediately',
 	{ timeout: 180_000 },
 	async ({ browser, page }) => {
@@ -431,8 +466,6 @@ test(
 		const remoteEnvironmentName = `E2E Scoped Remote ${suffix}`;
 		const username = `e2e-scoped-${suffix}`;
 		const noAccessUsername = `e2e-no-access-${suffix}`;
-		const environmentAdminUsername = `e2e-env-admin-${suffix}`;
-		const environmentAdminVolumeName = `e2e-env-admin-volume-${suffix}`;
 		const password = 'E2e-RBAC-user-123!';
 
 		let localRole: TestRole | null = null;
@@ -441,11 +474,8 @@ test(
 		let remoteEnvironment: TestEnvironment | null = null;
 		let restrictedUser: TestUser | null = null;
 		let noAccessUser: TestUser | null = null;
-		let environmentAdminUser: TestUser | null = null;
-		let environmentAdminVolumeCreated = false;
 		let restrictedContext: BrowserContext | null = null;
 		let noAccessContext: BrowserContext | null = null;
-		let environmentAdminContext: BrowserContext | null = null;
 
 		try {
 			const localEnvironment = await readApiData<TestEnvironment>(
@@ -502,6 +532,7 @@ test(
 				status: 409,
 				detail: 'username already in use'
 			});
+			await checkPasswordMinimums(page, restrictedUser.username);
 			await editUserThroughUI(page, restrictedUser);
 
 			noAccessUser = await readApiData<TestUser>(
@@ -517,6 +548,7 @@ test(
 
 			restrictedContext = await browser.newContext({
 				baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
 			const remoteID = remoteEnvironment.id;
@@ -629,6 +661,7 @@ test(
 
 			noAccessContext = await browser.newContext({
 				baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
 			const noAccessPage = await noAccessContext.newPage();
@@ -647,6 +680,62 @@ test(
 					`No-access user page errors:\n${formatPageErrors(noAccessErrors.errors)}`
 				).toEqual([]);
 			}
+
+			await restrictedContext.close();
+			restrictedContext = null;
+			await noAccessContext.close();
+			noAccessContext = null;
+
+			await deleteUserThroughUI(page, restrictedUser);
+			restrictedUser = null;
+			await deleteRoleThroughUI(page, clonedRole);
+			clonedRole = null;
+			await deleteRoleThroughUI(page, localRole);
+			localRole = null;
+		} finally {
+			await restrictedContext?.close();
+			await noAccessContext?.close();
+
+			if (restrictedUser) {
+				await removeApiResource(page, `/api/users/${restrictedUser.id}`);
+			}
+			if (noAccessUser) {
+				await removeApiResource(page, `/api/users/${noAccessUser.id}`);
+			}
+			for (const role of [clonedRole, localRole, remoteRole]) {
+				if (role) {
+					await removeApiResource(page, `/api/roles/${role.id}`);
+				}
+			}
+			if (remoteEnvironment) {
+				await removeApiResource(page, `/api/agents/${remoteEnvironment.id}`);
+			}
+		}
+	}
+);
+
+test.concurrent(
+	'lets an environment admin manage only their environment without forbidden requests',
+	{ timeout: 180_000 },
+	async ({ browser, page }) => {
+		const suffix = Date.now().toString(36);
+		const environmentAdminUsername = `e2e-env-admin-${suffix}`;
+		const environmentAdminVolumeName = `e2e-env-admin-volume-${suffix}`;
+		const password = 'E2e-RBAC-user-123!';
+		let remoteID: string | null = null;
+		let environmentAdminUser: TestUser | null = null;
+		let environmentAdminVolumeCreated = false;
+		let environmentAdminContext: BrowserContext | null = null;
+
+		try {
+			remoteID = (
+				await readApiData<TestEnvironment>(
+					await page.request.post('/api/agents', {
+						data: { name: `E2E Admin Remote ${suffix}`, enabled: true }
+					}),
+					'Create remote environment'
+				)
+			).id;
 
 			environmentAdminUser = await createEnvironmentAdminViaApi(
 				page,
@@ -670,6 +759,7 @@ test(
 
 			environmentAdminContext = await browser.newContext({
 				baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
 			const environmentAdminPage = await environmentAdminContext.newPage();
@@ -814,31 +904,8 @@ test(
 					`Environment admin page errors:\n${formatPageErrors(environmentAdminErrors.errors)}`
 				).toEqual([]);
 			}
-
-			await environmentAdminContext.close();
-			environmentAdminContext = null;
-			await restrictedContext.close();
-			restrictedContext = null;
-			await noAccessContext.close();
-			noAccessContext = null;
-
-			await deleteUserThroughUI(page, restrictedUser);
-			restrictedUser = null;
-			await deleteRoleThroughUI(page, clonedRole);
-			clonedRole = null;
-			await deleteRoleThroughUI(page, localRole);
-			localRole = null;
 		} finally {
-			await restrictedContext?.close();
-			await noAccessContext?.close();
 			await environmentAdminContext?.close();
-
-			if (restrictedUser) {
-				await removeApiResource(page, `/api/users/${restrictedUser.id}`);
-			}
-			if (noAccessUser) {
-				await removeApiResource(page, `/api/users/${noAccessUser.id}`);
-			}
 			if (environmentAdminUser) {
 				await page.request.delete(`/api/users/${environmentAdminUser.id}`).catch(() => undefined);
 			}
@@ -849,14 +916,7 @@ test(
 					)
 					.catch(() => undefined);
 			}
-			for (const role of [clonedRole, localRole, remoteRole]) {
-				if (role) {
-					await removeApiResource(page, `/api/roles/${role.id}`);
-				}
-			}
-			if (remoteEnvironment) {
-				await removeApiResource(page, `/api/agents/${remoteEnvironment.id}`);
-			}
+			if (remoteID) await removeApiResource(page, `/api/agents/${remoteID}`);
 		}
 	}
 );

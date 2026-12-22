@@ -11,12 +11,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -25,8 +25,8 @@ import (
 type (
 	Handler struct {
 		service            *Service
-		activityService    *activity.ActivityService
-		environmentService *environment.EnvironmentService
+		activityService    *activityInternal.ActivityService
+		environmentService *environmentInternal.EnvironmentService
 		appCtx             context.Context
 		checkVolumeAccess  func(ctx context.Context, envID, perm, volumeName string) error
 	}
@@ -45,8 +45,8 @@ type (
 
 func NewHandler(
 	service *Service,
-	activityService *activity.ActivityService,
-	environmentService *environment.EnvironmentService,
+	activityService *activityInternal.ActivityService,
+	environmentService *environmentInternal.EnvironmentService,
 	appCtx context.Context,
 	checkVolumeAccess func(ctx context.Context, envID, perm, volumeName string) error,
 ) *Handler {
@@ -93,8 +93,8 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 	var policies *types.VolumeBackupPolicyCollection
 	var remoteResponse *types.ApiResponse[types.VolumeBackupPolicyCollection]
 	errorStatus := http.StatusBadRequest
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	_, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	_, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume_backup_policy",
@@ -113,7 +113,7 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 			hasS3 := slices.ContainsFunc(input.Body.Policies, func(policy types.UpdateBackupPolicy) bool {
 				return policy.S3Enabled
 			})
-			h.environmentService.ForgetSyncState(input.EnvironmentID)
+			h.environmentService.RemoteTransport.ForgetSyncState(input.EnvironmentID)
 			if syncErr := h.environmentService.SyncS3DestinationsToEnvironment(activityCtx, input.EnvironmentID); syncErr != nil {
 				if hasS3 {
 					errorStatus = http.StatusBadGateway

@@ -34,18 +34,36 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 const ACTIVITY_LIST_LIMIT = 50;
 const ACTIVITY_DETAIL_LIMIT = 500;
+const activitySortTimes = new WeakMap<Activity, number>();
+const activitySearchHaystacks = new WeakMap<Activity, string>();
 
 type ActivityEnvironmentState = StreamEnvStateBase & {
 	activities: Activity[];
 };
 
+function indexActivities(items: Activity[]): ReadonlyMap<string, Activity> {
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- This index only lives for one snapshot reconciliation.
+	const byId = new Map<string, Activity>();
+	for (const item of items) {
+		if (!byId.has(item.id)) byId.set(item.id, item);
+	}
+	return byId;
+}
+
+function createSnapshotLookup(items: Activity[]) {
+	let byId: ReadonlyMap<string, Activity> | undefined;
+	return (id: string) => {
+		byId ??= indexActivities(items);
+		return byId.get(id);
+	};
+}
+
 function sortActivities(items: Activity[]): Activity[] {
-	const sortTimeMs = new Map(items.map((a) => [a, getActivitySortTime(a)]));
 	return [...items].sort((a, b) => {
 		const aActive = isActiveStatus(a.status);
 		const bActive = isActiveStatus(b.status);
 		if (aActive !== bActive) return aActive ? -1 : 1;
-		const diff = (sortTimeMs.get(b) ?? 0) - (sortTimeMs.get(a) ?? 0);
+		const diff = getActivitySortTime(b) - getActivitySortTime(a);
 		if (diff !== 0) return diff;
 		return b.id.localeCompare(a.id);
 	});
@@ -54,8 +72,11 @@ function sortActivities(items: Activity[]): Activity[] {
 // Mirrors the backend default order: active rows keep their immutable createdAt
 // so progress updates never reshuffle them; terminal rows sort by endedAt.
 function getActivitySortTime(activity: Activity): number {
-	const value = activity.endedAt || activity.createdAt || activity.startedAt;
-	return instantEpochMilliseconds(value) ?? 0;
+	const cached = activitySortTimes.get(activity);
+	if (cached !== undefined) return cached;
+	const sortTime = instantEpochMilliseconds(activity.endedAt || activity.createdAt || activity.startedAt) ?? 0;
+	activitySortTimes.set(activity, sortTime);
+	return sortTime;
 }
 
 function isActiveStatus(status: ActivityStatus): boolean {
@@ -63,8 +84,10 @@ function isActiveStatus(status: ActivityStatus): boolean {
 }
 
 function activitySearchHaystack(activity: Activity): string {
+	const cached = activitySearchHaystacks.get(activity);
+	if (cached !== undefined) return cached;
 	// Mirrors the backend LIKE search fields, plus the environment name.
-	return [
+	const haystack = [
 		activity.type,
 		activity.resourceName,
 		activity.resourceId,
@@ -75,6 +98,8 @@ function activitySearchHaystack(activity: Activity): string {
 		.filter(Boolean)
 		.join('\n')
 		.toLowerCase();
+	activitySearchHaystacks.set(activity, haystack);
+	return haystack;
 }
 
 function groupActivities(items: Activity[]): ActivityGroup[] {
@@ -140,6 +165,16 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 	return Object.fromEntries(Object.entries(record).filter(([entryKey]) => entryKey !== key));
 }
 
+function retainKeys<T>(record: Record<string, T>, keys: Set<string>): Record<string, T> {
+	let kept = record;
+	for (const key in record) {
+		if (keys.has(key)) continue;
+		if (kept === record) kept = { ...record };
+		delete kept[key];
+	}
+	return kept;
+}
+
 type ActivityStoreState = {
 	environmentActivities: Record<string, Activity[]>;
 	details: Record<string, ActivityDetail>;
@@ -182,9 +217,11 @@ function createActivityStore() {
 	let _activeUpdateKeys = $state.raw<ReadonlySet<string>>(new Set());
 	let session = new AbortController();
 	let requestedEnvironments: Record<string, string> = {};
+	/* oxvelte-disable svelte/prefer-svelte-reactivity -- Notification bookkeeping must not invalidate subscribers. */
 	const observedStatusById = new Map<string, ActivityStatus>();
 	const completionToastQueuedIds = new Set<string>();
 	const activitySubscribers = new Set<(activities: readonly Activity[]) => void>();
+	/* oxvelte-enable svelte/prefer-svelte-reactivity */
 
 	function setActivities(activities: Activity[]) {
 		_activities = activities;
@@ -237,6 +274,7 @@ function createActivityStore() {
 			switch (event.type) {
 				case 'snapshot':
 					replaceEnvironmentSnapshot(environmentId, event.activities ?? []);
+					rebuildActivities();
 					break;
 				case 'activity':
 					if (event.activity) {
@@ -283,9 +321,11 @@ function createActivityStore() {
 		}
 	});
 
-	function normalizeActivity(activity: Activity, environmentId: string): Activity {
+	function normalizeActivity(activity: Activity, environmentId: string, lookup?: (id: string) => Activity | undefined): Activity {
 		if (activity.type === 'job_run') {
-			const current = state.details[activity.id]?.activity ?? _activities.find((item) => item.id === activity.id);
+			const current =
+				state.details[activity.id]?.activity ??
+				(lookup ? lookup(activity.id) : _activities.find((item) => item.id === activity.id));
 			const currentTime = parseInstant(current?.updatedAt);
 			const incomingTime = parseInstant(activity.updatedAt);
 			if (current && currentTime && (!incomingTime || incomingTime.epochNanoseconds <= currentTime.epochNanoseconds))
@@ -333,18 +373,22 @@ function createActivityStore() {
 			}
 		} else {
 			const rows = result.data.value.data ?? [];
+			const rowsByEnvironment = included.length > 1 ? Map.groupBy(rows, (row) => row.environmentId) : undefined;
+			const previousSnapshots = state.environmentActivities;
+			const lookup = createSnapshotLookup(_activities);
 			for (const environment of included) {
 				const failure = result.data.failures.find((entry) => entry.environment.id === environment.id);
 				if (failure) {
 					setSnapshotError(environment.id, new Error(failure.message));
 					continue;
 				}
-				const environmentRows = included.length > 1 ? rows.filter((row) => row.environmentId === environment.id) : rows;
-				const arrivedLive = (state.environmentActivities[environment.id] ?? []).filter(
+				const environmentRows = rowsByEnvironment ? (rowsByEnvironment.get(environment.id) ?? []) : rows;
+				const arrivedLive = (previousSnapshots[environment.id] ?? []).filter(
 					(activity) => !knownBefore.has(activity.id) && !environmentRows.some((row) => row.id === activity.id)
 				);
-				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows]);
+				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows], lookup);
 			}
+			if (state.environmentActivities !== previousSnapshots) rebuildActivities();
 		}
 
 		await fetchSnapshots(
@@ -359,15 +403,15 @@ function createActivityStore() {
 		core.setEnvironmentError(environmentId, error);
 	}
 
-	function replaceEnvironmentSnapshot(environmentId: string, activities: Activity[]) {
+	function replaceEnvironmentSnapshot(environmentId: string, activities: Activity[], lookup = createSnapshotLookup(_activities)) {
 		if (!core.environmentState(environmentId)) {
 			return;
 		}
-		const existing = state.environmentActivities[environmentId] ?? [];
+		const existingById = indexActivities(state.environmentActivities[environmentId] ?? []);
 		const normalizedActivities = sortActivities(
 			activities.map((activity) => {
-				const normalized = normalizeActivity(activity, environmentId);
-				const current = existing.find((item) => item.id === activity.id);
+				const normalized = normalizeActivity(activity, environmentId, lookup);
+				const current = existingById.get(activity.id);
 				const currentTime = parseInstant(current?.updatedAt);
 				const incomingTime = parseInstant(normalized.updatedAt);
 				if (current && currentTime && incomingTime && currentTime.epochNanoseconds > incomingTime.epochNanoseconds)
@@ -396,30 +440,45 @@ function createActivityStore() {
 			streamError: false,
 			errorMessage: undefined
 		}));
-		rebuildActivities();
 	}
 
 	function rebuildActivities() {
-		const activities = sortActivities(Object.values(state.environmentActivities).flat());
-		setActivities(activities);
+		setActivities(sortActivities(Object.values(state.environmentActivities).flat()));
+		pruneActivityState();
+		notifyActivitySubscribers();
+	}
 
-		const present = new Set(activities.map((activity) => activity.id));
-		state = {
-			...state,
-			expandedActivityIds: Object.fromEntries(
-				Object.entries(state.expandedActivityIds)
-					.filter(([id, expanded]) => expanded && present.has(id))
-					.map(([id]) => [id, true])
-			)
-		};
-
+	function pruneActivityState() {
+		const present = new Set<string>();
+		const batches = new Set<string>();
+		for (const activity of _activities) {
+			present.add(activity.id);
+			if (activity.batchId) batches.add(activity.batchId);
+		}
 		for (const id of observedStatusById.keys()) {
 			if (!present.has(id)) {
 				observedStatusById.delete(id);
 				completionToastQueuedIds.delete(id);
 			}
 		}
-		notifyActivitySubscribers();
+
+		// History links can focus an activity outside the current list.
+		const key = state.focusedKey;
+		if (key?.startsWith('batch:')) {
+			batches.add(key.slice('batch:'.length));
+		} else if (key) {
+			present.add(key);
+			const batchId = state.details[key]?.activity.batchId;
+			if (batchId) batches.add(batchId);
+		}
+		requestedEnvironments = retainKeys(requestedEnvironments, present);
+		state = {
+			...state,
+			details: retainKeys(state.details, present),
+			detailErrors: retainKeys(state.detailErrors, present),
+			expandedActivityIds: retainKeys(state.expandedActivityIds, present),
+			expandedBatchIds: retainKeys(state.expandedBatchIds, batches)
+		};
 	}
 
 	function mergeActivity(activity: Activity) {
@@ -507,24 +566,22 @@ function createActivityStore() {
 		if (state.details[activityId] || state.detailLoadingIds[activityId]) {
 			return;
 		}
-		if (!userStore.hasPermission('activities:read', activityEnvironmentId(activityId))) {
+		const environmentId = activityEnvironmentId(activityId);
+		if (!userStore.hasPermission('activities:read', environmentId)) {
 			return;
 		}
 
 		const signal = session.signal;
 		state = { ...state, detailLoadingIds: { ...state.detailLoadingIds, [activityId]: true } };
 		try {
-			const detailResult = await tryCatch(
-				activityService.getActivity(activityId, activityEnvironmentId(activityId), ACTIVITY_DETAIL_LIMIT)
-			);
-			if (signal.aborted) {
+			const detailResult = await tryCatch(activityService.getActivity(activityId, environmentId, ACTIVITY_DETAIL_LIMIT));
+			if (signal.aborted || (state.focusedKey !== activityId && !_activities.some((item) => item.id === activityId))) {
 				return;
 			}
 			if (detailResult.error !== null) {
 				state = { ...state, detailErrors: { ...state.detailErrors, [activityId]: extractApiErrorMessage(detailResult.error) } };
 				return;
 			}
-			const environmentId = activityEnvironmentId(activityId);
 			const normalized = {
 				...detailResult.data,
 				activity: normalizeActivity(detailResult.data.activity, environmentId)
@@ -574,10 +631,15 @@ function createActivityStore() {
 		}
 	}
 
+	function setOpen(open: boolean) {
+		state = { ...state, open };
+		if (open) discardPendingActivityToasts();
+		else focus(null);
+	}
+
 	function openCenter(activityId?: string, batchId?: string, environmentId?: string) {
 		if (activityId && environmentId) requestedEnvironments = { ...requestedEnvironments, [activityId]: environmentId };
-		state = { ...state, open: true };
-		discardPendingActivityToasts();
+		setOpen(true);
 		focus(activityId ?? (batchId ? `batch:${batchId}` : null));
 		if (activityId) {
 			setActivityExpanded(activityId, true);
@@ -588,7 +650,11 @@ function createActivityStore() {
 	}
 
 	function focus(key: string | null) {
+		const previous = state.focusedKey;
 		state = { ...state, focusedKey: key };
+		if (previous && previous !== key && !_activities.some((item) => item.id === previous)) {
+			pruneActivityState();
+		}
 		if (key && !key.startsWith('batch:')) {
 			void loadDetail(key);
 		}
@@ -607,6 +673,7 @@ function createActivityStore() {
 	const searchTerm = $derived(state.searchTerm);
 	const statusFilters = $derived(state.statusFilters);
 	const typeFilters = $derived(state.typeFilters);
+	const normalizedSearchTerm = $derived(searchTerm.trim().toLowerCase());
 
 	function matchesFilters(activity: Activity): boolean {
 		if (statusFilters.length > 0 && !statusFilters.includes(activity.status)) {
@@ -615,15 +682,17 @@ function createActivityStore() {
 		if (typeFilters.length > 0 && !typeFilters.includes(activity.type)) {
 			return false;
 		}
-		const term = searchTerm.trim().toLowerCase();
-		if (term && !activitySearchHaystack(activity).includes(term)) {
+		if (normalizedSearchTerm && !activitySearchHaystack(activity).includes(normalizedSearchTerm)) {
 			return false;
 		}
 		return true;
 	}
 
 	const allGroups = $derived(groupActivities(_activities));
-	const filteredGroups = $derived(groupActivities(_activities.filter(matchesFilters)));
+	const filteredGroups = $derived.by(() => {
+		if (!normalizedSearchTerm && statusFilters.length === 0 && typeFilters.length === 0) return allGroups;
+		return groupActivities(_activities.filter(matchesFilters));
+	});
 	const runningGroups = $derived(filteredGroups.filter(groupStatusIsActive));
 	const historyGroups = $derived(filteredGroups.filter((group) => !groupStatusIsActive(group)));
 	const activeCount = $derived(_activities.filter((activity) => isActiveStatus(activity.status)).length);
@@ -737,6 +806,8 @@ function createActivityStore() {
 				discardPendingActivityToasts();
 				setActivities([]);
 				state = initialState();
+			} else if (state.open) {
+				setOpen(false);
 			}
 			return wasStarted;
 		},
@@ -815,20 +886,9 @@ function createActivityStore() {
 		clearFilters: () => {
 			state = { ...state, searchTerm: '', statusFilters: [], typeFilters: [] };
 		},
-		setOpen: (open: boolean) => {
-			state = { ...state, open };
-			if (open) {
-				discardPendingActivityToasts();
-			}
-		},
+		setOpen,
 		openCenter,
-		toggleCenter: () => {
-			if (state.open) {
-				state = { ...state, open: false };
-				return;
-			}
-			openCenter();
-		},
+		toggleCenter: () => setOpen(!state.open),
 		retryLoadDetail: (activityId: string) => {
 			state = {
 				...state,

@@ -9,10 +9,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -35,10 +36,10 @@ type (
 	}
 
 	agentEnrollmentAttempt struct {
-		config       *agent.Config
-		describeHost func(context.Context) (types.AgentEnrollRequest, error)
-		storedToken  string
-		requestID    string
+		config      *agent.Config
+		storedToken string
+		requestID   string
+		host        types.AgentEnrollRequest
 	}
 
 	enrollmentRejectedError struct {
@@ -50,7 +51,10 @@ type (
 const (
 	enrolledAgentTokenKey  = "agent.enrolledToken"
 	enrollmentRequestIDKey = "agent.enrollmentRequestId"
+	enrolledSwarmWorkerKey = "agent.enrolledSwarmWorker"
 )
+
+var ErrAwaitingSwarmManagers = errors.New("waiting for Docker to report Swarm managers")
 
 func (e *enrollmentRejectedError) Error() string {
 	return fmt.Sprintf("enrollment failed with status %d: %s", e.status, e.detail)
@@ -62,16 +66,39 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	}
 	stored := loadEnrolledAgentToken(ctx, opts.Store)
 	requestID := loadEnrollmentRequestID(ctx, opts.Store)
+	// A swarm worker's stored key may belong to a retired node, so only a known standalone agent uses it without asking the manager.
+	storedWorker, _, _ := opts.Store.Get(ctx, enrolledSwarmWorkerKey) // A read failure leaves the state unknown, which waits like a worker.
+	worker := storedWorker
 
 	token, err := backoff.Retry(ctx, func() (string, error) {
+		host, describeErr := opts.DescribeHost(ctx)
+		if describeErr != nil {
+			describeErr = fmt.Errorf("failed to describe the agent host: %w", describeErr)
+			// A rejoined worker, or an agent not yet known to be standalone, waits instead of reusing a possibly retired key.
+			if stored != "" && storedWorker == "false" && !errors.Is(describeErr, ErrAwaitingSwarmManagers) {
+				slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", describeErr)
+				return stored, nil
+			}
+			return "", describeErr
+		}
+		worker = strconv.FormatBool(len(host.SwarmManagerIDs) > 0)
 		token, err := requestAgentEnrollment(ctx, agentEnrollmentAttempt{
-			config:       opts.Config,
-			storedToken:  stored,
-			requestID:    requestID,
-			describeHost: opts.DescribeHost,
+			config:      opts.Config,
+			storedToken: stored,
+			requestID:   requestID,
+			host:        host,
 		})
-		if rejected, ok := errors.AsType[*enrollmentRejectedError](err); ok &&
-			rejected.status < http.StatusInternalServerError && rejected.status != http.StatusRequestTimeout && rejected.status != http.StatusTooManyRequests {
+		if err == nil {
+			return token, nil
+		}
+		rejected, ok := errors.AsType[*enrollmentRejectedError](err)
+		permanent := ok && rejected.status < http.StatusInternalServerError && rejected.status != http.StatusRequestTimeout && rejected.status != http.StatusTooManyRequests
+		// A rejoined worker can still have its retired node's key on disk.
+		if stored != "" && (len(host.SwarmManagerIDs) == 0 || permanent) {
+			slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", err)
+			return stored, nil
+		}
+		if permanent {
 			return "", backoff.Permanent(err)
 		}
 		return token, err
@@ -83,19 +110,23 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 			MaxInterval:         5 * time.Minute,
 		}),
 		backoff.WithMaxElapsedTime(0),
-		backoff.WithMaxTries(kit.Ternary[uint](stored != "", 1, 0)),
 		backoff.WithNotify(func(err error, next time.Duration) {
 			slog.WarnContext(ctx, "Agent enrollment failed; retrying", "error", err, "retryIn", next.String())
 		}),
 	)
-	if err != nil && stored != "" {
-		slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", err)
-		return stored, nil
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("agent enrollment with %s was refused (%w); set ARCANE_AGENT_TOKEN to a valid enrollment token from the manager", opts.Config.MTLS.ManagerURL, err)
+		return "", fmt.Errorf("agent enrollment with %s was refused (%w); set ARCANE_AGENT_TOKEN to a valid enrollment token from the manager",
+			opts.Config.MTLS.ManagerURL, backoff.AsRetryError(err).LastErr)
 	}
 
+	if worker != storedWorker {
+		if setErr := opts.Store.Set(ctx, enrolledSwarmWorkerKey, worker); setErr != nil {
+			slog.WarnContext(ctx, "Failed to store the agent's swarm worker state", "error", setErr)
+		}
+	}
 	if token != stored {
 		ciphertext, storeErr := crypto.Encrypt(token)
 		if storeErr == nil {
@@ -183,15 +214,12 @@ func loadEnrollmentRequestID(ctx context.Context, store AgentTokenStore) string 
 }
 
 func requestAgentEnrollment(ctx context.Context, attempt agentEnrollmentAttempt) (string, error) {
-	enrollRequest, err := attempt.describeHost(ctx)
-	if err != nil {
-		return "", fmt.Errorf("failed to describe the agent host: %w", err)
-	}
 	body, err := json.Marshal(types.AgentEnrollRequest{
-		Hostname:       enrollRequest.Hostname,
-		SwarmNodeID:    enrollRequest.SwarmNodeID,
-		SwarmClusterID: enrollRequest.SwarmClusterID,
-		RequestID:      attempt.requestID,
+		Hostname:        attempt.host.Hostname,
+		SwarmNodeID:     attempt.host.SwarmNodeID,
+		SwarmClusterID:  attempt.host.SwarmClusterID,
+		SwarmManagerIDs: attempt.host.SwarmManagerIDs,
+		RequestID:       attempt.requestID,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to encode enrollment request: %w", err)

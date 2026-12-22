@@ -43,11 +43,11 @@
 	const isMobile = new IsMobile();
 </script>
 
-<div class={cn('pt-3 pb-5 sm:pb-10 md:pt-5', className)}>
+<div class={cn('pb-5 sm:pb-10', className)}>
 	<div>
 		<div class="flex flex-wrap items-start justify-between gap-4">
 			<div class="min-w-0 flex-1">
-				<h1 class="text-2xl font-bold sm:text-3xl">{title}</h1>
+				<h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
 				{#if description}
 					<p class="mt-1 hidden text-sm text-muted-foreground sm:block">
 						{#if typeof description === 'function'}{@render description()}{:else}{description}{/if}
@@ -114,7 +114,7 @@
 		</div>
 	</div>
 
-	<div class="mt-5 md:mt-7">
+	<div class="mt-3 md:mt-4">
 		{@render mainContent()}
 	</div>
 

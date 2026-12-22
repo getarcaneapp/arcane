@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import { formatTemperature, getTemperatureTone, temperaturePercent } from '#lib/components/metric-ring.svelte';
 	import { Badge, badgeVariants } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { CpuIcon, GpuIcon, MemoryStickIcon, VolumesIcon } from '#lib/icons/index.js';
+	import { CpuIcon, GpuIcon, MemoryStickIcon, ThermometerIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SystemStats } from '#lib/types/system.js';
 	import type { DashboardEnvironmentOverview, DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
@@ -25,6 +26,8 @@
 		getGpuMetricLabel,
 		getMemoryMetric,
 		getRoleBadge,
+		getTemperatureLabel,
+		getTemperatureMetric,
 		shouldLoadEnvironment
 	} from '../overview.helpers';
 	import EnvironmentUpgradeAction from './environment-upgrade-action.svelte';
@@ -68,6 +71,8 @@
 	const memoryMetric = $derived(getMemoryMetric(systemStats));
 	const diskMetric = $derived(getDiskMetric(systemStats));
 	const gpuMetric = $derived(getGpuMetric(systemStats));
+	const temperatureMetric = $derived(getTemperatureMetric(systemStats));
+	const tileCount = $derived(3 + Number(gpuMetric !== null) + Number(temperatureMetric !== null));
 </script>
 
 <Card.Root variant="embedded" class="@container overflow-hidden">
@@ -91,9 +96,9 @@
 										</ArcaneTooltip.Trigger>
 										<ArcaneTooltip.Content>
 											<div class="flex flex-col items-start gap-2">
-												<span
-													>{m.sidebar_update_available()}{#if newestVersionLabel}: {newestVersionLabel}{/if}</span
-												>
+												<span>
+													{m.sidebar_update_available()}{#if newestVersionLabel}: {newestVersionLabel}{/if}
+												</span>
 												<EnvironmentUpgradeAction
 													{environment}
 													{versionInfo}
@@ -136,9 +141,9 @@
 				{:else}
 					<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
 						<span>
-							<span class="font-semibold text-foreground tabular-nums"
-								>{overview.containers.runningContainers}/{overview.containers.totalContainers}</span
-							>
+							<span class="font-semibold text-foreground tabular-nums">
+								{overview.containers.runningContainers}/{overview.containers.totalContainers}
+							</span>
 							{String(m.common_running()).toLowerCase()}
 						</span>
 						<span>
@@ -172,7 +177,7 @@
 						<div
 							class={cn(
 								'grid grid-cols-1 gap-1',
-								gpuMetric !== null ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3',
+								tileCount >= 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3',
 								liveStatsStatus === 'stale' && 'opacity-60'
 							)}
 						>
@@ -214,6 +219,17 @@
 									labelClass="truncate"
 									meterValue={diskMetric}
 								/>
+								{#if temperatureMetric !== null}
+									<MetricTile
+										title={m.temperature()}
+										variant="temperature"
+										icon={ThermometerIcon}
+										value={formatTemperature(temperatureMetric)}
+										label={getTemperatureLabel(systemStats)}
+										meterValue={temperaturePercent(temperatureMetric)}
+										tone={getTemperatureTone(temperatureMetric)}
+									/>
+								{/if}
 								{#if gpuMetric !== null}
 									<MetricTile
 										title={m.dashboard_meter_gpu()}

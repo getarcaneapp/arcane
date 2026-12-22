@@ -7,7 +7,7 @@ import type { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 /** The server samples at most this many containers per environment stream. */
 const MAX_SUBSCRIBED_CONTAINERS = 500;
-export const SAMPLE_HISTORY_LIMIT = 60;
+const SAMPLE_HISTORY_LIMIT = 60;
 
 interface EnvironmentStream {
 	ws: ReconnectingWebSocket<ContainerResourceSampleBatch>;
@@ -16,11 +16,16 @@ interface EnvironmentStream {
 
 /** One batched stats socket per environment; samples are keyed by table row key. */
 export class ContainerStatsManager {
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- Stream lifecycle must not retrigger synchronization.
 	private streams = new Map<string, EnvironmentStream>();
 	private samples = new SvelteMap<string, ContainerResourceSample>();
-	private history = new SvelteMap<string, ContainerResourceSample[]>();
+	private readonly history?: SvelteMap<string, ContainerResourceSample[]>;
 	private loadingStates = new SvelteMap<string, boolean>();
 	private errorStates = new SvelteMap<string, boolean>();
+
+	constructor(options?: { trackHistory: boolean }) {
+		if (options?.trackHistory) this.history = new SvelteMap();
+	}
 
 	getCPUPercent(containerId: string): number | undefined {
 		return this.samples.get(containerId)?.cpuPercent;
@@ -37,7 +42,7 @@ export class ContainerStatsManager {
 	}
 
 	getHistory(containerId: string): ContainerResourceSample[] {
-		return this.history.get(containerId) ?? [];
+		return this.history?.get(containerId) ?? [];
 	}
 
 	isLoading(containerId: string): boolean {
@@ -50,7 +55,7 @@ export class ContainerStatsManager {
 
 	/** Table row keys; each container is sampled on its row's environment stream. */
 	set targetIds(value: Set<string>) {
-		const byEnvironment = new Map(
+		const byEnvironment = new SvelteMap(
 			Array.from(
 				Map.groupBy(
 					[...value].flatMap((key) => {
@@ -61,7 +66,7 @@ export class ContainerStatsManager {
 				),
 				([environmentId, entries]): [string, Map<string, string>] => [
 					environmentId,
-					new Map(entries.map((entry) => [entry.id, entry.key]))
+					new SvelteMap(entries.map((entry) => [entry.id, entry.key]))
 				]
 			)
 		);
@@ -96,7 +101,7 @@ export class ContainerStatsManager {
 		for (const stream of this.streams.values()) stream.ws.close();
 		this.streams.clear();
 		this.samples.clear();
-		this.history.clear();
+		this.history?.clear();
 		this.loadingStates.clear();
 		this.errorStates.clear();
 	}
@@ -137,15 +142,17 @@ export class ContainerStatsManager {
 		for (const [id, key] of stream.rowKeys) {
 			const sample = batch.samples?.[id];
 			if (sample) {
-				const history = this.history.get(key) ?? [];
-				if (history.at(-1)?.sampleTime !== sample.sampleTime) {
-					this.history.set(key, [...history.slice(1 - SAMPLE_HISTORY_LIMIT), sample]);
+				if (this.history) {
+					const history = this.history.get(key) ?? [];
+					if (history.at(-1)?.sampleTime !== sample.sampleTime) {
+						this.history.set(key, [...history.slice(1 - SAMPLE_HISTORY_LIMIT), sample]);
+					}
 				}
 				this.samples.set(key, sample);
 				this.errorStates.delete(key);
 			} else {
 				this.samples.delete(key);
-				this.history.delete(key);
+				this.history?.delete(key);
 			}
 			this.loadingStates.set(key, false);
 		}
@@ -154,7 +161,7 @@ export class ContainerStatsManager {
 	private markUnavailable(stream: EnvironmentStream): void {
 		for (const key of stream.rowKeys.values()) {
 			this.samples.delete(key);
-			this.history.delete(key);
+			this.history?.delete(key);
 			this.loadingStates.set(key, false);
 			this.errorStates.set(key, true);
 		}
@@ -163,7 +170,7 @@ export class ContainerStatsManager {
 	private forget(keys: Iterable<string>): void {
 		for (const key of keys) {
 			this.samples.delete(key);
-			this.history.delete(key);
+			this.history?.delete(key);
 			this.loadingStates.delete(key);
 			this.errorStates.delete(key);
 		}

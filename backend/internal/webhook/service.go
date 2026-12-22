@@ -24,19 +24,25 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
-	dockertypes "kit.getarcane.app/docker/types"
+	"kit.getarcane.app/docker"
 	"kit.getarcane.app/normalization"
 	"kit.getarcane.app/sys/crypto"
 
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitops"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/updater"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitopsInternal "getarcane.dev/arcane/v3/internal/gitops"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
+	"getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -44,8 +50,14 @@ import (
 
 type (
 	remoteWebhookTarget struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ProjectID    *string              `json:"projectId,omitempty"`
+		Repository   *types.GitRepository `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
+		RepositoryID string               `json:"repositoryId,omitempty"`
+		Branch       string               `json:"branch,omitempty"`
+		Mode         string               `json:"mode,omitempty"`
+		ID           string               `json:"id"`
+		Name         string               `json:"name"`
+		AutoSync     bool                 `json:"autoSync,omitempty"`
 	}
 
 	remoteWebhookCall struct {
@@ -54,6 +66,7 @@ type (
 		Body       []byte
 		WantResult bool
 		WantCheck  bool
+		WantStream bool
 	}
 
 	webhookActivityConfig struct {
@@ -70,13 +83,17 @@ type (
 		tokenHashes map[string]struct{}
 
 		db                 *database.DB
-		containerService   *container.ContainerService
-		updaterService     *updater.UpdaterService
-		projectService     *project.ProjectService
-		gitOpsSyncService  *gitops.GitOpsSyncService
-		eventService       *event.EventService
-		activityService    activitylib.Service
-		environmentService *environment.EnvironmentService
+		containerService   *containerInternal.ContainerService
+		updaterService     *updaterInternal.UpdaterService
+		projectService     *projectInternal.ProjectService
+		gitOpsSyncService  *gitopsInternal.GitOpsSyncService
+		eventService       *eventInternal.EventService
+		activityService    *activityInternal.ActivityService
+		environmentService *environmentInternal.EnvironmentService
+		variableService    *variableInternal.VariableService
+		roles              *roleInternal.RoleService
+		engine             *flow.Engine
+		fanout             *flow.Workflow
 
 		actions      sync.WaitGroup
 		tokenMu      sync.RWMutex
@@ -87,13 +104,15 @@ type (
 		fx.In
 
 		DB                 *database.DB
-		ContainerService   *container.ContainerService
-		UpdaterService     *updater.UpdaterService
-		ProjectService     *project.ProjectService
-		GitOpsSyncService  *gitops.GitOpsSyncService
-		EventService       *event.EventService
-		ActivityService    activitylib.Service
-		EnvironmentService *environment.EnvironmentService
+		ContainerService   *containerInternal.ContainerService
+		UpdaterService     *updaterInternal.UpdaterService
+		ProjectService     *projectInternal.ProjectService
+		GitOpsSyncService  *gitopsInternal.GitOpsSyncService
+		EventService       *eventInternal.EventService
+		ActivityService    *activityInternal.ActivityService
+		EnvironmentService *environmentInternal.EnvironmentService
+		VariableService    *variableInternal.VariableService
+		Roles              *roleInternal.RoleService
 	}
 )
 
@@ -182,10 +201,11 @@ var (
 	ErrWebhookNotFound           = common.Classify(common.ErrNotFound, errors.New("webhook not found"))
 	ErrWebhookInvalid            = errors.New("invalid webhook token")
 	ErrWebhookDisabled           = errors.New("webhook is disabled")
-	ErrWebhookInvalidType        = common.Classify(common.ErrValidation, errors.New("invalid target type, must be 'container', 'project', 'updater', or 'gitops'"))
+	ErrWebhookInvalidType        = common.Classify(common.ErrValidation, errors.New("invalid target type, must be 'container', 'project', 'updater', 'gitops', or 'provider'"))
 	ErrWebhookInvalidAction      = common.Classify(common.ErrValidation, errors.New("invalid action type for target type"))
 	ErrWebhookMissingName        = common.Classify(common.ErrValidation, errors.New("webhook name is required"))
-	ErrWebhookMissingTarget      = common.Classify(common.ErrValidation, errors.New("target ID is required for container, project, and gitops webhook types"))
+	ErrWebhookMissingTarget      = common.Classify(common.ErrValidation, errors.New("target ID is required for container, project, gitops, and provider webhook types"))
+	ErrWebhookProviderLocal      = common.Classify(common.ErrValidation, errors.New("provider webhooks run on the manager; create them on the local environment"))
 	ErrWebhookForbidden          = common.Classify(common.ErrForbidden, errors.New("you do not have permission to run this webhook action"))
 	remoteWebhookTargetListPaths = map[string]string{
 		WebhookTargetTypeProject: "/api/agents/" + types.LocalDockerEnvironmentID + "/projects/references",
@@ -212,6 +232,9 @@ var (
 		},
 		WebhookTargetTypeGitOps: {
 			WebhookActionTypeSync: {authz.PermGitOpsSync},
+		},
+		WebhookTargetTypeProvider: {
+			WebhookActionTypeRefresh: {authz.PermVariablesProvidersRefresh},
 		},
 	}
 
@@ -244,43 +267,6 @@ var (
 			ProgressWriter:  true,
 		},
 	}
-
-	projectWebhookActivities = map[string]webhookActivityConfig{
-		WebhookActionTypeUp: {
-			ActivityType:    types.ActivityTypeProjectDeploy,
-			Step:            "Starting deployment",
-			StartMessage:    "Project deployment started",
-			WriterStep:      "Deploying project",
-			CompleteMessage: "Project deployment completed",
-			Queue:           true,
-			ProgressWriter:  true,
-		},
-		WebhookActionTypeDown: {
-			ActivityType:    types.ActivityTypeProjectDown,
-			Step:            "Stopping project",
-			StartMessage:    "Project stop requested",
-			WriterStep:      "Stopping project",
-			CompleteMessage: "Project stopped",
-			ProgressWriter:  true,
-		},
-		WebhookActionTypeRestart: {
-			ActivityType:    types.ActivityTypeProjectRestart,
-			Step:            "Restarting project",
-			StartMessage:    "Project restart requested",
-			WriterStep:      "Restarting project",
-			CompleteMessage: "Project restarted",
-			ProgressWriter:  true,
-		},
-		WebhookActionTypeRedeploy: {
-			ActivityType:    types.ActivityTypeProjectRedeploy,
-			Step:            "Starting redeploy",
-			StartMessage:    "Project redeploy started",
-			WriterStep:      "Redeploying project",
-			CompleteMessage: "Project redeploy completed",
-			Queue:           true,
-			ProgressWriter:  true,
-		},
-	}
 )
 
 func NewWebhookService(p WebhookServiceParams) *WebhookService {
@@ -293,6 +279,8 @@ func NewWebhookService(p WebhookServiceParams) *WebhookService {
 		eventService:       p.EventService,
 		activityService:    p.ActivityService,
 		environmentService: p.EnvironmentService,
+		variableService:    p.VariableService,
+		roles:              p.Roles,
 		tokenHashes:        make(map[string]struct{}),
 	}
 }
@@ -355,63 +343,41 @@ func (s *WebhookService) IsKnownToken(raw string) bool {
 	return ok
 }
 
-func defaultWebhookActionType(targetType string) (string, error) {
-	switch targetType {
-	case WebhookTargetTypeContainer, WebhookTargetTypeProject:
-		return WebhookActionTypeUpdate, nil
-	case WebhookTargetTypeUpdater:
-		return WebhookActionTypeRun, nil
-	case WebhookTargetTypeGitOps:
-		return WebhookActionTypeSync, nil
-	default:
-		return "", ErrWebhookInvalidType
-	}
-}
-
 func resolveWebhookActionType(targetType, actionType string) (string, error) {
-	switch targetType {
-	case WebhookTargetTypeContainer, WebhookTargetTypeProject, WebhookTargetTypeUpdater, WebhookTargetTypeGitOps:
-	default:
+	actions, ok := webhookActionPermissions[targetType]
+	if !ok {
 		return "", ErrWebhookInvalidType
 	}
-
-	normalizedActionType := strings.TrimSpace(strings.ToLower(actionType))
-	if normalizedActionType == "" {
-		return defaultWebhookActionType(targetType)
-	}
-
-	if targetType == WebhookTargetTypeProject && normalizedActionType == "deploy" {
-		normalizedActionType = WebhookActionTypeUp
-	}
-
-	switch targetType {
-	case WebhookTargetTypeContainer:
-		switch normalizedActionType {
-		case WebhookActionTypeUpdate, WebhookActionTypeStart, WebhookActionTypeStop, WebhookActionTypeRestart, WebhookActionTypeRedeploy:
-			return normalizedActionType, nil
-		}
-	case WebhookTargetTypeProject:
-		switch normalizedActionType {
-		case WebhookActionTypeUpdate, WebhookActionTypeUp, WebhookActionTypeDown, WebhookActionTypeRestart, WebhookActionTypeRedeploy:
-			return normalizedActionType, nil
-		}
-	case WebhookTargetTypeUpdater:
-		if normalizedActionType == WebhookActionTypeRun {
-			return normalizedActionType, nil
-		}
-	case WebhookTargetTypeGitOps:
-		if normalizedActionType == WebhookActionTypeSync {
-			return normalizedActionType, nil
+	action := strings.ToLower(strings.TrimSpace(actionType))
+	if action == "" {
+		switch targetType {
+		case WebhookTargetTypeUpdater:
+			action = WebhookActionTypeRun
+		case WebhookTargetTypeGitOps:
+			action = WebhookActionTypeSync
+		case WebhookTargetTypeProvider:
+			action = WebhookActionTypeRefresh
+		default:
+			action = WebhookActionTypeUpdate
 		}
 	}
-
-	return "", ErrWebhookInvalidAction
+	if targetType == WebhookTargetTypeProject && action == "deploy" {
+		action = WebhookActionTypeUp
+	}
+	if _, allowed := actions[action]; !allowed {
+		return action, ErrWebhookInvalidAction
+	}
+	return action, nil
 }
 
 func authorizeWebhookAction(callerPerms *authz.PermissionSet, targetType, actionType, environmentID string) error {
 	permissions, ok := webhookActionPermissions[targetType][actionType]
 	if !ok {
 		return ErrWebhookForbidden
+	}
+	// Provider refresh runs on the manager and syncs across environments.
+	if targetType == WebhookTargetTypeProvider {
+		environmentID = ""
 	}
 	for _, permission := range permissions {
 		if !callerPerms.Allows(permission, environmentID) {
@@ -421,81 +387,49 @@ func authorizeWebhookAction(callerPerms *authz.PermissionSet, targetType, action
 	return nil
 }
 
-func (s *WebhookService) authorizeGitOpsSyncMode(ctx context.Context, callerPerms *authz.PermissionSet, environmentID, syncID string) error {
-	mode, err := s.gitOpsSyncMode(ctx, environmentID, syncID)
-	if err != nil {
-		return err
+func webhookCredentialID(ctx context.Context) string {
+	if hash, ok := ctx.Value(middleware.ContextKeyEnvironmentTokenHash).(string); ok {
+		return hash
 	}
-	for _, permission := range authz.GitOpsSyncModeConditions.Required("mode", mode) {
-		if !callerPerms.Allows(permission, environmentID) {
-			return ErrWebhookForbidden
-		}
-	}
-	return nil
-}
-
-func (s *WebhookService) gitOpsSyncMode(ctx context.Context, environmentID, syncID string) (string, error) {
-	if environmentID != "" && environmentID != types.LocalDockerEnvironmentID {
-		var out types.ApiResponse[types.GitOpsSync]
-		if err := s.environmentService.ProxyJSONRequest(ctx, environmentID, http.MethodGet, "/api/agents/"+types.LocalDockerEnvironmentID+"/gitops/syncs/"+url.PathEscape(syncID), nil, &out); err != nil {
-			return "", fmt.Errorf("failed to load gitops sync: %w", err)
-		}
-		return out.Data.Mode, nil
-	}
-	var localSync project.GitOpsSync
-	err := s.db.WithContext(ctx).
-		Select("mode").
-		Where("id = ? AND environment_id = ?", syncID, cmp.Or(environmentID, types.LocalDockerEnvironmentID)).
-		First(&localSync).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", common.Classify(common.ErrNotFound, errors.New("gitops sync not found"))
-	}
-	if err != nil {
-		return "", fmt.Errorf("failed to load gitops sync: %w", err)
-	}
-	return localSync.Mode, nil
-}
-
-func resolvedWebhookActionType(targetType, actionType string) string {
-	resolvedActionType, err := resolveWebhookActionType(targetType, actionType)
-	if err != nil {
-		return strings.TrimSpace(strings.ToLower(actionType))
-	}
-	return resolvedActionType
+	return kit.As(ctx.Value(middleware.ContextKeyApiKeyID), "")
 }
 
 func (s *WebhookService) CreateWebhook(
 	ctx context.Context,
-	name, targetType, actionType, targetID, environmentID string,
+	input types.Webhook,
+	environmentID string,
 	actor types.Actor,
 	callerPerms *authz.PermissionSet,
 ) (*Webhook, string, error) {
-	input := types.Webhook{Name: name, TargetType: targetType, ActionType: actionType, TargetID: targetID}
+	targetType := input.TargetType
 	if err := normalization.Normalize(&input); err != nil {
-		return nil, "", err
+		return nil, "", common.Classify(common.ErrValidation, err)
 	}
 	if input.Name == "" {
 		return nil, "", ErrWebhookMissingName
 	}
-	resolvedActionType, err := resolveWebhookActionType(targetType, actionType)
+	resolvedActionType, err := resolveWebhookActionType(targetType, input.ActionType)
 	if err != nil {
 		return nil, "", err
 	}
-	if authorizeErr := authorizeWebhookAction(callerPerms, targetType, resolvedActionType, environmentID); authorizeErr != nil {
-		return nil, "", authorizeErr
+	targetID, targets, err := normalizeTargets(input)
+	if err != nil {
+		return nil, "", err
 	}
-
+	if authErr := s.authorizeTargets(
+		ctx,
+		callerPerms,
+		&Webhook{TargetType: targetType, ActionType: resolvedActionType, TargetID: targetID, Targets: targets, EnvironmentID: environmentID},
+	); authErr != nil {
+		return nil, "", authErr
+	}
 	targetRef := ""
-
-	// The updater target type operates environment-wide and has no specific target resource.
-	if targetType == WebhookTargetTypeUpdater {
-		targetID = ""
-	} else if strings.TrimSpace(targetID) == "" {
-		return nil, "", ErrWebhookMissingTarget
-	}
-	if targetType == WebhookTargetTypeGitOps {
-		if modeErr := s.authorizeGitOpsSyncMode(ctx, callerPerms, environmentID, targetID); modeErr != nil {
-			return nil, "", modeErr
+	if targetType == WebhookTargetTypeProvider {
+		if environmentID != "" && environmentID != types.LocalDockerEnvironmentID {
+			return nil, "", ErrWebhookProviderLocal
+		}
+		if _, providerErr := s.variableService.GetProvider(ctx, targetID); providerErr != nil {
+			return nil, "", providerErr
 		}
 	}
 
@@ -514,6 +448,9 @@ func (s *WebhookService) CreateWebhook(
 	}
 
 	wh := &Webhook{
+		Targets:       targets,
+		UserID:        actor.ID,
+		APIKeyID:      webhookCredentialID(ctx),
 		Name:          input.Name,
 		TokenHash:     hash,
 		TokenPrefix:   prefix,
@@ -535,9 +472,9 @@ func (s *WebhookService) CreateWebhook(
 	s.tokenHashes[hash] = struct{}{}
 	s.tokenMu.Unlock()
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookCreate,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookCreate,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Webhook created: " + wh.Name,
 		Description:   fmt.Sprintf("Created webhook '%s' targeting %s (%s)", wh.Name, wh.TargetType, wh.ActionType),
 		ResourceType:  new("webhook"),
@@ -568,20 +505,23 @@ func (s *WebhookService) ListWebhookSummaries(ctx context.Context, environmentID
 		return nil, pagination.Response{}, err
 	}
 
-	remoteNames := s.remoteWebhookTargetNames(ctx, environmentID, webhooks)
+	targetNames := s.webhookTargetNames(ctx, environmentID, webhooks)
 	summaries := make([]types.Webhook, len(webhooks))
 	for i := range webhooks {
 		wh := webhooks[i]
-		targetName, ok := remoteNames[wh.TargetType][wh.TargetID]
-		if !ok {
+		targetName, ok := targetNames[wh.TargetType][wh.TargetID]
+		if !ok && wh.TargetType != WebhookTargetTypeProject && wh.TargetType != WebhookTargetTypeGitOps {
 			targetName = s.resolveWebhookTargetName(ctx, &wh)
 		}
-		summaries[i] = types.Webhook{
+		action, _ := resolveWebhookActionType(wh.TargetType, wh.ActionType)
+		summaries[i] = types.Webhook{ //exhaustruct:enforce
+			EnvironmentName: "",
+			WebhookTargets:  wh.targetConfig(),
 			ID:              wh.ID,
 			Name:            wh.Name,
 			TokenPrefix:     wh.TokenPrefix,
 			TargetType:      wh.TargetType,
-			ActionType:      resolvedWebhookActionType(wh.TargetType, wh.ActionType),
+			ActionType:      action,
 			TargetID:        wh.TargetID,
 			TargetName:      targetName,
 			EnvironmentID:   wh.EnvironmentID,
@@ -595,23 +535,19 @@ func (s *WebhookService) ListWebhookSummaries(ctx context.Context, environmentID
 	return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 }
 
-func (s *WebhookService) remoteWebhookTargetNames(ctx context.Context, environmentID string, webhooks []Webhook) map[string]map[string]string {
+func (s *WebhookService) webhookTargetNames(ctx context.Context, environmentID string, webhooks []Webhook) map[string]map[string]string {
 	names := map[string]map[string]string{}
-	if environmentID == "" || environmentID == types.LocalDockerEnvironmentID {
-		return names
-	}
-
-	for targetType, path := range remoteWebhookTargetListPaths {
-		if !slices.ContainsFunc(webhooks, func(wh Webhook) bool { return wh.TargetType == targetType }) {
+	for targetType := range remoteWebhookTargetListPaths {
+		if !slices.ContainsFunc(webhooks, func(wh Webhook) bool { return wh.TargetType == targetType && wh.TargetID != "" }) {
 			continue
 		}
-		var out types.ApiResponse[[]remoteWebhookTarget]
-		if err := s.environmentService.ProxyJSONRequest(ctx, environmentID, http.MethodGet, path, nil, &out); err != nil {
-			slog.WarnContext(ctx, "failed to resolve remote webhook target names", "environmentId", environmentID, "targetType", targetType, "error", err)
+		targets, err := s.listTargets(ctx, &Webhook{EnvironmentID: environmentID, TargetType: targetType}, nil)
+		if err != nil {
+			slog.WarnContext(ctx, "Failed to resolve webhook target names", "environmentId", environmentID, "targetType", targetType, "error", err)
 			continue
 		}
-		names[targetType] = make(map[string]string, len(out.Data))
-		for _, target := range out.Data {
+		names[targetType] = make(map[string]string, len(targets))
+		for _, target := range targets {
 			names[targetType][target.ID] = target.Name
 		}
 	}
@@ -637,26 +573,11 @@ func (s *WebhookService) resolveWebhookTargetName(ctx context.Context, wh *Webho
 		}
 		name, err := s.containerService.GetContainerNameByReference(ctx, wh.TargetID)
 		return kit.Ternary(err != nil, "", name)
-	case WebhookTargetTypeProject:
-		var localProject project.Project
-		if err := s.db.WithContext(ctx).
-			Select("name").
-			Where("id = ?", wh.TargetID).
-			First(&localProject).Error; err != nil {
-			return ""
-		}
-		return localProject.Name
 	case WebhookTargetTypeUpdater:
 		return "Environment updater"
-	case WebhookTargetTypeGitOps:
-		var localSync project.GitOpsSync
-		if err := s.db.WithContext(ctx).
-			Select("name").
-			Where("id = ? AND environment_id = ?", wh.TargetID, wh.EnvironmentID).
-			First(&localSync).Error; err != nil {
-			return ""
-		}
-		return localSync.Name
+	case WebhookTargetTypeProvider:
+		item, _ := s.variableService.GetProvider(ctx, wh.TargetID)
+		return item.Name
 	default:
 		return ""
 	}
@@ -723,9 +644,9 @@ func (s *WebhookService) DeleteWebhook(ctx context.Context, id, environmentID st
 	delete(s.tokenHashes, wh.TokenHash)
 	s.tokenMu.Unlock()
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookDelete,
-		Severity:      event.EventSeverityInfo,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookDelete,
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Webhook deleted: " + wh.Name,
 		Description:   fmt.Sprintf("Deleted webhook '%s'", wh.Name),
 		ResourceType:  new("webhook"),
@@ -747,33 +668,56 @@ func (s *WebhookService) UpdateWebhook(
 	actor types.Actor,
 	callerPerms *authz.PermissionSet,
 ) (*Webhook, error) {
-	var wh Webhook
-	err := s.db.WithContext(ctx).
-		Where("id = ? AND environment_id = ?", id, environmentID).
-		First(&wh).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrWebhookNotFound
+	wh, err := s.GetWebhookByID(ctx, id, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	enabled := kit.Ternary(submitted["enabled"], update.Enabled, wh.Enabled)
+	wh.ActionType, err = resolveWebhookActionType(wh.TargetType, wh.ActionType)
+	if err != nil {
+		return nil, err
+	}
+	changed := submitted["targetMode"] || submitted["resourceIds"] || submitted["repositoryId"] || submitted["branch"] ||
+		submitted["skipDisabled"] || submitted["changedFilesOnly"] || update.TargetID != ""
+	if changed {
+		if wh.TargetType != WebhookTargetTypeGitOps && wh.TargetType != WebhookTargetTypeProject {
+			return nil, errTargetScope
+		}
+		current := wh.targetConfig()
+		mode := kit.Ternary(submitted["targetMode"], update.TargetMode, current.TargetMode)
+		wh.TargetID, wh.Targets, err = normalizeTargets(types.Webhook{
+			TargetType: wh.TargetType, TargetID: update.TargetID,
+			WebhookTargets: types.WebhookTargets{ //exhaustruct:enforce
+				TargetMode:       mode,
+				ResourceIDs:      kit.Ternary(mode != current.TargetMode || submitted["resourceIds"] || update.TargetID != "", update.ResourceIDs, current.ResourceIDs),
+				RepositoryID:     kit.Ternary(mode != current.TargetMode || submitted["repositoryId"], update.RepositoryID, current.RepositoryID),
+				Branch:           kit.Ternary(submitted["branch"], update.Branch, current.Branch),
+				SkipDisabled:     kit.Ternary(submitted["skipDisabled"], update.SkipDisabled, current.SkipDisabled),
+				ChangedFilesOnly: kit.Ternary(submitted["changedFilesOnly"], update.ChangedFilesOnly, current.ChangedFilesOnly),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		wh.UserID = actor.ID
+		wh.APIKeyID = webhookCredentialID(ctx)
+	}
+	if !changed && !enabled && wh.TargetType == WebhookTargetTypeGitOps {
+		err = authorizeWebhookAction(callerPerms, wh.TargetType, wh.ActionType, wh.EnvironmentID)
+	} else {
+		err = s.authorizeTargets(ctx, callerPerms, wh)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to get webhook: %w", err)
+		return nil, err
 	}
-	if authorizeErr := authorizeWebhookAction(callerPerms, wh.TargetType, resolvedWebhookActionType(wh.TargetType, wh.ActionType), wh.EnvironmentID); authorizeErr != nil {
-		return nil, authorizeErr
-	}
-
-	enabled := kit.Ternary(submitted["enabled"], update.Enabled, wh.Enabled)
-	if enabled && wh.TargetType == WebhookTargetTypeGitOps {
-		if modeErr := s.authorizeGitOpsSyncMode(ctx, callerPerms, wh.EnvironmentID, wh.TargetID); modeErr != nil {
-			return nil, modeErr
-		}
-	}
-	if updateWebhookErr := s.db.WithContext(ctx).Model(&wh).Update("enabled", enabled).Error; updateWebhookErr != nil {
+	wh.Enabled = enabled
+	if updateWebhookErr := s.db.WithContext(ctx).Model(wh).Select("Enabled", "Targets", "TargetID", "UserID", "APIKeyID").Updates(wh).Error; updateWebhookErr != nil {
 		return nil, fmt.Errorf("failed to update webhook: %w", updateWebhookErr)
 	}
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookUpdate,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookUpdate,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Webhook updated: " + wh.Name,
 		Description:   fmt.Sprintf("Updated webhook '%s' enabled=%v", wh.Name, enabled),
 		ResourceType:  new("webhook"),
@@ -784,7 +728,7 @@ func (s *WebhookService) UpdateWebhook(
 		EnvironmentID: &wh.EnvironmentID,
 	})
 
-	return &wh, nil
+	return wh, nil
 }
 
 func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) error {
@@ -821,9 +765,25 @@ func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) er
 		return err
 	}
 
+	if wh.Targets.TargetMode != "" {
+		_, err = s.engine.Submit(ctx, s.fanout, webhookRun{ID: wh.ID, EnvironmentID: wh.EnvironmentID}, activity.StartRequest{
+			EnvironmentID: wh.EnvironmentID,
+			ResourceID:    &wh.ID,
+			ResourceName:  &wh.Name,
+			Metadata:      database.JSON{"targetType": wh.TargetType, "targetMode": wh.Targets.TargetMode, "actionType": actionType},
+		})
+		if err != nil {
+			return fmt.Errorf("submit webhook workflow: %w", err)
+		}
+	}
+
 	// Record trigger time on accept — best-effort, do not fail the request if this update fails.
 	now := time.Now()
 	_ = s.db.WithContext(ctx).Model(wh).Update("last_triggered_at", now).Error
+
+	if wh.Targets.TargetMode != "" {
+		return nil
+	}
 
 	execCtx := context.WithoutCancel(ctx)
 	s.actions.Go(func() {
@@ -832,18 +792,14 @@ func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) er
 				slog.ErrorContext(execCtx, "webhook action panicked", "webhookId", wh.ID, "webhookName", wh.Name, "actionType", actionType, "error", panicErr)
 			}
 		}()
-		result, executeWebhookActionErr := s.executeWebhookAction(execCtx, wh, actionType)
-		if executeWebhookActionErr == nil {
-			if failedErr := failedUpdateError(result); failedErr != nil {
-				executeWebhookActionErr = s.wrapWebhookActionError(execCtx, wh, wh.TargetType, actionType, failedErr)
-			}
-		}
-		if executeWebhookActionErr != nil {
-			// Action failures are recorded as error events by wrapWebhookActionError.
-			slog.ErrorContext(execCtx, "webhook action failed", "webhookId", wh.ID, "webhookName", wh.Name, "actionType", actionType, "error", executeWebhookActionErr)
+		wh.ActionType = actionType
+		if authErr := s.authorizeExecution(execCtx, wh, remoteWebhookTarget{ID: wh.TargetID}); authErr != nil {
+			s.logWebhookEvent(execCtx, wh, actionType, eventInternal.EventSeverityError, authErr.Error())
 			return
 		}
-		s.logWebhookEvent(execCtx, wh, actionType, event.EventSeveritySuccess, "")
+		if _, actionErr := s.executeWebhookAction(execCtx, wh, 0); actionErr != nil {
+			slog.ErrorContext(execCtx, "webhook action failed", "webhookId", wh.ID, "webhookName", wh.Name, "actionType", actionType, "error", actionErr)
+		}
 	})
 
 	return nil
@@ -855,25 +811,49 @@ func (s *WebhookService) DrainActions(ctx context.Context) error {
 	return concurrency.WaitGroup(ctx, &s.actions)
 }
 
-func (s *WebhookService) executeWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
-	// Webhooks are stored and triggered on the manager; actions against remote
-	// environments are forwarded through the environment proxy.
-	if wh.EnvironmentID != "" && wh.EnvironmentID != types.LocalDockerEnvironmentID {
-		return s.executeRemoteWebhookAction(ctx, wh, actionType)
-	}
-
-	switch wh.TargetType {
-	case WebhookTargetTypeContainer:
-		return s.executeContainerWebhookAction(ctx, wh, actionType)
-	case WebhookTargetTypeProject:
-		return s.executeProjectWebhookAction(ctx, wh, actionType)
-	case WebhookTargetTypeUpdater:
-		return s.executeUpdaterWebhookAction(ctx, wh, actionType)
-	case WebhookTargetTypeGitOps:
-		return s.executeGitOpsWebhookAction(ctx, wh, actionType)
+func (s *WebhookService) executeWebhookAction(ctx context.Context, wh *Webhook, attempt int) (types.RunStatus, error) {
+	var result *types.UpdaterResult
+	var err error
+	switch {
+	case wh.EnvironmentID != "" && wh.EnvironmentID != types.LocalDockerEnvironmentID:
+		var skipped bool
+		result, skipped, err = s.executeRemoteWebhookAction(ctx, wh, wh.ActionType)
+		if err == nil && skipped {
+			return types.RunStatusSkipped, nil
+		}
+	case wh.TargetType == WebhookTargetTypeContainer:
+		result, err = s.executeContainerWebhookAction(ctx, wh, wh.ActionType)
+	case wh.TargetType == WebhookTargetTypeProject:
+		result, err = s.executeProjectWebhookAction(ctx, wh, wh.ActionType)
+	case wh.TargetType == WebhookTargetTypeUpdater:
+		result, err = s.updaterService.ApplyPending(ctx, types.UpdaterOptions{})
+	case wh.TargetType == WebhookTargetTypeGitOps:
+		var syncResult *types.GitOpsSyncResult
+		syncResult, err = s.gitOpsSyncService.PerformSync(ctx, gitopsInternal.SyncRequest{
+			EnvironmentID:    wh.EnvironmentID,
+			SyncID:           wh.TargetID,
+			ChangedFilesOnly: wh.Targets.ChangedFilesOnly,
+			Actor:            types.SystemUser,
+			Attempt:          attempt,
+		})
+		if err == nil && syncResult.Skipped {
+			return types.RunStatusSkipped, nil
+		}
+	case wh.TargetType == WebhookTargetTypeProvider:
+		err = s.variableService.RefreshProvider(ctx, wh.TargetID)
 	default:
-		return nil, ErrWebhookInvalidType
+		err = ErrWebhookInvalidType
 	}
+	if err == nil {
+		err = failedUpdateError(result)
+	}
+	if err != nil {
+		failure := fmt.Errorf("%s %s failed: %w", wh.TargetType, wh.ActionType, err)
+		s.logWebhookEvent(ctx, wh, wh.ActionType, eventInternal.EventSeverityError, failure.Error())
+		return types.RunStatusFailed, failure
+	}
+	s.logWebhookEvent(ctx, wh, wh.ActionType, eventInternal.EventSeveritySuccess, "")
+	return types.RunStatusSucceeded, nil
 }
 
 func remoteWebhookRequest(wh *Webhook, actionType string) ([]remoteWebhookCall, error) {
@@ -911,7 +891,7 @@ func remoteWebhookRequest(wh *Webhook, actionType string) ([]remoteWebhookCall, 
 		case WebhookActionTypeDown, WebhookActionTypeRestart:
 			return []remoteWebhookCall{{Method: http.MethodPost, Path: projectPath + "?action=" + actionType}}, nil
 		case WebhookActionTypeUp, WebhookActionTypeRedeploy:
-			return []remoteWebhookCall{{Method: http.MethodPost, Path: projectPath + "/deploy?action=" + actionType}}, nil
+			return []remoteWebhookCall{{Method: http.MethodPost, Path: projectPath + "/deploy?action=" + actionType, WantStream: true}}, nil
 		}
 		return nil, ErrWebhookInvalidAction
 	case WebhookTargetTypeUpdater:
@@ -923,46 +903,73 @@ func remoteWebhookRequest(wh *Webhook, actionType string) ([]remoteWebhookCall, 
 		if actionType != WebhookActionTypeSync {
 			return nil, ErrWebhookInvalidAction
 		}
-		return []remoteWebhookCall{{Method: http.MethodPost, Path: apiPrefix + "/gitops/syncs/" + url.PathEscape(wh.TargetID) + "?action=sync"}}, nil
+		path := apiPrefix + "/gitops/syncs/" + url.PathEscape(wh.TargetID) + "?action=sync"
+		if wh.Targets.ChangedFilesOnly {
+			path += "&changedFilesOnly=true"
+		}
+		return []remoteWebhookCall{{Method: http.MethodPost, Path: path}}, nil
 	default:
 		return nil, ErrWebhookInvalidType
 	}
 }
 
-func (s *WebhookService) executeRemoteWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
+func (s *WebhookService) executeRemoteWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, bool, error) {
 	calls, err := remoteWebhookRequest(wh, actionType)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var result *types.UpdaterResult
 	var checkErr error
+	skipped := false
 	for _, call := range calls {
 		switch {
 		case call.WantResult:
 			var out types.ApiResponse[*types.UpdaterResult]
 			if proxyJSONRequestErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyJSONRequestErr != nil {
-				return nil, s.wrapWebhookActionError(ctx, wh, wh.TargetType, actionType, errors.Join(checkErr, proxyJSONRequestErr))
+				return nil, false, errors.Join(checkErr, proxyJSONRequestErr)
 			}
 			result = out.Data
 		case call.WantCheck:
 			var out types.ApiResponse[*types.ProjectUpdateInfo]
 			if proxyCheckErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyCheckErr != nil {
-				return nil, s.wrapWebhookActionError(ctx, wh, wh.TargetType, actionType, proxyCheckErr)
+				return nil, false, proxyCheckErr
 			}
 			checkErr = projectCheckError(out.Data)
+		case wh.TargetType == WebhookTargetTypeGitOps:
+			var out types.ApiResponse[types.GitOpsSyncResult]
+			if proxySyncErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxySyncErr != nil {
+				return nil, false, proxySyncErr
+			}
+			skipped = out.Data.Skipped
+		case call.WantStream:
+			if streamErr := s.proxyDeployStream(ctx, wh.EnvironmentID, call); streamErr != nil {
+				return nil, false, streamErr
+			}
 		default:
 			var out types.ApiResponse[any]
 			if proxyServiceActionErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyServiceActionErr != nil {
-				return nil, s.wrapWebhookActionError(ctx, wh, wh.TargetType, actionType, proxyServiceActionErr)
+				return nil, false, proxyServiceActionErr
 			}
 		}
 	}
 	if checkErr != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, wh.TargetType, actionType, errors.Join(checkErr, failedUpdateError(result)))
+		return nil, false, errors.Join(checkErr, failedUpdateError(result))
 	}
 
-	return result, nil
+	return result, skipped, nil
+}
+
+func (s *WebhookService) proxyDeployStream(ctx context.Context, environmentID string, call remoteWebhookCall) error {
+	body, status, err := s.environmentService.ProxyRequest(ctx, environmentID, call.Method, call.Path, call.Body)
+	if err != nil {
+		return err
+	}
+	response := agent.RemoteResponse{StatusCode: status, Body: body}
+	if successErr := response.RequireSuccess(); successErr != nil {
+		return successErr
+	}
+	return activity.ReadStreamResult(body)
 }
 
 func webhookHandlerOptions(
@@ -970,8 +977,8 @@ func webhookHandlerOptions(
 	resourceType, resourceID, resourceName string,
 	metadata database.JSON,
 	cfg webhookActivityConfig,
-) activitylib.HandlerOptions {
-	return activitylib.HandlerOptions{
+) activity.HandlerOptions {
+	return activity.HandlerOptions{
 		User:          &types.SystemUser,
 		Metadata:      metadata,
 		EnvironmentID: cmp.Or(wh.EnvironmentID, types.LocalDockerEnvironmentID),
@@ -987,27 +994,25 @@ func webhookHandlerOptions(
 
 func (s *WebhookService) runWebhookActivity(
 	ctx context.Context,
-	opts activitylib.HandlerOptions,
+	opts activity.HandlerOptions,
 	cfg webhookActivityConfig,
 	fn func(context.Context) error,
 ) error {
-	activityID, runtimeCtx := activitylib.StartHandlerActivity(ctx, s.activityService, opts)
+	activityID, runtimeCtx := activity.StartHandlerActivity(ctx, s.activityService, opts)
 	if cfg.Queue {
-		activitylib.AwaitHandlerActivitySlot(runtimeCtx, s.activityService, activityID, opts.EnvironmentID)
+		activity.AwaitHandlerActivitySlot(runtimeCtx, s.activityService, activityID, opts.EnvironmentID)
 	}
 
 	actionCtx := runtimeCtx
 	var writer io.Writer
 	if cfg.ProgressWriter {
-		if appender, ok := s.activityService.(activitylib.MessageAppender); ok {
-			writer = activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
-				Service:     appender,
-				ActivityID:  activityID,
-				Output:      io.Discard,
-				DefaultStep: cfg.WriterStep,
-			})
-			actionCtx = context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
-		}
+		writer = activity.NewWriter(runtimeCtx, activity.WriterOptions{
+			Service:     s.activityService,
+			ActivityID:  activityID,
+			Output:      io.Discard,
+			DefaultStep: cfg.WriterStep,
+		})
+		actionCtx = context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, writer)
 	}
 
 	completed := false
@@ -1017,32 +1022,32 @@ func (s *WebhookService) runWebhookActivity(
 		}
 		if recovered := recover(); recovered != nil {
 			if writer != nil {
-				activitylib.FlushWriter(writer)
+				activity.FlushWriter(writer)
 			}
-			activitylib.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, concurrency.PanicToError(recovered))
+			activity.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, concurrency.PanicToError(recovered))
 			panic(recovered)
 		}
 	}()
 
 	actionErr := fn(actionCtx)
 	if writer != nil {
-		activitylib.FlushWriter(writer)
+		activity.FlushWriter(writer)
 	}
 	completed = true
-	activitylib.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, actionErr)
+	activity.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, actionErr)
 	return actionErr
 }
 
 func (s *WebhookService) executeContainerWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
 	containerID, err := s.resolveContainerWebhookTargetID(ctx, wh)
 	if err != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, "container", actionType, err)
+		return nil, err
 	}
 
 	if actionType == WebhookActionTypeUpdate {
 		result, updateSingleContainerErr := s.updaterService.UpdateSingleContainer(ctx, containerID)
 		if updateSingleContainerErr != nil {
-			return nil, s.wrapWebhookActionError(ctx, wh, "container", actionType, updateSingleContainerErr)
+			return nil, updateSingleContainerErr
 		}
 		return result, nil
 	}
@@ -1080,7 +1085,7 @@ func (s *WebhookService) executeContainerWebhookAction(ctx context.Context, wh *
 
 	opts := webhookHandlerOptions(wh, "container", containerID, cmp.Or(wh.TargetRef, containerID), database.JSON{"containerID": containerID}, cfg)
 	if actionErr := s.runWebhookActivity(ctx, opts, cfg, actionFn); actionErr != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, "container", actionType, actionErr)
+		return nil, actionErr
 	}
 	return nil, nil
 }
@@ -1145,7 +1150,7 @@ func (s *WebhookService) executeProjectWebhookAction(ctx context.Context, wh *We
 		// Failed image checks still let cleanly checked services update, but the webhook reports them as failed.
 		info, checkProjectErr := s.updaterService.CheckProjectUpdates(ctx, wh.TargetID)
 		if checkProjectErr != nil {
-			return nil, s.wrapWebhookActionError(ctx, wh, "project", actionType, checkProjectErr)
+			return nil, checkProjectErr
 		}
 		checkErr := projectCheckError(info)
 		result, applyErr := s.updaterService.ApplyPending(ctx, types.UpdaterOptions{
@@ -1154,82 +1159,26 @@ func (s *WebhookService) executeProjectWebhookAction(ctx context.Context, wh *We
 			IgnoreSettingsExclusions: true,
 		})
 		if applyErr != nil {
-			return nil, s.wrapWebhookActionError(ctx, wh, "project", actionType, errors.Join(checkErr, applyErr))
+			return nil, errors.Join(checkErr, applyErr)
 		}
 		if checkErr != nil {
-			return nil, s.wrapWebhookActionError(ctx, wh, "project", actionType, errors.Join(checkErr, failedUpdateError(result)))
+			return nil, errors.Join(checkErr, failedUpdateError(result))
 		}
 		return result, nil
 	}
 
-	cfg, ok := projectWebhookActivities[actionType]
-	if !ok {
-		return nil, ErrWebhookInvalidAction
-	}
-
-	var actionFn func(context.Context) error
 	switch actionType {
 	case WebhookActionTypeUp:
-		actionFn = func(opCtx context.Context) error {
-			return s.projectService.DeployProject(opCtx, wh.TargetID, types.SystemUser, nil)
-		}
+		return nil, s.projectService.DeployProject(ctx, wh.TargetID, types.SystemUser, nil)
 	case WebhookActionTypeDown:
-		actionFn = func(opCtx context.Context) error {
-			return s.projectService.DownProject(opCtx, wh.TargetID, types.SystemUser)
-		}
+		return nil, s.projectService.DownProject(ctx, wh.TargetID, types.SystemUser)
 	case WebhookActionTypeRestart:
-		actionFn = func(opCtx context.Context) error {
-			return s.projectService.RestartProject(opCtx, wh.TargetID, nil, types.SystemUser)
-		}
+		return nil, s.projectService.RestartProject(ctx, wh.TargetID, nil, types.SystemUser)
 	case WebhookActionTypeRedeploy:
-		actionFn = func(opCtx context.Context) error {
-			return s.projectService.RedeployProject(opCtx, wh.TargetID, types.SystemUser, nil)
-		}
-	}
-
-	opts := webhookHandlerOptions(wh, "project", wh.TargetID, cmp.Or(s.resolveWebhookTargetName(ctx, wh), wh.TargetID), database.JSON{"projectID": wh.TargetID}, cfg)
-	if actionErr := s.runWebhookActivity(ctx, opts, cfg, actionFn); actionErr != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, "project", actionType, actionErr)
-	}
-	return nil, nil
-}
-
-func (s *WebhookService) executeUpdaterWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
-	if actionType != WebhookActionTypeRun {
+		return nil, s.projectService.RedeployProject(ctx, projectInternal.RedeployRequest{ProjectID: wh.TargetID, Actor: types.SystemUser})
+	default:
 		return nil, ErrWebhookInvalidAction
 	}
-
-	result, err := s.updaterService.ApplyPending(ctx, types.UpdaterOptions{})
-	if err != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, "updater", actionType, err)
-	}
-
-	return result, nil
-}
-
-func (s *WebhookService) executeGitOpsWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
-	if actionType != WebhookActionTypeSync {
-		return nil, ErrWebhookInvalidAction
-	}
-
-	if _, err := s.gitOpsSyncService.PerformSync(ctx, gitops.SyncRequest{
-		EnvironmentID: wh.EnvironmentID,
-		SyncID:        wh.TargetID,
-		Actor:         types.SystemUser,
-	}); err != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, "gitops", actionType, err)
-	}
-
-	return nil, nil
-}
-
-func (s *WebhookService) wrapWebhookActionError(ctx context.Context, wh *Webhook, targetKind, actionType string, err error) error {
-	msg := fmt.Sprintf("%s %s failed: %s", targetKind, actionType, err)
-	s.logWebhookEvent(ctx, wh, actionType, event.EventSeverityError, msg)
-	if err != nil {
-		return fmt.Errorf("%s %s failed: %w", targetKind, actionType, err)
-	}
-	return nil
 }
 
 // projectCheckError reports image checks that failed in a project update check, which the UI shows as a failed check.
@@ -1254,15 +1203,15 @@ func failedUpdateError(result *types.UpdaterResult) error {
 	return errors.Join(errs...)
 }
 
-func (s *WebhookService) logWebhookEvent(ctx context.Context, wh *Webhook, actionType string, severity event.EventSeverity, errMsg string) {
+func (s *WebhookService) logWebhookEvent(ctx context.Context, wh *Webhook, actionType string, severity eventInternal.EventSeverity, errMsg string) {
 	title := "Webhook triggered: " + wh.Name
-	if severity == event.EventSeverityError {
+	if severity == eventInternal.EventSeverityError {
 		title = "Webhook trigger failed: " + wh.Name
 	}
 	description := fmt.Sprintf("Target type: %s, action: %s", wh.TargetType, actionType)
 	description = cmp.Or(errMsg, description)
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookTrigger,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookTrigger,
 		Severity:      severity,
 		Title:         title,
 		Description:   description,

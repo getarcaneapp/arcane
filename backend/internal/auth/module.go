@@ -6,17 +6,19 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
 
 type (
+	signInProvider func(context.Context, types.SessionMeta) (types.AuthLogin, error)
+
 	Module struct {
 		service                *AuthService
-		user                   *user.UserService
-		settings               *settings.SettingsService
+		user                   *userInternal.UserService
+		settings               *settingsInternal.SettingsService
 		beginMFAAuthentication func(context.Context, string, types.SessionMeta, string) (*types.MFAChallenge, error)
 	}
 )
@@ -25,8 +27,8 @@ var buildableRoutes []func(huma.API, *AuthService)
 
 func New(
 	service *AuthService,
-	userService *user.UserService,
-	settingsService *settings.SettingsService,
+	userService *userInternal.UserService,
+	settingsService *settingsInternal.SettingsService,
 	beginMFAAuthentication func(
 		context.Context,
 		string,
@@ -47,38 +49,28 @@ func (m *Module) Service() *AuthService {
 	return m.service
 }
 
-func (m *Module) RegisterRoutes(api huma.API) {
+func (m *Module) RegisterRoutes(api huma.API, signIn signInProvider) {
 	for _, register := range buildableRoutes {
 		register(api, m.Service())
 	}
 	if m == nil {
-		RegisterAuth(api, nil, nil, nil, nil)
-		return
+		m = &Module{}
 	}
-	RegisterAuth(api, m.user, m.service, m.settings, m.beginMFAAuthentication)
-}
-
-func RegisterAuth(
-	api huma.API,
-	userService *user.UserService,
-	authService *AuthService,
-	settingsService *settings.SettingsService,
-	beginMFAAuthentication func(
-		context.Context,
-		string,
-		types.SessionMeta,
-		string,
-	) (
-		*types.MFAChallenge,
-		error,
-	),
-) {
 	h := &AuthHandler{
-		userService:            userService,
-		authService:            authService,
-		beginMFAAuthentication: beginMFAAuthentication,
-		settingsService:        settingsService,
+		signIn:                 signIn,
+		userService:            m.user,
+		authService:            m.service,
+		beginMFAAuthentication: m.beginMFAAuthentication,
+		settingsService:        m.settings,
 	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "plugin-sign-in",
+		Method:      http.MethodPost,
+		Path:        "/auth/plugins",
+		Hidden:      true,
+		Security:    []map[string][]string{},
+	}, h.PluginSignIn)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "login",
@@ -212,7 +204,7 @@ func RegisterAuth(
 		Tags:        []string{"Auth"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 		// Headroom over the image limit for the multipart envelope.
-		MaxBodyBytes: user.BackdropMaxBytes + 1<<20,
+		MaxBodyBytes: userInternal.BackdropMaxBytes + 1<<20,
 		RequestBody: &huma.RequestBody{
 			Required: true,
 			Content: map[string]*huma.MediaType{

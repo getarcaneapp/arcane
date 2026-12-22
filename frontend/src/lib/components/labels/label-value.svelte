@@ -28,7 +28,7 @@
 		<ExternalLinkIcon class="size-3.5 shrink-0" />
 	</a>
 {:else if value.kind === 'datetime'}
-	{@const formatted = formatDateTimeShort(value.iso)}
+	{const formatted = $derived(formatDateTimeShort(value.iso))}
 	{#if formatted}
 		<div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
 			<span class="text-sm text-foreground">{formatted}</span>

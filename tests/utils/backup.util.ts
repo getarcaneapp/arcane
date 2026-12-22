@@ -57,6 +57,23 @@ export function runInSource(source: FixtureSource, script: string) {
 	runHelper(source, `set -e\ncd /v\n${script}`);
 }
 
+const MUTATE = String.raw`
+printf changed > text.txt
+chmod 644 text.txt
+chown 0:0 text.txt
+printf changed > "glob[1]/star*?.txt"
+printf junk > "glob[1]/junk"
+chmod 777 dir/suid
+chown 1:1 dir/sub/f.txt
+rm dir/sgid
+rm bin.dat
+printf new > extra.txt
+rm rel-link
+ln -s elsewhere rel-link
+chown 0:0 .
+chmod 777 .
+`;
+
 export function readManifest(source: FixtureSource): Manifest {
 	const manifest: Manifest = {};
 	for (const line of runHelper(source, MANIFEST_SCRIPT, true).split('\n')) {
@@ -65,6 +82,11 @@ export function readManifest(source: FixtureSource): Manifest {
 		manifest[path] = { type, mode, owner, size, mtime, content } as ManifestEntry;
 	}
 	return manifest;
+}
+
+export function mutate(source: FixtureSource) {
+	runInSource(source, MUTATE);
+	return readManifest(source);
 }
 
 export function withoutMtime(manifest: Manifest, paths: string[]): Manifest {

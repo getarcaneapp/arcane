@@ -18,13 +18,14 @@ import (
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/italypaleale/francis/builtin/workflow"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyImage "github.com/moby/moby/api/types/image"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyImage "github.com/moby/moby/api/types/image"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
@@ -33,21 +34,21 @@ import (
 	"kit.getarcane.app/updater/digest"
 	"kit.getarcane.app/updater/refs"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/imageupdate/children/releasenotes"
 	"getarcane.dev/arcane/v3/internal/imageupdate/children/tags"
-	"getarcane.dev/arcane/v3/internal/notification"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
-	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
@@ -56,22 +57,23 @@ import (
 type (
 	ImageUpdateService struct {
 		db                  *database.DB
-		settingsService     *settings.SettingsService
+		settingsService     *settingsInternal.SettingsService
 		registryService     *registryInternal.ContainerRegistryService
 		dockerService       *dockerInternal.DockerClientService
-		eventService        *event.EventService
-		notificationService *notification.NotificationService
+		eventService        *eventInternal.EventService
+		notificationService *notificationInternal.NotificationService
 		registryLimiter     *registry.RegistryRateLimiter
 		tags                *tags.Service
 		releaseNotes        *releasenotes.Service
-		activityService     *activity.ActivityService
+		activityService     *activityInternal.ActivityService
+		buildService        *buildInternal.BuildService
 		engine              *flow.Engine
 		checkWorkflow       *flow.Workflow
 		// requestCredentials keeps caller credentials out of the workflow journal; they expire with the check's timeout.
 		requestCredentials *cache.Cache[string, []types.ContainerRegistryCredential]
 		composeBuildRefs   *cache.Cache[string, map[string]struct{}]
 		releaseLinks       *cache.Cache[string, string]
-		activityBatches    map[string][]activity.AppendActivityMessageRequest
+		activityBatches    map[string][]activityInternal.AppendActivityMessageRequest
 		activityTimers     map[string]*time.Timer
 		activityFlushLocks concurrency.KeyedMutex
 		activityFlushWG    sync.WaitGroup
@@ -131,6 +133,7 @@ type (
 		Tag               string
 		PrimaryDigest     string
 		Version           string
+		Labels            map[string]string
 		AllDigests        []string
 		RepositoryDigests []string
 		RepoTags          []string
@@ -149,12 +152,13 @@ type (
 		fx.In
 
 		DB                  *database.DB
-		SettingsService     *settings.SettingsService
+		SettingsService     *settingsInternal.SettingsService
 		RegistryService     *registryInternal.ContainerRegistryService
 		DockerService       *dockerInternal.DockerClientService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
-		ActivityService     *activity.ActivityService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
+		ActivityService     *activityInternal.ActivityService
+		BuildService        *buildInternal.BuildService
 	}
 )
 
@@ -162,6 +166,7 @@ const (
 	imageCheckConcurrency        = 24
 	imageCheckAttempts           = 3
 	staleDigestRecordDeleteChunk = 500
+	notificationUpdateBatchSize  = 200 // Four parameters per record stay below SQLite's 999-variable limit.
 	releaseLinkConcurrency       = 8
 	releaseLinkCacheCapacity     = 512
 	releaseLinkCacheTTL          = 10 * time.Minute
@@ -191,6 +196,7 @@ func NewImageUpdateService(p ImageUpdateServiceParams) *ImageUpdateService {
 		tags:                tags.NewService(p.RegistryService, p.DockerService, p.SettingsService, registryLimiter),
 		releaseNotes:        releasenotes.NewService(p.DockerService, p.SettingsService, p.RegistryService.ImageConfig),
 		activityService:     p.ActivityService,
+		buildService:        p.BuildService,
 		// They outlive the longest check: its slot wait plus its workflow timeout.
 		requestCredentials: &cache.Cache[string, []types.ContainerRegistryCredential]{
 			Capacity: 64,
@@ -204,7 +210,7 @@ func NewImageUpdateService(p ImageUpdateServiceParams) *ImageUpdateService {
 			Capacity: releaseLinkCacheCapacity,
 			TTL:      releaseLinkCacheTTL,
 		},
-		activityBatches: map[string][]activity.AppendActivityMessageRequest{},
+		activityBatches: map[string][]activityInternal.AppendActivityMessageRequest{},
 		activityTimers:  map[string]*time.Timer{},
 	}
 }
@@ -258,7 +264,7 @@ func (s *ImageUpdateService) composeBuildImageRefs(ctx context.Context) (map[str
 		slog.DebugContext(ctx, "failed to load patched image references", "error", err)
 	}
 	for _, row := range projectRows {
-		patchedRefs = append(patchedRefs, projects.ParseImageRefsJSON(kit.FromPtr(row.BuildImageRefsJSON))...)
+		patchedRefs = append(patchedRefs, imageref.ParseImageRefsJSON(kit.FromPtr(row.BuildImageRefsJSON))...)
 	}
 
 	buildRefs := make(map[string]struct{}, len(patchedRefs))
@@ -276,7 +282,7 @@ func (s *ImageUpdateService) appendImageUpdateActivityMessage(ctx context.Contex
 	if activityID == "" || strings.TrimSpace(message) == "" {
 		return
 	}
-	if _, err := s.activityService.AppendMessage(ctx, activityID, activity.AppendActivityMessageRequest{
+	if _, err := s.activityService.AppendMessage(ctx, activityID, activityInternal.AppendActivityMessageRequest{
 		Level:    types.ActivityMessageLevelInfo,
 		Message:  message,
 		Progress: progress,
@@ -290,7 +296,7 @@ func (s *ImageUpdateService) queueActivityMessage(ctx context.Context, activityI
 	if activityID == "" {
 		return
 	}
-	req := activity.AppendActivityMessageRequest{
+	req := activityInternal.AppendActivityMessageRequest{
 		Level:   level,
 		Message: message,
 	}
@@ -298,7 +304,7 @@ func (s *ImageUpdateService) queueActivityMessage(ctx context.Context, activityI
 	s.activityBatchMu.Lock()
 	if s.activityStopped {
 		s.activityBatchMu.Unlock()
-		s.writeActivityMessageBatch(ctx, activityID, []activity.AppendActivityMessageRequest{req})
+		s.writeActivityMessageBatch(ctx, activityID, []activityInternal.AppendActivityMessageRequest{req})
 		return
 	}
 	s.activityBatches[activityID] = append(s.activityBatches[activityID], req)
@@ -356,7 +362,7 @@ func (s *ImageUpdateService) flushActivityMessages(ctx context.Context, activity
 	}
 }
 
-func (s *ImageUpdateService) writeActivityMessageBatch(ctx context.Context, activityID string, batch []activity.AppendActivityMessageRequest) {
+func (s *ImageUpdateService) writeActivityMessageBatch(ctx context.Context, activityID string, batch []activityInternal.AppendActivityMessageRequest) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), activityMessageWriteTimeout)
 	defer cancel()
 	if _, err := s.activityService.AppendMessages(writeCtx, activityID, batch); err != nil {
@@ -386,10 +392,10 @@ func (s *ImageUpdateService) completeImageUpdateActivity(ctx context.Context, ac
 		switch {
 		case success:
 			return types.ActivityStatusSuccess, nil, cmp.Or(message, "Image update check completed")
-		case errors.Is(context.Cause(ctx), activitylib.ErrCanceled):
+		case errors.Is(context.Cause(ctx), activity.ErrCanceled):
 			return types.ActivityStatusCancelled, nil, "Image update check cancelled"
 		default:
-			return types.ActivityStatusFailed, mo.EmptyableToOption(strings.TrimSpace(message)).ToPointer(), cmp.Or(message, "Image update check completed")
+			return types.ActivityStatusFailed, kit.NonZeroPtr(strings.TrimSpace(message)), cmp.Or(message, "Image update check completed")
 		}
 	}()
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -403,12 +409,12 @@ func (s *ImageUpdateService) completeImageUpdateActivity(ctx context.Context, ac
 func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef string) (*types.ImageUpdateResponse, error) {
 	startTime := time.Now()
 	activityID := func() string {
-		localActivity, err := s.activityService.StartActivity(ctx, activity.StartActivityRequest{
+		localActivity, err := s.activityService.StartActivity(ctx, activityInternal.StartActivityRequest{
 			EnvironmentID: "0",
 			Type:          types.ActivityTypeImageUpdateCheck,
 			Queue:         true,
 			ResourceType:  new("image"),
-			ResourceName:  mo.EmptyableToOption(strings.TrimSpace(imageRef)).ToPointer(),
+			ResourceName:  kit.NonZeroPtr(strings.TrimSpace(imageRef)),
 			Step:          "Checking image updates",
 			LatestMessage: "Image update check started",
 			Metadata: database.JSON{
@@ -422,12 +428,12 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		return localActivity.ID
 	}()
 	ctx = s.activityService.Track(ctx, activityID)
-	activitylib.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
+	activity.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
 
 	if result, ok := digestPinnedImageUpdateResult(imageRef, activityID, int(time.Since(startTime).Milliseconds())).Get(); ok {
 		s.recordDigestPinnedSkip(ctx, activityID, imageRef, result, new(100))
-		if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageScan,
+		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageScan,
 			ResourceType:  "image",
 			ResourceName:  imageRef,
 			UserID:        types.SystemUser.ID,
@@ -458,7 +464,7 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 			Error:          "Invalid image reference format",
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(startTime).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}
 		s.completeImageUpdateActivity(ctx, activityID, false, result.Error)
 		return result, nil
@@ -477,7 +483,8 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		}
 		return map[string]string{imageRef: digestResult.LatestDigest}
 	}()
-	containerUpdates, tagErr := s.checkContainerTagUpdates(ctx, kit.Ternary(digestResult.UpdateType == UpdateTypeLocal, nil, []string{imageRef}), nil, seedDigests)
+	unregistered := digestResult.UpdateType == UpdateTypeLocal || digestResult.UpdateType == UpdateTypeSource
+	containerUpdates, tagErr := s.checkContainerTagUpdates(ctx, kit.Ternary(unregistered, nil, []string{imageRef}), nil, seedDigests)
 	if tagErr != nil {
 		if err == nil {
 			if saveErr := s.saveUpdateResultWithSnapshot(ctx, imageRef, digestResult, snapshot); saveErr != nil {
@@ -489,13 +496,15 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	}
 	if err != nil {
 		result := &types.ImageUpdateResponse{
+			UpdateType:     digestResult.UpdateType,
+			CurrentVersion: digestResult.CurrentVersion,
 			Error:          err.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(startTime).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}
-		if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageScan,
+		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageScan,
 			ResourceType:  "image",
 			ResourceName:  imageRef,
 			UserID:        types.SystemUser.ID,
@@ -523,11 +532,14 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		return attached, err
 	}
 
-	if digestResult.UpdateType == UpdateTypeLocal {
+	switch digestResult.UpdateType {
+	case UpdateTypeLocal:
 		s.appendImageUpdateActivityMessage(ctx, activityID, imageRef+" — local build, registry check skipped", new(100), "Skipping image update check")
+	case UpdateTypeSource:
+		s.appendImageUpdateActivityMessage(ctx, activityID, imageRef+" — built from Git, source repository checked", new(100), "Checking source repository")
 	}
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageScan,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageScan,
 		ResourceType:  "image",
 		ResourceName:  imageRef,
 		UserID:        types.SystemUser.ID,
@@ -555,14 +567,14 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		_ = s.SendBatchUpdateNotifications(ctx)
 	}
 
-	s.completeImageUpdateActivity(ctx, activityID, true, kit.Ternary(result.HasUpdate, "Image update available", "Image update check completed"))
+	s.completeImageUpdateActivity(ctx, activityID, result.Error == "", cmp.Or(result.Error, kit.Ternary(result.HasUpdate, "Image update available", "Image update check completed")))
 	return result, nil
 }
 
-func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs int) mo.Option[*types.ImageUpdateResponse] {
+func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs int) kit.Option[*types.ImageUpdateResponse] {
 	pinnedDigest, ok := digest.FromReferenceSuffix(strings.TrimSpace(imageRef))
 	if !ok {
-		return mo.None[*types.ImageUpdateResponse]()
+		return kit.None[*types.ImageUpdateResponse]()
 	}
 
 	tag := func() string {
@@ -574,7 +586,7 @@ func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs i
 		return "latest"
 	}()
 
-	return mo.Some(&types.ImageUpdateResponse{
+	return kit.Some(&types.ImageUpdateResponse{
 		UpdateType:     UpdateTypeDigest,
 		CurrentVersion: tag,
 		LatestVersion:  tag,
@@ -582,7 +594,7 @@ func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs i
 		LatestDigest:   pinnedDigest,
 		CheckTime:      time.Now(),
 		ResponseTimeMs: responseTimeMs,
-		ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 	})
 }
 
@@ -661,52 +673,43 @@ func (s *ImageUpdateService) parseImageReference(imageRef string) *ImageParts {
 	}
 }
 
-func (s *ImageUpdateService) getImageRefByID(ctx context.Context, imageID string) (string, error) {
+func (s *ImageUpdateService) getImageRefsByID(ctx context.Context, imageID string) ([]string, error) {
 	imageID = strings.TrimPrefix(imageID, "sha256:")
-
-	if imageRef, ok := func() (string, bool) {
-		inspectResponse, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-			return dockerClient.ImageInspect(ctx, imageID)
-		})
-		if inspectErr != nil {
-			return "", false
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		return dockerClient.ImageInspect(ctx, imageID)
+	})
+	if err == nil {
+		// A container's tag policy can belong to any alias, not just Docker's first tag.
+		tagged, pinned := imageref.SplitRepositoryReferences(inspect.RepoTags, nil)
+		tagged = slices.DeleteFunc(tagged, func(tag string) bool { return tag == "" || tag == "<none>:<none>" })
+		if len(tagged) > 0 {
+			return tagged, nil
 		}
-		// Prefer a real tag over a digest name kept by the containerd image store.
-		for _, pinned := range []bool{false, true} {
-			for _, tag := range inspectResponse.RepoTags {
-				if tag != "<none>:<none>" && refs.IsDigestPinnedReference(tag) == pinned {
-					return tag, true
-				}
-			}
+		if len(pinned) > 0 {
+			return pinned[:1], nil
 		}
-		if repo, found := imageref.RepoDigestRepository(inspectResponse.RepoDigests); found {
-			return repo + ":latest", true
+		if repo, found := imageref.RepoDigestRepository(inspect.RepoDigests); found {
+			return []string{repo + ":latest"}, nil
 		}
-		return "", false
-	}(); ok {
-		return imageRef, nil
 	}
 
 	// Pruned images: look up the reference from containers started from this image ID.
-	if imageRef, ok := func() (string, bool) {
-		containers, listErr := s.dockerService.ListContainers(ctx, false)
-		if listErr != nil {
-			return "", false
-		}
+	if containers, listErr := s.dockerService.ListContainers(ctx, false); listErr == nil {
+		var tagged []string
 		for _, c := range containers {
 			if c.ImageID != "sha256:"+imageID && c.ImageID != imageID {
 				continue
 			}
 			if c.Image != "" && !strings.HasPrefix(c.Image, "sha256:") && !strings.Contains(c.Image, "@sha256:") {
-				return c.Image, true
+				tagged = append(tagged, c.Image)
 			}
 		}
-		return "", false
-	}(); ok {
-		return imageRef, nil
+		if len(tagged) > 0 {
+			return kit.Unique(tagged), nil
+		}
 	}
 
-	return "", common.Classify(common.ErrNotFound, fmt.Errorf("image not found: no local image or running container found for %s", imageID))
+	return nil, common.Classify(common.ErrNotFound, fmt.Errorf("image not found: no local image or running container found for %s", imageID))
 }
 
 func (s *ImageUpdateService) getAllImageRefs(ctx context.Context, limit int) ([]string, error) {
@@ -832,6 +835,7 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 		AllDigests:        kit.Ternary(len(allDigests) > 0, allDigests, []string{inspectResponse.ID}),
 		RepositoryDigests: repositoryDigests,
 		RepoTags:          inspectResponse.RepoTags,
+		Labels:            kit.FromPtr(inspectResponse.Config).Labels,
 		IsLocalBuild:      imageref.IsLocalImage(inspectResponse.InspectResponse) || isLocalBuildImageRef(imageRef, composeBuildRefs),
 		Version:           strings.TrimSpace(kit.FromPtr(inspectResponse.Config).Labels[registryInternal.OCIImageVersionLabel]),
 		Created:           created,
@@ -844,10 +848,10 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 }
 
 func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID string) (*types.ImageUpdateResponse, error) {
-	imageRef, err := s.getImageRefByID(ctx, imageID)
+	imageRefs, err := s.getImageRefsByID(ctx, imageID)
 	if err != nil {
-		if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageScan,
+		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageScan,
 			ResourceType:  "image",
 			ResourceID:    imageID,
 			UserID:        types.SystemUser.ID,
@@ -863,6 +867,30 @@ func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID s
 		}
 		return nil, fmt.Errorf("failed to get image reference: %w", err)
 	}
+	if len(imageRefs) > 1 {
+		results, checkErr := s.CheckImages(ctx, types.ImageUpdateCheckRequest{ImageRefs: imageRefs}, nil)
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		var selected *types.ImageUpdateResponse
+		for _, ref := range imageRefs {
+			result := results[ref]
+			if result == nil {
+				continue
+			}
+			if result.HasUpdate && result.UpdateType == UpdateTypeTag {
+				return result, nil
+			}
+			if selected == nil || result.HasUpdate || (!selected.HasUpdate && result.Error != "") {
+				selected = result
+			}
+		}
+		if selected == nil {
+			return nil, errors.New("image update check returned no results")
+		}
+		return selected, nil
+	}
+	imageRef := imageRefs[0]
 	result, err := s.CheckImageUpdate(ctx, imageRef)
 	if err != nil {
 		return nil, err
@@ -1015,19 +1043,19 @@ func buildImageUpdateRecord(imageID, repo, tag string, result *types.ImageUpdate
 		CheckTime:    result.CheckTime,
 		LatestSeenAt: latestSeenAt,
 		LatestVersion: cmp.Or(
-			mo.EmptyableToOption(result.LatestVersion).ToPointer(),
+			kit.NonZeroPtr(result.LatestVersion),
 			kit.Ternary(sameCarriedDigest, kit.FromPtr(carried).LatestVersion, nil),
 		),
-		CurrentDigest:    mo.EmptyableToOption(result.CurrentDigest).ToPointer(),
-		LatestDigest:     cmp.Or(mo.EmptyableToOption(result.LatestDigest).ToPointer(), kit.FromPtr(carried).LatestDigest),
+		CurrentDigest:    kit.NonZeroPtr(result.CurrentDigest),
+		LatestDigest:     cmp.Or(kit.NonZeroPtr(result.LatestDigest), kit.FromPtr(carried).LatestDigest),
 		CurrentCreated:   cmp.Or(result.CurrentCreated, kit.FromPtr(carried).CurrentCreated),
 		LatestCreated:    cmp.Or(result.LatestCreated, kit.Ternary(sameCarriedDigest, kit.FromPtr(carried).LatestCreated, nil)),
-		LastError:        mo.EmptyableToOption(result.Error).ToPointer(),
+		LastError:        kit.NonZeroPtr(result.Error),
 		BlockedReason:    kit.FromPtr(blocked).BlockedReason,
 		BlockedPolicy:    kit.FromPtr(blocked).BlockedPolicy,
-		AuthMethod:       mo.EmptyableToOption(result.AuthMethod).ToPointer(),
-		AuthUsername:     mo.EmptyableToOption(result.AuthUsername).ToPointer(),
-		AuthRegistry:     mo.EmptyableToOption(result.AuthRegistry).ToPointer(),
+		AuthMethod:       kit.NonZeroPtr(result.AuthMethod),
+		AuthUsername:     kit.NonZeroPtr(result.AuthUsername),
+		AuthRegistry:     kit.NonZeroPtr(result.AuthRegistry),
 		ID:               imageID,
 		Repository:       repo,
 		Tag:              tag,
@@ -1047,7 +1075,7 @@ func savePreparedUpdateResultWithTx(tx *gorm.DB, imageID, repo, tag string, resu
 	// A registry rate limit is transient, so keep the previous good result.
 	if hasExisting &&
 		strings.TrimSpace(result.Error) != "" &&
-		registryInternal.IsRateLimitErrorString(result.Error) &&
+		registry.IsRateLimitErrorString(result.Error) &&
 		strings.TrimSpace(kit.FromPtr(existingRecord.LastError)) == "" {
 		slog.DebugContext(tx.Statement.Context, "Preserving previous image update result; check hit a registry rate limit",
 			"imageId", imageID, "repository", repo, "tag", tag, "error", result.Error)
@@ -1118,6 +1146,24 @@ func (s *ImageUpdateService) savePreparedUpdateResult(ctx context.Context, image
 	}
 	s.publishImageUpdateChange(ctx)
 	return nil
+}
+
+func (s *ImageUpdateService) RecordSourceUpdate(ctx context.Context, imageRef string, image mobyClient.ImageInspectResult, check buildInternal.SourceCheck) {
+	repo, tag := extractRepoAndTagFromImage(image.InspectResponse, s.parseImageReference(imageRef))
+	if err := s.saveUpdateResultWithSnapshot(ctx, imageRef, &types.ImageUpdateResponse{
+		UpdateType:     UpdateTypeSource,
+		CurrentVersion: check.Current,
+		LatestVersion:  check.Latest,
+		HasUpdate:      check.HasUpdate,
+		CheckTime:      time.Now().UTC(),
+	}, &localImageSnapshot{
+		ImageID:    image.ID,
+		Repository: repo,
+		Tag:        tag,
+		RepoTags:   image.RepoTags,
+	}); err != nil {
+		slog.WarnContext(ctx, "failed to save source image update state", "imageRef", imageRef, "error", err)
+	}
 }
 
 func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, imageRef string) error {
@@ -1203,8 +1249,8 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 					"latest_version":  cmp.Or(snapshot.Version, tag),
 					"current_digest":  pulledDigest,
 					"latest_digest":   pulledDigest,
-					"current_created": mo.EmptyableToOption(snapshot.Created).ToPointer(),
-					"latest_created":  mo.EmptyableToOption(snapshot.Created).ToPointer(),
+					"current_created": kit.NonZeroPtr(snapshot.Created),
+					"latest_created":  kit.NonZeroPtr(snapshot.Created),
 					"check_time":      checkTime,
 				}).Error; refreshProjectChecksErr != nil {
 				return fmt.Errorf("refresh project update checks: %w", refreshProjectChecksErr)
@@ -1217,8 +1263,8 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 			LatestVersion:  cmp.Or(snapshot.Version, snapshot.Tag),
 			CurrentDigest:  snapshot.PrimaryDigest,
 			LatestDigest:   snapshot.PrimaryDigest,
-			CurrentCreated: mo.EmptyableToOption(snapshot.Created).ToPointer(),
-			LatestCreated:  mo.EmptyableToOption(snapshot.Created).ToPointer(),
+			CurrentCreated: kit.NonZeroPtr(snapshot.Created),
+			LatestCreated:  kit.NonZeroPtr(snapshot.Created),
 			CheckTime:      checkTime,
 		}); savePreparedUpdateResultWithTxErr != nil {
 			return fmt.Errorf("save pulled image update state: %w", savePreparedUpdateResultWithTxErr)
@@ -1288,15 +1334,17 @@ func (s *ImageUpdateService) MarkUpdatesAsNotified(ctx context.Context, records 
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, record := range records {
-			if err := tx.Model(&ImageUpdateRecord{}).
-				Where(map[string]any{
-					"id":             record.ID,
-					"check_time":     record.CheckTime,
-					"latest_digest":  record.LatestDigest,
-					"latest_version": record.LatestVersion,
-				}).
-				Update("notification_sent", true).Error; err != nil {
+		for batch := range slices.Chunk(records, notificationUpdateBatchSize) {
+			matches := make([]clause.Expression, len(batch))
+			for i, record := range batch {
+				matches[i] = clause.And(
+					clause.Eq{Column: "id", Value: record.ID},
+					clause.Eq{Column: "check_time", Value: record.CheckTime},
+					clause.Eq{Column: "latest_digest", Value: record.LatestDigest},
+					clause.Eq{Column: "latest_version", Value: record.LatestVersion},
+				)
+			}
+			if err := tx.Model(&ImageUpdateRecord{}).Where(clause.Or(matches...)).Update("notification_sent", true).Error; err != nil {
 				return err
 			}
 		}
@@ -1379,6 +1427,29 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 ) (*types.ImageUpdateResponse, *localImageSnapshot, error) {
 	imageRef := fmt.Sprintf("%s/%s:%s", parts.Registry, parts.Repository, parts.Tag)
 	snapshot, ldErr := s.inspectLocalImageSnapshot(ctx, imageRef, composeBuildRefs)
+	if ldErr == nil {
+		source, sourceErr := s.buildService.CheckSource(ctx, imageRef, snapshot.Labels)
+		if source.Tracked {
+			return &types.ImageUpdateResponse{
+				UpdateType:     UpdateTypeSource,
+				CurrentVersion: source.Current,
+				LatestVersion:  source.Latest,
+				Error: func() string {
+					if sourceErr == nil {
+						return ""
+					}
+					return sourceErr.Error()
+				}(),
+				CheckTime:      time.Now(),
+				ResponseTimeMs: int(time.Since(start).Milliseconds()),
+				ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
+				HasUpdate:      source.HasUpdate,
+			}, snapshot, sourceErr
+		}
+		if sourceErr != nil {
+			slog.WarnContext(ctx, "failed to look up the source build of an image", "imageRef", imageRef, "error", sourceErr)
+		}
+	}
 	if ldErr == nil && snapshot.IsLocalBuild {
 		return &types.ImageUpdateResponse{
 			UpdateType:     UpdateTypeLocal,
@@ -1386,7 +1457,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			CurrentDigest:  snapshot.PrimaryDigest,
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}, snapshot, nil
 	}
 	// A missing compose build image has no registry to check.
@@ -1396,7 +1467,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			CurrentVersion: parts.Tag,
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}, nil, nil
 	}
 
@@ -1405,7 +1476,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			Error:          acquireErr.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}, nil, acquireErr
 	}
 	registryCtx, registryCancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().RegistryTimeout.AsInt(), timeouts.DefaultRegistry))
@@ -1417,7 +1488,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			Error:          digestErr.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 			AuthMethod:     kit.FromPtr(digestResult).AuthMethod,
 			AuthUsername:   kit.FromPtr(digestResult).AuthUsername,
 			AuthRegistry:   kit.FromPtr(digestResult).AuthRegistry,
@@ -1435,7 +1506,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 					LatestDigest:   digestResult.Digest,
 					CheckTime:      time.Now(),
 					ResponseTimeMs: int(time.Since(start).Milliseconds()),
-					ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+					ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 					AuthMethod:     digestResult.AuthMethod,
 					AuthUsername:   digestResult.AuthUsername,
 					AuthRegistry:   digestResult.AuthRegistry,
@@ -1446,7 +1517,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 				Error:          ldErr.Error(),
 				CheckTime:      time.Now(),
 				ResponseTimeMs: int(time.Since(start).Milliseconds()),
-				ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				AuthMethod:     digestResult.AuthMethod,
 				AuthUsername:   digestResult.AuthUsername,
 				AuthRegistry:   digestResult.AuthRegistry,
@@ -1491,11 +1562,11 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 		LatestVersion:  strings.TrimSpace(kit.FromPtr(latestConfig).Config.Labels[registryInternal.OCIImageVersionLabel]),
 		CurrentDigest:  kit.Ternary(slices.Contains(snapshot.AllDigests, digestResult.Digest), digestResult.Digest, snapshot.PrimaryDigest),
 		LatestDigest:   digestResult.Digest,
-		CurrentCreated: mo.EmptyableToOption(snapshot.Created).ToPointer(),
-		LatestCreated:  mo.EmptyableToOption(kit.FromPtr(latestConfig).Created.UTC()).ToPointer(),
+		CurrentCreated: kit.NonZeroPtr(snapshot.Created),
+		LatestCreated:  kit.NonZeroPtr(kit.FromPtr(latestConfig).Created.UTC()),
 		CheckTime:      time.Now(),
 		ResponseTimeMs: int(time.Since(start).Milliseconds()),
-		ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		AuthMethod:     digestResult.AuthMethod,
 		AuthUsername:   digestResult.AuthUsername,
 		AuthRegistry:   digestResult.AuthRegistry,
@@ -1533,7 +1604,7 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 		Fingerprint: "abcd647b2da905b6969c610b7156d1d2778f1a05b9ceabdc0f188aef36c67363",
 		Concurrency: imageCheckConcurrency,
 		Timeout:     timeouts.DefaultImageUpdateScan,
-		Activity: activity.StartActivityRequest{
+		Activity: activityInternal.StartActivityRequest{
 			Type:          types.ActivityTypeImageUpdateCheck,
 			Queue:         true,
 			ResourceType:  new("images"),
@@ -1575,7 +1646,7 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 func (s *ImageUpdateService) CheckWorkflow() *flow.Workflow { return s.checkWorkflow }
 
 func (s *ImageUpdateService) RunImageCheck(ctx context.Context, request types.ImageUpdateCheckRequest) (types.SchedulerOutcome, error) {
-	return s.engine.Run(ctx, s.checkWorkflow, request, activitylib.StartRequest{}, nil)
+	return s.engine.Run(ctx, s.checkWorkflow, request, activity.StartRequest{Metadata: database.JSON{"all": request.All}}, nil)
 }
 
 func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.ImageUpdateCheckRequest, credentials []types.ContainerRegistryCredential) (types.ImageUpdateBatchResponse, error) {
@@ -1597,7 +1668,7 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 		})
 	}
 	var output imageCheckOutput
-	outcome, err := s.engine.Run(ctx, s.checkWorkflow, input, activitylib.StartRequest{}, &output)
+	outcome, err := s.engine.Run(ctx, s.checkWorkflow, input, activity.StartRequest{Metadata: database.JSON{"all": request.All}}, &output)
 	if err != nil {
 		// The workflow outlives a caller that stopped waiting, so finalize releases the credentials.
 		return nil, err
@@ -1621,7 +1692,7 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 			ImageRef:         result.ImageRef,
 			ContainerUpdates: result.ContainerUpdates,
 			CheckTime:        result.CheckTime,
-			ActivityID:       mo.EmptyableToOption(outcome.ActivityID).ToPointer(),
+			ActivityID:       kit.NonZeroPtr(outcome.ActivityID),
 			UpdateType:       result.UpdateType,
 			CurrentVersion:   result.CurrentVersion,
 			LatestVersion:    result.LatestVersion,
@@ -1757,6 +1828,10 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 			return types.ActivityMessageLevelInfo, group[0] + " — local build, registry check skipped"
 		case res.UpdateType == UpdateTypeNotPulled:
 			return types.ActivityMessageLevelInfo, group[0] + " — not pulled locally, no local digest to compare"
+		case res.UpdateType == UpdateTypeSource && res.HasUpdate:
+			return types.ActivityMessageLevelSuccess, group[0] + " — new commits in its Git source"
+		case res.UpdateType == UpdateTypeSource:
+			return types.ActivityMessageLevelInfo, group[0] + " — Git source up to date"
 		case res.HasUpdate:
 			return types.ActivityMessageLevelSuccess, group[0] + " — update available"
 		default:
@@ -1774,9 +1849,10 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 	if checkErr != nil {
 		return nil, checkErr
 	}
+	unregistered := res.UpdateType == UpdateTypeLocal || res.UpdateType == UpdateTypeSource
 	return imageCheckResult{
-		Local:  res.UpdateType == UpdateTypeLocal,
-		Digest: kit.Ternary(res.UpdateType != UpdateTypeLocal, res.LatestDigest, ""),
+		Local:  unregistered,
+		Digest: kit.Ternary(unregistered, "", res.LatestDigest),
 		Result: kit.Ternary(input.Report, res, nil),
 	}, nil
 }
@@ -2200,7 +2276,7 @@ func (s *ImageUpdateService) checkContainerTagUpdates(
 	if err != nil {
 		return map[string]*types.ImageUpdateResponse{}, fmt.Errorf("list containers for tag update checks: %w", err)
 	}
-	return s.tags.Check(ctx, tags.CheckRequest{
+	return s.tags.Check(buildInternal.WithSourceBuildCache(ctx), tags.CheckRequest{
 		Listed:      listed,
 		Wanted:      wanted,
 		Credentials: credentials,
@@ -2214,7 +2290,8 @@ func (s *ImageUpdateService) checkContainerTagUpdates(
 			}
 			return nil
 		},
-		Save: s.saveContainerTagResult,
+		TagPolicy: s.buildService.TagPolicy,
+		Save:      s.saveContainerTagResult,
 	})
 }
 

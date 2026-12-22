@@ -4,7 +4,7 @@ import { refreshAll } from '$app/navigation';
 import BaseAPIService from '#lib/services/api-service.js';
 import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 import { STREAM_CHANNEL_UPGRADE } from '#lib/services/stream-service.js';
-import { clientStream } from '#lib/stores/client-stream.svelte.js';
+import { clientStream } from '#lib/stores/client-stream.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
 import type { UpgradeJob } from '#lib/types/system.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

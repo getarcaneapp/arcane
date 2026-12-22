@@ -36,10 +36,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/search"
+	searchInternal "getarcane.dev/arcane/v3/internal/search"
 	"getarcane.dev/arcane/v3/pkg/containerlabel"
 	"getarcane.dev/arcane/v3/pkg/httpx"
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/validation"
 	"getarcane.dev/types/v3"
 )
@@ -83,6 +83,7 @@ type (
 		effects       []func()
 		writes        sync.Mutex
 		effectsMu     sync.Mutex
+		QNAPDocker    atomic.Bool
 		effectsClosed bool
 	}
 
@@ -117,14 +118,29 @@ const (
 	LockReasonReadOnly LockReason = "readOnly"
 )
 
-var dockerAPITimeoutHeirs = []string{
-	"containerOperationTimeout",
-	"imageOperationTimeout",
-	"volumeOperationTimeout",
-	"networkOperationTimeout",
-	"swarmOperationTimeout",
-	"projectOperationTimeout",
-}
+var (
+	dockerAPITimeoutHeirs = []string{
+		"containerOperationTimeout",
+		"imageOperationTimeout",
+		"volumeOperationTimeout",
+		"networkOperationTimeout",
+		"swarmOperationTimeout",
+		"projectOperationTimeout",
+	}
+
+	jobScheduleKeys = []string{
+		"environmentHealthInterval",
+		"eventCleanupInterval",
+		"expiredSessionsCleanupInterval",
+		"autoUpdateInterval",
+		"dockerClientRefreshInterval",
+		"pollingInterval",
+		"scheduledPruneInterval",
+		"vulnerabilityScanInterval",
+		"imageAutoPatchInterval",
+		"autoHealInterval",
+	}
+)
 
 func NewSettingsService(p SettingsServiceParams) (*SettingsService, error) {
 	svc := &SettingsService{
@@ -298,6 +314,12 @@ func DefaultSettingsConfig() *Settings {
 	return cfg
 }
 
+func (s *SettingsService) IsConfigured(key string) bool {
+	_, byKey := settingsFields()
+	field, ok := byKey[key]
+	return ok && s.snapshot.Load().sources[field.position] != SourceDefault
+}
+
 func (s *SettingsService) IsLocked(key string) (bool, LockReason) {
 	_, byKey := settingsFields()
 	field, ok := byKey[key]
@@ -403,6 +425,8 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 		switch {
 		case !ok || field.isInternal:
 			return fieldErr(key, fmt.Errorf("unknown setting %s", key))
+		case slices.Contains(jobScheduleKeys, key):
+			return fieldErr(key, fmt.Errorf("%s is a job schedule and must be updated through job schedules", key))
 		case !field.isSensitive || updates[key] != redactionMask:
 			pending[key] = updates[key]
 		}
@@ -431,11 +455,11 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 	trivyConfigErr := yaml.Unmarshal([]byte(pending["trivyConfig"]), &trivyConfig)
 
 	switch {
-	case projectsDir != "" && !projects.IsWindowsDrivePath(projectsDir) && !strings.HasPrefix(projectsContainerDir, "/"):
+	case projectsDir != "" && !paths.IsWindowsDrivePath(projectsDir) && !strings.HasPrefix(projectsContainerDir, "/"):
 		return fieldErr("projectsDirectory", errors.New(kit.Ternary(projectsDirIsMapping,
 			"projectsDirectory mapping format: container path must be absolute",
 			"projectsDirectory must be an absolute path starting with '/'")))
-	case swarmDir != "" && !projects.IsWindowsDrivePath(swarmDir) && !strings.HasPrefix(swarmDir, "/"):
+	case swarmDir != "" && !paths.IsWindowsDrivePath(swarmDir) && !strings.HasPrefix(swarmDir, "/"):
 		return fieldErr("swarmStackSourcesDirectory", errors.New("swarmStackSourcesDirectory must be an absolute path"))
 	case strings.TrimSpace(pending["trivyConfig"]) != "" && trivyConfigErr != nil:
 		return fieldErr("trivyConfig", fmt.Errorf("trivyConfig must be a YAML mapping: %w", trivyConfigErr))
@@ -450,7 +474,7 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 	}
 
 	if projectsDir != "" {
-		resolved, err := projects.GetProjectsDirectory(ctx, strings.TrimSpace(projectsDir))
+		resolved, err := paths.GetProjectsDirectory(ctx, strings.TrimSpace(projectsDir))
 		if err != nil {
 			return fieldErr("projectsDirectory", fmt.Errorf("cannot use projects directory %q: %w", projectsDir, err))
 		}
@@ -554,7 +578,7 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 		submittedValue("trivyServerUrl"),
 		normalizeTargetURL,
 		map[string]bool{"trivyServerToken": cfg.TrivyServerToken.Value != ""},
-		map[string]bool{"trivyServerToken": pending["trivyServerToken"] != ""},
+		map[string]bool{"trivyServerToken": submittedValue("trivyServerToken") != nil},
 	); err != nil {
 		return err
 	}
@@ -610,12 +634,17 @@ func (s *SettingsService) prepareUpdateValues(updates []types.SettingUpdate) ([]
 		if err := validateValue(field, update.Value); err != nil {
 			return nil, err
 		}
-		if slices.Contains([]string{"depotToken", "trivyServerToken"}, update.Key) && strings.TrimSpace(update.Value) == "" {
+		if update.Key == "depotToken" && strings.TrimSpace(update.Value) == "" {
 			continue
 		}
 		value := cmp.Or(update.Value, field.defaultValue)
 		current, _, _, _ := cfg.FieldByKey(update.Key)
-		if value == current {
+		if s.disabledByEngineDefault(update.Key) && !s.IsConfigured(update.Key) {
+			current = "false"
+		}
+		// Saving a Git limit makes it agent-wide even when it equals the built-in default.
+		gitLimit := update.Key == "gitSyncMaxFiles" || update.Key == "gitSyncMaxTotalSizeMb" || update.Key == "gitSyncMaxBinarySizeMb"
+		if value == current && (!gitLimit || s.IsConfigured(update.Key)) {
 			continue
 		}
 		locked, reason := s.IsLocked(update.Key)
@@ -768,12 +797,19 @@ func (s *SettingsService) SettingsSnapshot(visibility SettingVisibility, scopes 
 			continue
 		}
 		value := values.Field(field.index).FieldByName("Value").String()
+		defaultValue := field.defaultValue
+		if s.disabledByEngineDefault(field.key) {
+			defaultValue = "false"
+			if current.sources[field.position] == SourceDefault {
+				value = defaultValue
+			}
+		}
 		locked, reason := s.IsLocked(field.key)
 		states = append(states, types.SettingState{
 			Key:        field.key,
 			Value:      kit.Ternary(field.isSensitive && value != "", redactionMask, value),
 			Type:       field.valueType,
-			Default:    field.defaultValue,
+			Default:    defaultValue,
 			Source:     string(current.sources[field.position]),
 			Locked:     locked,
 			LockReason: string(reason),
@@ -1002,7 +1038,7 @@ func (s *SettingsService) ValidateBuildsDirectory(root string) error {
 		if dataErr != nil {
 			return fmt.Errorf("failed to resolve the Arcane data directory: %w", dataErr)
 		}
-		if projects.IsSafeSubdirectory(resolvedData, resolvedRoot) || projects.IsSafeSubdirectory(resolvedRoot, resolvedData) {
+		if paths.IsSafeSubdirectory(resolvedData, resolvedRoot) || paths.IsSafeSubdirectory(resolvedRoot, resolvedData) {
 			return fmt.Errorf("builds directory %q overlaps the Arcane data directory", root)
 		}
 	}
@@ -1027,7 +1063,7 @@ func (s *SettingsService) normalizeDirectorySetting(ctx context.Context, key str
 	}
 
 	value := strings.TrimSpace(setting.Value)
-	isMapping := strings.Contains(value, ":") && (strings.HasPrefix(value, "/") || projects.IsWindowsDrivePath(value))
+	isMapping := strings.Contains(value, ":") && (strings.HasPrefix(value, "/") || paths.IsWindowsDrivePath(value))
 	if value == "" || filepath.IsAbs(value) || isMapping {
 		slog.DebugContext(ctx, "Directory setting already normalized, custom, or empty, skipping", "key", key, "value", setting.Value)
 		return nil
@@ -1079,9 +1115,16 @@ func (s *SettingsService) Stop(ctx context.Context) error {
 	}
 }
 
+func (s *SettingsService) disabledByEngineDefault(key string) bool {
+	return s.QNAPDocker.Load() && (key == types.FeatureDockerDiskUsageSettingKey || key == types.FeatureContainerStatsSettingKey)
+}
+
 func (s *SettingsService) IsFeatureEnabled(ctx context.Context, id types.FeatureID) bool {
 	definition, ok := types.LookupFeature(id)
 	if !ok {
+		return false
+	}
+	if s.disabledByEngineDefault(definition.SettingKey) && !s.IsConfigured(definition.SettingKey) {
 		return false
 	}
 	cfg := s.GetSettingsConfig()
@@ -1101,7 +1144,7 @@ func (s *SettingsService) RequireFeature(ctx context.Context, id types.FeatureID
 }
 
 func NewSettingsSearchService() *SettingsSearchService {
-	return &SettingsSearchService{categories: search.BuildCategories[Settings]()}
+	return &SettingsSearchService{categories: searchInternal.BuildCategories[Settings]()}
 }
 
 func (s *SettingsSearchService) GetSettingsCategories() []types.Category {

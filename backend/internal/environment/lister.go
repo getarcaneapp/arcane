@@ -6,8 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"go.uber.org/fx"
+
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -18,17 +19,27 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-type Lister struct {
-	db      *database.DB
-	tunnels *agent.TunnelRegistry
-	config  *config.Config
-}
+type (
+	Lister struct {
+		db      *database.DB
+		tunnels *agent.TunnelRegistry
+		config  *config.Config
+	}
 
-func NewLister(db *database.DB, tunnels *agent.TunnelRegistry, cfg *config.Config) *Lister {
+	ListerParams struct {
+		fx.In
+
+		DB      *database.DB
+		Tunnels *agent.TunnelRegistry
+		Config  *config.Config
+	}
+)
+
+func NewLister(p ListerParams) *Lister {
 	return &Lister{
-		db:      db,
-		tunnels: tunnels,
-		config:  cfg,
+		db:      p.DB,
+		tunnels: p.Tunnels,
+		config:  p.Config,
 	}
 }
 
@@ -37,13 +48,9 @@ func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.Permi
 	if err != nil {
 		return types.Paginated[types.Environment]{}, err
 	}
-	rows := make([]types.Environment, 0, len(envs))
-	for _, env := range envs {
-		rows = append(rows, l.ApplyRuntimeState(env))
-	}
 	return types.Paginated[types.Environment]{
 		Success:    true,
-		Data:       rows,
+		Data:       envs,
 		Pagination: handlerutil.PaginationResponse(page),
 	}, nil
 }
@@ -58,19 +65,12 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 			return nil, pagination.Response{}, fmt.Errorf("failed to list environments: %w", err)
 		}
 
-		items, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
-		if mapErr != nil {
-			return nil, pagination.Response{}, fmt.Errorf("failed to map environments: %w", mapErr)
-		}
-
-		// nil means no restriction; non-nil restricts to the caller's accessible environments.
-		if accessibleEnvIDs != nil {
-			items = slices.DeleteFunc(items, func(item types.Environment) bool { return !slices.Contains(accessibleEnvIDs, item.ID) })
-		}
-
-		rows := make([]types.Environment, 0, len(items))
-		for _, item := range items {
-			rows = append(rows, l.ApplyRuntimeState(item))
+		items := make([]types.Environment, 0, len(envs))
+		for i := range envs {
+			if accessibleEnvIDs != nil && !slices.Contains(accessibleEnvIDs, envs[i].ID) {
+				continue
+			}
+			items = append(items, l.ApplyRuntimeState(envs[i].toDTO()))
 		}
 
 		result := pagination.Config[types.Environment]{
@@ -146,7 +146,7 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 					},
 				},
 			},
-		}.SearchOrderAndPaginate(rows, params)
+		}.SearchOrderAndPaginate(items, params)
 
 		return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 	}
@@ -178,9 +178,9 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate environments: %w", err)
 	}
 
-	out, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
-	if mapErr != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to map environments: %w", mapErr)
+	out := make([]types.Environment, len(envs))
+	for i := range envs {
+		out[i] = l.ApplyRuntimeState(envs[i].toDTO())
 	}
 
 	return out, paginationResp, nil

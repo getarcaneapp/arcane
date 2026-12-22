@@ -16,11 +16,11 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/settings"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
@@ -28,9 +28,9 @@ import (
 
 type (
 	agentConnectionChange struct {
-		status      environment.EnvironmentStatus
-		eventType   event.EventType
-		severity    event.EventSeverity
+		status      environmentInternal.EnvironmentStatus
+		eventType   eventInternal.EventType
+		severity    eventInternal.EventSeverity
 		title       string
 		description string
 	}
@@ -43,32 +43,32 @@ type (
 		Config              *config.Config
 		Registry            *agent.TunnelRegistry
 		MTLS                *agent.MTLS
-		EnvironmentService  *environment.EnvironmentService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
-		SettingsService     *settings.SettingsService
+		EnvironmentService  *environmentInternal.EnvironmentService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
+		SettingsService     *settingsInternal.SettingsService
 	}
 )
 
 var agentConnectionChanges = map[agent.ConnectionState]agentConnectionChange{
 	agent.ConnectionStateOnline: {
-		status:      environment.EnvironmentStatusOnline,
-		eventType:   event.EventTypeEnvironmentConnect,
-		severity:    event.EventSeveritySuccess,
+		status:      environmentInternal.EnvironmentStatusOnline,
+		eventType:   eventInternal.EventTypeEnvironmentConnect,
+		severity:    eventInternal.EventSeveritySuccess,
 		title:       "Agent Connected",
 		description: "Agent for environment '%s' connected",
 	},
 	agent.ConnectionStateUnresponsive: {
-		status:      environment.EnvironmentStatusError,
-		eventType:   event.EventTypeEnvironmentDisconnect,
-		severity:    event.EventSeverityWarning,
+		status:      environmentInternal.EnvironmentStatusError,
+		eventType:   eventInternal.EventTypeEnvironmentDisconnect,
+		severity:    eventInternal.EventSeverityWarning,
 		title:       "Agent Readiness Unresponsive",
 		description: "Agent for environment '%s' is connected, but its readiness check is not responding (its Docker daemon may be down or slow)",
 	},
 	agent.ConnectionStateOffline: {
-		status:      environment.EnvironmentStatusOffline,
-		eventType:   event.EventTypeEnvironmentDisconnect,
-		severity:    event.EventSeverityWarning,
+		status:      environmentInternal.EnvironmentStatusOffline,
+		eventType:   eventInternal.EventTypeEnvironmentDisconnect,
+		severity:    eventInternal.EventSeverityWarning,
 		title:       "Agent Disconnected",
 		description: "Agent for environment '%s' disconnected",
 	},
@@ -131,11 +131,11 @@ func tunnelRoutes(server *agent.TunnelServer) []middleware.EchoRoute {
 	}}
 }
 
-func handleAgentStatusChange(ctx context.Context, environmentService *environment.EnvironmentService, eventService *event.EventService, envID string, state agent.ConnectionState) {
+func handleAgentStatusChange(ctx context.Context, environmentService *environmentInternal.EnvironmentService, eventService *eventInternal.EventService, envID string, state agent.ConnectionState) {
 	env, getErr := environmentService.GetEnvironmentByID(ctx, envID)
 	if getErr != nil {
 		slog.WarnContext(ctx, "Failed to load environment before agent status update", "environmentId", envID, "error", getErr)
-		env = &environment.Environment{}
+		env = &environmentInternal.Environment{}
 	}
 	envName := kit.Ternary(env.Name != "", env.Name, envID)
 	change := agentConnectionChanges[state]
@@ -147,7 +147,7 @@ func handleAgentStatusChange(ctx context.Context, environmentService *environmen
 	}
 
 	if env.Status != string(change.status) {
-		if _, err := eventService.CreateEvent(ctx, event.CreateEventRequest{
+		if _, err := eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
 			Type:          change.eventType,
 			Severity:      change.severity,
 			Title:         change.title,
@@ -165,7 +165,7 @@ func handleAgentStatusChange(ctx context.Context, environmentService *environmen
 	environmentService.NotifyRuntimeStateChanged()
 }
 
-func handleAgentEvent(ctx context.Context, envID string, evt *agent.TunnelEvent, eventService *event.EventService, notificationService *notification.NotificationService) error {
+func handleAgentEvent(ctx context.Context, envID string, evt *agent.TunnelEvent, eventService *eventInternal.EventService, notificationService *notificationInternal.NotificationService) error {
 	if evt == nil {
 		return errors.New("event payload is required")
 	}
@@ -190,9 +190,9 @@ func handleAgentEvent(ctx context.Context, envID string, evt *agent.TunnelEvent,
 		}
 	}
 
-	_, err := eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventType(evt.Type),
-		Severity:      event.EventSeverity(evt.Severity),
+	_, err := eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventType(evt.Type),
+		Severity:      eventInternal.EventSeverity(evt.Severity),
 		Title:         evt.Title,
 		Description:   evt.Description,
 		ResourceType:  new(evt.ResourceType),

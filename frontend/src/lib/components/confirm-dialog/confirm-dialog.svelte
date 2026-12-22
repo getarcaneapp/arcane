@@ -10,11 +10,20 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { ConfirmDialogState } from '#lib/types/ui/confirmdialog.js';
 
 	import Checkbox from '../ui/checkbox/checkbox.svelte';
 
+	let settledDialog: ConfirmDialogState['current'] = null;
+
+	function settle(target: ConfirmDialogState['current']): boolean {
+		if (!target || settledDialog === target) return false;
+		settledDialog = target;
+		return true;
+	}
+
 	async function handleConfirm() {
-		if (!dialog) return;
+		if (!dialog || !settle(dialog)) return;
 		const action = dialog.confirm.action;
 		const states = $state.snapshot(dialog.checkboxStates);
 		dialog.open = false;
@@ -25,10 +34,22 @@
 			toast.error(m.unexpected_error());
 		}
 	}
+
+	function handleCancel() {
+		if (!dialog || !settle(dialog)) return;
+		const onCancel = dialog.onCancel;
+		dialog.open = false;
+		onCancel?.();
+	}
 </script>
 
 {#if dialog}
-	<Dialog.Root bind:open={dialog.open}>
+	<Dialog.Root
+		bind:open={dialog.open}
+		onOpenChange={(open) => {
+			if (!open) handleCancel();
+		}}
+	>
 		<Dialog.Content
 			class="z-(--arcane-z-critical-surface) w-full max-w-md sm:max-w-lg"
 			overlayClass="z-(--arcane-z-critical-surface)"
@@ -89,7 +110,7 @@
 
 			<Dialog.Footer class="mt-6">
 				<div class="flex w-full justify-end gap-3">
-					<ArcaneButton class="min-w-20" action="cancel" onclick={() => (dialog.open = false)} />
+					<ArcaneButton class="min-w-20" action="cancel" onclick={handleCancel} />
 					<ArcaneButton
 						class="min-w-20"
 						action={dialog.confirm.button ?? (dialog.confirm.destructive ? 'remove' : 'confirm')}

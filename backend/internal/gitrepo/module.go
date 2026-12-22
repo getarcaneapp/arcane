@@ -37,6 +37,37 @@ func (m *Module) RegisterRoutes(api huma.API) {
 
 func RegisterGitRepositories(api huma.API, repoService *GitRepositoryService) {
 	h := &GitRepositoryHandler{repoService: repoService}
+	const credentials = "/gitops/credentials"
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("listGitCredentials", "GET", credentials, "List Git credentials", "List saved credentials without secrets", "Git Repositories"),
+		authz.PermGitReposRead,
+		h.ListCredentials,
+	)
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("getGitCredentialPublicKey", "GET", credentials+"/{id}/public-key", "Get SSH public key", "Export a saved SSH credential's public key in OpenSSH format", "Git Repositories"),
+		authz.PermGitReposRead,
+		h.CredentialPublicKey,
+	)
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("createGitCredential", "POST", credentials, "Create Git credential", "Save a host-bound Git credential", "Git Repositories"),
+		authz.PermGitReposCreate,
+		h.CreateCredential,
+	)
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("updateGitCredential", "PATCH", credentials+"/{id}", "Update Git credential", "Rotate a saved credential for all linked repositories", "Git Repositories"),
+		authz.PermGitReposUpdate,
+		h.UpdateCredential,
+	)
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("deleteGitCredential", "DELETE", credentials+"/{id}", "Delete Git credential", "Delete an unused credential", "Git Repositories"),
+		authz.PermGitReposDelete,
+		h.DeleteCredential,
+	)
 
 	handlerutil.RegisterSecured(
 		api,

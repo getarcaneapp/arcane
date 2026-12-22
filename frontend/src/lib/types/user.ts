@@ -32,6 +32,7 @@ export type TableSort = {
 
 export type TablePreferences = {
 	hiddenColumns?: string[];
+	shownColumns?: string[];
 	filters?: Record<string, unknown>;
 	search?: string;
 	sort?: TableSort;
@@ -122,6 +123,11 @@ export type DashboardWidgetLayout = {
 	config?: DashboardWidgetConfig;
 };
 
+export type SidebarLayout = {
+	sections: { id: string; items: string[] }[];
+	hidden: string[];
+};
+
 export type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';
 	applicationTheme?: ApplicationTheme;
@@ -162,12 +168,14 @@ export type UserPreferences = {
 	activityCenterLayout?: ActivityCenterLayout;
 	topologyDefaultNetworks?: Record<string, boolean>;
 	splitPaneSizes?: Record<string, number>;
+	sidebarLayout?: SidebarLayout;
 };
 
 export type RoleAssignmentSource = 'manual' | 'oidc' | 'ldap';
 
 export type RoleAssignmentSummary = {
 	roleId: string;
+	roleName?: string;
 	environmentId?: string;
 	resourceType?: ResourceScopeType;
 	resourceId?: string;

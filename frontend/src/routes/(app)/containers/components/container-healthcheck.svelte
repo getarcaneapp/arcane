@@ -123,36 +123,36 @@
 		</Card.Header>
 		<Card.Content>
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-				<KeyValueCard label={m.common_health_status()} valueFormat="custom" stacked
-					><div>
+				<KeyValueCard label={m.common_health_status()} valueFormat="custom" stacked>
+					<div>
 						<Badge variant={statusVariant} minWidth="20">{health?.status ?? m.common_unknown()}</Badge>
-					</div></KeyValueCard
-				>
+					</div>
+				</KeyValueCard>
 
-				<KeyValueCard label={m.health_failing_streak()} valueFormat="custom" stacked
-					><div class="text-sm font-medium text-foreground">
+				<KeyValueCard label={m.health_failing_streak()} valueFormat="custom" stacked>
+					<div class="text-sm font-medium text-foreground">
 						{health?.failingStreak ?? 0}
-					</div></KeyValueCard
-				>
+					</div>
+				</KeyValueCard>
 
 				{#if retriesBudget}
-					<KeyValueCard label={m.health_retries_remaining()} valueFormat="custom" stacked
-						><div class="text-sm font-medium text-foreground">
+					<KeyValueCard label={m.health_retries_remaining()} valueFormat="custom" stacked>
+						<div class="text-sm font-medium text-foreground">
 							{retriesBudget.remaining} / {retriesBudget.retries}
-						</div></KeyValueCard
-					>
+						</div>
+					</KeyValueCard>
 				{/if}
 
 				{#if nextCheck}
-					<KeyValueCard label={m.health_next_check()} valueFormat="custom" stacked
-						><div class="text-sm font-medium text-foreground" title={formatProbeDate(nextCheck.at)}>
+					<KeyValueCard label={m.health_next_check()} valueFormat="custom" stacked>
+						<div class="text-sm font-medium text-foreground" title={formatProbeDate(nextCheck.at)}>
 							{#if nextCheck.overdue}
 								{m.health_next_check_running_now()}
 							{:else}
 								{formatRelativeTime(nextCheck.at)}
 							{/if}
-						</div></KeyValueCard
-					>
+						</div>
+					</KeyValueCard>
 				{/if}
 			</div>
 		</Card.Content>
@@ -169,8 +169,8 @@
 		</Card.Header>
 		<Card.Content>
 			<div class="space-y-3">
-				<KeyValueCard label={m.health_test_command()} valueFormat="custom" stacked
-					>{#if testCommand.type === 'inherit'}
+				<KeyValueCard label={m.health_test_command()} valueFormat="custom" stacked>
+					{#if testCommand.type === 'inherit'}
 						<div class="text-sm text-muted-foreground italic">
 							{m.health_inherit_from_image()}
 						</div>
@@ -186,35 +186,35 @@
 								{/each}
 							</CodeBlock.Content>
 						</CodeBlock.Root>
-					{/if}</KeyValueCard
-				>
+					{/if}
+				</KeyValueCard>
 
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-					<KeyValueCard label={m.health_interval()} valueFormat="custom" stacked
-						><div class="font-mono text-sm font-medium text-foreground">
+					<KeyValueCard label={m.health_interval()} valueFormat="custom" stacked>
+						<div class="font-mono text-sm font-medium text-foreground">
 							{formatDurationNs(healthcheck?.interval)}
-						</div></KeyValueCard
-					>
-					<KeyValueCard label={m.health_timeout()} valueFormat="custom" stacked
-						><div class="font-mono text-sm font-medium text-foreground">
+						</div>
+					</KeyValueCard>
+					<KeyValueCard label={m.health_timeout()} valueFormat="custom" stacked>
+						<div class="font-mono text-sm font-medium text-foreground">
 							{formatDurationNs(healthcheck?.timeout)}
-						</div></KeyValueCard
-					>
-					<KeyValueCard label={m.health_start_period()} valueFormat="custom" stacked
-						><div class="font-mono text-sm font-medium text-foreground">
+						</div>
+					</KeyValueCard>
+					<KeyValueCard label={m.health_start_period()} valueFormat="custom" stacked>
+						<div class="font-mono text-sm font-medium text-foreground">
 							{formatDurationNs(healthcheck?.startPeriod)}
-						</div></KeyValueCard
-					>
-					<KeyValueCard label={m.health_start_interval()} valueFormat="custom" stacked
-						><div class="font-mono text-sm font-medium text-foreground">
+						</div>
+					</KeyValueCard>
+					<KeyValueCard label={m.health_start_interval()} valueFormat="custom" stacked>
+						<div class="font-mono text-sm font-medium text-foreground">
 							{formatDurationNs(healthcheck?.startInterval)}
-						</div></KeyValueCard
-					>
-					<KeyValueCard label={m.health_retries()} valueFormat="custom" stacked
-						><div class="font-mono text-sm font-medium text-foreground">
+						</div>
+					</KeyValueCard>
+					<KeyValueCard label={m.health_retries()} valueFormat="custom" stacked>
+						<div class="font-mono text-sm font-medium text-foreground">
 							{healthcheck?.retries ?? 0}
-						</div></KeyValueCard
-					>
+						</div>
+					</KeyValueCard>
 				</div>
 			</div>
 		</Card.Content>
@@ -237,14 +237,14 @@
 			{:else}
 				<div class="divide-y divide-border/60">
 					{#each recentProbes as probe (probeKey(probe))}
-						{@const key = probeKey(probe)}
+						{const key = $derived(probeKey(probe))}
 						<div class="py-3 first:pt-0 last:pb-0">
 							<div class="flex flex-col gap-2">
 								<div class="flex flex-wrap items-center justify-between gap-2">
 									<div class="flex items-center gap-3">
-										<Badge variant={probe.exitCode === 0 ? 'green' : 'red'} size="sm" minWidth="20"
-											>{`${m.health_exit_code()}: ${probe.exitCode}`}</Badge
-										>
+										<Badge variant={probe.exitCode === 0 ? 'green' : 'red'} size="sm" minWidth="20">
+											{`${m.health_exit_code()}: ${probe.exitCode}`}
+										</Badge>
 										<span class="text-xs text-muted-foreground" title={formatProbeDate(probe.start)}>
 											{probe.start ? formatRelativeTime(probe.start) : '—'}
 										</span>

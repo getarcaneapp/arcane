@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/distribution/reference"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/google/go-containerregistry/pkg/name"
 	ggcrregistry "github.com/google/go-containerregistry/pkg/registry"
 	ggcrv1 "github.com/google/go-containerregistry/pkg/v1"
@@ -22,35 +24,34 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/libtnb/sqlite"
+	"github.com/opencontainers/go-digest"
+	"github.com/opencontainers/image-spec/specs-go/v1"
+	"gorm.io/gorm"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
-	"github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater/labels"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/apns"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/notification"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
@@ -77,6 +78,10 @@ type (
 
 // autoLabels opts a test container into tag-based update checks.
 var autoLabels = map[string]string{labels.LabelUpdateStrategy: "auto"}
+
+func (f *fakeRegistryDaemonClient) Info(context.Context, mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error) {
+	return mobyClient.SystemInfoResult{}, nil
+}
 
 func (f *fakeRegistryDaemonClient) RegistryLogin(ctx context.Context, options mobyClient.RegistryLoginOptions) (mobyClient.RegistryLoginResult, error) {
 	if f.registryLoginFn == nil {
@@ -115,11 +120,11 @@ func setupImageUpdateRegistryTestDB(t *testing.T) *database.DB {
 	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(
 		&registryInternal.ContainerRegistry{},
-		&kv.KVEntry{},
-		&settings.SettingVariable{},
+		&kvInternal.KVEntry{},
+		&settingsInternal.SettingVariable{},
 		&testProjectRow{},
 		&ImageUpdateRecord{},
-		&event.Event{},
+		&eventInternal.Event{},
 	))
 	crypto.InitEncryption(crypto.Config{
 		Environment:   "test",
@@ -286,12 +291,12 @@ func setupImageUpdateTestDB(t *testing.T) *database.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&ImageUpdateRecord{},
-		&event.Event{},
+		&eventInternal.Event{},
 		&testProjectRow{},
-		&settings.SettingVariable{},
+		&settingsInternal.SettingVariable{},
 		&registryInternal.ContainerRegistry{},
-		&activity.Activity{},
-		&activity.ActivityMessage{},
+		&activityInternal.Activity{},
+		&activityInternal.ActivityMessage{},
 	))
 	return &database.DB{DB: db}
 }
@@ -325,15 +330,15 @@ func newComposeBuildImageUpdateService(t *testing.T) (*ImageUpdateService, *atom
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, dockerServer)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	return NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -405,15 +410,15 @@ func TestImageUpdateService_CheckImages_ComposeBuildMissingLocallySkipsRegistry(
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, dockerServer)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -471,15 +476,15 @@ func newArcaneLocalImageUpdateService(t *testing.T, imageExists bool) (*ImageUpd
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, dockerServer)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	return NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -734,7 +739,7 @@ func newImageRefResolutionServer(t *testing.T, containers []mobyContainer.Summar
 	}))
 }
 
-func TestImageUpdateService_GetImageRefByID_UsesContainerFallback(t *testing.T) {
+func TestImageUpdateService_GetImageRefsByID_UsesContainerFallback(t *testing.T) {
 	t.Parallel()
 
 	const imageID = "sha256:test-image-id"
@@ -770,16 +775,16 @@ func TestImageUpdateService_GetImageRefByID_UsesContainerFallback(t *testing.T) 
 				dockerService: newImageUpdateTestDockerService(t, server),
 			}
 
-			imageRef, err := svc.getImageRefByID(t.Context(), imageID)
+			imageRefs, err := svc.getImageRefsByID(t.Context(), imageID)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, tt.wantErr)
-				assert.Empty(t, imageRef)
+				assert.Empty(t, imageRefs)
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantRef, imageRef)
+			assert.Equal(t, []string{tt.wantRef}, imageRefs)
 		})
 	}
 }
@@ -788,11 +793,11 @@ func TestImageUpdateService_CheckImageUpdate_SkipsDigestPinnedReference(t *testi
 	db := setupImageUpdateTestDB(t)
 	pinnedDigest := digest.FromString("pinned-newt").String()
 	imageRef := "ghcr.io/fosrl/newt@" + pinnedDigest
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	dockerService := newImageUpdateNotificationDockerService(t, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -816,12 +821,12 @@ func TestImageUpdateService_CheckImages_SkipsDigestPinnedReference(t *testing.T)
 	imageRef := "ghcr.io/fosrl/newt@" + pinnedDigest
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB:              db,
-			KVService:       kv.NewKVService(db),
+			KVService:       kvInternal.NewKVService(db),
 			SettingsService: newImageUpdateDefaultSettingsService(t),
 		}),
 		DockerService:       newImageUpdateNotificationDockerService(t, nil),
@@ -859,12 +864,12 @@ func TestImageUpdateService_CheckImages_SkippedDigestPinnedReferenceClearsStaleE
 	}).Error)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB:              db,
-			KVService:       kv.NewKVService(db),
+			KVService:       kvInternal.NewKVService(db),
 			SettingsService: newImageUpdateDefaultSettingsService(t),
 		}),
 		DockerService:       newImageUpdateNotificationDockerService(t, nil),
@@ -899,12 +904,12 @@ func TestImageUpdateService_CheckImages_DigestPinnedTagPreservedWhenLocalImageHa
 	dockerService := newImageUpdateTestDockerService(t, server)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB:              db,
-			KVService:       kv.NewKVService(db),
+			KVService:       kvInternal.NewKVService(db),
 			SettingsService: newImageUpdateDefaultSettingsService(t),
 		}),
 		DockerService:       dockerService,
@@ -970,16 +975,16 @@ func TestImageUpdateService_CheckImageUpdate_UsesRegistryFallback(t *testing.T) 
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		HTTPClient:      server.Client(),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, server)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -1088,17 +1093,17 @@ func TestImageUpdateService_CheckImageUpdate_DigestUpdateResolvesRemoteVersion(t
 						},
 					}, nil
 				},
-				KVService:       kv.NewKVService(db),
+				KVService:       kvInternal.NewKVService(db),
 				SettingsService: newImageUpdateDefaultSettingsService(t),
 				HTTPClient:      server.Client(),
 			})
 			svc := NewImageUpdateService(ImageUpdateServiceParams{
 				DB:                  db,
-				ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+				ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 				SettingsService:     newImageUpdateDefaultSettingsService(t),
 				RegistryService:     registryService,
 				DockerService:       newImageUpdateTestDockerService(t, server),
-				EventService:        event.NewEventService(db, &config.Config{}, nil),
+				EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 				NotificationService: newTestNotificationService(t, db),
 			})
 
@@ -1172,16 +1177,16 @@ func TestImageUpdateService_CheckImages_UsesRegistryFallback(t *testing.T) {
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		HTTPClient:      server.Client(),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, server)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -1208,13 +1213,13 @@ func TestImageUpdateService_CheckImages_UsesRegistryFallback(t *testing.T) {
 
 func TestImageUpdateService_CheckImagesCompletesActivityAfterRequestContextCanceled(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 
 	settingsService := newImageUpdateDefaultSettingsService(t)
-	activityService := activity.NewActivityService(db, settingsService)
+	activityService := activityInternal.NewActivityService(db, settingsService)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		SettingsService:     settingsService,
 		RegistryService:     newImageUpdateTestRegistryService(t, db, nil),
 		NotificationService: newTestNotificationService(t, db),
@@ -1233,7 +1238,7 @@ func TestImageUpdateService_CheckImagesCompletesActivityAfterRequestContextCance
 		errCh <- err
 	}()
 
-	var localActivity activity.Activity
+	var localActivity activityInternal.Activity
 	require.Eventually(t, func() bool {
 		return db.Where("type = ?", types.ActivityTypeImageUpdateCheck).First(&localActivity).Error == nil
 	}, 5*time.Second, 10*time.Millisecond)
@@ -1262,10 +1267,10 @@ func TestImageUpdateService_CheckImagesCompletesActivityAfterRequestContextCance
 
 func TestImageUpdateService_CheckImagesPanicFailsOnlyThatImage(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 
 	settingsService := newImageUpdateTestSettingsService(t, "30", "30")
-	activityService := activity.NewActivityService(db, settingsService)
+	activityService := activityInternal.NewActivityService(db, settingsService)
 	dockerServer := newImageUpdateRegistryOnlyServer(t, "team/app:1.2.3", digest.FromString("unused").String())
 	defer dockerServer.Close()
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
@@ -1277,13 +1282,13 @@ func TestImageUpdateService_CheckImagesPanicFailsOnlyThatImage(t *testing.T) {
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		SettingsService: settingsService,
 		RegistryService: registryService,
 		DockerService: dockerInternal.NewDockerClientService(t.Context(), nil, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(newImageUpdateTestDockerClient(
@@ -1298,7 +1303,7 @@ func TestImageUpdateService_CheckImagesPanicFailsOnlyThatImage(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, results["registry.example.com/team/app:1.2.3"].Error, "task panicked: registry check exploded")
 
-	var localActivity activity.Activity
+	var localActivity activityInternal.Activity
 	require.Eventually(t, func() bool {
 		return db.Where("type = ?", types.ActivityTypeImageUpdateCheck).First(&localActivity).Error == nil && localActivity.EndedAt != nil
 	}, 5*time.Second, 10*time.Millisecond)
@@ -1310,12 +1315,12 @@ func TestImageUpdateService_CheckImages_UsesDockerHubCredentialsOnFirstAttempt(t
 	db := setupImageUpdateRegistryTestDB(t)
 	require.NoError(t, db.AutoMigrate(
 		&ImageUpdateRecord{},
-		&event.Event{},
+		&eventInternal.Event{},
 		&testProjectRow{},
-		&settings.SettingVariable{},
+		&settingsInternal.SettingVariable{},
 		&registryInternal.ContainerRegistry{},
-		&activity.Activity{},
-		&activity.ActivityMessage{},
+		&activityInternal.Activity{},
+		&activityInternal.ActivityMessage{},
 	))
 	createImageUpdateTestPullRegistry(t, db, "https://index.docker.io/v1/", "docker-user", "docker-token")
 
@@ -1347,15 +1352,15 @@ func TestImageUpdateService_CheckImages_UsesDockerHubCredentialsOnFirstAttempt(t
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, server)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -1399,16 +1404,16 @@ func TestImageUpdateService_CheckImages_ReportsNotPulledWhenLocalImageMissing(t 
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		HTTPClient:      server.Client(),
 	})
 
 	dockerService := newImageUpdateTestDockerService(t, server)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
@@ -1449,8 +1454,8 @@ func TestImageUpdateService_SaveUpdateResultWithSnapshot_PersistsRegistryOnlySuc
 	dockerService := newImageUpdateTestDockerService(t, server)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -1583,15 +1588,15 @@ func TestImageUpdateService_MarkImageRefUpToDateAfterPull_ClearsMatchingRecordsA
 	dockerService := newImageUpdateTestDockerService(t, server)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, settingsService),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		SettingsService: settingsService,
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB: db,
 			DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
 				return dockerService.GetClient(ctx)
 			},
-			KVService:       kv.NewKVService(db),
+			KVService:       kvInternal.NewKVService(db),
 			SettingsService: settingsService,
 		}),
 		DockerService:       dockerService,
@@ -1952,49 +1957,41 @@ func TestImageUpdateService_GetUnnotifiedUpdates(t *testing.T) {
 	assert.NotContains(t, unnotified, "sha256:img3", "img3 has no update")
 }
 
-// TestMarkUpdatesAsNotified tests marking images as notified
 func TestImageUpdateService_MarkUpdatesAsNotified(t *testing.T) {
-	ctx := t.Context()
 	db := setupImageUpdateTestDB(t)
 	svc := &ImageUpdateService{db: db}
-
-	// Create test records
-	imageIDs := []string{"sha256:img1", "sha256:img2", "sha256:img3"}
-	for _, id := range imageIDs {
-		rec := ImageUpdateRecord{
-			ID:               id,
-			Repository:       "test/repo",
-			Tag:              "latest",
-			HasUpdate:        true,
-			NotificationSent: false,
-		}
-		err := db.Create(&rec).Error
-		require.NoError(t, err)
+	pending := []*ImageUpdateRecord{
+		{ID: "unchanged"},
+		{ID: "rechecked"},
+		{ID: "changed-digest"},
+		{ID: "changed-version", LatestVersion: new("")},
 	}
+	for i := range notificationUpdateBatchSize {
+		pending = append(pending, &ImageUpdateRecord{
+			ID:            fmt.Sprintf("sha256:img%d", i),
+			CheckTime:     time.Unix(100, 0).UTC(),
+			LatestDigest:  new("sha256:latest"),
+			LatestVersion: new("v2"),
+		})
+	}
+	require.NoError(t, db.CreateInBatches(pending, 25).Error)
+	require.NoError(t, db.Create(&ImageUpdateRecord{ID: "excluded"}).Error)
 
-	var pending []*ImageUpdateRecord
-	require.NoError(t, db.Where("id IN ?", []string{"sha256:img1", "sha256:img2"}).Find(&pending).Error)
+	// These rows changed while the notification was in flight.
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "rechecked").Update("check_time", time.Now()).Error)
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "changed-digest").Update("latest_digest", "").Error)
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "changed-version").Update("latest_version", nil).Error)
 
-	// Mark img1 and img2 as notified
-	err := svc.MarkUpdatesAsNotified(ctx, pending)
-	require.NoError(t, err)
+	updates := 0
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("count_updates", func(*gorm.DB) {
+		updates++
+	}))
+	require.NoError(t, svc.MarkUpdatesAsNotified(t.Context(), pending))
+	assert.Equal(t, 2, updates)
 
-	// Verify img1 and img2 are marked
-	var img1 ImageUpdateRecord
-	err = db.First(&img1, "id = ?", "sha256:img1").Error
-	require.NoError(t, err)
-	assert.True(t, img1.NotificationSent)
-
-	var img2 ImageUpdateRecord
-	err = db.First(&img2, "id = ?", "sha256:img2").Error
-	require.NoError(t, err)
-	assert.True(t, img2.NotificationSent)
-
-	// Verify img3 is still false
-	var img3 ImageUpdateRecord
-	err = db.First(&img3, "id = ?", "sha256:img3").Error
-	require.NoError(t, err)
-	assert.False(t, img3.NotificationSent)
+	var remaining []string
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("notification_sent = ?", false).Pluck("id", &remaining).Error)
+	assert.ElementsMatch(t, []string{"excluded", "rechecked", "changed-digest", "changed-version"}, remaining)
 }
 
 func TestImageUpdateService_CleanupOrphanedRecordsKeepsRefRecords(t *testing.T) {
@@ -2041,7 +2038,7 @@ func newImageUpdateGenericWebhookProvider(t *testing.T, db *database.DB) *atomic
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	require.NoError(t, db.Create(&notification.NotificationSettings{
+	require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
 		Provider: notifications.NotificationProviderGeneric,
 		Enabled:  true,
 		Config:   database.JSON{"webhookUrl": server.URL, "method": "POST", "contentType": "application/json"},
@@ -2055,7 +2052,7 @@ func newImageUpdateGenericWebhookProvider(t *testing.T, db *database.DB) *atomic
 // records, and images used only by opted-out containers are held back.
 func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibility(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	calls := newImageUpdateGenericWebhookProvider(t, db)
 
 	containers := []mobyContainer.Summary{
@@ -2069,8 +2066,8 @@ func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibili
 	dockerService := newImageUpdateNotificationDockerService(t, containers)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -2133,8 +2130,8 @@ func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibili
 	dockerService = newImageUpdateNotificationDockerService(t, resumedContainers)
 	svc = NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -2149,7 +2146,7 @@ func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibili
 
 func TestImageUpdateService_SendBatchNotifications_UnresolvedEligibilityLeavesUnnotified(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	calls := newImageUpdateGenericWebhookProvider(t, db)
 
 	notif := newTestNotificationService(t, db)
@@ -2160,8 +2157,8 @@ func TestImageUpdateService_SendBatchNotifications_UnresolvedEligibilityLeavesUn
 	dockerService := newImageUpdateTestDockerService(t, server)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -2179,7 +2176,7 @@ func TestImageUpdateService_SendBatchNotifications_UnresolvedEligibilityLeavesUn
 
 func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 
 	// A provider that actually delivers (returns 200), so the record is only marked
 	// notified when the send genuinely reaches it.
@@ -2189,7 +2186,7 @@ func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *te
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	require.NoError(t, db.Create(&notification.NotificationSettings{
+	require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
 		Provider: notifications.NotificationProviderGeneric,
 		Enabled:  true,
 		Config: database.JSON{
@@ -2203,8 +2200,8 @@ func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *te
 	dockerService := newImageUpdateNotificationDockerService(t, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -2224,7 +2221,7 @@ func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *te
 	// canceled. Derive it from a lifecycle-marked parent to mirror production,
 	// where every request/scheduler ctx inherits the marker via the server
 	// BaseContext — the detach must work even then.
-	ctx, cancel := context.WithCancel(activitylib.WithAppLifecycleContext(t.Context()))
+	ctx, cancel := context.WithCancel(activity.WithAppLifecycleContext(t.Context()))
 	cancel()
 
 	require.NoError(t, svc.SendBatchUpdateNotifications(ctx))
@@ -2245,14 +2242,14 @@ func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *te
 // update is permanently suppressed (it only re-surfaces on a future digest change).
 func TestImageUpdateService_SendBatchNotifications_NoEligibleProviders_LeavesUnnotified(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 
 	notif := newTestNotificationService(t, db)
 	dockerService := newImageUpdateNotificationDockerService(t, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -2285,7 +2282,7 @@ func TestImageUpdateService_SendBatchNotifications_NoEligibleProviders_LeavesUnn
 // re-sends the same update on every poll until the broken provider is fixed.
 func TestImageUpdateService_SendBatchNotifications_PartialFailureStillMarksNotified(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -2297,7 +2294,7 @@ func TestImageUpdateService_SendBatchNotifications_PartialFailureStillMarksNotif
 	defer broken.Close()
 
 	for _, serverURL := range []string{healthy.URL, broken.URL} {
-		require.NoError(t, db.Create(&notification.NotificationSettings{
+		require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
 			Provider: notifications.NotificationProviderGeneric,
 			Enabled:  true,
 			Config: database.JSON{
@@ -2312,8 +2309,8 @@ func TestImageUpdateService_SendBatchNotifications_PartialFailureStillMarksNotif
 	dockerService := newImageUpdateNotificationDockerService(t, nil)
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     newImageUpdateTestRegistryService(t, db, dockerService),
 		DockerService:       dockerService,
@@ -2403,7 +2400,7 @@ func TestImageUpdateService_ParseAndGroupImages_DedupesNormalizedRefs(t *testing
 	assert.ElementsMatch(t, []string{"redis:7", "docker.io/library/redis:7"}, grouped[1])
 }
 
-func newImageUpdateTestSettingsService(t *testing.T, registryTimeout, dockerAPITimeout string) *settings.SettingsService {
+func newImageUpdateTestSettingsService(t *testing.T, registryTimeout, dockerAPITimeout string) *settingsInternal.SettingsService {
 	t.Helper()
 	t.Setenv("ARCANE_REGISTRY_TIMEOUT", registryTimeout)
 	t.Setenv("ARCANE_DOCKER_API_TIMEOUT", dockerAPITimeout)
@@ -2415,16 +2412,16 @@ func newImageUpdateTestDockerService(t *testing.T, server *httptest.Server) *doc
 	return dockerInternal.NewDockerClientService(t.Context(), nil, newImageUpdateDefaultSettingsService(t), dockerInternal.ClientServiceOptions{}).WithClient(newImageUpdateTestDockerClient(t, server))
 }
 
-func newImageUpdateDefaultSettingsService(t *testing.T) *settings.SettingsService {
+func newImageUpdateDefaultSettingsService(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
 	ctx := t.Context()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	dbWrap := &database.DB{DB: db}
-	settingsEnv, err := settings.LoadEnv()
+	settingsEnv, err := settingsInternal.LoadEnv()
 	require.NoError(t, err)
-	service, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	service, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     dbWrap,
 		Config: &config.Config{},
@@ -2824,6 +2821,7 @@ func (testProjectRow) TableName() string { return "projects" }
 
 func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	db := setupImageUpdateRegistryTestDB(t)
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	var tagListings atomic.Int64
 	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if registryPing(w, r) {
@@ -2845,7 +2843,7 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	imageRef := registryURL.Host + "/team/app:1.0.0"
 	imageID := digest.FromString("shared").String()
 	values := map[string]map[string]string{
-		"one": {labels.LabelUpdateStrategy: "auto"},
+		"one": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdateConstraint: "1.x", labels.LabelUpdateTagPattern: `(?P<version>\d+\.\d+\.\d+)`},
 		"two": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdateConstraint: "2.x"},
 	}
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2876,7 +2874,7 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 				t,
 				json.MarshalWrite(w, mobyImage.InspectResponse{
 					ID:           imageID,
-					RepoTags:     []string{imageRef},
+					RepoTags:     []string{registryURL.Host + "/team/app:latest", imageRef},
 					RepoDigests:  []string{registryURL.Host + "/team/app@" + imageID},
 					Os:           "linux",
 					Architecture: "amd64",
@@ -2912,17 +2910,17 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 				return mobyClient.DistributionInspectResult{}, errors.New("manifest not found")
 			}}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		HTTPClient:      registryServer.Client(),
 	})
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       newImageUpdateTestDockerService(t, dockerServer),
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		NotificationService: newTestNotificationService(t, db),
 	})
 	checks, err := svc.checkContainerTagUpdates(t.Context(), []string{imageRef}, nil, nil)
@@ -2945,6 +2943,11 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	require.Equal(t, "1.1.0", single.LatestVersion, "the first container candidate promotes the image result")
 	require.NotEmpty(t, single.Error, "keep the old-tag digest error visible")
 	require.Len(t, single.ContainerUpdates, 2)
+	startCheckWorkflow(t, svc)
+	byID, byIDErr := svc.CheckImageUpdateByID(t.Context(), imageID)
+	require.NoError(t, byIDErr)
+	require.True(t, byID.HasUpdate, "the first local alias must not hide a tracked version tag")
+	require.Equal(t, single.LatestVersion, byID.LatestVersion)
 	// The image-level digest error is stored independently of container candidates.
 	require.NoError(t, db.Where("container_id = ?", "").Delete(&ImageUpdateRecord{}).Error)
 	// Changing one policy to an invalid expression clears its actionable state
@@ -3032,21 +3035,19 @@ func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 	imageRef := registryURL.Host + "/team/app:1.0.0"
 	imageID := digest.FromString("current").String()
 	containerLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
+	var inspections atomic.Int64
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{
-					ID:      "one",
-					Image:   imageRef,
-					ImageID: imageID,
-					Labels:  containerLabels,
-				},
+				{ID: "one", Image: imageRef, ImageID: imageID, Labels: containerLabels},
+				{ID: "two", Image: imageRef, ImageID: imageID, Labels: containerLabels},
 			})) {
 				return
 			}
 		case strings.Contains(r.URL.Path, "/images/"):
+			inspections.Add(1)
 			if !assert.NoError(t, json.MarshalWrite(w, mobyImage.InspectResponse{
 				ID:           imageID,
 				RepoTags:     []string{imageRef},
@@ -3057,7 +3058,7 @@ func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 			}
 		case strings.Contains(r.URL.Path, "/containers/"):
 			if !assert.NoError(t, json.MarshalWrite(w, mobyContainer.InspectResponse{
-				ID:    "one",
+				ID:    kit.Ternary(strings.Contains(r.URL.Path, "/two/"), "two", "one"),
 				Image: imageID,
 				Config: &mobyContainer.Config{
 					Image:  imageRef,
@@ -3079,24 +3080,27 @@ func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 				return mobyClient.DistributionInspectResult{}, errors.New("manifest not found")
 			}}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		HTTPClient:      registryServer.Client(),
 	})
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       newImageUpdateTestDockerService(t, dockerServer),
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		NotificationService: newTestNotificationService(t, db),
 	})
 	checks, err := svc.checkContainerTagUpdates(t.Context(), []string{imageRef}, nil, nil)
 	require.NoError(t, err)
-	require.Len(t, checks, 1)
-	require.True(t, checks["one"].HasUpdate)
-	require.Equal(t, "1.1.0", checks["one"].LatestVersion)
+	require.Len(t, checks, 2)
+	for _, check := range checks {
+		require.True(t, check.HasUpdate)
+		require.Equal(t, "1.1.0", check.LatestVersion)
+	}
+	require.EqualValues(t, 1, inspections.Load(), "replicas and candidate tags share one platform inspection per image ID")
 }
 
 func TestContainerTagChecksSeparateMonitoringFromInstallation(t *testing.T) {
@@ -3166,7 +3170,7 @@ func TestContainerTagChecksSeparateMonitoringFromInstallation(t *testing.T) {
 		DockerClient: func(context.Context) (registryInternal.RegistryDaemonClient, error) {
 			return &fakeRegistryDaemonClient{}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 		HTTPClient:      registryServer.Client(),
 	})
@@ -3175,8 +3179,8 @@ func TestContainerTagChecksSeparateMonitoringFromInstallation(t *testing.T) {
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "autoUpdateExcludedContainers", "install-excluded"))
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, settingsService),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, settingsService),
 		SettingsService:     settingsService,
 		RegistryService:     registryService,
 		DockerService:       dockerInternal.NewDockerClientService(t.Context(), nil, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(newImageUpdateTestDockerClient(t, dockerServer)),
@@ -3288,8 +3292,8 @@ func TestContainerTagChecksPersistResultsFinishedBeforeScanDeadline(t *testing.T
 	})
 	svc := NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, settingsService),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService:     activityInternal.NewActivityService(db, settingsService),
 		SettingsService:     settingsService,
 		RegistryService:     registryService,
 		DockerService:       dockerInternal.NewDockerClientService(t.Context(), nil, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(newImageUpdateTestDockerClient(t, dockerServer)),
@@ -3432,17 +3436,17 @@ func newWorkflowCheckService(
 				},
 			}, nil
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 	dockerService := newImageUpdateTestDockerService(t, server)
 	return NewImageUpdateService(ImageUpdateServiceParams{
 		DB:                  db,
-		ActivityService:     activity.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
+		ActivityService:     activityInternal.NewActivityService(db, newImageUpdateDefaultSettingsService(t)),
 		SettingsService:     newImageUpdateDefaultSettingsService(t),
 		RegistryService:     registryService,
 		DockerService:       dockerService,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		NotificationService: newTestNotificationService(t, db),
 	}), db
 }
@@ -3454,7 +3458,7 @@ func shortenImageCheckRetryBackoff(t *testing.T) {
 	t.Cleanup(func() { imageCheckRetryBackoff, imageCheckRetryBackoffMax = initial, maximum })
 }
 
-func (noopActivities) StartActivity(_ context.Context, req activitylib.StartRequest) (*types.Activity, error) {
+func (noopActivities) StartActivity(_ context.Context, req activity.StartRequest) (*types.Activity, error) {
 	return &types.Activity{ID: req.ID}, nil
 }
 
@@ -3462,17 +3466,17 @@ func (noopActivities) CompleteActivity(_ context.Context, activityID string, sta
 	return &types.Activity{ID: activityID, Status: status}, nil
 }
 
-func (noopActivities) AppendMessage(context.Context, string, activitylib.AppendMessageRequest) (*types.ActivityMessage, error) {
+func (noopActivities) AppendMessage(context.Context, string, activity.AppendMessageRequest) (*types.ActivityMessage, error) {
 	return &types.ActivityMessage{}, nil
 }
 
-func (noopActivities) AppendMessages(context.Context, string, []activitylib.AppendMessageRequest) ([]types.ActivityMessage, error) {
+func (noopActivities) AppendMessages(context.Context, string, []activity.AppendMessageRequest) ([]types.ActivityMessage, error) {
 	return nil, nil
 }
 
 func (noopActivities) Track(ctx context.Context, _ string) context.Context { return ctx }
 
-func (noopActivities) UpdateActivity(_ context.Context, activityID string, _ activitylib.UpdateRequest) (*types.Activity, error) {
+func (noopActivities) UpdateActivity(_ context.Context, activityID string, _ activity.UpdateRequest) (*types.Activity, error) {
 	return &types.Activity{ID: activityID}, nil
 }
 
@@ -3480,28 +3484,28 @@ func (noopActivities) AwaitActivitySlotBounded(context.Context, string, string) 
 	return nil
 }
 
-func newTestNotificationService(t *testing.T, db *database.DB) *notification.NotificationService {
+func newTestNotificationService(t *testing.T, db *database.DB) *notificationInternal.NotificationService {
 	t.Helper()
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
 	})
-	require.NoError(t, db.AutoMigrate(&environment.Environment{}, &event.Event{}))
-	eventService := event.NewEventService(db, &config.Config{}, nil)
-	return notification.NewNotificationService(notification.NotificationServiceParams{
+	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}, &eventInternal.Event{}))
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
+	return notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
 		DB:     db,
 		Config: &config.Config{},
-		EnvironmentSvc: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		EnvironmentSvc: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB: db,
 		}),
 		EventSvc: eventService,
-		APNSSvc: apns.NewApnsService(apns.ApnsServiceParams{
+		APNSSvc: apnsInternal.NewApnsService(apnsInternal.ApnsServiceParams{
 			LifecycleCtx:    t.Context(),
 			DB:              db,
 			Config:          &config.Config{},
@@ -3520,7 +3524,7 @@ func newImageUpdateTestRegistryService(t *testing.T, db *database.DB, dockerServ
 		DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
 			return dockerService.GetClient(ctx)
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: newImageUpdateDefaultSettingsService(t),
 	})
 }
@@ -3569,7 +3573,7 @@ func TestImageUpdateService_MarkImageRefBlocked(t *testing.T) {
 	}).Error)
 	svc := &ImageUpdateService{
 		db:           db,
-		eventService: event.NewEventService(db, &config.Config{}, nil),
+		eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 	}
 	blockedIDs := func() []string {
 		var ids []string

@@ -12,7 +12,6 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/types/v3"
@@ -25,9 +24,10 @@ type (
 	}
 
 	composeCacheEntry[T any] struct {
-		value       T
-		stamps      map[string]composeCacheStamp
-		fingerprint string
+		value         T
+		stamps        map[string]composeCacheStamp
+		fingerprint   string
+		runtimeEnvGen uint64
 	}
 
 	composeCacheStamp struct {
@@ -56,7 +56,8 @@ func CloneComposeProject(project *composeTypes.Project) *composeTypes.Project {
 
 func (c *composeCache[T]) Get(ctx context.Context, projectID, fingerprint string) (T, bool) {
 	entry, found := c.entries.Peek(projectID)
-	if found && entry.fingerprint == fingerprint && validComposeCacheEntry(ctx, entry.stamps) {
+	runtimeGen, _ := runtimeGlobalEnvStamp()
+	if found && entry.fingerprint == fingerprint && entry.runtimeEnvGen == runtimeGen && validComposeCacheEntry(ctx, entry.stamps) {
 		if c.clone != nil {
 			return c.clone(entry.value), true
 		}
@@ -75,7 +76,7 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 		if path == "" {
 			continue
 		}
-		entry, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err != nil {
 			return fmt.Errorf("stat compose file %s: %w", path, err)
 		}
@@ -93,7 +94,7 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 		dependencies = append(dependencies, filepath.Join(filepath.Dir(composePath), name))
 	}
 	for _, path := range dependencies {
-		entry, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err == nil {
 			if !time.Unix(0, entry.ModTimeUnixNano).Before(loadedAt) {
 				return nil
@@ -106,12 +107,16 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 		}
 		stamps[path] = composeCacheStamp{}
 	}
+	runtimeGen, runtimeUpdatedAt := runtimeGlobalEnvStamp()
+	if !runtimeUpdatedAt.IsZero() && !runtimeUpdatedAt.Before(loadedAt) {
+		return nil
+	}
 	if c.clone != nil {
 		value = c.clone(value)
 	}
 	c.entries.Set(cache.Entry[string, composeCacheEntry[T]]{
 		Key:   projectID,
-		Value: composeCacheEntry[T]{fingerprint: fingerprint, stamps: stamps, value: value},
+		Value: composeCacheEntry[T]{fingerprint: fingerprint, runtimeEnvGen: runtimeGen, stamps: stamps, value: value},
 	})
 	return nil
 }
@@ -122,7 +127,7 @@ func (c *composeCache[T]) Invalidate(projectID string) {
 
 func validComposeCacheEntry(ctx context.Context, stamps map[string]composeCacheStamp) bool {
 	for path, stamp := range stamps {
-		entry, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) || !stamp.modTime.IsZero() {
 				return false

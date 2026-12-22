@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/containerd/errdefs"
+
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
@@ -14,12 +15,12 @@ import (
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/mapping"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
 	"getarcane.dev/arcane/v3/internal/project/children/transfer"
-	volumeDomain "getarcane.dev/arcane/v3/internal/volume"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -27,12 +28,12 @@ import (
 
 type (
 	TransferDependencies struct {
-		Transport        environment.RemoteTransport
+		Transport        environmentInternal.RemoteTransport
 		Tunnels          *agent.TunnelRegistry
-		Backups          *backup.Engine
+		Backups          *backupInternal.Engine
 		RetargetWebhooks func(ctx context.Context, retarget types.ProjectWebhookRetarget) (int64, error)
 		CountWebhooks    func(ctx context.Context, environmentID, projectID string) (int64, error)
-		VolumeSizes      func(ctx context.Context) (map[string]volumeDomain.VolumeSizeData, error)
+		VolumeSizes      func(ctx context.Context) (map[string]volumeInternal.VolumeSizeData, error)
 		ArchiveVolumes   func(ctx context.Context, parts []mobyMount.Mount, add func(ctx context.Context, part mobyMount.Mount, size int64, body io.Reader) error) error
 		RestoreVolume    func(ctx context.Context, volumeName string, request types.RestoreVolumeUploadRequest, user types.Actor) error
 		DeleteVolume     func(ctx context.Context, name string, force bool, user types.Actor) error
@@ -68,7 +69,7 @@ func (e localTransferEnvironment) Volume(ctx context.Context, name string) (type
 	if err != nil {
 		return types.Volume{}, false, err
 	}
-	return backup.InspectVolume(ctx, dockerClient, name)
+	return backupInternal.InspectVolume(ctx, dockerClient, name)
 }
 
 func (e localTransferEnvironment) Network(ctx context.Context, name string) (types.NetworkInspect, bool, error) {

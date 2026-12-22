@@ -159,10 +159,14 @@
 			confirm: {
 				label: m.swarm_node_agent_detach_action(),
 				destructive: true,
-				action: async () => {
-					await swarmService.detachNodeAgent(node.id, node.environmentId);
-					await refreshNodes();
-				}
+				action: async () =>
+					handleApiResultWithCallbacks({
+						result: await tryCatch(swarmService.detachNodeAgent(node.id, node.environmentId)),
+						message: m.detach_agent_failed(),
+						onSuccess: async () => {
+							await refreshNodes();
+						}
+					})
 			}
 		});
 	}
@@ -176,11 +180,15 @@
 			confirm: {
 				label: m.common_remove(),
 				destructive: true,
-				action: async () => {
-					await swarmService.removeNodeAgentDeployment(node.id, node.environmentId);
-					agentDeployment = null;
-					await refreshNodes();
-				}
+				action: async () =>
+					handleApiResultWithCallbacks({
+						result: await tryCatch(swarmService.removeNodeAgentDeployment(node.id, node.environmentId)),
+						message: m.remove_registration_failed(),
+						onSuccess: async () => {
+							agentDeployment = null;
+							await refreshNodes();
+						}
+					})
 			}
 		});
 	}
@@ -221,6 +229,14 @@
 		});
 	}
 
+	function drainNode(node: NodeRow) {
+		openConfirmDialog({
+			title: m.drain(),
+			message: m.drain_node_confirm({ name: node.hostname }),
+			confirm: { label: m.drain(), destructive: true, action: () => setAvailability(node, 'drain') }
+		});
+	}
+
 	async function setAvailability(node: NodeRow, availability: 'active' | 'pause' | 'drain') {
 		await mutateNode(
 			() => swarmService.updateNode(node.id, { availability }, node.environmentId),
@@ -237,24 +253,34 @@
 		);
 	}
 
-	async function demoteNode(node: NodeRow) {
-		await mutateNode(
-			() => swarmService.demoteNode(node.id, node.environmentId),
-			m.swarm_node_demote_success({ name: node.hostname }),
-			m.swarm_node_demote_failed({ name: node.hostname })
-		);
+	function demoteNode(node: NodeRow) {
+		openConfirmDialog({
+			title: m.swarm_node_demote(),
+			message: m.demote_node_confirm({ name: node.hostname }),
+			confirm: {
+				label: m.swarm_node_demote(),
+				destructive: true,
+				action: () =>
+					mutateNode(
+						() => swarmService.demoteNode(node.id, node.environmentId),
+						m.swarm_node_demote_success({ name: node.hostname }),
+						m.swarm_node_demote_failed({ name: node.hostname })
+					)
+			}
+		});
 	}
 
 	function removeNode(node: NodeRow) {
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: m.swarm_node() }),
-			message: m.common_delete_confirm({ resource: m.swarm_node() }),
+			message: m.common_delete_confirm({ resource: `${m.swarm_node()} "${node.hostname}"` }),
+			checkboxes: [{ id: 'force', label: m.images_remove_force_label(), initialState: false }],
 			confirm: {
 				label: m.common_delete(),
 				destructive: true,
-				action: async () => {
-					mutateNode(
-						() => swarmService.removeNode(node.id, true, node.environmentId),
+				action: async (checkboxStates) => {
+					await mutateNode(
+						() => swarmService.removeNode(node.id, !!checkboxStates['force'], node.environmentId),
 						m.swarm_node_remove_success({ name: node.hostname }),
 						m.swarm_node_remove_failed({ name: node.hostname })
 					);
@@ -268,15 +294,18 @@
 		isAddLabelDialogOpen = true;
 	}
 
-	async function addLabel(key: string, value: string) {
-		const node = nodeToLabel;
-		if (!node) return;
-		const labels = { ...node.labels, [key]: value };
-		await mutateNode(
+	function updateLabels(node: NodeRow, labels: Record<string, string>) {
+		return mutateNode(
 			() => swarmService.updateNode(node.id, { labels }, node.environmentId),
 			m.common_update_success({ resource: m.swarm_node() }),
 			m.swarm_node_update_failed({ name: node.hostname })
 		);
+	}
+
+	async function addLabel(key: string, value: string) {
+		const node = nodeToLabel;
+		if (!node) return;
+		await updateLabels(node, { ...node.labels, [key]: value });
 	}
 
 	function removeLabel(node: NodeRow, key: string) {
@@ -289,11 +318,7 @@
 				action: async () => {
 					const labels = { ...node.labels };
 					delete labels[key];
-					await mutateNode(
-						() => swarmService.updateNode(node.id, { labels }, node.environmentId),
-						m.common_update_success({ resource: m.swarm_node() }),
-						m.swarm_node_update_failed({ name: node.hostname })
-					);
+					await updateLabels(node, labels);
 				}
 			}
 		});
@@ -341,25 +366,25 @@
 {/snippet}
 
 {#snippet AgentCell({ value }: { value: unknown })}
-	<Badge variant={getSwarmNodeAgentVariant(String(value ?? 'none') as SwarmNode['agent']['state'])} minWidth="20"
-		>{getSwarmNodeAgentLabel(String(value ?? 'none') as SwarmNode['agent']['state'])}</Badge
-	>
+	<Badge variant={getSwarmNodeAgentVariant(String(value ?? 'none') as SwarmNode['agent']['state'])} minWidth="20">
+		{getSwarmNodeAgentLabel(String(value ?? 'none') as SwarmNode['agent']['state'])}
+	</Badge>
 {/snippet}
 
 {#snippet LabelsCell({ item }: { item: NodeRow })}
 	<div class="flex flex-wrap items-center gap-1.5">
 		{#each Object.entries(item.systemLabels ?? {}) as [key, value] (key)}
 			<div class="group relative overflow-hidden rounded-lg">
-				<Badge variant="gray" class="max-w-50"
-					><span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span></Badge
-				>
+				<Badge variant="gray" class="max-w-50">
+					<span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span>
+				</Badge>
 			</div>
 		{/each}
 		{#each Object.entries(item.labels ?? {}) as [key, value] (key)}
 			<div class="group relative overflow-hidden rounded-lg">
-				<Badge variant="blue" class="max-w-50"
-					><span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span></Badge
-				>
+				<Badge variant="blue" class="max-w-50">
+					<span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span>
+				</Badge>
 				{#if canUpdateNode(item)}
 					<button
 						type="button"
@@ -470,7 +495,7 @@
 			</DropdownMenu.Item>
 		{/if}
 		{#if canUpdateNode(item)}
-			<DropdownMenu.Item onclick={() => setAvailability(item, 'drain')} disabled={isLoading || item.availability === 'drain'}>
+			<DropdownMenu.Item onclick={() => drainNode(item)} disabled={isLoading || item.availability === 'drain'}>
 				{m.drain()}
 			</DropdownMenu.Item>
 			<DropdownMenu.Item onclick={() => setAvailability(item, 'active')} disabled={isLoading || item.availability === 'active'}>

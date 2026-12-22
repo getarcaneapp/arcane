@@ -5,14 +5,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
+	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 type (
 	Service struct {
-		settings *settings.SettingsService
+		settings *settingsInternal.SettingsService
 
 		state    map[string]*environmentSlots
 		releases map[string]func()
@@ -32,7 +32,7 @@ const (
 	slotWaitRecheckInterval           = 2 * time.Second
 )
 
-func NewService(localSettings *settings.SettingsService) *Service {
+func NewService(localSettings *settingsInternal.SettingsService) *Service {
 	return &Service{
 		settings: localSettings,
 		state:    map[string]*environmentSlots{},
@@ -49,17 +49,17 @@ func (s *Service) stateLocked(environmentID string) *environmentSlots {
 	return slots
 }
 
-func (s *Service) TryAcquire(ctx context.Context, environmentID string) mo.Option[func()] {
+func (s *Service) TryAcquire(ctx context.Context, environmentID string) kit.Option[func()] {
 	limit := s.settings.GetIntSetting(ctx, maxConcurrentActivitiesSettingKey)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	slots := s.stateLocked(environmentID)
 	if limit > 0 && slots.held >= limit {
-		return mo.None[func()]()
+		return kit.None[func()]()
 	}
 	slots.held++
-	return mo.Some(s.releaser(environmentID))
+	return kit.Some(s.releaser(environmentID))
 }
 
 func (s *Service) Await(ctx context.Context, activityID, environmentID string) (bool, error) {

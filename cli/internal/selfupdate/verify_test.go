@@ -10,9 +10,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
-	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

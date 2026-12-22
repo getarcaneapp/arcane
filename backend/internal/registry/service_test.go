@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1"
@@ -24,14 +26,14 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/libtnb/sqlite"
-	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
-	mobyRegistry "github.com/moby/moby/api/types/registry"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
+	mobyRegistry "github.com/moby/moby/api/types/registry"
+	mobySystem "github.com/moby/moby/api/types/system"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -39,13 +41,14 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	fakeRegistryDaemonClient struct {
+		infoFn                func(ctx context.Context, options mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error)
 		registryLoginFn       func(ctx context.Context, options mobyClient.RegistryLoginOptions) (mobyClient.RegistryLoginResult, error)
 		distributionInspectFn func(ctx context.Context, imageRef string, options mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error)
 	}
@@ -62,7 +65,7 @@ func setupContainerRegistryTestDB(t *testing.T) *database.DB {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&ContainerRegistry{}, &kv.KVEntry{}, &settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&ContainerRegistry{}, &kvInternal.KVEntry{}, &settingsInternal.SettingVariable{}))
 	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS projects (id text PRIMARY KEY, name text, path text)").Error)
 
 	crypto.InitEncryption(crypto.Config{
@@ -123,6 +126,13 @@ func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func (f *fakeRegistryDaemonClient) Info(ctx context.Context, options mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error) {
+	if f.infoFn == nil {
+		return mobyClient.SystemInfoResult{}, nil
+	}
+	return f.infoFn(ctx, options)
 }
 
 func (f *fakeRegistryDaemonClient) RegistryLogin(ctx context.Context, options mobyClient.RegistryLoginOptions) (mobyClient.RegistryLoginResult, error) {
@@ -1147,6 +1157,31 @@ func TestContainerRegistryService_InspectImageDigest_DoesNotFallBackToAnonymousO
 	assert.True(t, result.UsedCredential)
 }
 
+// Sub-millisecond retry-after values must not pin every retry to a fixed delay; the jittered exponential backoff applies.
+func TestContainerRegistryService_InspectImageDigest_ShortRetryAfterUsesExponentialBackoff(t *testing.T) {
+	db := setupContainerRegistryTestDB(t)
+
+	var callTimes []time.Time
+	svc := newRegistryTestService(t, db, func(context.Context) (RegistryDaemonClient, error) {
+		return &fakeRegistryDaemonClient{
+			distributionInspectFn: func(ctx context.Context, imageRef string, options mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error) {
+				callTimes = append(callTimes, time.Now())
+				return mobyClient.DistributionInspectResult{}, errors.New(
+					"Error response from daemon: toomanyrequests: retry-after: 623.703µs, allowed: 44000/minute",
+				)
+			},
+		}, nil
+	})
+
+	_, err := svc.InspectImageDigest(t.Context(), "ghcr.io/getarcaneapp/agent:latest", nil)
+	require.Error(t, err)
+	require.Len(t, callTimes, 5)
+	firstGap := callTimes[1].Sub(callTimes[0])
+	lastGap := callTimes[4].Sub(callTimes[3])
+	// Jittered gaps are ~500ms then ~1.7s (±30%); a fixed 500ms delay keeps them equal.
+	assert.Greater(t, lastGap, firstGap+250*time.Millisecond)
+}
+
 // The direct-HTTP fallback must not spend an anonymous request when a stored credential resolves the digest.
 func TestContainerRegistryService_InspectImageDigest_FallbackUsesStoredCredentialsBeforeAnonymous(t *testing.T) {
 	db := setupContainerRegistryTestDB(t)
@@ -1366,7 +1401,7 @@ func TestContainerRegistryService_InspectImageDigest_DoesNotFallbackOnTLSFailure
 }
 
 func TestContainerRegistryService_InspectImageDigest_PreservesDaemonAndFallbackErrors(t *testing.T) {
-	daemonErr := errors.New("Error response from daemon: Not Found")
+	daemonErr := errors.New("Error response from daemon: dial tcp: lookup registry.example.com on [::1]:53: dial udp [::1]:53: socket: address family not supported by protocol")
 	fallbackErr := errors.New("dial tcp: i/o timeout")
 
 	svc := newRegistryTestService(t, setupContainerRegistryTestDB(t), func(context.Context) (RegistryDaemonClient, error) {
@@ -1386,6 +1421,88 @@ func TestContainerRegistryService_InspectImageDigest_PreservesDaemonAndFallbackE
 	require.NotNil(t, result)
 	require.ErrorIs(t, err, daemonErr)
 	assert.ErrorIs(t, err, fallbackErr)
+}
+
+func TestContainerRegistryService_InspectImageDigest_FallbackUsesDaemonMirror(t *testing.T) {
+	db := setupContainerRegistryTestDB(t)
+	createTestPullRegistry(t, db, "https://index.docker.io/v1/", "hub-user", "hub-secret")
+	wantDigest := digest.FromString("daemon-mirror-digest").String()
+
+	var mirrorAuthHeaders []string
+	mirrorServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mirrorAuthHeaders = append(mirrorAuthHeaders, r.Header.Get("Authorization"))
+		if registryPing(w, r, "") {
+			return
+		}
+		if r.URL.Path == "/v2/lc121a/caddy-ui/manifests/latest" {
+			writeManifestHead(w, wantDigest)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mirrorServer.Close()
+
+	mirrorURL, err := url.Parse(mirrorServer.URL)
+	require.NoError(t, err)
+
+	var upstreamDials int
+	baseTransport := mirrorServer.Client().Transport.(*http.Transport).Clone()
+	baseTransport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != mirrorURL.Host {
+			upstreamDials++
+			return nil, context.DeadlineExceeded
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+
+	var infoCalls int
+	var distributionInspectCalls int
+	daemonClient := &fakeRegistryDaemonClient{
+		infoFn: func(context.Context, mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error) {
+			infoCalls++
+			return mobyClient.SystemInfoResult{
+				Info: mobySystem.Info{
+					RegistryConfig: &mobyRegistry.ServiceConfig{
+						Mirrors: []string{mirrorServer.URL + "/"},
+						IndexConfigs: map[string]*mobyRegistry.IndexInfo{
+							"docker.io": {
+								Name:     "docker.io",
+								Mirrors:  []string{mirrorServer.URL + "/"},
+								Secure:   true,
+								Official: true,
+							},
+						},
+					},
+				},
+			}, nil
+		},
+		distributionInspectFn: func(context.Context, string, mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error) {
+			distributionInspectCalls++
+			return mobyClient.DistributionInspectResult{}, context.DeadlineExceeded
+		},
+	}
+
+	svc := newRegistryTestService(t, db, func(context.Context) (RegistryDaemonClient, error) {
+		return daemonClient, nil
+	}, &http.Client{Transport: baseTransport})
+
+	result, err := svc.InspectImageDigest(t.Context(), "lc121a/caddy-ui:latest", nil)
+	require.NoError(t, err)
+	assert.Equal(t, wantDigest, result.Digest)
+	assert.Equal(t, "anonymous", result.AuthMethod)
+	assert.Equal(t, "docker.io", result.AuthRegistry)
+	assert.Zero(t, distributionInspectCalls)
+	assert.False(t, result.UsedCredential)
+	assert.Zero(t, upstreamDials)
+	require.NotEmpty(t, mirrorAuthHeaders)
+	for _, header := range mirrorAuthHeaders {
+		assert.Empty(t, header, "Docker Hub credentials must not be forwarded to mirror hosts")
+	}
+
+	second, err := svc.InspectImageDigest(t.Context(), "lc121a/caddy-ui:latest", nil)
+	require.NoError(t, err)
+	assert.Equal(t, wantDigest, second.Digest)
+	assert.Equal(t, 1, infoCalls, "daemon registry config should be cached across lookups")
 }
 
 func TestContainerRegistryService_InspectImageDigest_PreservesAnonymousUnauthorizedWhenCredentialLookupFails(t *testing.T) {
@@ -1899,17 +2016,17 @@ func TestClassifyDigestError(t *testing.T) {
 func newRegistryTestService(t *testing.T, db *database.DB, dockerClient registryDaemonGetter, httpClients ...*http.Client) *ContainerRegistryService {
 	t.Helper()
 
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	return NewContainerRegistryService(ContainerRegistryServiceParams{
 		DB:              db,
 		DockerClient:    dockerClient,
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: settingsService,
 		HTTPClient:      slices.Concat(httpClients, []*http.Client{nil})[0],
 	})

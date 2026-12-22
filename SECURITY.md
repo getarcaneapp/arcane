@@ -17,6 +17,7 @@ Arcane is a management layer on top of Docker and Podman. Understanding where th
 
 - **Out of scope — container runtime bugs:** Vulnerabilities in Docker, Podman, or the container daemon itself belong upstream with those projects, not in this repo.
 - **Out of scope — inherent runtime capabilities:** Giving a user admin access or permission to create/modify containers, stacks, or bind mounts inherently grants broad control over the host. That is how Docker and Podman work by design, not an Arcane vulnerability.
+- **Out of scope — plugin code execution.** Plugins execute code by design. We will not accept reports that only demonstrate that a plugin can execute arbitrary code.
 - **Out of scope — non-production or already-trusted access:** Dev-mode or maintainer-only features, and attacks that already require host root or global admin access.
 - **In scope:** Bugs in Arcane itself, such as authentication bypasses, RBAC or permission escalation (for example, a read-only role escaping into host files or resources it should not access), injection flaws, or leaks in Arcane's API, UI, or agent tunnel.
 

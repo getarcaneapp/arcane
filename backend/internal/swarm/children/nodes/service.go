@@ -14,10 +14,11 @@ import (
 	"sync"
 	"time"
 
-	mobySwarm "github.com/moby/moby/api/types/swarm"
-	mobyClient "github.com/moby/moby/client"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
+
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
@@ -25,7 +26,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -37,7 +38,7 @@ type (
 		ensureManager      func(ctx context.Context) error
 		listTasks          func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		localJoinTokens    func(ctx context.Context) (*types.SwarmJoinTokensResponse, error)
-		environmentService *environment.EnvironmentService
+		environmentService *environmentInternal.EnvironmentService
 		tunnels            *agent.TunnelRegistry
 		identityCache      *cache.Cache[string, SwarmNodeIdentity]
 		enrollments        singleflight.Group
@@ -48,12 +49,13 @@ type (
 		EnsureManager      func(ctx context.Context) error
 		ListTasks          func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		LocalJoinTokens    func(ctx context.Context) (*types.SwarmJoinTokensResponse, error)
-		EnvironmentService *environment.EnvironmentService
+		EnvironmentService *environmentInternal.EnvironmentService
 		Tunnels            *agent.TunnelRegistry
 	}
 
 	EnrollNodeAgentParams struct {
 		EnrollmentRequestHash *string
+		SwarmManagerNodeID    *string
 		ParentEnvironmentID   string
 		NodeID                string
 	}
@@ -74,8 +76,8 @@ type (
 
 	swarmNodeAgentCoverage struct {
 		runtimeByEnvID     map[string]swarmNodeAgentRuntime
-		boundEnvsByNodeID  map[string][]environment.Environment
-		candidatesByNodeID map[string][]environment.Environment
+		boundEnvsByNodeID  map[string][]environmentInternal.Environment
+		candidatesByNodeID map[string][]environmentInternal.Environment
 		localIdentity      *SwarmNodeIdentity
 		// Resolved once per request rather than per node: the name is user-editable, and
 		// applyNodeAgentCoverage runs in a loop with no context to look it up.
@@ -225,7 +227,7 @@ func (s *Service) ReconcileNodeAgents(ctx context.Context, environmentID string)
 	return &types.NodeAgentReconcileResponse{Results: results}, nil
 }
 
-func (s *Service) BindNodeAgent(ctx context.Context, parentEnvironmentID, nodeID string, request types.NodeAgentBindingRequest) (*environment.Environment, error) {
+func (s *Service) BindNodeAgent(ctx context.Context, parentEnvironmentID, nodeID string, request types.NodeAgentBindingRequest) (*environmentInternal.Environment, error) {
 	localEnvironment, err := s.environmentService.GetEnvironmentByID(ctx, request.EnvironmentID)
 	if err != nil {
 		return nil, err
@@ -280,10 +282,10 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 	if err != nil {
 		return nil, err
 	}
-	liveCandidateEnvs := slices.DeleteFunc(slices.Clone(candidateEnvs), func(candidate environment.Environment) bool {
+	liveCandidateEnvs := slices.DeleteFunc(slices.Clone(candidateEnvs), func(candidate environmentInternal.Environment) bool {
 		return !s.tunnels.Active(candidate.ID).IsPresent()
 	})
-	agentEnvs = slices.DeleteFunc(agentEnvs, func(bound environment.Environment) bool {
+	agentEnvs = slices.DeleteFunc(agentEnvs, func(bound environmentInternal.Environment) bool {
 		return strings.TrimSpace(kit.FromPtr(bound.SwarmNodeID)) != node.ID
 	})
 	coverage, err := s.buildNodeAgentCoverage(ctx, p.ParentEnvironmentID, agentEnvs, liveCandidateEnvs)
@@ -295,8 +297,10 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 		return nil, err
 	}
 	s.applyNodeAgentCoverage(p.ParentEnvironmentID, node, coverage)
+	parentIdentity := kit.FromPtr(coverage.runtimeByEnvID[p.ParentEnvironmentID].identity)
+	parentRunsOnNode := parentIdentity.SwarmActive && strings.TrimSpace(parentIdentity.SwarmNodeID) == node.ID
 	switch {
-	case node.Agent.State == types.NodeAgentStateConnected, node.Agent.State == types.NodeAgentStateMismatched:
+	case parentRunsOnNode, node.Agent.State == types.NodeAgentStateConnected, node.Agent.State == types.NodeAgentStateMismatched:
 		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node is already covered by a connected Arcane agent"))
 	case node.Agent.State == types.NodeAgentStateAmbiguous, len(node.Agent.Candidates) > 0:
 		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node is already covered by an unbound Arcane agent; reconcile node agents to bind it"))
@@ -304,18 +308,23 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node already has an Arcane environment; enroll it with that environment's enrollment token"))
 	}
 
-	env, err := s.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environment.SwarmNodeAgentEnvironmentParams{
+	env, err := s.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID:   p.ParentEnvironmentID,
 		NodeID:                node.ID,
 		Hostname:              node.Hostname,
 		UserID:                types.SystemUser.ID,
 		Username:              types.SystemUser.Username,
 		EnrollmentRequestHash: p.EnrollmentRequestHash,
+		SwarmManagerNodeID:    p.SwarmManagerNodeID,
 	})
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.environmentService.RegenerateEnvironmentApiKey(ctx, env, types.SystemUser.ID, types.SystemUser.Username)
+	token, err := s.environmentService.RegenerateEnvironmentApiKey(ctx, env, environmentInternal.AgentKeyParams{
+		EnrollmentRequestHash: p.EnrollmentRequestHash,
+		UserID:                types.SystemUser.ID,
+		Username:              types.SystemUser.Username,
+	})
 	if err != nil {
 		if deleteErr := s.environmentService.DeleteEnvironment(ctx, env.ID, new(types.SystemUser.ID), new(types.SystemUser.Username)); deleteErr != nil {
 			slog.ErrorContext(ctx, "Failed to remove swarm node agent environment without an API key", "environmentId", env.ID, "error", deleteErr)
@@ -382,8 +391,8 @@ func (s *Service) resolveNodeAgentCoverage(ctx context.Context, environmentID st
 	return s.buildNodeAgentCoverage(ctx, environmentID, agentEnvs, candidateEnvs)
 }
 
-func (s *Service) buildNodeAgentCoverage(ctx context.Context, environmentID string, agentEnvs, candidateEnvs []environment.Environment) (*swarmNodeAgentCoverage, error) {
-	probeEnvsByID := make(map[string]environment.Environment, len(agentEnvs)+len(candidateEnvs))
+func (s *Service) buildNodeAgentCoverage(ctx context.Context, environmentID string, agentEnvs, candidateEnvs []environmentInternal.Environment) (*swarmNodeAgentCoverage, error) {
+	probeEnvsByID := make(map[string]environmentInternal.Environment, len(agentEnvs)+len(candidateEnvs))
 	for _, env := range candidateEnvs {
 		probeEnvsByID[env.ID] = env
 	}
@@ -410,17 +419,17 @@ func (s *Service) buildNodeAgentCoverage(ctx context.Context, environmentID stri
 		return nil, waitErr
 	}
 
-	boundEnvsByNodeID := make(map[string][]environment.Environment, len(agentEnvs))
+	boundEnvsByNodeID := make(map[string][]environmentInternal.Environment, len(agentEnvs))
 	for _, env := range agentEnvs {
 		if nodeID := strings.TrimSpace(kit.FromPtr(env.SwarmNodeID)); nodeID != "" {
 			boundEnvsByNodeID[nodeID] = append(boundEnvsByNodeID[nodeID], env)
 		}
 	}
 
-	candidatesByNodeID := make(map[string][]environment.Environment)
+	candidatesByNodeID := make(map[string][]environmentInternal.Environment)
 	for _, env := range candidateEnvs {
 		runtime := runtimeByEnvID[env.ID]
-		if runtime.identity == nil || !runtime.identity.SwarmActive {
+		if env.ID == environmentID || runtime.identity == nil || !runtime.identity.SwarmActive {
 			continue
 		}
 		nodeID := strings.TrimSpace(runtime.identity.SwarmNodeID)
@@ -434,13 +443,13 @@ func (s *Service) buildNodeAgentCoverage(ctx context.Context, environmentID stri
 		boundEnvsByNodeID:  boundEnvsByNodeID,
 		candidatesByNodeID: candidatesByNodeID,
 	}
-	if environmentID == environment.LocalEnvironmentID {
+	if environmentID == environmentInternal.LocalEnvironmentID {
 		identity, identityErr := s.GetLocalNodeIdentity(ctx)
 		if identityErr == nil {
 			coverage.localIdentity = identity
 		}
-		coverage.localEnvironmentName = s.environmentService.ResolveEnvironmentName(ctx, environment.LocalEnvironmentID)
 	}
+	coverage.localEnvironmentName = s.environmentService.ResolveEnvironmentName(ctx, environmentID)
 	return coverage, nil
 }
 
@@ -449,12 +458,12 @@ func (s *Service) applyNodeAgentCoverage(environmentID string, item *types.Swarm
 		return
 	}
 	nodeID := strings.TrimSpace(item.ID)
-	if environmentID == environment.LocalEnvironmentID && coverage.localIdentity != nil && coverage.localIdentity.SwarmActive && strings.TrimSpace(coverage.localIdentity.SwarmNodeID) == nodeID {
+	if environmentID == environmentInternal.LocalEnvironmentID && coverage.localIdentity != nil && coverage.localIdentity.SwarmActive && strings.TrimSpace(coverage.localIdentity.SwarmNodeID) == nodeID {
 		item.Agent = types.NodeAgentStatus{
 			State:           types.NodeAgentStateConnected,
 			BindingKind:     new(types.NodeAgentBindingKindLocal),
-			EnvironmentID:   new(environment.LocalEnvironmentID),
-			EnvironmentName: new(environment.DisplayName(environment.LocalEnvironmentID, coverage.localEnvironmentName)),
+			EnvironmentID:   new(environmentInternal.LocalEnvironmentID),
+			EnvironmentName: new(environmentInternal.DisplayName(environmentInternal.LocalEnvironmentID, coverage.localEnvironmentName)),
 			EnvironmentType: new("local"),
 			Connected:       new(true),
 		}
@@ -463,8 +472,24 @@ func (s *Service) applyNodeAgentCoverage(environmentID string, item *types.Swarm
 
 	boundEnvs := coverage.boundEnvsByNodeID[nodeID]
 	if len(boundEnvs) > 0 {
-		localEnvironment := boundEnvs[max(0, slices.IndexFunc(boundEnvs, func(env environment.Environment) bool { return !env.Hidden }))]
+		localEnvironment := boundEnvs[max(0, slices.IndexFunc(boundEnvs, func(env environmentInternal.Environment) bool { return !env.Hidden }))]
 		item.Agent = s.buildNodeAgentStatus(nodeID, &localEnvironment, coverage.runtimeByEnvID[localEnvironment.ID])
+		return
+	}
+
+	if environmentID != environmentInternal.LocalEnvironmentID && kit.FromPtr(item.Agent.BindingKind) == types.NodeAgentBindingKindLocal {
+		item.Agent = types.NodeAgentStatus{ //exhaustruct:enforce
+			State:            item.Agent.State,
+			BindingKind:      item.Agent.BindingKind,
+			EnvironmentID:    new(environmentID),
+			EnvironmentName:  new(coverage.localEnvironmentName),
+			EnvironmentType:  new("agent"),
+			Connected:        item.Agent.Connected,
+			LastHeartbeat:    item.Agent.LastHeartbeat,
+			ReportedNodeID:   item.Agent.ReportedNodeID,
+			ReportedHostname: item.Agent.ReportedHostname,
+			Candidates:       item.Agent.Candidates,
+		}
 		return
 	}
 
@@ -478,7 +503,7 @@ func (s *Service) applyNodeAgentCoverage(environmentID string, item *types.Swarm
 	}
 }
 
-func (s *Service) resolveSwarmNodeAgentRuntime(ctx context.Context, env *environment.Environment) swarmNodeAgentRuntime {
+func (s *Service) resolveSwarmNodeAgentRuntime(ctx context.Context, env *environmentInternal.Environment) swarmNodeAgentRuntime {
 	if env == nil {
 		return swarmNodeAgentRuntime{}
 	}
@@ -574,6 +599,31 @@ func (s *Service) getSwarmJoinTokensForEnvironment(ctx context.Context, environm
 	return &response.Data, nil
 }
 
+func (s *Service) RemoteAction[T any, R types.SwarmInitRequest | types.SwarmJoinRequest | types.SwarmLeaveRequest](
+	ctx context.Context, environmentID, action string, req R,
+) (*environmentInternal.Environment, T, error) {
+	var response types.ApiResponse[T]
+	env, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return nil, response.Data, err
+	}
+	if !env.Enabled || env.Hidden {
+		return nil, response.Data, common.Classify(common.ErrBadRequest, errors.New("target environment is unavailable"))
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, response.Data, err
+	}
+	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *env, http.MethodPost, "/api/agents/0/swarm/"+action, body, &response); proxyErr != nil {
+		return nil, response.Data, proxyErr
+	}
+	if !response.Success {
+		return nil, response.Data, fmt.Errorf("remote swarm %s failed", action)
+	}
+	s.identityCache.Delete(environmentID)
+	return env, response.Data, nil
+}
+
 func (s *Service) joinEnvironment(
 	ctx context.Context,
 	managerEnvironmentID string,
@@ -615,7 +665,7 @@ func (s *Service) joinEnvironment(
 	}
 
 	joinToken := kit.Ternary(target.Role == types.SwarmJoinEnvironmentRoleManager, tokens.Manager, tokens.Worker)
-	body, err := json.Marshal(types.SwarmJoinRequest{
+	joined, _, joinErr := s.RemoteAction[types.MessageResponse](ctx, target.EnvironmentID, "join", types.SwarmJoinRequest{
 		ListenAddr:    target.ListenAddr,
 		AdvertiseAddr: target.AdvertiseAddr,
 		DataPathAddr:  target.DataPathAddr,
@@ -623,39 +673,45 @@ func (s *Service) joinEnvironment(
 		JoinToken:     joinToken,
 		Availability:  target.Availability,
 	})
-	if err != nil {
-		return failed(err.Error())
-	}
-	var joinResponse struct {
-		Success bool `json:"success"`
-	}
-	if proxyErr := s.environmentService.ProxyJSONRequest(ctx, target.EnvironmentID, http.MethodPost, "/api/agents/0/swarm/join", body, &joinResponse); proxyErr != nil {
-		return failed(describeSwarmJoinFailure(proxyErr, joinToken))
-	}
-	if !joinResponse.Success {
-		return failed("swarm join failed")
+	if joinErr != nil {
+		return failed(describeSwarmJoinFailure(joinErr, joinToken))
 	}
 
-	for range 6 {
-		s.identityCache.Delete(target.EnvironmentID)
-		verifiedRuntime := s.resolveSwarmNodeAgentRuntime(ctx, localEnvironment)
-		if verifiedRuntime.identity != nil && verifiedRuntime.identity.SwarmActive {
-			nodeID := strings.TrimSpace(verifiedRuntime.identity.SwarmNodeID)
-			if _, getNodeErr := s.GetNode(ctx, managerEnvironmentID, nodeID); getNodeErr == nil {
-				if _, bindErr := s.environmentService.BindSwarmNodeEnvironment(ctx, managerEnvironmentID, nodeID, target.EnvironmentID, true); bindErr == nil {
-					return result(types.SwarmJoinEnvironmentResultJoined, nodeID, "")
-				}
+	nodeID, verifyErr := s.VerifyJoin(ctx, joined, managerEnvironmentID, target.Role)
+	if verifyErr != nil {
+		return result(types.SwarmJoinEnvironmentResultJoinedUnverified, "", verifyErr.Error())
+	}
+	return result(types.SwarmJoinEnvironmentResultJoined, nodeID, "")
+}
+
+// VerifyJoin waits for Docker to report the new role. Easy Join also checks the source manager's membership list.
+func (s *Service) VerifyJoin(ctx context.Context, env *environmentInternal.Environment, managerEnvironmentID string, role types.SwarmJoinEnvironmentRole) (string, error) {
+	for attempt := range 6 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Second):
+			}
+			s.identityCache.Delete(env.ID)
+		}
+		identity := s.resolveSwarmNodeAgentRuntime(ctx, env).identity
+		if identity == nil || !identity.SwarmActive || identity.SwarmNodeID == "" || (role != "" && identity.Role != string(role)) {
+			continue
+		}
+		nodeID := identity.SwarmNodeID
+		if managerEnvironmentID != "" {
+			node, err := s.GetNode(ctx, managerEnvironmentID, nodeID)
+			if err != nil || node.ID != nodeID || node.Role != identity.Role {
+				continue
+			}
+			if _, bindErr := s.environmentService.BindSwarmNodeEnvironment(ctx, managerEnvironmentID, nodeID, env.ID, true); bindErr != nil {
+				return "", bindErr
 			}
 		}
-
-		select {
-		case <-ctx.Done():
-			return failed(ctx.Err().Error())
-		case <-time.After(time.Second):
-		}
+		return nodeID, s.environmentService.RecordSwarmRole(ctx, env, kit.Ternary(identity.Role == "manager", nodeID, ""))
 	}
-
-	return result(types.SwarmJoinEnvironmentResultJoinedUnverified, "", "")
+	return "", errors.New("joined swarm but could not verify the node role")
 }
 
 func (s *Service) fetchSwarmNodeIdentityViaAgent(ctx context.Context, environmentID string) (*SwarmNodeIdentity, error) {
@@ -676,7 +732,7 @@ func (s *Service) fetchSwarmNodeIdentityViaAgent(ctx context.Context, environmen
 	return parsed.Data, nil
 }
 
-func (s *Service) buildNodeAgentStatus(nodeID string, env *environment.Environment, runtime swarmNodeAgentRuntime) types.NodeAgentStatus {
+func (s *Service) buildNodeAgentStatus(nodeID string, env *environmentInternal.Environment, runtime swarmNodeAgentRuntime) types.NodeAgentStatus {
 	if env == nil {
 		return types.NodeAgentStatus{State: types.NodeAgentStateNone}
 	}
@@ -695,7 +751,7 @@ func (s *Service) buildNodeAgentStatus(nodeID string, env *environment.Environme
 		case live:
 			return types.NodeAgentStateConnected
 		// No live evidence: an unpaired agent stays pending; one seen before is offline.
-		case env.Status == string(environment.EnvironmentStatusPending) || env.LastSeen == nil:
+		case env.Status == string(environmentInternal.EnvironmentStatusPending) || env.LastSeen == nil:
 			return types.NodeAgentStatePending
 		default:
 			return types.NodeAgentStateOffline
@@ -792,7 +848,7 @@ func (s *Service) buildNodePaginationConfig() pagination.Config[types.SwarmNode]
 func (s *Service) GetJoinCandidates(ctx context.Context, environmentID string) ([]types.SwarmJoinCandidate, error) {
 	var identity *SwarmNodeIdentity
 	var err error
-	if environmentID == environment.LocalEnvironmentID {
+	if environmentID == environmentInternal.LocalEnvironmentID {
 		identity, err = s.GetLocalNodeIdentity(ctx)
 	} else {
 		identity, err = s.fetchSwarmNodeIdentityViaAgent(ctx, environmentID)
@@ -883,7 +939,7 @@ func selectSwarmManagerAddresses(explicit []string, nodes []types.SwarmNode) ([]
 	return addrs, nil
 }
 
-func buildNodeAgentCandidates(environments []environment.Environment) []types.NodeAgentCandidate {
+func buildNodeAgentCandidates(environments []environmentInternal.Environment) []types.NodeAgentCandidate {
 	candidates := make([]types.NodeAgentCandidate, 0, len(environments))
 	for _, environment := range environments {
 		candidates = append(candidates, types.NodeAgentCandidate{

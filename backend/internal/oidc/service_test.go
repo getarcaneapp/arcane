@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 func TestValidateMobileRedirectURI(t *testing.T) {
@@ -98,17 +98,17 @@ func setupSettingsTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	return &database.DB{DB: db}
 }
 
-func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })

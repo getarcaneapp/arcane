@@ -86,8 +86,9 @@
 				onclick={beginEdit}
 				disabled={!canEdit}
 			>
-				<span class="block truncate {!shownValue && placeholder ? 'text-muted-foreground' : ''}">{shownValue || placeholder}</span
-				>
+				<span class="block truncate {!shownValue && placeholder ? 'text-muted-foreground' : ''}">
+					{shownValue || placeholder}
+				</span>
 			</button>
 		</h1>
 

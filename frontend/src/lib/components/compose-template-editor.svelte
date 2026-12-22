@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
 	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { CodeIcon, VariableIcon, type IconType } from '#lib/icons/index.js';
@@ -73,28 +74,23 @@
 		</Card.Header>
 		<div class="flex min-h-0 min-w-0 flex-1 flex-col">
 			<div class="min-h-0 min-w-0 flex-1 rounded-b-xl">
-				{#await import('#lib/components/code-editor/editor.svelte')}
-					<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
-				{:then { default: CodeEditor }}
-					<CodeEditor
-						bind:value={opts.getValue, opts.setValue}
-						language={opts.language}
-						{readOnly}
-						fontSize="13px"
-						bind:hasErrors={opts.getHasErrors, opts.setHasErrors}
-						bind:validationReady={opts.getValidationReady, opts.setValidationReady}
-						fileId={opts.fileId}
-						originalValue={opts.originalValue}
-						enableDiff={true}
-						editorContext={{
-							envContent: envValue,
-							composeContents: [composeValue],
-							globalVariables: globalVariableMap
-						}}
-					/>
-				{:catch}
-					<p class="p-4 text-sm text-destructive">{m.code_editor_load_failed()}</p>
-				{/await}
+				<LazyCodeEditor
+					aria-label={opts.label}
+					bind:value={opts.getValue, opts.setValue}
+					language={opts.language}
+					{readOnly}
+					fontSize="13px"
+					bind:hasErrors={opts.getHasErrors, opts.setHasErrors}
+					bind:validationReady={opts.getValidationReady, opts.setValidationReady}
+					fileId={opts.fileId}
+					originalValue={opts.originalValue}
+					enableDiff={true}
+					editorContext={{
+						envContent: envValue,
+						composeContents: [composeValue],
+						globalVariables: globalVariableMap
+					}}
+				/>
 			</div>
 		</div>
 		{#if opts.error}

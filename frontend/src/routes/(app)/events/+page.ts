@@ -1,4 +1,5 @@
 import { eventListQuery, eventStatsQuery } from '#lib/query/events.js';
+import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import { resolveInitialTableRequest } from '#lib/utils/tables.js';
@@ -20,13 +21,18 @@ export const load: PageLoad = async ({ parent }) => {
 		}
 	} satisfies SearchPaginationSortRequest);
 
+	await environmentStore.ready;
+	const environmentIds = environmentStore.filter;
+
 	const eventData = await tryCatch(
-		Promise.all([queryClient.query(eventListQuery(eventRequestOptions)), queryClient.query(eventStatsQuery())])
+		Promise.all([
+			queryClient.query(eventListQuery(eventRequestOptions, environmentIds)),
+			queryClient.query(eventStatsQuery(environmentIds))
+		])
 	);
 	if (eventData.error !== null) {
 		throwPageLoadError(eventData.error, 'Failed to load events');
 	}
-	const [events, eventStats] = eventData.data;
 
-	return { events, eventStats, eventRequestOptions };
+	return { eventRequestOptions };
 };

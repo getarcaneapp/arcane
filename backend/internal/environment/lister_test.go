@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -22,7 +22,7 @@ func TestLister_ListEnvironmentsPaginated_FiltersByAccessibleEnvIDs(t *testing.T
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
-	lister := NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true})
+	lister := NewLister(ListerParams{DB: db, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}})
 
 	createTestEnvironment(t, db, "0", "http://localhost:3552", nil)
 	createNamedTestEnvironment(t, db, "env-a", "Env A", "agent://a", new("token-a"))
@@ -63,7 +63,7 @@ func TestLister_ListEnvironmentsPaginated_FiltersByRuntimeType(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
-	lister := NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true})
+	lister := NewLister(ListerParams{DB: db, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}})
 
 	now := time.Now()
 	envs := []Environment{

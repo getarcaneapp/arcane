@@ -15,6 +15,7 @@
 		javascript: 'none',
 		typescript: 'none',
 		markdown: 'none',
+		html: 'none',
 		systemd: 'none',
 		plaintext: 'none'
 	};
@@ -29,11 +30,13 @@
 		javascript: async () => [(await import('@codemirror/lang-javascript')).javascript({ jsx: true })],
 		typescript: async () => [(await import('@codemirror/lang-javascript')).javascript({ typescript: true, jsx: true })],
 		markdown: async () => [(await import('@codemirror/lang-markdown')).markdown()],
+		html: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/xml')).html)],
 		systemd: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/properties')).properties)],
 		plaintext: () => Promise.resolve([])
 	};
 
 	const loadedLanguageExtensions = new SvelteMap<CodeLanguage, Extension[]>([['plaintext', []]]);
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- Loading a language must not retrigger editor effects.
 	const languageExtensionPromises = new Map<CodeLanguage, Promise<Extension[]>>();
 
 	function loadLanguageExtension(lang: CodeLanguage): Promise<Extension[]> {
@@ -58,18 +61,10 @@
 
 <script lang="ts">
 	import { browser } from '$app/env';
-	import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
+	import { acceptCompletion, autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 	import { foldAll, unfoldAll, foldKeymap, indentUnit } from '@codemirror/language';
-	import {
-		linter,
-		lintGutter,
-		forEachDiagnostic,
-		nextDiagnostic,
-		previousDiagnostic,
-		type Diagnostic,
-		type LintSource
-	} from '@codemirror/lint';
-	import { EditorState } from '@codemirror/state';
+	import { linter, lintGutter, nextDiagnostic, previousDiagnostic, type Diagnostic, type LintSource } from '@codemirror/lint';
+	import { EditorState, Prec } from '@codemirror/state';
 	import { keymap, hoverTooltip, EditorView, ViewPlugin, closeHoverTooltips, hasHoverTooltips } from '@codemirror/view';
 	import { mode } from 'mode-watcher';
 	import { onMount, untrack } from 'svelte';
@@ -85,12 +80,13 @@
 	import type { YamlPositionContext } from './analysis/compose-analysis';
 	import type { ComposeSchemaContext } from './analysis/compose-schema';
 	import { analyzeEnvContent } from './analysis/env-analysis';
+	import { quadletCompletions, quadletHover } from './analysis/quadlet';
 	import type { DiagnosticSummary, EditorContext, OutlineItem } from './analysis/types';
-	import { createDefaultSummary, ENV_SNIPPETS, YAML_SNIPPETS } from './editor-constants';
+	import { ENV_SNIPPETS, YAML_SNIPPETS } from './editor-constants';
 	import { createEnterIndentKeymap } from './enter-indentation';
 	import { focusScrollGuard } from './focus-scroll-guard';
 	import { createMergeHostAttachment, type MergeAttachmentParams } from './merge-editor.svelte.js';
-	import { getEditorStatusHost, hasEditorStatusHost } from './status-context';
+	import { createDefaultSummary, getEditorStatusHost, hasEditorStatusHost } from './status-context';
 	import { createArcaneTheme } from './theme';
 
 	type ComposeAnalysisModule = typeof import('./analysis/compose-analysis');
@@ -128,6 +124,7 @@
 		diffOpen = $bindable(false),
 		commandPaletteOpen = $bindable(false),
 		statusBar = true,
+		'aria-label': ariaLabel,
 		'aria-describedby': ariaDescribedby
 	}: {
 		value?: string;
@@ -148,6 +145,7 @@
 		diffOpen?: boolean;
 		commandPaletteOpen?: boolean;
 		statusBar?: boolean;
+		'aria-label'?: string;
 		'aria-describedby'?: string;
 	} = $props();
 	void hasErrors;
@@ -174,7 +172,9 @@
 
 	const mergeAttachmentParams = $derived({
 		diffActive: isDiffActive,
+		readOnly,
 		language,
+		label: ariaLabel,
 		value,
 		baseline: originalValue ?? ''
 	} satisfies MergeAttachmentParams);
@@ -502,9 +502,8 @@
 
 	const composeCompletionSource = async (context: CompletionContext) => {
 		if (language !== 'yaml' || effectiveValidationMode !== 'compose' || readOnly) return null;
-		const source = context.state.doc.toString();
 		const analysisModule = await loadComposeAnalysisModule();
-		const yamlContext = analysisModule.findYamlPositionContext(source, context.pos);
+		const yamlContext = analysisModule.findYamlPositionContext(context.state.doc, context.pos);
 		if (!yamlContext) return null;
 
 		const before = context.matchBefore(/[\w.-]*/);
@@ -556,9 +555,9 @@
 	const yamlHover = hoverTooltip(
 		async (view, position) => {
 			if (language !== 'yaml' || effectiveValidationMode !== 'compose' || isSchemaHoverSuppressed(view)) return null;
-			const source = view.state.doc.toString();
+			const text = view.state.doc;
 			const analysisModule = await loadComposeAnalysisModule();
-			const variableRef = analysisModule.resolveVariableSourceAtPosition(source, position, effectiveEditorContext);
+			const variableRef = analysisModule.resolveVariableSourceAtPosition(text, position, effectiveEditorContext);
 			if (variableRef) {
 				return {
 					pos: position,
@@ -571,7 +570,7 @@
 				};
 			}
 
-			const yamlContext = analysisModule.findYamlPositionContext(source, position);
+			const yamlContext = analysisModule.findYamlPositionContext(text, position);
 			if (!yamlContext || !yamlContext.currentKey) return null;
 
 			const schemaModule = await loadComposeSchemaModule();
@@ -750,6 +749,7 @@
 		javascript: createEnterIndentKeymap('javascript'),
 		typescript: createEnterIndentKeymap('typescript'),
 		markdown: createEnterIndentKeymap('markdown'),
+		html: createEnterIndentKeymap('html'),
 		systemd: createEnterIndentKeymap('systemd'),
 		plaintext: createEnterIndentKeymap('plaintext')
 	};
@@ -785,22 +785,49 @@
 		];
 
 		if (!readOnly) {
-			extensions.push(enterIndentKeymaps[lang]);
+			extensions.push(Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }])), enterIndentKeymaps[lang]);
 		}
 
 		extensions.push(...(options.languageExtensions ?? activeLanguageExtensions));
+		// Popups cover the small editing area on touch devices.
+		const completionOptions = { activateOnTyping: !isTouchDevice.current, interactionDelay: 0 };
 		switch (lang) {
 			case 'yaml':
 				if (!readOnly && !lightweight && effectiveValidationMode === 'compose') {
 					extensions.push(
 						lintGutter(),
 						linter(yamlLinter, { delay: 140 }),
-						yamlHover,
 						autocompletion({
-							activateOnTyping: true,
+							...completionOptions,
 							override: [composeCompletionSource]
 						})
 					);
+					if (completionOptions.activateOnTyping) {
+						extensions.push(yamlHover);
+					}
+				}
+				break;
+			case 'systemd':
+				if (!readOnly && !lightweight && effectiveValidationMode === 'quadlet') {
+					extensions.push(
+						lintGutter(),
+						linter(
+							() => {
+								const analysis = editorContext.quadlet?.analysis;
+								if (!analysis) return [];
+								activeOutlineItems = analysis.outlineItems;
+								updateSummaryFromDiagnostics(analysis.diagnostics, analysis.summaryPatch);
+								return analysis.diagnostics;
+							},
+							{ delay: 140 }
+						),
+						autocompletion({
+							...completionOptions,
+							override: [(context) => (editorContext.quadlet ? quadletCompletions(context, editorContext.quadlet) : null)]
+						})
+					);
+					if (completionOptions.activateOnTyping)
+						extensions.push(quadletHover(() => editorContext.quadlet, isSchemaHoverSuppressed));
 				}
 				break;
 			case 'env':
@@ -809,7 +836,7 @@
 						lintGutter(),
 						linter(envLinter, { delay: 140 }),
 						autocompletion({
-							activateOnTyping: true,
+							...completionOptions,
 							override: [envCompletionSource]
 						})
 					);
@@ -852,7 +879,10 @@
 		theme,
 		indentUnit.of(' '.repeat(tabWidth)),
 		EditorState.tabSize.of(tabWidth),
-		...(ariaDescribedby ? [EditorView.contentAttributes.of({ 'aria-describedby': ariaDescribedby })] : [])
+		EditorView.contentAttributes.of({
+			...(ariaLabel && { 'aria-label': ariaLabel }),
+			...(ariaDescribedby && { 'aria-describedby': ariaDescribedby })
+		})
 	]);
 
 	const styles = $derived({
@@ -910,20 +940,15 @@
 		}
 	}
 
-	function countCurrentDiagnostics(): number {
-		if (!activeView) return 0;
-		let count = 0;
-		forEachDiagnostic(activeView.state, () => {
-			count += 1;
-		});
-		return count;
-	}
+	const diagnosticCount = $derived(
+		diagnosticSummary.errors + diagnosticSummary.warnings + diagnosticSummary.infos + diagnosticSummary.hints
+	);
 
 	onMount(() => {
 		if (!statusHost) return;
 		const readStatus = () => ({
 			...diagnosticSummary,
-			diagnostics: countCurrentDiagnostics(),
+			diagnostics: diagnosticCount,
 			validating: !validationReady
 		});
 		statusHost.current = readStatus;
@@ -941,12 +966,12 @@
 					{#if isDiffActive}
 						<div class="merge-shell">
 							<div class="merge-pane-header">
-								<div class="merge-pane-label merge-pane-label-new">New (editable)</div>
-								<div class="merge-pane-label merge-pane-label-old">Original (read-only)</div>
+								<div class="merge-pane-label merge-pane-label-new">{readOnly ? m.selected_version() : m.new_editable()}</div>
+								<div class="merge-pane-label merge-pane-label-old">{m.original_read_only()}</div>
 							</div>
 							<div class="merge-legend">
-								<span class="merge-badge merge-badge-add">+ Added</span>
-								<span class="merge-badge merge-badge-del">- Removed</span>
+								<span class="merge-badge merge-badge-add">+ {m.added()}</span>
+								<span class="merge-badge merge-badge-del">- {m.removed()}</span>
 							</div>
 							<div class="merge-host" {@attach mergeHostAttachment}></div>
 						</div>
@@ -971,8 +996,7 @@
 								{#each activeOutlineItems as item (item.id)}
 									<button
 										type="button"
-										class="w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18"
-										class:pl-4={item.level === 1}
+										class={['w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18', item.level === 1 && 'pl-4']}
 										onclick={() => jumpToOutlineItem(item)}
 									>
 										{item.label}
@@ -1005,11 +1029,11 @@
 
 	{#if statusBar && !statusHost}
 		<div class="editor-status">
-			<span>{diagnosticSummary.errors} {m.editor_errors()}</span>
-			<span>{diagnosticSummary.warnings} {m.editor_warnings()}</span>
+			<span>{diagnosticSummary.errors} {diagnosticSummary.errors === 1 ? m.common_error() : m.editor_errors()}</span>
+			<span>{diagnosticSummary.warnings} {diagnosticSummary.warnings === 1 ? m.warning() : m.editor_warnings()}</span>
 			<span>{m.editor_schema()}: {diagnosticSummary.schemaStatus}</span>
 			<span>{m.editor_line()} {diagnosticSummary.cursorLine}, {m.editor_column()} {diagnosticSummary.cursorCol}</span>
-			<span>{m.diagnostics()}: {countCurrentDiagnostics()}</span>
+			<span>{m.diagnostics()}: {diagnosticCount}</span>
 			{#if !validationReady}
 				<span class="status-muted">{m.editor_validating()}</span>
 			{/if}

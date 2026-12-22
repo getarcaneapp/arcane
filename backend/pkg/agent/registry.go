@@ -6,10 +6,10 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 	"uuid"
 
-	"github.com/samber/mo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
@@ -32,14 +32,16 @@ type (
 	}
 
 	AgentTunnelConfig struct {
-		Conn          TunnelConnection
-		Host          *AgentHostInfo
-		EnvironmentID string
-		SessionID     string
-		AgentInstance string
-		SecurityMode  string
-		RemoteAddr    string
-		Capabilities  []string
+		DedicatedListenerPort string
+		Conn                  TunnelConnection
+		Host                  *AgentHostInfo
+		EnvironmentID         string
+		SessionID             string
+		AgentInstance         string
+		SecurityMode          string
+		RemoteAddr            string
+		Capabilities          []string
+		currentCA             bool
 	}
 
 	WaitForActiveOptions struct {
@@ -77,21 +79,23 @@ func NewAgentTunnel(cfg AgentTunnelConfig) *AgentTunnel {
 		closed: make(chan struct{}),
 	}
 	return &AgentTunnel{
-		ConnectedAt:    now,
-		LastHeartbeat:  now,
-		Conn:           cfg.Conn,
-		HTTPClient:     newMuxHTTPClient(mux.dial, ProxyResponseHeaderTimeout),
-		deadlineClient: newMuxHTTPClient(mux.dial, 0),
-		done:           make(chan struct{}),
-		mux:            mux,
-		Host:           cfg.Host,
-		EnvironmentID:  cfg.EnvironmentID,
-		SessionID:      cmp.Or(cfg.SessionID, uuid.New().String()),
-		AgentInstance:  cfg.AgentInstance,
-		SecurityMode:   cfg.SecurityMode,
-		State:          "connected",
-		RemoteAddr:     cfg.RemoteAddr,
-		Capabilities:   cfg.Capabilities,
+		DedicatedListenerPort: cfg.DedicatedListenerPort,
+		ConnectedAt:           now,
+		LastHeartbeat:         now,
+		Conn:                  cfg.Conn,
+		HTTPClient:            newMuxHTTPClient(mux.dial, ProxyResponseHeaderTimeout),
+		deadlineClient:        newMuxHTTPClient(mux.dial, 0),
+		done:                  make(chan struct{}),
+		mux:                   mux,
+		Host:                  cfg.Host,
+		EnvironmentID:         cfg.EnvironmentID,
+		SessionID:             cmp.Or(cfg.SessionID, uuid.New().String()),
+		AgentInstance:         cfg.AgentInstance,
+		SecurityMode:          cfg.SecurityMode,
+		State:                 "connected",
+		RemoteAddr:            cfg.RemoteAddr,
+		Capabilities:          cfg.Capabilities,
+		currentCA:             cfg.currentCA,
 	}
 }
 
@@ -153,16 +157,16 @@ func NewTunnelRegistry() *TunnelRegistry {
 	}
 }
 
-func (r *TunnelRegistry) Active(envID string) mo.Option[*AgentTunnel] {
+func (r *TunnelRegistry) Active(envID string) kit.Option[*AgentTunnel] {
 	if tunnel, _ := r.Get(envID).Get(); tunnel != nil && tunnel.Conn != nil && !tunnel.Conn.IsClosed() {
-		return mo.Some(tunnel)
+		return kit.Some(tunnel)
 	}
-	return mo.None[*AgentTunnel]()
+	return kit.None[*AgentTunnel]()
 }
 
-func (r *TunnelRegistry) WaitForActive(ctx context.Context, envID string, opts WaitForActiveOptions) mo.Option[*AgentTunnel] {
+func (r *TunnelRegistry) WaitForActive(ctx context.Context, envID string, opts WaitForActiveOptions) kit.Option[*AgentTunnel] {
 	if tunnel, ok := r.Active(envID).Get(); ok && tunnel != opts.Except {
-		return mo.Some(tunnel)
+		return kit.Some(tunnel)
 	}
 	registered := make(chan struct{}, 1)
 	unsubscribe := r.registered.Subscribe(func(id string) {
@@ -179,30 +183,30 @@ func (r *TunnelRegistry) WaitForActive(ctx context.Context, envID string, opts W
 	defer cancel()
 	for {
 		if tunnel, ok := r.Active(envID).Get(); ok && tunnel != opts.Except {
-			return mo.Some(tunnel)
+			return kit.Some(tunnel)
 		}
 		select {
 		case <-waitCtx.Done():
-			return mo.None[*AgentTunnel]()
+			return kit.None[*AgentTunnel]()
 		case <-registered:
 		}
 	}
 }
 
-func (r *TunnelRegistry) Get(envID string) mo.Option[*AgentTunnel] {
+func (r *TunnelRegistry) Get(envID string) kit.Option[*AgentTunnel] {
 	tunnel, ok := r.tunnels.Get(envID)
-	return mo.TupleToOption(tunnel, ok)
+	return kit.TupleToOption(tunnel, ok)
 }
 
-func (r *TunnelRegistry) History(envID string) mo.Option[TunnelHistory] {
+func (r *TunnelRegistry) History(envID string) kit.Option[TunnelHistory] {
 	history, ok := r.history.Get(envID)
-	return mo.TupleToOption(history, ok)
+	return kit.TupleToOption(history, ok)
 }
 
-func (r *TunnelRegistry) RuntimeState(envID string) mo.Option[*TunnelRuntimeState] {
+func (r *TunnelRegistry) RuntimeState(envID string) kit.Option[*TunnelRuntimeState] {
 	tunnel, ok := r.Active(envID).Get()
 	if !ok {
-		return mo.None[*TunnelRuntimeState]()
+		return kit.None[*TunnelRuntimeState]()
 	}
 	meta := tunnel.MetadataSnapshot()
 	rtt := time.Duration(tunnel.mux.rtt.Load())
@@ -212,26 +216,37 @@ func (r *TunnelRegistry) RuntimeState(envID string) mo.Option[*TunnelRuntimeStat
 	if session := tunnel.mux.session.Load(); session != nil {
 		openStreams = session.NumStreams()
 	}
-	return mo.Some(&TunnelRuntimeState{
-		RoundTripTime: kit.Ternary(rtt > 0, &rtt, nil),
-		RTTMin:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMin.Load())), nil),
-		RTTAvg:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttSum.Load()/max(rttCount, 1))), nil),
-		RTTMax:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMax.Load())), nil),
-		OpenStreams:   openStreams,
-		BytesIn:       bytesIn,
-		BytesOut:      bytesOut,
-		StreamsOpened: tunnel.mux.opened.Load(),
-		Host:          meta.Host,
-		RemoteAddr:    meta.RemoteAddr,
-		Transport:     tunnel.Conn.Transport(),
-		ConnectedAt:   new(meta.ConnectedAt),
-		LastHeartbeat: new(meta.LastHeartbeat),
-		SessionID:     meta.SessionID,
-		AgentInstance: meta.AgentInstance,
-		SecurityMode:  meta.SecurityMode,
-		Capabilities:  meta.Capabilities,
-		State:         meta.State,
+	return kit.Some(&TunnelRuntimeState{ //exhaustruct:enforce
+		RoundTripTime:         kit.Ternary(rtt > 0, &rtt, nil),
+		RTTMin:                kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMin.Load())), nil),
+		RTTAvg:                kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttSum.Load()/max(rttCount, 1))), nil),
+		RTTMax:                kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMax.Load())), nil),
+		OpenStreams:           openStreams,
+		BytesIn:               bytesIn,
+		BytesOut:              bytesOut,
+		StreamsOpened:         tunnel.mux.opened.Load(),
+		Host:                  meta.Host,
+		RemoteAddr:            meta.RemoteAddr,
+		Transport:             tunnel.Conn.Transport(),
+		DedicatedListenerPort: tunnel.DedicatedListenerPort,
+		ConnectedAt:           new(meta.ConnectedAt),
+		LastHeartbeat:         new(meta.LastHeartbeat),
+		SessionID:             meta.SessionID,
+		AgentInstance:         meta.AgentInstance,
+		SecurityMode:          meta.SecurityMode,
+		Capabilities:          meta.Capabilities,
+		State:                 meta.State,
 	})
+}
+
+// MarkSessionSynced reports a reconnect since the previous health check.
+func (r *TunnelRegistry) MarkSessionSynced(envID string) bool {
+	history, ok := r.history.Get(envID)
+	if !ok {
+		return false
+	}
+	previous := history.lastSynced.Swap(int64(history.Sessions))
+	return previous != 0 && previous != int64(history.Sessions)
 }
 
 func (r *TunnelRegistry) recordSession(ctx context.Context, envID string) {
@@ -239,6 +254,7 @@ func (r *TunnelRegistry) recordSession(ctx context.Context, envID string) {
 		previous := history[envID]
 		history[envID] = TunnelHistory{
 			LastDisconnectAt:     previous.LastDisconnectAt,
+			lastSynced:           cmp.Or(previous.lastSynced, new(atomic.Int64)),
 			LastDisconnectReason: previous.LastDisconnectReason,
 			Sessions:             previous.Sessions + 1,
 		}
@@ -251,10 +267,15 @@ func (r *TunnelRegistry) recordSession(ctx context.Context, envID string) {
 func (r *TunnelRegistry) recordDisconnect(ctx context.Context, tunnel *AgentTunnel) {
 	reason := tunnel.MetadataSnapshot().DisconnectReason
 	if err := r.history.Apply(ctx, "record agent tunnel disconnect", func(history map[string]TunnelHistory) (bool, error) {
+		previous, ok := history[tunnel.EnvironmentID]
+		if !ok { // The environment was deleted while the tunnel was closing.
+			return false, nil
+		}
 		history[tunnel.EnvironmentID] = TunnelHistory{
 			LastDisconnectAt:     time.Now(),
+			lastSynced:           previous.lastSynced,
 			LastDisconnectReason: reason,
-			Sessions:             history[tunnel.EnvironmentID].Sessions,
+			Sessions:             previous.Sessions,
 		}
 		return true, nil
 	}); err != nil {
@@ -277,6 +298,11 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 	}
 
 	result, err := r.tunnels.ApplyTyped(ctx, "register agent tunnel session", func(tunnels map[string]*AgentTunnel) (registerSessionResult, bool, error) {
+		if identity, authenticated := ctx.Value(streamIdentityKey{}).(*streamIdentity); authenticated {
+			if id, pending := r.pending.LoadAndDelete(identity); !pending || id != envID {
+				return registerSessionResult{Reason: "agent registration expired"}, false, nil
+			}
+		}
 		existing := tunnels[envID]
 		existingMetadata := existing.MetadataSnapshot()
 		sameAgentInstance := existingMetadata.AgentInstance != "" && existingMetadata.AgentInstance == tunnel.MetadataSnapshot().AgentInstance
@@ -290,6 +316,11 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 			return registerSessionResult{Reason: "another agent session is already active"}, false, nil
 		}
 
+		// Publish session state under the same lock as Forget, before closing any old tunnel.
+		r.recordSession(ctx, envID)
+		if slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
+			r.GrantLeases([]string{envID})
+		}
 		tunnels[envID] = tunnel
 		return registerSessionResult{
 			Accepted: true,
@@ -304,16 +335,35 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 		_ = result.previous.CloseWithReason("replaced by newer agent tunnel session")
 		r.recordDisconnect(ctx, result.previous)
 	}
-	if result.stored && slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
-		r.GrantLeases([]string{envID})
-	}
 	if result.stored {
-		r.recordSession(ctx, envID)
 		r.registered.Publish(envID)
 	}
 	metadata := tunnel.MetadataSnapshot()
 	slog.InfoContext(ctx, "Agent tunnel registered", "environmentId", envID, "sessionId", metadata.SessionID, "securityMode", metadata.SecurityMode)
 	return result.RegisterResult, nil
+}
+
+// Forget discards all tunnel state for a permanently deleted environment.
+func (r *TunnelRegistry) Forget(ctx context.Context, envID string) {
+	ctx = context.WithoutCancel(ctx)
+	tunnel, err := r.tunnels.ApplyTyped(ctx, "forget agent tunnel", func(tunnels map[string]*AgentTunnel) (*AgentTunnel, bool, error) {
+		r.deletions.Add(1)
+		r.pending.Range(func(key, id any) bool {
+			if id == envID {
+				r.pending.Delete(key)
+			}
+			return true
+		})
+		current, ok := tunnels[envID]
+		delete(tunnels, envID)
+		r.leases.Delete(envID)
+		_, _, removeErr := r.history.Remove(ctx, "forget agent tunnel history", envID)
+		return current, ok, removeErr
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "Failed to forget agent tunnel", "environmentId", envID, "error", err)
+	}
+	_ = tunnel.CloseWithReason("")
 }
 
 func (r *TunnelRegistry) Unregister(envID string) {

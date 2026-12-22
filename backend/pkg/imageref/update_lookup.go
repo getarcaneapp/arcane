@@ -32,6 +32,11 @@ const (
 	// within time.Duration.
 	MaxUpdateDelayHours = 8760
 
+	// SourceBuildLabel and SourceRevisionLabel stamp an image built from a Git
+	// context with its build history row and commit, so updates rebuild it.
+	SourceBuildLabel    = "com.getarcaneapp.arcane.build.id"
+	SourceRevisionLabel = "com.getarcaneapp.arcane.build.revision"
+
 	// LocalBuildRegistry is Arcane's reserved registry host for locally built image tags.
 	LocalBuildRegistry = "arcane.local"
 

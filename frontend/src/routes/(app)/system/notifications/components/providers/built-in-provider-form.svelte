@@ -6,6 +6,7 @@
 	import { getNotificationProviderDefinition } from '#lib/utils/notification-providers.js';
 
 	import DynamicProviderFormBuilder from './dynamic-provider-form-builder.svelte';
+	import EmailTemplateEditor from './email-template-editor.svelte';
 	import EventSubscriptions from './event-subscriptions.svelte';
 	import NotificationProviderTestMenu, {
 		type NotificationProviderTestOption,
@@ -52,7 +53,13 @@
 		eventContainerUpdate: z.boolean(),
 		eventVulnerabilityFound: z.boolean(),
 		eventPruneReport: z.boolean(),
-		eventAutoHeal: z.boolean()
+		eventAutoHeal: z.boolean(),
+		eventMetricsAlert: z.boolean(),
+		eventContainerOom: z.boolean(),
+		eventContainerDied: z.boolean(),
+		eventContainerUnhealthy: z.boolean(),
+		eventDeploymentSuccessful: z.boolean(),
+		eventDeploymentFailed: z.boolean()
 	};
 
 	function addCustomFieldIssue(ctx: z.RefinementCtx, path: string, message: string) {
@@ -97,6 +104,8 @@
 				toAddresses: z.string(),
 				tlsMode: z.enum(['none', 'starttls', 'ssl']),
 				authMode: z.enum(['none', 'auto', 'plain', 'login', 'crammd5']),
+				subjectTemplate: z.string(),
+				bodyTemplate: z.string(),
 				...eventSubscriptionSchemaFields
 			})
 			.superRefine((d, ctx) => {
@@ -225,6 +234,7 @@
 				topic: z.string(),
 				username: z.string(),
 				password: z.string(),
+				clearPassword: z.boolean(),
 				title: z.string(),
 				priority: z.string(),
 				tags: z.string(),
@@ -697,6 +707,12 @@
 				inputType: 'password'
 			},
 			{
+				kind: 'switch',
+				key: 'clearPassword',
+				id: 'ntfy-clear-password',
+				label: m.clear_stored_password()
+			},
+			{
 				kind: 'input',
 				key: 'title',
 				id: 'ntfy-title',
@@ -1061,7 +1077,11 @@
 	const fieldErrors = $derived.by(() =>
 		mapZodFieldErrors<AnyBuiltInValues>(validation as z.ZodSafeParseResult<AnyBuiltInValues>)
 	);
-	const selectedSchema = $derived(providerFormSchemas[provider] as ProviderFormSchema<AnyBuiltInValues>);
+	const selectedSchema = $derived(
+		(providerFormSchemas[provider] as ProviderFormSchema<ProviderFormValuesMap['ntfy']>).filter(
+			(node) => node.kind === 'row' || node.key !== 'clearPassword' || hasExistingPassword
+		) as ProviderFormSchema<AnyBuiltInValues>
+	);
 	const selectedMeta = $derived(getNotificationProviderDefinition(provider));
 
 	export function isValid(): boolean {
@@ -1071,7 +1091,7 @@
 
 <ProviderFormWrapper
 	id={provider}
-	title={selectedMeta.label()}
+	title={m.common_enabled()}
 	description={selectedMeta.description()}
 	bind:enabled={values.enabled}
 	{disabled}
@@ -1082,14 +1102,18 @@
 		<TelegramDestinationsEditor bind:destinations={values.destinations} errors={fieldErrors} {disabled} />
 	{/if}
 
+	{#if provider === 'email' && 'bodyTemplate' in values}
+		<EmailTemplateEditor bind:subjectTemplate={values.subjectTemplate} bind:bodyTemplate={values.bodyTemplate} {disabled} />
+	{/if}
+
 	<EventSubscriptions
-		providerId={provider}
-		bind:eventImageUpdate={values.eventImageUpdate}
-		bind:eventContainerUpdate={values.eventContainerUpdate}
-		bind:eventVulnerabilityFound={values.eventVulnerabilityFound}
-		bind:eventPruneReport={values.eventPruneReport}
-		bind:eventAutoHeal={values.eventAutoHeal}
+		{values}
 		{disabled}
+		onApply={(selected) => {
+			for (const key of Object.keys(eventSubscriptionSchemaFields) as (keyof typeof eventSubscriptionSchemaFields)[]) {
+				values[key] = selected.has(key);
+			}
+		}}
 	/>
 
 	<NotificationProviderTestMenu {disabled} {isTesting} {onTest} options={testOptions} />

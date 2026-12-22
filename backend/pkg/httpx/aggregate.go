@@ -54,11 +54,13 @@ type (
 		err   error
 	}
 
-	boundedResponseWriter struct {
-		header   http.Header
-		body     bytes.Buffer
-		status   int
-		overflow bool
+	// BoundedResponseWriter captures an in-process HTTP response up to Limit bytes.
+	BoundedResponseWriter struct {
+		Headers  http.Header
+		Body     bytes.Buffer
+		Limit    int
+		Status   int
+		Overflow bool
 	}
 )
 
@@ -70,7 +72,7 @@ const (
 	FailedEnvironmentsHeader  = "X-Arcane-Failed-Environments"
 )
 
-var errEnvironmentResponseTooLarge = errors.New("response too large")
+var errResponseTooLarge = errors.New("response too large")
 
 func WithEnvironmentScope(ctx context.Context, scope *EnvironmentScope) context.Context {
 	return context.WithValue(ctx, environmentScopeKey{}, scope)
@@ -169,7 +171,12 @@ func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id
 	if err != nil {
 		return value, fmt.Errorf("invalid environment path: %w", err)
 	}
+	return DispatchRequest[R](ctx, scope, target)
+}
 
+// DispatchRequest serves target in-process as the caller of scope.Request and decodes the JSON response.
+// ctx must carry a deadline.
+func DispatchRequest[R any](ctx context.Context, scope *EnvironmentScope, target *url.URL) (value R, err error) {
 	deadline, _ := ctx.Deadline()
 	requestCtx, cancel := context.WithDeadline(scope.Request.Context(), deadline)
 	defer cancel()
@@ -182,7 +189,7 @@ func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id
 	header.Del("If-None-Match")
 	header.Del("If-Modified-Since")
 
-	writer := &boundedResponseWriter{header: http.Header{}}
+	writer := &BoundedResponseWriter{Headers: make(http.Header), Limit: environmentResponseLimit}
 	scope.Handler.ServeHTTP(writer, (&http.Request{
 		Method:        scope.Request.Method,
 		URL:           target,
@@ -197,13 +204,13 @@ func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id
 		RequestURI:    target.RequestURI(),
 		TLS:           scope.Request.TLS,
 	}).WithContext(WithEnvironmentScope(context.WithValue(requestCtx, EnvironmentParentUserKey{}, ctx.Value(types.CurrentUserContextKey{})), nil)))
-	status := cmp.Or(writer.status, http.StatusOK)
+	status := cmp.Or(writer.Status, http.StatusOK)
 	switch {
-	case writer.overflow:
-		return value, errEnvironmentResponseTooLarge
-	case requestCtx.Err() != nil && (writer.status == 0 || status >= http.StatusMultipleChoices):
+	case writer.Overflow:
+		return value, errResponseTooLarge
+	case requestCtx.Err() != nil && (writer.Status == 0 || status >= http.StatusMultipleChoices):
 		return value, errors.New(kit.Ternary(errors.Is(requestCtx.Err(), context.DeadlineExceeded), "request timed out", "request cancelled"))
-	case writer.header.Get("Content-Encoding") != "":
+	case writer.Headers.Get("Content-Encoding") != "":
 		return value, errors.New("unexpected encoded response")
 	case status < http.StatusOK || status >= http.StatusMultipleChoices:
 		var body struct {
@@ -215,30 +222,30 @@ func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id
 				Error string `json:"error"`
 			} `json:"data"`
 		}
-		_ = json.Unmarshal(writer.body.Bytes(), &body)
+		_ = json.Unmarshal(writer.Body.Bytes(), &body)
 		return value, errors.New(cmp.Or(body.Detail, body.Title, body.Message, body.Data.Error, body.Error, http.StatusText(status), fmt.Sprintf("status %d", status)))
 	}
-	if decodeErr := json.Unmarshal(writer.body.Bytes(), &value); decodeErr != nil {
+	if decodeErr := json.Unmarshal(writer.Body.Bytes(), &value); decodeErr != nil {
 		return value, fmt.Errorf("invalid response: %w", decodeErr)
 	}
 	return value, nil
 }
 
-func (w *boundedResponseWriter) Header() http.Header {
-	return w.header
+func (w *BoundedResponseWriter) Header() http.Header {
+	return w.Headers
 }
 
-func (w *boundedResponseWriter) WriteHeader(status int) {
-	w.status = cmp.Or(w.status, status)
+func (w *BoundedResponseWriter) WriteHeader(status int) {
+	w.Status = cmp.Or(w.Status, status)
 }
 
-func (w *boundedResponseWriter) Write(p []byte) (int, error) {
+func (w *BoundedResponseWriter) Write(p []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
-	if w.overflow || w.body.Len()+len(p) > environmentResponseLimit {
-		w.overflow = true
-		return 0, errEnvironmentResponseTooLarge
+	if w.Overflow || w.Body.Len()+len(p) > w.Limit {
+		w.Overflow = true
+		return 0, errResponseTooLarge
 	}
-	return w.body.Write(p)
+	return w.Body.Write(p)
 }
 
-func (w *boundedResponseWriter) Flush() {}
+func (w *BoundedResponseWriter) Flush() {}

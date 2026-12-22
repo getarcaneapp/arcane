@@ -1,13 +1,24 @@
-export type WebhookTargetType = 'container' | 'project' | 'updater' | 'gitops';
-export type WebhookActionType = 'update' | 'start' | 'stop' | 'restart' | 'redeploy' | 'up' | 'down' | 'run' | 'sync';
+export type WebhookTargetType = 'container' | 'project' | 'updater' | 'gitops' | 'provider';
+export type WebhookActionType = 'update' | 'start' | 'stop' | 'restart' | 'redeploy' | 'up' | 'down' | 'run' | 'sync' | 'refresh';
 
-export type Webhook = {
+export type WebhookTargetMode = 'selected' | 'all' | 'repository';
+
+export type WebhookTarget = {
+	targetId: string;
+	targetMode?: WebhookTargetMode;
+	resourceIds?: string[];
+	repositoryId?: string;
+	branch?: string;
+	changedFilesOnly?: boolean;
+	skipDisabled?: boolean;
+};
+
+export type Webhook = WebhookTarget & {
 	id: string;
 	name: string;
 	tokenPrefix: string;
 	targetType: WebhookTargetType;
 	actionType: WebhookActionType;
-	targetId: string;
 	targetName?: string;
 	environmentId?: string;
 	environmentName?: string;
@@ -16,12 +27,11 @@ export type Webhook = {
 	createdAt: string;
 };
 
-export type WebhookCreated = {
+export type WebhookCreated = WebhookTarget & {
 	id: string;
 	name: string;
 	token: string;
 	targetType: WebhookTargetType;
 	actionType: WebhookActionType;
-	targetId: string;
 	createdAt: string;
 };

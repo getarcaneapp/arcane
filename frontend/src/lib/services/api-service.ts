@@ -193,6 +193,7 @@ const skipAuthPaths = [
 	'/auth/passkey',
 	'/auth/mfa',
 	'/auth/autologin',
+	'/auth/plugins',
 	'/settings/public'
 ];
 
@@ -303,7 +304,12 @@ class APIClient {
 		if (!URL.canParse(url)) {
 			requestUrl = url.startsWith('/') ? `${baseURL}${url}` : `${baseURL}/${url}`;
 		}
-		const requestConfig = { ...config, baseURL, method, url };
+		const upperMethod = method.toUpperCase();
+		const headers = new Headers(config.headers);
+		if (activeActivityBatchId && !['GET', 'HEAD'].includes(upperMethod) && !headers.has('X-Arcane-Batch-Id')) {
+			headers.set('X-Arcane-Batch-Id', activeActivityBatchId);
+		}
+		const requestConfig = { ...config, baseURL, method, url, headers };
 		let requestPath = requestUrl;
 		try {
 			requestPath = new URL(requestUrl, 'http://localhost').pathname;
@@ -324,13 +330,8 @@ class APIClient {
 		const signals = [session ? withSessionSignal(config.signal) : config.signal, deadline.signal].filter(
 			(entry) => entry !== undefined
 		);
-		const upperMethod = method.toUpperCase();
 
 		async function sendRequest(): Promise<APIResponse<T>> {
-			const headers = new Headers(config.headers);
-			if (activeActivityBatchId && !['GET', 'HEAD'].includes(upperMethod) && !headers.has('X-Arcane-Batch-Id')) {
-				headers.set('X-Arcane-Batch-Id', activeActivityBatchId);
-			}
 			const init: RequestInit = {
 				cache: config.cache,
 				credentials: 'include',
@@ -419,7 +420,7 @@ class APIClient {
 			const action = await handleUnauthorizedResponse(requestPath, config._retry, extractServerMessage(parsed));
 			if (session?.aborted) throw new SessionCancelledError();
 			if (action === 'retry') {
-				return this.performRequest<T>(method, url, data, { ...config, _retry: true });
+				return this.performRequest<T>(method, url, data, { ...requestConfig, _retry: true });
 			}
 			if (action === 'redirect' || action === 'reload') {
 				return new Promise(() => {});

@@ -16,10 +16,10 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	dockeropts "github.com/docker/cli/opts"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 )
@@ -402,9 +402,21 @@ func applyDeployConfig(spec *mobySwarm.ServiceSpec, deploy *composeTypes.DeployC
 		}
 	}
 	if deploy.Resources.Reservations != nil {
-		spec.TaskTemplate.Resources.Reservations = &mobySwarm.Resources{
-			NanoCPUs:    int64(deploy.Resources.Reservations.NanoCPUs * 1e9),
-			MemoryBytes: int64(deploy.Resources.Reservations.MemoryBytes),
+		var genericResources []mobySwarm.GenericResource
+		for _, resource := range deploy.Resources.Reservations.GenericResources {
+			if resource.DiscreteResourceSpec != nil {
+				genericResources = append(genericResources, mobySwarm.GenericResource{
+					DiscreteResourceSpec: &mobySwarm.DiscreteGenericResource{ //exhaustruct:enforce
+						Kind:  resource.DiscreteResourceSpec.Kind,
+						Value: resource.DiscreteResourceSpec.Value,
+					},
+				})
+			}
+		}
+		spec.TaskTemplate.Resources.Reservations = &mobySwarm.Resources{ //exhaustruct:enforce
+			NanoCPUs:         int64(deploy.Resources.Reservations.NanoCPUs * 1e9),
+			MemoryBytes:      int64(deploy.Resources.Reservations.MemoryBytes),
+			GenericResources: genericResources,
 		}
 	}
 
@@ -639,16 +651,16 @@ func parseIPList(values []string) []netip.Addr {
 	return out
 }
 
-func parseAddr(value string) mo.Option[netip.Addr] {
+func parseAddr(value string) kit.Option[netip.Addr] {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return mo.None[netip.Addr]()
+		return kit.None[netip.Addr]()
 	}
 	addr, err := netip.ParseAddr(value)
 	if err != nil {
-		return mo.None[netip.Addr]()
+		return kit.None[netip.Addr]()
 	}
-	return mo.Some(addr)
+	return kit.Some(addr)
 }
 
 func parsePrefix(value string) netip.Prefix {

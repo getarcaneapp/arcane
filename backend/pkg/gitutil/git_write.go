@@ -16,16 +16,16 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/filemode"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/config"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/filemode"
+	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/go-git/go-git/v6/plumbing/storer"
+	"github.com/go-git/go-git/v6/plumbing/transport"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 )
 
 type (
@@ -57,6 +57,10 @@ type (
 		root      string
 		files     []CommitFile
 		totalSize int64
+	}
+
+	commitSigner struct {
+		key *openpgp.Entity
 	}
 
 	CommitRequest struct {
@@ -104,7 +108,7 @@ func CollectFiles(ctx context.Context, root string, selection []string, opts Col
 			return nil, err
 		}
 		logical := "/" + selected
-		entry, err := acfs.Root{Path: root}.Stat(ctx, logical, types.StatOptions{})
+		entry, err := acfs.Root{Path: root}.Stat(ctx, logical, acfs.StatOptions{})
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil, fmt.Errorf("selected path %s does not exist: %w", selected, ErrSelectionUnreadable)
@@ -120,7 +124,7 @@ func CollectFiles(ctx context.Context, root string, selection []string, opts Col
 			}
 			continue
 		}
-		_, err = acfs.Root{Path: root}.Walk(ctx, logical, types.WalkOptions{}, func(child types.Entry) error { return c.visit(ctx, child) })
+		_, err = acfs.Root{Path: root}.Walk(ctx, logical, acfs.WalkOptions{}, func(child acfs.Entry) error { return c.visit(ctx, child) })
 		if err != nil && !errors.Is(err, ErrSelectionUnreadable) && !errors.Is(err, ErrSelectionLimits) && !errors.Is(err, ErrSelectionInvalid) {
 			return nil, fmt.Errorf("cannot walk %s: %v: %w", selected, err.Error(), ErrSelectionUnreadable)
 		}
@@ -135,7 +139,7 @@ func CollectFiles(ctx context.Context, root string, selection []string, opts Col
 	return c.files, nil
 }
 
-func (c *fileCollector) visit(ctx context.Context, child types.Entry) error {
+func (c *fileCollector) visit(ctx context.Context, child acfs.Entry) error {
 	if child.IsDirectory && (child.Name == ".git" || (c.opts.SkipDir != nil && c.opts.SkipDir(child.Name))) {
 		return fs.SkipDir
 	}
@@ -145,7 +149,7 @@ func (c *fileCollector) visit(ctx context.Context, child types.Entry) error {
 	return c.add(ctx, child)
 }
 
-func (c *fileCollector) add(ctx context.Context, entry types.Entry) error {
+func (c *fileCollector) add(ctx context.Context, entry acfs.Entry) error {
 	relative := strings.TrimPrefix(entry.Path, "/")
 	if _, ok := c.seen[relative]; ok {
 		return nil
@@ -171,6 +175,7 @@ func ExecutableFiles(repoPath string) (map[string]bool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open repository: %w", err)
 	}
+	defer func() { _ = repo.Close() }()
 	idx, err := repo.Storer.Index()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read index: %w", err)
@@ -232,6 +237,7 @@ func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth 
 		}
 		head, headErr := repo.Head()
 		if headErr != nil {
+			_ = repo.Close()
 			_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 			return nil, fmt.Errorf("failed to resolve checkout head: %w", headErr)
 		}
@@ -241,11 +247,59 @@ func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth 
 	switch {
 	case errors.Is(err, transport.ErrEmptyRemoteRepository):
 		return c.initEmptyCheckout(ctx, normalized, branch)
-	case errors.Is(err, git.NoMatchingRefSpecError{}):
+	case errors.Is(err, git.ErrRemoteRefNotFound):
 		return c.checkoutNewBranch(ctx, normalized, branch, auth)
 	default:
 		return nil, err
 	}
+}
+
+func (c *Client) DiscardCheckout(ctx context.Context, checkout *WriteCheckout) {
+	_ = checkout.repo.Close()
+	c.Discard(ctx, checkout.RepoPath)
+}
+
+// Contains reports whether commit is part of the checked-out branch's history.
+func (w *WriteCheckout) Contains(ctx context.Context, commit string) (bool, error) {
+	if commit == "" || w.HeadCommit == "" {
+		return false, nil
+	}
+	if commit == w.HeadCommit {
+		return true, nil
+	}
+	target, ok := plumbing.FromHex(commit)
+	if !ok {
+		return false, ErrInvalidCommit
+	}
+	_, err := w.repo.CommitObject(target)
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read commit %s: %w", commit, err)
+	}
+	iter, err := w.repo.Log(&git.LogOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to read checkout head: %w", err)
+	}
+	defer iter.Close()
+
+	// Walked by hand so a long history stops when ctx does.
+	found := false
+	err = iter.ForEach(func(c *object.Commit) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if c.Hash == target {
+			found = true
+			return storer.ErrStop
+		}
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to walk checkout history: %w", err)
+	}
+	return found, nil
 }
 
 func (c *Client) initEmptyCheckout(ctx context.Context, url, branch string) (*WriteCheckout, error) {
@@ -266,10 +320,12 @@ func (c *Client) initEmptyCheckout(ctx context.Context, url, branch string) (*Wr
 		return nil, fmt.Errorf("failed to initialize checkout: %w", err)
 	}
 	if _, createRemoteErr := repo.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{url}}); createRemoteErr != nil {
+		_ = repo.Close()
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 		return nil, fmt.Errorf("failed to configure remote: %w", createRemoteErr)
 	}
 	if setReferenceErr := repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName(branch))); setReferenceErr != nil {
+		_ = repo.Close()
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 		return nil, fmt.Errorf("failed to select branch: %w", setReferenceErr)
 	}
@@ -288,14 +344,30 @@ func (c *Client) checkoutNewBranch(ctx context.Context, url, branch string, auth
 	}
 	worktree, err := repo.Worktree()
 	if err != nil {
+		_ = repo.Close()
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 		return nil, fmt.Errorf("failed to open worktree: %w", err)
 	}
 	if checkoutErr := worktree.Checkout(&git.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(branch), Create: true}); checkoutErr != nil {
+		_ = repo.Close()
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 		return nil, fmt.Errorf("failed to create branch %s: %w", branch, checkoutErr)
 	}
-	return &WriteCheckout{RepoPath: repoPath, Branch: branch, url: url, repo: repo}, nil
+	head, err := repo.Head()
+	if err != nil {
+		_ = repo.Close()
+		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
+		return nil, fmt.Errorf("failed to resolve checkout head: %w", err)
+	}
+	return &WriteCheckout{RepoPath: repoPath, Branch: branch, HeadCommit: head.Hash().String(), url: url, repo: repo}, nil
+}
+
+func (s commitSigner) Sign(_ context.Context, message io.Reader) ([]byte, error) {
+	var signature bytes.Buffer
+	if err := openpgp.ArmoredDetachSign(&signature, s.key, message, nil); err != nil {
+		return nil, err
+	}
+	return signature.Bytes(), nil
 }
 
 func (c *Client) CommitAndPush(ctx context.Context, checkout *WriteCheckout, req CommitRequest, auth AuthConfig) (string, bool, error) {
@@ -311,9 +383,19 @@ func (c *Client) CommitAndPush(ctx context.Context, checkout *WriteCheckout, req
 	}
 
 	signature := &object.Signature{Name: req.AuthorName, Email: req.AuthorEmail, When: time.Now()}
-	hash, err := worktree.Commit(req.Message, &git.CommitOptions{Author: signature, Committer: signature, SignKey: req.SignKey})
+	var signer git.Signer
+	if req.SignKey != nil {
+		signer = commitSigner{key: req.SignKey}
+	}
+	hash, err := worktree.Commit(req.Message, &git.CommitOptions{Author: signature, Committer: signature, Signer: signer})
 	if err != nil {
 		if errors.Is(err, git.ErrEmptyCommit) {
+			if !checkout.BranchExists && checkout.HeadCommit != "" {
+				if pushBranchErr := c.pushBranch(ctx, checkout, checkout.HeadCommit, auth); pushBranchErr != nil {
+					return "", false, pushBranchErr
+				}
+				checkout.BranchExists = true
+			}
 			return checkout.HeadCommit, false, nil
 		}
 		return "", false, fmt.Errorf("failed to commit: %w", err)
@@ -339,7 +421,7 @@ func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *gi
 		if _, err := (acfs.Root{Path: checkout.RepoPath}).WriteFrom(ctx, logical, bytes.NewReader(file.Content), acfs.WriteFromOptions{Size: int64(len(file.Content)), Mode: mode}); err != nil {
 			return fmt.Errorf("failed to write %s: %w", file.Path, err)
 		}
-		if _, err := worktree.Add(file.Path); err != nil {
+		if err := worktree.AddWithOptions(&git.AddOptions{Path: file.Path, SkipStatus: true}); err != nil {
 			return fmt.Errorf("failed to stage %s: %w", file.Path, err)
 		}
 	}
@@ -361,7 +443,7 @@ func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *gi
 		if err := ValidatePath(checkout.RepoPath, removed); err != nil {
 			return err
 		}
-		if _, err := (acfs.Root{Path: checkout.RepoPath}).Stat(ctx, path.Join("/", filepath.ToSlash(removed)), types.StatOptions{}); err != nil {
+		if _, err := (acfs.Root{Path: checkout.RepoPath}).Stat(ctx, path.Join("/", filepath.ToSlash(removed)), acfs.StatOptions{}); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
@@ -375,15 +457,15 @@ func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *gi
 }
 
 func (c *Client) pushBranch(ctx context.Context, checkout *WriteCheckout, commit string, auth AuthConfig) error {
-	authMethod, err := c.getAuth(ctx, checkout.url, auth)
+	options, err := c.clientOptions(ctx, auth, checkout.url)
 	if err != nil {
 		return err
 	}
 	refName := plumbing.NewBranchReferenceName(checkout.Branch)
 	pushOptions := &git.PushOptions{
-		RemoteName: "origin",
-		RefSpecs:   []config.RefSpec{config.RefSpec(refName.String() + ":" + refName.String())},
-		Auth:       authMethod,
+		RemoteName:    "origin",
+		RefSpecs:      []config.RefSpec{config.RefSpec(refName.String() + ":" + refName.String())},
+		ClientOptions: options,
 	}
 	if pushContextErr := checkout.repo.PushContext(ctx, pushOptions); pushContextErr != nil && !errors.Is(pushContextErr, git.NoErrAlreadyUpToDate) {
 		if isPushRejected(pushContextErr) {
@@ -432,6 +514,7 @@ func (c *Client) DirectoryHistory(ctx context.Context, repoPath, directory strin
 	if err != nil {
 		return nil, fmt.Errorf("failed to open repository: %w", err)
 	}
+	defer func() { _ = repo.Close() }()
 	head, err := repo.Head()
 	if err != nil {
 		if errors.Is(err, plumbing.ErrReferenceNotFound) {
@@ -487,6 +570,7 @@ func (c *Client) CommitDiff(ctx context.Context, repoPath, commitHash, directory
 	if err != nil {
 		return HistoryEntry{}, nil, fmt.Errorf("failed to open repository: %w", err)
 	}
+	defer func() { _ = repo.Close() }()
 	hash, err := repo.ResolveRevision(plumbing.Revision(commitHash))
 	if err != nil {
 		return HistoryEntry{}, nil, fmt.Errorf("commit not found: %w", err)

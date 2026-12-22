@@ -9,19 +9,22 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/containerd/errdefs"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"golang.org/x/sync/errgroup"
-	"golang.org/x/sync/singleflight"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -31,7 +34,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/dhi"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -43,24 +46,28 @@ type (
 		clientLastProbe time.Time
 
 		imageListFlight     singleflight.Group
+		networkListFlight   singleflight.Group
+		volumeListFlight    singleflight.Group
 		containerListFlight singleflight.Group
 		diskUsageFlight     singleflight.Group
 		*mobyClient.Client
 
 		db              *database.DB
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 		engineClient    *mobyClient.Client
 		eventBus        *bus.DockerEventBus
 		VolumeUsage     *docker.VolumeUsageCache
 		streamConnected *concurrency.Signal[struct{}]
 		inventory       atomic.Pointer[dockerInventory]
+		diskUsage       atomic.Pointer[diskUsageSnapshot]
 
-		engine        compat.EngineCompatibilityInfo
-		clientVersion string
-		clientHost    string
-		boundHost     string
-		mu            sync.Mutex
-		diskUsageMu   sync.Mutex
+		engine          compat.EngineCompatibilityInfo
+		clientVersion   string
+		clientHost      string
+		boundHost       string
+		writeGeneration atomic.Uint64
+		mu              sync.Mutex
+		diskUsageMu     sync.Mutex
 
 		localDockerDisabled bool
 	}
@@ -73,12 +80,14 @@ type (
 	dockerInventory struct {
 		containers atomic.Pointer[[]mobyContainer.Summary]
 		images     atomic.Pointer[[]mobyImage.Summary]
-		diskUsage  atomic.Pointer[diskUsageSnapshot]
 	}
 
 	diskUsageSnapshot struct {
-		fetchedAt time.Time
-		usage     mobyClient.DiskUsageResult
+		err        error
+		inventory  *dockerInventory
+		startedAt  time.Time
+		finishedAt time.Time
+		usage      mobyClient.DiskUsageResult
 	}
 
 	// Timeout selects the timeouts setting that bounds a Call.
@@ -99,12 +108,13 @@ const (
 	TimeoutSwarm
 )
 
-func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settings.SettingsService, opts ClientServiceOptions) *DockerClientService {
+func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settingsInternal.SettingsService, opts ClientServiceOptions) *DockerClientService {
 	service := &DockerClientService{
-		db:                  db,
-		settingsService:     settingsService,
-		eventBus:            bus.NewDockerEventBus(opts.EventBus),
-		VolumeUsage:         docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{}),
+		db:              db,
+		settingsService: settingsService,
+		eventBus:        bus.NewDockerEventBus(opts.EventBus),
+		// Measuring volumes can take minutes on large hosts, far past Kit's 30s default.
+		VolumeUsage:         docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{RefreshTimeout: timeouts.DefaultDockerDiskUsage}),
 		streamConnected:     concurrency.NewSignal[struct{}](),
 		localDockerDisabled: opts.LocalDockerDisabled,
 	}
@@ -161,7 +171,11 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	probeClient, err := mobyClient.New(mobyClient.WithHost(host))
+	// QNAP's overlay2 engine can exhaust dockerd on the first dashboard scan (#5317).
+	var qnap bool
+	probeClient, err := mobyClient.New(mobyClient.WithHost(host), mobyClient.WithHTTPResponseHook(func(resp *http.Response) {
+		qnap = strings.Contains(strings.ToLower(resp.Header.Get("Server")), "-qnap")
+	}))
 	if err != nil {
 		return fmt.Errorf("failed to refresh Docker client: failed to create Docker probe client: %w", err)
 	}
@@ -181,6 +195,7 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 
 	s.mu.Lock()
 	if s.Client != nil && apiVersion == s.clientVersion && host == s.clientHost {
+		s.settingsService.QNAPDocker.Store(qnap)
 		s.clientLastProbe = time.Now()
 		s.mu.Unlock()
 		return nil
@@ -188,7 +203,12 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	s.mu.Unlock()
 
 	dropInventoryOnWrite := func(method string) {
-		if inventory := s.inventory.Load(); inventory != nil && method != http.MethodGet && method != http.MethodHead {
+		if method == http.MethodGet || method == http.MethodHead {
+			return
+		}
+		// Separate in-flight reads across writes even while the event stream is disconnected.
+		s.writeGeneration.Add(1)
+		if inventory := s.inventory.Load(); inventory != nil {
 			s.inventory.CompareAndSwap(inventory, &dockerInventory{})
 		}
 	}
@@ -196,6 +216,17 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 		mobyClient.WithHost(host),
 		mobyClient.WithAPIVersion(apiVersion),
 		mobyClient.WithHTTPRequestHook(func(req *http.Request) error {
+			// Enforce this here so volume cache refreshes and stats streams are covered too.
+			if req.Method == http.MethodGet {
+				path := req.URL.Path
+				sizedList := strings.HasSuffix(path, "/containers/json") && req.URL.Query().Get("size") == "1"
+				if (sizedList || strings.HasSuffix(path, "/system/df")) && !s.settingsService.IsFeatureEnabled(req.Context(), types.FeatureDockerDiskUsage) {
+					return common.ErrDockerDiskUsageDisabled
+				}
+				if strings.HasSuffix(path, "/stats") && strings.Contains(path, "/containers/") && !s.settingsService.IsFeatureEnabled(req.Context(), types.FeatureContainerStats) {
+					return common.ErrContainerStatsDisabled
+				}
+			}
 			dropInventoryOnWrite(req.Method)
 			return nil
 		}),
@@ -214,6 +245,7 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 		closeDockerClient(ctx, cli, "stale host after settings change")
 		return s.RefreshClient(ctx)
 	}
+	s.settingsService.QNAPDocker.Store(qnap)
 	if s.Client != nil && apiVersion == s.clientVersion && host == s.clientHost {
 		s.clientLastProbe = time.Now()
 		s.mu.Unlock()
@@ -229,9 +261,22 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	s.engineClient = nil
 	s.mu.Unlock()
 
+	if qnap {
+		slog.WarnContext(ctx, "QNAP Docker detected; disk usage and container stats default to off",
+			"diskUsageEnabled", s.settingsService.IsFeatureEnabled(ctx, types.FeatureDockerDiskUsage),
+			"containerStatsEnabled", s.settingsService.IsFeatureEnabled(ctx, types.FeatureContainerStats))
+	}
 	closeDockerClient(ctx, oldClient, "replaced")
 
 	return nil
+}
+
+func (s *DockerClientService) Hostname(ctx context.Context) string {
+	// Best-effort lookup: ignore errors so callers can fall back on an empty hostname.
+	info, _ := s.Call(ctx, TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return cli.Info(ctx, mobyClient.InfoOptions{})
+	})
+	return strings.TrimSpace(info.Info.Name)
 }
 
 func (s *DockerClientService) Engine(ctx context.Context) (compat.EngineCompatibilityInfo, error) {
@@ -361,11 +406,18 @@ func (s *DockerClientService) WatchEvents(ctx context.Context) {
 	}
 }
 
-func (s *DockerClientService) ListCoalesced[T any](ctx context.Context, group *singleflight.Group, key string, op func(context.Context, *mobyClient.Client) (T, error)) (T, error) {
+func (s *DockerClientService) listCoalesced[T any](
+	ctx context.Context,
+	group *singleflight.Group,
+	inventory *dockerInventory,
+	timeout Timeout,
+	op func(context.Context, *mobyClient.Client) (T, error),
+) (T, error) {
 	var zero T
 
+	key := fmt.Sprintf("%p:%d", inventory, s.writeGeneration.Load())
 	ch := group.DoChan(key, func() (any, error) {
-		return s.Call(context.WithoutCancel(ctx), TimeoutDockerAPI, op)
+		return s.Call(context.WithoutCancel(ctx), timeout, op)
 	})
 
 	select {
@@ -423,7 +475,7 @@ func (s *DockerClientService) ListContainers(ctx context.Context, live bool) ([]
 			return *cached, nil
 		}
 	}
-	return s.ListCoalesced(ctx, &s.containerListFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
+	return s.listCoalesced(ctx, &s.containerListFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
 		containerList, err := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list Docker containers: %w", err)
@@ -435,6 +487,22 @@ func (s *DockerClientService) ListContainers(ctx context.Context, live bool) ([]
 	})
 }
 
+func (s *DockerClientService) ListNetworks(ctx context.Context) ([]mobyNetwork.Summary, error) {
+	return s.listCoalesced(ctx, &s.networkListFlight, s.inventory.Load(), TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
+		networkList, err := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list Docker networks: %w", err)
+		}
+		return networkList.Items, nil
+	})
+}
+
+func (s *DockerClientService) ListVolumes(ctx context.Context) (mobyClient.VolumeListResult, error) {
+	return s.listCoalesced(ctx, &s.volumeListFlight, s.inventory.Load(), TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
+	})
+}
+
 func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summary, error) {
 	inventory := s.inventory.Load()
 	if inventory != nil {
@@ -442,7 +510,7 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 			return *cached, nil
 		}
 	}
-	return s.ListCoalesced(ctx, &s.imageListFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyImage.Summary, error) {
+	return s.listCoalesced(ctx, &s.imageListFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyImage.Summary, error) {
 		imageList, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list Docker images: %w", err)
@@ -455,25 +523,38 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 }
 
 func (s *DockerClientService) GetDiskUsage(ctx context.Context) (mobyClient.DiskUsageResult, error) {
-	inventory := s.inventory.Load()
-	if inventory != nil {
-		if cached := inventory.diskUsage.Load(); cached != nil && time.Since(cached.fetchedAt) < dockerDiskUsageMaxAge {
-			return cached.usage, nil
-		}
+	if !s.settingsService.IsFeatureEnabled(ctx, types.FeatureDockerDiskUsage) {
+		return mobyClient.DiskUsageResult{}, common.ErrDockerDiskUsageDisabled
 	}
-	return s.ListCoalesced(ctx, &s.diskUsageFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.DiskUsageResult, error) {
+	inventory := s.inventory.Load()
+	requestedAt := time.Now()
+	unchanged := func(last *diskUsageSnapshot, current *dockerInventory) bool {
+		return last != nil && last.err == nil && current != nil && last.inventory == current && time.Since(last.finishedAt) < dockerDiskUsageMaxAge
+	}
+	if last := s.diskUsage.Load(); unchanged(last, inventory) {
+		return last.usage, nil
+	}
+	return s.listCoalesced(ctx, &s.diskUsageFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.DiskUsageResult, error) {
 		s.diskUsageMu.Lock()
 		defer s.diskUsageMu.Unlock()
-		if err := ctx.Err(); err != nil {
-			return mobyClient.DiskUsageResult{}, err
+		last := s.diskUsage.Load()
+		if unchanged(last, s.inventory.Load()) {
+			return last.usage, nil
 		}
-		current := cmp.Or(s.inventory.Load(), &dockerInventory{})
-		if cached := current.diskUsage.Load(); cached != nil && time.Since(cached.fetchedAt) < dockerDiskUsageMaxAge {
-			return cached.usage, nil
+		if last != nil {
+			// A fetch that began after this request already saw every change the request could have, so the
+			// requests that queued behind one fetch share the next one instead of each running their own.
+			if last.startedAt.After(requestedAt) {
+				return last.usage, last.err
+			}
+			// Docker recomputes disk usage from scratch and keeps going after a cancelled request, so rest as
+			// long as the last fetch took: a busy host then spends at most half its time on it.
+			time.Sleep(time.Until(last.finishedAt.Add(last.finishedAt.Sub(last.startedAt))))
 		}
+		current := s.inventory.Load()
 		usageCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerDiskUsage)
 		defer cancel()
-		fetchedAt := time.Now()
+		startedAt := time.Now()
 		usage, err := FetchDiskUsage(usageCtx, dockerClient, mobyClient.DiskUsageOptions{
 			Containers: true,
 			Images:     true,
@@ -481,14 +562,15 @@ func (s *DockerClientService) GetDiskUsage(ctx context.Context) (mobyClient.Disk
 			BuildCache: true,
 			Verbose:    true,
 		})
-		if err != nil {
-			return mobyClient.DiskUsageResult{}, err
-		}
-		current.diskUsage.Store(&diskUsageSnapshot{
-			fetchedAt: fetchedAt,
-			usage:     usage,
+		// Stored against the inventory read before the fetch, so a change during it is never served from the cache.
+		s.diskUsage.Store(&diskUsageSnapshot{
+			inventory:  current,
+			startedAt:  startedAt,
+			finishedAt: time.Now(),
+			usage:      usage,
+			err:        err,
 		})
-		return usage, nil
+		return usage, err
 	})
 }
 
@@ -525,12 +607,68 @@ func FetchDiskUsage(ctx context.Context, dockerClient *mobyClient.Client, option
 	if err := g.Wait(); err != nil {
 		return mobyClient.DiskUsageResult{}, err
 	}
+	images, err := normalizeDiskUsageImages(ctx, dockerClient, usage.Images)
+	if err != nil {
+		return mobyClient.DiskUsageResult{}, err
+	}
 
 	return mobyClient.DiskUsageResult{
 		Containers: kit.Ternary(options.Containers, mobyClient.ContainersDiskUsage{Items: containers.Items}, usage.Containers),
-		Images:     usage.Images,
+		Images:     images,
 		BuildCache: usage.BuildCache,
 		Volumes:    usage.Volumes,
+	}, nil
+}
+
+// normalizeDiskUsageImages rewrites Podman's disk usage rows, which repeat an image per name with a bare ID
+// and a repository-less tag ("<none>" when untagged), into one Docker-shaped row per image.
+func normalizeDiskUsageImages(ctx context.Context, dockerClient *mobyClient.Client, usage mobyClient.ImagesDiskUsage) (mobyClient.ImagesDiskUsage, error) {
+	if !slices.ContainsFunc(usage.Items, func(item mobyImage.Summary) bool { return !strings.Contains(item.ID, ":") }) {
+		return usage, nil
+	}
+	listed, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
+	if err != nil {
+		return mobyClient.ImagesDiskUsage{}, fmt.Errorf("failed to list images for disk usage: %w", err)
+	}
+	summaries := make(map[string]mobyImage.Summary, len(listed.Items))
+	for _, item := range listed.Items {
+		summaries[item.ID] = item
+	}
+	items := make([]mobyImage.Summary, 0, len(usage.Items))
+	seen := make(map[string]bool, len(usage.Items))
+	for _, item := range usage.Items {
+		id := item.ID
+		if !strings.Contains(id, ":") {
+			id = "sha256:" + id
+		}
+		summary, found := summaries[id]
+		// An image missing from the list has unknown names, so it is left out rather than treated as untagged.
+		if seen[id] || !found {
+			continue
+		}
+		seen[id] = true
+		//exhaustruct:enforce
+		items = append(items, mobyImage.Summary{
+			Containers:  item.Containers,
+			Created:     item.Created,
+			ID:          id,
+			Labels:      summary.Labels,
+			ParentID:    summary.ParentID,
+			Descriptor:  summary.Descriptor,
+			Manifests:   summary.Manifests,
+			RepoDigests: summary.RepoDigests,
+			RepoTags:    summary.RepoTags,
+			SharedSize:  item.SharedSize,
+			Size:        item.Size,
+		})
+	}
+	//exhaustruct:enforce
+	return mobyClient.ImagesDiskUsage{
+		ActiveCount: usage.ActiveCount,
+		TotalCount:  usage.TotalCount,
+		Reclaimable: usage.Reclaimable,
+		TotalSize:   usage.TotalSize,
+		Items:       items,
 	}, nil
 }
 
@@ -617,7 +755,25 @@ func (s *DockerClientService) GetAllImages(ctx context.Context) ([]mobyImage.Sum
 	return images, CountImageUsage(images, containers, time.Now()), nil
 }
 
-func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summary, now time.Time) types.ImageUsageCounts {
+func PruneCutoff(raw string, location *time.Location) (time.Time, error) {
+	if duration, err := time.ParseDuration(raw); raw != "0" && err == nil && duration >= 0 {
+		return time.Now().Add(-duration), nil
+	}
+	for _, format := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02T15", "2006-01-02"} {
+		if value, err := time.ParseInLocation(format, raw, location); err == nil {
+			return value, nil
+		}
+	}
+	seconds, fraction, _ := strings.Cut(raw, ".")
+	secs, secsErr := strconv.ParseInt(seconds, 10, 64)
+	nanos, nanosErr := strconv.ParseInt((fraction + "000000000")[:9], 10, 64)
+	if secsErr == nil && nanosErr == nil {
+		return time.Unix(secs, nanos), nil
+	}
+	return time.Time{}, fmt.Errorf("unsupported prune cutoff %q", raw)
+}
+
+func InUseImageIDs(containers []mobyContainer.Summary) map[string]struct{} {
 	inUseImageIDs := make(map[string]struct{}, len(containers))
 	for _, c := range containers {
 		if c.ImageID == "" {
@@ -626,6 +782,11 @@ func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summ
 		inUseImageIDs[c.ImageID] = struct{}{}
 	}
 
+	return inUseImageIDs
+}
+
+func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summary, now time.Time) types.ImageUsageCounts {
+	inUseImageIDs := InUseImageIDs(containers)
 	var counts types.ImageUsageCounts
 	for _, img := range images {
 		counts.Total++
@@ -659,13 +820,7 @@ func (s *DockerClientService) GetAllNetworks(ctx context.Context) ([]mobyNetwork
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network list worker")
 		var err error
-		networks, err = s.Call(groupCtx, TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
-			networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
-			if listErr != nil {
-				return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)
-			}
-			return networkList.Items, nil
-		})
+		networks, err = s.ListNetworks(groupCtx)
 		return err
 	})
 	if err := g.Wait(); err != nil {

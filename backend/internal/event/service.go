@@ -19,24 +19,25 @@ import (
 	"time"
 	"uuid"
 
-	mobyEvents "github.com/moby/moby/api/types/events"
 	"golang.org/x/sync/semaphore"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	mobyEvents "github.com/moby/moby/api/types/events"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
 	"kit.getarcane.app/docker/streams/bus"
-	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -47,6 +48,7 @@ import (
 
 type (
 	EventService struct {
+		Created        *concurrency.Signal[*Event]
 		Changes        *concurrency.Signal[types.EnvironmentChanges]
 		changeKinds    map[string]map[string]uint64
 		correlation    *correlation.Service
@@ -113,6 +115,7 @@ const (
 	changeWaitLimit           = timeouts.DefaultProxyRequest - 5*time.Second
 
 	daemonEventChanBuffer = 256
+	maxUnionTypes         = 16 // Bound query size for user-supplied type lists; larger groups use IN.
 )
 
 var (
@@ -239,6 +242,7 @@ func NewEventService(db *database.DB, cfg *config.Config, httpClient *http.Clien
 		}
 	}
 	return &EventService{
+		Created:     concurrency.NewSignal[*Event](),
 		Changes:     concurrency.NewSignal[types.EnvironmentChanges](),
 		changeEpoch: uuid.New().String(),
 		changeKinds: map[string]map[string]uint64{},
@@ -261,12 +265,16 @@ func (s *EventService) CreateEvent(ctx context.Context, req CreateEventRequest) 
 }
 
 func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequest) ([]*Event, error) {
+	if len(reqs) == 0 {
+		return nil, nil
+	}
 	records := make([]*Event, len(reqs))
-	inserted := make([]bool, len(reqs))
+	var inserted map[string]bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for index, req := range reqs {
 			// A missing actor half mirrors the other; no actor at all is the system.
-			userID, username := strings.TrimSpace(kit.FromPtr(req.UserID)), strings.TrimSpace(kit.FromPtr(req.Username))
+			actor := activity.RecordedActor(ctx, types.Actor{ID: strings.TrimSpace(kit.FromPtr(req.UserID)), Username: strings.TrimSpace(kit.FromPtr(req.Username))})
+			userID, username := actor.ID, actor.Username
 			records[index] = &Event{
 				CreatedAt:        time.Now(),
 				Type:             req.Type,
@@ -283,15 +291,31 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 				Timestamp:        time.Now(),
 				DeduplicationKey: kit.Ternary(req.deduplicationKey != "", &req.deduplicationKey, nil),
 			}
-			create := tx
-			if req.deduplicationKey != "" {
-				create = tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "deduplication_key"}}, DoNothing: true})
-			}
-			result := create.Create(records[index])
-			if result.Error != nil {
-				return fmt.Errorf("failed to create event: %w", result.Error)
-			}
-			inserted[index] = result.RowsAffected > 0
+		}
+
+		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "deduplication_key"}}, DoNothing: true}).Create(&records)
+		if result.Error != nil {
+			return fmt.Errorf("failed to create events: %w", result.Error)
+		}
+		if result.RowsAffected == int64(len(records)) {
+			return nil
+		}
+		inserted = make(map[string]bool, result.RowsAffected)
+		if result.RowsAffected == 0 {
+			return nil
+		}
+
+		// Only newly inserted rows have the IDs generated for this batch.
+		ids := make([]string, len(records))
+		for i, record := range records {
+			ids[i] = record.ID
+		}
+		var insertedIDs []string
+		if err := tx.Model(&Event{}).Where("id IN ?", ids).Pluck("id", &insertedIDs).Error; err != nil {
+			return fmt.Errorf("failed to identify inserted events: %w", err)
+		}
+		for _, id := range insertedIDs {
+			inserted[id] = true
 		}
 		return nil
 	})
@@ -300,8 +324,11 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 	}
 
 	for index, req := range reqs {
-		if !inserted[index] {
+		if inserted != nil && !inserted[records[index].ID] {
 			continue
+		}
+		if kit.FromPtr(req.EnvironmentID) == "" || kit.FromPtr(req.EnvironmentID) == types.LocalDockerEnvironmentID {
+			s.Created.Publish(records[index])
 		}
 		s.correlateCreatedEvent(req)
 		s.PublishChange(kit.FromPtr(req.EnvironmentID), string(req.Type))
@@ -497,7 +524,19 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 			typeArgs = append(typeArgs, part+".%")
 		}
 	}
-	if len(exactTypes) > 0 {
+
+	environmentID := params.Filters["environmentId"]
+	singleEnvironment := environmentID != "" && !strings.Contains(environmentID, ",")
+	recent := params.SkipCount && params.Limit != -1 && params.Sort == "timestamp" && params.Order == pagination.SortDesc
+	// UNION ALL lets the database merge ordered index scans and stop at the page limit.
+	if recent && singleEnvironment && len(typeConds) == 0 && len(exactTypes) > 1 && len(exactTypes) <= maxUnionTypes {
+		var branches []string
+		for _, eventType := range kit.Unique(exactTypes) {
+			branches = append(branches, "SELECT * FROM events WHERE type = ?")
+			typeArgs = append(typeArgs, eventType)
+		}
+		q = q.Table("("+strings.Join(branches, " UNION ALL ")+") AS events", typeArgs...)
+	} else if len(exactTypes) > 0 {
 		typeConds = append(typeConds, "type IN ?")
 		typeArgs = append(typeArgs, exactTypes)
 	}
@@ -515,20 +554,37 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate events: %w", err)
 	}
 
-	eventDtos, mapErr := mapping.MapSlice[Event, types.Event](eventRecords)
-	if mapErr != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to map events: %w", mapErr)
+	events := make([]types.Event, len(eventRecords))
+	for i := range eventRecords {
+		record := &eventRecords[i]
+		events[i] = types.Event{ //exhaustruct:enforce
+			Timestamp:     record.Timestamp,
+			CreatedAt:     record.CreatedAt,
+			ResourceType:  record.ResourceType,
+			ResourceID:    record.ResourceID,
+			ResourceName:  record.ResourceName,
+			UserID:        record.UserID,
+			Username:      record.Username,
+			EnvironmentID: record.EnvironmentID,
+			Metadata:      record.Metadata,
+			UpdatedAt:     record.UpdatedAt,
+			ID:            record.ID,
+			Type:          string(record.Type),
+			Severity:      string(record.Severity),
+			Title:         record.Title,
+			Description:   record.Description,
+		}
 	}
 
-	return eventDtos, paginationResp, nil
+	return events, paginationResp, nil
 }
 
-func (s *EventService) GetEventSeverityCounts(ctx context.Context) (types.EventSeverityCounts, error) {
+func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID string) (types.EventSeverityCounts, error) {
 	var rows []struct {
 		Severity string
 		Count    int64
 	}
-	if err := s.db.WithContext(ctx).Model(&Event{}).
+	if err := pagination.ApplyFilter(s.db.WithContext(ctx).Model(&Event{}), "environment_id", environmentID).
 		Select("severity, COUNT(*) AS count").
 		Group("severity").
 		Scan(&rows).Error; err != nil {
@@ -570,6 +626,30 @@ func (s *EventService) DeleteEvent(ctx context.Context, eventID string) error {
 		s.PublishChange("0", "event")
 	}
 	return err
+}
+
+// DeleteEvents deletes every event, or only those of the comma-separated environment IDs.
+func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) error {
+	var affected []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := pagination.ApplyFilter(tx.Model(&Event{}), "environment_id", environmentID).
+			Distinct().Pluck("COALESCE(environment_id, '0')", &affected).Error; err != nil {
+			return fmt.Errorf("failed to list environments of events: %w", err)
+		}
+		// "1 = 1" lets GORM delete without another condition when no environment is given.
+		if err := pagination.ApplyFilter(tx.Where("1 = 1"), "environment_id", environmentID).Delete(&Event{}).Error; err != nil {
+			return fmt.Errorf("failed to delete events: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// Stream subscribers only receive changes of environments they can access.
+	for _, id := range affected {
+		s.PublishChange(id, "event")
+	}
+	return nil
 }
 
 func (s *EventService) DeleteOldEvents(ctx context.Context, olderThan time.Duration) error {
@@ -784,7 +864,7 @@ func (s *EventService) RunStreamProducer(ctx context.Context, ps *authz.Permissi
 	accessible := ps.AccessibleEnvironmentIDs()
 	changed := make(chan struct{}, 1)
 	unsubscribe := s.Changes.Subscribe(func(changes types.EnvironmentChanges) {
-		if accessible != nil && !slices.Contains(accessible, changes.EnvironmentID) {
+		if _, ok := slices.BinarySearch(accessible, changes.EnvironmentID); accessible != nil && !ok {
 			return
 		}
 		select {
@@ -797,12 +877,16 @@ func (s *EventService) RunStreamProducer(ctx context.Context, ps *authz.Permissi
 	send := func() bool {
 		s.changesMu.RLock()
 		changes := make([]types.EnvironmentChanges, 0, len(s.changeKinds))
-		for _, environmentID := range slices.Sorted(maps.Keys(s.changeKinds)) {
-			if accessible == nil || slices.Contains(accessible, environmentID) {
+		environmentIDs := accessible
+		if environmentIDs == nil {
+			environmentIDs = slices.Sorted(maps.Keys(s.changeKinds))
+		}
+		for _, environmentID := range environmentIDs {
+			if kinds, ok := s.changeKinds[environmentID]; ok {
 				changes = append(changes, types.EnvironmentChanges{
 					EnvironmentID: environmentID,
 					Epoch:         s.changeEpoch,
-					Kinds:         s.changeKinds[environmentID],
+					Kinds:         kinds,
 				})
 			}
 		}

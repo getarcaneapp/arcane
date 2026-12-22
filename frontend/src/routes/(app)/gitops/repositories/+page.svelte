@@ -4,6 +4,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import GitRepositoryFormSheet from '#lib/components/sheets/git-repository-sheet.svelte';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
@@ -16,12 +17,14 @@
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import Credentials from './components/credentials.svelte';
 	import RepositoryTable from './components/repository-table.svelte';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState(untrack(() => data.repositoryRequestOptions));
+	let tab = $state('repositories');
 	let isRepositoryDialogOpen = $state(false);
 	let repositorySession = $state(0);
 	let clearToken = $state(false);
@@ -109,6 +112,7 @@
 
 	const actionButtons: ActionButton[] = $derived.by(() => {
 		const buttons: ActionButton[] = [];
+		if (tab === 'credentials') return buttons;
 		if (canCreateRepository) {
 			buttons.push({
 				id: 'create',
@@ -134,12 +138,24 @@
 
 <ResourcePageLayout title={m.git_repositories_title()} {actionButtons}>
 	{#snippet mainContent()}
-		<RepositoryTable
-			{repositories}
-			bind:selectedIds={pageState.selectedIds}
-			bind:requestOptions={pageState.requestOptions}
-			onEditRepository={openEditRepositoryDialog}
-		/>
+		<Tabs.Root bind:value={tab}>
+			{#if hasShownPermission('git-repositories:read')}
+				<Tabs.List class="mb-4">
+					<Tabs.Trigger value="repositories">{m.registries_repositories()}</Tabs.Trigger><Tabs.Trigger value="credentials">
+						{m.credentials()}
+					</Tabs.Trigger>
+				</Tabs.List>
+			{/if}
+			<Tabs.Content value="credentials"><Credentials /></Tabs.Content>
+			<Tabs.Content value="repositories">
+				<RepositoryTable
+					{repositories}
+					bind:selectedIds={pageState.selectedIds}
+					bind:requestOptions={pageState.requestOptions}
+					onEditRepository={openEditRepositoryDialog}
+				/>
+			</Tabs.Content>
+		</Tabs.Root>
 	{/snippet}
 
 	{#snippet additionalContent()}

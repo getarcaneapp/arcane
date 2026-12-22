@@ -9,9 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	mobyEvents "github.com/moby/moby/api/types/events"
 	"github.com/robfig/cron/v3"
 	"go.uber.org/fx"
+
+	mobyEvents "github.com/moby/moby/api/types/events"
 
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"
@@ -19,11 +20,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/project"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -75,10 +76,10 @@ type (
 		fx.In
 
 		Config             *config.Config
-		ImageUpdateService *imageupdate.ImageUpdateService
-		SettingsService    *settings.SettingsService
+		ImageUpdateService *imageupdateInternal.ImageUpdateService
+		SettingsService    *settingsInternal.SettingsService
 		DockerService      *dockerInternal.DockerClientService
-		ProjectService     *project.ProjectService
+		ProjectService     *projectInternal.ProjectService
 		Coordinator        *runs.Coordinator
 	}
 )

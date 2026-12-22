@@ -16,10 +16,9 @@
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
-	import { DetailMetaStrip, DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import { DetailMetaStrip, DetailSection, KeyValueSection } from '#lib/components/resource-detail/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	// fallow-ignore-file code-duplication -- useUrlTab initialization is the hook's intended per-page integration surface
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
@@ -27,6 +26,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
@@ -102,7 +102,7 @@
 		{ value: 'backups', label: m.volumes_nav_backups() }
 	]);
 	const urlTab = useUrlTab({
-		validTabs: () => tabItems.map((tab) => tab.value),
+		tabs: () => tabItems,
 		defaultTab: () => 'overview'
 	});
 	const selectedTab = $derived(urlTab.value);
@@ -172,6 +172,7 @@
 		)
 	);
 	const hasWorkspaceChanges = $derived(workspaceFileChanges.length > 0 || changedWorkspaceTextPaths.length > 0);
+	const leaveGuard = useUnsavedChangesGuard(() => hasWorkspaceChanges);
 	const canSaveWorkspace = $derived(
 		hasWorkspaceChanges &&
 			!isLoading.save &&
@@ -403,14 +404,21 @@
 		};
 	});
 
-	async function createVolumeWorkspaceFile(parentPath: string, name: string) {
+	async function newWorkspaceEntry(parentPath: string, name: string) {
 		const normalizedName = validateWorkspaceFileName(name);
-		if (!normalizedName || !(await workspaceFolders.load(parentPath))) return;
+		if (!normalizedName || !(await workspaceFolders.load(parentPath))) return null;
 		const relativePath = joinWorkspaceFilePath(parentPath, normalizedName);
 		if (workspaceFilePaths.has(relativePath)) {
 			toast.error(m.workspace_file_duplicate_name());
-			return;
+			return null;
 		}
+		return { normalizedName, relativePath };
+	}
+
+	async function createVolumeWorkspaceFile(parentPath: string, name: string) {
+		const entry = await newWorkspaceEntry(parentPath, name);
+		if (!entry) return;
+		const { normalizedName, relativePath } = entry;
 		workspaceFileChanges = [...workspaceFileChanges, { operation: 'create_file', relativePath }];
 		workspaceFileContents = { ...workspaceFileContents, [relativePath]: '' };
 		loadedWorkspaceFileContents = { ...loadedWorkspaceFileContents, [relativePath]: '' };
@@ -430,13 +438,8 @@
 	}
 
 	async function createVolumeWorkspaceFolder(parentPath: string, name: string) {
-		const normalizedName = validateWorkspaceFileName(name);
-		if (!normalizedName || !(await workspaceFolders.load(parentPath))) return;
-		const relativePath = joinWorkspaceFilePath(parentPath, normalizedName);
-		if (workspaceFilePaths.has(relativePath)) {
-			toast.error(m.workspace_file_duplicate_name());
-			return;
-		}
+		const relativePath = (await newWorkspaceEntry(parentPath, name))?.relativePath;
+		if (!relativePath) return;
 		workspaceFileChanges = [...workspaceFileChanges, { operation: 'create_folder', relativePath }];
 		selectedWorkspaceFile = `file:${relativePath}`;
 		persistWorkspacePrefs();
@@ -797,7 +800,9 @@
 						setLoadingState: (value) => (isLoading.remove = value),
 						onSuccess: async (data) => {
 							toast.success(m.volumes_remove_success({ name: safeName }), activityToastOptions(extractActivityId(data)));
-							goto(resolve('/(app)/volumes'));
+							if (leaveGuard.allowLeave()) {
+								goto(resolve('/(app)/volumes'));
+							}
 						}
 					});
 				}
@@ -873,8 +878,10 @@
 						<code class="font-mono text-sm break-all">{truncateString(id, 48)}</code>
 						<a
 							href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(currentEnvId)}`, { containerId: id })}
-							class="text-sm text-primary-text hover:underline">{m.common_view()}</a
+							class="text-sm text-primary-text hover:underline"
 						>
+							{m.common_view()}
+						</a>
 					</div>
 				{/each}
 			</div>
@@ -1058,7 +1065,7 @@
 										{m.volumes_workspace_select_file()}
 									</div>
 								{:else}
-									{@const relativePath = activeWorkspaceTab.slice(5)}
+									{const relativePath = $derived(activeWorkspaceTab.slice(5))}
 									{@render volumeWorkspaceFileEditor(volume, relativePath)}
 								{/if}
 							</EditorTabStrip>
@@ -1083,23 +1090,21 @@
 	{@render volumeContainers(volume)}
 
 	{#if volume.labels && Object.keys(volume.labels).length > 0}
-		<DetailSection title={m.common_labels()} icon={TagIcon}>
-			<KeyValueGrid>
-				{#each Object.entries(volume.labels) as [key, value] (key)}
-					<KeyValueCard label={key} valueTitle={m.common_click_to_select()}>{value}</KeyValueCard>
-				{/each}
-			</KeyValueGrid>
-		</DetailSection>
+		<KeyValueSection
+			title={m.common_labels()}
+			icon={TagIcon}
+			entries={Object.entries(volume.labels).map(([label, value]) => ({ label, value }))}
+			valueTitle={m.common_click_to_select()}
+		/>
 	{/if}
 
 	{#if volume.options && Object.keys(volume.options).length > 0}
-		<DetailSection title={m.common_driver_options()} icon={VolumesIcon}>
-			<KeyValueGrid>
-				{#each Object.entries(volume.options) as [key, value] (key)}
-					<KeyValueCard label={key} valueTitle={m.common_click_to_select()}>{value}</KeyValueCard>
-				{/each}
-			</KeyValueGrid>
-		</DetailSection>
+		<KeyValueSection
+			title={m.common_driver_options()}
+			icon={VolumesIcon}
+			entries={Object.entries(volume.options).map(([label, value]) => ({ label, value }))}
+			valueTitle={m.common_click_to_select()}
+		/>
 	{/if}
 
 	{#if (!volume.labels || Object.keys(volume.labels).length === 0) && (!volume.options || Object.keys(volume.options).length === 0)}

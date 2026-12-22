@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,38 +17,40 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-git/go-billy/v5/osfs"
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/transport/client"
-	"github.com/go-git/go-git/v5/plumbing/transport/server"
+	goGit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/backend"
+	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/storage/memory"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
+	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -68,7 +71,7 @@ type (
 		service     *GitOpsSyncService
 		db          *database.DB
 		scheduler   *gitOpsBackupTestScheduler
-		project     *projectpkg.Project
+		project     *projectInternal.Project
 		remote      *git.Client
 		projectsDir string
 		projectPath string
@@ -82,9 +85,7 @@ type (
 	}
 )
 
-var installBackupTestTransportOnce sync.Once
-
-func newGitOpsTestDockerService(t *testing.T, settingsService *settings.SettingsService) *dockerInternal.DockerClientService {
+func newGitOpsTestDockerService(t *testing.T, settingsService *settingsInternal.SettingsService) *dockerInternal.DockerClientService {
 	t.Helper()
 	cli, err := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
 	require.NoError(t, err)
@@ -105,15 +106,15 @@ func setupGitOpsProjectTestDB(t *testing.T) *database.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&projectpkg.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
 	return &database.DB{DB: db}
 }
 
-func newGitOpsSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newGitOpsSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	settingsEnv, err := settings.LoadEnv()
+	settingsEnv, err := settingsInternal.LoadEnv()
 	require.NoError(t, err)
-	service, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	service, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
@@ -139,7 +140,7 @@ func setupGitOpsSyncDirectoryTestService(t *testing.T, scheduler types.DynamicSc
 
 	ctx := t.Context()
 	db := setupGitOpsProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&projectpkg.GitOpsSync{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.GitOpsSync{}))
 
 	settingsService, err := newGitOpsSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -147,26 +148,26 @@ func setupGitOpsSyncDirectoryTestService(t *testing.T, scheduler types.DynamicSc
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-	eventService := event.NewEventService(db, loadTestConfig(t), nil)
+	eventService := eventInternal.NewEventService(db, loadTestConfig(t), nil)
 	dockerService := newGitOpsTestDockerService(t, settingsService)
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 	})
-	imageService := image.NewImageService(image.ImageServiceParams{
+	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:              db,
 		DockerService:   dockerService,
 		EventService:    eventService,
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+	projectService := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:                       db,
 		SettingsService:          settingsService,
 		EventService:             eventService,
 		DockerService:            dockerService,
 		ImageService:             imageService,
 		ContainerRegistryService: registryService,
-		LifecycleService: projectpkg.NewLifecycleService(projectpkg.LifecycleServiceParams{
+		LifecycleService: projectInternal.NewLifecycleService(projectInternal.LifecycleServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 			EventService:    eventService,
@@ -230,13 +231,27 @@ func (s *gitOpsSyncTestScheduler) HasJob(_ string) bool {
 	return false
 }
 
+func newGitOpsRemote(t *testing.T) string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir()) // Ignore local commit signing preferences.
+	repo, err := goGit.Init(memory.NewStorage(), goGit.WithDefaultBranch("refs/heads/main"))
+	require.NoError(t, err)
+	handler := backend.New(transport.MapLoader{"repo.git": repo.Storer})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Allow the anonymous GitOps fixture to push to the test backend.
+		r.SetBasicAuth("test", "test")
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL + "/repo.git"
+}
+
 func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*GitOpsSyncService, *database.DB, string, *gitOpsSyncTestScheduler) {
 	t.Helper()
-	installBackupTestTransport()
 
 	ctx := t.Context()
 	db := setupGitOpsProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&projectpkg.GitOpsSync{}, &gitrepo.GitRepository{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.GitOpsSync{}, &gitrepoInternal.GitRepository{}, &projectInternal.ProjectTag{}))
 
 	settingsService, err := newGitOpsSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -244,20 +259,26 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-	eventService := event.NewEventService(db, loadTestConfig(t), nil)
+	eventService := eventInternal.NewEventService(db, loadTestConfig(t), nil)
 	dockerService := newGitOpsTestDockerService(t, settingsService)
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 	})
-	imageService := image.NewImageService(image.ImageServiceParams{
+	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:              db,
 		DockerService:   dockerService,
 		EventService:    eventService,
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
-	buildService, err := build.NewBuildService(build.BuildServiceParams{
+	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
+	buildService, err := buildInternal.NewBuildService(buildInternal.BuildServiceParams{
 		DB:              db,
 		LocalSettings:   settingsService,
 		DockerService:   dockerService,
@@ -266,7 +287,7 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 		EventService:    eventService,
 	})
 	require.NoError(t, err)
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+	projectService := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:                       db,
 		SettingsService:          settingsService,
 		EventService:             eventService,
@@ -274,7 +295,7 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 		ImageService:             imageService,
 		ContainerRegistryService: registryService,
 		BuildService:             buildService,
-		LifecycleService: projectpkg.NewLifecycleService(projectpkg.LifecycleServiceParams{
+		LifecycleService: projectInternal.NewLifecycleService(projectInternal.LifecycleServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 			EventService:    eventService,
@@ -297,11 +318,8 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 		Admission:       newGitOpsAdmissionGateForTest(t),
 	})
 
-	bare := filepath.Join(t.TempDir(), "sync.git")
-	_, err = gogit.PlainInit(bare, true)
-	require.NoError(t, err)
-	repoURL := "http://localhost" + bare
-	require.NoError(t, db.Create(&gitrepo.GitRepository{ID: "repo-1", Name: "sync-remote", URL: repoURL, AuthType: "none", Enabled: true}).Error)
+	repoURL := newGitOpsRemote(t)
+	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{ID: "repo-1", Name: "sync-remote", URL: repoURL, AuthType: "none", Enabled: true}).Error)
 	pushRemoteCommit(t, git.NewClient(t.TempDir()), repoURL, "seed", files)
 
 	return service, db, projectsDir, testScheduler
@@ -312,7 +330,7 @@ func TestGitOpsSyncService_GetOrCreateProject_RefusesDuplicateOnNameCollision(t 
 	svc, db, projectsDir, _ := setupGitOpsSyncRemoteTestService(t, map[string]string{"docker-compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
 	require.NoError(t, os.MkdirAll(filepath.Join(projectsDir, "Dozzle"), 0o755))
 
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-single-dup",
 		Name:          "Dozzle",
 		EnvironmentID: "0",
@@ -335,20 +353,86 @@ func TestGitOpsSyncService_GetOrCreateProject_RefusesDuplicateOnNameCollision(t 
 	_, statErr := os.Stat(filepath.Join(projectsDir, "Dozzle-1"))
 	require.ErrorIs(t, statErr, os.ErrNotExist, "must not mint a -N duplicate")
 
-	var got projectpkg.GitOpsSync
+	var got projectInternal.GitOpsSync
 	require.NoError(t, db.Where("id = ?", syncRecord.ID).First(&got).Error)
 	assert.False(t, got.AutoSync, "auto-sync should be disabled on broken binding")
+}
+
+func TestGitOpsSyncService_AlwaysRedeploysUnchangedProjectOnExplicitSync(t *testing.T) {
+	ctx := t.Context()
+	svc, db, _, scheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:prod\n"})
+	record, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{
+		Name:           "demo",
+		RepositoryID:   "repo-1",
+		Branch:         "main",
+		ComposePath:    "compose.yaml",
+		AutoSync:       true,
+		RedeployPolicy: types.GitOpsRedeployPolicyNever,
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "success", kit.FromPtr(record.LastSyncStatus))
+	require.NotNil(t, record.Drift)
+	require.NotNil(t, record.Project)
+	require.NotEmpty(t, record.ManagedHashes)
+	changes, known := managedFileChanges(ctx, record.Project.Path, record.ManagedHashes)
+	require.True(t, known)
+	require.Empty(t, changes)
+	require.Equal(t, "in_sync", record.Drift.Status)
+	var reports []types.NotificationDispatchDeployment
+	svc.projectService.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) { reports = append(reports, report) })
+	compose, err := svc.projectService.ResolveProjectComposeFile(ctx, record.Project)
+	require.NoError(t, err)
+	local := []byte("services:\n  app:\n    image: nginx:local\n")
+	require.NoError(t, os.WriteFile(compose, local, 0o600))
+	require.NoError(t, db.Model(record).Updates(map[string]any{
+		"redeploy_policy":       types.GitOpsRedeployPolicyAlways,
+		"pull_image_after_sync": true,
+	}).Error)
+
+	require.Len(t, scheduler.jobs, 1)
+	scheduled := jobcontext.WithExecution(ctx, types.SchedulerRun{Trigger: "scheduled"}, nil)
+	outcome, err := scheduler.jobs[0].Run(scheduled)
+	require.NoError(t, err)
+	require.Equal(t, types.RunStatusSkipped, outcome.Status)
+	require.Contains(t, outcome.Message, "is unchanged")
+	status, err := svc.GetSyncStatus(ctx, GetSyncStatusInput{EnvironmentID: "0", SyncID: record.ID})
+	require.NoError(t, err)
+	require.NotNil(t, status.Drift)
+	assert.Equal(t, "configuration", status.Drift.Status)
+	assert.Equal(t, []string{"Modified: " + filepath.Base(compose)}, status.Drift.Configuration)
+	pushRemoteCommit(t, svc.repoService.Client, record.Repository.URL, "other project", map[string]string{"other/compose.yaml": "services: {}\n"})
+	filtered, err := svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: record.ID, Actor: types.SystemUser, ChangedFilesOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, "No managed files changed", filtered.Message)
+	got, err := os.ReadFile(compose)
+	require.NoError(t, err)
+	assert.Equal(t, local, got)
+	assert.Empty(t, reports)
+
+	// Manual and webhook syncs share this path. The test Docker endpoint rejects the redeploy.
+	_, err = svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: record.ID, Actor: types.SystemUser})
+	require.ErrorIs(t, err, common.ErrRedeployAfterSyncFailed)
+	require.Len(t, reports, 1)
+	assert.Equal(t, "Git Sync", reports[0].Source)
+	assert.NotEmpty(t, reports[0].Failure)
+	stored, err := svc.GetSyncByID(ctx, "0", record.ID)
+	require.NoError(t, err)
+	require.NotNil(t, reports[0].Revision)
+	assert.Equal(t, kit.FromPtr(record.LastSyncCommit), reports[0].Revision.PreviousCommit)
+	assert.Equal(t, kit.FromPtr(stored.LastSyncCommit), reports[0].Revision.Commit)
+	assert.Equal(t, "other project", reports[0].Revision.Message)
+	assert.True(t, stored.PendingRedeploy)
 }
 
 func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
-	require.NoError(t, db.Model(&gitrepo.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
+	require.NoError(t, db.Model(&gitrepoInternal.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
 
 	_, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{Name: "blocked", RepositoryID: "repo-1", Branch: "main", ComposePath: "compose.yaml"}})
 	require.ErrorIs(t, err, errRepositoryDisabled)
 
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-disabled-repo",
 		Name:          "existing",
 		EnvironmentID: "0",
@@ -381,7 +465,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_FailsWhenBoundProjectMissing(t *
 	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"apps/demo/docker-compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
 
 	missingProjectID := "missing-project"
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-missing-bound-project",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -407,13 +491,13 @@ func TestGitOpsSyncService_SyncProjectDirectory_FailsWhenBoundProjectMissing(t *
 	assert.Equal(t, "GitOps project binding broken", result.Message)
 
 	var projectCount int64
-	require.NoError(t, db.Model(&projectpkg.Project{}).Count(&projectCount).Error)
+	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectCount).Error)
 	assert.Zero(t, projectCount)
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, "demo-project"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", syncRecord.ID).Error)
 	assert.False(t, storedSync.AutoSync)
 	require.NotNil(t, storedSync.LastSyncStatus)
@@ -434,7 +518,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_DisablesAutoSyncWhenBoundProject
 	}
 
 	missingProjectID := "missing-project"
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-ambiguous-bound-project",
 		Name:          "radarr-sync",
 		EnvironmentID: "0",
@@ -460,10 +544,10 @@ func TestGitOpsSyncService_SyncProjectDirectory_DisablesAutoSyncWhenBoundProject
 	assert.Equal(t, "GitOps project binding broken", result.Message)
 
 	var projectCount int64
-	require.NoError(t, db.Model(&projectpkg.Project{}).Count(&projectCount).Error)
+	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectCount).Error)
 	assert.Zero(t, projectCount)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", syncRecord.ID).Error)
 	assert.False(t, storedSync.AutoSync)
 	require.NotNil(t, storedSync.LastSyncStatus)
@@ -478,7 +562,7 @@ func TestGitOpsSyncService_GetOrCreateProject_FailsWhenBoundProjectMissing(t *te
 	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"apps/demo/docker-compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
 
 	missingProjectID := "missing-project"
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-file-missing-bound-project",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -502,7 +586,7 @@ func TestGitOpsSyncService_GetOrCreateProject_FailsWhenBoundProjectMissing(t *te
 	assert.False(t, result.Success)
 
 	var projectCount int64
-	require.NoError(t, db.Model(&projectpkg.Project{}).Count(&projectCount).Error)
+	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectCount).Error)
 	assert.Zero(t, projectCount)
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, "demo-project"))
@@ -510,7 +594,7 @@ func TestGitOpsSyncService_GetOrCreateProject_FailsWhenBoundProjectMissing(t *te
 	_, statErr = os.Stat(filepath.Join(projectsDir, "demo-project-1"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", syncRecord.ID).Error)
 	assert.False(t, storedSync.AutoSync)
 	require.NotNil(t, storedSync.LastSyncStatus)
@@ -532,15 +616,15 @@ func TestGitOpsSyncService_GetSyncByID_ReturnsNotFoundError(t *testing.T) {
 func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *testing.T) {
 	ctx := t.Context()
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{}, nil)
-	require.NoError(t, db.AutoMigrate(&environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
 
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:   "env-live",
 		Name: "Live",
 	}).Error)
 	orphanSyncID := "sync-orphan"
 	liveSyncID := "sync-live"
-	require.NoError(t, db.Create(&projectpkg.GitOpsSync{
+	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
 		ID:            orphanSyncID,
 		Name:          "orphan",
 		EnvironmentID: "env-missing",
@@ -549,7 +633,7 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 		ProjectName:   "orphan",
 		SyncInterval:  15,
 	}).Error)
-	require.NoError(t, db.Create(&projectpkg.GitOpsSync{
+	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
 		ID:            liveSyncID,
 		Name:          "live",
 		EnvironmentID: "env-live",
@@ -558,25 +642,25 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 		ProjectName:   "live",
 		SyncInterval:  15,
 	}).Error)
-	require.NoError(t, db.Create(&projectpkg.Project{
+	require.NoError(t, db.Create(&projectInternal.Project{
 		ID:              "project-orphan",
 		Name:            "orphan",
 		Path:            "/tmp/orphan",
-		Status:          projectpkg.ProjectStatusStopped,
+		Status:          projectInternal.ProjectStatusStopped,
 		GitOpsManagedBy: &orphanSyncID,
 	}).Error)
 
 	require.NoError(t, svc.CleanupOrphanedSyncsOnStartup(ctx))
 
 	var orphanCount int64
-	require.NoError(t, db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", orphanSyncID).Count(&orphanCount).Error)
+	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", orphanSyncID).Count(&orphanCount).Error)
 	require.Zero(t, orphanCount)
 
 	var liveCount int64
-	require.NoError(t, db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", liveSyncID).Count(&liveCount).Error)
+	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", liveSyncID).Count(&liveCount).Error)
 	require.EqualValues(t, 1, liveCount)
 
-	var project projectpkg.Project
+	var project projectInternal.Project
 	require.NoError(t, db.First(&project, "id = ?", "project-orphan").Error)
 	require.Nil(t, project.GitOpsManagedBy)
 }
@@ -585,13 +669,13 @@ func TestGitOpsSyncService_RegisterAutoSyncJobsOnStartup_SkipsOrphans(t *testing
 	ctx := t.Context()
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler, newGitOpsAdmissionGateForTest(t))
-	require.NoError(t, db.AutoMigrate(&environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
 
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:   "env-live",
 		Name: "Live",
 	}).Error)
-	require.NoError(t, db.Create(&projectpkg.GitOpsSync{
+	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
 		ID:            "sync-orphan",
 		Name:          "orphan",
 		EnvironmentID: "env-missing",
@@ -602,7 +686,7 @@ func TestGitOpsSyncService_RegisterAutoSyncJobsOnStartup_SkipsOrphans(t *testing
 		SyncInterval:  15,
 	}).Error)
 	now := time.Now()
-	require.NoError(t, db.Create(&projectpkg.GitOpsSync{
+	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
 		ID:            "sync-live",
 		Name:          "live",
 		EnvironmentID: "env-live",
@@ -625,7 +709,7 @@ func TestGitOpsSyncService_DeleteSync_DeletesStaleProjectReference(t *testing.T)
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{}, nil)
 	missingProjectID := "missing-project"
 
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-delete-stale-project",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -640,7 +724,7 @@ func TestGitOpsSyncService_DeleteSync_DeletesStaleProjectReference(t *testing.T)
 	require.NoError(t, svc.DeleteSync(ctx, "0", syncRecord.ID, SyncDelete{}))
 
 	var count int64
-	require.NoError(t, db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&count).Error)
+	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&count).Error)
 	assert.Zero(t, count)
 }
 
@@ -649,7 +733,7 @@ func TestGitOpsSyncService_DeleteSync_SucceedsWhenEnvironmentMismatched(t *testi
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler, newGitOpsAdmissionGateForTest(t))
 
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-env-mismatch",
 		Name:          "corrupt-sync",
 		EnvironmentID: "5",
@@ -661,7 +745,7 @@ func TestGitOpsSyncService_DeleteSync_SucceedsWhenEnvironmentMismatched(t *testi
 	require.NoError(t, svc.DeleteSync(ctx, "0", syncRecord.ID, SyncDelete{}))
 
 	var count int64
-	require.NoError(t, db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&count).Error)
+	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&count).Error)
 	assert.Zero(t, count)
 	assert.Contains(t, scheduler.removed, entityjobs.GitOpsSyncJobPrefix+syncRecord.ID)
 }
@@ -671,7 +755,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{}, nil)
 
 	syncID := "sync-orphan-flag"
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            syncID,
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -680,7 +764,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 	}
 	require.NoError(t, db.Create(syncRecord).Error)
 
-	managed := &projectpkg.Project{
+	managed := &projectInternal.Project{
 		ID:              "proj-managed",
 		Name:            "managed",
 		Path:            filepath.Join(t.TempDir(), "managed"),
@@ -690,7 +774,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 
 	require.NoError(t, svc.DeleteSync(ctx, "0", syncID, SyncDelete{}))
 
-	var got projectpkg.Project
+	var got projectInternal.Project
 	require.NoError(t, db.Where("id = ?", managed.ID).First(&got).Error)
 	assert.Nil(t, got.GitOpsManagedBy)
 }
@@ -699,13 +783,13 @@ func TestGitOpsSyncWorkflow_UnregistersMissingSync(t *testing.T) {
 	ctx := t.Context()
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler, newGitOpsAdmissionGateForTest(t))
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
 	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
 
-	outcome, err := harness.Engine.Run(ctx, svc.syncWorkflow, syncTarget{EnvironmentID: "0", SyncID: "ghost-sync"}, activitylib.StartRequest{}, nil)
+	outcome, err := harness.Engine.Run(ctx, svc.syncWorkflow, syncTarget{EnvironmentID: "0", SyncID: "ghost-sync"}, activity.StartRequest{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, types.RunStatusSkipped, outcome.Status)
 	assert.Contains(t, scheduler.removed, entityjobs.GitOpsSyncJobPrefix+"ghost-sync")
@@ -743,7 +827,7 @@ func TestGitOpsSyncService_CleanupLeakedCloneDirsOnStartup_RemovesAll(t *testing
 	svc, _, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{}, nil)
 
 	workDir := t.TempDir()
-	svc.repoService = &gitrepo.GitRepositoryService{Client: git.NewClient(workDir)}
+	svc.repoService = &gitrepoInternal.GitRepositoryService{Client: git.NewClient(workDir)}
 
 	cloneDirs := []string{
 		filepath.Join(workDir, "gitops-stale"),
@@ -797,7 +881,7 @@ func TestGitOpsSyncService_ReconcileDirectorySyncProjectsOnStartup_SkipsAmbiguou
 	}
 
 	missingProjectID := "missing-project"
-	syncRecord := &projectpkg.GitOpsSync{
+	syncRecord := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-ambiguous",
 		Name:          "radarr-sync",
 		EnvironmentID: "0",
@@ -812,10 +896,10 @@ func TestGitOpsSyncService_ReconcileDirectorySyncProjectsOnStartup_SkipsAmbiguou
 	require.NoError(t, svc.ReconcileDirectorySyncProjectsOnStartup(ctx))
 
 	var projectsCount int64
-	require.NoError(t, db.Model(&projectpkg.Project{}).Count(&projectsCount).Error)
+	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectsCount).Error)
 	assert.Zero(t, projectsCount)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", syncRecord.ID).Error)
 	require.NotNil(t, storedSync.ProjectID)
 	assert.Equal(t, "missing-project", *storedSync.ProjectID)
@@ -850,28 +934,24 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 	settingsSvc, err := newGitOpsSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "gitSyncMaxFiles", 200))
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "gitSyncMaxTotalSizeMb", 30))
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "gitSyncMaxBinarySizeMb", 5))
-
 	svc := &GitOpsSyncService{settingsService: settingsSvc}
 
-	t.Run("preserves sync-specific limits when they exceed settings", func(t *testing.T) {
-		syncRecord := &projectpkg.GitOpsSync{
-			MaxSyncFiles:      500,
-			MaxSyncTotalSize:  50 * 1024 * 1024,
-			MaxSyncBinarySize: 10 * 1024 * 1024,
+	t.Run("preserves sync-specific limits above the defaults", func(t *testing.T) {
+		syncRecord := &projectInternal.GitOpsSync{
+			MaxSyncFiles:      1000,
+			MaxSyncTotalSize:  100 * 1024 * 1024,
+			MaxSyncBinarySize: 20 * 1024 * 1024,
 		}
 
 		maxFiles, maxTotalSize, maxBinarySize := svc.getEffectiveSyncLimits(ctx, syncRecord)
 
-		require.Equal(t, 500, maxFiles)
-		require.Equal(t, int64(50*1024*1024), maxTotalSize)
-		require.Equal(t, int64(10*1024*1024), maxBinarySize)
+		require.Equal(t, 1000, maxFiles)
+		require.Equal(t, int64(100*1024*1024), maxTotalSize)
+		require.Equal(t, int64(20*1024*1024), maxBinarySize)
 	})
 
-	t.Run("preserves sync-specific limits when they are below settings", func(t *testing.T) {
-		syncRecord := &projectpkg.GitOpsSync{
+	t.Run("preserves sync-specific limits below the defaults", func(t *testing.T) {
+		syncRecord := &projectInternal.GitOpsSync{
 			MaxSyncFiles:      75,
 			MaxSyncTotalSize:  8 * 1024 * 1024,
 			MaxSyncBinarySize: 2 * 1024 * 1024,
@@ -884,8 +964,8 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 		require.Equal(t, int64(2*1024*1024), maxBinarySize)
 	})
 
-	t.Run("zero disables sync limits", func(t *testing.T) {
-		syncRecord := &projectpkg.GitOpsSync{
+	t.Run("explicit agent defaults override unlimited syncs", func(t *testing.T) {
+		syncRecord := &projectInternal.GitOpsSync{
 			MaxSyncFiles:      0,
 			MaxSyncTotalSize:  0,
 			MaxSyncBinarySize: 0,
@@ -896,6 +976,18 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 		require.Equal(t, 0, maxFiles)
 		require.Equal(t, int64(0), maxTotalSize)
 		require.Equal(t, int64(0), maxBinarySize)
+
+		require.NoError(t, settingsSvc.UpdateSettings(ctx, types.SettingsUpdate{
+			"gitSyncMaxFiles":        "500",
+			"gitSyncMaxTotalSizeMb":  "50",
+			"gitSyncMaxBinarySizeMb": "10",
+		}))
+		maxFiles, maxTotalSize, maxBinarySize = svc.getEffectiveSyncLimits(ctx, syncRecord)
+		require.Equal(t, 500, maxFiles)
+		require.Equal(t, int64(50<<20), maxTotalSize)
+		require.Equal(t, int64(10<<20), maxBinarySize)
+		_, _, binary := svc.getEffectiveSyncLimits(ctx, &projectInternal.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+		require.Zero(t, binary)
 	})
 
 	t.Run("environment variables override stored sync limits", func(t *testing.T) {
@@ -906,7 +998,7 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 		require.NoError(t, svcErr)
 		svcEnv := &GitOpsSyncService{settingsService: settingsSvcEnv}
 
-		syncRecord := &projectpkg.GitOpsSync{
+		syncRecord := &projectInternal.GitOpsSync{
 			MaxSyncFiles:      500,
 			MaxSyncTotalSize:  50 * 1024 * 1024,
 			MaxSyncBinarySize: 10 * 1024 * 1024,
@@ -927,7 +1019,7 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 		require.NoError(t, svcErr)
 		svcEnv := &GitOpsSyncService{settingsService: settingsSvcEnv}
 
-		syncRecord := &projectpkg.GitOpsSync{
+		syncRecord := &projectInternal.GitOpsSync{
 			MaxSyncFiles:      75,
 			MaxSyncTotalSize:  8 * 1024 * 1024,
 			MaxSyncBinarySize: 2 * 1024 * 1024,
@@ -1022,7 +1114,7 @@ func TestValidateLifecycleConfig_AcceptsScriptWithDefaultRunnerImageOnCreate(t *
 
 func TestValidateLifecycleConfig_AcceptsScriptWithExistingRunnerImageOnUpdate(t *testing.T) {
 	svc, ctx := setupLifecycleValidationService(t)
-	existing := &projectpkg.GitOpsSync{SyncDirectory: true}
+	existing := &projectInternal.GitOpsSync{SyncDirectory: true}
 	existing.PreDeployRunnerImage = new("alpine:latest")
 	require.NoError(t, svc.validateLifecycleConfig(ctx, existing, lifecycleConfigInput{
 		scriptPath: new("scripts/deploy.sh"),
@@ -1085,7 +1177,7 @@ func TestValidateLifecycleConfig_RejectsRelativeMountTarget(t *testing.T) {
 
 func TestValidateLifecycleConfig_AllowsClearingScriptWithoutImage(t *testing.T) {
 	svc, ctx := setupLifecycleValidationService(t)
-	existing := &projectpkg.GitOpsSync{}
+	existing := &projectInternal.GitOpsSync{}
 	existing.PreDeployScriptPath = new("scripts/old.sh")
 	existing.PreDeployRunnerImage = new("alpine:latest")
 	require.NoError(t, svc.validateLifecycleConfig(ctx, existing, lifecycleConfigInput{
@@ -1135,7 +1227,7 @@ func TestValidateLifecycleConfig_RejectsLifecycleHookForSwarmStack(t *testing.T)
 
 func TestValidateLifecycleConfig_RejectsSwarmTargetChangeWithExistingLifecycleHook(t *testing.T) {
 	svc, ctx := setupLifecycleValidationService(t)
-	existing := &projectpkg.GitOpsSync{TargetType: "project", SyncDirectory: true}
+	existing := &projectInternal.GitOpsSync{TargetType: "project", SyncDirectory: true}
 	existing.PreDeployScriptPath = new("scripts/deploy.sh")
 	existing.PreDeployRunnerImage = new("alpine:latest")
 	err := svc.validateLifecycleConfig(ctx, existing, lifecycleConfigInput{
@@ -1151,7 +1243,7 @@ func TestValidateLifecycleConfig_RejectsSwarmTargetChangeWithExistingLifecycleHo
 
 func TestValidateLifecycleConfig_AcceptsScriptWhenExistingSyncHasSyncDirectory(t *testing.T) {
 	svc, ctx := setupLifecycleValidationService(t)
-	existing := &projectpkg.GitOpsSync{SyncDirectory: true}
+	existing := &projectInternal.GitOpsSync{SyncDirectory: true}
 	require.NoError(t, svc.validateLifecycleConfig(ctx, existing, lifecycleConfigInput{
 		scriptPath:  new("scripts/deploy.sh"),
 		runnerImage: new("alpine:latest"),
@@ -1160,7 +1252,7 @@ func TestValidateLifecycleConfig_AcceptsScriptWhenExistingSyncHasSyncDirectory(t
 
 func TestValidateLifecycleConfig_RejectsSyncDirectoryToggleOffWhileScriptStillSet(t *testing.T) {
 	svc, ctx := setupLifecycleValidationService(t)
-	existing := &projectpkg.GitOpsSync{SyncDirectory: true}
+	existing := &projectInternal.GitOpsSync{SyncDirectory: true}
 	existing.PreDeployScriptPath = new("scripts/deploy.sh")
 	existing.PreDeployRunnerImage = new("alpine:latest")
 	err := svc.validateLifecycleConfig(ctx, existing, lifecycleConfigInput{
@@ -1186,12 +1278,6 @@ func TestRedeployAfterSyncFailedError_FormatAndUnwrap(t *testing.T) {
 func (s *gitOpsSyncTestScheduler) Submit(_ context.Context, request types.SchedulerRequest) (types.SchedulerRun, error) {
 	s.submitted = append(s.submitted, request)
 	return types.SchedulerRun{ID: request.RunID, JobID: request.JobID, EnvironmentID: request.EnvironmentID, Status: types.RunStatusQueued}, nil
-}
-
-func installBackupTestTransport() {
-	installBackupTestTransportOnce.Do(func() {
-		client.InstallProtocol("http", server.NewClient(server.NewFilesystemLoader(osfs.New("/"))))
-	})
 }
 
 func (s *gitOpsBackupTestScheduler) AddJob(_ context.Context, job types.SchedulerJob) error {
@@ -1236,17 +1322,16 @@ func (s *gitOpsBackupTestScheduler) submitCount() int {
 
 func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	t.Helper()
-	installBackupTestTransport()
 
 	ctx := t.Context()
 	db := setupGitOpsProjectTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&projectpkg.GitOpsSync{},
-		&projectpkg.ProjectTag{},
-		&gitrepo.GitRepository{},
-		&environment.Environment{},
-		&activity.Activity{},
-		&activity.ActivityMessage{},
+		&projectInternal.GitOpsSync{},
+		&projectInternal.ProjectTag{},
+		&gitrepoInternal.GitRepository{},
+		&environmentInternal.Environment{},
+		&activityInternal.Activity{},
+		&activityInternal.ActivityMessage{},
 		&registryInternal.ContainerRegistry{},
 	))
 
@@ -1256,20 +1341,26 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-	eventService := event.NewEventService(db, loadTestConfig(t), nil)
+	eventService := eventInternal.NewEventService(db, loadTestConfig(t), nil)
 	dockerService := newGitOpsTestDockerService(t, settingsService)
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 	})
-	imageService := image.NewImageService(image.ImageServiceParams{
+	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:              db,
 		DockerService:   dockerService,
 		EventService:    eventService,
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
-	buildService, err := build.NewBuildService(build.BuildServiceParams{
+	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
+	buildService, err := buildInternal.NewBuildService(buildInternal.BuildServiceParams{
 		DB:              db,
 		LocalSettings:   settingsService,
 		DockerService:   dockerService,
@@ -1278,7 +1369,7 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		EventService:    eventService,
 	})
 	require.NoError(t, err)
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+	projectService := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:                       db,
 		SettingsService:          settingsService,
 		EventService:             eventService,
@@ -1286,7 +1377,7 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		ImageService:             imageService,
 		ContainerRegistryService: registryService,
 		BuildService:             buildService,
-		LifecycleService: projectpkg.NewLifecycleService(projectpkg.LifecycleServiceParams{
+		LifecycleService: projectInternal.NewLifecycleService(projectInternal.LifecycleServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 			EventService:    eventService,
@@ -1309,16 +1400,13 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		Admission:       newGitOpsAdmissionGateForTest(t),
 	})
 	// The test scheduler runs submitted jobs inline, which runs the sync workflow.
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, service.RegisterWorkflows(harness.Engine))
 	harness.Start(t)
 
-	bare := filepath.Join(t.TempDir(), "backups.git")
-	_, err = gogit.PlainInit(bare, true)
-	require.NoError(t, err)
-	repoURL := "http://localhost" + bare
+	repoURL := newGitOpsRemote(t)
 
-	require.NoError(t, db.Create(&gitrepo.GitRepository{
+	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
 		ID:       "repo-backup",
 		Name:     "backup-remote",
 		URL:      repoURL,
@@ -1330,12 +1418,12 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	writeBackupProjectFile(t, projectPath, "compose.yaml", "services:\n  app:\n    image: nginx:1.27-alpine\n")
 
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:      "proj-backup",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
 		Path:    projectPath,
-		Status:  projectpkg.ProjectStatusStopped,
+		Status:  projectInternal.ProjectStatusStopped,
 	}
 	require.NoError(t, db.Create(project).Error)
 
@@ -1358,7 +1446,7 @@ func writeBackupProjectFile(t *testing.T, root, relative, content string) {
 	require.NoError(t, os.WriteFile(target, []byte(content), 0o644))
 }
 
-func (e *backupTestEnv) createBackup(t *testing.T, req types.GitOpsSync) *projectpkg.GitOpsSync {
+func (e *backupTestEnv) createBackup(t *testing.T, req types.GitOpsSync) *projectInternal.GitOpsSync {
 	t.Helper()
 	req.Name = cmp.Or(req.Name, "demo-backup")
 	req.RepositoryID = cmp.Or(req.RepositoryID, "repo-backup")
@@ -1374,9 +1462,9 @@ func (e *backupTestEnv) createBackup(t *testing.T, req types.GitOpsSync) *projec
 	return syncRecord
 }
 
-func (e *backupTestEnv) reload(t *testing.T, id string) *projectpkg.GitOpsSync {
+func (e *backupTestEnv) reload(t *testing.T, id string) *projectInternal.GitOpsSync {
 	t.Helper()
-	var syncRecord projectpkg.GitOpsSync
+	var syncRecord projectInternal.GitOpsSync
 	require.NoError(t, e.db.Where("id = ?", id).First(&syncRecord).Error)
 	return &syncRecord
 }
@@ -1402,7 +1490,7 @@ func pushRemoteCommit(t *testing.T, remote *git.Client, repoURL, message string,
 	auth := git.AuthConfig{AuthType: "none"}
 	checkout, err := remote.CheckoutForWrite(t.Context(), repoURL, "main", auth)
 	require.NoError(t, err)
-	defer func() { _ = os.RemoveAll(checkout.RepoPath) }()
+	defer remote.DiscardCheckout(t.Context(), checkout)
 
 	request := git.CommitRequest{Message: message, AuthorName: "Other", AuthorEmail: "other@localhost"}
 	for path, content := range files {
@@ -1456,7 +1544,7 @@ func TestGitOpsBackup_FirstRunPushesSelectedFiles(t *testing.T) {
 	assert.Contains(t, string(composeBytes), "nginx:1.27-alpine")
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "app.conf"))
 
-	assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", backup.LegacyBackupManifestFileName))
+	assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", backup.LegacyBackupManifestFileName))
 
 	snapshot := stored.BackupSnapshot()
 	assert.Len(t, snapshot, 2)
@@ -1516,7 +1604,7 @@ func TestGitOpsBackup_AddsAndRemovesFilesAndKeepsUnrelatedRemoteFiles(t *testing
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "scripts", "run.sh"))
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "app.conf"))
 	assert.FileExists(t, filepath.Join(repoPath, "docs", "readme.md"))
-	assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "extra.conf"))
+	assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "config", "extra.conf"))
 }
 
 func TestGitOpsBackup_EnvFilesOnlyIncludedWhenListedExplicitly(t *testing.T) {
@@ -1541,12 +1629,12 @@ func TestGitOpsBackup_EnvFilesOnlyIncludedWhenListedExplicitly(t *testing.T) {
 			repoPath := env.checkoutRemote(t)
 			assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "compose.yaml"))
 			assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "app.conf"))
-			assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "config", ".env"))
-			assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "staging.env"))
+			assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "config", ".env"))
+			assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "config", "staging.env"))
 			if test.wantEnvFile {
 				assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
 			} else {
-				assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
+				assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
 			}
 		})
 	}
@@ -1623,7 +1711,7 @@ func TestGitOpsBackup_AdoptsMatchingRemoteWithoutSnapshot(t *testing.T) {
 	syncRecord := env.createBackup(t, types.GitOpsSync{})
 	head := env.remoteHead(t)
 
-	require.NoError(t, env.db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", syncRecord.ID).
+	require.NoError(t, env.db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).
 		Update("last_backup_snapshot", nil).Error)
 
 	result, err := env.service.PerformSync(t.Context(), SyncRequest{
@@ -1677,7 +1765,7 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 			name: "project deployed from git",
 			mutate: func(t *testing.T, env *backupTestEnv) {
 				t.Helper()
-				require.NoError(t, env.db.Model(&projectpkg.Project{}).Where("id = ?", env.project.ID).
+				require.NoError(t, env.db.Model(&projectInternal.Project{}).Where("id = ?", env.project.ID).
 					Update("gitops_managed_by", "sync-deploy").Error)
 			},
 			wantErr: common.ErrConflict,
@@ -1695,12 +1783,12 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 			name: "overlapping destination on the same branch",
 			mutate: func(t *testing.T, env *backupTestEnv) {
 				t.Helper()
-				other := &projectpkg.Project{
+				other := &projectInternal.Project{
 					ID:      "proj-other",
 					Name:    "other-project",
 					DirName: new("other-project"),
 					Path:    filepath.Join(env.projectsDir, "other-project"),
-					Status:  projectpkg.ProjectStatusStopped,
+					Status:  projectInternal.ProjectStatusStopped,
 				}
 				writeBackupProjectFile(t, other.Path, "compose.yaml", "services: {}\n")
 				require.NoError(t, env.db.Create(other).Error)
@@ -1810,17 +1898,14 @@ func TestGitOpsBackup_SaveSignalMarksPendingAndRunsAfterDebounce(t *testing.T) {
 	writeBackupProjectFile(t, env.projectPath, "compose.yaml", "services:\n  app:\n    image: nginx:1.29-alpine\n")
 	env.service.projectService.FilesChanged.Publish(env.project.ID)
 
+	// The in-memory Git remote cannot list refs concurrently with a push.
 	require.Eventually(t, func() bool {
-		head, exists, err := env.remote.RemoteBranchHead(t.Context(), env.repoURL, "main", git.AuthConfig{AuthType: "none"})
-		return err == nil && exists && head != firstHead
+		stored := env.reload(t, syncRecord.ID)
+		return kit.FromPtr(stored.LastSyncStatus) == "success" && !stored.BackupPending &&
+			stored.LastSyncCommit != nil && *stored.LastSyncCommit != firstHead
 	}, 5*time.Second, 25*time.Millisecond)
 	require.Positive(t, env.scheduler.submitCount())
 	require.NotEqual(t, firstHead, env.remoteHead(t))
-
-	require.Eventually(t, func() bool {
-		stored := env.reload(t, syncRecord.ID)
-		return stored.LastSyncStatus != nil && *stored.LastSyncStatus == "success" && !stored.BackupPending
-	}, 5*time.Second, 25*time.Millisecond)
 
 	stored := env.reload(t, syncRecord.ID)
 	require.NotNil(t, stored.LastBackupAt)
@@ -1862,7 +1947,7 @@ func TestGitOpsBackup_ReconcileInterruptedBackupsOnStartup(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := env.createBackup(t, types.GitOpsSync{})
 
-	require.NoError(t, env.db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", syncRecord.ID).
+	require.NoError(t, env.db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).
 		Update("last_sync_status", backup.BackupStatusRunning).Error)
 
 	require.NoError(t, env.service.ReconcileInterruptedBackupsOnStartup(t.Context()))
@@ -1885,7 +1970,7 @@ func TestGitOpsBackup_DeletingProjectRemovesBackupSync(t *testing.T) {
 	}, types.SystemUser))
 
 	var remaining int64
-	require.NoError(t, env.db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&remaining).Error)
+	require.NoError(t, env.db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&remaining).Error)
 	assert.Zero(t, remaining)
 }
 
@@ -1911,7 +1996,7 @@ func TestGitOpsDeploy_LinksExistingProject(t *testing.T) {
 	require.Equal(t, env.project.ID, *created.ProjectID)
 	require.Equal(t, env.project.Name, created.ProjectName)
 
-	var project projectpkg.Project
+	var project projectInternal.Project
 	require.NoError(t, env.db.Where("id = ?", env.project.ID).First(&project).Error)
 	require.NotNil(t, project.GitOpsManagedBy)
 	require.Equal(t, created.ID, *project.GitOpsManagedBy)
@@ -1974,6 +2059,23 @@ func TestGitOpsDeploy_ComposeOverrideAndEnv(t *testing.T) {
 			wantOverride: "services:\n  app:\n    environment:\n      FROM: selected\n",
 		},
 		{
+			name: "directory sync honors the selected docker-compose override",
+			files: map[string]string{
+				"mystack.yaml":                baseCompose,
+				".env":                        "COMPOSE_FILE=mystack.yaml:compose.override.yml\n",
+				"compose.override.yml":        "services:\n  app:\n    environment:\n      FROM: listed\n",
+				"compose.override.yaml":       "services:\n  app:\n    image: nginx:latest\n",
+				"docker-compose.override.yml": "services:\n  app:\n    image: nginx:alpine\n",
+			},
+			request: types.GitOpsSync{
+				ComposePath:         "mystack.yaml",
+				ComposeOverridePath: "docker-compose.override.yml",
+				SyncDirectory:       true,
+				MaxSyncFiles:        4,
+				MaxSyncTotalSize:    200,
+			},
+		},
+		{
 			name: "sync env is merged over the repository env",
 			files: map[string]string{
 				"apps/demo/compose.yaml": baseCompose,
@@ -1997,14 +2099,27 @@ func TestGitOpsDeploy_ComposeOverrideAndEnv(t *testing.T) {
 					Branch:              "main",
 					ComposePath:         tt.request.ComposePath,
 					ComposeOverridePath: tt.request.ComposeOverridePath,
+					SyncDirectory:       tt.request.SyncDirectory,
+					MaxSyncFiles:        tt.request.MaxSyncFiles,
+					MaxSyncTotalSize:    tt.request.MaxSyncTotalSize,
 					EnvContent:          tt.request.EnvContent,
 					ProjectID:           &env.project.ID,
 				},
-				Actor: types.Actor{ID: "user-1", Username: "tester"},
+				Submitted: map[string]bool{"maxSyncFiles": tt.request.MaxSyncFiles > 0, "maxSyncTotalSize": tt.request.MaxSyncTotalSize > 0},
+				Actor:     types.Actor{ID: "user-1", Username: "tester"},
 			})
 			require.NoError(t, err)
 			require.Equal(t, "success", kit.FromPtr(created.LastSyncStatus), kit.FromPtr(created.LastSyncError))
 
+			if tt.request.SyncDirectory {
+				base, detectErr := projects.DetectComposeFile(t.Context(), "", env.projectPath)
+				require.NoError(t, detectErr)
+				loaded, loadErr := projects.LoadComposeProject(t.Context(), projects.LoadOptions{ComposeFile: base, ProjectName: env.project.Name})
+				require.NoError(t, loadErr)
+				assert.Equal(t, "nginx:alpine", loaded.Services["app"].Image)
+				assert.Equal(t, "listed", kit.FromPtr(loaded.Services["app"].Environment["FROM"]))
+				return
+			}
 			overridePath := projects.DetectComposeOverrideFile(t.Context(), env.projectPath)
 			if tt.wantOverride == "" {
 				assert.Empty(t, overridePath)
@@ -2082,11 +2197,6 @@ func TestGitOpsDeploy_ComposeOverrideAndEnvValidation(t *testing.T) {
 			request: types.GitOpsSync{ComposeOverridePath: "apps/demo/compose.yaml"},
 		},
 		{
-			name:    "custom override with project directory sync",
-			field:   "composeOverridePath",
-			request: types.GitOpsSync{ComposeOverridePath: "overrides/prod.yml", SyncDirectory: true},
-		},
-		{
 			name:    "malformed env content",
 			field:   "envContent",
 			request: types.GitOpsSync{EnvContent: new("BROKEN='unterminated\n")},
@@ -2161,7 +2271,7 @@ func TestGitOpsImport_ForwardsDeployAndLifecycleFields(t *testing.T) {
 	require.Empty(t, resp.Errors)
 	require.Equal(t, 2, resp.SuccessCount)
 
-	var full, plain projectpkg.GitOpsSync
+	var full, plain projectInternal.GitOpsSync
 	require.NoError(t, env.db.Where("name = ?", "Media-Server").First(&full).Error)
 	require.NoError(t, env.db.Where("name = ?", "plain").First(&plain).Error)
 
@@ -2291,12 +2401,12 @@ func setupGitOpsDeleteSwarmStackTest(t *testing.T, gate *runs.Admission) (*GitOp
 
 	settingsService, err := newGitOpsSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
-	svc.swarmService = swarm.NewSwarmService(swarm.SwarmServiceParams{
+	svc.swarmService = swarmInternal.NewSwarmService(swarmInternal.SwarmServiceParams{
 		DockerService:   dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(cli),
 		SettingsService: settingsService,
 	})
 
-	require.NoError(t, db.Create(&projectpkg.GitOpsSync{
+	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
 		ID:            "sync-swarm-stack",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -2317,7 +2427,7 @@ func TestGitOpsSyncService_DeleteSync_RemovesSwarmStack(t *testing.T) {
 
 	assert.Equal(t, []string{"/services/svc-1"}, *removed)
 	var count int64
-	require.NoError(t, db.Model(&projectpkg.GitOpsSync{}).Where("id = ?", "sync-swarm-stack").Count(&count).Error)
+	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", "sync-swarm-stack").Count(&count).Error)
 	assert.Zero(t, count)
 }
 
@@ -2372,7 +2482,7 @@ func assertFileContents(t *testing.T, root string, want map[string]string) {
 	for relative, content := range want {
 		target := filepath.Join(root, filepath.FromSlash(relative))
 		if content == "" {
-			assert.NoFileExists(t, target, relative)
+			assert.FileNotExists(t, target, relative)
 			continue
 		}
 		got, err := os.ReadFile(target)
@@ -2607,9 +2717,9 @@ func TestGitOpsBidirectional_RunMergesPerFile(t *testing.T) {
 
 			repoPath := env.checkoutRemote(t)
 			assertFileContents(t, filepath.Join(repoPath, "backups", "demo"), test.wantRemote)
-			assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "notes", "local.txt"))
+			assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "notes", "local.txt"))
 			if test.remote[".env"] == "" {
-				assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
+				assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
 			}
 			assert.Equal(t, test.wantNewHead, env.remoteHead(t) != headBefore)
 			assertExecutableFiles(t, test.wantExecutable, env.projectPath, filepath.Join(repoPath, "backups", "demo"))
@@ -2619,7 +2729,7 @@ func TestGitOpsBidirectional_RunMergesPerFile(t *testing.T) {
 			assert.False(t, stored.PendingRedeploy)
 			assert.False(t, stored.BackupPending)
 			assert.Equal(t, kit.Ternary(test.wantConflict, types.GitOpsBackupStateNeedsAttention, types.GitOpsBackupStateBackedUp), stored.BackupState())
-			var project projectpkg.Project
+			var project projectInternal.Project
 			require.NoError(t, env.db.Where("id = ?", env.project.ID).First(&project).Error)
 			assert.Equal(t, env.projectPath, project.Path)
 			assert.Equal(t, syncRecord.ID, kit.FromPtr(project.GitOpsManagedBy))
@@ -2636,6 +2746,61 @@ func TestGitOpsBidirectional_RunMergesPerFile(t *testing.T) {
 			require.NoError(t, err, "second run")
 			assert.True(t, rerun.Success, "second run")
 			assert.Equal(t, headAfter, env.remoteHead(t), "second run")
+		})
+	}
+}
+
+func TestGitOpsBidirectional_ReplansWhenRemoteChangesAfterPull(t *testing.T) {
+	for _, test := range []struct {
+		remote   map[string]string
+		name     string
+		conflict bool
+	}{
+		{name: "disjoint edits", remote: map[string]string{"app.conf": "second\n"}},
+		{name: "conflict after pull", remote: map[string]string{"compose.yaml": "services: {}\n"}, conflict: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			env := setupGitOpsBackupTestService(t)
+			writeBackupProjectFile(t, env.projectPath, "app.conf", "initial\n")
+			record := env.createBackup(t, types.GitOpsSync{
+				Mode:              types.GitOpsSyncModeBidirectional,
+				BackupPaths:       []string{"app.conf"},
+				RedeployAfterSync: test.conflict,
+			})
+			pushRemoteBackupFiles(t, env, "first edit", map[string]string{"app.conf": "first\n"}, nil)
+			pulledCommit := env.remoteHead(t)
+			compose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+			writeBackupProjectFile(t, env.projectPath, "compose.yaml", compose)
+
+			var once sync.Once
+			require.NoError(t, env.db.Callback().Update().After("gorm:update").Register("test:advance_remote", func(tx *gorm.DB) {
+				updates, _ := tx.Statement.Dest.(map[string]any)
+				if updates["last_sync_status"] == backup.BackupStatusRunning {
+					once.Do(func() {
+						pushRemoteBackupFiles(t, env, "second edit", test.remote, nil)
+					})
+				}
+			}))
+
+			result, err := env.service.PerformSync(t.Context(), SyncRequest{
+				EnvironmentID: "0",
+				SyncID:        record.ID,
+				Actor:         types.SystemUser,
+			})
+			if test.conflict {
+				assert.ErrorIs(t, err, common.ErrConflict)
+				// The fixture has no Docker daemon, so a redeploy attempt returns this error.
+				assert.ErrorIs(t, err, common.ErrRedeployAfterSyncFailed)
+				assert.Equal(t, pulledCommit, kit.FromPtr(env.reload(t, record.ID).LastSyncCommit))
+				assertFileContents(t, env.projectPath, map[string]string{"app.conf": "first\n", "compose.yaml": compose})
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, result.Success)
+			want := map[string]string{"app.conf": "second\n", "compose.yaml": compose}
+			assertFileContents(t, env.projectPath, want)
+			assertFileContents(t, filepath.Join(env.checkoutRemote(t), "backups", "demo"), want)
+			assert.Equal(t, env.remoteHead(t), kit.FromPtr(env.reload(t, record.ID).LastSyncCommit))
 		})
 	}
 }
@@ -2801,11 +2966,27 @@ func TestGitOpsBidirectional_CountsAndFilters(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
 
-	syncs, _, counts, err := env.service.GetSyncsPaginated(t.Context(), "0", pagination.QueryParams{
+	syncQueries := 0
+	countQuery := func(tx *gorm.DB) {
+		if tx.Statement.Table == syncRecord.TableName() {
+			syncQueries++
+		}
+	}
+	require.NoError(t, env.db.Callback().Row().Before("gorm:row").Register("count_sync_rows", countQuery))
+	require.NoError(t, env.db.Callback().Query().Before("gorm:query").Register("count_sync_queries", countQuery))
+
+	syncs, page, counts, err := env.service.GetSyncsPaginated(t.Context(), "0", pagination.QueryParams{
 		Filters: map[string]string{"mode": types.GitOpsSyncModeBidirectional},
 		Params:  pagination.Params{Limit: 20},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, 2, syncQueries, "one status aggregate and one page query")
+	assert.Equal(t, pagination.Response{
+		TotalPages:   1,
+		TotalItems:   1,
+		CurrentPage:  1,
+		ItemsPerPage: 20,
+	}, page)
 	require.Len(t, syncs, 1)
 	assert.Equal(t, syncRecord.ID, syncs[0].ID)
 	assert.Equal(t, types.GitOpsSyncCounts{
@@ -2814,6 +2995,36 @@ func TestGitOpsBidirectional_CountsAndFilters(t *testing.T) {
 		SuccessfulSyncs:    1,
 		BidirectionalSyncs: 1,
 	}, counts)
+}
+
+func TestGitOpsSync_StorageLimitsApplyToExistingDirectorySync(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("ARCANE_GIT_SYNC_MAX_FILES", "")
+	env := setupGitOpsBackupTestService(t)
+	pushRemoteCommit(t, env.remote, env.repoURL, "seed", map[string]string{
+		"app/compose.yaml": "services:\n  app:\n    image: nginx:alpine\n",
+		"app/notes.txt":    "synced\n",
+	})
+	require.NoError(t, env.service.settingsService.UpdateSettings(ctx, types.SettingsUpdate{"gitSyncMaxFiles": "1"}))
+	created, err := env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:          "limited",
+			RepositoryID:  "repo-backup",
+			Branch:        "main",
+			ComposePath:   "app/compose.yaml",
+			SyncDirectory: true,
+			ProjectID:     &env.project.ID,
+		},
+		Actor: types.SystemUser,
+	})
+	require.NoError(t, err)
+	require.Contains(t, kit.FromPtr(created.LastSyncError), "file count limit exceeded (max 1 files)")
+
+	require.NoError(t, env.service.settingsService.UpdateSettings(ctx, types.SettingsUpdate{"gitSyncMaxFiles": "10000"}))
+	_, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: created.ID, Actor: types.SystemUser})
+	require.NoError(t, err)
+	assertFileContents(t, env.projectPath, map[string]string{"notes.txt": "synced\n"})
+	require.Equal(t, 1, env.reload(t, created.ID).MaxSyncFiles)
 }
 
 func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {
@@ -2879,7 +3090,7 @@ func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {
 			assert.Equal(t, env.project.Name, created.ProjectName)
 			assert.Equal(t, "success", kit.FromPtr(env.reload(t, created.ID).LastSyncStatus))
 
-			var stored []projectpkg.Project
+			var stored []projectInternal.Project
 			require.NoError(t, env.db.Find(&stored).Error)
 			require.Len(t, stored, 1)
 			assert.Equal(t, env.projectPath, stored[0].Path)
@@ -2890,6 +3101,109 @@ func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestGitOpsBidirectional_BranchSwitchPullsDescendantBranch(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.28-alpine\n"
+	auth := git.AuthConfig{AuthType: "none"}
+	checkout, err := env.remote.CheckoutForWrite(t.Context(), env.repoURL, "feature", auth)
+	require.NoError(t, err)
+	defer env.remote.DiscardCheckout(t.Context(), checkout)
+	_, _, err = env.remote.CommitAndPush(t.Context(), checkout, git.CommitRequest{
+		Message:     "edited on feature",
+		AuthorName:  "Other",
+		AuthorEmail: "other@localhost",
+		Files:       []git.CommitFile{{Path: "backups/demo/compose.yaml", Content: []byte(remoteCompose)}},
+	}, auth)
+	require.NoError(t, err)
+
+	_, err = env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	_, err = env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assertFileContents(t, env.projectPath, map[string]string{"compose.yaml": remoteCompose})
+}
+
+func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+	before := env.reload(t, syncRecord.ID)
+	require.NotNil(t, before.LastBackupSnapshot)
+	require.Equal(t, "main", before.Branch)
+
+	// Transient remote failure: unreachable repository fails the branch switch without wiping the baseline.
+	require.NoError(t, env.db.Model(&gitrepoInternal.GitRepository{}).
+		Where("id = ?", "repo-backup").
+		Update("url", env.repoURL+"/missing.git").Error)
+
+	_, err := env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrUnavailable)
+
+	afterUnavailable := env.reload(t, syncRecord.ID)
+	assert.Equal(t, "main", afterUnavailable.Branch)
+	assert.Equal(t, before.LastBackupSnapshot, afterUnavailable.LastBackupSnapshot)
+
+	// Context cancellation during remote check fails the branch switch without wiping the baseline.
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	require.NoError(t, env.db.Model(&gitrepoInternal.GitRepository{}).
+		Where("id = ?", "repo-backup").
+		Update("url", "git://"+ln.Addr().String()+"/backups.git").Error)
+
+	updateCtx, cancelUpdate := context.WithCancel(t.Context())
+	defer cancelUpdate()
+
+	defer func() { _ = ln.Close() }()
+
+	// The connection stays open so only cancellation can end the remote call.
+	returned := make(chan struct{})
+	stoppedByCancel := make(chan bool, 1)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			stoppedByCancel <- false
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		cancelUpdate()
+		select {
+		case <-returned:
+			stoppedByCancel <- true
+		case <-time.After(10 * time.Second):
+			stoppedByCancel <- false
+		}
+	}()
+
+	_, err = env.service.UpdateSync(updateCtx, "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	close(returned)
+	require.True(t, <-stoppedByCancel, "update should return on cancellation while the remote is still connected")
+	require.ErrorIs(t, err, common.ErrTimeout)
+
+	afterCancel := env.reload(t, syncRecord.ID)
+	assert.Equal(t, "main", afterCancel.Branch)
+	assert.Equal(t, before.LastBackupSnapshot, afterCancel.LastBackupSnapshot)
 }
 
 func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
@@ -2940,7 +3254,7 @@ func TestGitOpsSync_RedeployPolicyNeverSkipsRedeploy(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 
 	// Mark the project as running in the DB so a default ("running") policy would attempt a redeploy.
-	require.NoError(t, env.db.Model(&projectpkg.Project{}).Where("id = ?", env.project.ID).Update("status", projectpkg.ProjectStatusRunning).Error)
+	require.NoError(t, env.db.Model(&projectInternal.Project{}).Where("id = ?", env.project.ID).Update("status", projectInternal.ProjectStatusRunning).Error)
 
 	// Conflicting redeployPolicy + redeployAfterSync is rejected.
 	_, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{

@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -26,8 +25,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/activity/children/sweeps"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -38,7 +37,7 @@ import (
 
 type (
 	ActivityService struct {
-		Changes *concurrency.Signal[string]
+		Changes *concurrency.Signal[types.Activity]
 		db      *database.DB
 		pubsub  *pubsub.Service
 		slots   *slots.Service
@@ -50,9 +49,9 @@ type (
 		runningMu sync.Mutex
 	}
 
-	StartActivityRequest         = activitylib.StartRequest
-	UpdateActivityRequest        = activitylib.UpdateRequest
-	AppendActivityMessageRequest = activitylib.AppendMessageRequest
+	StartActivityRequest         = activity.StartRequest
+	UpdateActivityRequest        = activity.UpdateRequest
+	AppendActivityMessageRequest = activity.AppendMessageRequest
 )
 
 const (
@@ -75,8 +74,8 @@ var (
 	}
 )
 
-func NewActivityService(db *database.DB, settingsService *settings.SettingsService) *ActivityService {
-	changes := concurrency.NewSignal[string]()
+func NewActivityService(db *database.DB, settingsService *settingsInternal.SettingsService) *ActivityService {
+	changes := concurrency.NewSignal[types.Activity]()
 	return &ActivityService{
 		Changes: changes,
 		db:      db,
@@ -116,7 +115,7 @@ func (s *ActivityService) RequestCancel(activityID string) bool {
 	if !ok {
 		return false
 	}
-	cancel(activitylib.ErrCanceled)
+	cancel(activity.ErrCanceled)
 	return true
 }
 
@@ -151,19 +150,19 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 		}
 	}
 
-	startedBy := kit.FromPtr(req.StartedBy)
+	startedBy := activity.RecordedActor(ctx, kit.FromPtr(req.StartedBy))
 	model := &Activity{
 		ID:                   req.ID,
 		EnvironmentID:        environmentID,
-		BatchID:              kit.Ternary(req.BatchID != nil, mo.PointerToOption(req.BatchID).ToPointer(), mo.EmptyableToOption(activitylib.ActivityBatchIDFromContext(ctx)).ToPointer()),
+		BatchID:              kit.Ternary(req.BatchID != nil, kit.PointerToOption(req.BatchID).ToPointer(), kit.NonZeroPtr(activity.ActivityBatchIDFromContext(ctx))),
 		Type:                 cmp.Or(req.Type, types.ActivityTypeAutoUpdate),
 		Status:               status,
-		ResourceType:         mo.PointerToOption(req.ResourceType).ToPointer(),
-		ResourceID:           mo.PointerToOption(req.ResourceID).ToPointer(),
-		ResourceName:         mo.PointerToOption(req.ResourceName).ToPointer(),
-		StartedByUserID:      mo.EmptyableToOption(strings.TrimSpace(startedBy.ID)).ToPointer(),
-		StartedByUsername:    mo.EmptyableToOption(strings.TrimSpace(startedBy.Username)).ToPointer(),
-		StartedByDisplayName: mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(startedBy.DisplayName))).ToPointer(),
+		ResourceType:         kit.PointerToOption(req.ResourceType).ToPointer(),
+		ResourceID:           kit.PointerToOption(req.ResourceID).ToPointer(),
+		ResourceName:         kit.PointerToOption(req.ResourceName).ToPointer(),
+		StartedByUserID:      kit.NonZeroPtr(strings.TrimSpace(startedBy.ID)),
+		StartedByUsername:    kit.NonZeroPtr(strings.TrimSpace(startedBy.Username)),
+		StartedByDisplayName: kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(startedBy.DisplayName))),
 		Progress:             clampProgressPtr(req.Progress),
 		Step:                 strings.TrimSpace(req.Step),
 		LatestMessage:        strings.TrimSpace(req.LatestMessage),
@@ -502,7 +501,7 @@ func (s *ActivityService) CompleteActivity(ctx context.Context, activityID strin
 			level = types.ActivityMessageLevelWarning
 		case types.ActivityStatusQueued, types.ActivityStatusRunning, types.ActivityStatusSuccess:
 		}
-		activityCtx := activitylib.ActivityRuntimeContext(ctx, nil)
+		activityCtx := activity.ActivityRuntimeContext(ctx, nil)
 		if _, err := s.AppendMessage(activityCtx, activityID, AppendActivityMessageRequest{
 			Level:   level,
 			Message: finalMessage,
@@ -552,7 +551,7 @@ func (s *ActivityService) CancelActivity(ctx context.Context, environmentID, act
 	}
 
 	requestedBy = cmp.Or(strings.TrimSpace(requestedBy), "a user")
-	writeCtx := activitylib.ActivityRuntimeContext(ctx, nil)
+	writeCtx := activity.ActivityRuntimeContext(ctx, nil)
 	if _, err := s.AppendMessage(writeCtx, activityID, AppendActivityMessageRequest{
 		Level:   types.ActivityMessageLevelWarning,
 		Message: "Cancellation requested by " + requestedBy,
@@ -938,12 +937,12 @@ func activityToDTO(model *Activity) types.Activity {
 		ID:                  model.ID,
 		EnvironmentID:       model.EnvironmentID,
 		SourceEnvironmentID: model.EnvironmentID,
-		BatchID:             mo.PointerToOption(model.BatchID).ToPointer(),
+		BatchID:             kit.PointerToOption(model.BatchID).ToPointer(),
 		Type:                model.Type,
 		Status:              model.Status,
-		ResourceType:        mo.PointerToOption(model.ResourceType).ToPointer(),
-		ResourceID:          mo.PointerToOption(model.ResourceID).ToPointer(),
-		ResourceName:        mo.PointerToOption(model.ResourceName).ToPointer(),
+		ResourceType:        kit.PointerToOption(model.ResourceType).ToPointer(),
+		ResourceID:          kit.PointerToOption(model.ResourceID).ToPointer(),
+		ResourceName:        kit.PointerToOption(model.ResourceName).ToPointer(),
 		Progress:            clampProgressPtr(model.Progress),
 		Step:                model.Step,
 		LatestMessage:       model.LatestMessage,
@@ -959,12 +958,12 @@ func activityToDTO(model *Activity) types.Activity {
 			}
 		}(),
 		StartedAt:  model.StartedAt,
-		EndedAt:    mo.PointerToOption(model.EndedAt).ToPointer(),
-		DurationMs: mo.PointerToOption(model.DurationMs).ToPointer(),
-		Error:      mo.PointerToOption(model.Error).ToPointer(),
+		EndedAt:    kit.PointerToOption(model.EndedAt).ToPointer(),
+		DurationMs: kit.PointerToOption(model.DurationMs).ToPointer(),
+		Error:      kit.PointerToOption(model.Error).ToPointer(),
 		Metadata:   database.JSONFromMap(model.Metadata),
 		CreatedAt:  model.CreatedAt,
-		UpdatedAt:  mo.PointerToOption(model.UpdatedAt).ToPointer(),
+		UpdatedAt:  kit.PointerToOption(model.UpdatedAt).ToPointer(),
 	}
 }
 
@@ -1171,8 +1170,8 @@ func jobActivity(run types.SchedulerRun, name string) Activity {
 		ResourceType:      new("job"),
 		ResourceID:        new(run.JobID),
 		ResourceName:      new(name),
-		StartedByUserID:   mo.EmptyableToOption(run.RequestedBy).ToPointer(),
-		StartedByUsername: mo.EmptyableToOption(run.RequestedBy).ToPointer(),
+		StartedByUserID:   kit.NonZeroPtr(run.RequestedBy),
+		StartedByUsername: kit.NonZeroPtr(run.RequestedBy),
 		StartedAt:         run.CreatedAt,
 		Step:              string(run.Status),
 		LatestMessage:     message,
@@ -1204,44 +1203,40 @@ func normalizeRemoteActivityParams(params pagination.QueryParams) pagination.Que
 	return params
 }
 
-func collectActivityWindow(window int, fetchPage func(start, limit int) ([]types.Activity, int64, error)) ([]types.Activity, int64, error) {
-	if window == -1 {
+func collectActivityWindow(params pagination.Params, fetchPage func(start, limit int) ([]types.Activity, pagination.Response, error)) ([]types.Activity, pagination.Response, error) {
+	if params.Limit == -1 {
 		return fetchPage(0, -1)
 	}
+	window := params.Start + params.Limit
 	var rows []types.Activity
-	var total int64
+	var page pagination.Response
 	for len(rows) < window {
 		limit := min(remoteActivityPageCeiling, window-len(rows))
-		page, pageTotal, err := fetchPage(len(rows), limit)
+		items, metadata, err := fetchPage(len(rows), limit)
 		if err != nil {
-			return nil, 0, err
+			return nil, pagination.Response{}, err
 		}
-		rows = append(rows, page...)
-		total = pageTotal
-		if len(page) < limit {
+		rows = append(rows, items...)
+		page = metadata
+		if len(items) < limit || !page.HasNextPage {
 			break
 		}
 	}
-	return rows, total, nil
+	return rows, page, nil
 }
 
 func (s *ActivityService) ListRemoteActivities(
 	ctx context.Context,
 	environmentID string,
 	remote []types.Activity,
-	remoteTotal int64,
+	remotePage pagination.Response,
 	params pagination.QueryParams,
 ) ([]types.Activity, pagination.Response, error) {
 	params = normalizeRemoteActivityParams(params)
-	window := params.FetchWindow()
-	activities, localTotal, err := collectActivityWindow(window, func(start, limit int) ([]types.Activity, int64, error) {
+	activities, localPage, err := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
 		local := params
 		local.Start, local.Limit = start, limit
-		rows, page, err := s.ListActivitiesPaginated(ctx, environmentID, local)
-		if err != nil {
-			return nil, 0, err
-		}
-		return rows, page.TotalItems, nil
+		return s.ListActivitiesPaginated(ctx, environmentID, local)
 	})
 	if err != nil {
 		return nil, pagination.Response{}, err
@@ -1250,11 +1245,11 @@ func (s *ActivityService) ListRemoteActivities(
 		item.EnvironmentID = environmentID
 		activities = append(activities, item)
 	}
-	total := remoteTotal + localTotal
+	total := max(remotePage.TotalItems, 0) + localPage.TotalItems
 	config := pagination.Config[types.Activity]{SortBindings: []pagination.SortBinding[types.Activity]{{
 		Fn: func(a, b types.Activity) int { return compareActivities(a, b, params) },
 	}}}
-	hasNextPage := params.Limit != -1 && len(activities) > params.Start+params.Limit
+	hasNextPage := remotePage.HasNextPage || localPage.HasNextPage || len(activities) > params.Start+params.Limit
 	pageParams := params
 	pageParams.Order = pagination.SortAsc
 	activities = config.OrderAndPaginate(activities, pageParams)

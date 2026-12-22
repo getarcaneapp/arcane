@@ -25,7 +25,9 @@ export type SidebarStateProps = {
 
 class SidebarState {
 	readonly props: SidebarStateProps;
+	editing = $state(false);
 	open = $derived.by(() => {
+		if (this.editing) return true;
 		if (this.#isTablet.current) return false;
 		return this.props.open() ?? this.#isPinnedState.current;
 	});

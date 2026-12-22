@@ -33,8 +33,8 @@ class S3DestinationService extends BaseAPIService {
 		await this.handleResponse(this.api.post('/backups/s3/test', destination));
 	}
 
-	async delete(id: string): Promise<void> {
-		await this.handleResponse(this.api.delete(`/backups/s3/${id}`));
+	async delete(id: string, localOnly = false): Promise<void> {
+		await this.handleResponse(this.api.delete(`/backups/s3/${id}`, { params: { localOnly } }));
 	}
 }
 

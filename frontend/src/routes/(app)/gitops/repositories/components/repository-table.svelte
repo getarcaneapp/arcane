@@ -28,7 +28,7 @@
 	import type { GitRepository } from '#lib/types/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -71,17 +71,8 @@
 
 	async function handleDeleteSelected(ids: string[]) {
 		bulkConfirmAndRun({
-			ids,
-			title: m.common_remove_title({ resource: `${ids.length} ${m.resource_repository()}(s)` }),
-			message: m.common_remove_message({ resource: `${ids.length} ${m.resource_repository()}(s)` }),
-			confirmLabel: m.common_remove(),
-			destructive: true,
+			...bulkRemoveOptions(ids, m.resource_repository()),
 			run: (id) => gitRepositoryService.deleteRepository(id),
-			messages: {
-				success: (count) => m.common_delete_success({ resource: `${count} ${m.resource_repository()}(s)` }),
-				partial: (_success, _total, failed) => m.common_delete_failed({ resource: `${failed} items` }),
-				failure: () => m.common_delete_failed({ resource: `${ids.length} items` })
-			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onItemFailure: (id) => {
 				const repo = repositories.data.find((item) => item.id === id);
@@ -92,8 +83,7 @@
 					await queryClient.invalidateQueries({ queryKey: queryKeys.gitRepositories.all });
 				}
 			},
-			clearSelection: () => (selectedIds = []),
-			sequential: true
+			clearSelection: () => (selectedIds = [])
 		});
 	}
 
@@ -185,7 +175,7 @@
 {/snippet}
 
 {#snippet AuthTypeCell({ value }: { value: unknown })}
-	{@const authType = String(value)}
+	{const authType = $derived(String(value))}
 	{#if authType === 'http'}
 		<Badge variant="blue" minWidth="20">{m.git_repository_auth_http()}</Badge>
 	{:else if authType === 'ssh'}

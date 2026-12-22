@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/mapping"
@@ -55,14 +54,20 @@ type (
 	}
 )
 
-func MessageOutput(message, activityID string) *Out[types.MessageResponse] {
-	return &Out[types.MessageResponse]{Body: types.ApiResponse[types.MessageResponse]{
-		Success: true,
-		Data: types.MessageResponse{
-			Message:    message,
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+func OK[T any](data T) *Out[T] {
+	return &Out[T]{
+		Body: types.ApiResponse[T]{
+			Success: true,
+			Data:    data,
 		},
-	}}
+	}
+}
+
+func MessageOutput(message, activityID string) *Out[types.MessageResponse] {
+	return OK(types.MessageResponse{
+		Message:    message,
+		ActivityID: kit.NonZeroPtr(strings.TrimSpace(activityID)),
+	})
 }
 
 func NewActivityAppContext(ctx context.Context) ActivityAppContext {
@@ -170,6 +175,24 @@ func RequireUser(ctx context.Context) (*types.Actor, error) {
 		return nil, huma.Error401Unauthorized("Not authenticated")
 	}
 	return user, nil
+}
+
+func RequireInteractiveSession(ctx context.Context, forbiddenMessage string) (*types.Actor, string, error) {
+	actor, err := RequireUser(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	sessionID, hasSession := middleware.GetCurrentSessionIDFromContext(ctx)
+	if !hasSession || strings.TrimSpace(sessionID) == "" {
+		return nil, "", huma.Error403Forbidden(forbiddenMessage)
+	}
+	if source, hasSource := middleware.GetCurrentSessionSourceFromContext(ctx); hasSource && source == "federated" {
+		return nil, "", huma.Error403Forbidden(forbiddenMessage)
+	}
+	if middleware.IsServiceAccountFromContext(ctx) {
+		return nil, "", huma.Error403Forbidden(forbiddenMessage)
+	}
+	return actor, sessionID, nil
 }
 
 func APIError(err error) huma.StatusError {

@@ -1,6 +1,4 @@
 <script module lang="ts">
-	import { resolve } from '$app/paths';
-
 	import type { NetworkSummary } from '#lib/types/network.js';
 	import type { NetworksPaginatedResponse } from '#lib/types/ui/network.js';
 
@@ -11,6 +9,7 @@
 
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -195,8 +194,9 @@
 	<a
 		class="font-medium hover:underline"
 		href={resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id })}
-		>{item.name}</a
 	>
+		{item.name}
+	</a>
 {/snippet}
 
 {#snippet IdCell({ item }: { item: NetworkRow })}
@@ -212,7 +212,7 @@
 {/snippet}
 
 {#snippet SubnetCell({ item }: { item: NetworkRow })}
-	{@const subnets = ipamValues(item, 'subnet')}
+	{const subnets = $derived(ipamValues(item, 'subnet'))}
 	{#if subnets.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}
@@ -225,7 +225,7 @@
 {/snippet}
 
 {#snippet GatewayCell({ item }: { item: NetworkRow })}
-	{@const gateways = ipamValues(item, 'gateway')}
+	{const gateways = $derived(ipamValues(item, 'gateway'))}
 	{#if gateways.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}
@@ -293,7 +293,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: NetworkRow })}
-	<RowActionsMenu name={item.name}>
+	<RowActionsMenu resource={{ type: 'network', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
 				goto(resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id }))}

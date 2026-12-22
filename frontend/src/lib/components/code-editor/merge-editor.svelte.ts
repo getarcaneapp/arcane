@@ -4,11 +4,15 @@ import { EditorView } from '@codemirror/view';
 import { untrack } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 
+import { m } from '#lib/paraglide/messages.js';
+
 import type { CodeLanguage } from './analysis/types';
 
 export type MergeAttachmentParams = {
 	diffActive: boolean;
+	readOnly: boolean;
 	language: CodeLanguage;
+	label?: string;
 	value: string;
 	baseline: string;
 };
@@ -92,7 +96,7 @@ export function createMergeHostAttachment(
 			if (destroyed || generation !== createGeneration || !currentParams.diffActive || currentMergeView) return;
 
 			const theme = untrack(getTheme);
-			const readonlyExtension = [EditorState.readOnly.of(true), EditorView.editable.of(false), themeCompartmentB.of(theme)];
+			const readonlyExtension = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
 
 			currentMergeView = new MergeViewCtor({
 				parent: node,
@@ -100,7 +104,9 @@ export function createMergeHostAttachment(
 					doc: currentParams.value,
 					extensions: [
 						...getLanguageExtension(language, { lightweight: true, languageExtensions }),
+						...(currentParams.readOnly ? readonlyExtension : []),
 						themeCompartmentA.of(theme),
+						EditorView.contentAttributes.of(currentParams.label ? { 'aria-label': currentParams.label } : {}),
 						EditorView.updateListener.of((update) => {
 							if (update.docChanged) {
 								onValueChange(update.state.doc.toString());
@@ -110,7 +116,12 @@ export function createMergeHostAttachment(
 				},
 				b: {
 					doc: currentParams.baseline,
-					extensions: [...languageExtensions, ...readonlyExtension]
+					extensions: [
+						...languageExtensions,
+						...readonlyExtension,
+						themeCompartmentB.of(theme),
+						EditorView.contentAttributes.of({ 'aria-label': m.original_read_only() })
+					]
 				}
 			});
 
@@ -119,7 +130,10 @@ export function createMergeHostAttachment(
 		};
 
 		const applyParams = (nextParams: MergeAttachmentParams) => {
-			const mustRecreate = Boolean(currentMergeView && nextParams.language !== currentParams.language);
+			const mustRecreate =
+				nextParams.language !== currentParams.language ||
+				nextParams.readOnly !== currentParams.readOnly ||
+				nextParams.label !== currentParams.label;
 			currentParams = nextParams;
 
 			if (!currentParams.diffActive) {

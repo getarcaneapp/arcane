@@ -2,101 +2,24 @@ package projects
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/samber/mo"
 	"go.yaml.in/yaml/v4"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
-	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
 )
 
 var ErrProjectDirExists = errors.New("project directory already exists")
-
-func ResolveConfiguredContainerDirectory(ctx context.Context, configuredPath, defaultPath string) string {
-	directory := cmp.Or(strings.TrimSpace(configuredPath), defaultPath)
-
-	// Handle mapping format: "container_path:host_path"
-	if parts := strings.SplitN(directory, ":", 2); len(parts) == 2 {
-		if !IsWindowsDrivePath(directory) && strings.HasPrefix(parts[0], "/") {
-			directory = parts[0]
-		}
-	}
-
-	return resolveProjectsDirectoryPath(ctx, directory)
-}
-
-func GetProjectsDirectory(ctx context.Context, projectsDir string) (string, error) {
-	projectsDirectory := ResolveConfiguredContainerDirectory(ctx, projectsDir, "/app/data/projects")
-
-	if _, statErr := (acfs.Host{}).Stat(ctx, projectsDirectory, types.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
-		if mkdirAllErr := (acfs.Host{}).MkdirAll(ctx, projectsDirectory, kitfs.DirPerm); mkdirAllErr != nil {
-			return "", mkdirAllErr
-		}
-		slog.InfoContext(ctx, "Created projects directory", "path", projectsDirectory)
-	}
-
-	return projectsDirectory, nil
-}
-
-func resolveProjectsDirectoryPath(ctx context.Context, projectsDirectory string) string {
-	if filepath.IsAbs(projectsDirectory) {
-		return filepath.Clean(projectsDirectory)
-	}
-
-	if backendRoot, ok := findBackendModuleRoot(ctx).Get(); ok {
-		return filepath.Clean(filepath.Join(backendRoot, projectsDirectory))
-	}
-
-	absDir, err := filepath.Abs(projectsDirectory)
-	if err == nil {
-		return filepath.Clean(absDir)
-	}
-
-	return filepath.Clean(projectsDirectory)
-}
-
-func findBackendModuleRoot(ctx context.Context) mo.Option[string] {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return mo.None[string]()
-	}
-
-	candidates := []string{
-		cwd,
-		filepath.Join(cwd, "backend"),
-	}
-
-	for _, candidate := range candidates {
-		if isBackendModuleRoot(ctx, candidate) {
-			return mo.Some(candidate)
-		}
-	}
-
-	return mo.None[string]()
-}
-
-func isBackendModuleRoot(ctx context.Context, path string) bool {
-	for _, name := range []string{"go.mod", "internal", "pkg"} {
-		if _, err := (acfs.Host{}).Stat(ctx, filepath.Join(path, name), types.StatOptions{FollowFinal: true}); err != nil {
-			return false
-		}
-	}
-	return true
-}
 
 func ReadProjectFiles(ctx context.Context, projectPath, composePath string) (composeContent, envContent string, err error) {
 	if strings.TrimSpace(composePath) == "" {
@@ -138,20 +61,9 @@ func HasComposeRootKeysInFile(ctx context.Context, path string) (bool, error) {
 	return hasServices || hasInclude, nil
 }
 
-func GetTemplatesDirectory(ctx context.Context, templatesDir string) (string, error) {
-	resolved := ResolveConfiguredContainerDirectory(ctx, templatesDir, "/app/data/templates")
-	if _, statErr := (acfs.Host{}).Stat(ctx, resolved, types.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
-		if mkdirAllErr := (acfs.Host{}).MkdirAll(ctx, resolved, kitfs.DirPerm); mkdirAllErr != nil {
-			return "", mkdirAllErr
-		}
-		slog.InfoContext(ctx, "Created templates directory", "path", resolved)
-	}
-	return resolved, nil
-}
-
 func syncedProjectFileMatches(ctx context.Context, projectPath string, file SyncFile) (bool, error) {
 	logicalPath := "/" + filepath.ToSlash(file.RelativePath)
-	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, logicalPath, types.StatOptions{})
+	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, logicalPath, acfs.StatOptions{})
 	if err != nil {
 		return false, kit.Ternary(errors.Is(err, fs.ErrNotExist), nil, err)
 	}
@@ -168,7 +80,7 @@ func syncedProjectFileMatches(ctx context.Context, projectPath string, file Sync
 }
 
 func DirectorySyncContentsChanged(ctx context.Context, projectPath string, syncFiles []SyncFile, oldSyncedFiles []string, composeFileName string) (bool, error) {
-	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, types.StatOptions{FollowFinal: true}); err != nil {
+	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, acfs.StatOptions{FollowFinal: true}); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return true, nil
 		}
@@ -299,7 +211,7 @@ func CreateUniqueDir(ctx context.Context, projectsRoot, basePath, name string, p
 		}
 
 		if candidate == basePath {
-			entry, statErr := acfs.Root{Path: projectsRoot}.Stat(ctx, logicalPath, types.StatOptions{})
+			entry, statErr := acfs.Root{Path: projectsRoot}.Stat(ctx, logicalPath, acfs.StatOptions{})
 			if statErr != nil {
 				return "", "", false, fmt.Errorf("inspect existing project directory: %w", statErr)
 			}
@@ -356,35 +268,4 @@ func SanitizeProjectName(name string) string {
 		}
 		return '_'
 	}, name)
-}
-
-func IsSafeSubdirectory(baseDir, subdir string) bool {
-	absBase, err1 := filepath.Abs(baseDir)
-	absSubdir, err2 := filepath.Abs(subdir)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	rel, err := filepath.Rel(absBase, absSubdir)
-	return err == nil && filepath.IsLocal(rel)
-}
-
-func ResolvePathWithinDir(baseDir, path string) (string, error) {
-	resolvedBase, err := filepath.Abs(filepath.Clean(baseDir))
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve base directory %q: %w", baseDir, err)
-	}
-
-	resolvedPath := path
-	if !filepath.IsAbs(resolvedPath) {
-		resolvedPath = filepath.Join(resolvedBase, resolvedPath)
-	}
-	resolvedPath, err = filepath.Abs(filepath.Clean(resolvedPath))
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve path %q: %w", path, err)
-	}
-	if !IsSafeSubdirectory(resolvedBase, resolvedPath) {
-		return "", fmt.Errorf("path %q escapes directory %q", path, baseDir)
-	}
-
-	return resolvedPath, nil
 }

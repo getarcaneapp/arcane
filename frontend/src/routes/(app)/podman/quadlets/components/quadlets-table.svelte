@@ -8,6 +8,7 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { FileTextIcon, InspectIcon, TrashIcon } from '#lib/icons/index.js';
@@ -26,6 +27,7 @@
 		quadletActionLabels,
 		quadletActionPermissions,
 		quadletActions,
+		quadletStatusLabel,
 		runQuadletAction
 	} from '../quadlet-actions';
 
@@ -80,8 +82,10 @@
 			class="font-medium hover:underline"
 			href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
 				name: encodeURIComponent(item.name)
-			})}>{item.name}</a
+			})}
 		>
+			{item.name}
+		</a>
 		{#if item.template}
 			<Badge variant="gray" size="sm">{m.podman_quadlet_template()}</Badge>
 		{/if}
@@ -93,7 +97,7 @@
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: QuadletRow })}
-	<Badge variant={podmanStateVariant(item.status)} minWidth="20">{item.status}</Badge>
+	<Badge variant={podmanStateVariant(item.status)} minWidth="20" title={item.status}>{quadletStatusLabel(item.status)}</Badge>
 {/snippet}
 
 {#snippet UnitCell({ item }: { item: QuadletRow })}
@@ -110,7 +114,7 @@
 		icon={{ component: FileTextIcon, variant: podmanStateVariant(item.status) === 'green' ? 'emerald' : 'gray' }}
 		title={(item: QuadletRow) => item.name}
 		badges={(mobileFieldVisibility['status'] ?? true)
-			? [(item: QuadletRow) => ({ variant: podmanStateVariant(item.status), text: item.status })]
+			? [(item: QuadletRow) => ({ variant: podmanStateVariant(item.status), text: quadletStatusLabel(item.status) })]
 			: []}
 		fields={[
 			{
@@ -156,11 +160,11 @@
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>
-		{@const allowedActions = item.template
-			? []
-			: quadletActions.filter((action) => hasPermission(quadletActionPermissions[action], item.environmentId))}
+		{const allowedActions = $derived(
+			item.template ? [] : quadletActions.filter((action) => hasPermission(quadletActionPermissions[action], item.environmentId))
+		)}
 		{#if allowedActions.length > 0}
-			{@const status = podmanStatuses[item.environmentId]}
+			{const status = $derived(podmanStatuses[item.environmentId])}
 			<DropdownMenu.Separator />
 			{#each allowedActions as action (action)}
 				<DropdownMenu.Item
@@ -196,4 +200,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={QuadletMobileCard}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={FileTextIcon} title={m.no_quadlets_yet()} description={m.podman_quadlets_subtitle()} />
+	{/snippet}
+</ArcaneTable>

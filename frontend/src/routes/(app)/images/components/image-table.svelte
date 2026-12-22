@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
@@ -57,7 +58,7 @@
 	} from '#lib/utils/environments.js';
 	import { bytes, formatDate, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { hardenedImageDisplay, hardenedSupportSummary } from '#lib/utils/hardened-images.js';
-	import { blockedUpdateTitle } from '#lib/utils/image-updates.js';
+	import { blockedUpdateTitle, isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { inUseBadge } from '#lib/utils/mobile-card-badges.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -136,7 +137,7 @@
 	const pagePullTags = $derived(new Map(images.data.map((image) => [rowKey(image), pullableTag(image)])));
 
 	function resolvePullTags(ids: string[]) {
-		const tags = new Map<string, string>();
+		const tags = new SvelteMap<string, string>();
 		for (const id of ids) {
 			const tag = pagePullTags.has(id) ? pagePullTags.get(id) : selectedPullTags.get(id);
 			if (tag) tags.set(id, tag);
@@ -294,7 +295,7 @@
 		{
 			id: 'updates',
 			accessorFn: (row) => {
-				if (!row.repoDigests || row.repoDigests.length === 0) return 'local';
+				if (isUntrackedLocalImage(row)) return 'local';
 				if (row.updateInfo?.hasUpdate) return 'has_update';
 				if (row.updateInfo?.updateType === 'local') return 'local';
 				if (row.updateInfo?.error) return 'error';
@@ -393,8 +394,9 @@
 			<a
 				class="font-medium whitespace-nowrap hover:underline"
 				href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.id })}
-				>{item.repo}</a
 			>
+				{item.repo}
+			</a>
 		{:else}
 			<span class="text-muted-foreground italic">{m.images_untagged()}</span>
 		{/if}
@@ -425,9 +427,9 @@
 	{:else if item.pinnedReferences && item.pinnedReferences.length > 0 && item.pinnedReferences[0]}
 		<div class="flex flex-wrap items-center gap-1.5">
 			{#each item.pinnedReferences as pin, pinIndex (`${pin}-${pinIndex}`)}
-				{@const digestAt = pin.indexOf('@')}
-				{@const pinName = digestAt === -1 ? pin : pin.slice(0, digestAt)}
-				{@const tagAt = pinName.lastIndexOf(':')}
+				{const digestAt = $derived(pin.indexOf('@'))}
+				{const pinName = $derived(digestAt === -1 ? pin : pin.slice(0, digestAt))}
+				{const tagAt = $derived(pinName.lastIndexOf(':'))}
 				<div class="flex items-center gap-1.5">
 					{#if tagAt > pinName.lastIndexOf('/')}
 						<Badge variant="outline">{pinName.slice(tagAt + 1)}</Badge>
@@ -491,10 +493,10 @@
 
 {#snippet UsedByCell({ item }: { item: ImageRow })}
 	{#if item.usedBy && item.usedBy.length > 0}
-		{@const maxVisible = 3}
-		{@const hasOverflow = item.usedBy.length > maxVisible}
-		{@const visibleUsage = hasOverflow ? item.usedBy.slice(0, maxVisible) : item.usedBy}
-		{@const overflowUsage = hasOverflow ? item.usedBy.slice(maxVisible) : []}
+		{const maxVisible = $derived(3)}
+		{const hasOverflow = $derived(item.usedBy.length > maxVisible)}
+		{const visibleUsage = $derived(hasOverflow ? item.usedBy.slice(0, maxVisible) : item.usedBy)}
+		{const overflowUsage = $derived(hasOverflow ? item.usedBy.slice(maxVisible) : [])}
 		<div class="flex flex-wrap gap-1.5">
 			{@render UsageBadgeList(visibleUsage, item.environmentId)}
 			{#if hasOverflow}
@@ -527,7 +529,7 @@
 			environmentId={item.environmentId}
 			repo={item.repo}
 			tag={item.tag}
-			isLocal={!item.repoDigests || item.repoDigests.length === 0}
+			isLocal={isUntrackedLocalImage(item)}
 			onUpdated={invalidateImages}
 		/>
 	</div>
@@ -594,7 +596,7 @@
 			},
 			(item: ImageRow) => {
 				if (!(mobileFieldVisibility['updates'] ?? false)) return null;
-				if (!item.repoDigests || item.repoDigests.length === 0) {
+				if (isUntrackedLocalImage(item)) {
 					return { variant: 'gray' as const, text: m.image_update_local_title() };
 				}
 				if (blockedUpdateTitle(item.updateInfo)) return { variant: 'amber' as const, text: m.blocked() };
@@ -644,8 +646,11 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ImageRow })}
-	{@const envId = item.environmentId}
-	<RowActionsMenu name={item.repo && item.repo !== '<none>' ? `${item.repo}:${item.tag}` : item.id}>
+	{const envId = $derived(item.environmentId)}
+	<RowActionsMenu
+		resource={{ type: 'image', id: item.id, envId: item.environmentId }}
+		name={item.repo && item.repo !== '<none>' ? `${item.repo}:${item.tag}` : item.id}
+	>
 		<DropdownMenu.Item
 			onclick={() => goto(resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(envId)}`, { imageId: item.id }))}
 		>
@@ -672,7 +677,7 @@
 		{/if}
 
 		<!-- Prefer a real tag: a digest name kept beside it would pull the old pinned image. -->
-		{@const usableTag = pullableTag(item)}
+		{const usableTag = $derived(pullableTag(item))}
 		{#if canPullImage && hasPermission('images:pull', envId)}
 			<DropdownMenu.Item onclick={() => handleInlineImagePull(usableTag || '', envId)} disabled={!usableTag}>
 				<DownloadIcon class="size-4" />
@@ -688,7 +693,7 @@
 		{/if}
 
 		{#if canPatchImage && hasPermission('images:patch', envId)}
-			{@const imageIsLocal = !item.repoDigests || item.repoDigests.length === 0}
+			{const imageIsLocal = $derived(!item.repoDigests || item.repoDigests.length === 0)}
 			<DropdownMenu.Item onclick={() => handleInlineImagePatch(item.id, envId)} disabled={imageIsLocal || !usableTag}>
 				<ShieldCheckIcon class="size-4" />
 				<div class="flex flex-col items-start">

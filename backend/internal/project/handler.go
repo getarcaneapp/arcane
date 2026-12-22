@@ -12,19 +12,18 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
-	dockertypes "kit.getarcane.app/docker/types"
+	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
 	"getarcane.dev/arcane/v3/internal/project/children/tags"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -34,10 +33,11 @@ import (
 
 type (
 	ProjectHandler struct {
-		projectService  *ProjectService
-		activityService *activity.ActivityService
-		appCtx          context.Context
-		bundles         *bundle.Service
+		projectService       *ProjectService
+		activityService      *activityInternal.ActivityService
+		appCtx               context.Context
+		bundles              *bundle.Service
+		prepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
 	}
 
 	ListProjectsDirectoriesInput struct {
@@ -90,6 +90,17 @@ type (
 		ProjectID     string `path:"projectId" doc:"Project ID"`
 	}
 
+	ListProjectRevisionsInput struct {
+		GetProjectInput
+		Start int `query:"start" default:"0" doc:"Start index for pagination"`
+		Limit int `query:"limit" default:"20" doc:"Number of items per page"`
+	}
+
+	GetProjectRevisionInput struct {
+		GetProjectInput
+		RevisionID string `path:"revisionId" doc:"Revision ID"`
+	}
+
 	ExportProjectArchiveInput struct {
 		Body          *types.ExportProjectArchive
 		EnvironmentID string `path:"id" doc:"Environment ID"`
@@ -119,7 +130,7 @@ type (
 	UpdateProjectInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`
-		types.Update[types.Project]
+		Body          types.ProjectEdit
 	}
 
 	RunProjectJobInput struct {
@@ -286,8 +297,8 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 	}
 
 	var projectTags []types.ProjectTag
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -322,7 +333,7 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 		Success: true,
 		Data: types.UpdateProjectTagResponse{
 			Tags:       projectTags,
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID: kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		},
 	}}, nil
 }
@@ -340,9 +351,9 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 		Body: func(humaCtx huma.Context) {
 			httpx.SetJSONStreamHeaders(humaCtx)
 
-			runtimeCtx := activitylib.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
+			runtimeCtx := activity.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
 			rawWriter := humaCtx.BodyWriter()
-			activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+			activityID, runtimeCtx := activity.StartHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 				EnvironmentID: environmentID,
 				Type:          cfg.ActivityType,
 				ResourceType:  "project",
@@ -354,30 +365,30 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 				Metadata:      kit.Ternary(cfg.Metadata == nil, database.JSON{"projectID": projectID}, cfg.Metadata),
 				Queue:         true,
 			})
-			activitylib.WriteStartedLine(rawWriter, activityID)
+			activity.WriteStartedLine(rawWriter, activityID)
 			if f, ok := rawWriter.(http.Flusher); ok {
 				f.Flush()
 			}
-			activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
+			activity.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
 
-			writer := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+			writer := activity.NewWriter(runtimeCtx, activity.WriterOptions{
 				Service:     h.activityService,
 				ActivityID:  activityID,
 				Output:      rawWriter,
 				DefaultStep: cfg.WriterStep,
 			})
 
-			opCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
+			opCtx := context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, writer)
 			if err := cfg.Action(opCtx, writer); err != nil {
-				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
-				activitylib.WriteErrorLine(rawWriter, err)
+				activity.FlushWriter(writer)
+				activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
+				activity.WriteErrorLine(rawWriter, err)
 				return
 			}
 
-			activitylib.FlushWriter(writer)
-			activitylib.WriteDoneLine(rawWriter)
-			activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
+			activity.FlushWriter(writer)
+			activity.WriteDoneLine(rawWriter)
+			activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
 		},
 	}
 }
@@ -410,7 +421,7 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			WriterStep:     "Redeploying project",
 			SuccessMessage: "Project redeploy completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
-				return h.projectService.RedeployProject(opCtx, input.ProjectID, *user, input.Body)
+				return h.projectService.RedeployProject(opCtx, RedeployRequest{ProjectID: input.ProjectID, Actor: *user, Options: input.Body})
 			},
 		},
 		"pull": {
@@ -517,8 +528,8 @@ func (h *ProjectHandler) CreateProject(ctx context.Context, input *CreateProject
 	}
 
 	var proj *Project
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -564,11 +575,11 @@ func (h *ProjectHandler) ImportProjectArchive(ctx context.Context, input *Import
 	}
 
 	var proj *Project
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	if input.Attached {
 		runtimeCtx = ctx
 	}
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -612,8 +623,8 @@ func (h *ProjectHandler) RestoreProjectBackupAsNew(ctx context.Context, input *R
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 
 	var proj *Project
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -662,11 +673,11 @@ func (h *ProjectHandler) ExportProjectArchive(ctx context.Context, input *Export
 	}
 
 	var session *types.UploadSession
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	if input.Attached {
 		runtimeCtx = ctx
 	}
-	_, err = activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	_, err = activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -737,7 +748,7 @@ func (h *ProjectHandler) createProjectResponse(ctx context.Context, proj *Projec
 				ArchivedAt:      proj.ArchivedAt,
 				CreatedAt:       proj.CreatedAt.Format(time.RFC3339),
 				UpdatedAt:       proj.UpdatedAt.Format(time.RFC3339),
-				ActivityID:      mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:      kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				Tags:            projectTags,
 			},
 		},
@@ -778,6 +789,29 @@ func (h *ProjectHandler) GetProjectCompose(ctx context.Context, input *GetProjec
 	})
 }
 
+func (h *ProjectHandler) ListProjectRevisions(ctx context.Context, input *ListProjectRevisionsInput) (*handlerutil.Page[types.ProjectRevision], error) {
+	params := handlerutil.PaginationParams(input.Start, input.Limit, "", "", "")
+	revisions, page, err := h.projectService.ListProjectRevisions(ctx, input.ProjectID, params)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return &handlerutil.Page[types.ProjectRevision]{
+		Body: types.Paginated[types.ProjectRevision]{
+			Success:    true,
+			Data:       revisions,
+			Pagination: handlerutil.PaginationResponse(page),
+		},
+	}, nil
+}
+
+func (h *ProjectHandler) GetProjectRevision(ctx context.Context, input *GetProjectRevisionInput) (*handlerutil.Out[types.ProjectRevisionDetail], error) {
+	revision, err := h.projectService.GetProjectRevision(ctx, input.ProjectID, input.RevisionID)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(revision), nil
+}
+
 func (h *ProjectHandler) GetProjectRuntime(ctx context.Context, input *GetProjectInput) (*handlerutil.Out[types.Project], error) {
 	return h.getProjectDetailsWithOptions(ctx, input, types.ProjectDetailsOptions{
 		IncludeRuntimeServices: true,
@@ -801,13 +835,14 @@ func (h *ProjectHandler) DestroyProject(ctx context.Context, input *DestroyProje
 		SuccessMessage:  "Project destroyed successfully",
 		Metadata: database.JSON{
 			"projectID":     input.ProjectID,
-			"removeFiles":   mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
+			"removeFiles":   kit.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
 			"removeVolumes": kit.FromPtr(input.Body).RemoveVolumes,
 		},
 		Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
 			return h.projectService.DestroyProject(runtimeCtx, projectID, types.ProjectDestroyOptions{
-				RemoveFiles:   mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
-				RemoveVolumes: kit.FromPtr(input.Body).RemoveVolumes,
+				PrepareVolumeRemoval: h.prepareVolumeRemoval,
+				RemoveFiles:          kit.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
+				RemoveVolumes:        kit.FromPtr(input.Body).RemoveVolumes,
 			}, user)
 		},
 		Error: func(err error) error {
@@ -826,33 +861,20 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 		return nil, err
 	}
 
-	submitted, err := input.SubmittedFields()
-	if err != nil {
-		return nil, huma.Error400BadRequest("invalid request body", err)
-	}
-
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
 		ResourceID:     input.ProjectID,
-		ResourceName:   input.Body.Name,
+		ResourceName:   kit.FromPtr(input.Body.Name),
 		User:           user,
 		Step:           "Updating project",
 		Message:        "Updating project",
 		SuccessMessage: "Project updated successfully",
 		Metadata:       database.JSON{"action": "update_project", "projectID": input.ProjectID},
 	}, func(runtimeCtx context.Context) error {
-		_, updateErr := h.projectService.UpdateProject(
-			runtimeCtx,
-			input.ProjectID,
-			kit.Ternary(submitted["name"], &input.Body.Name, nil),
-			kit.Ternary(submitted["composeContent"], &input.Body.ComposeContent, nil),
-			kit.Ternary(submitted["envContent"], &input.Body.EnvContent, nil),
-			kit.Ternary(submitted["overrideContent"], &input.Body.OverrideContent, nil),
-			*user,
-		)
+		_, updateErr := h.projectService.UpdateProject(runtimeCtx, input.ProjectID, input.Body, *user)
 		return updateErr
 	})
 	if err != nil {
@@ -880,7 +902,7 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 				EnvironmentTag:        details.EnvironmentTag,
 				Tags:                  details.Tags,
 				StatusReason:          details.StatusReason,
-				ActivityID:            mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:            kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				LastSyncCommit:        details.LastSyncCommit,
 				GitOpsManagedBy:       details.GitOpsManagedBy,
 				UpdateInfo:            details.UpdateInfo,
@@ -889,6 +911,8 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 				DirName:               details.DirName,
 				ComposeContent:        details.ComposeContent,
 				ComposeFileName:       details.ComposeFileName,
+				ComposeHash:           details.ComposeHash,
+				ComposeHistoryLimit:   details.ComposeHistoryLimit,
 				ComposeFiles:          details.ComposeFiles,
 				EnvContent:            details.EnvContent,
 				OverrideContent:       details.OverrideContent,
@@ -936,8 +960,8 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, runtimeCtx := activity.StartHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID: environmentID,
 		Type:          cfg.ActivityType,
 		ResourceType:  "project",
@@ -950,21 +974,21 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 		Queue:         cfg.Queue,
 	})
 	if cfg.Queue {
-		activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
+		activity.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
 	}
-	activityWriter := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+	activityWriter := activity.NewWriter(runtimeCtx, activity.WriterOptions{
 		Service:     h.activityService,
 		ActivityID:  activityID,
 		Output:      io.Discard,
 		DefaultStep: cfg.WriterStep,
 	})
-	if actionErr := cfg.Action(context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
-		activitylib.FlushWriter(activityWriter)
-		activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
+	if actionErr := cfg.Action(context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
+		activity.FlushWriter(activityWriter)
+		activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
 		return nil, cfg.Error(actionErr)
 	}
-	activitylib.FlushWriter(activityWriter)
-	activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessComplete, nil)
+	activity.FlushWriter(activityWriter)
+	activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessComplete, nil)
 	return handlerutil.MessageOutput(cfg.SuccessMessage, activityID), nil
 }
 
@@ -1100,8 +1124,8 @@ func (h *ProjectHandler) UpdateProjectWorkspace(ctx context.Context, input *Upda
 	if err != nil {
 		return nil, err
 	}
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID: input.EnvironmentID, Type: types.ActivityTypeResourceAction, ResourceType: "project", ResourceID: input.ProjectID, ResourceName: h.projectActivityName(
 			runtimeCtx,
 			input.ProjectID,

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
+	"golang.org/x/sync/singleflight"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
@@ -24,15 +24,16 @@ import (
 	"getarcane.dev/arcane/v3/internal/podman/children/secrets"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/notifications"
-	libpodman "getarcane.dev/arcane/v3/pkg/podman"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Config struct {
 		Engine          func(context.Context) (compat.EngineCompatibilityInfo, error)
+		ProbeTimeout    func() time.Duration
 		ContainerLabels func(ctx context.Context, containerRef string) (map[string]string, error)
-		NewSystemd      func(rootless bool) libpodman.Systemd
+		NewSystemd      func(rootless bool) podman.Systemd
 		NotifyUpdates   func(context.Context, []notifications.ContainerUpdateBatchEntry) error
 		Host            func() (string, error)
 	}
@@ -49,16 +50,22 @@ type (
 	detector struct {
 		config     Config
 		conn       *hostClient
+		flight     singleflight.Group
 		cachedAt   time.Time
 		cachedHost string
-		cached     libpodman.Runtime
+		cached     podman.Runtime
 
 		mu sync.Mutex
 	}
 
+	detection struct {
+		info    *types.PodmanInfo
+		runtime podman.Runtime
+	}
+
 	hostClient struct {
 		err    error
-		client *libpodman.Client
+		client *podman.Client
 		host   string
 	}
 )
@@ -97,7 +104,7 @@ func (s *Service) Status(ctx context.Context) types.PodmanStatus {
 	}
 
 	availability := rt.Systemd.Availability(ctx)
-	features := libpodman.DetectFeatures(rt.Version.Version, availability.Available)
+	features := podman.DetectFeatures(rt.Version.Version, availability.Available)
 	return types.PodmanStatus{
 		Detected:             true,
 		Version:              rt.Version.Version,
@@ -129,11 +136,14 @@ func (s *Service) AggregateStatus(ctx context.Context) (types.ApiResponse[types.
 }
 
 func (s *Service) Info(ctx context.Context) (types.PodmanInfo, error) {
-	rt, err := s.detect(ctx)
+	result, err := s.detectWithInfo(ctx)
 	if err != nil {
 		return types.PodmanInfo{}, err
 	}
-	return rt.Client.Info(ctx)
+	if result.info != nil {
+		return *result.info, nil
+	}
+	return result.runtime.Client.Info(ctx)
 }
 
 func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
@@ -144,18 +154,18 @@ func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.C
 	return rt.Client.ContainerTop(ctx, containerID)
 }
 
-func (s *Service) PodCount(ctx context.Context) mo.Option[int] {
+func (s *Service) PodCount(ctx context.Context) kit.Option[int] {
 	items, err := s.pods.List(ctx)
 	if err != nil {
 		if !errors.Is(err, common.ErrPodmanNotDetected) {
 			slog.DebugContext(ctx, "Skipping Podman pod count", "error", err)
 		}
-		return mo.None[int]()
+		return kit.None[int]()
 	}
-	return mo.Some(len(items))
+	return kit.Some(len(items))
 }
 
-func (s *Service) ContainerUnitAction(ctx context.Context, containerRef string, action func(libpodman.Systemd, context.Context, string) error) (bool, error) {
+func (s *Service) ContainerUnitAction(ctx context.Context, containerRef string, action func(podman.Systemd, context.Context, string) error) (bool, error) {
 	rt, err := s.detect(ctx)
 	if errors.Is(err, common.ErrPodmanAPIUnavailable) && containerRef != "" {
 		return s.unverifiedUnitAction(ctx, containerRef, err)
@@ -237,7 +247,7 @@ func (s *Service) GuardQuadletManaged(ctx context.Context, labels map[string]str
 	return nil
 }
 
-func (s *Service) quadletManaged(ctx context.Context, rt libpodman.Runtime, unit string, availability types.PodmanSystemdAvailability) (bool, error) {
+func (s *Service) quadletManaged(ctx context.Context, rt podman.Runtime, unit string, availability types.PodmanSystemdAvailability) (bool, error) {
 	if availability.Available {
 		status, err := rt.Systemd.UnitStatus(ctx, unit)
 		if errors.Is(err, common.ErrNotFound) {
@@ -248,7 +258,7 @@ func (s *Service) quadletManaged(ctx context.Context, rt libpodman.Runtime, unit
 		}
 		return status.LoadState == "loaded", nil
 	}
-	if !libpodman.DetectFeatures(rt.Version.Version, false).QuadletsSupported {
+	if !podman.DetectFeatures(rt.Version.Version, false).QuadletsSupported {
 		return true, nil
 	}
 
@@ -289,7 +299,7 @@ func (s *Service) AutoUpdate(ctx context.Context, opts types.PodmanAutoUpdateOpt
 	}
 
 	availability := rt.Systemd.Availability(ctx)
-	switch libpodman.DetectFeatures(rt.Version.Version, availability.Available).AutoUpdateMode {
+	switch podman.DetectFeatures(rt.Version.Version, availability.Available).AutoUpdateMode {
 	case types.PodmanAutoUpdateModeREST:
 		result, updateErr := rt.Client.AutoUpdate(ctx, opts)
 		if updateErr != nil {
@@ -344,28 +354,57 @@ func (s *Service) AutoUpdate(ctx context.Context, opts types.PodmanAutoUpdateOpt
 	}
 }
 
-func (s *detector) detect(ctx context.Context) (libpodman.Runtime, error) {
+func (s *detector) detect(ctx context.Context) (podman.Runtime, error) {
+	result, err := s.detectWithInfo(ctx)
+	return result.runtime, err
+}
+
+func (s *detector) detectWithInfo(ctx context.Context) (detection, error) {
 	host, err := s.config.Host()
 	if err != nil {
-		return libpodman.Runtime{}, err
+		return detection{}, err
 	}
 	s.mu.Lock()
-	cached, fresh := s.cached, s.cachedHost == host && time.Since(s.cachedAt) < detectionTTL
-	s.mu.Unlock()
-	if fresh {
-		return cached, nil
+	if s.cachedHost == host && time.Since(s.cachedAt) < detectionTTL {
+		cached := s.cached
+		s.mu.Unlock()
+		return detection{runtime: cached}, nil
 	}
 
+	// Join the flight before unlocking so a refresh cannot finish between the miss and registration.
+	results := s.flight.DoChan(host, func() (any, error) {
+		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.config.ProbeTimeout())
+		defer cancel()
+		return s.probe(probeCtx, host)
+	})
+	s.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return detection{}, ctx.Err()
+	case result := <-results:
+		if result.Err != nil {
+			return detection{}, result.Err
+		}
+		detected, ok := result.Val.(detection)
+		if !ok {
+			return detection{}, errors.New("unexpected Podman detection result")
+		}
+		return detected, nil
+	}
+}
+
+func (s *detector) probe(ctx context.Context, host string) (detection, error) {
 	engine, err := s.config.Engine(ctx)
 	if err != nil {
-		return libpodman.Runtime{}, err
+		return detection{}, err
 	}
 	if engine.Name != "podman" {
-		return libpodman.Runtime{}, common.ErrPodmanNotDetected
+		return detection{}, common.ErrPodmanNotDetected
 	}
 	s.mu.Lock()
 	if s.conn == nil || s.conn.host != host {
-		client, clientErr := libpodman.NewClient(host)
+		client, clientErr := podman.NewClient(host)
 		s.conn = &hostClient{
 			err:    clientErr,
 			client: client,
@@ -375,28 +414,29 @@ func (s *detector) detect(ctx context.Context) (libpodman.Runtime, error) {
 	conn := s.conn
 	s.mu.Unlock()
 	if conn.err != nil {
-		return libpodman.Runtime{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, conn.err)
+		return detection{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, conn.err)
 	}
 
 	version, err := conn.client.Version(ctx)
 	if err != nil {
-		return libpodman.Runtime{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
+		return detection{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
 	}
 	info, err := conn.client.Info(ctx)
 	if err != nil {
-		return libpodman.Runtime{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
+		return detection{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
 	}
 
-	rt := libpodman.Runtime{
+	rt := podman.Runtime{
 		Client:   conn.client,
 		Version:  version,
 		Rootless: info.Host.Security.Rootless,
+		Local:    strings.HasPrefix(host, "unix://"),
 		Systemd:  s.config.NewSystemd(info.Host.Security.Rootless),
 	}
 	s.mu.Lock()
 	s.cached, s.cachedAt, s.cachedHost = rt, time.Now(), host
 	s.mu.Unlock()
-	return rt, nil
+	return detection{info: &info, runtime: rt}, nil
 }
 
 func (s *detector) quadletRuntime(ctx context.Context) (quadlets.Runtime, error) {
@@ -405,7 +445,7 @@ func (s *detector) quadletRuntime(ctx context.Context) (quadlets.Runtime, error)
 		return quadlets.Runtime{}, err
 	}
 
-	features := libpodman.DetectFeatures(rt.Version.Version, false)
+	features := podman.DetectFeatures(rt.Version.Version, false)
 	if !features.QuadletsSupported {
 		return quadlets.Runtime{}, common.Classify(common.ErrBadRequest, fmt.Errorf("quadlet management requires Podman 5.8 or later; this host runs %s", rt.Version.Version))
 	}
@@ -413,5 +453,8 @@ func (s *detector) quadletRuntime(ctx context.Context) (quadlets.Runtime, error)
 		Client:        rt.Client,
 		Systemd:       rt.Systemd,
 		AppsSupported: features.QuadletAppsSupported,
+		Version:       rt.Version.Version,
+		Rootless:      rt.Rootless,
+		Local:         rt.Local,
 	}, nil
 }

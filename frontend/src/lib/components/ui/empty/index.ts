@@ -1,22 +1,6 @@
-import Content from './empty-content.svelte';
-import Description from './empty-description.svelte';
-import Header from './empty-header.svelte';
-import Media from './empty-media.svelte';
-import Title from './empty-title.svelte';
-import Root from './empty.svelte';
-
-export {
-	Root,
-	Header,
-	Media,
-	Title,
-	Description,
-	Content,
-	//
-	Root as Empty,
-	Header as EmptyHeader,
-	Media as EmptyMedia,
-	Title as EmptyTitle,
-	Description as EmptyDescription,
-	Content as EmptyContent
-};
+export { default as Root } from './empty.svelte';
+export { default as Content } from './empty-content.svelte';
+export { default as Description } from './empty-description.svelte';
+export { default as Header } from './empty-header.svelte';
+export { default as Media } from './empty-media.svelte';
+export { default as Title } from './empty-title.svelte';

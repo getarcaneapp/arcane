@@ -249,21 +249,21 @@
 	<div class="min-w-0 flex-1">
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
 			{#if extracted.target}
-				<span class="truncate text-2xs font-medium text-info" title={extracted.target}>
+				<span class="max-w-full truncate text-2xs font-medium text-info" title={extracted.target}>
 					{extracted.target}
 				</span>
 			{/if}
 
 			{#if extracted.message}
-				<span class="min-w-0 text-foreground">{extracted.message}</span>
+				<span class="max-w-full min-w-0 wrap-anywhere text-foreground">{extracted.message}</span>
 			{:else if !extracted.hasStructure}
-				<span class="min-w-0 text-foreground/80">{safeStringify(data)}</span>
+				<span class="max-w-full min-w-0 wrap-anywhere text-foreground/80">{safeStringify(data)}</span>
 			{/if}
 
 			{#each visibleSummaryFields as field (field.path)}
 				<span class="inline-flex max-w-full min-w-0 items-baseline gap-0.5 text-foreground/80">
-					<span class="shrink-0 text-muted-foreground">{field.label}=</span>
-					<span class="truncate font-semibold text-foreground" title={safeStringify(field.value)}>
+					<span class="max-w-full shrink-0 truncate text-muted-foreground">{field.label}=</span>
+					<span class="min-w-0 truncate font-semibold text-foreground" title={safeStringify(field.value)}>
 						{formatInlineValue(field.value)}
 					</span>
 				</span>
@@ -322,8 +322,8 @@
 				{#if summaryFields.length > 0}
 					<div class="grid gap-x-4 gap-y-2 md:grid-cols-key-value">
 						{#each summaryFields as field (field.path)}
-							<div class="font-mono text-2xs text-muted-foreground">{field.path}</div>
-							<pre class="overflow-x-auto text-xs break-all whitespace-pre-wrap text-foreground">{safeStringify(
+							<div class="min-w-0 font-mono text-2xs wrap-anywhere text-muted-foreground">{field.path}</div>
+							<pre class="min-w-0 overflow-x-auto text-xs break-all whitespace-pre-wrap text-foreground">{safeStringify(
 									field.value,
 									2
 								)}</pre>

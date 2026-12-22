@@ -13,7 +13,12 @@ type (
 	appLifecycleContextKey struct{}
 
 	activityBatchIDContextKey struct{}
-	updateInitiatorContextKey struct{}
+	proxyInitiatorContextKey  struct{}
+
+	proxyInitiator struct {
+		proxyUserID string
+		actor       types.Actor
+	}
 
 	activityRuntimeContext struct {
 		valueCtx     context.Context
@@ -23,18 +28,21 @@ type (
 
 var activityBatchIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func WithUpdateInitiator(ctx context.Context, initiator types.ActivityStartedBy) context.Context {
-	initiator.UserID = strings.TrimSpace(initiator.UserID)
-	initiator.Username = strings.TrimSpace(initiator.Username)
-	if initiator.UserID == "" || initiator.Username == "" {
+// WithProxyInitiator records the manager user behind a request the agent authenticated as proxyUserID.
+func WithProxyInitiator(ctx context.Context, proxyUserID string, initiator types.Actor) context.Context {
+	if strings.TrimSpace(initiator.ID) == "" || strings.TrimSpace(initiator.Username) == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, updateInitiatorContextKey{}, initiator)
+	return context.WithValue(ctx, proxyInitiatorContextKey{}, proxyInitiator{proxyUserID: proxyUserID, actor: initiator})
 }
 
-func UpdateInitiatorFromContext(ctx context.Context) (types.ActivityStartedBy, bool) {
-	initiator, ok := ctx.Value(updateInitiatorContextKey{}).(types.ActivityStartedBy)
-	return initiator, ok
+// RecordedActor attributes work recorded as the agent's proxy identity to the manager user who initiated it.
+func RecordedActor(ctx context.Context, actor types.Actor) types.Actor {
+	initiator, ok := ctx.Value(proxyInitiatorContextKey{}).(proxyInitiator)
+	if !ok || actor.ID != initiator.proxyUserID {
+		return actor
+	}
+	return initiator.actor
 }
 
 func WithActivityBatchID(ctx context.Context, batchID string) context.Context {

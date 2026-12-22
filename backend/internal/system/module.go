@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/system/children/backup"
@@ -19,14 +19,14 @@ import (
 type (
 	Module struct {
 		service         *SystemService
-		activityService *activity.ActivityService
+		activityService *activityInternal.ActivityService
 		cfg             *config.Config
 	}
 )
 
 func New(
 	service *SystemService,
-	activityService *activity.ActivityService,
+	activityService *activityInternal.ActivityService,
 	cfg *config.Config,
 ) *Module {
 	return &Module{service: service, activityService: activityService, cfg: cfg}
@@ -72,6 +72,16 @@ func RegisterSystem(api huma.API, h *SystemHandler) {
 		Tags:        []string{"System"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermSystemRead, h.GetDockerInfo)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-host-temperatures",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/system/temperatures",
+		Summary:     "Get host temperatures",
+		Description: "Get host CPU, memory, and disk thermal sensor readings in Celsius",
+		Tags:        []string{"System"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermSystemRead, h.GetHostTemperatures)
 
 	middleware.RegisterWithActionPermissions(api, huma.Operation{
 		OperationID: "system-containers-action",

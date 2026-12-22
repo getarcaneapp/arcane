@@ -6,8 +6,9 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/go-openapi/testify/v2/require"
+
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
 
 	"kit.getarcane.app/concurrency"
 

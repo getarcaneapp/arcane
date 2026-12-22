@@ -20,16 +20,19 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
@@ -40,22 +43,28 @@ import (
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	imagedomain "getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/podman"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	libpodman "getarcane.dev/arcane/v3/pkg/podman"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
 type (
+	swarmTaskTransport struct {
+		inspections atomic.Int32
+	}
+
 	resourceStatsServer struct {
 		stats       map[string]mobyContainer.StatsResponse
 		statsStatus map[string]int
@@ -159,16 +168,16 @@ func TestPaginateContainerProjectGroupsSelectsRequestedPage(t *testing.T) {
 
 func TestContainerSummaryIconsAppliedAfterGrouping(t *testing.T) {
 	db := setupProjectTestDB(t)
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	service := NewContainerService(ContainerServiceParams{
 		SettingsService: settingsService,
-		ProjectService: project.NewProjectService(project.ProjectServiceParams{
+		ProjectService: projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 		}),
@@ -380,7 +389,7 @@ func TestContainerServiceCommitContainerCallsDockerAPI(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	svc := NewContainerService(ContainerServiceParams{
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 	})
 
@@ -401,9 +410,9 @@ func TestContainerServiceCommitContainerCallsDockerAPI(t *testing.T) {
 		"author":    "arcane",
 	}, gotRequest)
 
-	var evt event.Event
-	require.NoError(t, db.WithContext(t.Context()).Where("type = ?", event.EventTypeImageCommit).First(&evt).Error)
-	require.Equal(t, "container-1", *evt.ResourceID)
+	var evt eventInternal.Event
+	require.NoError(t, db.WithContext(t.Context()).Where("type = ?", eventInternal.EventTypeImageCommit).First(&evt).Error)
+	require.Equal(t, "sha256:new-image", *evt.ResourceID)
 }
 
 func TestContainerServiceCommitContainerOmitsReferenceWhenRepositoryEmpty(t *testing.T) {
@@ -424,7 +433,7 @@ func TestContainerServiceCommitContainerOmitsReferenceWhenRepositoryEmpty(t *tes
 	t.Cleanup(server.Close)
 
 	svc := NewContainerService(ContainerServiceParams{
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 	})
 
@@ -479,7 +488,7 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&project.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}, &kv.KVEntry{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &kvInternal.KVEntry{}))
 	return &database.DB{DB: db}
 }
 
@@ -773,7 +782,7 @@ func TestContainerServiceCreateExec(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			svc := NewContainerService(ContainerServiceParams{
-				EventService:  event.NewEventService(db, &config.Config{}, nil),
+				EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 				DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 			})
 
@@ -800,14 +809,20 @@ func TestContainerServiceResizeExec(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	svc := NewContainerService(ContainerServiceParams{
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 	})
 
-	require.NoError(t, svc.ResizeExec(t.Context(), "exec-1", 120, 40))
+	client, err := svc.dockerService.GetClient(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, svc.ResizeTerminal(t.Context(), &TerminalSession{ExecID: "exec-1", tty: true, dockerClient: client}, 120, 40))
 	require.Equal(t, "POST /exec/exec-1/resize", gotPath)
 	require.Equal(t, "40", gotHeight)
 	require.Equal(t, "120", gotWidth)
+	require.NoError(t, svc.ResizeTerminal(t.Context(), &TerminalSession{containerID: "c1", tty: true, dockerClient: client}, 80, 24))
+	require.Equal(t, "POST /containers/c1/resize", gotPath)
+	require.Equal(t, "24", gotHeight)
+	require.Equal(t, "80", gotWidth)
 }
 
 func TestRecreateContainerDaemonCorrelation(t *testing.T) {
@@ -832,7 +847,7 @@ func TestRecreateContainerDaemonCorrelation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
-			events := event.NewEventService(db, &config.Config{}, nil)
+			events := eventInternal.NewEventService(db, &config.Config{}, nil)
 			observed := make(chan string, 8)
 			var createdUserns mobyContainer.UsernsMode
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -888,7 +903,7 @@ func TestRecreateContainerDaemonCorrelation(t *testing.T) {
 			t.Cleanup(func() {
 				_ = dockerClient.Close()
 			})
-			kvService := kv.NewKVService(db)
+			kvService := kvInternal.NewKVService(db)
 			svc := NewContainerService(ContainerServiceParams{
 				EventService:  events,
 				DockerService: newSettingsDockerService(t, dockerClient),
@@ -910,7 +925,7 @@ func TestRecreateContainerDaemonCorrelation(t *testing.T) {
 				info.HostConfig,
 				nil,
 				"1.41",
-				event.EventTypeContainerDeploy,
+				eventInternal.EventTypeContainerDeploy,
 				types.SystemUser,
 			)
 			require.NoError(t, err)
@@ -974,9 +989,9 @@ func TestRecreateContainerRollsBackAfterRequestCancellation(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	kvService := kv.NewKVService(db)
+	kvService := kvInternal.NewKVService(db)
 	svc := NewContainerService(ContainerServiceParams{
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 		KVService:     kvService,
 	})
@@ -988,7 +1003,7 @@ func TestRecreateContainerRollsBackAfterRequestCancellation(t *testing.T) {
 		HostConfig: &mobyContainer.HostConfig{},
 	}
 
-	_, err := svc.recreateContainer(ctx, info, "redeploy", "web", info.Config, info.HostConfig, nil, "1.41", event.EventTypeContainerDeploy, types.SystemUser)
+	_, err := svc.recreateContainer(ctx, info, "redeploy", "web", info.Config, info.HostConfig, nil, "1.41", eventInternal.EventTypeContainerDeploy, types.SystemUser)
 	require.Error(t, err)
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
 
@@ -1071,7 +1086,7 @@ func TestRecoverInterruptedRedeploys(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			kvService := kv.NewKVService(setupProjectTestDB(t))
+			kvService := kvInternal.NewKVService(setupProjectTestDB(t))
 			for _, j := range tt.journals {
 				payload, err := json.Marshal(j)
 				require.NoError(t, err)
@@ -1112,11 +1127,11 @@ func TestRecoverInterruptedRedeploys(t *testing.T) {
 }
 
 func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     setupProjectTestDB(t),
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	service := NewContainerService(ContainerServiceParams{
@@ -1155,6 +1170,73 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 	encoded, err := json.Marshal(items[4])
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"autoUpdateEnabled":false`, "false status must stay serialized")
+}
+
+func (s *swarmTaskTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.inspections.Add(1)
+	id := strings.TrimSuffix(strings.TrimPrefix(dockerTestPath(r.URL.Path), "/containers/"), "/json")
+	w := httptest.NewRecorder()
+	project := "app"
+	switch id {
+	case "blocked-1", "blocked-2":
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	case "missing":
+		http.NotFound(w, r)
+		return w.Result(), nil
+	case "denied":
+		project = "other"
+	}
+	_, _ = fmt.Fprintf(w, `{"Id":%q,"Config":{"Hostname":%q,"Labels":{"com.docker.swarm.service.id":"svc","com.docker.compose.project":%q}}}`, id, "host-"+id, project)
+	return w.Result(), nil
+}
+
+func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
+	transport := &swarmTaskTransport{}
+	client, err := mobyClient.New(mobyClient.WithAPIVersion("1.41"), mobyClient.WithHTTPClient(&http.Client{Transport: transport}))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	db := setupProjectTestDB(t)
+	require.NoError(t, db.Create(&projectInternal.Project{ID: "p1", Name: "app"}).Error)
+	var queries atomic.Int32
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_projects", func(*gorm.DB) { queries.Add(1) }))
+	svc := &ContainerService{db: db, dockerService: newSettingsDockerService(t, client)}
+	ps := authz.NewPermissionSet()
+	ps.AddResource("env", authz.ResourceTypeProject, "p1", authz.PermContainersRead)
+	ctx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, ps)
+
+	hostnames, err := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", "b", "a"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"a": "host-a", "b": "host-b"}, hostnames)
+	require.Equal(t, int32(2), transport.inspections.Load())
+	require.Equal(t, int32(1), queries.Load())
+
+	for _, id := range []string{"denied", "missing"} {
+		result, lookupErr := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", id})
+		statusErr, ok := errors.AsType[huma.StatusError](lookupErr)
+		require.True(t, ok)
+		require.Equal(t, http.StatusForbidden, statusErr.GetStatus())
+		require.Nil(t, result)
+	}
+
+	partial, err := svc.GetSwarmTaskHostnames(t.Context(), "env", []string{"a", "missing"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"a": "host-a"}, partial)
+
+	synctest.Test(t, func(t *testing.T) {
+		ids := []string{"a", "blocked-1", "blocked-2"}
+		start := time.Now()
+		scoped, scopedErr := svc.GetSwarmTaskHostnames(ctx, "env", ids)
+		require.Equal(t, 10*time.Second, time.Since(start))
+		require.Error(t, scopedErr)
+		require.Nil(t, scoped)
+
+		start = time.Now()
+		unrestricted, lookupErr := svc.GetSwarmTaskHostnames(t.Context(), "env", ids)
+		require.Equal(t, 10*time.Second, time.Since(start))
+		require.NoError(t, lookupErr)
+		require.Equal(t, map[string]string{"a": "host-a"}, unrestricted)
+	})
 }
 
 func TestContainerServiceGetContainerProcesses(t *testing.T) {
@@ -1251,11 +1333,11 @@ func TestContainerServiceGetContainerProcesses(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+			settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 				Ctx:    t.Context(),
 				DB:     setupProjectTestDB(t),
 				Config: &config.Config{},
-				Env:    settings.Env{},
+				Env:    settingsInternal.Env{},
 			})
 			require.NoError(t, err)
 			svc := NewContainerService(ContainerServiceParams{
@@ -1290,11 +1372,11 @@ func TestContainerServiceGetContainerProcessesPropagatesContext(t *testing.T) {
 		close(requestDone)
 	}))
 	t.Cleanup(server.Close)
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     setupProjectTestDB(t),
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	svc := NewContainerService(ContainerServiceParams{
@@ -1337,12 +1419,13 @@ func TestContainerServiceGetContainerProcessesPodmanFallback(t *testing.T) {
 
 	svc := NewContainerService(ContainerServiceParams{
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
-		PodmanService: podman.NewService(podman.Config{
+		PodmanService: podmanInternal.NewService(podmanInternal.Config{
 			Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
 				return compat.EngineCompatibilityInfo{Name: "podman"}, nil
 			},
-			Host:       func() (string, error) { return server.URL, nil },
-			NewSystemd: func(bool) libpodman.Systemd { return &quadletTestSystemd{} },
+			ProbeTimeout: func() time.Duration { return time.Minute },
+			Host:         func() (string, error) { return server.URL, nil },
+			NewSystemd:   func(bool) podman.Systemd { return &quadletTestSystemd{} },
 		}),
 	})
 
@@ -1478,17 +1561,17 @@ func newResourceSortService(t *testing.T, fixture *resourceStatsServer) *Contain
 	t.Cleanup(server.Close)
 
 	db := setupProjectTestDB(t)
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
 	return NewContainerService(ContainerServiceParams{
 		DockerService: dockerService,
-		ImageService: imagedomain.NewImageService(imagedomain.ImageServiceParams{
+		ImageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
 			DB:              db,
 			DockerService:   dockerService,
 			SettingsService: settingsService,
@@ -1595,8 +1678,8 @@ func TestResourceSortOrdersByCPUPercent(t *testing.T) {
 
 	result := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortCPUUsage, "desc", 0, 20))
 	require.Equal(t, []string{"busy", "idle"}, summaryIDs(result.Items))
-	require.InDelta(t, 90, result.Items[0].ResourceSample.CPUPercent, 0.2)
-	require.InDelta(t, 5, result.Items[1].ResourceSample.CPUPercent, 0.2)
+	require.InDelta(t, 90, *result.Items[0].ResourceSample.CPUPercent, 0.2)
+	require.InDelta(t, 5, *result.Items[1].ResourceSample.CPUPercent, 0.2)
 }
 
 func TestResourceSortAppliesSearchAndFiltersBeforeCollectingStats(t *testing.T) {
@@ -1666,6 +1749,7 @@ func TestResourceSortCacheExpires(t *testing.T) {
 	fixture.setStats("web", 10, 100, 1000)
 	svc := newResourceSortService(t, fixture)
 	svc.stats = stats.New(stats.Params{
+		Enabled:    func(context.Context) bool { return true },
 		GetClient:  svc.dockerService.GetClient,
 		DockerHost: svc.dockerService.DockerHost,
 		CacheTTL:   50 * time.Millisecond,
@@ -1699,6 +1783,7 @@ func TestResourceSortBatchTimeoutFailsRequest(t *testing.T) {
 	fixture.delay = time.Second
 	svc := newResourceSortService(t, fixture)
 	svc.stats = stats.New(stats.Params{
+		Enabled:      func(context.Context) bool { return true },
 		GetClient:    svc.dockerService.GetClient,
 		DockerHost:   svc.dockerService.DockerHost,
 		CacheTTL:     stats.ContainerResourceSampleTTL,
@@ -1775,7 +1860,7 @@ func TestSampleResourcesFiltersRequestedIDs(t *testing.T) {
 			}
 			svc := newResourceSortService(t, fixture)
 
-			samples, err := svc.SampleResources(t.Context(), tt.request, stats.ContainerResourceSampleTTL)
+			samples, err := svc.SampleResources(t.Context(), tt.request, ResourceSampleOptions{MaxAge: stats.ContainerResourceSampleTTL})
 			require.NoError(t, err)
 			require.ElementsMatch(t, tt.want, slices.Collect(maps.Keys(samples)))
 			for _, id := range tt.stopped {
@@ -1802,7 +1887,7 @@ func newLogsTestService(t *testing.T, tty bool, logsBody []byte, gotQuery *url.V
 	t.Cleanup(server.Close)
 
 	return NewContainerService(ContainerServiceParams{
-		EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 	})
 }
@@ -2031,12 +2116,20 @@ func (f *quadletTestSystemd) Restart(_ context.Context, unit string) error {
 	return f.record("restart " + unit)
 }
 
+func (f *quadletTestSystemd) Reload(context.Context) error {
+	return nil
+}
+
 func (f *quadletTestSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUnitStatus, error) {
 	return types.PodmanUnitStatus{
 		Name:        unit,
 		LoadState:   "loaded",
 		ActiveState: "active",
 	}, nil
+}
+
+func (f *quadletTestSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {
+	return "", common.ErrNotFound
 }
 
 func (f *quadletTestSystemd) UnitByPID(context.Context, uint32) (string, error) {
@@ -2098,16 +2191,17 @@ func newQuadletTestContainerService(t *testing.T) (*ContainerService, *quadletTe
 
 	systemd := &quadletTestSystemd{}
 	svc := NewContainerService(ContainerServiceParams{
-		EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, dockerServer)),
-		PodmanService: podman.NewService(podman.Config{
+		PodmanService: podmanInternal.NewService(podmanInternal.Config{
 			Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
 				return compat.EngineCompatibilityInfo{Name: "podman"}, nil
 			},
+			ProbeTimeout: func() time.Duration { return time.Minute },
 			Host: func() (string, error) {
 				return libpodServer.URL, nil
 			},
-			NewSystemd: func(bool) libpodman.Systemd {
+			NewSystemd: func(bool) podman.Systemd {
 				return systemd
 			},
 		}),
@@ -2158,7 +2252,7 @@ func TestContainerMutationsRefuseQuadletContainers(t *testing.T) {
 func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	db := setupProjectTestDB(t)
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
-	records := []imageupdate.ImageUpdateRecord{
+	records := []imageupdateInternal.ImageUpdateRecord{
 		{ID: "shared", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"},
 		{ID: "container::first", PolicyKey: imageref.UpdatePolicyKey("app:1.2.3", tagLabels), ContainerID: "first", ImageID: "shared", HasUpdate: true, UpdateType: "tag"},
 		{
@@ -2174,7 +2268,7 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 		},
 	}
 	require.NoError(t, db.Create(&records).Error)
-	service := &ContainerService{imageService: imagedomain.NewImageService(imagedomain.ImageServiceParams{
+	service := &ContainerService{imageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB: db,
 	})}
 	containers := []mobyContainer.Summary{
@@ -2246,13 +2340,13 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })

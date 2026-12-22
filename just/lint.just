@@ -2,6 +2,9 @@ import 'settings.just'
 
 set working-directory := '..'
 
+# tsrs needs this to load the Svelte content mapper; vp 1.11.1 no longer picks it up from vite.config.ts.
+export TSRS_LINT_RUN_EXTERNAL_CODE := '1'
+
 [default]
 [private]
 list:
@@ -39,5 +42,4 @@ windows:
 
 # Agent tunnel protobuf definitions
 proto:
-    GOBIN="$PWD/backend/.bin" go install github.com/bufbuild/buf/cmd/buf@latest
-    cd {{ tunnel_proto_dir }} && ../.bin/buf lint
+    cd {{ tunnel_proto_dir }} && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint

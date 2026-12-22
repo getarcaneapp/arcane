@@ -1,5 +1,5 @@
 import { toast } from 'svelte-sonner';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import { m } from '#lib/paraglide/messages.js';
 import { buildWorkspaceService } from '#lib/services/build-workspace-service.js';
@@ -60,7 +60,7 @@ export class BuildWorkspaceDraft {
 			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
-	paths = $derived(new Set(this.entries.map((entry) => entry.relativePath)));
+	paths = $derived(new SvelteSet(this.entries.map((entry) => entry.relativePath)));
 	changedPaths = $derived(
 		Object.keys(this.contents).filter((relativePath) => this.contents[relativePath] !== this.loadedContents[relativePath])
 	);
@@ -169,7 +169,7 @@ export class BuildWorkspaceDraft {
 	upload = async (parentPath: string, files: File[]): Promise<string | void> => {
 		if (files.some((file) => !validateWorkspaceFileName(file.name))) return m.workspace_file_invalid_name();
 		const baseline = this.#options.workspace()?.files ?? [];
-		const baselinePaths = new Set(baseline.map((file) => file.relativePath));
+		const baselinePaths = new SvelteSet(baseline.map((file) => file.relativePath));
 		if (
 			files.some((file) => {
 				const relativePath = joinWorkspaceFilePath(parentPath, file.name);
@@ -178,16 +178,31 @@ export class BuildWorkspaceDraft {
 		) {
 			return m.workspace_file_duplicate_name();
 		}
-		const baselineFolders = new Set(baseline.filter((file) => file.isDirectory).map((file) => file.relativePath));
-		const createdFolders = new Set(
+		const baselineFolders = new SvelteSet(baseline.filter((file) => file.isDirectory).map((file) => file.relativePath));
+		const createdFolders = new SvelteSet(
 			this.changes.filter((change) => change.operation === 'create_folder').map((change) => change.relativePath)
 		);
 		for (let folder = parentPath; folder; folder = workspaceFileParentPath(folder)) {
 			if (!baselineFolders.has(folder) && !createdFolders.has(folder)) return m.workspace_upload_save_pending_first();
 		}
+		let fileTreeRevision = this.#options.workspace()?.fileTreeRevision ?? '';
 		for (const file of files) {
-			const result = await tryCatch(buildWorkspaceService.uploadFile(parentPath, file, this.environmentId));
+			const request =
+				file.size === 0
+					? buildWorkspaceService.updateWorkspace(
+							{
+								fileTreeRevision,
+								fileChanges: [
+									{ operation: 'create_file', relativePath: joinWorkspaceFilePath(parentPath, file.name), uploadIndex: 0 }
+								]
+							},
+							[file],
+							this.environmentId
+						)
+					: buildWorkspaceService.uploadFile(parentPath, file, this.environmentId);
+			const result = await tryCatch(request);
 			if (result.error !== null) return extractApiErrorMessage(result.error);
+			fileTreeRevision = result.data.fileTreeRevision;
 			this.changes = this.changes.filter(
 				(change) => change.operation !== 'create_folder' || !workspaceFilePathMatches(parentPath, change.relativePath)
 			);

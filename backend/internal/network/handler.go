@@ -7,19 +7,19 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/mapping"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -30,7 +30,7 @@ type (
 	NetworkHandler struct {
 		networkService  *NetworkService
 		dockerService   *dockerInternal.DockerClientService
-		activityService *activity.ActivityService
+		activityService *activityInternal.ActivityService
 		appCtx          context.Context
 	}
 
@@ -159,8 +159,8 @@ func (h *NetworkHandler) CreateNetwork(ctx context.Context, input *CreateNetwork
 	}
 
 	var response *mobyNetwork.CreateResponse
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "network",
@@ -188,7 +188,7 @@ func (h *NetworkHandler) CreateNetwork(ctx context.Context, input *CreateNetwork
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to map network: " + err.Error())
 	}
-	out.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer() // keep: enriches the mapped DTO
+	out.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID)) // keep: enriches the mapped DTO
 
 	return &handlerutil.Out[types.NetworkCreateResponse]{
 		Body: types.ApiResponse[types.NetworkCreateResponse]{
@@ -298,8 +298,8 @@ func (h *NetworkHandler) DeleteNetwork(ctx context.Context, input *DeleteNetwork
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "network",
@@ -356,8 +356,8 @@ func (h *NetworkHandler) RunNetworkAction(ctx context.Context, input *NetworkAct
 		},
 	}[input.Action]
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "network",
@@ -381,8 +381,8 @@ func (h *NetworkHandler) RunNetworkAction(ctx context.Context, input *NetworkAct
 
 func (h *NetworkHandler) PruneNetworks(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[types.NetworkPruneReport], error) {
 	var report *mobyNetwork.PruneReport
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "network",
@@ -403,7 +403,7 @@ func (h *NetworkHandler) PruneNetworks(ctx context.Context, input *types.Environ
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to map network: " + err.Error())
 	}
-	out.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer() // keep: enriches the mapped DTO
+	out.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID)) // keep: enriches the mapped DTO
 
 	return &handlerutil.Out[types.NetworkPruneReport]{
 		Body: types.ApiResponse[types.NetworkPruneReport]{

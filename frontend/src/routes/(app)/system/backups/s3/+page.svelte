@@ -87,12 +87,13 @@
 	function deleteDestination(destination: S3Destination) {
 		openConfirmDialog({
 			title: m.delete_name({ name: destination.name }),
-			message: m.s3_destination_delete_message(),
+			message: `${m.s3_destination_delete_message()}\n\n${m.remove_local_records_only_description()}`,
+			checkboxes: [{ id: 'localOnly', label: m.remove_local_records_only() }],
 			confirm: {
 				label: m.common_delete(),
 				destructive: true,
-				action: async () => {
-					const deleted = await tryCatch(s3DestinationService.delete(destination.id));
+				action: async (checkboxStates) => {
+					const deleted = await tryCatch(s3DestinationService.delete(destination.id, checkboxStates['localOnly']));
 					if (deleted.error !== null) {
 						toast.error(deleted.error.message || m.s3_destination_delete_failed());
 						return;

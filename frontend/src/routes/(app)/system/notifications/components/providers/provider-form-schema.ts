@@ -1,5 +1,3 @@
-export type ProviderFieldValue = string | number | boolean | null | undefined;
-
 export type ProviderFieldKey<T extends object> = Extract<keyof T, string>;
 
 export interface ProviderSelectOption {

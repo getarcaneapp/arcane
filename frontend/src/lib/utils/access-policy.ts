@@ -87,24 +87,24 @@ function canReachSurface(
 	return permissions.some((permission) => hasPermissionForScope(user, permission, surface.scopeMode, envId));
 }
 
-function hasPermissionForScope(
+export function hasPermissionForScope(
 	user: User,
 	permission: string,
 	scopeMode: AccessSurface['scopeMode'],
-	envId: string | undefined
+	envId?: string
 ): boolean {
-	const global = user.permissionsByEnv?.[GLOBAL_SCOPE] ?? [];
-	if (global.includes(SUDO_PERMISSION)) return true;
+	const global = permissionsForEnv(user);
+	if (global.has(SUDO_PERMISSION)) return true;
 
 	switch (scopeMode) {
 		case 'global-only':
-			return global.includes(permission);
+			return global.has(permission);
 		case 'env-plus-global':
 			return permissionsForEnv(user, envId).has(permission);
 		case 'any-effective-scope':
 			return (
 				Object.values(user.permissionsByEnv ?? {}).some((permissions) => permissions.includes(permission)) ||
-				(isResourceTargetablePermission(permission) &&
+				(resourceTargetablePermissions.has(permission) &&
 					Object.values(user.resourcePermissionsByEnv ?? {}).some((grants) =>
 						grants.some((grant) => grant.permissions.includes(permission))
 					))
@@ -169,25 +169,31 @@ const resourceTargetablePermissions = new Set([
 	'volumes:upload'
 ]);
 
-export const isResourceTargetablePermission = (perm: string): boolean => resourceTargetablePermissions.has(perm);
+// Permission refreshes replace the user snapshot, even when the user ID stays the same.
+const permissionsByUser = new WeakMap<User, Map<string, ReadonlySet<string>>>();
 
-function permissionsForEnv(user: User, envId: string | undefined): Set<string> {
-	const out = new Set<string>();
-	const global = user.permissionsByEnv?.[GLOBAL_SCOPE];
-	if (global) for (const permission of global) out.add(permission);
-	if (envId && envId !== GLOBAL_SCOPE) {
-		const scoped = user.permissionsByEnv?.[envId];
-		if (scoped) for (const permission of scoped) out.add(permission);
-		const resourceScoped = user.resourcePermissionsByEnv?.[envId];
-		if (resourceScoped) {
-			for (const grant of resourceScoped) {
-				for (const permission of grant.permissions) {
-					if (isResourceTargetablePermission(permission)) out.add(permission);
-				}
+export function permissionsForEnv(user: User, envId?: string): ReadonlySet<string> {
+	let byEnv = permissionsByUser.get(user);
+	if (!byEnv) {
+		byEnv = new Map();
+		permissionsByUser.set(user, byEnv);
+	}
+
+	const scope = envId || GLOBAL_SCOPE;
+	const cached = byEnv.get(scope);
+	if (cached) return cached;
+
+	const permissions = new Set(user.permissionsByEnv?.[GLOBAL_SCOPE]);
+	if (scope !== GLOBAL_SCOPE) {
+		for (const permission of user.permissionsByEnv?.[scope] ?? []) permissions.add(permission);
+		for (const grant of user.resourcePermissionsByEnv?.[scope] ?? []) {
+			for (const permission of grant.permissions) {
+				if (resourceTargetablePermissions.has(permission)) permissions.add(permission);
 			}
 		}
 	}
-	return out;
+	byEnv.set(scope, permissions);
+	return permissions;
 }
 
 function buildSurfaceIndex(surfaces: AccessSurface[]): SurfaceIndex {

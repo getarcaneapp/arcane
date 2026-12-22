@@ -25,6 +25,7 @@ import (
 
 const (
 	genericPayloadTemplateID = "arcane"
+	maxGenericResponseBytes  = 64 * 1024
 )
 
 // genericHTTPClient bounds generic webhook sends; Shoutrrr's default client has no timeout.
@@ -242,7 +243,7 @@ func sendGenericDirect(ctx context.Context, config GenericConfig, title, message
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxGenericResponseBytes))
 	if err != nil {
 		return fmt.Errorf("failed to read webhook response body: %w", err)
 	}

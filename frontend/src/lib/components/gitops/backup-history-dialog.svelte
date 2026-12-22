@@ -76,7 +76,7 @@
 		{:else}
 			<ul class="divide-y divide-border/50 rounded-lg border border-border/50">
 				{#each entries as entry (entry.commit)}
-					{@const isSelected = selectedCommit === entry.commit}
+					{const isSelected = $derived(selectedCommit === entry.commit)}
 					<li>
 						<button
 							type="button"

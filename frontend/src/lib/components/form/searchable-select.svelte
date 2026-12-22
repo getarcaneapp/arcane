@@ -27,6 +27,7 @@
 		oninput,
 		isLoading,
 		disableSearch = false,
+		allowCustomValue = false,
 		selectText = m.common_select_option(),
 		emptyText = m.common_no_results_found(),
 		closeOnSelect = true,
@@ -49,6 +50,7 @@
 		onSelect?: (value: string) => void;
 		isLoading?: boolean;
 		disableSearch?: boolean;
+		allowCustomValue?: boolean;
 		selectText?: string;
 		emptyText?: string;
 		closeOnSelect?: boolean;
@@ -70,12 +72,18 @@
 	const filteredItems = $derived.by(() => {
 		if (disableSearch || !searchText) return items;
 		const search = searchText.toLowerCase();
-		return items.filter((item) => item.label.toLowerCase().includes(search));
+		const matches = items.filter((item) => item.label.toLowerCase().includes(search));
+		const custom = searchText.trim();
+		if (allowCustomValue && custom && !items.some((item) => item.value === custom)) {
+			matches.push({ value: custom, label: custom, hint: m.common_add() });
+		}
+		return matches;
 	});
 
 	const resolvedLabel = $derived.by(() => {
 		if (displayText) return displayText;
 		const match = items.find((item) => item.value === value);
+		if (!match && allowCustomValue && value) return value;
 		return match?.label ?? selectText;
 	});
 
@@ -168,7 +176,7 @@
 			<Command.List>
 				<Command.Group>
 					{#each filteredItems as item (item.value)}
-						{@const isSelected = item.selected ?? item.value === value}
+						{const isSelected = $derived(item.selected ?? item.value === value)}
 						<Command.Item
 							value={item.value}
 							disabled={item.disabled}

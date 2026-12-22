@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 )
 
 type archiveTestEntry struct {
@@ -108,10 +108,14 @@ func TestProjectDirectoryArchive(t *testing.T) {
 		return archiveTestEntry{header: tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777}}
 	}
 	sub := archiveTestEntry{header: tar.Header{Typeflag: tar.TypeDir, Name: "sub/", Mode: 0o755}}
-	tooMany := make([]archiveTestEntry, maxArchiveEntries+1)
-	for i := range tooMany {
-		tooMany[i] = sub
-	}
+	t.Run("too many entries", func(t *testing.T) {
+		archive := buildTestArchive(t, []archiveTestEntry{sub, file("sub/a"), file("sub/b")})
+		root := t.TempDir()
+		err := unpackProjectDirectory(t.Context(), root, archive, archiveLimits{entries: 2, budget: 2})
+		require.ErrorContains(t, err, "more than 2 entries")
+		require.FileExists(t, filepath.Join(root, "sub", "a"))
+		require.FileNotExists(t, filepath.Join(root, "sub", "b"))
+	})
 	unsafe := []struct {
 		name    string
 		wantErr string
@@ -128,7 +132,6 @@ func TestProjectDirectoryArchive(t *testing.T) {
 			symlink("escape", "sub/up/../outside"),
 			symlink("sub/up", ".."),
 		}, wantErr: "outside"},
-		{name: "too many entries", entries: tooMany, wantErr: "more than"},
 	}
 	for _, test := range unsafe {
 		t.Run(test.name, func(t *testing.T) {

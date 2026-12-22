@@ -3,12 +3,12 @@ package kv
 import (
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 func setupKVService(t *testing.T) *KVService {
@@ -53,7 +53,7 @@ func setupSettingsTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	return &database.DB{DB: db}
 }
 

@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 	"go.uber.org/fx/fxtest"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/scheduler"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/types/v3"
 )
 
@@ -60,9 +60,9 @@ func TestFeatureChangeReschedulesScanAndPatchJobs(t *testing.T) {
 		Config:            &config.Config{},
 		Scheduler:         schedulerStub,
 		Settings:          settings,
-		VulnerabilityScan: scheduler.NewVulnerabilityScanJob(nil, &vulnerability.VulnerabilityService{}, nil, nil),
+		VulnerabilityScan: scheduler.NewVulnerabilityScanJob(nil, &vulnerabilityInternal.VulnerabilityService{}, nil, nil),
 		VulnerabilityRisk: scheduler.NewVulnerabilityRiskJob(nil, nil),
-		AutoPatch:         scheduler.NewAutoPatchJob(nil, &image.ImageService{}, nil, nil),
+		AutoPatch:         scheduler.NewAutoPatchJob(nil, &imageInternal.ImageService{}, nil, nil),
 	}))
 	require.Len(t, settings.featureCallbacks, 3)
 	for _, callback := range settings.featureCallbacks {

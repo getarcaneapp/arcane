@@ -5,19 +5,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
-	"github.com/samber/mo"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/builds/pkg/contextsource"
+	"kit.getarcane.app/cache"
 	"kit.getarcane.app/normalization"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
@@ -31,9 +35,21 @@ type (
 	GitRepositoryService struct {
 		*git.Client
 
-		db              *database.DB
-		eventService    *event.EventService
-		settingsService *settings.SettingsService
+		db                    *database.DB
+		publicKeys            *cache.Cache[string, string]
+		eventService          *eventInternal.EventService
+		settingsService       *settingsInternal.SettingsService
+		queueSync             func(context.Context)
+		checkRemoteReferences func(ctx context.Context, repositoryID string) error
+	}
+
+	GitRepositoryServiceParams struct {
+		DB                    *database.DB
+		EventService          *eventInternal.EventService
+		SettingsService       *settingsInternal.SettingsService
+		QueueSync             func(context.Context)
+		CheckRemoteReferences func(ctx context.Context, repositoryID string) error
+		WorkDir               string
 	}
 
 	RepositoryUpdate struct {
@@ -48,12 +64,15 @@ const (
 	defaultCommitAuthorEmail = "arcane@localhost"
 )
 
-func NewGitRepositoryService(db *database.DB, workDir string, eventService *event.EventService, settingsService *settings.SettingsService) *GitRepositoryService {
+func NewGitRepositoryService(p GitRepositoryServiceParams) *GitRepositoryService {
 	return &GitRepositoryService{
-		Client:          git.NewClient(workDir),
-		db:              db,
-		eventService:    eventService,
-		settingsService: settingsService,
+		Client:                git.NewClient(p.WorkDir),
+		db:                    p.DB,
+		publicKeys:            &cache.Cache[string, string]{Capacity: 1024},
+		eventService:          p.EventService,
+		settingsService:       p.SettingsService,
+		checkRemoteReferences: p.CheckRemoteReferences,
+		queueSync:             p.QueueSync,
 	}
 }
 
@@ -86,11 +105,11 @@ func (s *GitRepositoryService) logRepositoryEvent(
 	ctx context.Context,
 	repository *GitRepository,
 	actor types.Actor,
-	eventType event.EventType,
-	severity event.EventSeverity,
+	eventType eventInternal.EventType,
+	severity eventInternal.EventSeverity,
 	title, description string,
 ) {
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
 		Type:         eventType,
 		Severity:     severity,
 		Title:        title,
@@ -150,26 +169,30 @@ func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.G
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "name", Err: errors.New("repository name is required")})
 	case req.URL == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "url", Err: errors.New("repository URL is required")})
-	case req.AuthType == "":
+	case req.AuthType == "" && kit.FromPtr(req.CredentialID) == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "authType", Err: errors.New("authentication type is required")})
 	}
 	if err := validateURLHasNoPassword(req.URL); err != nil {
 		return nil, err
 	}
-	var encryptedToken, encryptedSSHKey, encryptedSigningKey, encryptedPassphrase string
-	if req.Token != "" {
-		encrypted, err := crypto.Encrypt(req.Token)
+	authType := req.AuthType
+	credentialID := kit.NonZeroPtr(kit.FromPtr(req.CredentialID))
+	if credentialID != nil {
+		credential, err := s.repositoryCredential(ctx, *credentialID, req.URL)
 		if err != nil {
-			return nil, fmt.Errorf("failed to encrypt token: %w", err)
+			return nil, err
 		}
-		encryptedToken = encrypted
+		if bindingErr := credential.validateBinding(req); bindingErr != nil {
+			return nil, bindingErr
+		}
+		authType = credential.AuthType
 	}
-	if req.SSHKey != "" {
-		encrypted, err := crypto.Encrypt(req.SSHKey)
-		if err != nil {
-			return nil, fmt.Errorf("failed to encrypt SSH key: %w", err)
-		}
-		encryptedSSHKey = encrypted
+	var encryptedToken, encryptedSSHKey, encryptedSigningKey, encryptedPassphrase string
+	if _, err := update.ApplyEncrypted(&encryptedToken, req.Token); err != nil {
+		return nil, err
+	}
+	if _, err := update.ApplyEncrypted(&encryptedSSHKey, req.SSHKey); err != nil {
+		return nil, err
 	}
 	if req.SigningKey != "" {
 		var err error
@@ -183,7 +206,8 @@ func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.G
 		Name:                   req.Name,
 		URL:                    req.URL,
 		Provider:               req.Provider,
-		AuthType:               req.AuthType,
+		CredentialID:           credentialID,
+		AuthType:               authType,
 		Username:               req.Username,
 		Token:                  encryptedToken,
 		SSHKey:                 encryptedSSHKey,
@@ -200,7 +224,7 @@ func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.G
 		return nil, fmt.Errorf("failed to create repository: %w", err)
 	}
 
-	s.logRepositoryEvent(ctx, &repository, actor, event.EventTypeGitRepositoryCreate, event.EventSeveritySuccess,
+	s.logRepositoryEvent(ctx, &repository, actor, eventInternal.EventTypeGitRepositoryCreate, eventInternal.EventSeveritySuccess,
 		"Git repository created", fmt.Sprintf("Created git repository '%s' (%s)", repository.Name, repository.URL))
 
 	return &repository, nil
@@ -221,6 +245,30 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 		}
 	}
 
+	credentialID := repository.CredentialID
+	if change.Submitted["credentialId"] {
+		credentialID = kit.NonZeroPtr(kit.FromPtr(change.Request.CredentialID))
+	}
+	updates := make(map[string]any)
+	if credentialID != nil {
+		credential, loadErr := s.repositoryCredential(ctx, *credentialID, kit.Ternary(change.Submitted["url"], change.Request.URL, repository.URL))
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if bindingErr := credential.validateBinding(change.Request); bindingErr != nil {
+			return nil, bindingErr
+		}
+		updates["auth_type"] = credential.AuthType
+		updates["username"], updates["token"], updates["ssh_key"] = "", "", ""
+		if credential.AuthType == "ssh" && repository.SSHHostKeyVerification == "skip" && !change.Submitted["sshHostKeyVerification"] {
+			updates["ssh_host_key_verification"] = "accept_new"
+		}
+	} else if repository.CredentialID != nil && !change.Submitted["authType"] {
+		updates["auth_type"] = "none"
+	}
+	if change.Submitted["credentialId"] {
+		updates["credential_id"] = credentialID
+	}
 	if validateCredentialTargetChangeErr := validation.ValidateCredentialTargetChange(
 		"repository URL",
 		repository.URL,
@@ -231,14 +279,13 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 			"token":  repository.Token != "",
 		},
 		map[string]bool{
-			"sshKey": change.Submitted["sshKey"],
-			"token":  change.Submitted["token"],
+			"sshKey": credentialID != nil || change.Submitted["sshKey"],
+			"token":  credentialID != nil || change.Submitted["token"],
 		},
 	); validateCredentialTargetChangeErr != nil {
 		return nil, validateCredentialTargetChangeErr
 	}
 
-	updates := make(map[string]any)
 	for field, update := range map[string]struct {
 		value  any
 		column string
@@ -260,27 +307,16 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 	}
 
 	if change.Submitted["token"] {
-		if change.Request.Token == "" {
-			updates["token"] = ""
-		} else {
-			encrypted, encryptErr := crypto.Encrypt(change.Request.Token)
-			if encryptErr != nil {
-				return nil, fmt.Errorf("failed to encrypt token: %w", encryptErr)
-			}
-			updates["token"] = encrypted
+		if _, encryptErr := update.ApplyEncrypted(&repository.Token, change.Request.Token); encryptErr != nil {
+			return nil, encryptErr
 		}
+		updates["token"] = repository.Token
 	}
-
 	if change.Submitted["sshKey"] {
-		if change.Request.SSHKey == "" {
-			updates["ssh_key"] = ""
-		} else {
-			encrypted, encryptSSHKeyErr := crypto.Encrypt(change.Request.SSHKey)
-			if encryptSSHKeyErr != nil {
-				return nil, fmt.Errorf("failed to encrypt SSH key: %w", encryptSSHKeyErr)
-			}
-			updates["ssh_key"] = encrypted
+		if _, encryptErr := update.ApplyEncrypted(&repository.SSHKey, change.Request.SSHKey); encryptErr != nil {
+			return nil, encryptErr
 		}
+		updates["ssh_key"] = repository.SSHKey
 	}
 
 	if applySigningKeyUpdateErr := applySigningKeyUpdate(repository, change.Request, change.Submitted, updates); applySigningKeyUpdateErr != nil {
@@ -292,7 +328,7 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 			return nil, fmt.Errorf("failed to update repository: %w", updateRepositoryErr)
 		}
 
-		s.logRepositoryEvent(ctx, repository, change.Actor, event.EventTypeGitRepositoryUpdate, event.EventSeveritySuccess,
+		s.logRepositoryEvent(ctx, repository, change.Actor, eventInternal.EventTypeGitRepositoryUpdate, eventInternal.EventSeveritySuccess,
 			"Git repository updated", fmt.Sprintf("Updated git repository '%s'", repository.Name))
 	}
 
@@ -300,26 +336,27 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 }
 
 func (s *GitRepositoryService) DeleteRepository(ctx context.Context, id string, actor types.Actor) error {
-	var count int64
-	if err := s.db.WithContext(ctx).Table("gitops_syncs").Where("repository_id = ?", id).Count(&count).Error; err != nil {
-		return fmt.Errorf("failed to check repository usage: %w", err)
-	}
-
-	if count > 0 {
-		return common.Classify(common.ErrConflict, fmt.Errorf("repository is used by %d sync configuration(s)", count))
-	}
-
-	repository, err := s.GetRepositoryByID(ctx, id)
-	if err != nil {
+	if _, err := s.GetRepositoryByID(ctx, id); err != nil {
 		return err
 	}
 
-	if deleteRepositoryErr := s.db.WithContext(ctx).Where("id = ?", id).Delete(&GitRepository{}).Error; deleteRepositoryErr != nil {
-		return fmt.Errorf("failed to delete repository: %w", deleteRepositoryErr)
+	if checkRemoteReferencesErr := s.checkRemoteReferences(ctx, id); checkRemoteReferencesErr != nil {
+		return checkRemoteReferencesErr
 	}
 
-	s.logRepositoryEvent(ctx, repository, actor, event.EventTypeGitRepositoryDelete, event.EventSeverityInfo,
-		"Git repository deleted", fmt.Sprintf("Deleted git repository '%s'", repository.Name))
+	deleted, keptIDs, err := s.deleteUnusedRepositories(ctx, []string{id})
+	if err != nil {
+		return err
+	}
+	if len(keptIDs) > 0 {
+		return common.Classify(common.ErrConflict, errors.New("repository is used by sync configuration(s)"))
+	}
+	if len(deleted) == 0 {
+		return common.Classify(common.ErrNotFound, errors.New("repository not found"))
+	}
+
+	s.logRepositoryEvent(ctx, &deleted[0], actor, eventInternal.EventTypeGitRepositoryDelete, eventInternal.EventSeverityInfo,
+		"Git repository deleted", fmt.Sprintf("Deleted git repository '%s'", deleted[0].Name))
 
 	return nil
 }
@@ -341,18 +378,37 @@ func (s *GitRepositoryService) TestConnection(ctx context.Context, id, branch st
 
 	err = s.Client.TestConnection(ctx, repository.URL, branch, authConfig)
 	if err != nil {
-		s.logRepositoryEvent(ctx, repository, actor, event.EventTypeGitRepositoryError, event.EventSeverityError,
+		s.logRepositoryEvent(ctx, repository, actor, eventInternal.EventTypeGitRepositoryError, eventInternal.EventSeverityError,
 			"Git repository connection test failed", fmt.Sprintf("Failed to connect to repository '%s': %s", repository.Name, err.Error()))
 		return err
 	}
 
-	s.logRepositoryEvent(ctx, repository, actor, event.EventTypeGitRepositoryTest, event.EventSeveritySuccess,
+	s.logRepositoryEvent(ctx, repository, actor, eventInternal.EventTypeGitRepositoryTest, eventInternal.EventSeveritySuccess,
 		"Git repository connection successful", fmt.Sprintf("Successfully connected to repository '%s'", repository.Name))
 
 	return nil
 }
 
 func (s *GitRepositoryService) GetAuthConfig(ctx context.Context, repository *GitRepository) (git.AuthConfig, error) {
+	if repository.CredentialID != nil {
+		credential, err := s.repositoryCredential(ctx, *repository.CredentialID, repository.URL)
+		if err != nil {
+			return git.AuthConfig{}, err
+		}
+		input, err := credential.Decrypt()
+		if err != nil {
+			return git.AuthConfig{}, err
+		}
+		return git.AuthConfig{ //exhaustruct:enforce
+			AuthType:               input.AuthType,
+			CredentialHost:         input.Host,
+			Username:               input.Username,
+			Token:                  input.Token,
+			SSHKey:                 input.SSHKey,
+			SSHKeyPassphrase:       input.SSHKeyPassphrase,
+			SSHHostKeyVerification: repository.SSHHostKeyVerification,
+		}, nil
+	}
 	var token, sshKey string
 	if repository.Token != "" {
 		decrypted, err := crypto.Decrypt(repository.Token)
@@ -522,164 +578,131 @@ func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path
 	}, nil
 }
 
-func (s *GitRepositoryService) SyncRepositories(ctx context.Context, syncItems []types.GitRepositorySync) error {
-	if err := normalization.Normalize(&syncItems); err != nil {
+func (s *GitRepositoryService) SyncRepositories(ctx context.Context, request types.GitRepositorySyncRequest) error {
+	if err := normalization.Normalize(&request.Repositories); err != nil {
 		return err
 	}
-	existingMap, err := s.getExistingRepositoriesMap(ctx)
-	if err != nil {
+	if err := s.syncCredentials(ctx, request); err != nil {
 		return err
 	}
-
-	syncedIDs := make(map[string]bool)
-
-	for _, item := range syncItems {
-		syncedIDs[item.ID] = true
-
-		if processSyncItemErr := s.processSyncItem(ctx, item, existingMap); processSyncItemErr != nil {
-			return processSyncItemErr
-		}
-	}
-
-	return s.deleteUnsynced(ctx, existingMap, syncedIDs)
-}
-
-func (s *GitRepositoryService) getExistingRepositoriesMap(ctx context.Context) (map[string]*GitRepository, error) {
 	var existing []GitRepository
-	if err := s.db.WithContext(ctx).Find(&existing).Error; err != nil {
-		return nil, fmt.Errorf("failed to get existing repositories: %w", err)
+	db := s.db.WithContext(ctx)
+	if err := db.Find(&existing).Error; err != nil {
+		return fmt.Errorf("failed to get existing repositories: %w", err)
 	}
-
-	existingMap := make(map[string]*GitRepository)
+	remaining := make(map[string]*GitRepository, len(existing))
 	for i := range existing {
-		existingMap[existing[i].ID] = &existing[i]
+		remaining[existing[i].ID] = &existing[i]
 	}
-	return existingMap, nil
-}
-
-func (s *GitRepositoryService) processSyncItem(ctx context.Context, item types.GitRepositorySync, existingMap map[string]*GitRepository) error {
-	existing, exists := existingMap[item.ID]
-	if exists {
-		return s.updateExistingRepository(ctx, item, existing)
-	}
-	return s.createNewRepository(ctx, item)
-}
-
-func (s *GitRepositoryService) updateExistingRepository(ctx context.Context, item types.GitRepositorySync, existing *GitRepository) error {
-	needsUpdate, err := s.checkRepositoryNeedsUpdate(item, existing)
-	if err != nil {
-		return fmt.Errorf("failed to reconcile repository %s: %w", item.ID, err)
-	}
-
-	if needsUpdate {
-		// Use Save to trigger GORM callbacks including UpdatedAt
-		if syncRepositoryErr := s.db.WithContext(ctx).Save(existing).Error; syncRepositoryErr != nil {
-			return fmt.Errorf("failed to update repository %s: %w", item.ID, syncRepositoryErr)
+	for _, item := range request.Repositories {
+		repo := remaining[item.ID]
+		delete(remaining, item.ID)
+		if err := syncRepository(db, item, repo); err != nil {
+			return fmt.Errorf("failed to reconcile repository %s: %w", item.ID, err)
 		}
 	}
-
+	_, kept, err := s.deleteUnusedRepositories(ctx, slices.Sorted(maps.Keys(remaining)))
+	if err != nil {
+		return err
+	}
+	if len(kept) > 0 {
+		return common.Classify(common.ErrConflict, fmt.Errorf("repositories %v are used by sync configuration(s) and were not deleted", kept))
+	}
 	return nil
 }
 
-func (s *GitRepositoryService) checkRepositoryNeedsUpdate(item types.GitRepositorySync, existing *GitRepository) (bool, error) {
-	needsUpdate := update.ApplyChanged(&existing.Name, mo.Some(item.Name))
-	needsUpdate = update.ApplyChanged(&existing.URL, mo.Some(item.URL)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.Provider, mo.Some(item.Provider)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.AuthType, mo.Some(item.AuthType)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.Username, mo.Some(item.Username)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.SSHHostKeyVerification, mo.Some(item.SSHHostKeyVerification)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.CommitAuthorName, mo.Some(item.CommitAuthorName)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.CommitAuthorEmail, mo.Some(item.CommitAuthorEmail)) || needsUpdate
-	needsUpdate = update.ApplyNullable(&existing.Description, mo.PointerToOption(item.Description)) || needsUpdate
-	needsUpdate = update.ApplyChanged(&existing.Enabled, mo.Some(item.Enabled)) || needsUpdate
+func syncRepository(db *gorm.DB, item types.GitRepositorySync, existing *GitRepository) error {
+	create := existing == nil
+	if create {
+		existing = &GitRepository{ID: item.ID}
+	}
+	needsUpdate := update.ApplyChanged(&existing.Name, kit.Some(item.Name))
+	needsUpdate = update.ApplyNullable(&existing.CredentialID, kit.PointerToOption(item.CredentialID)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.URL, kit.Some(item.URL)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.Provider, kit.Some(item.Provider)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.AuthType, kit.Some(item.AuthType)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.Username, kit.Some(item.Username)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.SSHHostKeyVerification, kit.Some(cmp.Or(item.SSHHostKeyVerification, "accept_new"))) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.CommitAuthorName, kit.Some(item.CommitAuthorName)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.CommitAuthorEmail, kit.Some(item.CommitAuthorEmail)) || needsUpdate
+	needsUpdate = update.ApplyNullable(&existing.Description, kit.PointerToOption(item.Description)) || needsUpdate
+	needsUpdate = update.ApplyChanged(&existing.Enabled, kit.Some(item.Enabled)) || needsUpdate
 
 	signingKey, passphrase := item.SigningKey, item.SigningKeyPassphrase
-	if signingKey != "" {
-		if _, err := git.ParseSigningKey(signingKey, passphrase); err != nil {
-			signingKey, passphrase = "", ""
+	if signingKey == "" {
+		passphrase = ""
+	} else if _, err := git.ParseSigningKey(signingKey, passphrase); err != nil {
+		if create {
+			return common.Classify(common.ErrValidation, &types.FieldError{Field: "signingKey", Err: err})
 		}
+		signingKey, passphrase = "", ""
 	}
 	for _, credential := range []struct {
 		field     *string
 		plaintext string
 	}{
-		{&existing.Token, item.Token},
-		{&existing.SSHKey, item.SSHKey},
-		{&existing.SigningKey, signingKey},
-		{&existing.SigningKeyPassphrase, passphrase},
+		{field: &existing.Token, plaintext: item.Token},
+		{field: &existing.SSHKey, plaintext: item.SSHKey},
+		{field: &existing.SigningKey, plaintext: signingKey},
+		{field: &existing.SigningKeyPassphrase, plaintext: passphrase},
 	} {
 		changed, err := update.ApplyEncrypted(credential.field, credential.plaintext)
 		if err != nil {
-			return false, err
+			return err
 		}
 		needsUpdate = changed || needsUpdate
 	}
-	return needsUpdate, nil
-}
-
-func (s *GitRepositoryService) createNewRepository(ctx context.Context, item types.GitRepositorySync) error {
-	var encryptedToken, encryptedSSHKey string
-	var err error
-
-	if item.Token != "" {
-		encryptedToken, err = crypto.Encrypt(item.Token)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt token for repository %s: %w", item.ID, err)
-		}
+	if create {
+		return db.Create(existing).Error
 	}
-
-	if item.SSHKey != "" {
-		encryptedSSHKey, err = crypto.Encrypt(item.SSHKey)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt SSH key for repository %s: %w", item.ID, err)
-		}
-	}
-
-	var encryptedSigningKey, encryptedPassphrase string
-	if item.SigningKey != "" {
-		encryptedSigningKey, encryptedPassphrase, err = encryptSigningKey(item.SigningKey, item.SigningKeyPassphrase)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt signing key for repository %s: %w", item.ID, err)
-		}
-	}
-
-	sshHostKeyVerification := cmp.Or(item.SSHHostKeyVerification, "accept_new")
-
-	repo := GitRepository{
-		Name:                   item.Name,
-		URL:                    item.URL,
-		Provider:               item.Provider,
-		AuthType:               item.AuthType,
-		Username:               item.Username,
-		Token:                  encryptedToken,
-		SSHKey:                 encryptedSSHKey,
-		SSHHostKeyVerification: sshHostKeyVerification,
-		CommitAuthorName:       item.CommitAuthorName,
-		CommitAuthorEmail:      item.CommitAuthorEmail,
-		SigningKey:             encryptedSigningKey,
-		SigningKeyPassphrase:   encryptedPassphrase,
-		Description:            item.Description,
-		Enabled:                item.Enabled,
-		ID:                     item.ID,
-	}
-	if createRepositoryErr := s.db.WithContext(ctx).Create(&repo).Error; createRepositoryErr != nil {
-		return fmt.Errorf("failed to create repository %s: %w", item.ID, createRepositoryErr)
+	if needsUpdate {
+		return db.Save(existing).Error
 	}
 	return nil
 }
 
-func (s *GitRepositoryService) deleteUnsynced(ctx context.Context, existingMap map[string]*GitRepository, syncedIDs map[string]bool) error {
-	var unsyncedIDs []string
-	for id := range existingMap {
-		if !syncedIDs[id] {
-			unsyncedIDs = append(unsyncedIDs, id)
-		}
+func (s *GitRepositoryService) deleteUnusedRepositories(ctx context.Context, ids []string) ([]GitRepository, []string, error) {
+	if len(ids) == 0 {
+		return nil, nil, nil
 	}
-	if len(unsyncedIDs) == 0 {
+	var deleted []GitRepository
+	var keptIDs []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var locked []GitRepository
+		if lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ?", ids).Order("id").Find(&locked).Error; lockErr != nil {
+			return fmt.Errorf("failed to lock repositories %v: %w", ids, lockErr)
+		}
+		if len(locked) == 0 {
+			return nil
+		}
+		lockedIDs := make([]string, len(locked))
+		for i := range locked {
+			lockedIDs[i] = locked[i].ID
+		}
+		if usageErr := tx.Table("gitops_syncs").Distinct().Where("repository_id IN ?", lockedIDs).Order("repository_id").Pluck("repository_id", &keptIDs).Error; usageErr != nil {
+			return fmt.Errorf("failed to check repository usage: %w", usageErr)
+		}
+		keptSet := make(map[string]struct{}, len(keptIDs))
+		for _, id := range keptIDs {
+			keptSet[id] = struct{}{}
+		}
+		var deletableIDs []string
+		for _, repo := range locked {
+			if _, kept := keptSet[repo.ID]; !kept {
+				deletableIDs = append(deletableIDs, repo.ID)
+				deleted = append(deleted, repo)
+			}
+		}
+		if len(deletableIDs) == 0 {
+			return nil
+		}
+		if deleteErr := tx.Where("id IN ?", deletableIDs).Delete(&GitRepository{}).Error; deleteErr != nil {
+			return fmt.Errorf("failed to delete repositories %v: %w", deletableIDs, deleteErr)
+		}
 		return nil
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.db.WithContext(ctx).Delete(&GitRepository{}, "id IN ?", unsyncedIDs).Error; err != nil {
-		return fmt.Errorf("failed to delete repositories %v: %w", unsyncedIDs, err)
-	}
-	return nil
+	return deleted, keptIDs, nil
 }

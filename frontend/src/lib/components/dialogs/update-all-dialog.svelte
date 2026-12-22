@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { createQueries } from '@tanstack/svelte-query';
+	import { createQueries, createQuery } from '@tanstack/svelte-query';
 	import type { Attachment } from 'svelte/attachments';
 	import { slide } from 'svelte/transition';
 
@@ -8,24 +8,28 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
+	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { upgradeVersionInfoQuery } from '#lib/query/system.js';
+	import { upgradeAvailableQuery, upgradeVersionInfoQuery } from '#lib/query/system.js';
 	import { APIError } from '#lib/services/api-service.js';
 	import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
-	import { clientStream } from '#lib/stores/client-stream.svelte.js';
+	import { clientStream } from '#lib/stores/client-stream.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
+	import { upgradeStageLabels, upgradeStatusDisplay } from './upgrade-job';
 	import UpgradeJobDetail from './upgrade-job-detail.svelte';
 	import UpgradeQueueRow from './upgrade-queue-row.svelte';
 	import VersionUpdateSummary from './version-update-summary.svelte';
@@ -51,6 +55,8 @@
 	let starting = $state(false);
 	let demoJob = $state<UpgradeJob | null>(null);
 	let demoReconnecting = $state(false);
+	const narrow = new IsMobile({ honorLayoutMode: false });
+	let logsExpanded = $state(false);
 	let pinnedId = $state<string | null>(null);
 	let foldToggles = $state<Record<string, boolean>>({});
 	let startAttempt = 0;
@@ -81,6 +87,7 @@
 		demoJob = null;
 		demoReconnecting = false;
 		pinnedId = null;
+		logsExpanded = false;
 		foldToggles = {};
 	}
 
@@ -115,7 +122,8 @@
 		};
 	};
 
-	async function handleConfirm(environmentIds: string[] = environmentStore.shown.map((env) => env.id)) {
+	async function handleConfirm(environmentIds: string[] = planEnvironments.map(({ env }) => env.id)) {
+		if (!debugDemo && environmentIds.length === 0) return;
 		const attempt = ++startAttempt;
 		starting = true;
 
@@ -160,8 +168,92 @@
 		return at ? formatRelativeTime(at) : '';
 	});
 
+	const exactReleaseTagPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+.*)?$/;
+
+	function parseSemver(raw: string): { major: number; minor: number; patch: number; prerelease: string[] } | null {
+		const match = exactReleaseTagPattern.exec(raw.trim());
+		if (!match) return null;
+		return {
+			major: Number(match[1]),
+			minor: Number(match[2]),
+			patch: Number(match[3]),
+			prerelease: match[4] ? match[4].split('.') : []
+		};
+	}
+
+	function compareSemver(a: string, b: string): number | null {
+		const parsedA = parseSemver(a);
+		const parsedB = parseSemver(b);
+		if (!parsedA || !parsedB) return null;
+
+		if (parsedA.major !== parsedB.major) return parsedA.major - parsedB.major;
+		if (parsedA.minor !== parsedB.minor) return parsedA.minor - parsedB.minor;
+		if (parsedA.patch !== parsedB.patch) return parsedA.patch - parsedB.patch;
+
+		const preA = parsedA.prerelease;
+		const preB = parsedB.prerelease;
+		if (preA.length === 0 && preB.length === 0) return 0;
+		if (preA.length === 0) return 1;
+		if (preB.length === 0) return -1;
+
+		const len = Math.max(preA.length, preB.length);
+		for (let i = 0; i < len; i++) {
+			const idA = preA[i];
+			const idB = preB[i];
+			if (idA === undefined) return -1;
+			if (idB === undefined) return 1;
+			if (idA === idB) continue;
+
+			const numA = /^\d+$/.test(idA);
+			const numB = /^\d+$/.test(idB);
+			if (numA && numB) return Number(idA) - Number(idB);
+			if (numA) return -1;
+			if (numB) return 1;
+			return idA < idB ? -1 : 1;
+		}
+		return 0;
+	}
+
+	function resolvePlannedUpdate(version: VersionInfo | undefined): { targetVersion: string } | null {
+		if (!version) return null;
+
+		const currentTag = version.currentTag?.trim() ?? '';
+		const currentVersion = version.currentVersion?.trim() ?? '';
+		const agentNewestVersion = version.newestVersion?.trim() ?? '';
+		const managerNewestVersion = (versionInformation ?? versionStore.current)?.newestVersion?.trim() ?? '';
+		// Mirror types/version.go AlreadyOnNewest: mutable channel tags (e.g. :next, :latest)
+		// and digest-pinned refs track digests, while exact release tags move to the manager's newest version.
+		const tracksReleaseTag = !version.digestPinned && exactReleaseTagPattern.test(currentTag || currentVersion);
+
+		const releaseCandidate = tracksReleaseTag ? managerNewestVersion || agentNewestVersion : agentNewestVersion;
+		const currentRelease = parseSemver(currentVersion) ? currentVersion : currentTag;
+		const releaseCmp = releaseCandidate ? compareSemver(releaseCandidate, currentRelease) : null;
+		const hasReleaseUpdate = tracksReleaseTag && releaseCmp !== null && releaseCmp > 0;
+
+		const currentDigest = version.currentDigest?.trim() ?? '';
+		const newestDigest = version.newestDigest?.trim() ?? '';
+		const hasDigestUpdate = currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
+
+		if (!version.updateAvailable && !hasReleaseUpdate && !hasDigestUpdate) {
+			return null;
+		}
+
+		let targetVersion = '';
+		if (hasReleaseUpdate) {
+			targetVersion = releaseCandidate;
+		} else if (agentNewestVersion && agentNewestVersion.replace(/^v/, '') !== currentVersion.replace(/^v/, '')) {
+			targetVersion = agentNewestVersion;
+		}
+
+		return { targetVersion };
+	}
+
 	const planOpen = $derived(foldToggles['plan'] ?? false);
-	const onlineEnvironments = $derived(environmentStore.available.filter((env) => isEnvironmentOnline(env)));
+	const onlineEnvironments = $derived(
+		environmentStore.available.filter(
+			(env) => env.enabled && isEnvironmentOnline(env) && (!canConfirm || hasPermission('system:upgrade', env.id))
+		)
+	);
 	const versionQueries = createQueries(() => ({
 		queries: onlineEnvironments.map((env) => ({
 			...upgradeVersionInfoQuery(env.id),
@@ -170,20 +262,53 @@
 			retry: false
 		})),
 		combine: (results) => ({
-			versions: results.map((result) => result.data)
+			versions: results.map((result) => result.data),
+			isPending: results.some((result) => result.isPending),
+			isFetching: results.some((result) => result.isFetching),
+			failedIndices: results.flatMap((result, index) => (result.isError && !result.data ? [index] : [])),
+			refetchFailed: () =>
+				Promise.all(results.filter((result) => result.isError && !result.data).map((result) => result.refetch()))
 		})
 	}));
+	const localDockerDisabled = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
+	const checkManager = $derived(
+		!!open && !debugDemo && !localDockerDisabled && hasPermission('system:read', MANAGER_ENVIRONMENT_ID)
+	);
+	const managerCheck = createQuery(() => ({
+		...upgradeAvailableQuery(),
+		enabled: checkManager,
+		staleTime: 0
+	}));
+	const checkingManager = $derived(checkManager && (managerCheck.isPending || managerCheck.isFetching));
+	const managerUpdatesManually = $derived(
+		!debugDemo &&
+			(!checkManager || checkingManager || managerCheck.isError || !managerCheck.data?.canUpgrade || managerCheck.data.error)
+	);
+	const managerMessage = $derived.by(() => {
+		if (localDockerDisabled) return m.manager_update_manually();
+		if (!checkManager || checkingManager) return '';
+		if (managerCheck.isError) return extractApiErrorMessage(managerCheck.error);
+		return managerUpdatesManually ? managerCheck.data?.message : m.manager_updates_last();
+	});
 	const planUpdates = $derived(
 		onlineEnvironments.flatMap((env, index) => {
 			const version = versionQueries.versions[index];
-			return version?.updateAvailable ? [{ env, version }] : [];
+			const planned = resolvePlannedUpdate(version);
+			return version && planned ? [{ env, version, targetVersion: planned.targetVersion }] : [];
 		})
 	);
-	const managerUpdatesManually = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
+	const checkingPlan = $derived(
+		versionQueries.isPending || (checkingManager && planUpdates.some(({ env }) => env.id === MANAGER_ENVIRONMENT_ID))
+	);
 	const planEnvironments = $derived([
 		...planUpdates.filter(({ env }) => env.id !== MANAGER_ENVIRONMENT_ID),
 		...planUpdates.filter(({ env }) => env.id === MANAGER_ENVIRONMENT_ID && !managerUpdatesManually)
 	]);
+	const failedPlanEnvironments = $derived(
+		versionQueries.failedIndices
+			.map((index) => onlineEnvironments[index])
+			.filter((env): env is NonNullable<typeof env> => !!env && (env.id !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
+	);
 
 	const results = $derived(job?.results ?? []);
 	const managerResult = $derived(results.find((r) => r.environmentId === MANAGER_ENVIRONMENT_ID));
@@ -192,7 +317,6 @@
 	const outcomeCounts = $derived({
 		updated: results.filter((r) => r.status === 'updated').length,
 		current: results.filter((r) => r.status === 'up_to_date').length,
-		skipped: results.filter((r) => r.status === 'skipped_offline').length,
 		failed: results.filter((r) => r.status === 'failed').length,
 		unconfirmed: results.filter((r) => r.status === 'triggered').length
 	});
@@ -217,15 +341,20 @@
 		...results.filter((r) => r.environmentId !== MANAGER_ENVIRONMENT_ID),
 		...(managerResult ? [managerResult] : [])
 	]);
-	const failedIds = $derived(results.filter((r) => r.status === 'failed').map((r) => r.environmentId));
-	const updatingCount = $derived(results.filter((r) => r.status === 'updating').length);
-	const progressSegments = $derived([
-		{ count: outcomeCounts.updated + outcomeCounts.current, class: 'bg-success' },
-		{ count: updatingCount, class: 'bg-primary animate-pulse' },
-		{ count: outcomeCounts.skipped + outcomeCounts.unconfirmed, class: 'bg-warning' },
-		{ count: outcomeCounts.failed, class: 'bg-destructive' },
-		{ count: totalCount - doneCount - updatingCount, class: 'bg-muted' }
-	]);
+	const failedIds = $derived(
+		results
+			.filter((r) => r.status === 'failed' && (r.environmentId !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
+			.map((r) => r.environmentId)
+	);
+	const progressColors: Record<UpgradeJobResultStatus, string> = {
+		updated: 'bg-success',
+		up_to_date: 'bg-success',
+		updating: 'bg-primary',
+		pending: 'bg-muted',
+		failed: 'bg-destructive',
+		skipped_offline: 'bg-warning',
+		triggered: 'bg-warning'
+	};
 	const doneFoldable = $derived(outcomeCounts.updated + outcomeCounts.current < totalCount);
 	const queueGroups = $derived([
 		{
@@ -246,7 +375,7 @@
 			key: 'queued',
 			label: m.environments_update_all_legend_queued,
 			foldable: true,
-			open: foldToggles['queued'] ?? false,
+			open: foldToggles['queued'] ?? totalCount <= 5,
 			results: orderedResults.filter((r) => r.status === 'pending')
 		},
 		{
@@ -277,24 +406,42 @@
 			await new Promise((resolve) => setTimeout(resolve, ms));
 			return live();
 		};
+		const targetVersion = 'v0.9.2';
 		const enterStage = (row: UpgradeJobResult, stage: UpgradeJobStage, percent: number) => {
 			row.stage = stage;
 			row.stageStartedAt = nowInstantString();
 			row.percent = percent;
-			row.logs = [...(row.logs ?? []), `time=${nowInstantString()} level=INFO msg="${stage}"`];
+			const manager = row.environmentId === MANAGER_ENVIRONMENT_ID;
+			const message =
+				stage === 'reconnecting' && manager ? m.environments_update_all_stage_manager_restart() : upgradeStageLabels[stage]();
+			let context = '';
+			if (stage === 'checking') context = ` version=${row.fromVersion}`;
+			const repository = manager ? 'arcane' : 'arcane-agent';
+			if (stage === 'pulling') context = ` image=ghcr.io/getarcaneapp/${repository}:${targetVersion}`;
+			if (stage === 'upgrading') context = ` version=${targetVersion}`;
+			const prefix = `time=${row.stageStartedAt} level=INFO msg=`;
+			const lines = [`${prefix}${JSON.stringify(message)}${context}`];
+			if (stage === 'upgrading') {
+				lines.push(
+					`${prefix}${JSON.stringify(m.preserving_volume())} volume=${repository}-data destination=/app/data`,
+					`${prefix}${JSON.stringify(m.preserving_bind_mount())} destination=/var/run/docker.sock`,
+					`${prefix}${JSON.stringify(m.preserving_network())} network=arcane_default`
+				);
+			}
+			row.logs = [...(row.logs ?? []), ...lines];
 		};
 		// Enough environments (10) to exercise the scrolling list (#3655).
 		const demo: Array<{ name: string; outcome: UpgradeJobResultStatus; to: string; error?: string }> = [
-			{ name: 'Local Docker', outcome: 'updated', to: 'v0.9.2' },
-			{ name: 'palladium', outcome: 'updated', to: 'v0.9.2' },
+			{ name: 'Local Docker', outcome: 'updated', to: targetVersion },
+			{ name: 'palladium', outcome: 'updated', to: targetVersion },
 			{ name: 'naswidc1.ofkm.us', outcome: 'up_to_date', to: 'v0.9.1' },
 			{ name: 'ofkm-cloud', outcome: 'skipped_offline', to: '' },
 			{ name: 'parquetide', outcome: 'failed', to: '', error: 'dial tcp 10.0.0.9:3552: connect: connection refused' },
-			{ name: 'edge-nuc-01', outcome: 'updated', to: 'v0.9.2' },
-			{ name: 'edge-nuc-02', outcome: 'updated', to: 'v0.9.2' },
-			{ name: 'hetzner-fsn1', outcome: 'triggered', to: 'v0.9.2' },
+			{ name: 'edge-nuc-01', outcome: 'updated', to: targetVersion },
+			{ name: 'edge-nuc-02', outcome: 'updated', to: targetVersion },
+			{ name: 'hetzner-fsn1', outcome: 'triggered', to: targetVersion },
 			{ name: 'homelab-pi5', outcome: 'up_to_date', to: 'v0.9.1' },
-			{ name: 'staging.ofkm.us', outcome: 'updated', to: 'v0.9.2' }
+			{ name: 'staging.ofkm.us', outcome: 'updated', to: targetVersion }
 		];
 
 		demoJob = {
@@ -305,7 +452,7 @@
 			username: 'demo',
 			managerVersionAtStart: 'v0.9.1',
 			managerDigestAtStart: '',
-			managerTargetVersion: 'v0.9.2',
+			managerTargetVersion: targetVersion,
 			results: demo.map((entry, index) => ({
 				environmentId: index === 0 ? MANAGER_ENVIRONMENT_ID : `demo-${index}`,
 				environmentName: entry.name,
@@ -323,27 +470,33 @@
 			row.status = 'updating';
 			enterStage(row, 'checking', 5);
 			if (!(await pause(700))) return false;
-			enterStage(row, 'pulling', 30);
-			if (!(await pause(700))) return false;
-			enterStage(row, 'upgrading', 70);
-			if (!(await pause(700))) return false;
-			enterStage(row, 'reconnecting', 90);
-			if (index === 1 && !(await pause(5000))) return false;
-			// The manager restart is the one moment the reconnecting banner shows.
-			if (index === 0 && demoJob) {
-				demoJob.status = 'pending_restart';
-				demoReconnecting = true;
-				if (!(await pause(3000))) return false;
-				demoReconnecting = false;
+			if (entry.outcome !== 'up_to_date' && entry.outcome !== 'skipped_offline') {
+				enterStage(row, 'pulling', 30);
+				if (!(await pause(700))) return false;
+				enterStage(row, 'upgrading', 70);
+				if (!(await pause(700))) return false;
+				enterStage(row, 'reconnecting', 90);
+				if (index === 1 && !(await pause(5000))) return false;
+				// The manager restart is the one moment the reconnecting banner shows.
+				if (index === 0 && demoJob) {
+					demoJob.status = 'pending_restart';
+					demoReconnecting = true;
+					if (!(await pause(3000))) return false;
+					demoReconnecting = false;
+				}
+				enterStage(row, 'verifying', 95);
+				if (!(await pause(700))) return false;
 			}
-			enterStage(row, 'verifying', 95);
-			if (!(await pause(700))) return false;
 			row.status = entry.outcome;
 			row.stage = undefined;
 			row.stageStartedAt = undefined;
 			row.percent = 100;
 			row.toVersion = entry.to;
 			if (entry.error) row.error = entry.error;
+			const level = entry.error ? 'ERROR' : 'INFO';
+			const outcome = upgradeStatusDisplay[entry.outcome].label();
+			const detail = entry.error ? ` error=${JSON.stringify(entry.error)}` : '';
+			row.logs = [...(row.logs ?? []), `time=${nowInstantString()} level=${level} msg=${JSON.stringify(outcome)}${detail}`];
 			return true;
 		};
 		const parallelAgents = Number(settingsStore.current?.upgradeMaxParallelAgents) || 4;
@@ -360,11 +513,21 @@
 	}
 </script>
 
-<Dialog.Root {open} onOpenChange={(next) => (open = next)}>
+<Dialog.Root
+	{open}
+	onOpenChange={(next) => {
+		if (next || phase === 'confirm') open = next;
+		else void handleClose();
+	}}
+>
 	<Dialog.Content
 		{@attach observeUpdate}
 		sectioned
-		class="flex max-h-(--max-height-dscreen-90) flex-col overflow-hidden sm:max-w-200"
+		class={cn(
+			'flex max-h-(--max-height-dscreen-90) flex-col overflow-hidden sm:max-w-200',
+			phase !== 'confirm' && 'sm:max-w-240',
+			logsExpanded && 'sm:max-w-screen-xl'
+		)}
 	>
 		{#if phase === 'confirm'}
 			<div class="px-6 py-4">
@@ -399,7 +562,7 @@
 									</tr>
 								</thead>
 								<tbody>
-									{#each planEnvironments as { env, version } (env.id)}
+									{#each planEnvironments as { env, version, targetVersion } (env.id)}
 										<tr class="border-t border-border/50">
 											<td class="py-2.5">
 												<span class="flex items-center gap-1.5">
@@ -411,9 +574,9 @@
 											</td>
 											<td class="py-2.5 text-right text-xs text-muted-foreground tabular-nums">
 												{version.displayVersion || version.currentVersion || version.currentTag}
-												{#if version.newestVersion}
-													→ {version.newestVersion}
-												{:else if version.newestDigest}
+												{#if targetVersion}
+													→ {targetVersion}
+												{:else if version.newestDigest && version.newestDigest !== version.currentDigest}
 													· {(version.currentDigest ?? '').slice(0, 19)} → {version.newestDigest.slice(0, 19)}
 												{/if}
 											</td>
@@ -423,6 +586,34 @@
 							</table>
 						</div>
 					{/if}
+				</div>
+			{:else if checkingPlan}
+				<div class="flex items-center gap-2 border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					<Spinner class="size-4" />
+					<span>{m.environments_update_all_loading_status()}</span>
+				</div>
+			{:else if failedPlanEnvironments.length === 0 && !debugDemo && !managerUpdatesManually}
+				<div class="border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					{m.image_update_up_to_date_desc()}
+				</div>
+			{/if}
+
+			{#if failedPlanEnvironments.length > 0 && !debugDemo}
+				<div class="flex items-center justify-between gap-3 border-t border-border/60 px-6 py-3 text-sm text-destructive">
+					<div class="flex min-w-0 items-center gap-2">
+						<AlertIcon class="size-4 shrink-0" />
+						<span class="truncate">
+							{m.images_update_check_failed()}: {failedPlanEnvironments.map((env) => env.name).join(', ')}
+						</span>
+					</div>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={versionQueries.isFetching}
+						onclick={() => void versionQueries.refetchFailed()}
+					>
+						{m.common_retry()}
+					</Button>
 				</div>
 			{/if}
 
@@ -453,41 +644,33 @@
 			{/if}
 		{:else}
 			<div class="px-6 py-4">
-				<Dialog.Header>
-					<div class="flex items-center justify-between gap-3">
-						<div class="flex min-w-0 items-center gap-2">
-							{#if phase === 'finished'}
-								{#if failed}
-									<AlertIcon class="size-4 shrink-0 text-destructive" />
-								{:else}
-									<SuccessIcon class="size-4 shrink-0 text-success" />
-								{/if}
-							{/if}
-							<Dialog.Title class="min-w-0"><span class="block truncate leading-normal">{title}</span></Dialog.Title>
-						</div>
-						{#if totalCount > 0}
-							<span class="shrink-0 pr-6 text-xs text-muted-foreground tabular-nums">
-								{m.environments_update_all_progress({ done: doneCount, total: totalCount })}
-							</span>
+				<Dialog.Header class="flex-row flex-wrap items-center text-left">
+					<Dialog.Title class="flex min-w-0 items-center">
+						{#if phase === 'finished'}
+							{#if failed}<AlertIcon class="mr-2 size-4 text-destructive" />{:else}<SuccessIcon
+									class="mr-2 size-4 text-success"
+								/>{/if}
 						{/if}
-					</div>
-					{#if versionChange || (phase === 'running' && job)}
-						<p class="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
-							{#if versionChange}<span>{versionChange}</span>{/if}
-							{#if phase === 'running' && job}<UpdateAllElapsed since={job.createdAt} />{/if}
-						</p>
+						{title}
+					</Dialog.Title>
+					{#if versionChange}<span class="order-last w-full text-xs text-muted-foreground sm:order-none sm:w-auto">
+							{versionChange}
+						</span>{/if}
+					{#if totalCount > 0}
+						<span class="ml-auto pr-6 text-xs text-muted-foreground tabular-nums">
+							{m.environments_update_all_progress({ done: doneCount, total: totalCount })}
+						</span>
 					{/if}
 				</Dialog.Header>
-
 				{#if totalCount > 0}
-					<div class="mt-4 flex h-1.5 overflow-hidden rounded-full bg-muted">
-						{#each progressSegments as segment, index (index)}
-							{#if segment.count > 0}
+					<div class={cn('mt-4 flex h-1.5 overflow-hidden rounded-full', totalCount <= 40 && 'gap-1')}>
+						{#each orderedResults as result (result.environmentId)}
+							<div class="flex-1 overflow-hidden rounded-full bg-muted" title={result.environmentName}>
 								<div
-									class={cn('h-full w-(--segment-width) transition-all', segment.class)}
-									style:--segment-width="{(segment.count / totalCount) * 100}%"
+									class={cn('h-full w-(--segment-width)', progressColors[result.status])}
+									style:--segment-width="{result.status === 'updating' ? result.percent : 100}%"
 								></div>
-							{/if}
+							</div>
 						{/each}
 					</div>
 				{/if}
@@ -510,50 +693,73 @@
 			</div>
 
 			{#if totalCount > 0}
-				<div class="flex min-h-0 flex-col border-t border-border/60 sm:h-136 sm:flex-row">
+				<div class={cn('flex min-h-0 flex-col border-t border-border/60 md:flex-row', logsExpanded ? 'h-dvh' : 'h-148')}>
 					<!-- Native scroller: ScrollArea's percentage-height viewport resolves to auto
 					     under a max-height-only parent, so it never clips (#3655). -->
 					<div
-						class="max-h-48 shrink-0 overflow-y-auto border-b border-border/60 p-2 sm:max-h-none sm:w-60 sm:border-r sm:border-b-0"
+						class={cn(
+							'shrink-0 overflow-auto border-b border-border/60 p-2 md:w-56 md:border-r md:border-b-0',
+							logsExpanded && 'hidden'
+						)}
 					>
-						<ul>
-							{#each queueGroups as group (group.key)}
-								{#if group.results.length > 0}
-									<li>
-										{#if group.foldable}
-											<button
-												type="button"
-												class="flex w-full items-center justify-between rounded-xl px-2.5 pt-2 pb-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-												aria-expanded={group.open}
-												onclick={() => (foldToggles = { ...foldToggles, [group.key]: !group.open })}
-											>
-												{group.label({ count: group.results.length })}
-												<ArrowRightIcon class={cn('size-3.5 transition-transform', group.open && 'rotate-90')} />
-											</button>
-										{:else}
-											<span class="block px-2.5 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">
-												{group.label({ count: group.results.length })}
-											</span>
-										{/if}
-										{#if group.open}
-											<ul transition:slide={{ duration: 200 }}>
-												{#each group.results as result (result.environmentId)}
-													<UpgradeQueueRow
-														{result}
-														selected={result.environmentId === selectedResult?.environmentId}
-														onselect={() => (pinnedId = result.environmentId)}
-													/>
-												{/each}
-											</ul>
-										{/if}
-									</li>
-								{/if}
-							{/each}
-						</ul>
+						{#snippet queueRow(result: UpgradeJobResult)}
+							<UpgradeQueueRow
+								{result}
+								selected={result.environmentId === selectedResult?.environmentId}
+								onselect={() => (pinnedId = result.environmentId)}
+							/>
+						{/snippet}
+						{#if narrow.current}
+							<ul class="flex gap-1">
+								{#each orderedResults as result (result.environmentId)}
+									{@render queueRow(result)}
+								{/each}
+							</ul>
+						{:else}
+							<ul>
+								{#each queueGroups as group (group.key)}
+									{#if group.results.length > 0}
+										<li>
+											{#if group.foldable}
+												<button
+													type="button"
+													class="flex w-full items-center justify-between rounded-xl px-2.5 pt-2 pb-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+													aria-expanded={group.open}
+													onclick={() => (foldToggles = { ...foldToggles, [group.key]: !group.open })}
+												>
+													{group.label({ count: group.results.length })}
+													<ArrowRightIcon class={cn('size-3.5 transition-transform', group.open && 'rotate-90')} />
+												</button>
+											{:else}
+												<span class="block px-2.5 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">
+													{group.label({ count: group.results.length })}
+												</span>
+											{/if}
+											{#if group.open}
+												<ul transition:slide={{ duration: 200 }}>
+													{#each group.results as result (result.environmentId)}
+														{@render queueRow(result)}
+													{/each}
+												</ul>
+											{/if}
+										</li>
+									{/if}
+								{/each}
+							</ul>
+						{/if}
 					</div>
-					<div class="min-h-0 min-w-0 flex-1 overflow-y-auto sm:flex sm:flex-col">
+					<div class="flex min-h-0 min-w-0 flex-1 flex-col">
 						{#if selectedResult}
-							<UpgradeJobDetail result={selectedResult} />
+							{#key selectedResult.environmentId}
+								<UpgradeJobDetail
+									result={selectedResult}
+									expanded={logsExpanded}
+									ontoggle={() => {
+										pinnedId = selectedResult?.environmentId ?? null;
+										logsExpanded = !logsExpanded;
+									}}
+								/>
+							{/key}
 						{/if}
 					</div>
 				</div>
@@ -565,23 +771,27 @@
 			{/if}
 		{/if}
 
-		<Dialog.Footer>
-			{#if phase === 'confirm'}
-				<p class="text-xs text-muted-foreground sm:mr-auto sm:self-center">
-					{managerUpdatesManually ? m.manager_update_manually() : m.manager_updates_last()}
-				</p>
-				<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
-				{#if canConfirm}
-					<Button onclick={() => handleConfirm()}>{m.update_all()}</Button>
+		{#if phase !== 'running'}
+			<Dialog.Footer>
+				{#if phase === 'confirm'}
+					<p class="text-xs text-muted-foreground sm:mr-auto sm:self-center">
+						{managerMessage}
+					</p>
+					<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
+					{#if canConfirm}
+						<Button disabled={!debugDemo && (checkingPlan || planEnvironments.length === 0)} onclick={() => handleConfirm()}>
+							{m.update_all()}
+						</Button>
+					{/if}
+				{:else}
+					{#if phase === 'finished' && canConfirm && !debugDemo && failedIds.length > 0}
+						<Button variant="outline" disabled={starting} onclick={() => handleConfirm(failedIds)}>
+							{m.environments_update_all_retry_failed()}
+						</Button>
+					{/if}
+					<Button variant="outline" onclick={handleClose}>{m.common_close()}</Button>
 				{/if}
-			{:else}
-				{#if phase === 'finished' && canConfirm && !debugDemo && failedIds.length > 0}
-					<Button variant="outline" disabled={starting} onclick={() => handleConfirm(failedIds)}>
-						{m.environments_update_all_retry_failed()}
-					</Button>
-				{/if}
-				<Button variant="outline" onclick={handleClose}>{m.common_close()}</Button>
-			{/if}
-		</Dialog.Footer>
+			</Dialog.Footer>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>

@@ -27,32 +27,59 @@ func SetStreamHeaders(headers HeaderSetter) {
 }
 
 func ValidateWebSocketOrigin(appURL string) func(r *http.Request) bool {
+	appURLParsed := parseAppURL(appURL)
+
 	return func(r *http.Request) bool {
 		origin := r.Header.Get("Origin")
-
 		if origin == "" {
 			return true
 		}
 
 		originURL, err := url.Parse(origin)
-		if err != nil {
+		if err != nil || originURL.Host == "" {
 			return false
 		}
 
-		if originURL.Host == r.Host {
-			return true
-		}
-
-		appURLParsed, err := url.Parse(appURL)
-		if err != nil {
+		originScheme := strings.ToLower(originURL.Scheme)
+		if originScheme != "http" && originScheme != "https" {
 			return false
 		}
-		if originURL.Host == appURLParsed.Host {
-			return true
+
+		if appURLParsed != nil && strings.EqualFold(originURL.Host, appURLParsed.Host) {
+			// Only an http origin against an explicit https app URL is a downgrade; a scheme-less app URL defers to the request host.
+			switch {
+			case originScheme == "https", strings.EqualFold(appURLParsed.Scheme, "http"):
+				return true
+			case appURLParsed.Scheme != "":
+				return false
+			}
+		}
+
+		if strings.EqualFold(originURL.Host, r.Host) {
+			return r.TLS == nil || originScheme == "https"
 		}
 
 		return isLocalhost(originURL.Host) && isLocalhost(r.Host)
 	}
+}
+
+func parseAppURL(appURL string) *url.URL {
+	appURL = strings.TrimSpace(appURL)
+	if appURL == "" {
+		return nil
+	}
+
+	lower := strings.ToLower(appURL)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		appURL = "//" + appURL
+	}
+
+	parsed, err := url.Parse(appURL)
+	if err != nil || parsed.Host == "" {
+		return nil
+	}
+
+	return parsed
 }
 
 func IsWebSocketUpgradeRequest(r *http.Request) bool {

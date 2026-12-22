@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
@@ -23,11 +24,11 @@ import (
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/updater/labels"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/volumes"
@@ -44,7 +45,7 @@ type (
 	Dependencies struct {
 		Backups             Backups
 		Docker              *dockerInternal.DockerClientService
-		Uploads             *upload.UploadService
+		Uploads             *uploadInternal.UploadService
 		BackupStore         func(ctx context.Context) string
 		Project             func(ctx context.Context, projectID string) (types.Project, error)
 		Volume              func(ctx context.Context, name string) (types.Volume, bool, error)
@@ -167,7 +168,7 @@ func (s *Service) Export(ctx context.Context, opts ExportOptions) (*types.Upload
 	write := func(w io.Writer) error {
 		return s.capture(ctx, w, opts, manifest, state)
 	}
-	session, err := s.deps.Uploads.WriteSession(ctx, upload.WriteSessionOptions{
+	session, err := s.deps.Uploads.WriteSession(ctx, uploadInternal.WriteSessionOptions{
 		Write:    write,
 		Kind:     types.UploadKindProjectArchive,
 		Filename: projects.SanitizeProjectName(project.Name) + types.ProjectBundleExtension,
@@ -317,9 +318,9 @@ func (s *Service) capture(ctx context.Context, w io.Writer, opts ExportOptions, 
 	defer unlock()
 	mounts := make([]mobyMount.Mount, 0, len(names))
 	for _, name := range names {
-		mounts = append(mounts, backup.VolumePart(name))
+		mounts = append(mounts, backupInternal.VolumePart(name))
 	}
-	return backup.Capture(ctx, backup.CapturePlan{
+	return backupInternal.Capture(ctx, backupInternal.CapturePlan{
 		Inspect:  s.deps.Volume,
 		Stop:     s.captureStop(opts, manifest, state),
 		Verify:   s.captureVerify(manifest.Consistent, names),
@@ -362,7 +363,7 @@ func (s *Service) captureStop(opts ExportOptions, manifest types.ProjectManifest
 		start := func(ctx context.Context) error {
 			return s.deps.StartProject(ctx, opts.ProjectID, services, opts.User)
 		}
-		if stopErr := (backup.ProjectStop{
+		if stopErr := (backupInternal.ProjectStop{
 			Docker:    s.deps.Docker,
 			Stop:      s.deps.StopProject,
 			User:      opts.User,
@@ -381,7 +382,7 @@ func (s *Service) captureVerify(consistent bool, names []string) func(context.Co
 		return nil
 	}
 	return func(ctx context.Context) error {
-		return backup.CheckNoWriters(ctx, s.deps.Docker, names)
+		return backupInternal.CheckNoWriters(ctx, s.deps.Docker, names)
 	}
 }
 
@@ -490,7 +491,7 @@ func (s *Service) importProject(ctx context.Context, opts ImportOptions, bundled
 		}
 		return visitErr
 	}
-	steps := backup.RestoreSteps{
+	steps := backupInternal.RestoreSteps{
 		Docker:       s.deps.Docker,
 		DeleteVolume: s.deps.DeleteVolume,
 		User:         opts.User,
@@ -506,7 +507,7 @@ func (s *Service) importProject(ctx context.Context, opts ImportOptions, bundled
 			return s.discard(ctx, opts.User, projectID, opts.Request.Name)
 		},
 	}
-	if applyErr := steps.Apply(ctx, backup.RestoreState{Redeploy: new(false)}); applyErr != nil {
+	if applyErr := steps.Apply(ctx, backupInternal.RestoreState{Redeploy: new(false)}); applyErr != nil {
 		return "", applyErr
 	}
 	return projectID, nil
@@ -538,6 +539,9 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	var keys []string
 	defaults := []string{}
 	for _, volume := range manifest.Volumes {
+		if volume.Kind == types.ProjectVolumeBind {
+			continue
+		}
 		if volume.Included {
 			keys = append(keys, volume.Key)
 		}
@@ -552,7 +556,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	included := make([]types.ProjectVolume, 0, len(selected))
 	var shared []string
 	for _, volume := range manifest.Volumes {
-		if volume.Kind == types.ProjectVolumeExternal && !slices.Contains(selected, volume.Key) && !slices.Contains(shared, volume.Name) {
+		if (volume.Kind == types.ProjectVolumeExternal || volume.Kind == types.ProjectVolumeBind) && !slices.Contains(selected, volume.Key) && !slices.Contains(shared, volume.Name) {
 			shared = append(shared, volume.Name)
 		}
 		if !volume.Included || !slices.Contains(selected, volume.Key) {
@@ -577,7 +581,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	}
 	if len(shared) > 0 && !request.ShareExternalVolumes {
 		return "", common.Classify(common.ErrValidation, fmt.Errorf(
-			"the new project would use the external volumes %s under the same names and share their data with the original project; restore them into new volumes or allow sharing them",
+			"the new project would share external storage %s with the original project; allow sharing to continue",
 			strings.Join(shared, ", "),
 		))
 	}
@@ -612,7 +616,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 		return "", err
 	}
 	var restores []types.ProjectBackupRestoreVolume
-	steps := backup.RestoreSteps{
+	steps := backupInternal.RestoreSteps{
 		Docker:       s.deps.Docker,
 		DeleteVolume: s.deps.DeleteVolume,
 		User:         opts.User,
@@ -637,7 +641,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	}
 	create, restores, volumesErr := newVolumes(target, included)
 	err = cmp.Or(err, volumesErr)
-	state := backup.RestoreState{Redeploy: new(false), Create: create}
+	state := backupInternal.RestoreState{Redeploy: new(false), Create: create}
 	if err != nil {
 		return "", steps.Rollback(ctx, state, err)
 	}

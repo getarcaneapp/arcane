@@ -12,6 +12,7 @@ import {
 	NotificationsIcon,
 	ProjectsIcon,
 	SettingsIcon,
+	StatsIcon,
 	UserIcon,
 	VolumesIcon
 } from '#lib/icons/index.js';
@@ -76,7 +77,8 @@ const categoryLabels: Record<string, () => string> = {
 	system: m.system,
 	webhook: m.events_category_webhook,
 	notification: m.events_category_notification,
-	lifecycle: m.lifecycle
+	lifecycle: m.lifecycle,
+	metrics: m.containers_nav_metrics
 };
 
 function eventTypeCategoryLabel(category: string): string {
@@ -95,7 +97,8 @@ const categoryIcons: Record<string, IconType> = {
 	system: SettingsIcon,
 	webhook: GlobeIcon,
 	notification: NotificationsIcon,
-	lifecycle: ClockIcon
+	lifecycle: ClockIcon,
+	metrics: StatsIcon
 };
 
 export function eventTypeIcon(type: string): IconType {
@@ -129,7 +132,9 @@ const actionLabels: Record<string, () => string> = {
 	send: m.events_action_send,
 	execute: m.events_action_execute,
 	run: m.webhook_action_type_run,
-	prune: m.events_action_prune
+	prune: m.events_action_prune,
+	threshold_exceeded: m.events_action_threshold_exceeded,
+	threshold_resolved: m.events_action_threshold_resolved
 };
 
 function humanize(value: string): string {

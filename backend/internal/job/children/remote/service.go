@@ -13,8 +13,8 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/kv"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
@@ -23,12 +23,12 @@ import (
 type (
 	Service struct {
 		runs         *runs.Coordinator
-		store        *kv.KVService
-		environments *environment.EnvironmentService
+		store        *kvInternal.KVService
+		environments *environmentInternal.EnvironmentService
 	}
 )
 
-func New(coordinator *runs.Coordinator, store *kv.KVService, environments *environment.EnvironmentService) *Service {
+func New(coordinator *runs.Coordinator, store *kvInternal.KVService, environments *environmentInternal.EnvironmentService) *Service {
 	return &Service{
 		runs:         coordinator,
 		store:        store,

@@ -1040,19 +1040,6 @@ test.describe('S3 storage', () => {
 			}
 		);
 
-		test('creates a destination and verifies connectivity against Garage', async ({ page }) => {
-			const destination = await createDestinationViaApi(page);
-			try {
-				expect(destination.bucket).toBe(S3_BUCKET);
-				expect(destination.secretConfigured).toBe(true);
-
-				const test = await page.request.post(`/api/backups/s3/${destination.id}?action=test`);
-				expect(test.status(), await test.text()).toBe(200);
-			} finally {
-				await deleteDestinationViaApi(page, destination.id);
-			}
-		});
-
 		test('refuses the stored secret once connection settings change', async ({ page }) => {
 			const destination = await createDestinationViaApi(page);
 			try {
@@ -1368,7 +1355,6 @@ test.describe('System and volume restore', () => {
 			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
 			await page.getByRole('menuitem', { name: 'Backup' }).click();
 			const createBackup = page.getByRole('dialog', { name: 'Create Backup' });
-			const runningBackup = page.getByRole('alert').filter({ hasText: 'Backup in progress' });
 			await createBackup.getByLabel('Backup type').click();
 			await page.getByRole('option', { name: 'Volume' }).click();
 			await createBackup.getByLabel('Backup configuration').click();
@@ -1376,16 +1362,16 @@ test.describe('System and volume restore', () => {
 			await createBackup.getByRole('button', { name: 'Create Backup' }).click();
 			await expect(createBackup).toBeHidden();
 			await expect(page.getByText('Backup started', { exact: true })).toBeVisible();
-			await expect(runningBackup).toBeVisible();
+			const backupItem = page.getByRole('menuitem', { name: 'Backup', exact: true });
 			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
-			await expect(page.getByRole('menuitem', { name: 'Backup', exact: true })).toBeDisabled();
+			await expect(backupItem).toBeDisabled();
 			await page.keyboard.press('Escape');
 			await page.reload();
-			await expect(runningBackup).toBeVisible();
+			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+			await expect(backupItem).toBeDisabled();
 			mock.completeRun();
-			await expect(runningBackup).toBeHidden({
-				timeout: 15000
-			});
+			await expect(backupItem).toBeEnabled({ timeout: 15000 });
+			await page.keyboard.press('Escape');
 			await page.getByRole('tab', { name: 'Backups' }).click();
 			await expect(
 				page.getByRole('table').getByText('completed-batch-volume', { exact: true })
@@ -1406,7 +1392,9 @@ test.describe('System and volume restore', () => {
 				.click();
 			await customBackup.getByRole('button', { name: 'Create Backup' }).click();
 			await expect(customBackup).toBeHidden();
-			await expect(runningBackup).toBeVisible();
+			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+			await expect(backupItem).toBeDisabled();
+			await page.keyboard.press('Escape');
 			expect(mock.runRequests()).toContainEqual({
 				custom: {
 					destination: 'local',

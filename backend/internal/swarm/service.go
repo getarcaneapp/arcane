@@ -15,24 +15,25 @@ import (
 	"strings"
 	"time"
 
-	mobySwarm "github.com/moby/moby/api/types/swarm"
-	mobySystem "github.com/moby/moby/api/types/system"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
+
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobySystem "github.com/moby/moby/api/types/system"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/kv"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm/children/configs"
 	"getarcane.dev/arcane/v3/internal/swarm/children/nodes"
 	"getarcane.dev/arcane/v3/internal/swarm/children/secrets"
@@ -48,8 +49,8 @@ import (
 type (
 	SwarmService struct {
 		dockerService      *dockerInternal.DockerClientService
-		kvService          *kv.KVService
-		environmentService *environment.EnvironmentService
+		kvService          *kvInternal.KVService
+		environmentService *environmentInternal.EnvironmentService
 		tunnels            *agent.TunnelRegistry
 
 		services *services.Service
@@ -59,8 +60,14 @@ type (
 		secrets  *secrets.Service
 	}
 
+	ClusterManager struct {
+		EnvironmentID string
+		NodeID        string
+	}
+
 	EnrollNodeAgentParams struct {
 		EnrollmentRequestHash *string
+		SwarmManagerNodeID    *string
 		ParentEnvironmentID   string
 		NodeID                string
 	}
@@ -69,11 +76,17 @@ type (
 		fx.In
 
 		DockerService      *dockerInternal.DockerClientService
-		SettingsService    *settings.SettingsService
-		KVService          *kv.KVService
+		SettingsService    *settingsInternal.SettingsService
+		KVService          *kvInternal.KVService
 		RegistryService    *registryInternal.ContainerRegistryService
-		EnvironmentService *environment.EnvironmentService
+		EnvironmentService *environmentInternal.EnvironmentService
 		Tunnels            *agent.TunnelRegistry
+	}
+
+	taskListReads struct {
+		services mobyClient.ServiceListResult
+		nodes    mobyClient.NodeListResult
+		tasks    mobyClient.TaskListResult
 	}
 )
 
@@ -113,7 +126,12 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		tunnels:            p.Tunnels,
 	}
 
-	s.services = services.NewService(p.DockerService, s.ensureSwarmManager, s.listTasksPaginatedWithFilters)
+	s.services = services.NewService(services.ServiceParams{
+		DockerService: p.DockerService,
+		EnsureManager: s.ensureSwarmManager,
+		ListTasks:     s.listTasksPaginatedWithFilters,
+		RegistryAuth:  p.RegistryService.GetRegistryAuthForImage,
+	})
 	s.nodes = nodes.NewService(nodes.ServiceParams{
 		DockerService:      p.DockerService,
 		EnsureManager:      s.ensureSwarmManager,
@@ -127,6 +145,7 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		EnsureManager:    s.ensureSwarmManager,
 		ListTasks:        s.listTasksPaginatedWithFilters,
 		PaginateServices: s.services.PaginateSummaries,
+		ForceUpdate:      s.services.ForceUpdateService,
 		RegistryAuth:     p.RegistryService.GetRegistryAuthForImage,
 		SettingsService:  p.SettingsService,
 	})
@@ -135,8 +154,21 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 	return s
 }
 
-func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 	return s.stacks.DeployStack(ctx, environmentID, req)
+}
+
+func (s *SwarmService) GitOpsStackState(ctx context.Context, environmentID, stackName string) (string, map[string]types.SwarmServiceSummary, error) {
+	dir, stackServices, err := s.stacks.StackState(ctx, environmentID, stackName)
+	if err != nil {
+		return dir, nil, err
+	}
+	byName := make(map[string]types.SwarmServiceSummary, len(stackServices))
+	for _, service := range stackServices {
+		name := strings.TrimPrefix(service.Spec.Name, stackName+"_")
+		byName[name] = types.NewSwarmServiceSummary(service, nil, nil)
+	}
+	return dir, byName, nil
 }
 
 func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName string) error {
@@ -146,28 +178,44 @@ func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName
 func (s *SwarmService) EnrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) (*types.AgentEnrollResponse, error) {
 	return s.nodes.EnrollNodeAgent(ctx, nodes.EnrollNodeAgentParams{
 		ParentEnvironmentID:   p.ParentEnvironmentID,
+		SwarmManagerNodeID:    p.SwarmManagerNodeID,
 		NodeID:                p.NodeID,
 		EnrollmentRequestHash: p.EnrollmentRequestHash,
 	})
 }
 
-func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, clusterID string) (mo.Option[string], error) {
+func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, clusterID string, managerIDs []string) (*ClusterManager, error) {
+	matches := func(status types.SwarmRuntimeStatus) bool {
+		if len(managerIDs) > 0 {
+			return status.ManagerNodeID != "" && slices.Contains(managerIDs, status.ManagerNodeID) && (clusterID == "" || status.ClusterID == clusterID)
+		}
+		return clusterID != "" && status.ClusterID == clusterID
+	}
 	local, err := s.GetStatus(ctx)
 	if err != nil {
-		return mo.None[string](), err
+		return nil, err
 	}
-	if local.ClusterID == clusterID {
-		return mo.Some(types.LocalDockerEnvironmentID), nil
+	if matches(local) {
+		return &ClusterManager{EnvironmentID: types.LocalDockerEnvironmentID, NodeID: local.ManagerNodeID}, nil
 	}
 
 	remotes, err := s.environmentService.ListActiveRemoteEnvironments(ctx)
 	if err != nil {
-		return mo.None[string](), err
+		return nil, err
 	}
-	remotes = slices.DeleteFunc(remotes, func(env environment.Environment) bool {
-		return !s.tunnels.Active(env.ID).IsPresent()
+	// A paired manager whose tunnel is down must make its workers retry, not enroll standalone.
+	pairedOffline := false
+	remotes = slices.DeleteFunc(remotes, func(env environmentInternal.Environment) bool {
+		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
+			return true
+		}
+		if s.tunnels.Active(env.ID).IsPresent() {
+			return false
+		}
+		pairedOffline = pairedOffline || len(managerIDs) > 0
+		return true
 	})
-	clusterIDs := make([]string, len(remotes))
+	statuses := make([]types.SwarmRuntimeStatus, len(remotes))
 	probeErrs := make([]error, len(remotes))
 	var probes errgroup.Group
 	for index, env := range remotes {
@@ -179,22 +227,33 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 			probeErr := s.environmentService.ProxyJSONRequest(probeCtx, env.ID, http.MethodGet, "/api/agents/0/swarm/status", nil, &remote)
 			statusErr, rejected := errors.AsType[*agent.StatusError](probeErr)
 			probeErrs[index] = kit.Ternary(rejected && statusErr.StatusCode < http.StatusInternalServerError, nil, probeErr)
-			clusterIDs[index] = remote.Data.ClusterID
+			if probeErr == nil && remote.Success && (len(managerIDs) == 0 || remote.Data.ManagerNodeID == kit.FromPtr(env.PairedSwarmManagerID)) {
+				statuses[index] = remote.Data
+			}
 			return nil
 		})
 	}
 	if waitErr := probes.Wait(); waitErr != nil {
-		return mo.None[string](), waitErr
+		return nil, waitErr
 	}
-	if index := slices.Index(clusterIDs, clusterID); index >= 0 {
+	if index := slices.IndexFunc(statuses, matches); index >= 0 {
+		if len(managerIDs) > 0 {
+			return &ClusterManager{EnvironmentID: remotes[index].ID, NodeID: statuses[index].ManagerNodeID}, nil
+		}
 		parentID := kit.FromPtr(remotes[index].ParentEnvironmentID)
-		return mo.Some(kit.Ternary(parentID == types.LocalDockerEnvironmentID || s.tunnels.Active(parentID).IsPresent(), parentID, remotes[index].ID)), nil
+		return &ClusterManager{
+			EnvironmentID: kit.Ternary(parentID == types.LocalDockerEnvironmentID || s.tunnels.Active(parentID).IsPresent(), parentID, remotes[index].ID),
+			NodeID:        statuses[index].ManagerNodeID,
+		}, nil
 	}
 	if probeErr := errors.Join(probeErrs...); probeErr != nil {
 		slog.WarnContext(ctx, "Could not reach every environment while matching a swarm cluster", "clusterId", clusterID, "error", probeErr)
-		return mo.None[string](), ErrClusterManagerUnreachable
+		return nil, ErrClusterManagerUnreachable
 	}
-	return mo.None[string](), nil
+	if pairedOffline {
+		return nil, ErrClusterManagerUnreachable
+	}
+	return nil, nil
 }
 
 func (s *SwarmService) StreamServiceLogs(ctx context.Context, serviceID string, logsChan chan<- string, opts types.LogStreamOptions) error {
@@ -212,16 +271,18 @@ func (s *SwarmService) IsEnabled(ctx context.Context) (bool, error) {
 
 func (s *SwarmService) GetStatus(ctx context.Context) (types.SwarmRuntimeStatus, error) {
 	enabled, err := s.IsEnabled(ctx)
-	if err != nil || !enabled {
+	if err != nil {
 		return types.SwarmRuntimeStatus{Enabled: enabled}, err
 	}
 	info, err := s.getDockerInfo(ctx)
 	if err != nil {
-		slog.DebugContext(ctx, "Skipping swarm cluster ID", "error", err)
+		slog.DebugContext(ctx, "Using stored swarm state", "error", err)
+		return types.SwarmRuntimeStatus{Enabled: enabled}, nil
 	}
 	return types.SwarmRuntimeStatus{
-		Enabled:   true,
-		ClusterID: kit.FromPtr(info.Swarm.Cluster).ID,
+		Enabled:       info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive && strings.TrimSpace(info.Swarm.NodeID) != "",
+		ClusterID:     kit.FromPtr(info.Swarm.Cluster).ID,
+		ManagerNodeID: kit.Ternary(info.Swarm.ControlAvailable, info.Swarm.NodeID, ""),
 	}, nil
 }
 
@@ -258,7 +319,20 @@ func (s *SwarmService) GetSwarmInfo(ctx context.Context) (*types.SwarmInfo, erro
 	return new(types.NewSwarmInfo(infoResult.Swarm)), nil
 }
 
-func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest) (*types.SwarmInitResponse, error) {
+func (s *SwarmService) InitSwarm(ctx context.Context, environmentID string, req types.SwarmInitRequest) (*types.SwarmInitResponse, error) {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, response, err := s.nodes.RemoteAction[types.SwarmInitResponse](ctx, environmentID, "init", req)
+		if err != nil {
+			return nil, err
+		}
+		if response.NodeID == "" {
+			return nil, errors.New("swarm initialization returned no manager node ID")
+		}
+		if recordErr := s.environmentService.RecordSwarmRole(ctx, env, response.NodeID); recordErr != nil {
+			return nil, recordErr
+		}
+		return &response, nil
+	}
 	if !req.ForceNewCluster {
 		if err := s.ensureSwarmInactive(ctx); err != nil {
 			return nil, err
@@ -301,7 +375,15 @@ func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest
 	return &types.SwarmInitResponse{NodeID: initResult.NodeID}, nil
 }
 
-func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest) error {
+func (s *SwarmService) JoinSwarm(ctx context.Context, environmentID string, req types.SwarmJoinRequest) error {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, _, err := s.nodes.RemoteAction[types.MessageResponse](ctx, environmentID, "join", req)
+		if err != nil {
+			return err
+		}
+		_, verifyErr := s.nodes.VerifyJoin(ctx, env, "", "")
+		return verifyErr
+	}
 	if err := s.ensureSwarmInactive(ctx); err != nil {
 		return err
 	}
@@ -323,7 +405,14 @@ func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest
 	return nil
 }
 
-func (s *SwarmService) LeaveSwarm(ctx context.Context, req types.SwarmLeaveRequest) error {
+func (s *SwarmService) LeaveSwarm(ctx context.Context, environmentID string, req types.SwarmLeaveRequest) error {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, _, err := s.nodes.RemoteAction[types.MessageResponse](ctx, environmentID, "leave", req)
+		if err != nil {
+			return err
+		}
+		return s.environmentService.RecordSwarmRole(ctx, env, "")
+	}
 	if _, err := s.ensureSwarmActive(ctx); err != nil {
 		return err
 	}
@@ -461,42 +550,60 @@ func (s *SwarmService) UpdateSwarmSpec(ctx context.Context, req types.SwarmUpdat
 }
 
 func (s *SwarmService) listTasksPaginatedWithFilters(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error) {
-	servicesResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
-		return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
-	})
-	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to list swarm services: %w", err)
-	}
-
-	serviceNameByID := make(map[string]string, len(servicesResult.Items))
-	for _, service := range servicesResult.Items {
-		serviceNameByID[service.ID] = service.Spec.Name
-	}
-
-	nodesResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
-		return dockerClient.NodeList(ctx, mobyClient.NodeListOptions{})
-	})
-	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to list swarm nodes: %w", err)
-	}
-
-	nodeNameByID := make(map[string]string, len(nodesResult.Items))
-	for _, node := range nodesResult.Items {
-		nodeNameByID[node.ID] = node.Description.Hostname
-	}
-
 	if filters == nil {
 		filters = make(mobyClient.Filters)
 	}
-	tasksResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
-		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: filters})
+	reads := taskListReads{}
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() (workerErr error) {
+		defer concurrency.RecoverToError(&workerErr, "swarm worker")
+
+		reads.services, workerErr = s.dockerService.Call(groupCtx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+			return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
+		})
+		if workerErr != nil {
+			return fmt.Errorf("failed to list swarm services: %w", workerErr)
+		}
+		return nil
 	})
-	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to list swarm tasks: %w", err)
+	group.Go(func() (workerErr error) {
+		defer concurrency.RecoverToError(&workerErr, "swarm worker")
+
+		reads.nodes, workerErr = s.dockerService.Call(groupCtx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
+			return dockerClient.NodeList(ctx, mobyClient.NodeListOptions{})
+		})
+		if workerErr != nil {
+			return fmt.Errorf("failed to list swarm nodes: %w", workerErr)
+		}
+		return nil
+	})
+	group.Go(func() (workerErr error) {
+		defer concurrency.RecoverToError(&workerErr, "swarm worker")
+
+		reads.tasks, workerErr = s.dockerService.Call(groupCtx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
+			return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: filters})
+		})
+		if workerErr != nil {
+			return fmt.Errorf("failed to list swarm tasks: %w", workerErr)
+		}
+		return nil
+	})
+	if err := group.Wait(); err != nil {
+		return nil, pagination.Response{}, err
 	}
 
-	items := make([]types.SwarmTaskSummary, 0, len(tasksResult.Items))
-	for _, task := range tasksResult.Items {
+	serviceNameByID := make(map[string]string, len(reads.services.Items))
+	for _, service := range reads.services.Items {
+		serviceNameByID[service.ID] = service.Spec.Name
+	}
+
+	nodeNameByID := make(map[string]string, len(reads.nodes.Items))
+	for _, node := range reads.nodes.Items {
+		nodeNameByID[node.ID] = node.Description.Hostname
+	}
+
+	items := make([]types.SwarmTaskSummary, 0, len(reads.tasks.Items))
+	for _, task := range reads.tasks.Items {
 		items = append(items, types.NewSwarmTaskSummary(task, serviceNameByID[task.ServiceID], nodeNameByID[task.NodeID]))
 	}
 

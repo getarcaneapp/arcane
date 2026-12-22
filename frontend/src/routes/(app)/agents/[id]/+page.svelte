@@ -2,12 +2,14 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import AgentCommandBlock from '#lib/components/agent-command-block.svelte';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
@@ -17,8 +19,9 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { featureDefinitions } from '#lib/config/features.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon } from '#lib/icons/index.js';
+	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon, StatsIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentDetailQuery } from '#lib/query/environments.js';
@@ -84,6 +87,13 @@
 
 	let currentStatus = $derived(resolveEnvironmentStatus(runtimeEnvironment));
 	let isCurrentlyOnline = $derived(isEnvironmentOnline(runtimeEnvironment));
+
+	// The detail query can resolve before the agent appears in the live list.
+	const onlineAgentId = $derived(liveEnvironment?.enabled && isCurrentlyOnline ? liveEnvironment.id : undefined);
+	$effect(() => {
+		const id = onlineAgentId;
+		if (id) untrack(() => void featureStore.load([id]));
+	});
 
 	const versionQuery = createQuery(() => {
 		const environmentId = environment.id;
@@ -223,6 +233,7 @@
 		});
 
 		if (showEngineTab) {
+			items.push({ value: 'metrics', label: m.containers_nav_metrics(), icon: StatsIcon });
 			items.push({ value: 'engine', label: m.engine(), icon: InfoIcon });
 		}
 
@@ -242,6 +253,9 @@
 	const currentSettings = $derived({
 		featureVulnerabilityManagementEnabled: Boolean(settings?.values.featureVulnerabilityManagementEnabled),
 		featureSwarmEnabled: Boolean(settings?.values.featureSwarmEnabled),
+		metricsEnabled: Boolean(settings?.values.metricsEnabled),
+		dockerDiskUsageEnabled: Boolean(settings?.values.dockerDiskUsageEnabled),
+		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
 		name: loadedEnvironment.name,
 		enabled: loadedEnvironment.enabled
 	} as EnvironmentFormValues);
@@ -289,6 +303,12 @@
 
 	function featureOverrideMessage(id: FeatureID): string {
 		switch (id) {
+			case 'dockerDiskUsage':
+				return m.setting_lock_env_description({ envName: 'ARCANE_DOCKER_DISK_USAGE_ENABLED' });
+			case 'containerStats':
+				return m.setting_lock_env_description({ envName: 'ARCANE_CONTAINER_STATS_ENABLED' });
+			case 'metricsHistory':
+				return m.metrics_environment_override();
 			case 'swarm':
 				return m.features_swarm_environment_override();
 			case 'vulnerabilityManagement':
@@ -325,6 +345,8 @@
 			onReset: () => toast.info(m.changes_reset())
 		})
 	);
+
+	useUnsavedChangesGuard(() => settingsForm.hasChanges);
 
 	async function reloadEnvironmentData() {
 		await featureStore.refresh([environment.id]);
@@ -609,6 +631,46 @@
 							/>
 						{/snippet}
 					</SettingsRow>
+					<SettingsRow
+						for="metrics-enabled"
+						label={m.metrics_history()}
+						description={m.metrics_history_description()}
+						error={formInputs.metricsEnabled.error}
+						layout="switch"
+					>
+						{#snippet children({ describedBy, errorId })}
+							<Switch
+								id="metrics-enabled"
+								bind:checked={formInputs.metricsEnabled.value}
+								disabled={featureSwitchDisabled('metricsHistory')}
+								aria-invalid={!!formInputs.metricsEnabled.error}
+								aria-describedby={describedBy}
+								aria-errormessage={errorId}
+							/>
+						{/snippet}
+					</SettingsRow>
+					{#each featureDefinitions.filter((feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats') as feature (feature.id)}
+						{const input = $derived(formInputs[feature.settingKey])}
+						<SettingsRow
+							for={feature.id}
+							label={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage() : m.container_stats()}
+							description={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()}
+							lock={settings?.meta[feature.settingKey]}
+							error={input.error}
+							layout="switch"
+						>
+							{#snippet children({ describedBy, errorId })}
+								<Switch
+									id={feature.id}
+									bind:checked={input.value}
+									disabled={featureSwitchDisabled(feature.id)}
+									aria-invalid={!!input.error}
+									aria-describedby={describedBy}
+									aria-errormessage={errorId}
+								/>
+							{/snippet}
+						</SettingsRow>
+					{/each}
 					{#if swarmActive}
 						<!-- An active cluster keeps Swarm on, so the stored toggle is shown locked. -->
 						<SettingsRow for="swarm" label={m.swarm()} description={m.features_swarm_locked()} layout="switch">
@@ -648,6 +710,16 @@
 		</Tabs.Content>
 
 		{#if showEngineTab}
+			<Tabs.Content value="metrics">
+				{#if activeTab === 'metrics'}
+					{#if isCurrentlyOnline}
+						<MetricsHistoryPanel environmentId={environment.id} target={{ kind: 'host' }} />
+					{:else}
+						{@render settingsOffline()}
+					{/if}
+				{/if}
+			</Tabs.Content>
+
 			<Tabs.Content value="engine">
 				{#if isCurrentlyOnline}
 					<EngineInfoTab environmentId={environment.id} {podmanStatus} {podmanUnavailableReason} />

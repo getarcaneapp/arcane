@@ -4,14 +4,14 @@ import (
 	"time"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/user"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
 type (
 	Passkey struct {
 		database.BaseModel
 
-		User *user.User `json:"-" gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+		User *userInternal.User `json:"-" gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 
 		LastUsedAt *time.Time `json:"lastUsedAt,omitempty" gorm:"column:last_used_at"`
 

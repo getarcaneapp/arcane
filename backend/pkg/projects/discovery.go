@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +18,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/workspace"
@@ -35,6 +35,14 @@ type (
 		SkipDirectories    string
 		MaxDepth           int
 		FollowSymlinks     bool
+	}
+
+	// DirectorySyncCheck is a single-file sync's compose selection; GlobalEnvDirectory adds .env.global to the check.
+	DirectorySyncCheck struct {
+		EnvContent         *string
+		GlobalEnvDirectory string
+		ComposePath        string
+		OverrideFileName   string
 	}
 )
 
@@ -55,7 +63,7 @@ var (
 	}
 )
 
-func IsProjectDirectoryEntry(ctx context.Context, entry types.Entry, followSymlinks bool) bool {
+func IsProjectDirectoryEntry(ctx context.Context, entry acfs.Entry, followSymlinks bool) bool {
 	if entry.IsDirectory {
 		return true
 	}
@@ -64,7 +72,7 @@ func IsProjectDirectoryEntry(ctx context.Context, entry types.Entry, followSymli
 		return false
 	}
 
-	resolved, err := acfs.Host{}.Stat(ctx, entry.Path, types.StatOptions{FollowFinal: true})
+	resolved, err := acfs.Host{}.Stat(ctx, entry.Path, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return false
 	}
@@ -73,7 +81,7 @@ func IsProjectDirectoryEntry(ctx context.Context, entry types.Entry, followSymli
 }
 
 func IsProjectDirectoryPath(ctx context.Context, path string, followSymlinks bool) (bool, error) {
-	info, err := acfs.Host{}.Stat(ctx, path, types.StatOptions{})
+	info, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{})
 	if err != nil {
 		return false, err
 	}
@@ -86,7 +94,7 @@ func IsProjectDirectoryPath(ctx context.Context, path string, followSymlinks boo
 		return false, nil
 	}
 
-	resolved, err := acfs.Host{}.Stat(ctx, path, types.StatOptions{FollowFinal: true})
+	resolved, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return false, err
 	}
@@ -313,18 +321,24 @@ func ResolveDirectoryIdentity(path string) (string, error) {
 	return filepath.Clean(absPath), nil
 }
 
-func ComposeEnvRequiresDirectorySync(composePath, overrideFileName string, envContent *string) bool {
-	if envContent == nil {
-		return false
+// ComposeEnvRequiresDirectorySync reports whether the sync's env references files a single-file sync never saves.
+func ComposeEnvRequiresDirectorySync(ctx context.Context, check DirectorySyncCheck) bool {
+	envMap := make(EnvMap)
+	mergeGlobalEnv(ctx, check.GlobalEnvDirectory, envMap, nil)
+	if check.EnvContent != nil {
+		parsed, err := ParseProjectEnvContent(*check.EnvContent, envMap)
+		if err != nil {
+			return false
+		}
+		maps.Copy(envMap, parsed)
 	}
-	envMap, err := ParseProjectEnvContent(*envContent, nil)
-	if err != nil || len(envMap) == 0 {
+	if len(envMap) == 0 {
 		return false
 	}
 
-	allowedComposeFiles := map[string]struct{}{filepath.Base(composePath): {}}
-	if overrideFileName != "" {
-		allowedComposeFiles[overrideFileName] = struct{}{}
+	allowedComposeFiles := map[string]struct{}{filepath.Base(check.ComposePath): {}}
+	if check.OverrideFileName != "" {
+		allowedComposeFiles[check.OverrideFileName] = struct{}{}
 	}
 	if entriesNeedDirectorySync(ComposeFileEntriesFromEnv(envMap), allowedComposeFiles) {
 		return true

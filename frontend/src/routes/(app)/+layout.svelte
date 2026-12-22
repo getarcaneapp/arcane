@@ -8,11 +8,13 @@
 	import BackdropImage from '#lib/components/backdrop/backdrop-image.svelte';
 	import MobileNav from '#lib/components/mobile-nav/mobile-nav.svelte';
 	import OperationWatchDialog from '#lib/components/operation-watch-dialog.svelte';
+	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import AppSidebar from '#lib/components/sidebar/sidebar.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { navigationItems, filterByPermissions, type NavigationItem } from '#lib/config/navigation-config.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import BaseAPIService from '#lib/services/api-service.js';
 	import { environmentStatusStore } from '#lib/stores/environment-status.store.svelte.js';
@@ -23,10 +25,14 @@
 	import { isEditableTarget, matchesShortcutEvent } from '#lib/utils/navigation.js';
 
 	import type { LayoutProps } from './$types';
+	import QuickSearch from './quick-search.svelte';
 	let { data, children }: LayoutProps = $props();
+
+	let quickSearchOpen = $state(false);
 
 	const versionInformation = $derived(versionStore.current ?? data.versionInformation);
 	const user = $derived(data.user);
+	const plugins = usePluginHooks();
 	const permissionsManifest = $derived(data.permissionsManifest);
 	const swarmEnabled = $derived(data.swarmEnabled);
 	const podmanStatuses = $derived(data.podmanStatuses);
@@ -110,6 +116,7 @@
 		if (!match) return;
 
 		event.preventDefault();
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Navigation items contain resolved URLs.
 		goto(match.url);
 	}
 
@@ -137,7 +144,14 @@
 		<MobileNav {user} {versionInformation} {swarmEnabled} {podmanStatuses} {permissionsManifest} />
 	{:else}
 		<BackdropImage />
-		<AppSidebar {versionInformation} {user} {swarmEnabled} {podmanStatuses} {permissionsManifest} />
+		<AppSidebar
+			{versionInformation}
+			{user}
+			{swarmEnabled}
+			{podmanStatuses}
+			{permissionsManifest}
+			onOpenSearch={() => (quickSearchOpen = true)}
+		/>
 
 		<div class="relative z-(--arcane-z-content) my-2 mr-2 h-screen-inset-1 min-w-0 flex-1">
 			<!-- The glass lives on its own layer so it never becomes the containing block for fixed page content. -->
@@ -151,8 +165,12 @@
 	{/if}
 </Sidebar.Provider>
 
+{#each plugins.at('app') as { plugin, environments } (plugin.id)}
+	<PluginFrame {environments} {plugin} target="app" />
+{/each}
 {#if canReadActivities}
 	<ActivityCenter />
 {/if}
 
 <OperationWatchDialog />
+<QuickSearch bind:open={quickSearchOpen} {user} {permissionsManifest} {swarmEnabled} {podmanStatuses} />

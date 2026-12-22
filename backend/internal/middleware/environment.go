@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/labstack/echo/v5"
 
@@ -27,7 +28,7 @@ type (
 	EnvResolver func(ctx context.Context, id string) (*string, bool, error)
 
 	// Sudo permission sets (internal agent proxies) bypass authorization.
-	AuthValidator func(ctx context.Context, c *echo.Context) (*authz.PermissionSet, *types.Actor, bool)
+	AuthValidator func(ctx context.Context, c *echo.Context) (perms *authz.PermissionSet, user *types.Actor, boundEnvID *string, authenticated bool)
 
 	// SessionCheck fails once a session may no longer keep a proxied WebSocket open.
 	SessionCheck func(ctx context.Context, userID, sessionID string) error
@@ -121,9 +122,13 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	}
 
 	// SECURITY: Validate authentication BEFORE proxying to remote environments.
-	perms, user, authenticated := m.authValidator(ctx, c)
+	perms, user, boundEnvID, authenticated := m.authValidator(ctx, c)
 	if !authenticated {
 		return writeProxyError(c, http.StatusUnauthorized, "Authentication required to access remote environments")
+	}
+	// Environment keys are bound to one target even on public routes.
+	if boundEnvID != nil && *boundEnvID != envID {
+		return writeProxyError(c, http.StatusForbidden, proxyForbiddenMessage)
 	}
 	if user != nil {
 		RecordAuthenticatedRequest(ctx, req.Header, user)
@@ -137,14 +142,7 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	req.Header.Del(HeaderUpdateInitiatorID)
 	req.Header.Del(HeaderUpdateInitiatorName)
 	req.Header.Del(HeaderUpdateInitiatorDisplayName)
-	if req.Method == http.MethodPost && strings.Contains(req.URL.Path, "/containers/") && strings.HasSuffix(req.URL.Path, "/update") &&
-		kit.FromPtr(user).ID != "" {
-		req.Header.Set(HeaderUpdateInitiatorID, user.ID)
-		req.Header.Set(HeaderUpdateInitiatorName, user.Username)
-		if displayName := kit.FromPtr(user.DisplayName); displayName != "" {
-			req.Header.Set(HeaderUpdateInitiatorDisplayName, displayName)
-		}
-	}
+	SetProxyInitiatorHeaders(req.Header, user)
 
 	accessToken, enabled, err := m.resolver(ctx, envID)
 	if err != nil {
@@ -181,6 +179,29 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 			return forwardErr
 		}
 		lost = tunnel
+	}
+}
+
+// SetProxyInitiatorHeaders sends the server-resolved user so the agent records them instead of its proxy identity.
+func SetProxyInitiatorHeaders(header http.Header, user *types.Actor) {
+	if kit.FromPtr(user).ID == "" {
+		return
+	}
+	for name, value := range map[string]string{
+		HeaderUpdateInitiatorID:          user.ID,
+		HeaderUpdateInitiatorName:        user.Username,
+		HeaderUpdateInitiatorDisplayName: kit.FromPtr(user.DisplayName),
+	} {
+		// Control characters (a newline in a display name) make Go reject the whole outgoing request.
+		value = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, value)
+		if value != "" {
+			header.Set(name, value)
+		}
 	}
 }
 
@@ -367,7 +388,8 @@ func IsManagerLocalPath(method, suffix string) bool {
 	}
 
 	switch method + " " + suffix {
-	case "GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
+	case "POST /swarm/init", "POST /swarm/join", "POST /swarm/leave",
+		"GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
 		"POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
 		return true
 	}

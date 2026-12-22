@@ -21,7 +21,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/types/v3"
@@ -30,7 +30,7 @@ import (
 type (
 	Definition struct {
 		// Activity is the template for the activity each root instance owns; an empty Type means none.
-		Activity    activitylib.StartRequest
+		Activity    activity.StartRequest
 		Labels      map[string]string
 		Name        string
 		Fingerprint string
@@ -48,10 +48,10 @@ type (
 		def Definition
 	}
 	Activities interface {
-		activitylib.Service
-		activitylib.MessageAppender
-		activitylib.Tracker
-		UpdateActivity(ctx context.Context, activityID string, req activitylib.UpdateRequest) (*types.Activity, error)
+		activity.Service
+		activity.MessageAppender
+		activity.Tracker
+		UpdateActivity(ctx context.Context, activityID string, req activity.UpdateRequest) (*types.Activity, error)
 		AwaitActivitySlotBounded(ctx context.Context, activityID, environmentID string) error
 	}
 	Engine struct {
@@ -219,7 +219,7 @@ func (e *Engine) Stop(context.Context) error {
 	return nil
 }
 
-func (e *Engine) Run(ctx context.Context, wf *Workflow, payload any, activity activitylib.StartRequest, output any) (types.SchedulerOutcome, error) {
+func (e *Engine) Run(ctx context.Context, wf *Workflow, payload any, start activity.StartRequest, output any) (types.SchedulerOutcome, error) {
 	run, bound := jobcontext.Run(ctx)
 	instanceID := ""
 	if bound {
@@ -238,7 +238,7 @@ func (e *Engine) Run(ctx context.Context, wf *Workflow, payload any, activity ac
 	}
 	if instanceID == "" {
 		var err error
-		if instanceID, err = e.startInstance(ctx, wf, run, bound, payload, activity, nil); err != nil {
+		if instanceID, err = e.startInstance(ctx, wf, run, bound, payload, start, nil); err != nil {
 			return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: err.Error()}, err
 		}
 	}
@@ -253,8 +253,8 @@ func (e *Engine) Run(ctx context.Context, wf *Workflow, payload any, activity ac
 	return outcome, status.DecodeOutput(output)
 }
 
-func (e *Engine) Submit(ctx context.Context, wf *Workflow, payload any, activity activitylib.StartRequest, evidence ...types.TargetOutcome) (string, error) {
-	instanceID, err := e.startInstance(ctx, wf, types.SchedulerRun{}, false, payload, activity, evidence)
+func (e *Engine) Submit(ctx context.Context, wf *Workflow, payload any, start activity.StartRequest, evidence ...types.TargetOutcome) (string, error) {
+	instanceID, err := e.startInstance(ctx, wf, types.SchedulerRun{}, false, payload, start, evidence)
 	if err != nil {
 		return "", err
 	}
@@ -307,7 +307,7 @@ func (e *Engine) Retire(ctx context.Context, wf *Workflow, run types.SchedulerRu
 	return types.SchedulerOutcome{}, false, nil
 }
 
-func (e *Engine) startInstance(ctx context.Context, wf *Workflow, run types.SchedulerRun, bound bool, payload any, activity activitylib.StartRequest, evidence []types.TargetOutcome) (string, error) {
+func (e *Engine) startInstance(ctx context.Context, wf *Workflow, run types.SchedulerRun, bound bool, payload any, start activity.StartRequest, evidence []types.TargetOutcome) (string, error) {
 	instanceID := wf.def.Name + "-" + uuid.NewV7().String()
 	binding := Binding{RootID: instanceID}
 	if bound {
@@ -327,7 +327,7 @@ func (e *Engine) startInstance(ctx context.Context, wf *Workflow, run types.Sche
 		}
 	}
 	if activityID != "" {
-		if activityErr := e.startActivity(ctx, wf, activityID, cmp.Or(run.EnvironmentID, "0"), activity); activityErr != nil {
+		if activityErr := e.startActivity(ctx, wf, activityID, cmp.Or(run.EnvironmentID, "0"), start); activityErr != nil {
 			return "", activityErr
 		}
 	}
@@ -358,7 +358,7 @@ func (e *Engine) startInstance(ctx context.Context, wf *Workflow, run types.Sche
 	return instanceID, nil
 }
 
-func (e *Engine) startActivity(ctx context.Context, wf *Workflow, activityID, environmentID string, details activitylib.StartRequest) error {
+func (e *Engine) startActivity(ctx context.Context, wf *Workflow, activityID, environmentID string, details activity.StartRequest) error {
 	request := wf.def.Activity
 	request.ID = activityID
 	request.EnvironmentID = cmp.Or(details.EnvironmentID, request.EnvironmentID, environmentID)
@@ -389,17 +389,17 @@ func (e *Engine) startActivity(ctx context.Context, wf *Workflow, activityID, en
 		waitCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		defer context.AfterFunc(tracked, cancel)()
-		if err := e.activities.AwaitActivitySlotBounded(waitCtx, activityID, request.EnvironmentID); err != nil && !errors.Is(context.Cause(tracked), activitylib.ErrCanceled) {
+		if err := e.activities.AwaitActivitySlotBounded(waitCtx, activityID, request.EnvironmentID); err != nil && !errors.Is(context.Cause(tracked), activity.ErrCanceled) {
 			e.untrack(activityID)
 			message := err.Error()
 			_, _ = e.activities.CompleteActivity(context.WithoutCancel(ctx), activityID, types.ActivityStatusFailed, "Failed to start workflow", &message)
 			return err
 		}
 	}
-	if errors.Is(context.Cause(tracked), activitylib.ErrCanceled) {
+	if errors.Is(context.Cause(tracked), activity.ErrCanceled) {
 		e.untrack(activityID)
-		_, _ = e.activities.CompleteActivity(context.WithoutCancel(ctx), activityID, types.ActivityStatusCancelled, activitylib.ErrCanceled.Error(), nil)
-		return fmt.Errorf("start %s: %w", wf.def.Name, activitylib.ErrCanceled)
+		_, _ = e.activities.CompleteActivity(context.WithoutCancel(ctx), activityID, types.ActivityStatusCancelled, activity.ErrCanceled.Error(), nil)
+		return fmt.Errorf("start %s: %w", wf.def.Name, activity.ErrCanceled)
 	}
 	return nil
 }

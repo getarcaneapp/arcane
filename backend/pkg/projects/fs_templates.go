@@ -13,12 +13,13 @@ import (
 
 	composeloader "github.com/compose-spec/compose-go/v2/loader"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/samber/mo"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 // Previous built-in templates; unedited on-disk copies are upgraded to the current defaults.
@@ -129,7 +130,7 @@ func Slugify(in string) string {
 }
 
 func EnsureTemplateDir(ctx context.Context, templatesDir, base string) (dir, composePath, envPath string, err error) {
-	baseDir, derr := GetTemplatesDirectory(ctx, templatesDir)
+	baseDir, derr := paths.GetTemplatesDirectory(ctx, templatesDir)
 	if derr != nil {
 		return "", "", "", fmt.Errorf("ensure templates dir: %w", derr)
 	}
@@ -163,7 +164,7 @@ func WriteTemplateFiles(ctx context.Context, composePath, envPath, composeConten
 }
 
 func EnsureDefaultTemplates(ctx context.Context, configuredTemplatesDir string) error {
-	templatesDir, err := GetTemplatesDirectory(ctx, configuredTemplatesDir)
+	templatesDir, err := paths.GetTemplatesDirectory(ctx, configuredTemplatesDir)
 	if err != nil {
 		return fmt.Errorf("get templates directory: %w", err)
 	}
@@ -405,5 +406,5 @@ func ResolveTemplateIconURL(ctx context.Context, composeContent, envContent stri
 	}
 
 	icon, _, _, _ := parseArcaneBlock(ctx, project.Extensions[arcaneBlockKey])
-	return mo.EmptyableToOption(strings.TrimSpace(icon.Icon)).ToPointer()
+	return kit.NonZeroPtr(strings.TrimSpace(icon.Icon))
 }

@@ -14,14 +14,14 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
 
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -39,9 +39,9 @@ type (
 
 	EnvironmentDependencies struct {
 		ProxyJSONRequest               handlerutil.RemoteJSONProxy
-		ListActiveRemoteEnvironments   func(context.Context) ([]environment.Environment, error)
-		GetActiveRemoteEnvironment     func(string) mo.Option[environment.Environment]
-		ProxyJSONRequestForEnvironment func(context.Context, environment.Environment, string, string, []byte, any) error
+		ListActiveRemoteEnvironments   func(context.Context) ([]environmentInternal.Environment, error)
+		GetActiveRemoteEnvironment     func(string) kit.Option[environmentInternal.Environment]
+		ProxyJSONRequestForEnvironment func(context.Context, environmentInternal.Environment, string, string, []byte, any) error
 		ResolveEnvironmentName         func(context.Context, string) string
 		Changes                        *concurrency.Signal[types.EnvironmentChanges]
 		EnvironmentChanges             func(string) types.EnvironmentChanges
@@ -209,7 +209,8 @@ func (h *ActivityHandler) CancelActivity(ctx context.Context, input *ActivityAct
 	// Prefer the authenticated user; a proxying manager forwards its user's name.
 	requestedBy := strings.TrimSpace(input.RequestedBy)
 	if user, ok := handlerutil.CurrentUserFromContext(ctx); ok && user != nil {
-		requestedBy = cmp.Or(strings.TrimSpace(kit.FromPtr(user.DisplayName)), strings.TrimSpace(user.Username), requestedBy)
+		requester := activity.RecordedActor(ctx, *user)
+		requestedBy = cmp.Or(strings.TrimSpace(kit.FromPtr(requester.DisplayName)), strings.TrimSpace(requester.Username), requestedBy)
 	}
 	cancelled, err := h.activityService.CancelActivity(ctx, input.EnvironmentID, input.ActivityID, requestedBy)
 	if err != nil {
@@ -308,8 +309,8 @@ func (h *ActivityHandler) RunLocalStreamProducer(ctx context.Context, limit int,
 }
 
 func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.PermissionSet, limit int, events chan<- types.ActivityStreamEvent) {
-	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[environment.Environment]{
-		List: func(ctx context.Context) ([]environment.Environment, error) {
+	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[environmentInternal.Environment]{
+		List: func(ctx context.Context) ([]environmentInternal.Environment, error) {
 			environments, err := h.environment.ListActiveRemoteEnvironments(ctx)
 			if err != nil {
 				return nil, err
@@ -322,15 +323,15 @@ func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.
 			}
 			return allowed, nil
 		},
-		Key: func(environment environment.Environment) string {
+		Key: func(environment environmentInternal.Environment) string {
 			return environment.ID
 		},
-		Version: environment.ConnectionKey,
-		Run: func(pollCtx context.Context, remoteEnvironment environment.Environment) {
+		Version: environmentInternal.ConnectionKey,
+		Run: func(pollCtx context.Context, remoteEnvironment environmentInternal.Environment) {
 			// One shared poller per environment (and snapshot limit) serves
 			// every connected client; this subscriber only forwards its
 			// events onto this client's stream.
-			key := environment.ConnectionKey(remoteEnvironment) + ":" + strconv.Itoa(min(kit.Ternary(limit <= 0, 50, limit), 100))
+			key := environmentInternal.ConnectionKey(remoteEnvironment) + ":" + strconv.Itoa(min(kit.Ternary(limit <= 0, 50, limit), 100))
 			h.remoteStreamHub.Subscribe(pollCtx, key,
 				func(runCtx context.Context, publish func(types.ActivityStreamEvent)) {
 					h.runRemoteActivityStreamPoller(runCtx, remoteEnvironment, limit, publish)
@@ -344,7 +345,7 @@ func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.
 	})
 }
 
-func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, localEnvironment environment.Environment, limit int, publish func(types.ActivityStreamEvent)) {
+func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, localEnvironment environmentInternal.Environment, limit int, publish func(types.ActivityStreamEvent)) {
 	environmentID := localEnvironment.ID
 	lastFingerprint := ""
 
@@ -375,8 +376,8 @@ func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, loc
 			return true
 		}
 		activities := kit.FromPtr(output).Body.Data
-		sourceID := cmp.Or(currentEnvironment.ID, environment.LocalEnvironmentID)
-		sourceName := environment.DisplayName(sourceID, currentEnvironment.Name)
+		sourceID := cmp.Or(currentEnvironment.ID, environmentInternal.LocalEnvironmentID)
+		sourceName := environmentInternal.DisplayName(sourceID, currentEnvironment.Name)
 		for i := range activities {
 			applyActivitySource(&activities[i], sourceID, sourceName)
 		}
@@ -436,8 +437,8 @@ func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, loc
 }
 
 func (h *ActivityHandler) applyActivitySourceLabels(ctx context.Context, environmentID string, activities []types.Activity) {
-	sourceID := cmp.Or(environmentID, environment.LocalEnvironmentID)
-	sourceName := environment.DisplayName(sourceID, "")
+	sourceID := cmp.Or(environmentID, environmentInternal.LocalEnvironmentID)
+	sourceName := environmentInternal.DisplayName(sourceID, "")
 	if h.environment.ResolveEnvironmentName != nil {
 		sourceName = h.environment.ResolveEnvironmentName(ctx, sourceID)
 	}
@@ -479,8 +480,7 @@ func (h *ActivityHandler) listRemoteActivities(
 	fetch func(string) (*types.Paginated[types.Activity], error),
 ) (*handlerutil.Page[types.Activity], error) {
 	params := normalizeRemoteActivityParams(activityListParams(input))
-	window := params.FetchWindow()
-	remoteActivities, remoteTotal, remoteErr := collectActivityWindow(window, func(start, limit int) ([]types.Activity, int64, error) {
+	remoteActivities, remotePage, remoteErr := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
 		query := url.Values{
 			"start": {strconv.Itoa(start)},
 			"limit": {strconv.Itoa(limit)},
@@ -500,13 +500,13 @@ func (h *ActivityHandler) listRemoteActivities(
 		}
 		remote, err := fetch("/api/agents/0/activities?" + query.Encode())
 		if err != nil {
-			return nil, 0, err
+			return nil, pagination.Response{}, err
 		}
-		return remote.Data, max(remote.Pagination.TotalItems, 0), nil
+		return remote.Data, pagination.Response(remote.Pagination), nil
 	})
 	// The proxy may have exhausted its timeout; manager summaries still need
 	// to be read so an offline environment's queued work remains visible.
-	activities, page, err := h.activityService.ListRemoteActivities(ctx, input.EnvironmentID, remoteActivities, remoteTotal, params)
+	activities, page, err := h.activityService.ListRemoteActivities(ctx, input.EnvironmentID, remoteActivities, remotePage, params)
 	if err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}

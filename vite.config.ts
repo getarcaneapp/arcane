@@ -1,5 +1,8 @@
 import { defineConfig } from 'vite-plus';
 
+// Allow tsrs to load the Svelte content mapper in editor lint runs (CLI: just/lint.just).
+process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
+
 export default defineConfig({
 	fmt: {
 		useTabs: true,
@@ -49,6 +52,6 @@ export default defineConfig({
 		ignorePatterns: ['backend/resources/scalar/**'],
 		jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
 		rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
-		options: { typeAware: true, typeCheck: false }
+		options: { typeAware: true, typeCheck: true }
 	}
 });

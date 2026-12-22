@@ -3,26 +3,33 @@ package git
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/pem"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
-	"github.com/go-git/go-git/v5/plumbing/transport"
-	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	gossh "golang.org/x/crypto/ssh"
+	"github.com/go-git/go-billy/v6/util"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/backend"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/format/config"
+	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/go-git/go-git/v6/plumbing/protocol"
+	"github.com/go-git/go-git/v6/plumbing/protocol/capability"
+	"github.com/go-git/go-git/v6/plumbing/protocol/packp"
+	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/storage/memory"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -31,11 +38,6 @@ type (
 		dir bool
 	}
 )
-
-func TestInitAllowsMultiAckCapabilities(t *testing.T) {
-	assert.False(t, len(transport.UnsupportedCapabilities) != 1 || transport.UnsupportedCapabilities[0] != capability.ThinPack,
-		"expected UnsupportedCapabilities to contain only thin-pack, got %v", transport.UnsupportedCapabilities)
-}
 
 func TestGetKnownHostsPath(t *testing.T) {
 	homePath := "/home/tester/.ssh/known_hosts"
@@ -223,17 +225,18 @@ func TestGetSSHHostKeyCallback(t *testing.T) {
 func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 	const repoURL = "git@example.com:org/repo.git"
 
-	getSSHAuth := func(t *testing.T, mode string) *ssh.PublicKeys {
+	getSSHAuth := func(t *testing.T, mode string) *ssh.ClientConfig {
 		t.Helper()
-		auth, err := NewClient("").getAuth(t.Context(), repoURL, AuthConfig{
-			AuthType:               "ssh",
-			SSHKey:                 generateTestPrivateKeyPEM(t),
-			SSHHostKeyVerification: mode,
-		})
+		endpoint, err := transport.ParseURL(repoURL)
 		require.NoError(t, err)
-		publicKeys, ok := auth.(*ssh.PublicKeys)
-		require.True(t, ok, "expected *ssh.PublicKeys, got %T", auth)
-		return publicKeys
+		_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+		require.NoError(t, err)
+		signer, err := ssh.NewSignerFromKey(privateKey)
+		require.NoError(t, err)
+		auth := sshAuth{client: NewClient(""), signer: signer, mode: mode}
+		cfg, err := auth.ClientConfig(t.Context(), &transport.Request{URL: endpoint})
+		require.NoError(t, err)
+		return cfg
 	}
 
 	t.Run("saved host keys select matching algorithms", func(t *testing.T) {
@@ -244,7 +247,7 @@ func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 
 		for _, mode := range []string{SSHHostKeyVerificationStrict, SSHHostKeyVerificationAcceptNew} {
 			publicKeys := getSSHAuth(t, mode)
-			assert.Equal(t, []string{gossh.KeyAlgoED25519}, publicKeys.HostKeyAlgorithms, "mode %q", mode)
+			assert.Equal(t, []string{ssh.KeyAlgoED25519}, publicKeys.HostKeyAlgorithms, "mode %q", mode)
 			assert.NoError(t, publicKeys.HostKeyCallback("example.com:22", &net.TCPAddr{}, key), "mode %q", mode)
 		}
 	})
@@ -254,7 +257,7 @@ func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
 
 		publicKeys := getSSHAuth(t, SSHHostKeyVerificationAcceptNew)
-		assert.Empty(t, publicKeys.HostKeyAlgorithms)
+		assert.Equal(t, ssh.SupportedAlgorithms().HostKeys, publicKeys.HostKeyAlgorithms)
 		require.NoError(t, publicKeys.HostKeyCallback("example.com:22", &net.TCPAddr{}, generateTestPublicKey(t)))
 
 		content, err := os.ReadFile(knownHostsPath)
@@ -267,8 +270,8 @@ func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
 
 		publicKeys := getSSHAuth(t, SSHHostKeyVerificationSkip)
-		assert.Empty(t, publicKeys.HostKeyAlgorithms)
-		assert.NoFileExists(t, knownHostsPath)
+		assert.Equal(t, ssh.SupportedAlgorithms().HostKeys, publicKeys.HostKeyAlgorithms)
+		assert.FileNotExists(t, knownHostsPath)
 	})
 }
 
@@ -500,7 +503,7 @@ func TestWalkDirectory_BasicWalk(t *testing.T) {
 	writeFile(t, tmpDir, "file2.txt", []byte("another file"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -524,7 +527,7 @@ func TestWalkDirectory_PreservesExecutableBit(t *testing.T) {
 	}
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -558,7 +561,7 @@ func TestWalkDirectory_MaxFilesLimit(t *testing.T) {
 	writeFile(t, tmpDir, "d.txt", []byte("d"))
 
 	client := NewClient("")
-	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 3, 0, 0)
+	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxFiles: 3})
 
 	require.Error(t, err,
 		"expected error for file count limit, got nil")
@@ -576,7 +579,7 @@ func TestWalkDirectory_MaxFilesUnlimited(t *testing.T) {
 	writeFile(t, tmpDir, "d.txt", []byte("d"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -592,7 +595,7 @@ func TestWalkDirectory_MaxTotalSizeLimit(t *testing.T) {
 	writeFile(t, tmpDir, "big2.txt", []byte(strings.Repeat("y", 40)))
 
 	client := NewClient("")
-	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 50, 0)
+	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxTotalSize: 50})
 
 	require.Error(t, err,
 		"expected error for total size limit, got nil")
@@ -608,7 +611,7 @@ func TestWalkDirectory_MaxTotalSizeUnlimited(t *testing.T) {
 	writeFile(t, tmpDir, "big2.txt", []byte(strings.Repeat("y", 500)))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -625,7 +628,7 @@ func TestWalkDirectory_MaxBinarySizeSkips(t *testing.T) {
 	writeFile(t, tmpDir, "data.bin", binaryContent)
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 5)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxBinarySize: 5})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -641,7 +644,7 @@ func TestWalkDirectory_MaxBinarySizeUnlimited(t *testing.T) {
 	writeFile(t, tmpDir, "data.bin", binaryContent)
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -659,7 +662,7 @@ func TestWalkDirectory_LargeTextFileNotSkippedByBinaryLimit(t *testing.T) {
 	writeFile(t, tmpDir, "notes.txt", []byte(strings.Repeat("plain text\n", 32)))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 16)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxBinarySize: 16})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -677,7 +680,7 @@ func TestWalkDirectory_ComposeInSubdirectory(t *testing.T) {
 	writeFile(t, tmpDir, "subdir/dynamic_config.yml", []byte("http:\n  routers: {}\n"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -707,7 +710,7 @@ func TestWalkDirectory_NestedSiblingFile(t *testing.T) {
 	writeFile(t, tmpDir, "subdir/config/dynamic_config.yml", []byte("tls:\n  certificates: []\n"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -737,7 +740,7 @@ func TestWalkDirectory_SpecialCharsInPath(t *testing.T) {
 	writeFile(t, tmpDir, "traefik (nl10)/config/dynamic_config.yml", []byte("http:\n  middlewares: {}\n"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "traefik (nl10)/docker-compose.yml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "traefik (nl10)/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -761,7 +764,7 @@ func TestWalkDirectory_SpecialCharsInPath(t *testing.T) {
 	}
 }
 
-func generateTestPublicKey(t *testing.T) gossh.PublicKey {
+func generateTestPublicKey(t *testing.T) ssh.PublicKey {
 	t.Helper()
 
 	pubKeyBytes := []byte{
@@ -774,26 +777,13 @@ func generateTestPublicKey(t *testing.T) gossh.PublicKey {
 		0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
 	}
 
-	key, err := gossh.ParsePublicKey(pubKeyBytes)
-
-	require.NoError(t, err,
-		"failed to parse test public key: %v", err)
+	key, err := ssh.ParsePublicKey(pubKeyBytes)
+	require.NoError(t, err, "failed to parse test public key: %v", err)
 
 	return key
 }
 
-func generateTestPrivateKeyPEM(t *testing.T) string {
-	t.Helper()
-
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	block, err := gossh.MarshalPrivateKey(privateKey, "")
-	require.NoError(t, err)
-
-	return string(pem.EncodeToMemory(block))
-}
-
-func generateTestPublicKeyVariant(t *testing.T) gossh.PublicKey {
+func generateTestPublicKeyVariant(t *testing.T) ssh.PublicKey {
 	t.Helper()
 
 	pubKeyBytes := []byte{
@@ -806,10 +796,8 @@ func generateTestPublicKeyVariant(t *testing.T) gossh.PublicKey {
 		0xE7, 0xE6, 0xE5, 0xE4, 0xE3, 0xE2, 0xE1, 0xE0,
 	}
 
-	key, err := gossh.ParsePublicKey(pubKeyBytes)
-
-	require.NoError(t, err,
-		"failed to parse test public key variant: %v", err)
+	key, err := ssh.ParsePublicKey(pubKeyBytes)
+	require.NoError(t, err, "failed to parse test public key variant: %v", err)
 
 	return key
 }
@@ -927,19 +915,82 @@ func TestBrowseTree_ListsSymlinksWithoutFollowingThemOutOfTheClone(t *testing.T)
 	require.Error(t, err)
 }
 
+func TestShallowCloneSHA256(t *testing.T) {
+	ctx := t.Context()
+	url, remote := newRemote(t, memory.WithObjectFormat(config.SHA256))
+	worktree, err := remote.Worktree()
+	require.NoError(t, err)
+	for _, content := range [][]byte{[]byte("services: {}\n"), minimalCompose()} {
+		require.NoError(t, util.WriteFile(worktree.Filesystem(), "compose.yaml", content, 0o644))
+		_, err = worktree.Add("compose.yaml")
+		require.NoError(t, err)
+		_, err = worktree.Commit("update compose", &git.CommitOptions{Author: &object.Signature{Name: "Arcane", Email: "arcane@localhost", When: time.Now()}})
+		require.NoError(t, err)
+	}
+	head, err := remote.Head()
+	require.NoError(t, err)
+	require.Len(t, head.Hash().String(), config.SHA256HexSize)
+
+	client := NewClient(t.TempDir())
+	branch, exists, err := client.RemoteBranchHead(ctx, url, "main", AuthConfig{AuthType: "none"})
+	require.NoError(t, err)
+	require.True(t, exists)
+	require.Equal(t, head.Hash().String(), branch)
+	path, err := client.Clone(ctx, url, "main", AuthConfig{AuthType: "none"}, 1)
+	require.NoError(t, err)
+	defer client.Discard(ctx, path)
+	commit, err := client.GetCurrentCommit(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, branch, commit)
+	shallow, err := os.ReadFile(filepath.Join(path, ".git", "shallow"))
+	require.NoError(t, err)
+	assert.Equal(t, commit, strings.TrimSpace(string(shallow)))
+	content, err := client.ReadFile(ctx, path, "compose.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, string(minimalCompose()), content)
+
+	t.Run("server without shallow support", func(t *testing.T) {
+		var attempts atomic.Int32
+		handler := backend.New(transport.MapLoader{"repo.git": remote.Storer})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				handler.ServeHTTP(w, r)
+				return
+			}
+			attempts.Add(1)
+			// Advertise fetch without shallow so go-git returns ErrShallowNotSupported.
+			adv := packp.CapabilityAdv{Version: protocol.V2}
+			adv.Capabilities.Set(capability.LsRefs)
+			adv.Capabilities.Set(capability.FetchCmd)
+			adv.Capabilities.Set(capability.ObjectFormat, config.SHA256.String())
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			assert.NoError(t, adv.Encode(w))
+		}))
+		defer server.Close()
+
+		fullPath, cloneErr := client.Clone(t.Context(), server.URL+"/repo.git", "main", AuthConfig{}, 1)
+		require.NoError(t, cloneErr)
+		defer client.Discard(t.Context(), fullPath)
+		assert.Equal(t, int32(2), attempts.Load())
+		assert.FileNotExists(t, filepath.Join(fullPath, ".git", "shallow"))
+		history, historyErr := client.DirectoryHistory(t.Context(), fullPath, "", 2)
+		require.NoError(t, historyErr)
+		require.Len(t, history, 2)
+		assert.Equal(t, branch, history[0].Hash)
+		compose, readErr := client.ReadFile(t.Context(), fullPath, "compose.yaml")
+		require.NoError(t, readErr)
+		assert.Equal(t, string(minimalCompose()), compose)
+	})
+}
+
 func TestCloneRef(t *testing.T) {
 	ctx := t.Context()
-	repoURL := newBareRepoURL(t)
-	barePath := strings.TrimPrefix(repoURL, "http://localhost")
+	repoURL, bareRepo := newRemote(t)
 
 	commit1 := pushCommit(t, repoURL, "main", "v1 release", map[string]string{
 		"Dockerfile": "FROM alpine:3.19\n",
 		"v1.txt":     "only-in-v1\n",
 	})
-
-	bareRepo, err := git.PlainOpen(barePath)
-	require.NoError(t, err)
-	require.NoError(t, bareRepo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName("main"))))
 
 	_ = pushCommit(t, repoURL, "main", "v2 update", map[string]string{
 		"Dockerfile": "FROM alpine:3.20\n",
@@ -951,7 +1002,7 @@ func TestCloneRef(t *testing.T) {
 
 	require.NoError(t, bareRepo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewTagReferenceName("v0.1.0"), plumbing.NewHash(commit1))))
 	tagger := &object.Signature{Name: "Arcane", Email: "arcane@localhost", When: time.Now()}
-	_, err = bareRepo.CreateTag("v0.2.0", plumbing.NewHash(commit1), &git.CreateTagOptions{
+	_, err := bareRepo.CreateTag("v0.2.0", plumbing.NewHash(commit1), &git.CreateTagOptions{
 		Tagger:  tagger,
 		Message: "annotated release v0.2.0",
 	})
@@ -974,7 +1025,7 @@ func TestCloneRef(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client := NewClient(t.TempDir())
-			repoPath, cloneErr := client.CloneRef(ctx, repoURL, tt.ref, noAuth())
+			repoPath, cloneErr := client.CloneRef(ctx, repoURL, tt.ref, AuthConfig{})
 			require.NoError(t, cloneErr)
 			t.Cleanup(func() { client.Discard(ctx, repoPath) })
 
@@ -994,7 +1045,7 @@ func TestCloneRef(t *testing.T) {
 
 	t.Run("missing ref cleans up scratch dir", func(t *testing.T) {
 		workDir := t.TempDir()
-		_, cloneErr := NewClient(workDir).CloneRef(ctx, repoURL, "does-not-exist", noAuth())
+		_, cloneErr := NewClient(workDir).CloneRef(ctx, repoURL, "does-not-exist", AuthConfig{})
 		require.Error(t, cloneErr)
 
 		entries, readDirErr := os.ReadDir(workDir)

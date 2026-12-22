@@ -4,7 +4,7 @@
 
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Skeleton from '#lib/components/ui/skeleton/skeleton.svelte';
-	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
+	import { createEntryVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { ArrowDownIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,7 +32,6 @@
 
 	let {
 		table,
-		rowIndex,
 		selectedIdSet,
 		selectionDisabled = false,
 		onToggleRowSelection,
@@ -51,7 +50,6 @@
 		empty
 	}: {
 		table: ArcaneSvelteTable<TData>;
-		rowIndex: ReadonlyMap<string, { row: ArcaneRow<TData>; index: number }>;
 		selectedIdSet: ReadonlySet<string>;
 		selectionDisabled?: boolean;
 		onToggleRowSelection: (id: string, selected: boolean, modifiers?: SelectionModifiers) => void;
@@ -140,7 +138,7 @@
 		return () => observer.disconnect();
 	});
 
-	const displayEntries = $derived(getTableDisplayEntries(table.getRowModel().rows, rowIndex, groupedRows, groupCollapsedState));
+	const displayEntries = $derived(getTableDisplayEntries(table.getRowModel(), groupedRows, groupCollapsedState));
 
 	const entries = $derived.by((): GridEntry[] => {
 		const out: GridEntry[] = [];
@@ -172,19 +170,16 @@
 			(layoutCounts.fields > 0 ? 24 + layoutCounts.fields * 26 : 0) +
 			(layoutCounts.footer > 0 ? 38 : 0)
 	);
-	const getItemKey = $derived.by(() => {
-		const displayed = entries;
-		return (index: number) => displayed[index]?.key ?? index;
-	});
-	const rowVirtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
-		count: entries.length,
-		getScrollElement: () => scrollElement ?? null,
-		estimateSize: (index) => (entries[index]?.kind === 'group' ? 48 : cardHeightEstimate),
-		overscan: 4,
-		getItemKey,
-		initialOffset: initialScrollTop,
-		enabled: shouldVirtualize && !!scrollElement
-	}));
+	const rowVirtualizer = createEntryVirtualizer(
+		() => entries,
+		() => ({
+			getScrollElement: () => scrollElement ?? null,
+			estimateSize: (index) => (entries[index]?.kind === 'group' ? 48 : cardHeightEstimate),
+			overscan: 4,
+			initialOffset: initialScrollTop,
+			enabled: shouldVirtualize && !!scrollElement
+		})
+	);
 
 	$effect(() => {
 		if (!shouldVirtualize) return;
@@ -231,9 +226,9 @@
 {/snippet}
 
 {#snippet groupHeader(group: GroupedData<TData>)}
-	{@const isCollapsed = groupCollapsedState[group.groupName] ?? true}
-	{@const selectionState = getGroupSelectionState?.(group.items) ?? 'none'}
-	{@const IconComponent = groupIcon?.(group.groupName)}
+	{const isCollapsed = $derived(groupCollapsedState[group.groupName] ?? true)}
+	{const selectionState = $derived(getGroupSelectionState?.(group.items) ?? 'none')}
+	{const IconComponent = $derived(groupIcon?.(group.groupName))}
 	<div
 		class="mx-3 mt-3 mb-1.5 flex cursor-pointer items-center gap-2 rounded-lg border border-border/40 bg-muted/30 px-3 py-2 text-sm font-medium select-none hover:bg-muted/50"
 		role="button"
@@ -265,16 +260,16 @@
 		{#if IconComponent}
 			<IconComponent class="size-4 text-muted-foreground" />
 		{/if}
-		<span>{group.groupName}</span>
+		<span>{group.label ?? group.groupName}</span>
 		<span class="text-xs font-normal text-muted-foreground">{m.table_group_items({ count: group.items.length })}</span>
 	</div>
 {/snippet}
 
 {#snippet gridCard(row: ArcaneRow<TData>)}
-	{@const rowId = row.id}
-	{@const isSelected = selectedIdSet.has(rowId)}
-	{@const isExpanded = expandedRows?.has(rowId) ?? false}
-	{@const cells = splitCells(row)}
+	{const rowId = $derived(row.id)}
+	{const isSelected = $derived(selectedIdSet.has(rowId))}
+	{const isExpanded = $derived(expandedRows?.has(rowId) ?? false)}
+	{const cells = $derived(splitCells(row))}
 	{#snippet cardTitle()}
 		{#if cells.title}
 			<FlexRender cell={cells.title} />

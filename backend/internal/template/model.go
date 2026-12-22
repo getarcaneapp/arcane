@@ -1,6 +1,9 @@
 package template
 
-import "getarcane.dev/arcane/v3/internal/database"
+import (
+	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/types/v3"
+)
 
 type (
 	TemplateRegistry struct {
@@ -42,3 +45,44 @@ type (
 func (TemplateRegistry) TableName() string { return "template_registries" }
 
 func (ComposeTemplate) TableName() string { return "compose_templates" }
+
+func (t *ComposeTemplate) toDTO() types.Template {
+	var registry *types.TemplateRegistry
+	if t.Registry != nil {
+		registry = &types.TemplateRegistry{ //exhaustruct:enforce
+			LastFetchError: nil,
+			Name:           t.Registry.Name,
+			Description:    t.Registry.Description,
+			URL:            t.Registry.URL,
+			ID:             t.Registry.ID,
+			Enabled:        t.Registry.Enabled,
+		}
+	}
+
+	var metadata *types.TemplateMeta
+	if t.Metadata != nil {
+		metadata = &types.TemplateMeta{ //exhaustruct:enforce
+			Version:          t.Metadata.Version,
+			Author:           t.Metadata.Author,
+			RemoteURL:        t.Metadata.RemoteURL,
+			EnvURL:           t.Metadata.EnvURL,
+			DocumentationURL: t.Metadata.DocumentationURL,
+			IconURL:          t.Metadata.IconURL,
+			UpdatedAt:        nil,
+			Tags:             t.Metadata.Tags,
+		}
+	}
+
+	return types.Template{ //exhaustruct:enforce
+		EnvContent:  t.EnvContent,
+		RegistryID:  t.RegistryID,
+		Registry:    registry,
+		Metadata:    metadata,
+		ID:          t.ID,
+		Name:        t.Name,
+		Description: t.Description,
+		Content:     t.Content,
+		IsCustom:    t.IsCustom,
+		IsRemote:    t.IsRemote,
+	}
+}

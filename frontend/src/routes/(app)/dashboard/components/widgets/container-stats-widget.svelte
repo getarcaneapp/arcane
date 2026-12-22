@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy } from 'svelte';
 
-	import MetricRing from '#lib/components/metric-ring.svelte';
+	import MetricRing, { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerDetailQuery } from '#lib/query/containers.js';
@@ -14,7 +14,7 @@
 
 	import { ContainerStatsManager } from '../../../containers/components/container-stats-manager.svelte';
 	import ContainerStatsSync from '../../../containers/components/container-stats-sync.svelte';
-	import { getContainerStatusLabel, getStateBadgeVariant, getUsageTone } from '../../../containers/container-table.helpers';
+	import { getContainerStatusLabel, getStateBadgeVariant } from '../../../containers/container-table.helpers';
 	import DashboardPanel from '../dashboard-panel.svelte';
 	import ContainerWidgetLink from './container-widget-link.svelte';
 	import WidgetStatus from './widget-status.svelte';
@@ -36,7 +36,7 @@
 
 	let { widget }: { widget: DashboardWidget } = $props();
 
-	const statsManager = new ContainerStatsManager();
+	const statsManager = new ContainerStatsManager({ trackHistory: true });
 	onDestroy(() => statsManager.destroy());
 
 	const config = $derived(widget.config ?? {});
@@ -79,7 +79,7 @@
 		return `${m.containers_stats_cpu_limit()}: ${limit} ${unit}`;
 	});
 
-	const cpuSeries = $derived(history.map((entry) => entry.cpuPercent));
+	const cpuSeries = $derived(history.map((entry) => entry.cpuPercent ?? 0));
 	const memorySeries = $derived(history.map((entry) => entry.memoryUsageBytes));
 	const rxSeries = $derived(rates(history, 'networkRxBytes'));
 	const txSeries = $derived(rates(history, 'networkTxBytes'));
@@ -100,7 +100,7 @@
 	>
 		{#each series as line (line.class)}
 			{#if line.values.length > 1}
-				{@const points = sparkPoints(line.values, max)}
+				{const points = $derived(sparkPoints(line.values, max))}
 				<polygon points="0,{SPARK_HEIGHT} {points} 100,{SPARK_HEIGHT}" class={cn('fill-current opacity-10', line.class)} />
 				<polyline
 					{points}
@@ -156,7 +156,7 @@
 <DashboardPanel title={widget.title || m.container_stats()} actions={containerLink}>
 	<WidgetStatus {target} data={containerQuery.data} error={containerQuery.error} resource={m.container()}>
 		{#snippet children(container)}
-			{@const health = HEALTH_BADGES[container.state.health?.status ?? '']}
+			{const health = $derived(HEALTH_BADGES[container.state.health?.status ?? ''])}
 			<div class="@container flex flex-col gap-4 py-1">
 				<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
 					<Badge variant={getStateBadgeVariant(container.state.status)} size="sm">
@@ -192,7 +192,9 @@
 						{/each}
 					</div>
 				{:else}
-					{@const memoryPercent = sample.memoryLimitBytes ? (sample.memoryUsageBytes / sample.memoryLimitBytes) * 100 : undefined}
+					{const memoryPercent = $derived(
+						sample.memoryLimitBytes ? (sample.memoryUsageBytes / sample.memoryLimitBytes) * 100 : undefined
+					)}
 					<div class="grid grid-cols-2 gap-6">
 						{@render gauge(
 							'cpu',

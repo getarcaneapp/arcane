@@ -15,17 +15,20 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
+	"golang.org/x/sync/errgroup"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
+	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -43,11 +46,11 @@ type (
 	Service struct {
 		db            *database.DB
 		dockerService *dockerInternal.DockerClientService
-		imageService  *image.ImageService
+		imageService  *imageInternal.ImageService
 	}
 )
 
-func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *image.ImageService) *Service {
+func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *imageInternal.ImageService) *Service {
 	return &Service{
 		db:            db,
 		dockerService: dockerService,
@@ -208,11 +211,11 @@ func (s *Service) ContainerUpdateInfo(ctx context.Context, services []types.Proj
 	return scoped
 }
 
-func (s *Service) ServiceUpdateRecords(ctx context.Context, projectIDs []string) []imageupdate.ImageUpdateRecord {
+func (s *Service) ServiceUpdateRecords(ctx context.Context, projectIDs []string) []imageupdateInternal.ImageUpdateRecord {
 	if len(projectIDs) == 0 {
 		return nil
 	}
-	var records []imageupdate.ImageUpdateRecord
+	var records []imageupdateInternal.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).Where("project_id <> ? AND project_id IN ?", "", projectIDs).Find(&records).Error; err != nil {
 		slog.WarnContext(ctx, "failed to fetch project service update checks", "error", err)
 		return nil
@@ -337,18 +340,30 @@ func MergeProjectContainerUpdateInfo(base map[string]*types.ImageUpdateInfo, ser
 	return result
 }
 
-func (s *Service) ConfiguredRuntimeServices(ctx context.Context, services []types.ProjectRuntimeService) []types.ProjectRuntimeService {
+func (s *Service) ConfiguredRuntimeServices(ctx context.Context, runtime ...[]types.ProjectRuntimeService) [][]types.ProjectRuntimeService {
 	cli, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		return services
+		return runtime
 	}
-	resolved := slices.Clone(services)
-	for i := range resolved {
-		resolved[i].Image = imageref.ConfiguredImage(ctx, cli, mobyContainer.Summary{
-			ID:    resolved[i].ContainerID,
-			Image: resolved[i].Image,
-		})
+	resolved := make([][]types.ProjectRuntimeService, len(runtime))
+	var inspections errgroup.Group
+	inspections.SetLimit(8)
+	for i, services := range runtime {
+		resolved[i] = slices.Clone(services)
+		for j, service := range services {
+			if !refs.IsImageIDLikeReference(service.Image) || ctx.Err() != nil {
+				continue
+			}
+			inspections.Go(func() error {
+				resolved[i][j].Image = imageref.ConfiguredImage(ctx, cli, mobyContainer.Summary{
+					ID:    service.ContainerID,
+					Image: service.Image,
+				})
+				return nil
+			})
+		}
 	}
+	_ = inspections.Wait()
 	return resolved
 }
 
@@ -406,19 +421,17 @@ func ExcludeHiddenRuntimeServices(details []types.Project) ([][]types.ProjectRun
 	return visibleByIndex, hiddenServicesByProjectID, hiddenRefsByProjectID
 }
 
-func ResolveDetailsOverride(ctx context.Context, projectPath, overrideContent string, composeSelection []string) (fileName, content string) {
+func SelectedOverridePath(ctx context.Context, projectPath string, composeSelection []string) string {
 	overridePath := projects.DetectComposeOverrideFile(ctx, projectPath)
-	if len(composeSelection) > 0 {
-		if overridePath == "" {
-			return "", ""
-		}
-		// Full paths keep a same-named subdirectory file from matching.
-		absOverride, err := filepath.Abs(filepath.Clean(overridePath))
-		if err != nil || !slices.Contains(composeSelection, absOverride) {
-			return "", ""
-		}
+	if overridePath == "" || len(composeSelection) == 0 {
+		return overridePath
 	}
-	return kit.Ternary(overridePath != "", filepath.Base(overridePath), ""), overrideContent
+	// Full paths keep a same-named subdirectory file from matching.
+	absOverride, err := filepath.Abs(filepath.Clean(overridePath))
+	if err != nil || !slices.Contains(composeSelection, absOverride) {
+		return ""
+	}
+	return overridePath
 }
 
 func ComposeSelectionRelativePaths(projectPath string, selection []string) []string {

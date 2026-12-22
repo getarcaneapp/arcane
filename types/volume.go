@@ -12,10 +12,11 @@ import (
 
 type (
 	Volume struct {
-		Options    map[string]string     `json:"options" required:"false"`
-		Labels     map[string]string     `json:"labels" required:"false"`
-		UsageData  *mobyVolume.UsageData `json:"usageData,omitempty" readOnly:"true"`
-		ActivityID *string               `json:"activityId,omitempty" readOnly:"true"`
+		Options        map[string]string     `json:"options" required:"false"`
+		Labels         map[string]string     `json:"labels" required:"false"`
+		ContainerNames map[string]string     `json:"containerNames,omitempty" readOnly:"true"`
+		UsageData      *mobyVolume.UsageData `json:"usageData,omitempty" readOnly:"true"`
+		ActivityID     *string               `json:"activityId,omitempty" readOnly:"true"`
 		EnvironmentTag
 		ID         string   `json:"id" readOnly:"true"`
 		Name       string   `json:"name" required:"false"`
@@ -151,6 +152,7 @@ type (
 		Key           string
 		OldName       string
 		NewName       string
+		Owner         string
 	}
 
 	VolumeMigration interface {
@@ -173,6 +175,7 @@ type (
 		OldName string            `json:"oldName"`
 		NewName string            `json:"newName"`
 		Driver  string            `json:"driver,omitempty"`
+		Owner   string            `json:"owner,omitempty"`
 	}
 
 	ProjectVolumeRenameConflictError struct {

@@ -1,6 +1,5 @@
 import { toast } from 'svelte-sonner';
 
-// fallow-ignore-file code-duplication -- project and global tables already delegate removal to confirmAndRemoveContainer; only state callbacks differ
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { containerService } from '#lib/services/container-service.js';
@@ -10,13 +9,14 @@ import type { ContainerSummary } from '#lib/types/container.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+import { bulkConfirmAndRun, bulkConfirmTableAction } from '#lib/utils/bulk-actions.js';
 import {
+	bulkContainerUpdateOptions,
 	confirmAndRemoveContainer,
 	confirmAndUpdateContainer,
 	runContainerLifecycleAction
 } from '#lib/utils/container-actions.js';
-import { hasShownPermission, rowKey, type EnvironmentRow } from '#lib/utils/environments.js';
+import { rowKey, type EnvironmentRow } from '#lib/utils/environments.js';
 import type { TableActionConfig, TableBulkActionConfig } from '#lib/utils/table-action-types.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -163,21 +163,8 @@ export function createContainerActions({
 	}
 
 	function runBulkAction(ids: string[], config: BulkActionConfig) {
-		bulkConfirmAndRun({
-			ids,
-			title: config.title(ids.length),
-			message: config.message(ids.length),
-			confirmLabel: config.label,
-			destructive: config.destructive ?? false,
-			runInEnvironment: (id, environmentId) => config.run(id, environmentId),
-			messages: {
-				success: config.success,
-				partial: config.partial,
-				failure: config.failure
-			},
-			setLoading: (loading) => {
-				isBulkLoading[config.loadingKey] = loading;
-			},
+		bulkConfirmTableAction(ids, config, {
+			setLoading: (key, loading) => (isBulkLoading[key] = loading),
 			onComplete: () => refreshContainers(),
 			clearSelection: () => setSelectedIds([])
 		});
@@ -238,15 +225,7 @@ export function createContainerActions({
 			message,
 			confirmLabel: m.common_update(),
 			destructive: false,
-			runInEnvironment: (id, environmentId) => containerService.updateContainer(id, environmentId),
-			messages: {
-				success: (count) => m.containers_bulk_update_accepted({ count }),
-				partial: (success, total, failed) => m.containers_bulk_update_accept_partial({ success, total, failed }),
-				failure: () => m.containers_bulk_update_accept_failed()
-			},
-			acceptanceOnly: true,
-			activityLink: hasShownPermission('activities:read'),
-			onItemSuccess: (_id, activity) => onUpdateAccepted(activity),
+			...bulkContainerUpdateOptions(onUpdateAccepted),
 			setLoading: (loading) => {
 				isBulkLoading['update'] = loading;
 			},

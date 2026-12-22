@@ -11,12 +11,13 @@ import (
 	"strings"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 
 	"kit.getarcane.app/acfs"
 
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 type (
@@ -220,7 +221,7 @@ func resolveFileObjectContent(
 		return []byte(value), nil
 	}
 	if fileConfig.File != "" {
-		path, err := projects.ResolvePathWithinDir(workingDir, fileConfig.File)
+		path, err := paths.ResolvePathWithinDir(workingDir, fileConfig.File)
 		if err != nil {
 			return nil, err
 		}

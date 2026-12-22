@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/distribution/reference"
+
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
@@ -24,14 +25,14 @@ import (
 	"kit.getarcane.app/sys/cgroup"
 
 	"getarcane.dev/arcane/v3/buildables"
-	"getarcane.dev/arcane/v3/internal/apns"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
-	arcaneregistry "getarcane.dev/arcane/v3/pkg/registry"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -62,22 +63,24 @@ type (
 		commitNotesCache         *cache.Cache[string, string]
 		containerRegistryService *registryInternal.ContainerRegistryService
 		dockerService            *dockerInternal.DockerClientService
-		eventService             *event.EventService
-		imageUpdateService       *imageupdate.ImageUpdateService
-		settingsService          *settings.SettingsService
+		eventService             *eventInternal.EventService
+		imageUpdateService       *imageupdateInternal.ImageUpdateService
+		settingsService          *settingsInternal.SettingsService
 		streamHub                *agg.Hub[types.VersionStreamEvent]
 		currentImage             *cache.Cache[struct{}, currentImageInfo]
+		signInProvider           *atomic.Pointer[string]
 		version                  string
 		revision                 string
 	}
 
 	VersionServiceParams struct {
+		SignInProvider           *atomic.Pointer[string]
 		HTTPClient               *http.Client
 		ContainerRegistryService *registryInternal.ContainerRegistryService
 		DockerService            *dockerInternal.DockerClientService
-		EventService             *event.EventService
-		ImageUpdateService       *imageupdate.ImageUpdateService
-		SettingsService          *settings.SettingsService
+		EventService             *eventInternal.EventService
+		ImageUpdateService       *imageupdateInternal.ImageUpdateService
+		SettingsService          *settingsInternal.SettingsService
 		AppVersion               string
 		Revision                 string
 	}
@@ -94,7 +97,8 @@ const (
 func NewVersionService(p VersionServiceParams) *VersionService {
 	var service *VersionService
 	service = &VersionService{
-		httpClient: cmp.Or(p.HTTPClient, http.DefaultClient),
+		signInProvider: cmp.Or(p.SignInProvider, new(atomic.Pointer[string])),
+		httpClient:     cmp.Or(p.HTTPClient, http.DefaultClient),
 		cache: &cache.Cache[struct{}, latestRelease]{
 			Load: func(struct{}) (latestRelease, bool, error) {
 				ctx, cancel := context.WithTimeout(context.Background(), defaultRequestTimeout) //nolint:forbidigo // Cache revalidation runs independently of request cancellation.
@@ -315,10 +319,10 @@ func (s *VersionService) updateCheckImageRef(currentImageRef string) string {
 		return currentImageRef
 	}
 
-	host := arcaneregistry.ArcaneImageRegistryHost(target)
+	host := registry.ArcaneImageRegistryHost(target)
 	repoPath := reference.Path(named)
 	// Docker Hub and ECR Public publish the images under the manager and agent names only
-	if host == arcaneregistry.DefaultRegistryDomain || host == arcaneregistry.ECRPublicRegistryHost {
+	if host == registry.DefaultRegistryDomain || host == registry.ECRPublicRegistryHost {
 		switch repoPath {
 		case "getarcaneapp/arcane":
 			repoPath = "getarcaneapp/manager"
@@ -396,17 +400,21 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context) *types.VersionIn
 		}
 	}()
 
+	legacy := kit.Unique(kit.TrimNonEmpty(strings.Split(strings.ToLower(buildables.EnabledFeatures), ",")))
 	return &types.VersionInfo{
 		CurrentVersion:   ver,
 		CurrentTag:       current.Tag,
 		CurrentDigest:    current.Digest,
+		DigestPinned:     current.DigestPinned,
 		DisplayVersion:   kit.Ternary(isSemver, "v"+displayVersion, displayVersion),
 		Revision:         s.revision,
 		ShortRevision:    config.ShortRevision(),
 		GoVersion:        runtime.Version(),
 		NodeVersion:      config.NodeVersion,
 		SvelteKitVersion: config.SvelteKitVersion,
-		EnabledFeatures:  append(kit.Unique(kit.TrimNonEmpty(strings.Split(strings.ToLower(buildables.EnabledFeatures), ","))), apns.FeatureName),
+		EnabledFeatures:  kit.Unique(append(legacy, apnsInternal.FeatureName)),
+		SignInProvider:   kit.FromPtr(s.signInProvider.Load()),
+		Buildables:       legacy,
 		BuildTime:        config.BuildTime,
 		IsSemverVersion:  isSemver,
 		IsStableVersion:  semver.IsStable(strings.TrimSpace(s.version)),
@@ -555,6 +563,7 @@ func (s *VersionService) RunStreamProducer(ctx context.Context, events chan<- ty
 						last.NewestDigest == info.NewestDigest &&
 						last.CurrentTag == info.CurrentTag &&
 						last.CurrentDigest == info.CurrentDigest &&
+						last.DigestPinned == info.DigestPinned &&
 						last.ReleaseURL == info.ReleaseURL &&
 						last.ReleaseNotes == info.ReleaseNotes &&
 						last.ReleasedAt == info.ReleasedAt {

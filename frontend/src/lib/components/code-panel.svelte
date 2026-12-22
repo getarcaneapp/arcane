@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import type {
@@ -8,12 +8,14 @@
 		DiagnosticSummary,
 		EditorContext
 	} from '#lib/components/code-editor/analysis/types.js';
+	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
 	import { getEditorStatusHost, hasEditorStatusHost } from '#lib/components/code-editor/status-context.js';
+	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
-	import { AlertIcon, CodeIcon, EyeOnIcon, FileTextIcon, SearchIcon, ArrowsUpDownIcon } from '#lib/icons/index.js';
+	import { CodeIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -46,6 +48,7 @@
 		diffOpen = $bindable(false),
 		commandPaletteOpen = $bindable(false),
 		variant = 'card',
+		toolbarActions,
 		gitEditUrl
 	}: {
 		title: string;
@@ -67,6 +70,7 @@
 		diffOpen?: boolean;
 		commandPaletteOpen?: boolean;
 		variant?: 'card' | 'plain';
+		toolbarActions?: Snippet;
 		gitEditUrl?: string | null;
 	} = $props();
 
@@ -191,42 +195,27 @@
 		onkeydown={handleEditorKeydown}
 	>
 		<div class={effectiveAutoHeight ? '' : 'absolute inset-0'}>
-			<svelte:boundary>
-				{#await import('#lib/components/code-editor/editor.svelte')}
-					<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
-				{:then { default: CodeEditor }}
-					<CodeEditor
-						bind:value
-						{language}
-						{validationMode}
-						fontSize="13px"
-						autoHeight={effectiveAutoHeight}
-						{readOnly}
-						bind:hasErrors
-						bind:validationReady
-						bind:diagnosticSummary
-						{fileId}
-						{originalValue}
-						{enableDiff}
-						{editorContext}
-						bind:outlineOpen
-						bind:diffOpen
-						bind:commandPaletteOpen={() => commandPaletteOpen, setCommandPaletteOpen}
-					/>
-				{:catch}
-					<p class="p-4 text-sm text-destructive">{m.code_editor_load_failed()}</p>
-				{/await}
-
-				{#snippet failed(_renderError: unknown, reset: () => void)}
-					<div class="p-4">
-						<Alert.Root variant="destructive" icon={AlertIcon} heading={m.error_generic()}>
-							<div class="mt-3">
-								<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={reset} />
-							</div>
-						</Alert.Root>
-					</div>
-				{/snippet}
-			</svelte:boundary>
+			<RetryBoundary fallbackClass="p-4">
+				<LazyCodeEditor
+					aria-label={title}
+					bind:value
+					{language}
+					{validationMode}
+					fontSize="13px"
+					autoHeight={effectiveAutoHeight}
+					{readOnly}
+					bind:hasErrors
+					bind:validationReady
+					bind:diagnosticSummary
+					{fileId}
+					{originalValue}
+					{enableDiff}
+					{editorContext}
+					bind:outlineOpen
+					bind:diffOpen
+					bind:commandPaletteOpen={() => commandPaletteOpen, setCommandPaletteOpen}
+				/>
+			</RetryBoundary>
 		</div>
 	</div>
 	{#if error && !showMarkdownPreview}
@@ -252,34 +241,13 @@
 			<Card.Action>
 				<div class="flex items-center gap-1 pt-1">
 					{@render markdownViewToggle()}
-					<ArcaneButton
-						action="base"
-						tone={outlineOpen ? 'outline-primary' : 'ghost'}
-						size="icon"
-						showLabel={false}
-						icon={FileTextIcon}
-						customLabel={m.compose_editor_toggle_outline()}
-						onclick={() => (outlineOpen = !outlineOpen)}
-					/>
-					{#if enableDiff && originalValue !== undefined}
-						<ArcaneButton
-							action="base"
-							tone={diffOpen ? 'outline-primary' : 'ghost'}
-							size="icon"
-							showLabel={false}
-							icon={ArrowsUpDownIcon}
-							customLabel={m.compose_editor_toggle_diff()}
-							onclick={() => (diffOpen = !diffOpen)}
-						/>
-					{/if}
-					<ArcaneButton
-						action="base"
-						tone="ghost"
-						size="icon"
-						showLabel={false}
-						icon={SearchIcon}
-						customLabel={m.compose_editor_command_palette()}
-						onclick={() => setCommandPaletteOpen(true)}
+					{@render toolbarActions?.()}
+					<ComposeFileEditorPanel
+						bind:outlineOpen
+						showDiff={enableDiff && originalValue !== undefined}
+						bind:diffOpen
+						bind:commandPaletteOpen={() => commandPaletteOpen, setCommandPaletteOpen}
+						buttonClass=""
 					/>
 				</div>
 			</Card.Action>

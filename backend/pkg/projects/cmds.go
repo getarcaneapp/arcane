@@ -6,16 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
+	"kit.getarcane.app/docker/compat"
 
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -24,6 +27,7 @@ import (
 
 const (
 	defaultComposeTimeout = 30 * time.Minute
+	podmanKeepGroups      = "keep-groups"
 )
 
 func detachFromHTTPContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
@@ -89,9 +93,36 @@ func ComposeStop(ctx context.Context, target types.ComposeTarget) error {
 }
 
 func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
+	if err := RequireRuntimeGlobalEnv(); err != nil {
+		return err
+	}
 	selected, err := SelectServices(opts.Project, opts.Services)
 	if err != nil {
 		return err
+	}
+	// Arcane already refreshed these images. Only Compose pulls for a requested platform.
+	if opts.ImagesPrepared && selected.Environment["DOCKER_DEFAULT_PLATFORM"] == "" {
+		prepared := func(spec composeTypes.ContainerSpec) bool {
+			if spec.Platform != "" || spec.Image == "" || spec.PullPolicy == "" {
+				return false
+			}
+			policy, _, policyErr := (composeTypes.ServiceConfig{ContainerSpec: spec}).GetPullPolicy()
+			return policyErr == nil && (policy == composeTypes.PullPolicyAlways || policy == composeTypes.PullPolicyRefresh)
+		}
+		for name, svc := range selected.Services {
+			if prepared(svc.ContainerSpec) && !slices.ContainsFunc(svc.PreStart, func(hook composeTypes.PreStartHook) bool {
+				return hook.Platform != ""
+			}) {
+				svc.PullPolicy = composeTypes.PullPolicyNever
+				selected.Services[name] = svc
+			}
+		}
+		for name, job := range selected.Jobs {
+			if job.Build == nil && prepared(job.ContainerSpec) {
+				job.PullPolicy = composeTypes.PullPolicyNever
+				selected.Jobs[name] = job
+			}
+		}
 	}
 	waitTimeout := kit.Ternary(opts.WaitTimeout > 0, opts.WaitTimeout, timeouts.DefaultDeployWait)
 
@@ -111,10 +142,17 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	}
 	defer done()
 
+	selected, err = applyPodmanKeepGroups(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
 	return c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts))
 }
 
 func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
+	if err := RequireRuntimeGlobalEnv(); err != nil {
+		return err
+	}
 	selected, err := SelectServices(opts.Project, opts.Services)
 	if err != nil {
 		return err
@@ -128,6 +166,10 @@ func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
 	}
 	defer done()
 
+	selected, err = applyPodmanKeepGroups(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
 	return c.svc.Create(composeCtx, selected, api.CreateOptions{
 		Services:             opts.Services,
 		Recreate:             api.RecreateForce,
@@ -155,6 +197,43 @@ func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, en
 	}
 }
 
+// applyPodmanKeepGroups does what the podman CLI does for --group-add keep-groups;
+// podman's Docker-compatible API would look it up as a literal group instead.
+func applyPodmanKeepGroups(ctx context.Context, apiClient mobyClient.APIClient, project *composeTypes.Project) (*composeTypes.Project, error) {
+	usesKeepGroups := false
+	for _, svc := range project.Services {
+		if slices.Contains(svc.GroupAdd, podmanKeepGroups) {
+			usesKeepGroups = true
+			break
+		}
+	}
+	if !usesKeepGroups {
+		return project, nil
+	}
+	version, err := apiClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get server version: %w", err)
+	}
+	info, err := apiClient.Info(ctx, mobyClient.InfoOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get server info: %w", err)
+	}
+	if compat.DetectEngineCompatibility(version, info.Info).Name != "podman" {
+		return project, nil
+	}
+	return project.WithServicesTransform(func(name string, svc composeTypes.ServiceConfig) (composeTypes.ServiceConfig, error) {
+		if !slices.Contains(svc.GroupAdd, podmanKeepGroups) {
+			return svc, nil
+		}
+		if len(svc.GroupAdd) > 1 {
+			return svc, fmt.Errorf("service %q: group_add keep-groups is not allowed with any other group_add entries", name)
+		}
+		svc.GroupAdd = nil
+		svc.Annotations = composeTypes.Mapping{"run.oci.keep_original_groups": "1"}.Merge(svc.Annotations)
+		return svc, nil
+	})
+}
+
 func ComposePs(ctx context.Context, opts types.ComposePsOptions) ([]api.ContainerSummary, error) {
 	c, err := plainComposeClient(opts.DockerHost)
 	if err != nil {
@@ -168,6 +247,9 @@ func ComposePs(ctx context.Context, opts types.ComposePsOptions) ([]api.Containe
 }
 
 func ComposeRunJob(ctx context.Context, opts types.ComposeRunJobOptions) (int, error) {
+	if err := RequireRuntimeGlobalEnv(); err != nil {
+		return 0, err
+	}
 	materialized, err := MaterializeJob(opts.Project, opts.Job)
 	if err != nil {
 		return 0, err
@@ -217,7 +299,7 @@ func ComposeDown(ctx context.Context, opts types.ComposeDownOptions) error {
 }
 
 func ComposeLogs(ctx context.Context, dockerHost, projectName string, out io.Writer, opts types.LogStreamOptions) error {
-	c, err := NewClient(ctx, ClientConfig{DockerHost: dockerHost, DemuxLogs: true})
+	c, err := NewClient(ctx, ClientConfig{DockerHost: dockerHost, LogStream: &opts})
 	if err != nil {
 		return err
 	}

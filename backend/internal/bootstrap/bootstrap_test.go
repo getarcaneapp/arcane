@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 	"gorm.io/gorm"
@@ -21,37 +21,37 @@ import (
 	libcrypto "kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/api"
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/health"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/system"
+	healthInternal "getarcane.dev/arcane/v3/internal/health"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/agent"
 )
 
-func newTestSettingsModule(t *testing.T, cfg *config.Config) *settings.Module {
+func newTestSettingsModule(t *testing.T, cfg *config.Config) *settingsInternal.Module {
 	t.Helper()
-	return settings.New(settings.ModuleParams{
-		Service: newTestSettingsService(t, cfg, settings.Env{}),
+	return settingsInternal.New(settingsInternal.ModuleParams{
+		Service: newTestSettingsService(t, cfg, settingsInternal.Env{}),
 		Config:  cfg,
 		MTLS:    agent.NewMTLS(agent.MTLSConfig{}),
 	})
 }
 
-func newTestSettingsService(t *testing.T, cfg *config.Config, env settings.Env) *settings.SettingsService {
+func newTestSettingsService(t *testing.T, cfg *config.Config, env settingsInternal.Env) *settingsInternal.SettingsService {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     &database.DB{DB: db},
 		Config: cfg,
@@ -72,7 +72,7 @@ func startTestHTTPServer(t *testing.T, cfg *config.Config, router *echo.Echo) st
 		Config:          cfg,
 		Router:          router,
 		TunnelServer:    agent.NewTunnelServer(agent.TunnelServerOptions{Registry: agent.NewTunnelRegistry(), MTLS: agent.NewMTLS(agent.MTLSConfig{})}),
-		SettingsService: newTestSettingsService(t, cfg, settings.Env{}),
+		SettingsService: newTestSettingsService(t, cfg, settingsInternal.Env{}),
 	})
 	require.NoError(t, err)
 	lc.RequireStart()
@@ -129,14 +129,14 @@ func TestHTTP2APIResponsesDoNotUseAPIGzip(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
-			Container: container.New(&container.ContainerService{}, nil, nil),
-			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
-			System:    system.New(&system.SystemService{}, nil, nil),
-			Health:    health.New(&health.Service{}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
+			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
+			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
+			Health:    healthInternal.New(&healthInternal.Service{}),
 			Settings:  newTestSettingsModule(t, cfg),
 		},
-		AuthMiddleware: auth.NewAuthMiddleware(nil, cfg),
+		AuthMiddleware: authInternal.NewAuthMiddleware(nil, cfg),
 		TunnelRegistry: agent.NewTunnelRegistry(),
 	})
 	addr := startTestHTTPServer(t, &config.Config{
@@ -221,33 +221,33 @@ func TestNewHTTPServerRejectsInvalidTLSCertificate(t *testing.T) {
 		Config:          cfg,
 		Router:          echo.New(),
 		TunnelServer:    agent.NewTunnelServer(agent.TunnelServerOptions{Registry: agent.NewTunnelRegistry(), MTLS: agent.NewMTLS(agent.MTLSConfig{})}),
-		SettingsService: newTestSettingsService(t, cfg, settings.Env{}),
+		SettingsService: newTestSettingsService(t, cfg, settingsInternal.Env{}),
 	})
 	require.Error(t, err)
 }
 
 func TestNewHTTPServerHTTP2ReceiveWindowFromSettings(t *testing.T) {
 	tests := []struct {
-		env            settings.Env
+		env            settingsInternal.Env
 		name           string
 		wantStream     int
 		wantConnection int
 	}{
 		{
 			name:           "default",
-			env:            settings.Env{},
+			env:            settingsInternal.Env{},
 			wantStream:     32 << 20,
 			wantConnection: 64 << 20,
 		},
 		{
 			name:           "minimum",
-			env:            settings.Env{"http2ReceiveWindowMb": "1"},
+			env:            settingsInternal.Env{"http2ReceiveWindowMb": "1"},
 			wantStream:     1 << 20,
 			wantConnection: 2 << 20,
 		},
 		{
 			name:           "maximum",
-			env:            settings.Env{"http2ReceiveWindowMb": "256"},
+			env:            settingsInternal.Env{"http2ReceiveWindowMb": "256"},
 			wantStream:     256 << 20,
 			wantConnection: 512 << 20,
 		},
@@ -279,7 +279,7 @@ func TestApplicationOptionsValidate(t *testing.T) {
 	err := fx.ValidateApp(applicationOptions(
 		appCtx,
 		&config.Config{},
-		settings.Env{},
+		settingsInternal.Env{},
 		(*database.DB)(nil),
 		"test-encryption-key",
 		cancelApp,

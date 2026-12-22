@@ -15,7 +15,7 @@ import { appVersionQuery } from '#lib/query/system.js';
 import { isSessionCancelledError } from '#lib/services/api-service.js';
 import { authService } from '#lib/services/auth-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
-import { clientStream } from '#lib/stores/client-stream.svelte.js';
+import { clientStream } from '#lib/stores/client-stream.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
@@ -92,7 +92,7 @@ function rootData<T, TKey extends QueryKey>(options: QueryExecuteOptions<T, Erro
 	if (cached === undefined) return queryClient.query(options);
 	void tryCatch(queryClient.query(options)).then((result) => {
 		const rejected = result.error !== null && (isAuthRejectionError(result.error) || isSessionCancelledError(result.error));
-		if (!rejected && (result.error !== null || result.data === cached)) return;
+		if (!rejected && (result.error !== null || queryClient.getQueryData<T>(options.queryKey) === cached)) return;
 		rootRevalidated = true;
 		void invalidate(ROOT_DEPENDENCY);
 	});
@@ -149,7 +149,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	}
 
 	settingsStore.autoLoginEnabled.set(autoLoginConfig?.enabled === true);
-	if (autoLoginConfig?.enabled && !user) {
+	if (browser && !user && versionInformation.signInProvider) {
+		user = await authService.attemptSignIn('plugins');
+	} else if (autoLoginConfig?.enabled && !user) {
 		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));
 	}
 
@@ -171,6 +173,12 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		queryClient.setQueryData(queryKeys.environments.list(ENVIRONMENT_LIST_OPTIONS), bootstrap.environments);
 	}
 	seededBootstrap = bootstrap ?? undefined;
+
+	// Only the auto-login account may keep its default password. The backend applies the same rule.
+	const usesAutoLogin =
+		autoLoginConfig?.enabled === true && user?.username.toLowerCase() === autoLoginConfig.username.toLowerCase();
+	const passwordChangePending = user?.requiresPasswordChange === true && !usesAutoLogin;
+	settingsStore.passwordChangePending.set(passwordChangePending);
 
 	let settings = null;
 	let swarmEnabled: boolean | undefined;
@@ -197,7 +205,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			await environmentStore.initialize(environmentStore.available);
 		}
 
-		const passwordChangePending = user.requiresPasswordChange && !settingsStore.autoLoginEnabled.current;
 		if (!passwordChangePending) {
 			featureStore.connect(queryClient);
 			clientStream.connect(queryClient);
@@ -215,7 +222,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 					featureEnvironments.filter(isEnvironmentOnline).map((env) => env.id),
 					rootQuery.staleTime === 0
 				),
-				...featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => featureStore.markUnavailable(env.id))
+				featureStore.markUnavailable(featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id))
 			]),
 			afterDiscoveryTimeout()
 		]);
@@ -246,7 +253,10 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 				)
 			)
 		);
-		const podmanStatusDiscovery = Promise.race([podmanStatusRequest, afterDiscoveryTimeout()]);
+		// Podman lists need discovery before they can distinguish an empty host from a slow one.
+		const podmanStatusDiscovery = url.pathname.startsWith('/podman/')
+			? podmanStatusRequest
+			: Promise.race([podmanStatusRequest, afterDiscoveryTimeout()]);
 		const [loadedSettings, discoveredSwarmStatus, discoveredPodmanStatuses, loadedPermissionsManifest] = await Promise.all([
 			settingsRequest,
 			swarmStatusDiscovery,

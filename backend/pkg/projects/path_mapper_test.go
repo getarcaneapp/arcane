@@ -5,8 +5,10 @@ import (
 	"testing"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 func TestNewPathMapperForConfiguredDirectory(t *testing.T) {
@@ -62,15 +64,93 @@ func TestPathMapper_PathOutsidePrefix_NoTranslation(t *testing.T) {
 
 func TestPathMapper_PathTraversalPrevention(t *testing.T) {
 	pm := NewPathMapper("/app/data/projects", "/host/projects")
-	result, _, err := pm.ContainerToHost("/app/data/projects/../../etc/passwd")
+	result, mapped, err := pm.ContainerToHost("/app/data/projects/../../etc/passwd")
 	require.NoError(t, err)
+	assert.False(t, mapped)
 	assert.Equal(t, "/app/etc/passwd", result)
+
+	result, mapped, err = pm.ContainerToHost("/app/data")
+	require.NoError(t, err)
+	assert.False(t, mapped)
+	assert.Equal(t, "/app/data", result)
+
+	// Child directories whose names start with ".." are still inside the prefix.
+	result, mapped, err = pm.ContainerToHost("/app/data/projects/..data/app.conf")
+	require.NoError(t, err)
+	assert.True(t, mapped)
+	assert.Equal(t, "/host/projects/..data/app.conf", result)
+
+	result, mapped, err = pm.ContainerToHost("/app/data/projects/..hidden")
+	require.NoError(t, err)
+	assert.True(t, mapped)
+	assert.Equal(t, "/host/projects/..hidden", result)
+}
+
+func TestBindVolumeDevice_MountOptionTokens(t *testing.T) {
+	tests := []struct {
+		name       string
+		driver     string
+		opts       map[string]string
+		wantDevice string
+		wantOK     bool
+	}{
+		{
+			name:       "plain bind",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "bind", "device": "/srv/data"},
+			wantDevice: "/srv/data",
+			wantOK:     true,
+		},
+		{
+			name:       "bind with extra options",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "ro, bind", "device": "/srv/data"},
+			wantDevice: "/srv/data",
+			wantOK:     true,
+		},
+		{
+			name:       "rbind option",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "rbind,rprivate", "device": "/srv/data"},
+			wantDevice: "/srv/data",
+			wantOK:     true,
+		},
+		{
+			name:       "nfs host containing bind substring",
+			driver:     "local",
+			opts:       map[string]string{"type": "nfs", "o": "addr=bind.internal,rw", "device": ":/exports/data"},
+			wantDevice: "",
+			wantOK:     false,
+		},
+		{
+			name:       "cifs username containing bind substring",
+			driver:     "local",
+			opts:       map[string]string{"type": "cifs", "o": "username=bindsvc,vers=3.0", "device": "//files/share"},
+			wantDevice: "",
+			wantOK:     false,
+		},
+		{
+			name:       "nobind option",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "nobind", "device": "/srv/data"},
+			wantDevice: "",
+			wantOK:     false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			device, ok := BindVolumeDevice(tc.driver, tc.opts)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.wantDevice, device)
+		})
+	}
 }
 
 func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {
 	// Reproduces the nested independent-mount bug: a project directory is bind-mounted
 	// into Arcane's projects directory from an unrelated host path.
-	pm := NewPathMapperFromMounts([]HostMount{
+	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/app/data", Source: "/home/user/.arcane/data"},
 		{Destination: "/app/data/projects/homeassistant", Source: "/home/user/homeassistant"},
 	})
@@ -88,7 +168,7 @@ func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {
 }
 
 func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
-	pm := NewPathMapperFromMounts([]HostMount{
+	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/app/data", Source: "/host/data"},
 	})
 
@@ -99,7 +179,7 @@ func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
 	assert.Equal(t, "/etc/hosts", got)
 
 	// A table whose mounts all match (source == destination) needs no translation.
-	matching := NewPathMapperFromMounts([]HostMount{
+	matching := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/var/run/docker.sock", Source: "/var/run/docker.sock"},
 	})
 	assert.False(t, matching.isNonMatching)
@@ -203,7 +283,7 @@ func TestPathMapper_TranslateVolumeSourcesDriverOptsDevice(t *testing.T) {
 }
 
 func TestRemapEscapedRelativeSources_MountTableTakesPrecedence(t *testing.T) {
-	pm := NewPathMapperFromMounts([]HostMount{
+	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/app/data", Source: "/docker/112/arcane/arcane-data"},
 		{Destination: "/app/data/projects/goclaw/media", Source: "/mnt/media"},
 	})

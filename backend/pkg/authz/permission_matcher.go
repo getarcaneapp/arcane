@@ -4,8 +4,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/samber/mo"
-
 	kit "kit.getarcane.app"
 )
 
@@ -57,21 +55,21 @@ func (m *PermissionMatcher) AddDenied(method, pathTemplate string) {
 	})
 }
 
-func (m *PermissionMatcher) Lookup(method, suffixPath string, query url.Values) mo.Option[string] {
+func (m *PermissionMatcher) Lookup(method, suffixPath string, query url.Values) kit.Option[string] {
 	method = strings.ToUpper(method)
 
 	best, found := m.best(method, pathSegments(suffixPath))
 	if !found || best.denied {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 	if best.actionParam == "" {
-		return mo.Some(best.perm)
+		return kit.Some(best.perm)
 	}
 	perm, ok := best.actionPerms[query.Get(best.actionParam)]
 	if !ok {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
-	return mo.Some(perm)
+	return kit.Some(perm)
 }
 
 // ActionParam reports the query parameter that selects the permission of the
@@ -142,8 +140,10 @@ func (m *PermissionMatcher) best(method string, reqSegs []string) (permRoute, bo
 }
 
 func (m *PermissionMatcher) SupportsEnvironmentAggregation(method, suffix string) bool {
-	_, ok := m.aggregates[strings.ToUpper(method)+" "+suffix]
-	return ok
+	method = strings.ToUpper(method)
+	route, found := m.best(method, pathSegments(suffix))
+	_, ok := m.aggregates[method+" "+strings.Join(route.segments, "/")]
+	return found && ok
 }
 
 func pathSegments(p string) []string {

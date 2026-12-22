@@ -9,35 +9,38 @@ import (
 
 	"go.uber.org/fx"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/image"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	metricsInternal "getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/updater"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	EventCleanupJob struct {
-		eventService    *event.EventService
-		activityService *activity.ActivityService
-		buildService    *build.BuildService
-		imageService    *image.ImageService
-		settingsService *settings.SettingsService
-		updaterService  *updater.UpdaterService
+		eventService    *eventInternal.EventService
+		activityService *activityInternal.ActivityService
+		buildService    *buildInternal.BuildService
+		imageService    *imageInternal.ImageService
+		metricsService  *metricsInternal.MetricsService
+		settingsService *settingsInternal.SettingsService
+		updaterService  *updaterInternal.UpdaterService
 	}
 
 	EventCleanupJobParams struct {
 		fx.In
 
-		EventService    *event.EventService
-		ActivityService *activity.ActivityService
-		BuildService    *build.BuildService
-		ImageService    *image.ImageService
-		SettingsService *settings.SettingsService
-		UpdaterService  *updater.UpdaterService
+		EventService    *eventInternal.EventService
+		ActivityService *activityInternal.ActivityService
+		BuildService    *buildInternal.BuildService
+		ImageService    *imageInternal.ImageService
+		MetricsService  *metricsInternal.MetricsService
+		SettingsService *settingsInternal.SettingsService
+		UpdaterService  *updaterInternal.UpdaterService
 	}
 )
 
@@ -51,6 +54,7 @@ func NewEventCleanupJob(p EventCleanupJobParams) *EventCleanupJob {
 		activityService: p.ActivityService,
 		buildService:    p.BuildService,
 		imageService:    p.ImageService,
+		metricsService:  p.MetricsService,
 		settingsService: p.SettingsService,
 		updaterService:  p.UpdaterService,
 	}
@@ -115,6 +119,16 @@ func (j *EventCleanupJob) Run(ctx context.Context) (types.SchedulerOutcome, erro
 			"jobName", EventCleanupJobName,
 			"retentionDays", retentionDays,
 			"deleted", deletedPatches)
+	}
+
+	metricsRetentionDays := j.settingsService.GetIntSetting(ctx, "metricsRetentionDays")
+	if deletedSamples, err := j.metricsService.Prune(ctx, metricsRetentionDays); err != nil {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("prune metrics history: %w", err))
+	} else {
+		slog.InfoContext(ctx, "Metrics history cleanup completed successfully",
+			"jobName", EventCleanupJobName,
+			"retentionDays", metricsRetentionDays,
+			"deleted", deletedSamples)
 	}
 
 	if cleanupErr != nil {

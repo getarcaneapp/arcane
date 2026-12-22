@@ -60,9 +60,9 @@
 	{:else}
 		<ul>
 			{#each visibleActivities as { key, activity, ids } (key)}
-				{@const environmentId = activity.sourceEnvironmentId || activity.environmentId}
-				{@const title = activityTitle(activity)}
-				{@const target = activityTarget(activity)}
+				{const environmentId = $derived(activity.sourceEnvironmentId || activity.environmentId)}
+				{const title = $derived(activityTitle(activity))}
+				{const target = $derived(activityTarget(activity))}
 				<li>
 					<button
 						type="button"

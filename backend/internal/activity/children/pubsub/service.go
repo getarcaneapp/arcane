@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
-
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/types/v3"
@@ -18,9 +18,10 @@ import (
 
 type (
 	Service struct {
-		changes           *concurrency.Signal[string]
+		changes           *concurrency.Signal[types.Activity]
 		subscribers       map[int]*subscriber
 		terminalPublished map[string]time.Time
+		lastTerminalSweep time.Time
 		nextSubID         int
 
 		subscribersMu sync.RWMutex
@@ -52,7 +53,7 @@ const (
 	subscriberMessageQueueLimit = 256
 )
 
-func NewService(changes *concurrency.Signal[string]) *Service {
+func NewService(changes *concurrency.Signal[types.Activity]) *Service {
 	return &Service{
 		changes:           changes,
 		subscribers:       map[int]*subscriber{},
@@ -92,7 +93,7 @@ func (sub *subscriber) dropOldestMessageLocked() {
 		if entry.event.Type == "activity" && entry.event.ActivityID != "" {
 			continue
 		}
-		sub.queue = append(sub.queue[:i], sub.queue[i+1:]...)
+		sub.queue = slices.Delete(sub.queue, i, i+1)
 		sub.messageCount--
 		sub.missed = true
 		ctx := context.Background() //nolint:forbidigo // Subscriber buffer trimming runs outside any request context.
@@ -102,14 +103,15 @@ func (sub *subscriber) dropOldestMessageLocked() {
 	}
 }
 
-func (sub *subscriber) next() mo.Option[types.ActivityStreamEvent] {
+func (sub *subscriber) next() kit.Option[types.ActivityStreamEvent] {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 
 	if len(sub.queue) == 0 {
-		return mo.None[types.ActivityStreamEvent]()
+		return kit.None[types.ActivityStreamEvent]()
 	}
 	entry := sub.queue[0]
+	sub.queue[0] = nil
 	sub.queue = sub.queue[1:]
 	event := entry.event
 	if event.Type == "activity" && event.ActivityID != "" {
@@ -119,7 +121,7 @@ func (sub *subscriber) next() mo.Option[types.ActivityStreamEvent] {
 	} else {
 		sub.messageCount--
 	}
-	return mo.Some(event)
+	return kit.Some(event)
 }
 
 func (sub *subscriber) pump() {
@@ -201,7 +203,7 @@ func (s *Service) PublishActivity(item types.Activity) {
 		Activity:   &item,
 		Timestamp:  time.Now(),
 	})
-	s.changes.Publish(item.EnvironmentID)
+	s.changes.Publish(item)
 }
 
 func (s *Service) PublishMessage(environmentID string, activityType types.ActivityType, message types.ActivityMessage) {
@@ -226,14 +228,19 @@ func (s *Service) admit(item types.Activity) bool {
 	s.terminalPublishedMu.Lock()
 	defer s.terminalPublishedMu.Unlock()
 	if !slices.Contains([]types.ActivityStatus{types.ActivityStatusSuccess, types.ActivityStatusFailed, types.ActivityStatusCancelled}, item.Status) {
-		_, sealed := s.terminalPublished[item.ID]
+		publishedAt, sealed := s.terminalPublished[item.ID]
+		if sealed && time.Since(publishedAt) > terminalPublishRetention {
+			delete(s.terminalPublished, item.ID)
+			return true
+		}
 		return !sealed
 	}
 	now := time.Now()
-	for id, publishedAt := range s.terminalPublished {
-		if now.Sub(publishedAt) > terminalPublishRetention {
-			delete(s.terminalPublished, id)
-		}
+	if now.Sub(s.lastTerminalSweep) >= time.Minute {
+		maps.DeleteFunc(s.terminalPublished, func(_ string, publishedAt time.Time) bool {
+			return now.Sub(publishedAt) > terminalPublishRetention
+		})
+		s.lastTerminalSweep = now
 	}
 	s.terminalPublished[item.ID] = now
 	return true

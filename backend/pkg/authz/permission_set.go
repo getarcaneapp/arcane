@@ -90,6 +90,9 @@ func (ps *PermissionSet) Allows(perm, envID string) bool {
 	if ps.Sudo {
 		return true
 	}
+	if pluginPermission.MatchString(perm) && ps.IsGlobalAdmin() {
+		return true
+	}
 	if _, ok := ps.Global[perm]; ok {
 		return true
 	}
@@ -272,16 +275,21 @@ func (ps *PermissionSet) ForwardedPermissions(envID string) ForwardedPermissions
 			return cmp.Compare(a.ID, b.ID)
 		})
 		for _, key := range keys {
-			granted := envResources[key]
-			perms := slices.DeleteFunc(slices.Clone(orderedPermissions), func(perm string) bool {
+			perms := make([]string, 0, len(envResources[key]))
+			for perm := range envResources[key] {
 				_, global := ps.Global[perm]
 				_, envWide := ps.PerEnv[envID][perm]
-				_, local := granted[perm]
-				return global || envWide || !local || !IsEnvScoped(perm)
-			})
+				_, core := allPermissionsSet[perm]
+				if core && !global && !envWide && !IsOrgLevel(perm) {
+					perms = append(perms, perm)
+				}
+			}
 			if len(perms) == 0 {
 				continue
 			}
+			slices.SortFunc(perms, func(a, b string) int {
+				return cmp.Compare(allPermissionsSet[a], allPermissionsSet[b])
+			})
 			resources = append(resources, ForwardedResourcePermissions{
 				Type:        key.Type,
 				ID:          key.ID,
@@ -289,17 +297,34 @@ func (ps *PermissionSet) ForwardedPermissions(envID string) ForwardedPermissions
 			})
 		}
 	}
+	var global, environment []string
+	for _, perm := range orderedPermissions {
+		if _, granted := ps.Global[perm]; granted {
+			global = append(global, perm)
+		} else if _, envWide := ps.PerEnv[envID][perm]; envWide && IsEnvScoped(perm) {
+			environment = append(environment, perm)
+		}
+	}
+	// Dynamic permissions follow the catalog in deterministic order.
+	globalCore, envCore := len(global), len(environment)
+	for perm := range ps.Global {
+		if pluginPermission.MatchString(perm) {
+			global = append(global, perm)
+		}
+	}
+	for perm := range ps.PerEnv[envID] {
+		if _, granted := ps.Global[perm]; !granted && pluginPermission.MatchString(perm) {
+			environment = append(environment, perm)
+		}
+	}
+	slices.Sort(global[globalCore:])
+	slices.Sort(environment[envCore:])
+	//exhaustruct:enforce
 	return ForwardedPermissions{
-		Global: slices.DeleteFunc(slices.Clone(orderedPermissions), func(perm string) bool {
-			_, global := ps.Global[perm]
-			return !global
-		}),
-		Environment: slices.DeleteFunc(slices.Clone(orderedPermissions), func(perm string) bool {
-			_, global := ps.Global[perm]
-			_, granted := ps.PerEnv[envID][perm]
-			return global || !granted || !IsEnvScoped(perm)
-		}),
-		Resources: resources,
+		Global:      global,
+		Environment: environment,
+		Resources:   resources,
+		GlobalAdmin: false,
 	}
 }
 

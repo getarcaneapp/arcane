@@ -7,7 +7,6 @@
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { DetailMetaStrip, DetailSection, KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
@@ -18,6 +17,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		EllipsisIcon,
@@ -41,7 +41,7 @@
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		createNamedTemplateSchema,
-		getTemplateEditorSaveState,
+		hasTemplateEditorErrors,
 		resetTemplateEditorFields,
 		runTemplateEditorSave
 	} from '#lib/utils/template-editor.js';
@@ -49,6 +49,7 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import TemplateEditorWorkspace from '../components/template-editor-workspace.svelte';
+	import { confirmDeleteTemplate } from '../delete-template';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
@@ -106,14 +107,12 @@
 			form.inputs.composeContent.value !== originalCompose ||
 			form.inputs.envContent.value !== originalEnv
 	);
-	// fallow-ignore-next-line code-duplication -- template editor form wiring (createForm + getTemplateEditorSaveState); hasChanges fields differ per page
-	const saveState = $derived(getTemplateEditorSaveState(validation, hasChanges));
-	const validationState = $derived(saveState.validationState);
-	const canSave = $derived(saveState.canSave);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
+	const canSave = $derived(hasChanges && !hasTemplateEditorErrors(validation));
 
 	async function handleSave() {
 		await runTemplateEditorSave({
-			validationState,
+			validationState: validation,
 			validate: form.validate,
 			save: (validated) =>
 				templateService.updateTemplate(
@@ -181,7 +180,9 @@
 		const downloadedTemplate = await templateService.download(template.id);
 		toast.success(m.templates_downloaded_success({ name: template.name }));
 		if (downloadedTemplate?.id) {
-			await goto(resolve('/(app)/projects/templates/[id]', { id: downloadedTemplate.id }), { replace: true });
+			if (leaveGuard.allowLeave()) {
+				await goto(resolve('/(app)/projects/templates/[id]', { id: downloadedTemplate.id }), { replace: true });
+			}
 			return;
 		}
 		await Promise.all([
@@ -209,39 +210,15 @@
 		}
 	}
 
-	async function deleteTemplateAndLeave() {
-		await templateService.deleteTemplate(template.id);
-		toast.success(
-			m.common_delete_success({
-				resource: `${m.resource_template()} "${template.name}"`
-			})
-		);
-		await goto(resolve('/(app)/projects/templates'));
-	}
-
-	async function handleDelete() {
+	function handleDelete() {
 		if (status.isDeleting) return;
-		openConfirmDialog({
-			title: m.common_delete_title({ resource: m.resource_template() }),
-			message: m.common_delete_confirm({
-				resource: `${m.resource_template()} "${template.name}"`
-			}),
-			confirm: {
-				label: m.templates_delete_template(),
-				destructive: true,
-				action: async () => {
-					status.isDeleting = true;
-					const deleted = await tryCatch(deleteTemplateAndLeave());
-					if (deleted.error !== null) {
-						console.error('Error deleting template:', deleted.error);
-						toast.error(
-							deleted.error.message || m.common_delete_failed({ resource: `${m.resource_template()} "${template.name}"` })
-						);
-						status.isDeleting = false;
-					}
-				}
+		confirmDeleteTemplate(
+			template,
+			(loading) => (status.isDeleting = loading),
+			async () => {
+				if (leaveGuard.allowLeave()) await goto(resolve('/(app)/projects/templates'));
 			}
-		});
+		);
 	}
 
 	const remoteActions = $derived.by(() => {

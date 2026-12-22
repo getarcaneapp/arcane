@@ -54,7 +54,7 @@ func Command() *cobra.Command {
 	cmd.AddCommand(newDeleteCmd())
 	cmd.AddCommand(newTestCmd())
 	cmd.AddCommand(newBranchesCmd())
-	cmd.AddCommand(newFilesCmd())
+	cmd.AddCommand(newFilesCmd(), newCredentialsCmd())
 	return cmd
 }
 
@@ -102,6 +102,7 @@ func newListCmd() *cobra.Command {
 
 func newCreateCmd() *cobra.Command {
 	var opts struct {
+		credentialID     string
 		name             string
 		url              string
 		provider         string
@@ -158,6 +159,7 @@ func newCreateCmd() *cobra.Command {
 				URL:                    opts.url,
 				Provider:               opts.provider,
 				AuthType:               opts.authType,
+				CredentialID:           kit.Ternary(opts.credentialID != "", &opts.credentialID, nil),
 				Token:                  opts.token,
 				Username:               opts.username,
 				SSHHostKeyVerification: opts.sshHostKeyVerify,
@@ -203,7 +205,8 @@ func newCreateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable the repository")
 	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("url")
-	_ = cmd.MarkFlagRequired("auth-type")
+	cmd.Flags().StringVar(&opts.credentialID, "credential-id", "", "Saved Git credential ID")
+	cmd.MarkFlagsOneRequired("auth-type", "credential-id")
 	return cmd
 }
 
@@ -236,6 +239,9 @@ func newGetCmd() *cobra.Command {
 				output.KeyValue("Provider", resolved.Provider)
 			}
 			output.KeyValue("Auth Type", resolved.AuthType)
+			if resolved.CredentialID != nil {
+				output.KeyValue("Credential ID", *resolved.CredentialID)
+			}
 			if resolved.Username != "" {
 				output.KeyValue("Username", resolved.Username)
 			}
@@ -259,6 +265,7 @@ func newGetCmd() *cobra.Command {
 
 func newUpdateCmd() *cobra.Command {
 	var opts struct {
+		credentialID     string
 		name             string
 		url              string
 		provider         string
@@ -325,6 +332,7 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "url", key: "url", value: opts.url},
 				{flag: "provider", key: "provider", value: opts.provider},
 				{flag: "auth-type", key: "authType", value: opts.authType},
+				{flag: "credential-id", key: "credentialId", value: opts.credentialID},
 				{flag: "token", key: "token", value: opts.token},
 				{flag: "username", key: "username", value: opts.username},
 				{flag: "ssh-key", key: "sshKey", value: sshKey},
@@ -372,6 +380,7 @@ func newUpdateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.signingKeyPass, "signing-key-passphrase", "", "Passphrase for the signing key")
 	cmd.Flags().StringVar(&opts.description, "description", "", "Repository description")
 	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable the repository")
+	cmd.Flags().StringVar(&opts.credentialID, "credential-id", "", "Saved Git credential ID (empty to detach)")
 	return cmd
 }
 

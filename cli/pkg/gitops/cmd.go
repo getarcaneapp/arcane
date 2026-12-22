@@ -36,6 +36,7 @@ type (
 		projectName     string
 		project         string
 		backupDirectory string
+		commitMessage   string
 		backupPaths     []string
 		backupOnSave    bool
 		autoSync        bool
@@ -43,15 +44,16 @@ type (
 	}
 
 	updateOptions struct {
-		name         string
-		repoID       string
-		branch       string
-		composePath  string
-		projectName  string
-		backupPaths  []string
-		backupOnSave bool
-		autoSync     bool
-		interval     int
+		name          string
+		repoID        string
+		branch        string
+		composePath   string
+		projectName   string
+		commitMessage string
+		backupPaths   []string
+		backupOnSave  bool
+		autoSync      bool
+		interval      int
 	}
 )
 
@@ -139,6 +141,7 @@ func newCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.project, "project", "", "Existing project ID or name to link (required for backup mode; bidirectional mode creates a new project when omitted)")
 	cmd.Flags().StringVar(&opts.backupDirectory, "backup-directory", "", "Repository directory that project files are pushed to (backup and bidirectional modes)")
 	cmd.Flags().StringArrayVar(&opts.backupPaths, "backup-path", nil, "Extra project path to push besides the compose files (repeatable; backup and bidirectional modes)")
+	cmd.Flags().StringVar(&opts.commitMessage, "commit-message", "", "Commit subject Arcane pushes, with {project} and {user} placeholders; empty uses the default (backup and bidirectional modes)")
 	cmd.Flags().BoolVar(&opts.backupOnSave, "backup-on-save", true, "Push to Git whenever project files are saved in Arcane (backup and bidirectional modes)")
 	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("repo-id")
@@ -175,6 +178,7 @@ func newUpdateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.autoSync, "auto-sync", false, "Enable automatic sync")
 	cmd.Flags().IntVar(&opts.interval, "interval", 0, "Sync interval in minutes")
 	cmd.Flags().StringArrayVar(&opts.backupPaths, "backup-path", nil, "Extra project path to push besides the compose files; replaces the current list (repeatable; backup and bidirectional modes)")
+	cmd.Flags().StringVar(&opts.commitMessage, "commit-message", "", "Commit subject Arcane pushes, with {project} and {user} placeholders; empty uses the default (backup and bidirectional modes)")
 	cmd.Flags().BoolVar(&opts.backupOnSave, "backup-on-save", false, "Push to Git whenever project files are saved in Arcane (backup and bidirectional modes)")
 	cmdutil.SetResource(gitopsSyncRef, cmd)
 	return cmd
@@ -235,6 +239,7 @@ func (o *createOptions) run(cmd *cobra.Command, _ []string) error {
 		{flag: "project-name", key: "projectName", value: o.projectName},
 		{flag: "interval", key: "syncInterval", value: o.interval},
 		{flag: "backup-directory", key: "backupDirectory", value: o.backupDirectory},
+		{flag: "commit-message", key: "commitMessage", value: o.commitMessage},
 		{flag: "backup-path", key: "backupPaths", value: o.backupPaths},
 		{flag: "backup-on-save", key: "backupOnSave", value: o.backupOnSave},
 	} {
@@ -280,6 +285,7 @@ func runGet(cmd *cobra.Command, args []string) error {
 	if resolved.Mode == types.GitOpsSyncModeBackup || resolved.Mode == types.GitOpsSyncModeBidirectional {
 		output.KeyValue("Backup Directory", resolved.BackupDirectory)
 		output.KeyValue("Backup Paths", cmp.Or(strings.Join(resolved.BackupPaths, ", "), "-"))
+		output.KeyValue("Commit Message", cmp.Or(resolved.CommitMessage, "-"))
 		output.KeyValue("Backup On Save", resolved.BackupOnSave)
 		output.KeyValue("Backup State", cmp.Or(resolved.BackupState, "-"))
 	}
@@ -320,6 +326,7 @@ func (o *updateOptions) run(cmd *cobra.Command, args []string) error {
 		{flag: "compose-path", key: "composePath", value: o.composePath},
 		{flag: "project-name", key: "projectName", value: o.projectName},
 		{flag: "auto-sync", key: "autoSync", value: o.autoSync},
+		{flag: "commit-message", key: "commitMessage", value: o.commitMessage},
 		{flag: "interval", key: "syncInterval", value: o.interval},
 		{flag: "backup-path", key: "backupPaths", value: o.backupPaths},
 		{flag: "backup-on-save", key: "backupOnSave", value: o.backupOnSave},
@@ -378,6 +385,7 @@ func newDeleteCmd() *cobra.Command {
 }
 
 func newStatusCmd() *cobra.Command {
+	var checkDrift bool
 	cmd := &cobra.Command{
 		Use:          "status <sync-id|name>",
 		Short:        "Get GitOps sync status",
@@ -394,9 +402,13 @@ func newStatusCmd() *cobra.Command {
 				return err
 			}
 
+			path := clitypes.GitOpsSyncStatus(c.EnvID(), resolved.ID)
+			if checkDrift {
+				path += "?checkDrift=true"
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitOpsSyncStatus]{
 				Method:         http.MethodGet,
-				Path:           clitypes.GitOpsSyncStatus(c.EnvID(), resolved.ID),
+				Path:           path,
 				FailureMessage: "failed to get gitops sync status",
 				Render: func(data types.GitOpsSyncStatus) error {
 					output.Header("GitOps Sync Status")
@@ -417,11 +429,24 @@ func newStatusCmd() *cobra.Command {
 					if data.LastSyncCommit != nil {
 						output.KeyValue("Last Commit", *data.LastSyncCommit)
 					}
+					if drift := data.Drift; drift != nil {
+						output.KeyValue("Drift", drift.Status)
+						output.KeyValue("Last Checked", drift.CheckedAt.Format("2006-01-02 15:04:05"))
+						for _, change := range drift.Configuration {
+							output.KeyValue("Configuration", change)
+						}
+						for _, change := range drift.Runtime {
+							output.KeyValue("Runtime", change)
+						}
+					} else if data.Mode != types.GitOpsSyncModeBackup {
+						output.KeyValue("Drift", "unknown")
+					}
 					return nil
 				},
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&checkDrift, "check-drift", false, "Check local files and runtime before showing status")
 	cmdutil.SetResource(gitopsSyncRef, cmd)
 	return cmd
 }

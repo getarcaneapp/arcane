@@ -5,7 +5,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
+	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
@@ -22,6 +22,8 @@
 	import { BUILT_IN_ROLE_ADMIN, BUILT_IN_ROLE_EDITOR, BUILT_IN_ROLE_DEPLOYER, BUILT_IN_ROLE_VIEWER } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
+
+	import { removeSelectedAction } from '../../remove-selected-action.js';
 
 	let {
 		roles,
@@ -67,8 +69,10 @@
 		return v === 'green' ? 'emerald' : v;
 	}
 
+	const rolesById = $derived(new Map(roles.data.map((role) => [role.id, role])));
+
 	const selectedRoles = $derived.by(() =>
-		(selectedIds ?? []).map((id) => roles.data.find((role) => role.id === id)).filter((role): role is Role => Boolean(role))
+		(selectedIds ?? []).map((id) => rolesById.get(id)).filter((role): role is Role => Boolean(role))
 	);
 
 	const deletableSelectedIds = $derived.by(() => selectedRoles.filter((role) => !role.builtIn).map((role) => role.id));
@@ -144,16 +148,13 @@
 		{ id: 'assignedUsers', label: m.roles_col_assigned_users(), defaultVisible: true }
 	];
 
-	const bulkActions = $derived.by<BulkAction[]>(() => [
-		{
-			id: 'remove',
-			label: m.common_remove_selected_count({ count: selectedIds?.length ?? 0 }),
-			action: 'remove',
+	const bulkActions = $derived([
+		removeSelectedAction({
+			count: selectedIds?.length ?? 0,
 			onclick: handleDeleteSelected,
 			loading: isLoading.removing,
-			disabled: isLoading.removing || deletableSelectedIds.length === 0 || hasBuiltInSelection || !isAdmin,
-			icon: TrashIcon
-		}
+			disabled: isLoading.removing || deletableSelectedIds.length === 0 || hasBuiltInSelection || !isAdmin
+		})
 	]);
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});

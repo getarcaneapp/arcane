@@ -7,8 +7,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
@@ -110,19 +108,8 @@ func (h *WebhookHandler) ListWebhooks(ctx context.Context, input *ListWebhooksIn
 }
 
 func (h *WebhookHandler) CreateWebhook(ctx context.Context, input *CreateWebhookInput) (*handlerutil.Out[types.WebhookCreated], error) {
-	currentUser, _ := handlerutil.CurrentUserFromContext(ctx)
-
 	callerPerms, _ := middleware.PermissionsFromContext(ctx)
-	wh, rawToken, err := h.webhookService.CreateWebhook(
-		ctx,
-		input.Body.Name,
-		input.Body.TargetType,
-		input.Body.ActionType,
-		input.Body.TargetID,
-		input.EnvironmentID,
-		kit.FromPtr(currentUser),
-		callerPerms,
-	)
+	wh, rawToken, err := h.webhookService.CreateWebhook(ctx, input.Body, input.EnvironmentID, handlerutil.CurrentActor(ctx), callerPerms)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -131,14 +118,15 @@ func (h *WebhookHandler) CreateWebhook(ctx context.Context, input *CreateWebhook
 	return &handlerutil.Out[types.WebhookCreated]{
 		Body: types.ApiResponse[types.WebhookCreated]{
 			Success: true,
-			Data: types.WebhookCreated{
-				ID:         wh.ID,
-				Name:       wh.Name,
-				Token:      rawToken,
-				TargetType: wh.TargetType,
-				ActionType: wh.ActionType,
-				TargetID:   wh.TargetID,
-				CreatedAt:  wh.CreatedAt,
+			Data: types.WebhookCreated{ //exhaustruct:enforce
+				WebhookTargets: wh.targetConfig(),
+				ID:             wh.ID,
+				Name:           wh.Name,
+				Token:          rawToken,
+				TargetType:     wh.TargetType,
+				ActionType:     wh.ActionType,
+				TargetID:       wh.TargetID,
+				CreatedAt:      wh.CreatedAt,
 			},
 		},
 	}, nil
@@ -150,25 +138,20 @@ func (h *WebhookHandler) UpdateWebhook(ctx context.Context, input *UpdateWebhook
 		return nil, huma.Error400BadRequest("invalid webhook update body")
 	}
 
-	currentUser, _ := handlerutil.CurrentUserFromContext(ctx)
-
 	callerPerms, _ := middleware.PermissionsFromContext(ctx)
-	wh, err := h.webhookService.UpdateWebhook(ctx, input.WebhookID, input.EnvironmentID, input.Body, submitted, kit.FromPtr(currentUser), callerPerms)
+	_, err = h.webhookService.UpdateWebhook(ctx, input.WebhookID, input.EnvironmentID, input.Body, submitted, handlerutil.CurrentActor(ctx), callerPerms)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	_ = wh
 	return &handlerutil.Out[any]{
 		Body: types.ApiResponse[any]{Success: true},
 	}, nil
 }
 
 func (h *WebhookHandler) DeleteWebhook(ctx context.Context, input *DeleteWebhookInput) (*handlerutil.Out[any], error) {
-	currentUser, _ := handlerutil.CurrentUserFromContext(ctx)
-
-	if err := h.webhookService.DeleteWebhook(ctx, input.WebhookID, input.EnvironmentID, kit.FromPtr(currentUser)); err != nil {
+	if err := h.webhookService.DeleteWebhook(ctx, input.WebhookID, input.EnvironmentID, handlerutil.CurrentActor(ctx)); err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}

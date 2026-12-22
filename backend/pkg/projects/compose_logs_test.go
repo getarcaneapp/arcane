@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+
 	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/types/v3"
 )
@@ -62,16 +63,20 @@ func TestComposeLogsMarksStderrWithoutChangingComposeOptions(t *testing.T) {
 		case "/containers/" + composeLogsTestTTYContainer + "/json":
 			writeComposeInspectJSON(t, w, composeLogsTestTTYContainer, "ttyd", true)
 		case "/containers/" + composeLogsTestNonTTYContainer + "/logs":
+			assert.Equal(t, "1724666400.000000000", r.URL.Query().Get("since"))
 			logsQueries <- r.URL.RawQuery
 			w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
 			_, err := w.Write(bytes.Join([][]byte{
 				frameLogEntry(mobyStdCopy.Stdout, []byte(composeLogsTestTimestamp+"hello stdout\n")),
 				frameLogEntry(mobyStdCopy.Stderr, []byte(composeLogsTestTimestamp+"hello stderr\n")),
+				frameLogEntry(mobyStdCopy.Stderr, []byte(composeLogsTestTimestamp+strings.Repeat("x", maxLogEntryBytes-len(composeLogsTestTimestamp)))),
+				frameLogEntry(mobyStdCopy.Stderr, []byte("continued\n")),
 			}, nil))
 			if !assert.NoError(t, err) {
 				return
 			}
 		case "/containers/" + composeLogsTestTTYContainer + "/logs":
+			assert.Equal(t, "123", r.URL.Query().Get("since"))
 			w.Header().Set("Content-Type", "application/vnd.docker.raw-stream")
 			_, err := w.Write([]byte(composeLogsTestTimestamp + "raw tty output\n"))
 			if !assert.NoError(t, err) {
@@ -86,12 +91,18 @@ func TestComposeLogsMarksStderrWithoutChangingComposeOptions(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
 
 	out := &bytes.Buffer{}
-	err := ComposeLogs(t.Context(), "tcp://"+strings.TrimPrefix(server.URL, "http://"), composeLogsTestProject, out, types.LogStreamOptions{Tail: "all", Timestamps: true})
+	err := ComposeLogs(t.Context(), "tcp://"+strings.TrimPrefix(server.URL, "http://"), composeLogsTestProject, out, types.LogStreamOptions{
+		Tail:          "all",
+		Timestamps:    true,
+		Since:         "123",
+		SinceBySource: map[string]string{"web-1": "2024-08-26T10:00:00Z"},
+	})
 	require.NoError(t, err)
 
 	body := out.String()
 	require.Contains(t, body, "hello stdout")
 	require.Contains(t, body, "| [STDERR] 2024-08-26T10:00:00.000000000Z hello stderr\n")
+	require.Contains(t, body, "web-1 | [STDERR] "+composeLogsTestTimestamp+"continued\n")
 	require.Contains(t, body, "raw tty output")
 	assert.NotContains(t, body, "[STDERR] raw tty")
 	assert.NotContains(t, body, "[STDERR] hello stdout")
@@ -118,9 +129,13 @@ func writeComposeInspectJSON(t *testing.T, w http.ResponseWriter, containerID, s
 			"StartedAt": "2024-08-26T09:00:01Z",
 		},
 		"Config": map[string]any{
-			"Tty":    tty,
-			"Image":  "example-image",
-			"Labels": map[string]string{},
+			"Tty":   tty,
+			"Image": "example-image",
+			"Labels": map[string]string{
+				"com.docker.compose.project":          composeLogsTestProject,
+				"com.docker.compose.service":          serviceName,
+				"com.docker.compose.container-number": "1",
+			},
 		},
 		"HostConfig":      map[string]any{},
 		"NetworkSettings": map[string]any{},

@@ -6,7 +6,6 @@ import { environmentManagementService } from '#lib/services/env-mgmt-service.js'
 import { eventService } from '#lib/services/event-service.js';
 import { imageService } from '#lib/services/image-service.js';
 import { jobScheduleService } from '#lib/services/job-schedule-service.js';
-import { podmanService } from '#lib/services/podman-service.js';
 import { projectService } from '#lib/services/project-service.js';
 import { systemService } from '#lib/services/system-service.js';
 import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
@@ -15,7 +14,6 @@ import type { ContainerStatusCounts } from '#lib/types/container.js';
 import type { Event } from '#lib/types/event.js';
 import type { ImageUsageCounts } from '#lib/types/image.js';
 import type { JobListResponse } from '#lib/types/jobschedule.js';
-import type { PodmanStatus } from '#lib/types/podman.js';
 import type { ProjectStatusCounts } from '#lib/types/project.js';
 import type { SystemDiskUsage } from '#lib/types/system.js';
 import type { VersionInfo } from '#lib/types/version.js';
@@ -50,7 +48,11 @@ const EMPTY_DISK_USAGE: SystemDiskUsage = {
 	stoppedContainersBytes: 0
 };
 
-const RECENT_CONTAINER_EVENTS = { types: ['container.oom,container.die', 'container.start,container.restart'], limit: 50 };
+// Delete is its own filter so a burst of removals cannot crowd out die or start events.
+const RECENT_CONTAINER_EVENTS = {
+	types: ['container.oom,container.die', 'container.start,container.restart', 'container.delete'],
+	limit: 50
+};
 
 export function dashboardContainerCountsQuery(environments: EnvironmentRef[]) {
 	return queryOptions({
@@ -96,18 +98,6 @@ export function dashboardVulnerabilitySummaryQuery(environments: EnvironmentRef[
 				environments,
 				(scope, config) => vulnerabilityService.getEnvironmentSummary(scope, config),
 				{ actionableCount: 0 }
-			)
-	});
-}
-
-export function dashboardPodmanStatusQuery(environments: EnvironmentRef[]) {
-	return queryOptions({
-		queryKey: queryKeys.dashboard.summary('podman', environmentScope(environments), 'status'),
-		queryFn: () =>
-			sumAcrossEnvironments<Pick<PodmanStatus, 'detected' | 'podCount'>>(
-				environments,
-				(scope, config) => podmanService.getStatus(scope, config),
-				{ detected: false, podCount: 0 }
 			)
 	});
 }

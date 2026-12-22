@@ -12,7 +12,7 @@
 		offlineCount
 	}: {
 		selectedId: string;
-		environments: EnvironmentRef[];
+		environments: (EnvironmentRef & { offline: boolean })[];
 		offlineCount: number;
 	} = $props();
 
@@ -20,6 +20,7 @@
 		const url = new URL(page.url.href);
 		if (environmentId) url.searchParams.set('env', environmentId);
 		else url.searchParams.delete('env');
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Only the current URL's query changes.
 		void goto(url, { reset: false });
 	}
 </script>

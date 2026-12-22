@@ -94,6 +94,12 @@ class SwarmService extends BaseAPIService {
 		);
 	}
 
+	async forceUpdateService(serviceId: string, environmentId: string): Promise<SwarmServiceUpdateResponse> {
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/swarm/services/${serviceId}`, undefined, { params: { action: 'force-update' } })
+		);
+	}
+
 	async scaleService(
 		serviceId: string,
 		request: SwarmServiceScaleRequest,
@@ -212,6 +218,10 @@ class SwarmService extends BaseAPIService {
 
 	async upStack(name: string, environmentId: string): Promise<void> {
 		await this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/stacks/${name}/up`));
+	}
+
+	async forceUpdateStack(name: string, environmentId: string): Promise<void> {
+		await this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/stacks/${name}/force-update`));
 	}
 
 	async downStack(name: string, environmentId: string): Promise<void> {

@@ -18,24 +18,22 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
-	"kit.getarcane.app/sys/cgroup"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
-	"getarcane.dev/arcane/v3/internal/diagnostics"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
+	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/system"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/logging"
-	systemlib "getarcane.dev/arcane/v3/pkg/system"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -43,39 +41,31 @@ type (
 	WebSocketHandler struct {
 		// ctx ends after open connections were closed with StatusGoingAway on app shutdown.
 		ctx                context.Context
-		authService        *auth.AuthService
-		projectService     *project.ProjectService
-		containerService   *container.ContainerService
-		swarmService       *swarm.SwarmService
-		systemService      *system.SystemService
-		settingsService    *settings.SettingsService
-		diagnosticsService *diagnostics.DiagnosticsService
+		authService        *authInternal.AuthService
+		projectService     *projectInternal.ProjectService
+		containerService   *containerInternal.ContainerService
+		swarmService       *swarmInternal.SwarmService
+		systemService      *systemInternal.SystemService
+		settingsService    *settingsInternal.SettingsService
+		diagnosticsService *diagnosticsInternal.DiagnosticsService
 		checkWSOrigin      func(*http.Request) bool
 		activeConnections  map[string]int
 		logStreams         map[string]*wsLogStream
 		cpuCache           concurrency.Snapshot[float64]
 		containersStatsHub *agg.Hub[containersStatsResult]
-		cgroupCache        *cgroup.Cache
-		gpuMonitor         atomic.Pointer[systemlib.GPUMonitor]
 
-		diskUsagePathCache   *cache.Cache[struct{}, string]
 		projectLogStreamer   func(ctx context.Context, projectID string, logsChan chan<- string, opts types.LogStreamOptions) error
 		containerLogStreamer func(ctx context.Context, containerID string, logsChan chan<- string, opts types.LogStreamOptions) error
 		systemStatsCollector func(ctx context.Context) types.SystemStats
 		cpuUsageReader       func(interval time.Duration) (float64, bool)
-		systemStatsSampler   systemStatsSampler
 		conns                sync.Map
 		containerStatsHubs   sync.Map
-		systemStaticInfo     struct {
-			hostname string
-			cpuCount int
-			once     sync.Once
-		}
-		activeConnectionsMu sync.Mutex
-		logStreamsMu        sync.Mutex
+		systemStatsSampler   systemStatsSampler
+		activeConnectionsMu  sync.Mutex
+		logStreamsMu         sync.Mutex
 	}
 	systemStatsSampler struct {
-		latest            concurrency.Snapshot[types.SystemStats]
+		latest            concurrency.Snapshot[systemStatsPayload]
 		intervals         map[time.Duration]int
 		cancel            context.CancelFunc
 		ready             chan struct{}
@@ -85,23 +75,27 @@ type (
 		lifecycleMu       sync.Mutex
 		running           bool
 	}
+	systemStatsPayload struct {
+		err  error
+		body []byte
+	}
 	HandlerParams struct {
 		AppCtx             context.Context
 		Group              *echo.Group
-		ProjectService     *project.ProjectService
-		ContainerService   *container.ContainerService
-		SwarmService       *swarm.SwarmService
-		SystemService      *system.SystemService
-		DiagnosticsService *diagnostics.DiagnosticsService
-		AuthMiddleware     *auth.AuthMiddleware
-		AuthService        *auth.AuthService
-		SettingsService    *settings.SettingsService
+		ProjectService     *projectInternal.ProjectService
+		ContainerService   *containerInternal.ContainerService
+		SwarmService       *swarmInternal.SwarmService
+		SystemService      *systemInternal.SystemService
+		DiagnosticsService *diagnosticsInternal.DiagnosticsService
+		AuthMiddleware     *authInternal.AuthMiddleware
+		AuthService        *authInternal.AuthService
+		SettingsService    *settingsInternal.SettingsService
 		Config             *config.Config
 	}
 )
 
 var (
-	defaultWebSocketMetrics     = wshub.NewWebSocketMetrics()
+	defaultWebSocketMetrics     = ws.NewWebSocketMetrics()
 	observeWebSocketMetricsOnce sync.Once
 )
 
@@ -120,21 +114,9 @@ func NewWebSocketHandler(p HandlerParams) {
 		logStreams:         make(map[string]*wsLogStream),
 		systemStatsSampler: systemStatsSampler{intervals: make(map[time.Duration]int)},
 		containersStatsHub: &agg.Hub[containersStatsResult]{},
-		cgroupCache:        cgroup.NewCache(cgroup.CacheConfig{TTL: cgroupCacheTTL}),
-		diskUsagePathCache: &cache.Cache[struct{}, string]{
-			Capacity: 1,
-			TTL:      5 * time.Minute,
-		},
-		cpuUsageReader: readHostCPUUsage,
-		checkWSOrigin:  httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
+		cpuUsageReader:     readHostCPUUsage,
+		checkWSOrigin:      httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
 	}
-	newGPUMonitor := func() *systemlib.GPUMonitor {
-		return systemlib.NewGPUMonitor(p.SettingsService.GetBoolSetting(ctx, "gpuMonitoringEnabled"), p.SettingsService.GetStringSetting(ctx, "gpuType"))
-	}
-	handler.gpuMonitor.Store(newGPUMonitor())
-	context.AfterFunc(ctx, p.SettingsService.SubscribeSettingsChanges([]string{"gpuMonitoringEnabled", "gpuType"}, func([]types.SettingUpdate) {
-		handler.gpuMonitor.Store(newGPUMonitor())
-	}))
 	// Send the close frames before cancelling hubs, whose teardown closes connections without a handshake.
 	context.AfterFunc(p.AppCtx, func() {
 		var wg sync.WaitGroup
@@ -158,7 +140,7 @@ func NewWebSocketHandler(p HandlerParams) {
 // The returned unregister func must be called exactly once when the connection ends.
 func (h *WebSocketHandler) acceptWS(c *echo.Context, kind, resourceID string) (*websocket.Conn, func(), bool) {
 	req := c.Request()
-	conn, err := wshub.Accept(c.Response(), req, h.checkWSOrigin)
+	conn, err := ws.Accept(c.Response(), req, h.checkWSOrigin)
 	if err != nil {
 		slog.DebugContext(req.Context(), "websocket accept failed", "kind", kind, "resourceId", resourceID, "error", err)
 		return nil, nil, false
@@ -178,7 +160,7 @@ func (h *WebSocketHandler) acceptWS(c *echo.Context, kind, resourceID string) (*
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(req.Context()))
 	// Only session logins are re-checked.
 	if sessionID, _ := c.Get(string(middleware.ContextKeyCurrentSessionID)).(string); sessionID != "" {
-		go wshub.WatchAccess(watchCtx, func() {
+		go ws.WatchAccess(watchCtx, func() {
 			if closeErr := conn.Close(websocket.StatusPolicyViolation, "session ended"); closeErr != nil {
 				slog.DebugContext(watchCtx, "Failed to close websocket after session ended", "error", closeErr)
 			}
@@ -217,10 +199,14 @@ func requireWSParam(c *echo.Context, param, label string) (string, bool, error) 
 }
 
 func writeWSJSON(ctx context.Context, conn *websocket.Conn, v any) error {
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(v, jsonx.DurationNano)
 	if err != nil {
 		return err
 	}
+	return writeWSMessage(ctx, conn, b)
+}
+
+func writeWSMessage(ctx context.Context, conn *websocket.Conn, b []byte) error {
 	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return conn.Write(wctx, websocket.MessageText, b)

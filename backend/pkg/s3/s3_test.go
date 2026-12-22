@@ -3,7 +3,7 @@ package s3
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 )
 
 func TestConfigurationValidateRequiresRegionOnlyForAWS(t *testing.T) {
@@ -45,6 +45,7 @@ func TestConfigurationRusticEnvironment(t *testing.T) {
 		"AWS_ACCESS_KEY_ID=access-key",
 		"AWS_SECRET_ACCESS_KEY=secret-key",
 		"AWS_EC2_METADATA_DISABLED=true",
+		"OPENDAL_CHECKSUM_ALGORITHM=md5",
 		"RUSTIC_REPO_OPT_ENDPOINT=https://s3.example.com",
 		"RUSTIC_REPO_OPT_REGION=us-east-1",
 		"AWS_REGION=us-east-1",
@@ -68,8 +69,27 @@ func TestConfigurationRusticEnvironment(t *testing.T) {
 		"AWS_ACCESS_KEY_ID=access-key",
 		"AWS_SECRET_ACCESS_KEY=secret-key",
 		"AWS_EC2_METADATA_DISABLED=true",
+		"OPENDAL_CHECKSUM_ALGORITHM=md5",
 		"RUSTIC_REPO_OPT_ENDPOINT=https://eu-005.example.com",
 		"RUSTIC_REPO_OPT_REGION=eu-005",
 		"AWS_REGION=eu-005",
 	}, regional.RusticEnvironment("arcane-volume-backups"))
+}
+
+func TestConfigurationEndpointURLCaseInsensitiveScheme(t *testing.T) {
+	require.NoError(t, ValidateEndpoint("HTTPS://s3.example.com/"))
+	require.NoError(t, ValidateEndpoint("HTTP://minio.internal:9000/"))
+
+	require.Equal(t, "https://s3.example.com", Configuration{Endpoint: "HTTPS://s3.example.com/", UseSSL: true}.EndpointURL())
+	require.Equal(t, "http://minio.internal:9000", Configuration{Endpoint: "HTTP://minio.internal:9000/", UseSSL: false}.EndpointURL())
+	require.Equal(t, "http://s3.example.com", Configuration{Endpoint: "Https://s3.example.com", UseSSL: false}.EndpointURL())
+
+	env := Configuration{
+		Endpoint:        "HTTPS://s3.example.com/",
+		Bucket:          "backups",
+		AccessKeyID:     "access-key",
+		SecretAccessKey: "secret-key",
+		UseSSL:          true,
+	}.RusticEnvironment("backups")
+	require.Contains(t, env, "RUSTIC_REPO_OPT_ENDPOINT=https://s3.example.com")
 }

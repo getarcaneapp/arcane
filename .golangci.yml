@@ -1,7 +1,7 @@
 version: '2'
 
 run:
-  go: '1.27.4'
+  go: '1.27.5'
   build-tags:
     - exclude_frontend
     - playwright
@@ -27,6 +27,7 @@ formatters:
       sections:
         - standard
         - default
+        - prefix(github.com/moby/moby)
         - prefix(kit.getarcane.app)
         - prefix(getarcane.dev)
       custom-order: true
@@ -135,10 +136,110 @@ linters:
       alias:
         - pkg: kit.getarcane.app
           alias: kit
+        - pkg: getarcane.dev/arcane/v3/internal/activity
+          alias: activityInternal
+        - pkg: getarcane.dev/arcane/v3/internal/apikey
+          alias: apikeyInternal
+        - pkg: getarcane.dev/arcane/v3/internal/apns
+          alias: apnsInternal
+        - pkg: getarcane.dev/arcane/v3/internal/appimages
+          alias: appimagesInternal
+        - pkg: getarcane.dev/arcane/v3/internal/auth
+          alias: authInternal
+        - pkg: getarcane.dev/arcane/v3/internal/backup
+          alias: backupInternal
+        - pkg: getarcane.dev/arcane/v3/internal/build
+          alias: buildInternal
+        - pkg: getarcane.dev/arcane/v3/internal/container
+          alias: containerInternal
+        - pkg: getarcane.dev/arcane/v3/internal/diagnostics
+          alias: diagnosticsInternal
         - pkg: getarcane.dev/arcane/v3/internal/docker
           alias: dockerInternal
+        - pkg: getarcane.dev/arcane/v3/internal/enrollment
+          alias: enrollmentInternal
+        - pkg: getarcane.dev/arcane/v3/internal/environment
+          alias: environmentInternal
+        - pkg: getarcane.dev/arcane/v3/internal/event
+          alias: eventInternal
+        - pkg: getarcane.dev/arcane/v3/internal/federated
+          alias: federatedInternal
+        - pkg: getarcane.dev/arcane/v3/internal/gitops
+          alias: gitopsInternal
+        - pkg: getarcane.dev/arcane/v3/internal/gitrepo
+          alias: gitrepoInternal
+        - pkg: getarcane.dev/arcane/v3/internal/group
+          alias: groupInternal
+        - pkg: getarcane.dev/arcane/v3/internal/health
+          alias: healthInternal
+        - pkg: getarcane.dev/arcane/v3/internal/image
+          alias: imageInternal
+        - pkg: getarcane.dev/arcane/v3/internal/imageupdate
+          alias: imageupdateInternal
+        - pkg: getarcane.dev/arcane/v3/internal/job
+          alias: jobInternal
+        - pkg: getarcane.dev/arcane/v3/internal/kv
+          alias: kvInternal
+        - pkg: getarcane.dev/arcane/v3/internal/ldap
+          alias: ldapInternal
+        - pkg: getarcane.dev/arcane/v3/internal/metrics
+          alias: metricsInternal
+        - pkg: getarcane.dev/arcane/v3/internal/network
+          alias: networkInternal
+        - pkg: getarcane.dev/arcane/v3/internal/notification
+          alias: notificationInternal
+        - pkg: getarcane.dev/arcane/v3/internal/oidc
+          alias: oidcInternal
+        - pkg: getarcane.dev/arcane/v3/internal/passkey
+          alias: passkeyInternal
+        - pkg: getarcane.dev/arcane/v3/internal/playwright
+          alias: playwrightInternal
+        - pkg: getarcane.dev/arcane/v3/internal/plugin
+          alias: pluginInternal
+        - pkg: getarcane.dev/arcane/v3/internal/podman
+          alias: podmanInternal
+        - pkg: getarcane.dev/arcane/v3/internal/port
+          alias: portInternal
+        - pkg: getarcane.dev/arcane/v3/internal/project
+          alias: projectInternal
         - pkg: getarcane.dev/arcane/v3/internal/registry
           alias: registryInternal
+        - pkg: getarcane.dev/arcane/v3/internal/role
+          alias: roleInternal
+        - pkg: getarcane.dev/arcane/v3/internal/s3
+          alias: s3Internal
+        - pkg: getarcane.dev/arcane/v3/internal/scim
+          alias: scimInternal
+        - pkg: getarcane.dev/arcane/v3/internal/search
+          alias: searchInternal
+        - pkg: getarcane.dev/arcane/v3/internal/session
+          alias: sessionInternal
+        - pkg: getarcane.dev/arcane/v3/internal/settings
+          alias: settingsInternal
+        - pkg: getarcane.dev/arcane/v3/internal/swarm
+          alias: swarmInternal
+        - pkg: getarcane.dev/arcane/v3/internal/system
+          alias: systemInternal
+        - pkg: getarcane.dev/arcane/v3/internal/telemetry
+          alias: telemetryInternal
+        - pkg: getarcane.dev/arcane/v3/internal/template
+          alias: templateInternal
+        - pkg: getarcane.dev/arcane/v3/internal/updater
+          alias: updaterInternal
+        - pkg: getarcane.dev/arcane/v3/internal/upload
+          alias: uploadInternal
+        - pkg: getarcane.dev/arcane/v3/internal/user
+          alias: userInternal
+        - pkg: getarcane.dev/arcane/v3/internal/variable
+          alias: variableInternal
+        - pkg: getarcane.dev/arcane/v3/internal/version
+          alias: versionInternal
+        - pkg: getarcane.dev/arcane/v3/internal/volume
+          alias: volumeInternal
+        - pkg: getarcane.dev/arcane/v3/internal/vulnerability
+          alias: vulnerabilityInternal
+        - pkg: getarcane.dev/arcane/v3/internal/webhook
+          alias: webhookInternal
         - pkg: charm.land/log/v2
           alias: charmLog
         - pkg: github.com/compose-spec/compose-go/v2/types

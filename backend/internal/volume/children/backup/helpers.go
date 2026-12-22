@@ -14,11 +14,11 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -54,20 +54,20 @@ func backupArchiveFilename(backupID string) (string, error) {
 	return name + ".tar.gz", nil
 }
 
-func (s *Service) snapshotRepository(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup) (backup.Repository, string, error) {
+func (s *Service) snapshotRepository(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup) (backupInternal.Repository, string, error) {
 	if entry.LocalSnapshotID != "" {
-		local, err := s.deps.Repository.Local(ctx, dockerClient, backup.LocalRepositoryOptions{ReadOnly: true})
+		local, err := s.deps.Repository.Local(ctx, dockerClient, backupInternal.LocalRepositoryOptions{ReadOnly: true})
 		return local, entry.LocalSnapshotID, err
 	}
 	if entry.RemoteSnapshotID != "" {
 		remote, err := s.deps.Repository.Remote(ctx, entry.S3DestinationID, entry.RemoteInstanceID)
 		return remote, entry.RemoteSnapshotID, err
 	}
-	return backup.Repository{}, "", common.ErrVolumeBackupNoSnapshot
+	return backupInternal.Repository{}, "", common.ErrVolumeBackupNoSnapshot
 }
 
 func (s *Service) acquireVolumeRun(ctx context.Context, volumeName string) (*runs.Lease, error) {
-	lease, admitted, err := s.deps.Engine.TryAcquireRun(ctx, backup.VolumeAdmissionScope, volumeName)
+	lease, admitted, err := s.deps.Engine.TryAcquireRun(ctx, backupInternal.VolumeAdmissionScope, volumeName)
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +77,9 @@ func (s *Service) acquireVolumeRun(ctx context.Context, volumeName string) (*run
 	return lease, nil
 }
 
-func (s *Service) logBackupEvent(ctx context.Context, eventType event.EventType, volumeName string, user *types.Actor, metadata database.JSON) {
+func (s *Service) logBackupEvent(ctx context.Context, eventType eventInternal.EventType, volumeName string, user *types.Actor, metadata database.JSON) {
 	actor := cmp.Or(user, &types.SystemUser)
-	if err := s.deps.Events.LogResourceEvent(ctx, event.ResourceEvent{
+	if err := s.deps.Events.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventType,
 		ResourceType:  "volume",
 		ResourceID:    volumeName,
@@ -98,7 +98,7 @@ func (s *Service) createBackupTempContainerWithMount(ctx context.Context, backup
 	if err != nil {
 		return "", nil, err
 	}
-	return backup.StartHelper(ctx, s.deps.Docker, helperImage, []mobyMount.Mount{backupMount})
+	return backupInternal.StartHelper(ctx, s.deps.Docker, helperImage, []mobyMount.Mount{backupMount})
 }
 
 func (s *Service) createBackupTempContainer(ctx context.Context, target string, readOnly bool) (string, func(), error) {
@@ -114,8 +114,8 @@ func (s *Service) createBackupTempContainer(ctx context.Context, target string, 
 	return s.createBackupTempContainerWithMount(ctx, backupMount)
 }
 
-func runSnapshots(entry *types.VolumeBackup) backup.RunSnapshots {
-	return backup.RunSnapshots{
+func runSnapshots(entry *types.VolumeBackup) backupInternal.RunSnapshots {
+	return backupInternal.RunSnapshots{
 		LocalID:          &entry.LocalSnapshotID,
 		RemoteID:         &entry.RemoteSnapshotID,
 		S3DestinationID:  &entry.S3DestinationID,
@@ -124,12 +124,12 @@ func runSnapshots(entry *types.VolumeBackup) backup.RunSnapshots {
 	}
 }
 
-func snapshotRun(entry *types.VolumeBackup, plan backupPlan) backup.SnapshotRun {
-	return backup.SnapshotRun{
+func snapshotRun(entry *types.VolumeBackup, plan backupPlan) backupInternal.SnapshotRun {
+	return backupInternal.SnapshotRun{
 		Snapshots:          runSnapshots(entry),
 		RunID:              entry.ID,
 		Label:              entry.VolumeName,
-		Tags:               []string{backup.RunSnapshotTag(entry.ID)},
-		DestinationOptions: backup.DestinationOptions{Local: plan.LocalEnabled, Remote: plan.S3Enabled},
+		Tags:               []string{backupInternal.RunSnapshotTag(entry.ID)},
+		DestinationOptions: backupInternal.DestinationOptions{Local: plan.LocalEnabled, Remote: plan.S3Enabled},
 	}
 }

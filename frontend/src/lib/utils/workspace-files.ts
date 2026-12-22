@@ -331,10 +331,39 @@ export function workspaceFileLanguage(relativePath: string): CodeLanguage {
 	return WORKSPACE_LANGUAGE_EXTENSIONS[extension] ?? 'plaintext';
 }
 
-export function compareWorkspaceFileEntries(a: WorkspaceDisplayEntry, b: WorkspaceDisplayEntry): number {
+const workspaceNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+
+export function compareWorkspaceNames(a: string, b: string): number {
+	return workspaceNameCollator.compare(a, b) || a.localeCompare(b);
+}
+
+function compareWorkspaceFileEntries(a: WorkspaceDisplayEntry, b: WorkspaceDisplayEntry): number {
 	if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-	const baseComparison = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-	return baseComparison || a.name.localeCompare(b.name);
+	return compareWorkspaceNames(a.name, b.name);
+}
+
+export function groupWorkspaceFileEntries(entries: WorkspaceDisplayEntry[]) {
+	const byParent = Map.groupBy(entries, (entry) => workspaceFileParentPath(entry.relativePath));
+	for (const siblings of byParent.values()) siblings.sort(compareWorkspaceFileEntries);
+	return byParent;
+}
+
+export type WorkspaceTreeRow = WorkspaceDisplayEntry & { depth: number; hasChildren: boolean };
+
+export function flattenWorkspaceRows(
+	byParent: Map<string, WorkspaceDisplayEntry[]>,
+	openFolders: Record<string, boolean>,
+	rootDepth = 0
+): WorkspaceTreeRow[] {
+	const result: WorkspaceTreeRow[] = [];
+	const appendRows = (parentPath: string, depth: number) => {
+		for (const entry of byParent.get(parentPath) ?? []) {
+			result.push({ ...entry, depth, hasChildren: byParent.has(entry.relativePath) });
+			if (entry.isDirectory && openFolders[entry.relativePath] === true) appendRows(entry.relativePath, depth + 1);
+		}
+	};
+	appendRows('', rootDepth);
+	return result;
 }
 
 function remapWorkspaceDisplayEntries(entries: Map<string, WorkspaceDisplayEntry>, relativePath: string, newPath: string) {

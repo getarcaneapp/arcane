@@ -5,23 +5,34 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/labstack/echo/v5"
 
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
-func (h *WebSocketHandler) ContainerExec(c *echo.Context) error {
+type terminalWriter struct {
+	ctx  context.Context
+	conn *websocket.Conn
+}
+
+func (w terminalWriter) Write(data []byte) (int, error) {
+	if err := w.conn.Write(w.ctx, websocket.MessageBinary, data); err != nil {
+		return 0, fmt.Errorf("websocket write: %w", err)
+	}
+	return len(data), nil
+}
+
+func (h *WebSocketHandler) ContainerTerminal(c *echo.Context) error {
 	containerID, ok, err := requireWSParam(c, "containerId", "Container ID")
 	if !ok {
 		return err
@@ -30,86 +41,71 @@ func (h *WebSocketHandler) ContainerExec(c *echo.Context) error {
 		return c.JSON(http.StatusForbidden, map[string]any{"success": false, "error": "permission denied: " + authz.PermContainersExec})
 	}
 
-	cols, _ := strconv.ParseUint(c.QueryParam("cols"), 10, 16)
-	rows, _ := strconv.ParseUint(c.QueryParam("rows"), 10, 16)
-
 	conn, unregister, ok := h.acceptWS(c, types.WSKindContainerExec, containerID)
 	if !ok {
 		return nil
 	}
 	defer unregister()
 	defer func() { _ = conn.CloseNow() }()
-
 	// Allow large terminal pastes; coder/websocket's default limit is 32KB.
 	conn.SetReadLimit(1 << 20)
-
 	ctx, cancel := context.WithCancelCause(c.Request().Context())
 	defer cancel(nil)
+	started := time.Now()
+	go ws.KeepAlive(ctx, func() { cancel(errors.New("websocket ping failed")) }, conn)
+	session, err := h.openTerminal(ctx, c, containerID)
+	if err != nil {
+		wctx, stop := context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+		_ = conn.Write(wctx, websocket.MessageText, []byte(err.Error()+"\r\n"))
+		closeTerminal(ctx, conn, containerID, "", started, err)
+		return nil
+	}
+	cleanup := func() {
+		cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stop()
+		if closeErr := session.Close(cleanupCtx); closeErr != nil { //nolint:contextcheck
+			slog.WarnContext(ctx, "Failed to clean up terminal session", "execId", session.ExecID, "error", closeErr)
+		}
+	}
+	defer cleanup()
+	stopCleanup := context.AfterFunc(ctx, cleanup)
+	defer stopCleanup()
+	go h.pipeTerminalInput(ctx, cancel, conn, session)
+	cause := session.CopyOutput(terminalWriter{ctx: ctx, conn: conn})
+	if ctxCause := context.Cause(ctx); ctxCause != nil {
+		cause = ctxCause
+	}
+	closeTerminal(ctx, conn, containerID, session.ExecID, started, cause)
+	return nil
+}
 
-	// The pong is serviced by the concurrent stdin reader.
-	go wshub.KeepAlive(ctx, func() { cancel(errors.New("websocket ping failed")) }, conn)
-
-	h.runContainerExec(ctx, cancel, conn, containerID, container.ExecOptions{
+func (h *WebSocketHandler) openTerminal(ctx context.Context, c *echo.Context, containerID string) (*containerInternal.TerminalSession, error) {
+	if strings.HasSuffix(c.Path(), "/attach") {
+		return h.containerService.AttachContainer(ctx, containerID)
+	}
+	cols, _ := strconv.ParseUint(c.QueryParam("cols"), 10, 16)
+	rows, _ := strconv.ParseUint(c.QueryParam("rows"), 10, 16)
+	execID, err := h.containerService.CreateExec(ctx, containerID, containerInternal.ExecOptions{
 		Shell: c.QueryParam("shell"),
 		User:  c.QueryParam("user"),
 		Cols:  uint(cols),
 		Rows:  uint(rows),
 	})
-	return nil
-}
-
-func (h *WebSocketHandler) runContainerExec(ctx context.Context, cancel context.CancelCauseFunc, conn *websocket.Conn, containerID string, opts container.ExecOptions) {
-	started := time.Now()
-
-	execID, err := h.containerService.CreateExec(ctx, containerID, opts)
 	if err != nil {
-		h.writeExecError(ctx, conn, fmt.Errorf("Error creating exec: %w", err)) //nolint:staticcheck // Preserve the existing error message.
-		closeExec(ctx, conn, containerID, "", started, fmt.Errorf("create exec: %w", err))
-		return
+		return nil, err
 	}
-
-	execSession, err := h.containerService.AttachExec(ctx, containerID, execID)
-	if err != nil {
-		h.writeExecError(ctx, conn, fmt.Errorf("Error attaching to exec: %w", err)) //nolint:staticcheck // Preserve the existing error message.
-		closeExec(ctx, conn, containerID, execID, started, fmt.Errorf("attach exec: %w", err))
-		return
-	}
-	cleanup := sync.OnceFunc(func() {
-		slog.DebugContext(ctx, "Cleaning up exec session", "execId", execID, "containerId", containerID, "contextErr", ctx.Err())
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cleanupCancel()
-		if closeErr := execSession.Close(cleanupCtx); closeErr != nil { //nolint:contextcheck
-			slog.WarnContext(ctx, "Failed to clean up exec session", "execId", execID, "error", closeErr)
-		}
-	})
-	defer cleanup()
-	go func() {
-		<-ctx.Done()
-		cleanup()
-	}()
-
-	done := make(chan error, 1)
-	go h.pipeExecOutput(ctx, conn, execSession.Stdout(), done)
-	go h.pipeExecInput(ctx, cancel, conn, execID, execSession.Stdin())
-
-	cause := <-done
-	if ctxCause := context.Cause(ctx); ctxCause != nil {
-		cause = ctxCause
-	}
-	closeExec(ctx, conn, containerID, execID, started, cause)
+	return h.containerService.AttachExec(ctx, containerID, execID)
 }
 
-func (h *WebSocketHandler) writeExecError(ctx context.Context, conn *websocket.Conn, err error) {
-	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	_ = conn.Write(wctx, websocket.MessageText, []byte(err.Error()+"\r\n"))
-}
-
-func closeExec(ctx context.Context, conn *websocket.Conn, containerID, execID string, started time.Time, cause error) {
+func closeTerminal(ctx context.Context, conn *websocket.Conn, containerID, execID string, started time.Time, cause error) {
 	status, reason, level := websocket.StatusNormalClosure, "shell exited", slog.LevelInfo
+	if execID == "" {
+		reason = "detached"
+	}
 	switch {
 	case cause == nil:
-	case wshub.IsExpectedClose(cause):
+	case ws.IsExpectedClose(cause):
 		reason, level = "", slog.LevelDebug
 	case errors.Is(cause, context.Canceled):
 		status, reason = websocket.StatusGoingAway, "server shutting down"
@@ -120,7 +116,7 @@ func closeExec(ctx context.Context, conn *websocket.Conn, containerID, execID st
 		reason = reason[:123]
 	}
 	closeErr := conn.Close(status, reason)
-	slog.Log(ctx, level, "Container exec session ended",
+	slog.Log(ctx, level, "Container terminal session ended",
 		"containerId", containerID,
 		"execId", execID,
 		"status", int(status),
@@ -131,35 +127,7 @@ func closeExec(ctx context.Context, conn *websocket.Conn, containerID, execID st
 	)
 }
 
-func (h *WebSocketHandler) pipeExecOutput(ctx context.Context, conn *websocket.Conn, stdout io.Reader, done chan<- error) {
-	buf := make([]byte, 4096)
-	for {
-		select {
-		case <-ctx.Done():
-			done <- context.Cause(ctx)
-			return
-		default:
-		}
-
-		n, err := stdout.Read(buf)
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				done <- nil
-			} else {
-				done <- fmt.Errorf("exec output read: %w", err)
-			}
-			return
-		}
-		if n > 0 {
-			if writeErr := conn.Write(ctx, websocket.MessageBinary, buf[:n]); writeErr != nil {
-				done <- fmt.Errorf("websocket write: %w", writeErr)
-				return
-			}
-		}
-	}
-}
-
-func (h *WebSocketHandler) pipeExecInput(ctx context.Context, cancel context.CancelCauseFunc, conn *websocket.Conn, execID string, stdin io.Writer) {
+func (h *WebSocketHandler) pipeTerminalInput(ctx context.Context, cancel context.CancelCauseFunc, conn *websocket.Conn, session *containerInternal.TerminalSession) {
 	for {
 		msgType, data, err := conn.Read(ctx)
 		if err != nil {
@@ -172,13 +140,13 @@ func (h *WebSocketHandler) pipeExecInput(ctx context.Context, cancel context.Can
 			Rows uint   `json:"rows"`
 		}
 		if msgType == websocket.MessageText && json.Unmarshal(data, &control) == nil && control.Type == "resize" {
-			if resizeErr := h.containerService.ResizeExec(ctx, execID, control.Cols, control.Rows); resizeErr != nil {
-				slog.DebugContext(ctx, "Failed to resize exec", "execId", execID, "error", resizeErr)
+			if resizeErr := h.containerService.ResizeTerminal(ctx, session, control.Cols, control.Rows); resizeErr != nil {
+				slog.DebugContext(ctx, "Failed to resize terminal", "execId", session.ExecID, "error", resizeErr)
 			}
 			continue
 		}
-		if _, writeErr := stdin.Write(data); writeErr != nil {
-			cancel(fmt.Errorf("exec input write: %w", writeErr))
+		if _, writeErr := session.Stdin.Write(data); writeErr != nil {
+			cancel(fmt.Errorf("terminal input write: %w", writeErr))
 			return
 		}
 	}

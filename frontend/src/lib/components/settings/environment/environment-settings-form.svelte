@@ -6,12 +6,18 @@
 
 	import type { useEnvironmentSettingsScope } from '#lib/hooks/use-environment-settings-scope.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { gitSyncLimitKeys } from '#lib/services/settings-service.js';
 	import type { SettingKey } from '#lib/types/settings.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 
-	import { environmentSettingsSchema, requireTrivyServerUrl, type EnvironmentSettingsValues } from './environment-form-schema';
+	import {
+		environmentSettingsSchema,
+		requireDiskCriticalAboveWarning,
+		requireTrivyServerUrl,
+		type EnvironmentSettingsValues
+	} from './environment-form-schema';
 	import type { EnvironmentSettingsContent } from './tab-props';
 
 	type SettingsFormKey = keyof EnvironmentSettingsValues;
@@ -28,6 +34,14 @@
 		content: Snippet<[EnvironmentSettingsContent, ReturnType<typeof useEnvironmentSettingsScope>]>;
 	} = $props();
 
+	function valueGroups(key: SettingKey) {
+		// Older agents can omit settings they don't support.
+		const supported = scope.entries.filter(
+			({ settings }) => settings.meta[key]?.scope === 'environment' && settings.values[key] !== undefined
+		);
+		return Map.groupBy(supported, ({ settings }) => JSON.stringify(settings.values[key] ?? ''));
+	}
+
 	const { settings, values, formKeys, mixedKeys } = untrack(() => {
 		const settings = scope.settings!;
 		const formKeys = keys.filter((key) => key in settings.values);
@@ -35,13 +49,9 @@
 			settings,
 			values: settings.values,
 			formKeys,
-			mixedKeys: formKeys.filter((key) => key !== 'depotToken' && scope.mixed(key as SettingKey))
+			mixedKeys: formKeys.filter((key) => key !== 'depotToken' && valueGroups(key as SettingKey).size > 1)
 		};
 	});
-
-	const depotConfigured = Boolean(
-		settings.runtime.depotConfigured || (values.depotProjectId?.trim() && values.depotToken?.trim())
-	);
 
 	const blankMixedKeys = mixedKeys.filter(
 		(key) =>
@@ -49,28 +59,60 @@
 			key !== 'trivyNetwork' &&
 			!(environmentSettingsSchema.shape[key] instanceof z.ZodEnum)
 	);
-	const nullMixedKeys = mixedKeys.filter((key) => !blankMixedKeys.includes(key));
+	// An empty Git limit leaves per-sync values in control. Entering the placeholder makes it agent-wide.
+	const nullableKeys = untrack(() =>
+		formKeys.filter((key) => {
+			if (mixedKeys.includes(key)) return !blankMixedKeys.includes(key);
+			const settingKey = key as SettingKey;
+			return (
+				gitSyncLimitKeys.has(settingKey) && scope.entries.some(({ settings }) => settings.meta[settingKey]?.source === 'default')
+			);
+		})
+	);
 
 	const currentSettings = Object.fromEntries(
 		formKeys.map((key) => {
-			if (nullMixedKeys.includes(key)) return [key, null];
+			if (nullableKeys.includes(key)) return [key, null];
 			if (blankMixedKeys.includes(key) || key === 'depotToken') return [key, Array.isArray(values[key as SettingKey]) ? [] : ''];
-			if (key === 'buildProvider' && !depotConfigured) return [key, 'local'];
 			return [key, values[key as SettingKey]];
 		})
 	) as EnvironmentSettingsValues;
 
 	const schema = environmentSettingsSchema
 		.pick(Object.fromEntries(formKeys.map((key) => [key, true] as const)) as Partial<Record<SettingsFormKey, true>>)
-		.extend(Object.fromEntries(nullMixedKeys.map((key) => [key, environmentSettingsSchema.shape[key].nullable()])))
+		.extend(Object.fromEntries(nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key]).default(null)])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
+			requireDiskCriticalAboveWarning(
+				data,
+				scope.entries.map((entry) => entry.settings.values),
+				ctx
+			);
+			if (data['buildProvider'] !== 'depot') return;
+			const projectId = data['depotProjectId'];
+			const token = data['depotToken'];
+			const keepProjects =
+				mixedKeys.includes('depotProjectId') && scope.entries.every((entry) => entry.settings.values.depotProjectId?.trim());
+			if (!(typeof projectId === 'string' && projectId.trim()) && !keepProjects)
+				ctx.addIssue({ code: 'custom', path: ['depotProjectId'], message: m.common_required() });
+			if (
+				!(typeof token === 'string' && token.trim()) &&
+				!scope.entries.every(({ settings }) => settings.values.depotToken?.trim())
+			)
+				ctx.addIssue({ code: 'custom', path: ['depotToken'], message: m.common_required() });
 		}) as unknown as typeof environmentSettingsSchema;
 
 	const { formInputs } = createSettingsForm({
 		schema,
 		currentSettings,
-		onSave: (data) => scope.save(changedFields(currentSettings, data)),
+		onSave: (data) => {
+			const changes = changedFields(currentSettings, data);
+			if (data.buildProvider !== 'depot') {
+				delete changes.depotProjectId;
+				delete changes.depotToken;
+			}
+			return scope.save(changes);
+		},
 		onReset: () => toast.info(m.changes_reset()),
 		readOnly: untrack(() => readOnly)
 	});
@@ -79,8 +121,8 @@
 		const formKey = key as SettingsFormKey;
 		if (!mixedKeys.includes(formKey) || JSON.stringify(formInputs[formKey]?.value) !== JSON.stringify(currentSettings[formKey]))
 			return undefined;
-		return [...Map.groupBy(scope.entries, (entry) => JSON.stringify(entry.settings.values[key]))].map(([, entries]) => {
-			const value = entries[0]!.settings.values[key];
+		return [...valueGroups(key).values()].map((entries) => {
+			const value = entries[0]!.settings.values[key] ?? '';
 			let label = String(value ?? '') || m.not_set();
 			if (typeof value === 'boolean') label = value ? m.common_enabled() : m.common_disabled();
 			if (Array.isArray(value)) label = value.map((entry) => entry.path).join(', ') || m.not_set();

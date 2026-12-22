@@ -18,7 +18,7 @@ import (
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/types/v3"
 )
 
@@ -214,7 +214,7 @@ func seedUpgradeResults(requested []string, manager UpgradeJobResult, remotes []
 		return len(requested) == 0 || slices.Contains(requested, id)
 	}
 	results := make(UpgradeJobResults, 0, len(remotes)+1)
-	if wanted(environment.LocalEnvironmentID) {
+	if wanted(environmentInternal.LocalEnvironmentID) {
 		results = append(results, manager)
 	}
 	for _, remote := range remotes {

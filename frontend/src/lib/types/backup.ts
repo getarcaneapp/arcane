@@ -94,6 +94,25 @@ export type SystemBackupRecoveryKey = {
 	recoveryKey: string;
 };
 
+export type RecoveryKeyCheckStatus = 'valid' | 'invalid' | 'missing' | 'error';
+
+export type BackupRepositoryKind = 'system' | 'volumes';
+
+export type BackupRepositoryKeyCheck = {
+	kind: BackupRepositoryKind;
+	destination: 'local' | 's3';
+	s3DestinationId?: string;
+	s3DestinationName?: string;
+	instanceId?: string;
+	status: RecoveryKeyCheckStatus;
+	error?: string;
+	snapshots: number;
+};
+
+export type SystemBackupRecoveryKeyCheck = {
+	repositories: BackupRepositoryKeyCheck[];
+};
+
 export type CreateSystemBackupRequest = {
 	destination?: SystemBackupDestination;
 	s3DestinationId?: string;
@@ -175,6 +194,24 @@ export type SystemVolumeBackupHistoryEntry = {
 	resourceId?: string;
 	resourceMissing?: boolean;
 	size: number;
+};
+
+export type BackupRepositoryStats = {
+	updatedAt: string;
+	id: string;
+	kind: BackupRepositoryKind;
+	destination: 'local' | 's3';
+	s3DestinationId?: string;
+	s3DestinationName?: string;
+	snapshotCount: number;
+	storedBytes: number;
+	rawBytes: number;
+	logicalBytes: number;
+};
+
+export type BackupStorageStats = {
+	lastBackup?: SystemVolumeBackupHistoryEntry;
+	repositories: BackupRepositoryStats[];
 };
 
 export type BackupRunAccepted = {

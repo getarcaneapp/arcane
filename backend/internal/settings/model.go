@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
@@ -21,6 +20,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/pkg/validation"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -41,8 +41,8 @@ type (
 		valueType           string
 		scope               SettingScope
 		values              []string
-		min                 mo.Option[float64]
-		max                 mo.Option[float64]
+		min                 kit.Option[float64]
+		max                 kit.Option[float64]
 		index               int
 		position            int
 		isPublic            bool
@@ -60,6 +60,8 @@ type (
 		FollowProjectSymlinks                 SettingVariable `key:"followProjectSymlinks" default:"false" meta:"label=Follow Project Symlinks;type=boolean;keywords=projects,symlink,symlinks,symbolic links,compose,directory,discovery;category=storage;description=Treat symlinked child directories inside the projects directory as Docker Compose projects"`
 		SwarmStackSourcesDirectory            SettingVariable `key:"swarmStackSourcesDirectory" default:"/app/data/swarm/sources" meta:"label=Swarm Stack Sources Directory;type=text;keywords=swarm,stacks,stack,source,sources,directory,path,folder,location,storage,compose,env;category=storage;description=Configure where swarm stack source files are stored"`
 		DiskUsagePath                         SettingVariable `key:"diskUsagePath" default:"/app/data/projects" meta:"label=Disk Usage Path;type=text;keywords=disk,usage,path,storage,folder,files;category=storage;description=Path used for disk usage calculations"`
+		DashboardDiskWarningPercent           SettingVariable `key:"dashboardDiskWarningPercent,authrequired" default:"85" meta:"label=Dashboard Disk Warning Threshold;type=integer;min=0;max=100;keywords=disk,usage,warning,threshold,dashboard,attention,full,storage;category=storage;description=Disk usage percentage that lists the environment as a warning in the dashboard Needs attention list. Set 0 to disable."`
+		DashboardDiskCriticalPercent          SettingVariable `key:"dashboardDiskCriticalPercent,authrequired" default:"95" meta:"label=Dashboard Disk Critical Threshold;type=integer;min=0;max=100;keywords=disk,usage,critical,threshold,dashboard,attention,full,storage;category=storage;description=Disk usage percentage that lists the environment as critical in the dashboard Needs attention list. Set 0 to disable."`
 		BaseServerURL                         SettingVariable `key:"baseServerUrl,authrequired" default:"http://localhost" meta:"label=Base Server URL;type=text;keywords=base,url,server,domain,host,endpoint,address,link;category=docker;description=Set the base URL for the application" catmeta:"id=docker;title=Docker;icon=database;url=/settings/docker;description=Configure Docker defaults, image registries, and scheduled prune options"`
 		EnableGravatar                        SettingVariable `key:"enableGravatar,authrequired" default:"false" meta:"label=Enable Gravatar;type=boolean;keywords=gravatar,avatar,profile,picture,image,user,photo;category=users;description=Enable Gravatar profile pictures for users"`
 		AvatarMaxUploadSizeMb                 SettingVariable `key:"avatarMaxUploadSizeMb,authrequired,manager" default:"2" meta:"label=Avatar Max Upload Size (MB);type=integer;min=1;max=50;keywords=avatar,profile,picture,upload,size,limit,maximum,image,user,photo,mb;category=users;description=Maximum size in MB for profile picture uploads"`
@@ -70,6 +72,7 @@ type (
 		FrontendCacheMinutes                  SettingVariable `key:"frontendCacheMinutes,public,manager" default:"10" meta:"label=Cached Data Lifetime;type=integer;min=1;max=120;keywords=cache,cached,data,lifetime,navigation,instant,browser,frontend,minutes;category=internal;description=Minutes the browser keeps page data after leaving the page"`
 		EnvironmentHealthInterval             SettingVariable `key:"environmentHealthInterval" default:"*/2 * * * *" meta:"label=Environment Health Check Interval;type=cron;keywords=environment,health,check,interval,frequency,heartbeat,status,monitoring,uptime,jobs,schedule;description=How often to check environment connectivity (cron expression)" catmeta:"id=jobschedule;title=Automations;icon=jobs;url=/settings/automations;description=Configure how often Arcane background jobs run"`
 		AutoUpdate                            SettingVariable `key:"autoUpdate" default:"false" meta:"label=Auto Update;type=boolean;keywords=auto,update,automatic,upgrade,refresh,restart,deploy;category=internal;description=Automatically update containers when new images are available"`
+		PruneAfterUpdating                    SettingVariable `key:"pruneAfterUpdating" default:"false" meta:"label=Prune after updating;type=boolean;keywords=prune,update,image,remove,cleanup;category=internal;description=Remove the old image after a successful update if nothing else uses it."`
 		AutoUpdateInterval                    SettingVariable `key:"autoUpdateInterval" default:"0 0 * * *" meta:"label=Auto Update Interval;type=cron;keywords=auto,update,interval,frequency,schedule,automatic,timing;category=internal;description=How often to check for automatic updates (cron expression)"`
 		AutoUpdateDelay                       SettingVariable `key:"autoUpdateDelay" default:"0" meta:"label=Auto Update Delay;type=integer;min=0;max=8760;keywords=auto,update,delay,hours,wait,age,supply,chain,security,quarantine;category=internal;description=Hours a new image must be available before auto-update applies it (0 = immediately)"`
 		AutoUpdateMode                        SettingVariable `key:"autoUpdateMode" default:"exclude" meta:"label=Auto Update Mode;type=select;values=exclude|include;keywords=auto,update,mode,include,exclude,opt,in,only,list;category=internal;description=exclude updates every container except the listed ones. include only updates the listed containers and those labelled com.getarcaneapp.arcane.updater=true"`
@@ -85,9 +88,21 @@ type (
 		UpgradeLogRetentionDays               SettingVariable `key:"upgradeLogRetentionDays" default:"3" meta:"label=Upgrade Log Retention;type=integer;min=0;max=3650;keywords=upgrade,logs,retention,days,cleanup;category=activity;description=Delete upgrade log files older than this many days. Cleanup runs hourly. Set 0 to keep logs indefinitely."`
 		UpgradeMaxParallelAgents              SettingVariable `key:"upgradeMaxParallelAgents,manager" default:"4" meta:"label=Parallel Agent Upgrades;type=integer;min=1;max=16;keywords=upgrade,update,all,agents,environments,parallel,concurrency,limit;category=internal;description=Maximum remote environments upgraded at once by Update all. The manager always upgrades last."`
 		ActivityHistoryMaxEntries             SettingVariable `key:"activityHistoryMaxEntries" default:"1000" meta:"label=Activity History Limit;type=integer;min=0;keywords=activity,history,limit,entries,count,cleanup,background,tasks;category=activity;description=Maximum completed Activity Center entries to keep per environment. Set 0 to disable count-based cleanup."`
+		MetricsEnabled                        SettingVariable `key:"metricsEnabled,public" default:"true" meta:"label=Metrics History;type=boolean;keywords=metrics,history,monitoring,cpu,memory,disk,network,load,charts;category=metrics;description=Record host, container, and project resource usage for the historical metrics charts" catmeta:"id=metrics;title=Metrics;icon=metrics;url=/settings/metrics;description=Configure resource history, sampling, and alerts"`
+		MetricsSampleInterval                 SettingVariable `key:"metricsSampleInterval" default:"30" meta:"label=Metrics Sample Interval;type=integer;min=10;max=3600;keywords=metrics,history,sample,interval,seconds,monitoring;category=metrics;description=Seconds between metrics samples"`
+		MetricsRetentionDays                  SettingVariable `key:"metricsRetentionDays" default:"7" meta:"label=Metrics Retention;type=integer;min=1;max=90;keywords=metrics,history,retention,days,cleanup,monitoring;category=metrics;description=Delete metrics samples older than this many days"`
+		MetricsAlertsEnabled                  SettingVariable `key:"metricsAlertsEnabled" default:"false" meta:"label=Metrics Alerts;type=boolean;keywords=metrics,alerts,threshold,notifications,cpu,memory,disk,monitoring;category=metrics;description=Notify when host CPU, memory, or disk usage stays above its threshold, and again when it recovers"`
+		MetricsAlertCPUPercent                SettingVariable `key:"metricsAlertCpuPercent" default:"90" meta:"label=CPU Alert Threshold;type=integer;min=0;max=100;keywords=metrics,alerts,threshold,cpu;category=metrics;description=CPU usage percentage that triggers an alert. Set 0 to disable."`
+		MetricsAlertMemoryPercent             SettingVariable `key:"metricsAlertMemoryPercent" default:"90" meta:"label=Memory Alert Threshold;type=integer;min=0;max=100;keywords=metrics,alerts,threshold,memory,ram;category=metrics;description=Memory usage percentage that triggers an alert. Set 0 to disable."`
+		MetricsAlertDiskPercent               SettingVariable `key:"metricsAlertDiskPercent" default:"90" meta:"label=Disk Alert Threshold;type=integer;min=0;max=100;keywords=metrics,alerts,threshold,disk,storage;category=metrics;description=Disk usage percentage that triggers an alert. Set 0 to disable."`
+		MetricsAlertCPUTemperature            SettingVariable `key:"metricsAlertCpuTemperature" default:"75" meta:"label=CPU Temperature Alert Threshold;type=integer;min=0;max=150;keywords=metrics,alerts,threshold,cpu,temperature;category=metrics;description=CPU temperature in Celsius that triggers an alert. Set 0 to disable."`
+		MetricsAlertDurationMinutes           SettingVariable `key:"metricsAlertDurationMinutes" default:"5" meta:"label=Alert Duration;type=integer;min=1;max=1440;keywords=metrics,alerts,duration,minutes,sustained;category=metrics;description=Minutes a metric must stay above its threshold before alerting"`
 		MaxConcurrentActivities               SettingVariable `key:"maxConcurrentActivities" default:"5" meta:"label=Concurrent Activity Limit;type=integer;min=0;keywords=activity,concurrency,limit,queue,parallel,bulk,background,tasks;category=activity;description=Maximum long-running activities per environment before new ones queue. Set 0 for unlimited."`
 		AutoInjectEnv                         SettingVariable `key:"autoInjectEnv" default:"false" meta:"label=Auto Inject Env Variables;type=boolean;keywords=auto,inject,env,environment,variables,interpolation;category=docker;description=Automatically inject project .env variables into all containers"`
+		ComposeHistoryLimit                   SettingVariable `key:"composeHistoryLimit" default:"10" meta:"label=Compose History Limit;type=integer;min=0;max=100;keywords=compose,projects,history,revisions,limit;category=docker;description=Maximum number of Compose file revisions to keep per project. Set to 0 to disable history."`
 		DefaultDeployPullPolicy               SettingVariable `key:"defaultDeployPullPolicy" default:"missing" meta:"label=Default Deploy Pull Policy;type=select;values=missing|always|never;keywords=deploy,pull,policy,compose,up,missing,always;category=docker;description=Default image pull policy when deploying projects"`
+		ToolsImageVersion                     SettingVariable `key:"toolsImageVersion" default:"latest" meta:"label=Tools Image Version;type=text;keywords=tools,image,version,tag,helper;category=docker;description=Version of the Arcane tools helper image"`
+		ToolsImageAlwaysPull                  SettingVariable `key:"toolsImageAlwaysPull" default:"false" meta:"label=Always Pull Tools Image;type=boolean;keywords=tools,image,pull,cache,helper;category=docker;description=Pull the selected tools image even when it exists locally"`
 		ToolsImageRegistry                    SettingVariable `key:"toolsImageRegistry" default:"ghcr.io" meta:"label=Tools Image Registry;type=select;values=ghcr.io|docker.io;keywords=tools,image,registry,ghcr,docker,hub,helper,volume;category=docker;description=Container registry used to pull the Arcane tools helper image"`
 		UpdateCheckRegistry                   SettingVariable `key:"updateCheckRegistry" default:"auto" meta:"label=Update Check Registry;type=select;values=auto|ghcr.io|docker.io|public.ecr.aws;keywords=update,check,registry,ghcr,docker,hub,ecr,self,image,digest;category=docker;description=Registry queried when checking whether the Arcane image has a newer digest"`
 		ScheduledPruneEnabled                 SettingVariable `key:"scheduledPruneEnabled" default:"false" meta:"label=Scheduled Prune Enabled;type=boolean;keywords=prune,cleanup,maintenance,schedule,automatic;category=internal;description=Enable scheduled pruning of unused Docker resources"`
@@ -127,6 +142,9 @@ type (
 		DockerHost                            SettingVariable `key:"dockerHost,authrequired" env:"DOCKER_HOST" default:"unix:///var/run/docker.sock" meta:"label=Docker Host;type=text;keywords=docker,host,daemon,socket,unix,remote;category=internal;description=URI for Docker daemon"`
 		BuildProvider                         SettingVariable `key:"buildProvider,authrequired" default:"local" meta:"label=Build Provider;type=select;values=local|depot;keywords=build,buildkit,depot,provider,remote,local;category=build;description=Default build provider (local or depot)" catmeta:"id=build;title=Build;icon=code;url=/settings/builds;description=Configure BuildKit and Depot build settings"`
 		BuildHistoryRetentionDays             SettingVariable `key:"buildHistoryRetentionDays,authrequired" default:"30" meta:"label=Build History Retention;type=integer;min=0;keywords=build,history,retention,days,cleanup,image;category=build;description=Delete completed and failed image build records older than this many days. Set 0 to disable age-based cleanup."`
+		BuildDefaultPlatforms                 SettingVariable `key:"buildDefaultPlatforms,authrequired" default:"" meta:"label=Default Platforms;type=text;keywords=build,platforms,architecture;category=build;description=Comma-separated target platforms for manual builds"`
+		BuildDefaultPull                      SettingVariable `key:"buildDefaultPull,authrequired" default:"false" meta:"label=Pull Base Images;type=boolean;keywords=build,pull;category=build;description=Pull base images by default for manual builds"`
+		BuildDefaultNoCache                   SettingVariable `key:"buildDefaultNoCache,authrequired" default:"false" meta:"label=No Cache;type=boolean;keywords=build,cache;category=build;description=Disable layer caching by default for manual builds"`
 		BuildsDirectory                       SettingVariable `key:"buildsDirectory,authrequired" default:"/builds" meta:"label=Builds Directory;type=text;keywords=builds,directory,path,workspace,context;category=build;description=Root directory for manual build workspaces"`
 		BuildTimeout                          SettingVariable `key:"buildTimeout" default:"1800" meta:"label=Build Timeout;type=integer;min=0;keywords=build,timeout,seconds,buildkit;category=build;description=Timeout for BuildKit builds in seconds"`
 		DepotProjectId                        SettingVariable `key:"depotProjectId,authrequired" default:"" meta:"label=Depot Project ID;type=text;keywords=depot,project,id,build,provider;category=build;description=Depot project identifier"`
@@ -140,6 +158,8 @@ type (
 		AuthPasswordRequireSymbol             SettingVariable `key:"authPasswordRequireSymbol,authrequired,manager" default:"true" meta:"label=Require Symbol;type=boolean;keywords=password,policy,symbol,special,character,complexity,security;category=authentication;description=Require at least one symbol in passwords"`
 		HstsEnabled                           SettingVariable `key:"hstsEnabled,manager" default:"false" meta:"label=HTTP Strict Transport Security;type=boolean;keywords=hsts,strict,transport,security,https,tls,header;category=authentication;description=Send the Strict-Transport-Security header on HTTPS responses"`
 		FeatureVulnerabilityManagementEnabled SettingVariable `key:"featureVulnerabilityManagementEnabled,public" default:"true" meta:"label=Vulnerability management;type=boolean;keywords=features,vulnerability,security,scan,enable,disable;category=general;description=Enable vulnerability management for this environment. Disabling retains reports and configuration and leaves standalone image patching available"`
+		DockerDiskUsageEnabled                SettingVariable `key:"dockerDiskUsageEnabled,public" default:"true" meta:"label=Docker Disk Usage;type=boolean;keywords=features,docker,disk,usage,volume,prune;category=general;description=Calculate reclaimable space and volume sizes. Defaults to off on QNAP Docker"`
+		ContainerStatsEnabled                 SettingVariable `key:"containerStatsEnabled,public" default:"true" meta:"label=Container Stats;type=boolean;keywords=features,container,stats,cpu,memory,network;category=general;description=Collect container resource usage for live views and metrics. Defaults to off on QNAP Docker"`
 		FeatureSwarmEnabled                   SettingVariable `key:"featureSwarmEnabled,public" default:"false" meta:"label=Docker Swarm;type=boolean;keywords=features,swarm,cluster,stacks,services,nodes,enable,disable;category=general;description=Show Docker Swarm for this environment. An active swarm cluster keeps it enabled"`
 		VulnerabilityScanEnabled              SettingVariable `key:"vulnerabilityScanEnabled" default:"false" meta:"label=Scheduled Vulnerability Scan;type=boolean;keywords=vulnerability,scan,security,trivy,schedule,automatic,cve;category=security;description=Enable scheduled vulnerability scanning of all Docker images" catmeta:"id=security;title=Security;icon=shield;url=/settings/security;description=Configure vulnerability scanning and runtime security settings"`
 		VulnerabilityScanInterval             SettingVariable `key:"vulnerabilityScanInterval" default:"0 0 * * *" meta:"label=Vulnerability Scan Interval;type=cron;keywords=vulnerability,scan,interval,schedule,frequency,trivy,cve;category=security;description=How often to run scheduled vulnerability scans (cron expression)"`
@@ -166,8 +186,13 @@ type (
 		ImagePatchSuffix                      SettingVariable `key:"imagePatchSuffix" default:"patched" meta:"label=Patched Image Tag Suffix;type=text;keywords=patch,copa,copacetic,image,tag,suffix,vulnerability,security;category=security;description=Suffix appended to the source tag when patching an image"`
 		ImagePatchTimeoutSec                  SettingVariable `key:"imagePatchTimeoutSec" default:"600" meta:"label=Image Patch Timeout (seconds);type=integer;min=0;keywords=patch,copa,copacetic,image,timeout,seconds,buildkit,security;category=security;description=Timeout for a single image patch operation in seconds"`
 		ImagePatchAllPlatforms                SettingVariable `key:"imagePatchAllPlatforms" default:"false" meta:"label=Patch All Platforms;type=boolean;keywords=patch,copa,copacetic,image,platform,architecture,multi,arch,security;category=security;description=Patch every platform in a multi-platform image instead of only the platform this server runs on"`
-		ImageAutoPatchEnabled                 SettingVariable `key:"imageAutoPatchEnabled" default:"false" meta:"label=Scheduled Image Patching;type=boolean;keywords=patch,copa,copacetic,image,automatic,schedule,vulnerability,security,cve;category=security;description=Automatically patch images whose latest vulnerability scan found fixable OS package vulnerabilities"`
-		ImageAutoPatchInterval                SettingVariable `key:"imageAutoPatchInterval" default:"0 3 * * *" meta:"label=Image Patch Interval;type=cron;keywords=patch,copa,copacetic,image,interval,schedule,frequency,cron,security;category=security;description=How often to run scheduled image patching (cron expression)"`
+		ImageAutoPatchEnabled                 SettingVariable `key:"imageAutoPatchEnabled" default:"false" meta:"label=Scheduled Image Patching;type=boolean;keywords=patch,copa,copacetic,image,automatic,schedule,vulnerability,security,cve;category=jobschedule;description=Automatically patch images whose latest vulnerability scan found fixable OS package vulnerabilities"`
+		ImageAutoPatchRefresh                 SettingVariable `key:"imageAutoPatchRefresh" default:"false" meta:"label=Refresh Upstream Images;type=boolean;keywords=patch,image,upstream;category=jobschedule;description=Check recorded patch sources for upstream changes before scheduled patching"`
+		ImageAutoPatchDeploy                  SettingVariable `key:"imageAutoPatchDeploy" default:"false" meta:"label=Deploy Patched Images;type=boolean;keywords=patch,image,compose;category=jobschedule;description=Deploy verified scheduled patches to running containers and Compose services"`
+		ImageAutoPatchApproval                SettingVariable `key:"imageAutoPatchApproval" default:"false" meta:"label=Require Patch Approval;type=boolean;keywords=patch,image,approve;category=jobschedule;description=Wait for approval before deploying verified images"`
+		ImageAutoPatchProjects                SettingVariable `key:"imageAutoPatchProjects" default:"{}" meta:"label=Project Patch Policies;type=text;keywords=patch,image,project;category=jobschedule;description=Deployment policy overrides by Compose project name"`
+		ImageAutoPatchSources                 SettingVariable `key:"imageAutoPatchSources" default:"" meta:"label=Patch Automation Sources;type=text;keywords=patch,image,upstream;category=jobschedule;description=Comma-separated source image references for automatic refresh and deployment"`
+		ImageAutoPatchInterval                SettingVariable `key:"imageAutoPatchInterval" default:"0 3 * * *" meta:"label=Image Patch Interval;type=cron;keywords=patch,copa,copacetic,image,interval,schedule,frequency,cron,security;category=jobschedule;description=How often to run scheduled image patching (cron expression)"`
 		LifecycleEnabled                      SettingVariable `key:"lifecycleEnabled,authrequired" default:"false" meta:"label=Enable Lifecycle Hooks;type=boolean;keywords=lifecycle,hook,hooks,pre-deploy,script,gitops,sops,secrets;category=security;description=Allow GitOps syncs to configure pre-deploy lifecycle scripts. Disabled by default because scripts are repo-trusted code that runs on every deploy"`
 		LifecycleDefaultRunnerImage           SettingVariable `key:"lifecycleDefaultRunnerImage,authrequired" default:"alpine:latest" meta:"label=Lifecycle Hook Runner Image;type=text;keywords=lifecycle,hook,runner,image,container,pre-deploy,script,gitops;category=security;description=Default container image used to run GitOps pre-deploy lifecycle scripts when a sync does not override it"`
 		LifecycleMaxTimeoutSec                SettingVariable `key:"lifecycleMaxTimeoutSec" default:"300" meta:"label=Lifecycle Hook Max Timeout (seconds);type=integer;min=0;keywords=lifecycle,hook,timeout,seconds,limit,maximum,script,pre-deploy;category=security;description=Maximum allowed timeout for lifecycle scripts in seconds"`
@@ -205,6 +230,9 @@ type (
 		LdapAttributeGroupMember              SettingVariable `key:"ldapAttributeGroupMember,manager" default:"member" meta:"label=LDAP Group Member Attribute;type=text;keywords=ldap,attribute,group,member,memberuid;category=authentication;description=Group attribute that lists its members"`
 		LdapAttributeGroupName                SettingVariable `key:"ldapAttributeGroupName,manager" default:"" meta:"label=LDAP Group Name Attribute;type=text;keywords=ldap,attribute,group,name,cn;category=authentication;description=Group attribute matched against role mappings"`
 		LdapSoftDeleteUsers                   SettingVariable `key:"ldapSoftDeleteUsers,manager" default:"true" meta:"label=LDAP Soft Delete Users;type=boolean;keywords=ldap,soft,delete,disable,users,removed;category=authentication;description=Disable users removed from the directory instead of deleting them"`
+		ScimEnabled                           SettingVariable `key:"scimEnabled,authrequired,manager" default:"false" meta:"label=SCIM Provisioning;type=boolean;keywords=scim,provisioning,okta,entra,azure,authentik,keycloak,sync,users,idp;category=authentication;description=Let an identity provider create, update, deactivate, and delete users over SCIM 2.0"`
+		ProviderRefreshEnabled                SettingVariable `key:"providerRefreshEnabled,manager" default:"true" meta:"label=Scheduled Provider Refresh;type=boolean;keywords=secret,provider,refresh,schedule,infisical,vault,doppler,rotate;category=internal;description=Refetch secret provider values on a schedule"`
+		ProviderRefreshInterval               SettingVariable `key:"providerRefreshInterval,manager" default:"0 * * * *" meta:"label=Provider Refresh Interval;type=cron;keywords=secret,provider,refresh,interval,schedule,cron;category=internal;description=How often to refetch secret provider values (cron expression)"`
 		LdapSyncInterval                      SettingVariable `key:"ldapSyncInterval,manager" default:"0 * * * *" meta:"label=LDAP Sync Interval;type=cron;keywords=ldap,sync,interval,schedule,cron;category=authentication;description=How often to sync users from LDAP (cron expression)"`
 		NotificationsCategoryPlaceholder      SettingVariable `key:"notificationsCategory,internal" default:"" meta:"label=Notifications;type=internal;keywords=notifications,alerts,email,discord,webhooks,events,messages;category=notifications;description=Configure notification providers and alerts" catmeta:"id=notifications;title=Notifications;icon=bell;url=/system/notifications;description=Configure email and Discord notifications for container and image updates"`
 
@@ -340,8 +368,8 @@ func buildSettingsFieldCache() {
 			envName:             EnvName(key, field.Tag.Get("env")),
 			defaultValue:        field.Tag.Get("default"),
 			valueType:           cmp.Or(metaTag["type"], "text"),
-			min:                 kit.Ternary(minErr == nil, mo.Some(minValue), mo.None[float64]()),
-			max:                 kit.Ternary(maxErr == nil, mo.Some(maxValue), mo.None[float64]()),
+			min:                 kit.Ternary(minErr == nil, kit.Some(minValue), kit.None[float64]()),
+			max:                 kit.Ternary(maxErr == nil, kit.Some(maxValue), kit.None[float64]()),
 			values:              kit.TrimNonEmpty(strings.Split(metaTag["values"], "|")),
 			isPublic:            slices.Contains(attrList, "public"),
 			isVisibleToNonAdmin: slices.Contains(attrList, "public") || slices.Contains(attrList, "authrequired"),
@@ -394,6 +422,8 @@ func validateValue(meta settingFieldMeta, value string) error {
 	}
 
 	switch {
+	case meta.key == "toolsImageVersion" && value != "latest" && !volumes.IsToolsVersion(value):
+		return invalid("%s must be latest or a release version", meta.key)
 	case meta.valueType == "boolean" && value != "true" && value != "false":
 		return invalid("%s must be true or false", meta.key)
 	case meta.valueType == "cron" && value != "" && cronErr != nil:
@@ -412,6 +442,14 @@ func validateValue(meta settingFieldMeta, value string) error {
 		return invalid("%s must be at most %g", meta.key, meta.max.MustGet())
 	default:
 		return nil
+	}
+}
+
+func (s *Settings) ToolsImage() volumes.ToolsImage {
+	return volumes.ToolsImage{ //exhaustruct:enforce
+		Registry:   s.ToolsImageRegistry.Value,
+		Version:    s.ToolsImageVersion.Value,
+		AlwaysPull: s.ToolsImageAlwaysPull.IsTrue(),
 	}
 }
 

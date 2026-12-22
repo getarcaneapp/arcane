@@ -25,23 +25,35 @@
 	import { TrashIcon, NotificationsIcon, TagIcon, EnvironmentsIcon, UserIcon, EventsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { permissionsManifestQuery } from '#lib/query/roles.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Event } from '#lib/types/event.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { canReachAccessSurface } from '#lib/utils/access-policy.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import { resourceTypes } from '../../quick-search-resources';
+
 	let {
 		events,
+		loading,
+		error,
+		onRetry,
 		selectedIds = $bindable(),
 		requestOptions = $bindable()
 	}: {
 		events: Paginated<Event>;
+		loading: boolean;
+		/** Set when the current page could not be loaded at all. */
+		error: Error | null;
+		onRetry: () => Promise<unknown>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 	} = $props();
@@ -71,6 +83,34 @@
 				}
 			}
 		});
+	}
+
+	// Other event resource types store IDs that do not match a detail route.
+	const linkedResourceTypes = new Set(['container', 'project', 'image', 'volume', 'network']);
+
+	function resourceHref(item: Event): string | null {
+		const type = item.resourceType ? resourceTypes[item.resourceType] : undefined;
+		const user = userStore.current;
+		if (!type || !user || !item.resourceId || !item.environmentId || !linkedResourceTypes.has(item.resourceType ?? ''))
+			return null;
+		if (item.type.endsWith('.delete')) return null;
+		// Image events may store a repo@digest reference, which is not an image detail ID.
+		if (item.resourceType === 'image' && !item.resourceId.startsWith('sha256:')) return null;
+		const accessManifest = queryClient.getQueryData(permissionsManifestQuery().queryKey);
+		if (
+			accessManifest?.accessSurfaces?.length &&
+			!type.accessSurfaces.some((s) => canReachAccessSurface(accessManifest, s, user, item.environmentId))
+		)
+			return null;
+		return type.href(
+			{
+				type: item.resourceType ?? '',
+				id: item.resourceId,
+				name: item.resourceName ?? item.resourceId,
+				environmentId: item.environmentId
+			},
+			{ user, accessManifest }
+		);
 	}
 
 	function environmentName(environmentId: string): string {
@@ -143,13 +183,13 @@
 {/snippet}
 
 {#snippet SeverityCell({ value }: { value: unknown })}
-	{@const severity = String(value ?? 'info')}
+	{const severity = $derived(String(value ?? 'info'))}
 	<Badge variant={eventSeverityVariant(severity)} minWidth="20">{eventSeverityLabel(severity)}</Badge>
 {/snippet}
 
 {#snippet TypeCell({ value }: { value: unknown })}
-	{@const type = String(value ?? '')}
-	{@const TypeIcon = eventTypeIcon(type)}
+	{const type = $derived(String(value ?? ''))}
+	{const TypeIcon = $derived(eventTypeIcon(type))}
 	<div class="flex min-w-0 items-center gap-2">
 		<TypeIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 		<span class="text-sm whitespace-nowrap" title={type}>{eventTypeLabel(type)}</span>
@@ -157,9 +197,16 @@
 {/snippet}
 
 {#snippet ResourceCell({ item }: { item: Event })}
+	{const href = $derived(resourceHref(item))}
 	{#if item.resourceName || item.resourceType}
 		<div class="min-w-0">
-			<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
+			{#if href}
+				<a class="block truncate text-sm font-medium hover:underline" title={item.resourceName} {href}>
+					{item.resourceName ?? item.resourceId}
+				</a>
+			{:else}
+				<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
+			{/if}
 			{#if item.resourceType}
 				<p class="text-xs text-muted-foreground capitalize">{item.resourceType}</p>
 			{/if}
@@ -206,6 +253,7 @@
 			variant: eventSeverityIconVariant(item.severity)
 		})}
 		title={(item: Event) => item.title}
+		href={(item: Event) => resourceHref(item) ?? undefined}
 		subtitle={(item: Event) => ((mobileFieldVisibility['timestamp'] ?? true) ? formatRelativeTime(item.timestamp) : null)}
 		badges={[
 			(item: Event) =>
@@ -273,6 +321,9 @@
 <ArcaneTable
 	persistKey="arcane-events-table"
 	items={events}
+	{loading}
+	refreshError={error}
+	{onRetry}
 	bind:requestOptions
 	bind:selectedIds
 	bind:mobileFieldVisibility
@@ -284,6 +335,16 @@
 	expandedRowContent={ExpandedEvent}
 >
 	{#snippet emptyState()}
-		<EmptyState icon={EventsIcon} title={m.no_events_yet()} description={m.events_appear_as_they_happen()} />
+		{#if error}
+			<EmptyState
+				icon={EventsIcon}
+				title={m.common_load_failed({ resource: m.events_title() })}
+				description={extractApiErrorMessage(error)}
+				actionLabel={m.common_retry()}
+				onAction={onRetry}
+			/>
+		{:else}
+			<EmptyState icon={EventsIcon} title={m.no_events_yet()} description={m.events_appear_as_they_happen()} />
+		{/if}
 	{/snippet}
 </ArcaneTable>

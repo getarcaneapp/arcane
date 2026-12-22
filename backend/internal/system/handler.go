@@ -8,7 +8,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"kit.getarcane.app/docker/convert"
-	converttypes "kit.getarcane.app/docker/convert/types"
 
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -66,6 +65,15 @@ func (h *SystemHandler) GetDockerInfo(ctx context.Context, input *types.Environm
 	return &GetDockerInfoOutput{Body: info}, nil
 }
 
+func (h *SystemHandler) GetHostTemperatures(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[types.HostTemperatures], error) {
+	return &handlerutil.Out[types.HostTemperatures]{
+		Body: types.ApiResponse[types.HostTemperatures]{
+			Success: true,
+			Data:    h.systemService.host.Temperatures(ctx),
+		},
+	}, nil
+}
+
 func (h *SystemHandler) RunContainersAction(ctx context.Context, input *ContainersActionInput) (*handlerutil.Out[types.ContainerActionResult], error) {
 	action := map[string]containersAction{
 		"startall": {
@@ -95,9 +103,9 @@ func (h *SystemHandler) RunContainersAction(ctx context.Context, input *Containe
 }
 
 func (h *SystemHandler) ConvertDockerRun(ctx context.Context, input *ConvertDockerRunInput) (*ConvertDockerRunOutput, error) {
-	result, err := convert.Convert(input.Body.DockerRunCommand, converttypes.Options{})
+	result, err := convert.Convert(input.Body.DockerRunCommand, convert.Options{})
 	if err != nil {
-		if errors.Is(err, converttypes.ErrParse) {
+		if errors.Is(err, convert.ErrParse) {
 			return nil, huma.Error400BadRequest("Failed to parse docker run command. Please check the syntax.")
 		}
 		return nil, huma.Error500InternalServerError("Failed to convert to Docker Compose format.")

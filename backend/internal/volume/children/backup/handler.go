@@ -9,17 +9,16 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/upload"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -29,9 +28,9 @@ import (
 type (
 	Handler struct {
 		service            *Service
-		activityService    *activity.ActivityService
-		environmentService *environment.EnvironmentService
-		uploadService      *upload.UploadService
+		activityService    *activityInternal.ActivityService
+		environmentService *environmentInternal.EnvironmentService
+		uploadService      *uploadInternal.UploadService
 		appCtx             context.Context
 		checkVolumeAccess  func(ctx context.Context, envID, perm, volumeName string) error
 	}
@@ -90,9 +89,9 @@ type (
 
 	HandlerParams struct {
 		Service            *Service
-		ActivityService    *activity.ActivityService
-		EnvironmentService *environment.EnvironmentService
-		UploadService      *upload.UploadService
+		ActivityService    *activityInternal.ActivityService
+		EnvironmentService *environmentInternal.EnvironmentService
+		UploadService      *uploadInternal.UploadService
 		AppCtx             context.Context
 		CheckVolumeAccess  func(ctx context.Context, envID, perm, volumeName string) error
 	}
@@ -193,7 +192,7 @@ func (h *Handler) CreateBackup(ctx context.Context, input *CreateBackupInput) (*
 	if err != nil {
 		return nil, err
 	}
-	entry, err := h.service.StartBackup(activitylib.ActivityRuntimeContext(ctx, h.appCtx), input.EnvironmentID, input.VolumeName, *user, kit.FromPtr(input.Body))
+	entry, err := h.service.StartBackup(activity.ActivityRuntimeContext(ctx, h.appCtx), input.EnvironmentID, input.VolumeName, *user, kit.FromPtr(input.Body))
 	if err != nil {
 		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
 	}
@@ -207,8 +206,8 @@ func (h *Handler) DeleteBackup(ctx context.Context, input *DeleteBackupInput) (*
 		return nil, err
 	}
 	user, _ := handlerutil.CurrentUserFromContext(ctx)
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume_backup",
@@ -259,8 +258,8 @@ func (h *Handler) UploadBackup(ctx context.Context, input *UploadBackupInput) (*
 	}
 	user, _ := handlerutil.CurrentUserFromContext(ctx)
 	var uploaded *types.VolumeBackup
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume_backup",
@@ -283,7 +282,7 @@ func (h *Handler) UploadBackup(ctx context.Context, input *UploadBackupInput) (*
 	if err != nil {
 		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
 	}
-	uploaded.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer()
+	uploaded.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID))
 	return &handlerutil.Out[*types.VolumeBackup]{Body: types.ApiResponse[*types.VolumeBackup]{Success: true, Data: uploaded}}, nil
 }
 

@@ -148,10 +148,13 @@ func newContainersStartCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.SystemContainersAction(c.EnvID(), kit.Ternary(opts.startStoppedOnlyFlag, "startstopped", "startall")),
 				FailureMessage: "failed to start containers",
-				Render: func(types.ContainerActionResult) error {
-					output.Success("%s", kit.Ternary(opts.startStoppedOnlyFlag, "Started all stopped containers", "Started all containers"))
+				Render: func(data types.ContainerActionResult) error {
+					if len(data.Errors) == 0 {
+						output.Success("%s", kit.Ternary(opts.startStoppedOnlyFlag, "Started all stopped containers", "Started all containers"))
+					}
 					return nil
 				},
+				Check: checkContainersAction,
 			})
 		},
 	}
@@ -176,12 +179,25 @@ func newContainersStopCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.SystemContainersAction(c.EnvID(), "stopall"),
 				FailureMessage: "failed to stop all containers",
-				Render:         func(types.ContainerActionResult) error { output.Success("%s", "Stopped all containers"); return nil },
+				Render: func(data types.ContainerActionResult) error {
+					if len(data.Errors) == 0 {
+						output.Success("%s", "Stopped all containers")
+					}
+					return nil
+				},
+				Check: checkContainersAction,
 			})
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
+}
+
+func checkContainersAction(data types.ContainerActionResult) error {
+	if len(data.Errors) > 0 {
+		return errors.New(strings.Join(data.Errors, "; "))
+	}
+	return nil
 }
 
 func newConvertCmd() *cobra.Command {

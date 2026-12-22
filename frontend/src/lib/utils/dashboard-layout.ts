@@ -9,7 +9,12 @@ import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.s
 import userStore from '#lib/stores/user-store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { DashboardWidgetType } from '#lib/types/ui/user.js';
-import type { DashboardResourceKind, DashboardWidgetConfig, DashboardWidgetLayout } from '#lib/types/user.js';
+import type {
+	DashboardResourceKind,
+	DashboardWidgetConfig,
+	DashboardWidgetLayout,
+	EnvironmentsBoardViewPref
+} from '#lib/types/user.js';
 import { ENVIRONMENT_FILTER, environmentFilterIds } from '#lib/utils/environments.js';
 import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
@@ -44,6 +49,7 @@ export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidget
 	jobs: { label: m.upcoming_jobs, minW: 3, minH: 3, maxH: 12, multi: false, defaultW: 4, defaultH: 3 },
 	reclaimable: { label: m.reclaimable_space, minW: 3, minH: 6, maxH: 12, multi: false, defaultW: 4, defaultH: 6 },
 	memory: { label: m.top_memory, minW: 3, minH: 3, maxH: 12, multi: false, defaultW: 4, defaultH: 4 },
+	network: { label: m.top_network, minW: 3, minH: 3, maxH: 12, multi: false, defaultW: 4, defaultH: 4 },
 	resourceQuery: { label: m.filtered_resources, minW: 2, minH: 2, maxH: 12, multi: true, defaultW: 4, defaultH: 4 },
 	resource: { label: m.resource, minW: 3, minH: 2, maxH: 6, multi: true, defaultW: 4, defaultH: 3 },
 	containerStats: { label: m.container_stats, minW: 4, minH: 5, maxH: 12, multi: true, defaultW: 6, defaultH: 7 },
@@ -54,7 +60,6 @@ export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidget
 const WIDGET_TYPES = Object.keys(DASHBOARD_WIDGET_TYPES) as DashboardWidgetType[];
 
 export type EnvironmentsBoardView = 'cards' | 'table';
-export type EnvironmentsBoardViewPref = 'auto' | EnvironmentsBoardView;
 
 export interface EnvironmentsLayoutOptions {
 	view?: EnvironmentsBoardView;
@@ -109,6 +114,7 @@ export function defaultDashboardLayout(
 		{ id: 'reclaimable', type: 'reclaimable', x: 8, y: below, w: 4, h: 6 },
 		{ id: 'jobs', type: 'jobs', x: 8, y: below + 6, w: 4, h: 3 },
 		{ id: 'memory', type: 'memory', x: 0, y: below + 9, w: 8, h: 4 },
+		{ id: 'network', type: 'network', x: 8, y: below + 9, w: 4, h: 4 },
 		{ id: 'reclaimableTotal', type: 'reclaimableTotal', x: 0, y: below + 13, w: 3, h: 2, hidden: true }
 	];
 }

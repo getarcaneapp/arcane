@@ -4,6 +4,11 @@ packages:
 
 autoDedupe: true
 
+# Keep ESLint's TypeScript 6 out of SvelteKit's compiler lookup.
+hoistPattern:
+  - '*'
+  - '!typescript'
+
 lockfile:
   includeResolutionSettings: true
   format: v13
@@ -20,13 +25,11 @@ packageExtensions:
 overrides:
   devalue: '>=5.8.1'
   valibot: ^1.2.0
-  validator: ^13.15.22
   undici: ^6.23.0
   ajv: '>=8.18.0'
   eslint>ajv: ^6.14.0
   minimatch: '>=10.2.1'
   kysely: '>=0.28.14'
-  effect: ^3.22.2
   picomatch: '>=4.0.4'
   brace-expansion: '>=5.0.9'
   esbuild: '>=0.28.1'
@@ -34,22 +37,37 @@ overrides:
   uuid: '>=11.1.1'
   fast-uri: '>=3.1.5'
   ws: '>=8.20.1'
-  '@sveltejs/kit': ^3.4.1
+  '@sveltejs/kit': ^3.5.0
+  '@sveltejs/kit>typescript': '-'
   '@sveltejs/adapter-static': ^4.0.1
   dompurify: '>=3.4.11'
-  ts-deepmerge: '>=8.0.0'
-  joi: '>=17.13.4'
   vite@*: 'catalog:'
-
+  vitest@*: 'catalog:'
 allowBuilds:
   '@tailwindcss/oxide': true
   esbuild: true
-  sharp: true
 
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
-
-peerDependencyRules:
-  allowedVersions:
-    'formsnap@2.0.1>sveltekit-superforms': ^3.0.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
+  vitest: 5.1.2
+minimumReleaseAgeExclude:
+  - '@tsrs/darwin-arm64@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/darwin-x64@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/linux-arm64-gnu@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/linux-arm64-musl@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/linux-x64-gnu@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/linux-x64-musl@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/win32-arm64@7.1.0-rc.5 || 7.1.0'
+  - '@tsrs/win32-x64@7.1.0-rc.5 || 7.1.0'
+  - '@voidzero-dev/vite-plus-core@8.4.4000 || 8.4.4001'
+  - '@voidzero-dev/vite-plus-darwin-arm64@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-darwin-x64@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-linux-arm64-gnu@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-linux-arm64-musl@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-linux-x64-gnu@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-linux-x64-musl@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-win32-arm64-msvc@1.11.0 || 1.11.1'
+  - '@voidzero-dev/vite-plus-win32-x64-msvc@1.11.0 || 1.11.1'
+  - tsrs@7.1.0
+  - vite-plus@1.11.1

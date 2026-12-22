@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"os"
@@ -10,24 +11,26 @@ import (
 	"go.uber.org/fx"
 
 	"getarcane.dev/arcane/v3/api/handlers"
-	"getarcane.dev/arcane/v3/internal/apikey"
-	"getarcane.dev/arcane/v3/internal/apns"
-	"getarcane.dev/arcane/v3/internal/appimages"
-	"getarcane.dev/arcane/v3/internal/auth"
-	"getarcane.dev/arcane/v3/internal/enrollment"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/federated"
-	"getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/ldap"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
+	appimagesInternal "getarcane.dev/arcane/v3/internal/appimages"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
+	enrollmentInternal "getarcane.dev/arcane/v3/internal/enrollment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	federatedInternal "getarcane.dev/arcane/v3/internal/federated"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/oidc"
-	"getarcane.dev/arcane/v3/internal/passkey"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/telemetry"
-	"getarcane.dev/arcane/v3/internal/template"
-	"getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/internal/webhook"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	oidcInternal "getarcane.dev/arcane/v3/internal/oidc"
+	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	scimInternal "getarcane.dev/arcane/v3/internal/scim"
+	searchInternal "getarcane.dev/arcane/v3/internal/search"
+	telemetryInternal "getarcane.dev/arcane/v3/internal/telemetry"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/resources"
 )
@@ -35,23 +38,23 @@ import (
 type ManagerHandlerDeps struct {
 	fx.In
 
-	AppImages    *appimages.ApplicationImagesService
-	User         *user.Module
-	Environment  *environment.Module
-	Enrollment   *enrollment.Module
-	Auth         *auth.Module
-	AuthTokens   *auth.TokenCache
-	Passkey      *passkey.PasskeyService
-	Oidc         *oidc.OidcService
-	Template     *template.Module
-	Notification *notification.Module
-	ApiKey       *apikey.Module
-	Apns         *apns.Module
-	Federated    *federated.FederatedCredentialService
-	Webhook      *webhook.Module
-	Role         *role.Module
-	Group        *group.Module
-	Ldap         *ldap.Module
+	AppImages    *appimagesInternal.ApplicationImagesService
+	User         *userInternal.Module
+	Environment  *environmentInternal.Module
+	Enrollment   *enrollmentInternal.Module
+	Auth         *authInternal.Module
+	Passkey      *passkeyInternal.PasskeyService
+	Oidc         *oidcInternal.OidcService
+	Template     *templateInternal.Module
+	Notification *notificationInternal.Module
+	ApiKey       *apikeyInternal.Module
+	Apns         *apnsInternal.Module
+	Federated    *federatedInternal.FederatedCredentialService
+	Webhook      *webhookInternal.Module
+	Role         *roleInternal.Module
+	Group        *groupInternal.Module
+	Ldap         *ldapInternal.Module
+	Scim         *scimInternal.Module
 }
 
 const scalarDocsHTML = `<!doctype html>
@@ -77,18 +80,21 @@ const scalarDocsHTML = `<!doctype html>
 </html>`
 
 func registerManagerRoutes(api huma.API, p SetupParams) {
-	p.ManagerDeps.Auth.RegisterRoutes(api)
-	passkey.RegisterPasskeys(api, p.ManagerDeps.Passkey, p.Deps.AuthService, p.ManagerDeps.AuthTokens, p.ManagerDeps.User.Service())
+	p.ManagerDeps.Auth.RegisterRoutes(api, p.Deps.Plugin.SignIn)
+	passkeyInternal.RegisterPasskeys(api, p.ManagerDeps.Passkey, p.Deps.AuthService, p.ManagerDeps.User.Service())
 	p.ManagerDeps.ApiKey.RegisterRoutes(api)
-	federated.RegisterFederatedCredentials(api, p.ManagerDeps.Federated)
+	federatedInternal.RegisterFederatedCredentials(api, p.ManagerDeps.Federated)
 	p.ManagerDeps.Role.RegisterRoutes(api)
 	p.ManagerDeps.Group.RegisterRoutes(api)
-	appimages.RegisterAppImages(api, p.ManagerDeps.AppImages)
+	appimagesInternal.RegisterAppImages(api, p.ManagerDeps.AppImages)
 	p.ManagerDeps.User.RegisterRoutes(api)
-	oidc.RegisterOidc(api, p.Deps.AuthService, p.ManagerDeps.Passkey, p.ManagerDeps.Oidc, p.Deps.RoleService, p.ManagerDeps.User.Service(), p.Config)
+	oidcInternal.RegisterOidc(api, p.Deps.AuthService, p.ManagerDeps.Passkey, p.ManagerDeps.Oidc, p.Deps.RoleService, p.ManagerDeps.User.Service(), p.Config)
 	p.ManagerDeps.Environment.RegisterRoutes(api, p.AppContext, p.Deps.Version.GetAppVersionInfo)
 	p.ManagerDeps.Enrollment.RegisterRoutes(api, p.Config)
 	p.ManagerDeps.Template.RegisterRoutes(api)
+	searchInternal.RegisterRoutes(api, func(ctx context.Context) int {
+		return p.Deps.Settings.Service().GetIntSetting(ctx, "allEnvironmentsLimit")
+	})
 	p.ManagerDeps.Notification.RegisterRoutes(api)
 	p.ManagerDeps.Apns.RegisterRoutes(api)
 	p.ManagerDeps.Webhook.RegisterRoutes(api, p.AppContext)
@@ -100,8 +106,9 @@ func registerManagerRoutes(api huma.API, p SetupParams) {
 		VersionService:     p.Deps.Version,
 		SystemService:      p.Deps.System.Service(),
 	})
-	telemetry.RegisterRoutes(api, telemetry.NewService())
+	telemetryInternal.RegisterRoutes(api, telemetryInternal.NewService())
 	p.ManagerDeps.Ldap.RegisterRoutes(api)
+	p.ManagerDeps.Scim.RegisterRoutes(api)
 	huma.Register(api, huma.Operation{
 		OperationID: "get-api-docs",
 		Method:      http.MethodGet,

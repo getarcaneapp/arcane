@@ -5,7 +5,27 @@ import (
 )
 
 type (
+	GitCredential struct {
+		UpdatedAt       time.Time `json:"updatedAt"`
+		ID              string    `json:"id"`
+		Name            string    `json:"name"`
+		Host            string    `json:"host"`
+		AuthType        string    `json:"authType"`
+		RepositoryCount int64     `json:"repositoryCount"`
+	}
+
+	GitCredentialInput struct {
+		Name             string `json:"name,omitempty" trim:"true" unorm:"nfc"`
+		Host             string `json:"host,omitempty" trim:"true" doc:"Exact Git host with optional port, immutable"`
+		AuthType         string `json:"authType,omitempty" enum:"http,ssh" doc:"HTTPS or SSH, immutable"`
+		Username         string `json:"username,omitempty" writeOnly:"true"`
+		Token            string `json:"token,omitempty" writeOnly:"true"`
+		SSHKey           string `json:"sshKey,omitempty" writeOnly:"true"`
+		SSHKeyPassphrase string `json:"sshKeyPassphrase,omitempty" writeOnly:"true"`
+	}
+
 	GitRepository struct {
+		CredentialID           *string   `json:"credentialId,omitempty" nullable:"true" doc:"Saved credential ID instead of inline authentication; null or empty to detach"`
 		CreatedAt              time.Time `json:"createdAt" readOnly:"true"`
 		UpdatedAt              time.Time `json:"updatedAt" readOnly:"true"`
 		Description            *string   `json:"description,omitempty" unorm:"nfc" trim:"true"`
@@ -13,9 +33,9 @@ type (
 		Name                   string    `json:"name" required:"false" unorm:"nfc" trim:"true" doc:"Display name of the repository; required on create"`
 		URL                    string    `json:"url" required:"false" doc:"http, https, ssh or git URL, or scp-like user@host:path (https if no scheme); a change needs a stored token or sshKey resent"`
 		Provider               string    `json:"provider,omitempty" doc:"Forge used to build web links; empty detects it from the URL host" enum:",github,gitlab,gitea,bitbucket"`
-		AuthType               string    `json:"authType" required:"false" doc:"Authentication method: none, http or ssh; required on create"`
+		AuthType               string    `json:"authType,omitempty" required:"false" enum:"none,http,ssh" doc:"Authentication method: none, http or ssh; inferred for a saved credential"`
 		Username               string    `json:"username,omitempty" doc:"Username for http authentication, sent with the token"`
-		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" doc:"strict (known_hosts only), accept_new (trust an unknown host on first use; default) or skip"`
+		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" enum:",strict,accept_new,skip" doc:"strict (known_hosts only), accept_new (trust on first use; default) or skip"`
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty" unorm:"nfc" trim:"true" doc:"Author name on commits Arcane pushes; defaults to Arcane"`
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty" trim:"true" doc:"Author email on commits Arcane pushes; defaults to arcane@localhost"`
 
@@ -29,9 +49,17 @@ type (
 		Enabled              bool   `json:"enabled" required:"false" doc:"Defaults to true"`
 	}
 
+	GitOpsDrift struct {
+		CheckedAt     time.Time `json:"checkedAt"`
+		Status        string    `json:"status" enum:"unknown,in_sync,configuration,runtime,both"`
+		Configuration []string  `json:"configuration"`
+		Runtime       []string  `json:"runtime"`
+	}
+
 	GitOpsSync struct {
-		CreatedAt time.Time `json:"createdAt" readOnly:"true"`
-		UpdatedAt time.Time `json:"updatedAt" readOnly:"true"`
+		Drift     *GitOpsDrift `json:"drift,omitempty" readOnly:"true"`
+		CreatedAt time.Time    `json:"createdAt" readOnly:"true"`
+		UpdatedAt time.Time    `json:"updatedAt" readOnly:"true"`
 
 		PreDeployEnv           *string        `json:"preDeployEnv,omitempty" doc:"KEY=VALUE lines in .env format, passed to the pre-deploy script as environment variables"`
 		EnvContent             *string        `json:"envContent,omitempty" doc:"KEY=VALUE lines merged over the repository .env on every deploy sync"`
@@ -69,19 +97,20 @@ type (
 		TargetType      string   `json:"targetType" required:"false" doc:"What the sync deploys: project (default) or, for a deploy sync only, swarm_stack, which takes no projectId or pre-deploy script"`
 		Mode            string   `json:"mode" required:"false" doc:"deploy (default) applies the repository to the project, backup commits the project to it, bidirectional does both; ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
+		CommitMessage   string   `json:"commitMessage,omitempty" maxLength:"200" doc:"Pushed commit subject; {project} and {user} are replaced; empty uses the default; backup and bidirectional syncs only"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true"`
-		RedeployPolicy  string   `json:"redeployPolicy,omitempty" required:"false" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
+		RedeployPolicy  string   `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`
 		BackupPaths     []string `json:"backupPaths,omitempty" doc:"Project-relative files and directories included in the sync; backup and bidirectional syncs only"`
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`
 
-		MaxSyncBinarySize int64 `json:"maxSyncBinarySize" required:"false" doc:"Directory syncs skip binary files over this many bytes, 0 for none (only 0 if bidirectional); default gitSyncMaxBinarySizeMb"`
+		MaxSyncBinarySize int64 `json:"maxSyncBinarySize" required:"false" doc:"Max binary bytes, 0 for unlimited. gitSyncMaxBinarySizeMb overrides this except in bidirectional syncs (0 only)."`
 
 		SyncInterval int `json:"syncInterval" required:"false" doc:"Minutes between automatic syncs; defaults to 60, or 5 for a backup or bidirectional sync"`
 
-		MaxSyncFiles int `json:"maxSyncFiles" required:"false" doc:"Max files a directory sync or backup copies, 0 for no limit; defaults to gitSyncMaxFiles, env var wins"`
+		MaxSyncFiles int `json:"maxSyncFiles" required:"false" doc:"Max files a directory sync or backup copies, 0 for no limit. Configured gitSyncMaxFiles takes precedence."`
 
-		MaxSyncTotalSize int64 `json:"maxSyncTotalSize" required:"false" doc:"Max total bytes a directory sync or backup copies, 0 for no limit; defaults to gitSyncMaxTotalSizeMb, env var wins"`
+		MaxSyncTotalSize int64 `json:"maxSyncTotalSize" required:"false" doc:"Max total bytes a directory sync or backup copies, 0 for no limit. Configured gitSyncMaxTotalSizeMb takes precedence."`
 		AutoSync         bool  `json:"autoSync" required:"false" doc:"Run the sync on its interval; defaults to false, or true for a backup or bidirectional sync"`
 		SyncDirectory    bool  `json:"syncDirectory" required:"false" doc:"Copy the compose file's whole directory, not only compose, override and .env; bidirectional also pulls files outside backupPaths"`
 
@@ -119,6 +148,7 @@ type (
 		Error    *string   `json:"error,omitempty"`
 		Message  string    `json:"message"`
 		Success  bool      `json:"success"`
+		Skipped  bool      `json:"skipped,omitzero" required:"false"`
 	}
 
 	FileTreeNodeType string
@@ -147,6 +177,7 @@ type (
 	}
 
 	GitRepositorySync struct {
+		CredentialID           *string   `json:"credentialId,omitempty"`
 		CreatedAt              time.Time `json:"createdAt"`
 		UpdatedAt              time.Time `json:"updatedAt"`
 		Description            *string   `json:"description,omitempty" unorm:"nfc" trim:"true"`
@@ -167,22 +198,24 @@ type (
 	}
 
 	GitRepositorySyncRequest struct {
-		Repositories []GitRepositorySync `json:"repositories" binding:"required"`
+		Credentials  map[string]GitCredentialInput `json:"credentials,omitempty"`
+		Repositories []GitRepositorySync           `json:"repositories" binding:"required"`
 	}
 
 	GitOpsSyncStatus struct {
-		NextSyncAt          *time.Time `json:"nextSyncAt,omitempty"`
-		LastSyncAt          *time.Time `json:"lastSyncAt,omitempty"`
-		LastSyncStatus      *string    `json:"lastSyncStatus,omitempty"`
-		LastSyncError       *string    `json:"lastSyncError,omitempty"`
-		LastSyncCommit      *string    `json:"lastSyncCommit,omitempty"`
-		BackupFailureReason *string    `json:"backupFailureReason,omitempty"`
-		LastBackupAt        *time.Time `json:"lastBackupAt,omitempty"`
-		ID                  string     `json:"id"`
-		Mode                string     `json:"mode"`
-		BackupState         string     `json:"backupState,omitempty"`
-		AutoSync            bool       `json:"autoSync"`
-		BackupPending       bool       `json:"backupPending"`
+		Drift               *GitOpsDrift `json:"drift,omitempty"`
+		NextSyncAt          *time.Time   `json:"nextSyncAt,omitempty"`
+		LastSyncAt          *time.Time   `json:"lastSyncAt,omitempty"`
+		LastSyncStatus      *string      `json:"lastSyncStatus,omitempty"`
+		LastSyncError       *string      `json:"lastSyncError,omitempty"`
+		LastSyncCommit      *string      `json:"lastSyncCommit,omitempty"`
+		BackupFailureReason *string      `json:"backupFailureReason,omitempty"`
+		LastBackupAt        *time.Time   `json:"lastBackupAt,omitempty"`
+		ID                  string       `json:"id"`
+		Mode                string       `json:"mode"`
+		BackupState         string       `json:"backupState,omitempty"`
+		AutoSync            bool         `json:"autoSync"`
+		BackupPending       bool         `json:"backupPending"`
 	}
 
 	ImportGitOpsSyncRequest struct {
@@ -190,14 +223,14 @@ type (
 
 		SyncDirectory *bool `json:"syncDirectory,omitempty" doc:"Copy the compose file's whole directory tree, not only the compose, override and .env files"`
 
-		MaxSyncFiles *int `json:"maxSyncFiles,omitempty" doc:"Max files a directory sync copies, 0 for no limit; defaults to gitSyncMaxFiles, env var wins"`
+		MaxSyncFiles *int `json:"maxSyncFiles,omitempty" doc:"Max files a directory sync copies, 0 for no limit. Configured gitSyncMaxFiles takes precedence."`
 
-		MaxSyncTotalSize *int64 `json:"maxSyncTotalSize,omitempty" doc:"Max total bytes a directory sync copies, 0 for no limit; defaults to gitSyncMaxTotalSizeMb, env var wins"`
+		MaxSyncTotalSize *int64 `json:"maxSyncTotalSize,omitempty" doc:"Max total bytes a directory sync copies, 0 for no limit. Configured gitSyncMaxTotalSizeMb takes precedence."`
 
-		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Directory syncs skip binary files over this many bytes, 0 for no limit; defaults to gitSyncMaxBinarySizeMb, env var wins"`
+		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Max binary bytes, 0 for unlimited. gitSyncMaxBinarySizeMb overrides this except in bidirectional syncs (0 only)."`
 		PullImageAfterSync *bool   `json:"pullImageAfterSync,omitempty" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
 		RedeployAfterSync  *bool   `json:"redeployAfterSync,omitempty" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
-		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
+		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`
 		SyncName           string  `json:"syncName"`
 		GitRepo            string  `json:"gitRepo" doc:"Name of an existing Git repository to sync from"`
 		Branch             string  `json:"branch"`

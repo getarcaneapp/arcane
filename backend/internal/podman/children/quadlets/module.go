@@ -41,6 +41,20 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		handlerutil.Operation("delete-podman-quadlet", http.MethodDelete, quadletsPath+"/{name}", "Remove quadlet", "", quadletsTag),
 		authz.PermPodmanQuadletsDelete, h.Delete)
 	middleware.RegisterWithActionPermissions(api, huma.Operation{
+		OperationID: "preview-podman-quadlet",
+		Method:      http.MethodPost,
+		Path:        quadletsPath + "/tools/preview",
+		Summary:     "Validate a draft and preview generated systemd units",
+		Tags:        []string{quadletsTag},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, "intent", map[string]string{
+		"create": authz.PermPodmanQuadletsCreate,
+		"update": authz.PermPodmanQuadletsUpdate,
+	}, h.Preview)
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("podman-quadlet-journal", http.MethodGet, quadletsPath+"/{name}/journal", "Read recent journal entries for a Quadlet", "", quadletsTag),
+		authz.PermPodmanQuadletsRead, h.Journal)
+	middleware.RegisterWithActionPermissions(api, huma.Operation{
 		OperationID: "podman-quadlet-action",
 		Method:      http.MethodPost,
 		Path:        quadletsPath + "/{name}",

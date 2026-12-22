@@ -123,6 +123,8 @@ const (
 	EventTypeWebhookTrigger               EventType     = "webhook.trigger"
 	EventTypeNotificationSend             EventType     = "notification.send"
 	EventTypeLifecycleExecute             EventType     = "lifecycle.execute"
+	EventTypeMetricsThresholdExceeded     EventType     = "metrics.threshold_exceeded"
+	EventTypeMetricsThresholdResolved     EventType     = "metrics.threshold_resolved"
 	EventSeverityInfo                     EventSeverity = "info"
 	EventSeverityWarning                  EventSeverity = "warning"
 	EventSeverityError                    EventSeverity = "error"

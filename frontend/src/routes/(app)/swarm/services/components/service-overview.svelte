@@ -91,40 +91,40 @@
 		</div>
 
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-			<KeyValueCard label={m.common_image()} valueFormat="custom" stacked
-				><div class="cursor-pointer font-mono text-sm font-medium break-all text-foreground select-all">
+			<KeyValueCard label={m.common_image()} valueFormat="custom" stacked>
+				<div class="cursor-pointer font-mono text-sm font-medium break-all text-foreground select-all">
 					{truncateImageDigest(serviceImage) || m.common_na()}
-				</div></KeyValueCard
-			>
+				</div>
+			</KeyValueCard>
 
-			<KeyValueCard label={m.common_version()} valueFormat="custom" stacked
-				><div class="font-mono text-sm font-medium text-foreground">
+			<KeyValueCard label={m.common_version()} valueFormat="custom" stacked>
+				<div class="font-mono text-sm font-medium text-foreground">
 					{versionIndex}
-				</div></KeyValueCard
-			>
+				</div>
+			</KeyValueCard>
 
 			<KeyValueCard label={m.common_id()}>{service.id}</KeyValueCard>
 
-			<KeyValueCard label={m.common_created()} valueFormat="custom" stacked
-				><div class="text-sm font-medium text-foreground">
+			<KeyValueCard label={m.common_created()} valueFormat="custom" stacked>
+				<div class="text-sm font-medium text-foreground">
 					{formatRelativeTime(service.createdAt) || m.common_na()}
 				</div>
 				<div class="text-xs text-muted-foreground">
 					{formatDateTimeShort(service.createdAt) || m.common_na()}
-				</div></KeyValueCard
-			>
+				</div>
+			</KeyValueCard>
 
-			<KeyValueCard label={m.common_updated()} valueFormat="custom" stacked
-				><div class="text-sm font-medium text-foreground">
+			<KeyValueCard label={m.common_updated()} valueFormat="custom" stacked>
+				<div class="text-sm font-medium text-foreground">
 					{formatRelativeTime(service.updatedAt) || m.common_na()}
 				</div>
 				<div class="text-xs text-muted-foreground">
 					{formatDateTimeShort(service.updatedAt) || m.common_na()}
-				</div></KeyValueCard
-			>
+				</div>
+			</KeyValueCard>
 
-			<KeyValueCard label={m.nodes()} valueFormat="custom" stacked
-				>{#if nodes.length > 0}
+			<KeyValueCard label={m.nodes()} valueFormat="custom" stacked>
+				{#if nodes.length > 0}
 					<div class="flex flex-wrap gap-1.5">
 						{#each nodes as node (node)}
 							<div class="flex items-center gap-1">
@@ -135,8 +135,8 @@
 					</div>
 				{:else}
 					<span class="text-sm text-muted-foreground">{m.common_na()}</span>
-				{/if}</KeyValueCard
-			>
+				{/if}
+			</KeyValueCard>
 
 			{#if updateState}
 				<KeyValueCard label={m.common_status()} valueFormat="custom" stacked class="lg:col-span-2 2xl:col-span-3">

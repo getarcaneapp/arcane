@@ -9,12 +9,12 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/upload"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -23,8 +23,8 @@ import (
 type (
 	Handler struct {
 		service           *Service
-		activityService   *activity.ActivityService
-		uploadService     *upload.UploadService
+		activityService   *activityInternal.ActivityService
+		uploadService     *uploadInternal.UploadService
 		appCtx            context.Context
 		checkVolumeAccess func(ctx context.Context, envID, perm, volumeName string) error
 	}
@@ -46,8 +46,8 @@ type (
 
 func NewHandler(
 	service *Service,
-	activityService *activity.ActivityService,
-	uploadService *upload.UploadService,
+	activityService *activityInternal.ActivityService,
+	uploadService *uploadInternal.UploadService,
 	appCtx context.Context,
 	checkVolumeAccess func(ctx context.Context, envID, perm, volumeName string) error,
 ) *Handler {
@@ -72,8 +72,8 @@ func (h *Handler) restoreBackup(ctx context.Context, input *RestoreBackupInput) 
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",
@@ -106,8 +106,8 @@ func (h *Handler) restoreBackupFiles(ctx context.Context, input *RestoreBackupIn
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",
@@ -163,20 +163,20 @@ func (h *Handler) UploadAndRestore(ctx context.Context, input *UploadAndRestoreI
 
 	session, err := h.uploadService.GetSession(ctx, types.UploadKindVolumeBackup, input.Body.UploadID)
 	if err != nil {
-		if httpErr := upload.SessionHTTPError(err); httpErr != nil {
+		if httpErr := uploadInternal.SessionHTTPError(err); httpErr != nil {
 			return nil, httpErr
 		}
 		return nil, huma.Error500InternalServerError("Failed to open upload: " + err.Error())
 	}
 	if !session.Complete {
-		return nil, upload.SessionHTTPError(common.ErrUploadSessionIncomplete)
+		return nil, uploadInternal.SessionHTTPError(common.ErrUploadSessionIncomplete)
 	}
 	if session.Target != "" && session.Target != input.VolumeName {
 		return nil, huma.Error403Forbidden("permission denied: upload session targets volume " + session.Target)
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",

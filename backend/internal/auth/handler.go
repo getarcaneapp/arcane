@@ -19,18 +19,17 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	userdomain "getarcane.dev/arcane/v3/internal/user"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/cookie"
@@ -40,12 +39,16 @@ import (
 
 type (
 	AuthHandler struct {
-		userService            *userdomain.UserService
+		signIn                 signInProvider
+		userService            *userInternal.UserService
 		authService            *AuthService
 		beginMFAAuthentication func(context.Context, string, types.SessionMeta, string) (*types.MFAChallenge, error)
-		settingsService        *settings.SettingsService
+		settingsService        *settingsInternal.SettingsService
 	}
 
+	PluginSignInInput struct {
+		UserAgent string `header:"User-Agent"`
+	}
 	LoginInput struct {
 		UserAgent string `header:"User-Agent"`
 		Body      types.AuthLogin
@@ -115,7 +118,7 @@ type (
 	HumaMiddlewareParams struct {
 		API              huma.API
 		AuthService      *AuthService
-		APIKeyService    *apikey.ApiKeyService
+		APIKeyService    *apikeyInternal.ApiKeyService
 		PermResolver     PermissionResolver
 		EnvTokenResolver EnvironmentAccessTokenResolver
 		Config           *config.Config
@@ -127,11 +130,11 @@ type (
 	}
 
 	ApiKeyValidator interface {
-		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*userdomain.User, *apikey.ApiKey, error)
+		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*userInternal.User, *apikeyInternal.ApiKey, error)
 	}
 
 	EnvironmentAccessTokenResolver interface {
-		ResolveEnvironmentByAccessToken(ctx context.Context, token string) (*environment.Environment, error)
+		ResolveEnvironmentByAccessToken(ctx context.Context, token string) (*environmentInternal.Environment, error)
 	}
 
 	PermissionResolver interface {
@@ -158,7 +161,7 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 			return nil, huma.Error401Unauthorized("Invalid username or password")
 		case errors.Is(err, ErrLocalAuthDisabled):
 			return nil, huma.Error400BadRequest("Local authentication is disabled")
-		case errors.Is(err, ErrUserDisabled):
+		case errors.Is(err, common.ErrUserDisabled):
 			return nil, handlerutil.APIError(err)
 		default:
 			return nil, huma.Error500InternalServerError("Authentication failed")
@@ -166,7 +169,7 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 	}
 
 	if userModel.PasskeyMFAEnabled {
-		challenge, beginMFAAuthenticationErr := h.beginMFAAuthentication(ctx, userModel.ID, meta, session.UserSessionSourceLocal)
+		challenge, beginMFAAuthenticationErr := h.beginMFAAuthentication(ctx, userModel.ID, meta, sessionInternal.UserSessionSourceLocal)
 		if beginMFAAuthenticationErr != nil {
 			return nil, huma.Error500InternalServerError("Authentication failed")
 		}
@@ -182,11 +185,28 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 		}, nil
 	}
 
-	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, session.UserSessionSourceLocal, "")
+	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourceLocal, "")
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Authentication failed")
 	}
 
+	return h.loginResponse(ctx, userModel, tokenPair)
+}
+
+func (h *AuthHandler) PluginSignIn(ctx context.Context, input *PluginSignInInput) (*LoginOutput, error) {
+	meta := handlerutil.SessionMetaFromContext(ctx, input.UserAgent)
+	credentials, err := h.signIn(ctx, meta)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	user, tokens, err := h.authService.Login(ctx, credentials.Username, credentials.Password, meta)
+	if err != nil {
+		return nil, huma.Error401Unauthorized("Sign-in declined")
+	}
+	return h.loginResponse(ctx, user, tokens)
+}
+
+func (h *AuthHandler) loginResponse(ctx context.Context, userModel *userInternal.User, tokenPair *TokenPair) (*LoginOutput, error) {
 	userResp, err := h.userService.ToUserResponseDto(ctx, *userModel)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to map user")
@@ -219,7 +239,7 @@ func (h *AuthHandler) Logout(ctx context.Context, input *LogoutInput) (*LogoutOu
 			slog.WarnContext(ctx, "Failed to revoke refresh token session on logout", "error", err)
 		}
 	}
-	if userModel, exists := userdomain.CurrentUserFromContext(ctx); exists {
+	if userModel, exists := userInternal.CurrentUserFromContext(ctx); exists {
 		h.authService.LogLogout(ctx, userModel)
 	}
 
@@ -401,7 +421,7 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		preferencesPatch = &p
 	}
 
-	updated, err := h.userService.UpdateProfile(ctx, currentUser.ID, userdomain.ProfileUpdate{
+	updated, err := h.userService.UpdateProfile(ctx, currentUser.ID, userInternal.ProfileUpdate{
 		DisplayName:       input.Body.DisplayName,
 		UpdateDisplayName: submitted["displayName"],
 		Email:             input.Body.Email,
@@ -415,13 +435,13 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		Preferences:       preferencesPatch,
 	})
 	if err != nil {
-		if errors.Is(err, userdomain.ErrEmailTaken) {
-			return nil, huma.Error409Conflict(userdomain.ErrEmailTaken.Error())
+		if errors.Is(err, userInternal.ErrEmailTaken) {
+			return nil, huma.Error409Conflict(userInternal.ErrEmailTaken.Error())
 		}
-		if errors.Is(err, userdomain.ErrEmailChangeBlocked) {
-			return nil, huma.Error403Forbidden(userdomain.ErrEmailChangeBlocked.Error())
+		if errors.Is(err, userInternal.ErrEmailChangeBlocked) {
+			return nil, huma.Error403Forbidden(userInternal.ErrEmailChangeBlocked.Error())
 		}
-		if errors.Is(err, userdomain.ErrLdapManaged) {
+		if errors.Is(err, userInternal.ErrLdapManaged) {
 			return nil, handlerutil.APIError(err)
 		}
 		if errors.Is(err, common.ErrValidation) {
@@ -664,15 +684,15 @@ func parseSecurityRequirements(api huma.API, ctx operationProvider) securityRequ
 	return reqs
 }
 
-func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userdomain.User, string, error) {
+func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userInternal.User, string, string, error) {
 	token, fromCookie := extractBearerToken(ctx)
 	if token == "" {
-		return nil, "", nil
+		return nil, "", "", nil
 	}
 	return kit.Ternary(fromCookie, authService.VerifyBrowserToken, authService.VerifyToken)(ctx.Context(), token)
 }
 
-func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*userdomain.User, *environment.Environment, bool) {
+func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*userInternal.User, *environmentInternal.Environment, bool) {
 	if resolver == nil || strings.TrimSpace(token) == "" {
 		return nil, nil, false
 	}
@@ -685,15 +705,15 @@ func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessT
 	return createEnvironmentUser(env), env, true
 }
 
-func createAgentSudoUser() *userdomain.User {
-	return &userdomain.User{
+func createAgentSudoUser() *userInternal.User {
+	return &userInternal.User{
 		ID:       "agent",
 		Email:    new("agent@getarcane.app"),
 		Username: "agent",
 	}
 }
 
-func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *userdomain.User) {
+func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *userInternal.User) {
 	if authenticatedUser == nil {
 		return
 	}
@@ -704,8 +724,14 @@ func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *userdomain.Use
 	authenticatedUser.Preferences.IconCatalog = &catalog
 }
 
-func createEnvironmentUser(env *environment.Environment) *userdomain.User {
-	return &userdomain.User{
+func environmentAuthContext(ctx huma.Context, user *userInternal.User, env *environmentInternal.Environment) huma.Context {
+	applyProxiedIconCatalog(ctx, user)
+	authenticated := setUserInContext(ctx.Context(), user, authz.EnvironmentPermissionSet(env.ID))
+	return huma.WithContext(ctx, context.WithValue(authenticated, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex(kit.FromPtr(env.AccessToken))))
+}
+
+func createEnvironmentUser(env *environmentInternal.Environment) *userInternal.User {
+	return &userInternal.User{
 		ID:       "environment:" + env.ID,
 		Username: env.Name,
 	}
@@ -719,6 +745,15 @@ func NewHumaMiddleware(p HumaMiddlewareParams) func(
 ) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		ctx = huma.WithContext(ctx, context.WithValue(ctx.Context(), middleware.ContextKeyRemoteAddr, ctx.RemoteAddr()))
+		// In-process plugin requests carry a restricted copy of the caller's grants.
+		if target, internal := ctx.Context().Value(middleware.ContextKeyPluginOperation).(string); internal {
+			if _, ok := middleware.PermissionsFromContext(ctx.Context()); !ok || target == "" || target != ctx.Operation().OperationID {
+				_ = huma.WriteErr(p.API, ctx, http.StatusForbidden, "invalid plugin operation")
+				return
+			}
+			next(ctx)
+			return
+		}
 		if _, ownAccess := kit.FromPtr(ctx.Operation()).Metadata[authz.MetaAccess]; ownAccess {
 			next(ctx)
 			return
@@ -732,10 +767,12 @@ func NewHumaMiddleware(p HumaMiddlewareParams) func(
 		if !reqs.isRequired {
 			// Public routes (e.g. logout) still learn who the caller is when a
 			// valid bearer token is present, but never fail the request.
-			if authenticatedUser, sessionID, err := tryBearerAuth(ctx, p.AuthService); err == nil && authenticatedUser != nil &&
+			if authenticatedUser, sessionID, sessionSource, err := tryBearerAuth(ctx, p.AuthService); err == nil && authenticatedUser != nil &&
 				p.AuthService.RequirePasswordChanged(authenticatedUser, kit.FromPtr(ctx.Operation()).OperationID) == nil {
 				newCtx := setUserInContext(ctx.Context(), authenticatedUser, resolveUserPermissions(ctx.Context(), p.PermResolver, authenticatedUser))
-				ctx = huma.WithContext(ctx, context.WithValue(newCtx, middleware.ContextKeyCurrentSessionID, sessionID))
+				newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionID, sessionID)
+				newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionSource, sessionSource)
+				ctx = huma.WithContext(ctx, newCtx)
 			}
 			next(ctx)
 			return
@@ -747,9 +784,7 @@ func NewHumaMiddleware(p HumaMiddlewareParams) func(
 		}
 
 		if authenticatedUser, env, ok := tryEnvironmentAccessTokenAuth(ctx, p.EnvTokenResolver, ctx.Header(middleware.HeaderAgentToken)); ok {
-			applyProxiedIconCatalog(ctx, authenticatedUser)
-			newCtx := setUserInContext(ctx.Context(), authenticatedUser, authz.EnvironmentPermissionSet(env.ID))
-			next(huma.WithContext(ctx, newCtx))
+			next(environmentAuthContext(ctx, authenticatedUser, env))
 			return
 		}
 
@@ -778,17 +813,12 @@ func tryAgentAuth(ctx huma.Context, cfg *config.Config) (huma.Context, bool) {
 	authenticatedUser := createAgentSudoUser()
 	applyProxiedIconCatalog(ctx, authenticatedUser)
 	authCtx := setUserInContext(ctx.Context(), authenticatedUser, agentPermissions(ctx.Context(), ctx.Header(middleware.HeaderForwardedPermissions)))
-	updatePath := strings.Contains(ctx.URL().Path, "/containers/") && strings.HasSuffix(ctx.URL().Path, "/update")
-	if ctx.Method() == http.MethodPost && updatePath {
-		if initiatorID := strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorID)); initiatorID != "" {
-			initiator := types.ActivityStartedBy{
-				UserID:      initiatorID,
-				Username:    strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorName)),
-				DisplayName: strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorDisplayName)),
-			}
-			authCtx = activity.WithUpdateInitiator(authCtx, initiator)
-		}
-	}
+	// Identity only: permissions still come from agentPermissions above.
+	authCtx = activity.WithProxyInitiator(authCtx, authenticatedUser.ID, types.Actor{
+		ID:          strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorID)),
+		Username:    strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorName)),
+		DisplayName: kit.NonZeroPtr(strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorDisplayName))),
+	})
 	return huma.WithContext(ctx, authCtx), true
 }
 
@@ -796,7 +826,7 @@ func handleApiKeyAuth(
 	api huma.API,
 	ctx huma.Context,
 	authService *AuthService,
-	apiKeyService *apikey.ApiKeyService,
+	apiKeyService *apikeyInternal.ApiKeyService,
 	permResolver PermissionResolver,
 	envTokenResolver EnvironmentAccessTokenResolver,
 	allowBearerFallback bool,
@@ -808,7 +838,7 @@ func handleApiKeyAuth(
 		// Personal keys inherit the owner's role permissions (same resolution
 		// as session auth); scoped keys are limited to their own grants.
 		var ps *authz.PermissionSet
-		if key.Kind == apikey.ApiKeyKindPersonal {
+		if key.Kind == apikeyInternal.ApiKeyKindPersonal {
 			ps = resolveUserPermissions(ctx.Context(), permResolver, authenticatedUser)
 		} else if permResolver != nil && key.ID != "" {
 			if ps, err = permResolver.ResolveApiKeyPermissions(ctx.Context(), key.ID); err != nil {
@@ -831,16 +861,14 @@ func handleApiKeyAuth(
 				return
 			}
 		}
-		applyProxiedIconCatalog(ctx, authenticatedUser)
-		newCtx := setUserInContext(ctx.Context(), authenticatedUser, authz.EnvironmentPermissionSet(env.ID))
-		next(huma.WithContext(ctx, newCtx))
+		next(environmentAuthContext(ctx, authenticatedUser, env))
 		return
 	}
 	_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "Unauthorized: invalid API key")
 }
 
 func handleBearerAuth(api huma.API, ctx huma.Context, authService *AuthService, permResolver PermissionResolver) (huma.Context, bool) {
-	authenticatedUser, sessionID, err := tryBearerAuth(ctx, authService)
+	authenticatedUser, sessionID, sessionSource, err := tryBearerAuth(ctx, authService)
 	if err == nil && authenticatedUser != nil {
 		if gateErr := authService.RequirePasswordChanged(authenticatedUser, kit.FromPtr(ctx.Operation()).OperationID); gateErr != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusForbidden, gateErr.Error())
@@ -849,6 +877,7 @@ func handleBearerAuth(api huma.API, ctx huma.Context, authService *AuthService, 
 		ps := resolveUserPermissions(ctx.Context(), permResolver, authenticatedUser)
 		newCtx := setUserInContext(ctx.Context(), authenticatedUser, ps)
 		newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionID, sessionID)
+		newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionSource, sessionSource)
 		return huma.WithContext(ctx, newCtx), true
 	}
 	if errors.Is(err, common.ErrTokenVersionMismatch) {
@@ -865,7 +894,7 @@ func handleBearerAuth(api huma.API, ctx huma.Context, authService *AuthService, 
 	return nil, false
 }
 
-func resolveUserPermissions(ctx context.Context, permResolver PermissionResolver, authenticatedUser *userdomain.User) *authz.PermissionSet {
+func resolveUserPermissions(ctx context.Context, permResolver PermissionResolver, authenticatedUser *userInternal.User) *authz.PermissionSet {
 	if permResolver == nil || authenticatedUser == nil {
 		return nil
 	}
@@ -892,13 +921,14 @@ func extractBearerToken(ctx huma.Context) (string, bool) {
 	return "", false
 }
 
-func setUserInContext(ctx context.Context, authenticatedUser *userdomain.User, ps *authz.PermissionSet) context.Context {
+func setUserInContext(ctx context.Context, authenticatedUser *userInternal.User, ps *authz.PermissionSet) context.Context {
 	if ps == nil {
 		ps = authz.NewPermissionSet()
 	}
 	ctx = context.WithValue(ctx, middleware.ContextKeyUserID, authenticatedUser.ID)
 	ctx = context.WithValue(ctx, types.CurrentUserContextKey{}, authenticatedUser)
 	ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, ps)
+	ctx = context.WithValue(ctx, middleware.ContextKeyIsServiceAccount, authenticatedUser.IsServiceAccount)
 	return ctx
 }
 
@@ -1013,7 +1043,7 @@ func (m *AuthMiddleware) managerAuth(ctx context.Context, c *echo.Context, next 
 	}
 
 	verify := kit.Ternary(hasBearer, m.authService.VerifyToken, m.authService.VerifyBrowserToken)
-	authenticatedUser, sessionID, err := verify(ctx, token)
+	authenticatedUser, sessionID, sessionSource, err := verify(ctx, token)
 	if err != nil {
 		if errors.Is(err, common.ErrTokenVersionMismatch) {
 			return c.JSON(http.StatusUnauthorized, common.APIError{
@@ -1050,6 +1080,7 @@ func (m *AuthMiddleware) managerAuth(ctx context.Context, c *echo.Context, next 
 	c.Set(string(middleware.ContextKeyUserID), authenticatedUser.ID)
 	c.Set(string(middleware.ContextKeyCurrentUser), authenticatedUser)
 	c.Set(string(middleware.ContextKeyCurrentSessionID), sessionID)
+	c.Set(string(middleware.ContextKeyCurrentSessionSource), sessionSource)
 	c.Set(string(middleware.ContextKeyUserPermissions), ps)
 	return m.authorizeAndContinue(c, next, ps)
 }
@@ -1063,7 +1094,7 @@ func (m *AuthMiddleware) apiKeyHeaderAuth(ctx context.Context, c *echo.Context, 
 		// Falling back to the owner's role permissions would defeat per-key
 		// scoping, so scoped-key resolution failures are explicitly denied.
 		switch {
-		case key.Kind == apikey.ApiKeyKindPersonal:
+		case key.Kind == apikeyInternal.ApiKeyKindPersonal:
 			ps = m.resolvePermissionsOrDeny(ctx, authenticatedUser)
 		case key.ID == "":
 			ps = authz.NewPermissionSet()
@@ -1099,7 +1130,7 @@ func (m *AuthMiddleware) authorizeAndContinue(c *echo.Context, next echo.Handler
 	return next(c)
 }
 
-func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authenticatedUser *userdomain.User) *authz.PermissionSet {
+func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authenticatedUser *userInternal.User) *authz.PermissionSet {
 	if authenticatedUser == nil {
 		return authz.NewPermissionSet()
 	}
@@ -1111,13 +1142,13 @@ func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authentic
 	return ps
 }
 
-func (m *AuthMiddleware) resolveEnvironmentAccessToken(ctx context.Context, token string) mo.Option[*environment.Environment] {
+func (m *AuthMiddleware) resolveEnvironmentAccessToken(ctx context.Context, token string) kit.Option[*environmentInternal.Environment] {
 	env, err := m.envTokenResolver.ResolveEnvironmentByAccessToken(ctx, token)
 	if err != nil || env == nil {
-		return mo.None[*environment.Environment]()
+		return kit.None[*environmentInternal.Environment]()
 	}
 
-	return mo.Some(env)
+	return kit.Some(env)
 }
 
 func setAgentUser(c *echo.Context, ps *authz.PermissionSet) {
@@ -1140,7 +1171,7 @@ func agentPermissions(ctx context.Context, forwarded string) *authz.PermissionSe
 	return perms.PermissionSet(types.LocalDockerEnvironmentID)
 }
 
-func environmentScoped(c *echo.Context, env *environment.Environment) *authz.PermissionSet {
+func environmentScoped(c *echo.Context, env *environmentInternal.Environment) *authz.PermissionSet {
 	envUser := createEnvironmentUser(env)
 	c.Set(string(middleware.ContextKeyUserID), envUser.ID)
 	c.Set(string(middleware.ContextKeyCurrentUser), envUser)

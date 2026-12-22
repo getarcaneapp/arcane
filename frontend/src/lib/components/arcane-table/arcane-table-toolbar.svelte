@@ -13,6 +13,7 @@
 	import { ENVIRONMENT_FILTER } from '#lib/utils/environments.js';
 	import { debounced } from '#lib/utils/ws.js';
 
+	import ArcaneTableBulkActions from './arcane-table-bulk-actions.svelte';
 	import DataTableFacetedFilter from './arcane-table-filter.svelte';
 	import DataTableTextFilter from './arcane-table-text-filter.svelte';
 	import DataTableViewOptions from './arcane-table-view-options.svelte';
@@ -37,6 +38,7 @@
 		onToggleMobileField,
 		customViewOptions,
 		customToolbarActions,
+		viewActions,
 		statusIndicator,
 		class: className,
 		imageNameFilterOptions = [],
@@ -59,6 +61,7 @@
 		onToggleMobileField?: (fieldId: string) => void;
 		customViewOptions?: Snippet;
 		customToolbarActions?: Snippet;
+		viewActions?: Snippet;
 		statusIndicator?: Snippet;
 		class?: string;
 		imageNameFilterOptions?: string[];
@@ -72,24 +75,6 @@
 		pageSize?: number;
 		onPageSizeChange?: (limit: number) => void;
 	} = $props();
-
-	function toButtonAction(action: BulkAction['action']) {
-		switch (action) {
-			case 'up':
-				return 'start' as const;
-			case 'down':
-				return 'stop' as const;
-			default:
-				return action;
-		}
-	}
-
-	const buttonActions = $derived(
-		bulkActions.map((item) => ({
-			...item,
-			action: toButtonAction(item.action)
-		}))
-	);
 
 	const environmentColumn = $derived(
 		table.getAllColumns().some((col) => col.id === ENVIRONMENT_FILTER) ? table.getColumn(ENVIRONMENT_FILTER) : undefined
@@ -117,6 +102,9 @@
 	const serviceCountColumn = $derived(
 		table.getAllColumns().some((col) => col.id === 'serviceCount') ? table.getColumn('serviceCount') : undefined
 	);
+	const statusFilterOptions = $derived(
+		statusColumn?.columnDef.meta?.filterOptions ?? (serviceCountColumn ? projectStatusFilters : [])
+	);
 	const typeColumn = $derived(table.getAllColumns().some((col) => col.id === 'type') ? table.getColumn('type') : undefined);
 	const typeColumnFilterOptions = $derived(typeColumn?.columnDef.meta?.filterOptions ?? []);
 	const tagsColumn = $derived(table.getAllColumns().some((col) => col.id === 'tags') ? table.getColumn('tags') : undefined);
@@ -125,8 +113,6 @@
 
 	const debouncedSetGlobal = debounced((v: string) => table.setGlobalFilter(v), 300);
 	const imageNameFilterOptionsFormatted = $derived(imageNameFilterOptions.map((name) => ({ label: name, value: name })));
-	const hasSelection = $derived(!selectionDisabled && (selectedIds?.length ?? 0) > 0);
-	const hasBulkActions = $derived(bulkActions && bulkActions.length > 0);
 
 	const hasFilterColumns = $derived(
 		!withoutFilters &&
@@ -141,7 +127,7 @@
 				severityColumn,
 				vulnSeverityColumn,
 				imageNameColumn && imageNameFilterOptions.length > 0,
-				statusColumn && serviceCountColumn
+				statusColumn && statusFilterOptions.length > 0
 			].some(Boolean)
 	);
 	const activeFilterCount = $derived(table.atoms.columnFilters.get().length);
@@ -177,8 +163,8 @@
 	{#if imageNameColumn && imageNameFilterOptionsFormatted.length > 0}
 		<DataTableFacetedFilter column={imageNameColumn} title={m.common_image()} options={imageNameFilterOptionsFormatted} />
 	{/if}
-	{#if statusColumn && serviceCountColumn}
-		<DataTableFacetedFilter column={statusColumn} title={m.common_status()} options={projectStatusFilters} />
+	{#if statusColumn && statusFilterOptions.length > 0}
+		<DataTableFacetedFilter column={statusColumn} title={m.common_status()} options={statusFilterOptions} />
 	{/if}
 {/snippet}
 
@@ -204,35 +190,6 @@
 		</ArcaneTooltip.Trigger>
 		<ArcaneTooltip.Content side="bottom">{label}</ArcaneTooltip.Content>
 	</ArcaneTooltip.Root>
-{/snippet}
-
-{#snippet selectionActions()}
-	{#if hasSelection && hasBulkActions}
-		<div class="order-2 flex shrink-0 items-center gap-1.5">
-			{#each buttonActions as bulkAction (bulkAction.id)}
-				<ArcaneTooltip.Root>
-					<ArcaneTooltip.Trigger>
-						{#snippet child({ props })}
-							<ArcaneButton
-								{...props}
-								action={bulkAction.action}
-								size="icon"
-								icon={bulkAction.icon}
-								customLabel={bulkAction.label}
-								onclick={() => bulkAction.onclick(selectedIds!)}
-								disabled={bulkAction.disabled || bulkAction.loading}
-								loading={bulkAction.loading}
-								title={bulkAction.disabled ? bulkAction.disabledReason : undefined}
-							/>
-						{/snippet}
-					</ArcaneTooltip.Trigger>
-					<ArcaneTooltip.Content side="bottom">
-						{bulkAction.label}
-					</ArcaneTooltip.Content>
-				</ArcaneTooltip.Root>
-			{/each}
-		</div>
-	{/if}
 {/snippet}
 
 <div class={cn('flex flex-wrap items-center gap-2 px-4 py-3 md:flex-nowrap', className)}>
@@ -302,7 +259,7 @@
 	</div>
 
 	<div class="contents md:order-2 md:ml-auto md:flex md:shrink-0 md:items-center md:gap-2">
-		{@render selectionActions()}
+		<ArcaneTableBulkActions {selectedIds} {selectionDisabled} {bulkActions} />
 
 		{#if customToolbarActions}
 			<div class="order-4 flex w-full items-center justify-end md:order-none md:w-auto md:shrink-0">
@@ -327,6 +284,12 @@
 				{@render viewModeButton('list', LayoutListIcon, m.table_view_list())}
 				{@render viewModeButton('grid', LayoutGridIcon, m.table_view_grid())}
 			</ButtonGroup.Root>
+		{/if}
+
+		{#if viewActions}
+			<div class="order-3 shrink-0 md:order-none">
+				{@render viewActions()}
+			</div>
 		{/if}
 
 		<div class="order-3 hidden shrink-0 md:order-none md:block">

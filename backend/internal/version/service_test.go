@@ -13,31 +13,32 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/google/go-containerregistry/pkg/name"
 	ggcrregistry "github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/libtnb/sqlite"
+	"github.com/opencontainers/go-digest"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/updater/labels"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/project"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 type (
@@ -106,12 +107,12 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 	}))
 	defer server.Close()
 
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:             imageID,
 		Repository:     "ghcr.io/getarcaneapp/arcane",
 		Tag:            "latest",
 		HasUpdate:      true,
-		UpdateType:     imageupdate.UpdateTypeDigest,
+		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "latest",
 		CurrentDigest:  &currentDigest,
 		LatestDigest:   &latestDigest,
@@ -128,9 +129,9 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 	})}
 	settingsService := newVersionSettingsService(t, true)
 	dockerService := newVersionDockerService(t, settingsService, server)
-	imageUpdateService := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:              db,
-		ActivityService: activity.NewActivityService(db, settingsService),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		DockerService:   dockerService,
 	})
 	svc := NewVersionService(VersionServiceParams{
@@ -188,16 +189,16 @@ func TestVersionService_GetAppVersionInfoPreservesDevVersion(t *testing.T) {
 	assert.False(t, info.IsSemverVersion)
 }
 
-func newVersionSettingsService(t *testing.T, updateCheckEnabled bool) *settings.SettingsService {
+func newVersionSettingsService(t *testing.T, updateCheckEnabled bool) *settingsInternal.SettingsService {
 	t.Helper()
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}))
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}))
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     &database.DB{DB: gdb},
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
@@ -210,7 +211,7 @@ func setupImageUpdateTestDB(t *testing.T) *database.DB {
 	dsn := fmt.Sprintf("file:image-update-test-%d?mode=memory&cache=shared", time.Now().UnixNano())
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}, &event.Event{}, &project.Project{}, &registryInternal.ContainerRegistry{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &projectInternal.Project{}, &registryInternal.ContainerRegistry{}))
 	return &database.DB{DB: db}
 }
 
@@ -236,7 +237,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 	return cli
 }
 
-func newVersionDockerService(t *testing.T, settingsService *settings.SettingsService, server *httptest.Server) *dockerInternal.DockerClientService {
+func newVersionDockerService(t *testing.T, settingsService *settingsInternal.SettingsService, server *httptest.Server) *dockerInternal.DockerClientService {
 	t.Helper()
 	return dockerInternal.NewDockerClientService(t.Context(), nil, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(newTestDockerClient(t, server))
 }
@@ -339,12 +340,12 @@ func TestVersionService_GetAppVersionInfoNextChannelUsesImageLabel(t *testing.T)
 	currentDigest := digest.FromString("current-arcane").String()
 	server := newNextChannelDockerServer(t, containerID, imageID, repo, "next", currentDigest)
 
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:             imageID,
 		Repository:     repo,
 		Tag:            "next",
 		HasUpdate:      true,
-		UpdateType:     imageupdate.UpdateTypeDigest,
+		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "next",
 		CurrentDigest:  &currentDigest,
 		LatestDigest:   func() *string { s := imgDigest.String(); return &s }(),
@@ -363,9 +364,9 @@ func TestVersionService_GetAppVersionInfoNextChannelUsesImageLabel(t *testing.T)
 	})}
 	settingsService := newVersionSettingsService(t, true)
 	dockerService := newVersionDockerService(t, settingsService, server)
-	imageUpdateService := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:              db,
-		ActivityService: activity.NewActivityService(db, settingsService),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		DockerService:   dockerService,
 	})
 	registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db})
@@ -405,12 +406,12 @@ func TestVersionService_GetAppVersionInfoNextChannelLabelFailureFallsBackToDiges
 	latestDigest := digest.FromString("latest-arcane").String()
 	server := newNextChannelDockerServer(t, containerID, imageID, repo, "next", currentDigest)
 
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:             imageID,
 		Repository:     repo,
 		Tag:            "next",
 		HasUpdate:      true,
-		UpdateType:     imageupdate.UpdateTypeDigest,
+		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "next",
 		CurrentDigest:  &currentDigest,
 		LatestDigest:   &latestDigest,
@@ -419,9 +420,9 @@ func TestVersionService_GetAppVersionInfoNextChannelLabelFailureFallsBackToDiges
 
 	settingsService := newVersionSettingsService(t, true)
 	dockerService := newVersionDockerService(t, settingsService, server)
-	imageUpdateService := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:              db,
-		ActivityService: activity.NewActivityService(db, settingsService),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		DockerService:   dockerService,
 	})
 	registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db})
@@ -543,12 +544,12 @@ func TestVersionService_GetAppVersionInfoChannelCommitNotes(t *testing.T) {
 
 			currentDigest := digest.FromString("current-arcane").String()
 			server := newNextChannelDockerServer(t, containerID, imageID, repo, "v3-beta", currentDigest)
-			require.NoError(t, db.WithContext(ctx).Create(&imageupdate.ImageUpdateRecord{
+			require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
 				ID:             imageID,
 				Repository:     repo,
 				Tag:            "v3-beta",
 				HasUpdate:      true,
-				UpdateType:     imageupdate.UpdateTypeDigest,
+				UpdateType:     imageupdateInternal.UpdateTypeDigest,
 				CurrentVersion: "v3-beta",
 				CurrentDigest:  &currentDigest,
 				LatestDigest:   new(imgDigest.String()),
@@ -573,9 +574,9 @@ func TestVersionService_GetAppVersionInfoChannelCommitNotes(t *testing.T) {
 			})}
 			settingsService := newVersionSettingsService(t, true)
 			dockerService := newVersionDockerService(t, settingsService, server)
-			imageUpdateService := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+			imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 				DB:              db,
-				ActivityService: activity.NewActivityService(db, settingsService),
+				ActivityService: activityInternal.NewActivityService(db, settingsService),
 				DockerService:   dockerService,
 			})
 			registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db})

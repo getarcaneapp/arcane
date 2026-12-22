@@ -3,9 +3,11 @@ package swarm
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"maps"
+	"net/http"
 	"strings"
 
 	"github.com/containerd/errdefs"
@@ -13,7 +15,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/swarm/children/nodes"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -24,7 +26,7 @@ import (
 type (
 	SwarmHandler struct {
 		swarmService *SwarmService
-		eventService *event.EventService
+		eventService *eventInternal.EventService
 	}
 
 	ListSwarmTasksInput struct {
@@ -68,7 +70,7 @@ type (
 	}
 )
 
-func NewHandler(swarmService *SwarmService, eventService *event.EventService) *SwarmHandler {
+func NewHandler(swarmService *SwarmService, eventService *eventInternal.EventService) *SwarmHandler {
 	return &SwarmHandler{swarmService: swarmService, eventService: eventService}
 }
 
@@ -121,7 +123,7 @@ func (h *SwarmHandler) GetSwarmInfo(ctx context.Context, input *types.Environmen
 }
 
 func (h *SwarmHandler) InitSwarm(ctx context.Context, input *InitSwarmInput) (*handlerutil.Out[types.SwarmInitResponse], error) {
-	resp, err := h.swarmService.InitSwarm(ctx, input.Body)
+	resp, err := h.swarmService.InitSwarm(ctx, input.EnvironmentID, input.Body)
 	if err != nil {
 		return nil, mapSwarmServiceError(err, "Failed to initialize swarm")
 	}
@@ -132,7 +134,7 @@ func (h *SwarmHandler) InitSwarm(ctx context.Context, input *InitSwarmInput) (*h
 }
 
 func (h *SwarmHandler) JoinSwarm(ctx context.Context, input *JoinSwarmInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.swarmService.JoinSwarm(ctx, input.Body); err != nil {
+	if err := h.swarmService.JoinSwarm(ctx, input.EnvironmentID, input.Body); err != nil {
 		detail := nodes.RedactSwarmJoinToken(err.Error(), input.Body.JoinToken)
 		slog.WarnContext(ctx, "swarm join failed", "environmentId", input.EnvironmentID, "operation", "join-swarm", "error", detail)
 		httpErr := mapSwarmServiceError(err, detail)
@@ -148,7 +150,7 @@ func (h *SwarmHandler) JoinSwarm(ctx context.Context, input *JoinSwarmInput) (*h
 }
 
 func (h *SwarmHandler) LeaveSwarm(ctx context.Context, input *LeaveSwarmInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.swarmService.LeaveSwarm(ctx, input.Body); err != nil {
+	if err := h.swarmService.LeaveSwarm(ctx, input.EnvironmentID, input.Body); err != nil {
 		return nil, mapSwarmServiceError(err, "Failed to leave swarm")
 	}
 
@@ -243,9 +245,9 @@ func (h *SwarmHandler) auditSwarmMutation(ctx context.Context, environmentID, ac
 	meta := database.JSON{"action": action}
 	maps.Copy(meta, metadata)
 
-	_, err := h.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventType("swarm." + action),
-		Severity:      event.EventSeverityInfo,
+	_, err := h.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventType("swarm." + action),
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Swarm operation: " + action,
 		Description:   "Swarm operation '" + action + "' completed",
 		ResourceType:  resourceTypePtr,
@@ -271,7 +273,7 @@ func mapSwarmServiceError(err error, fallback string) error {
 	if errors.Is(err, common.ErrSwarmManagerRequired) {
 		return huma.Error403Forbidden("Swarm manager access required")
 	}
-	if errors.Is(err, common.ErrBadRequest) {
+	if errors.Is(err, common.ErrBadRequest) || errors.Is(err, common.ErrValidation) {
 		return huma.Error400BadRequest(err.Error())
 	}
 	if errdefs.IsNotFound(err) || errors.Is(err, common.ErrNotFound) {
@@ -283,8 +285,20 @@ func mapSwarmServiceError(err error, fallback string) error {
 	if errdefs.IsConflict(err) || errors.Is(err, common.ErrConflict) {
 		return huma.Error409Conflict(err.Error())
 	}
+	if transportErr, _ := errors.AsType[*agent.TransportError](err); errors.Is(common.ClassifyDockerError(err), common.ErrUnavailable) || transportErr.Unavailable() {
+		return huma.Error503ServiceUnavailable(err.Error())
+	}
 	if remoteStatus, ok := errors.AsType[*agent.StatusError](err); ok && remoteStatus.StatusCode >= 400 && remoteStatus.StatusCode <= 599 {
-		return huma.NewError(remoteStatus.StatusCode, fallback)
+		if remoteStatus.StatusCode == http.StatusUnauthorized {
+			return handlerutil.TranslateRemoteProxyError(err)
+		}
+		var remote struct {
+			Detail string `json:"detail"`
+		}
+		if decodeErr := json.Unmarshal(remoteStatus.Body, &remote); decodeErr != nil {
+			return huma.NewError(remoteStatus.StatusCode, fallback)
+		}
+		return huma.NewError(remoteStatus.StatusCode, cmp.Or(strings.TrimSpace(remote.Detail), fallback))
 	}
 	errText := strings.ToLower(err.Error())
 	if strings.Contains(errText, "required") || strings.Contains(errText, "invalid") {

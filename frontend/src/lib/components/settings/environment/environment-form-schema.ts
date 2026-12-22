@@ -6,8 +6,10 @@ export const environmentSettingsSchema = z.object({
 	pollingEnabled: z.boolean(),
 	imageEventWatcherEnabled: z.boolean(),
 	autoUpdate: z.boolean(),
+	pruneAfterUpdating: z.boolean(),
 	autoInjectEnv: z.boolean(),
 	followProjectSymlinks: z.boolean(),
+	composeHistoryLimit: z.coerce.number().int().min(0).max(100),
 	defaultDeployPullPolicy: z.enum(['missing', 'always', 'never']),
 	defaultShell: z.string(),
 	projectsDirectory: z.string(),
@@ -27,6 +29,8 @@ export const environmentSettingsSchema = z.object({
 	templatesDirectory: z.string(),
 	swarmStackSourcesDirectory: z.string(),
 	diskUsagePath: z.string(),
+	dashboardDiskWarningPercent: z.coerce.number().int().min(0).max(100),
+	dashboardDiskCriticalPercent: z.coerce.number().int().min(0).max(100),
 	maxImageUploadSize: z.coerce.number(),
 	gitSyncMaxFiles: z.coerce.number().int().nonnegative(),
 	gitSyncMaxTotalSizeMb: z.coerce.number().int().nonnegative(),
@@ -45,6 +49,8 @@ export const environmentSettingsSchema = z.object({
 	pruneBuildCacheUntil: z.string(),
 	vulnerabilityScanEnabled: z.boolean(),
 	toolsImageRegistry: z.enum(['ghcr.io', 'docker.io']),
+	toolsImageVersion: z.string(),
+	toolsImageAlwaysPull: z.boolean(),
 	updateCheckRegistry: z.enum(['auto', 'ghcr.io', 'docker.io', 'public.ecr.aws']),
 	trivyDbRegistry: z.enum(['ghcr.io', 'docker.io']),
 	trivyNetwork: z.string(),
@@ -65,6 +71,11 @@ export const environmentSettingsSchema = z.object({
 	imagePatchTimeoutSec: z.coerce.number().int().min(1),
 	imagePatchAllPlatforms: z.boolean(),
 	imageAutoPatchEnabled: z.boolean(),
+	imageAutoPatchRefresh: z.boolean(),
+	imageAutoPatchDeploy: z.boolean(),
+	imageAutoPatchApproval: z.boolean(),
+	imageAutoPatchProjects: z.string(),
+	imageAutoPatchSources: z.string(),
 	vulnerabilityUpdateGateEnabled: z.boolean(),
 	vulnerabilityUpdateGateMaxCritical: z.coerce.number().int().min(-1),
 	vulnerabilityUpdateGateMaxHigh: z.coerce.number().int().min(-1),
@@ -106,8 +117,20 @@ export const environmentSettingsSchema = z.object({
 	upgradeLogRetentionDays: z.coerce.number().int().min(0).max(3650),
 	activityHistoryMaxEntries: z.coerce.number().int().nonnegative(),
 	maxConcurrentActivities: z.coerce.number().int().nonnegative(),
+	metricsEnabled: z.boolean(),
+	metricsSampleInterval: z.coerce.number().int().min(10).max(3600),
+	metricsRetentionDays: z.coerce.number().int().min(1).max(90),
+	metricsAlertsEnabled: z.boolean(),
+	metricsAlertCpuPercent: z.coerce.number().int().min(0).max(100),
+	metricsAlertMemoryPercent: z.coerce.number().int().min(0).max(100),
+	metricsAlertDiskPercent: z.coerce.number().int().min(0).max(100),
+	metricsAlertCpuTemperature: z.coerce.number().int().min(0).max(150),
+	metricsAlertDurationMinutes: z.coerce.number().int().min(1).max(1440),
 	buildProvider: z.enum(['local', 'depot']),
 	buildsDirectory: z.string(),
+	buildDefaultPlatforms: z.string(),
+	buildDefaultPull: z.boolean(),
+	buildDefaultNoCache: z.boolean(),
 	buildTimeout: z.coerce.number().int().nonnegative(),
 	buildHistoryRetentionDays: z.coerce.number().int().nonnegative(),
 	depotProjectId: z.string(),
@@ -124,6 +147,21 @@ export function requireTrivyServerUrl(
 			message: m.security_trivy_server_url_required(),
 			path: ['trivyServerUrl']
 		});
+	}
+}
+
+type DiskThresholds = { dashboardDiskWarningPercent?: number | null; dashboardDiskCriticalPercent?: number | null };
+
+/** An unchanged mixed field is null in `data`, so each environment keeps its saved value for it. */
+export function requireDiskCriticalAboveWarning(data: DiskThresholds, saved: DiskThresholds[], ctx: z.RefinementCtx): void {
+	if (data.dashboardDiskWarningPercent == null && data.dashboardDiskCriticalPercent == null) return;
+	const inverted = saved.some((values) => {
+		const warning = data.dashboardDiskWarningPercent ?? values.dashboardDiskWarningPercent ?? 0;
+		const critical = data.dashboardDiskCriticalPercent ?? values.dashboardDiskCriticalPercent ?? 0;
+		return warning > 0 && critical > 0 && critical < warning;
+	});
+	if (inverted) {
+		ctx.addIssue({ code: 'custom', message: m.disk_critical_below_warning(), path: ['dashboardDiskCriticalPercent'] });
 	}
 }
 

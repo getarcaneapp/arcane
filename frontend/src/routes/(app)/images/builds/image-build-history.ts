@@ -49,7 +49,7 @@ export function isGitBuildContextSource(value?: string): boolean {
 	}
 }
 
-export function buildContextDisplayName(value?: string): string {
+function buildContextDisplayName(value?: string): string {
 	const trimmed = value?.trim();
 	if (!trimmed) return '';
 	if (!isGitBuildContextSource(trimmed)) return trimmed.split('/').pop() || trimmed;

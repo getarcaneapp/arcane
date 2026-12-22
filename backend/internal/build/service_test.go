@@ -11,37 +11,44 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	buildtypes "kit.getarcane.app/builds/types"
+	mobyImage "github.com/moby/moby/api/types/image"
+	mobyClient "github.com/moby/moby/client"
+
+	"kit.getarcane.app/builds/api"
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	testBuildRecorder struct {
-		onBuild    func(buildtypes.BuildRequest)
-		onProgress func(buildtypes.BuildRequest, io.Writer)
+		onBuild    func(api.BuildRequest)
+		onProgress func(api.BuildRequest, io.Writer)
 		err        error
 	}
 )
@@ -55,12 +62,12 @@ func TestBuildService_ResolveBuildRequest_PassesThroughLocalContext(t *testing.T
 		},
 	}
 
-	req := buildtypes.BuildRequest{
+	req := types.BuildRequest{
 		ContextDir: contextDir,
 		Dockerfile: "Dockerfile",
 	}
 
-	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "")
+	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "", "")
 	require.NoError(t, err)
 	require.NotNil(t, cleanup)
 	assert.Equal(t, req, resolvedReq)
@@ -91,12 +98,12 @@ func TestBuildService_ResolveBuildRequest_ClonesRemoteGitContext(t *testing.T) {
 		},
 	}
 
-	req := buildtypes.BuildRequest{
+	req := types.BuildRequest{
 		ContextDir: "https://github.com/getarcaneapp/arcane.git#main:docker/app",
 		Dockerfile: "Dockerfile",
 	}
 
-	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "manual")
+	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "manual", "")
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(repoPath, "docker", "app"), resolvedReq.ContextDir)
 	require.NoError(t, cleanup())
@@ -130,8 +137,9 @@ func TestBuildService_ResolveBuildRequest_ProbesAndClonesRemoteGitContextWithout
 
 	resolvedReq, cleanup, err := svc.resolveBuildRequest(
 		t.Context(),
-		buildtypes.BuildRequest{ContextDir: "https://git.sr.ht/~jordanreger/nws-alerts#main:docker/app"},
+		types.BuildRequest{ContextDir: "https://git.sr.ht/~jordanreger/nws-alerts#main:docker/app"},
 		nil,
+		"",
 		"",
 	)
 	require.NoError(t, err)
@@ -147,7 +155,7 @@ func TestBuildService_ResolveBuildRequest_RejectsNonGitHTTPContextViaProbeFailur
 		gitProbeFn: func(_ context.Context, repositoryURL string, auth git.AuthConfig) error {
 			assert.Equal(t, "https://example.com/archive.tar.gz", repositoryURL)
 			assert.Equal(t, git.AuthConfig{}, auth)
-			return assert.AnError
+			return errors.New("probe failed")
 		},
 		gitCloneFn: func(context.Context, string, string, git.AuthConfig) (string, error) {
 			require.FailNow(t, "git clone should not run when remote probe fails")
@@ -157,8 +165,9 @@ func TestBuildService_ResolveBuildRequest_RejectsNonGitHTTPContextViaProbeFailur
 
 	_, cleanup, err := svc.resolveBuildRequest(
 		t.Context(),
-		buildtypes.BuildRequest{ContextDir: "https://example.com/archive.tar.gz"},
+		types.BuildRequest{ContextDir: "https://example.com/archive.tar.gz"},
 		nil,
+		"",
 		"",
 	)
 	require.Error(t, err)
@@ -170,15 +179,19 @@ func TestBuildService_ResolveBuildRequest_RejectsNonGitHTTPContextViaProbeFailur
 func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepo.GitRepository{}))
+	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
 	crypto.InitEncryption(crypto.Config{
 		Environment:   string(config.AppEnvironmentTest),
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
 	db := &database.DB{DB: gormDB}
 
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), nil, nil)
-	createTestGitRepository(t, db, gitrepo.GitRepository{
+	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
+	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
 		Name:                   "private-http",
 		URL:                    "https://github.com/getarcaneapp/private-build.git",
 		AuthType:               "http",
@@ -187,7 +200,7 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 		SSHHostKeyVerification: "accept_new",
 		Enabled:                true,
 	})
-	createTestGitRepository(t, db, gitrepo.GitRepository{
+	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
 		Name:                   "private-ssh",
 		URL:                    "git@github.com:getarcaneapp/private-ssh.git",
 		AuthType:               "ssh",
@@ -218,8 +231,9 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 
 		_, cleanup, resolveBuildRequestErr := svc.resolveBuildRequest(
 			t.Context(),
-			buildtypes.BuildRequest{ContextDir: "https://github.com/getarcaneapp/private-build#main"},
+			types.BuildRequest{ContextDir: "https://github.com/getarcaneapp/private-build#main"},
 			nil,
+			"",
 			"",
 		)
 		require.NoError(t, resolveBuildRequestErr)
@@ -244,8 +258,9 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 
 		_, cleanup, resolveBuildRequestErr := svc.resolveBuildRequest(
 			t.Context(),
-			buildtypes.BuildRequest{ContextDir: "git@github.com:getarcaneapp/private-ssh.git#main"},
+			types.BuildRequest{ContextDir: "git@github.com:getarcaneapp/private-ssh.git#main"},
 			nil,
+			"",
 			"",
 		)
 		require.NoError(t, resolveBuildRequestErr)
@@ -260,23 +275,23 @@ func TestBuildService_BuildImage_PreservesRemoteSourceInHistory(t *testing.T) {
 	repoPath := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(repoPath, "Dockerfile"), []byte("FROM alpine:3.20\n"), 0o644))
 
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 
-	captured := buildtypes.BuildRequest{}
+	captured := api.BuildRequest{}
 	svc := &BuildService{
 		db:            db,
-		eventService:  event.NewEventService(db, &config.Config{}, nil),
+		eventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 		settings:      settingsService,
 		gitRepository: newEmptyGitRepositoryService(t),
 		builder: testBuildRecorder{
-			onBuild: func(req buildtypes.BuildRequest) {
+			onBuild: func(req api.BuildRequest) {
 				captured = req
 			},
 		},
@@ -286,7 +301,7 @@ func TestBuildService_BuildImage_PreservesRemoteSourceInHistory(t *testing.T) {
 		gitCleanupFn: func(string) error { return nil },
 	}
 
-	req := buildtypes.BuildRequest{
+	req := types.BuildRequest{
 		ContextDir: "https://github.com/getarcaneapp/arcane.git#main",
 		Dockerfile: "Dockerfile",
 		Tags:       []string{"ghcr.io/getarcaneapp/arcane:test"},
@@ -309,7 +324,7 @@ func TestBuildService_BuildImage_FailureRecordsHistoryAndEvent(t *testing.T) {
 	buildErr := errors.New("BuildKit could not load the image with the docker exporter")
 	svc := &BuildService{
 		db:           db,
-		eventService: event.NewEventService(db, &config.Config{}, nil),
+		eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 		builder: testBuildRecorder{
 			err: buildErr,
 		},
@@ -319,7 +334,7 @@ func TestBuildService_BuildImage_FailureRecordsHistoryAndEvent(t *testing.T) {
 		Username: "tester",
 	}
 
-	req := buildtypes.BuildRequest{
+	req := types.BuildRequest{
 		ContextDir: "/builds/demo",
 		Dockerfile: "Dockerfile",
 		Tags:       []string{"arcane.local/demo:test"},
@@ -336,9 +351,9 @@ func TestBuildService_BuildImage_FailureRecordsHistoryAndEvent(t *testing.T) {
 	require.NotNil(t, record.ErrorMessage)
 	assert.Contains(t, *record.ErrorMessage, "docker exporter")
 
-	var evt event.Event
-	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", event.EventTypeImageError).Error)
-	assert.Equal(t, event.EventSeverityError, evt.Severity)
+	var evt eventInternal.Event
+	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", eventInternal.EventTypeImageError).Error)
+	assert.Equal(t, eventInternal.EventSeverityError, evt.Severity)
 	require.NotNil(t, evt.ResourceName)
 	assert.Equal(t, "arcane.local/demo:test", *evt.ResourceName)
 	assert.Equal(t, "build", evt.Metadata["action"])
@@ -368,9 +383,9 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 			built := false
 			svc := &BuildService{
 				db:           db,
-				eventService: event.NewEventService(db, &config.Config{}, nil),
+				eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 				builder: testBuildRecorder{
-					onBuild: func(buildtypes.BuildRequest) {
+					onBuild: func(api.BuildRequest) {
 						built = true
 					},
 				},
@@ -380,7 +395,7 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 				ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, tt.permissions)
 			}
 
-			_, err = svc.BuildImage(ctx, "0", buildtypes.BuildRequest{
+			_, err = svc.BuildImage(ctx, "0", types.BuildRequest{
 				ContextDir: "/builds/demo",
 				Dockerfile: "Dockerfile",
 				Tags:       []string{"registry.example.com/demo:test"},
@@ -403,7 +418,7 @@ func TestBuildService_BuildImage_FailureExporterErrorsAppearInOutputHistoryAndEv
 	db, err := setupBuildHistoryTestDB()
 	require.NoError(t, err)
 
-	buildErr := &buildtypes.BuildKitImageExporterError{
+	buildErr := &api.BuildKitImageExporterError{
 		ProviderName: "depot",
 		Err:          errors.New(`failed to solve: failed to solve: exporter "image" could not be found`),
 	}
@@ -411,10 +426,10 @@ func TestBuildService_BuildImage_FailureExporterErrorsAppearInOutputHistoryAndEv
 
 	svc := &BuildService{
 		db:           db,
-		eventService: event.NewEventService(db, &config.Config{}, nil),
+		eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 		builder: testBuildRecorder{
 			err: buildErr,
-			onProgress: func(_ buildtypes.BuildRequest, w io.Writer) {
+			onProgress: func(_ api.BuildRequest, w io.Writer) {
 				_, _ = w.Write([]byte(buildErr.Error()))
 			},
 		},
@@ -425,7 +440,7 @@ func TestBuildService_BuildImage_FailureExporterErrorsAppearInOutputHistoryAndEv
 		Username: "registry-test",
 	}
 
-	req := buildtypes.BuildRequest{
+	req := types.BuildRequest{
 		ContextDir: "/builds/demo",
 		Dockerfile: "Dockerfile",
 		Tags:       []string{"ghcr.io/getarcaneapp/arcane:test"},
@@ -444,9 +459,9 @@ func TestBuildService_BuildImage_FailureExporterErrorsAppearInOutputHistoryAndEv
 	require.NotNil(t, record.ErrorMessage)
 	assert.Contains(t, *record.ErrorMessage, "exporter \"image\"")
 
-	var evt event.Event
-	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", event.EventTypeImageError).Error)
-	assert.Equal(t, event.EventSeverityError, evt.Severity)
+	var evt eventInternal.Event
+	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", eventInternal.EventTypeImageError).Error)
+	assert.Equal(t, eventInternal.EventSeverityError, evt.Severity)
 	require.NotNil(t, evt.ResourceName)
 	assert.Equal(t, "ghcr.io/getarcaneapp/arcane:test", *evt.ResourceName)
 	assert.Equal(t, "build", evt.Metadata["action"])
@@ -477,7 +492,7 @@ func TestSanitizeBuildContextForEventInternal_RedactsURLCredentials(t *testing.T
 	assert.Equal(t, "/builds/demo", sanitizeBuildContextForEvent("/builds/demo"))
 }
 
-func (b testBuildRecorder) BuildImage(_ context.Context, req buildtypes.BuildRequest, writer io.Writer, _ string) (*buildtypes.BuildResult, error) {
+func (b testBuildRecorder) BuildImage(_ context.Context, req api.BuildRequest, writer io.Writer, _ string) (*api.BuildResult, error) {
 	if b.onBuild != nil {
 		b.onBuild(req)
 	}
@@ -487,7 +502,7 @@ func (b testBuildRecorder) BuildImage(_ context.Context, req buildtypes.BuildReq
 		}
 		return nil, b.err
 	}
-	return &buildtypes.BuildResult{Provider: "local"}, nil
+	return &api.BuildResult{Provider: "local"}, nil
 }
 
 func TestBuildService_ListImageBuilds_OmitsOutputColumn(t *testing.T) {
@@ -520,13 +535,59 @@ func TestBuildService_ListImageBuilds_OmitsOutputColumn(t *testing.T) {
 func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 	db, err := setupBuildHistoryTestDB()
 	require.NoError(t, err)
-	svc := &BuildService{db: db}
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsInternal.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/images/json") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		images := []mobyImage.Summary{
+			{RepoTags: []string{"hello:local"}, Labels: map[string]string{imageref.SourceBuildLabel: "old-stamped"}},
+			{Labels: map[string]string{imageref.SourceBuildLabel: "old-success"}},
+		}
+		// One SQL exclusion per tagged image would exceed SQLite's expression depth limit.
+		for i := range 1000 {
+			id := strconv.Itoa(i)
+			images = append(images, mobyImage.Summary{
+				RepoTags: []string{"hello:" + id},
+				Labels:   map[string]string{imageref.SourceBuildLabel: id},
+			})
+		}
+		_ = json.MarshalWrite(w, images)
+	}))
+	t.Cleanup(server.Close)
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = dockerClient.Close() })
+	svc := &BuildService{
+		db:            db,
+		dockerService: dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
+	}
 
 	old := time.Now().Add(-40 * 24 * time.Hour)
 	recent := time.Now().Add(-time.Hour)
 	for _, build := range []ImageBuild{
 		{
 			ID:            "old-success",
+			CreatedAt:     old,
+			EnvironmentID: "0",
+			Status:        ImageBuildStatusSuccess,
+			CompletedAt:   &old,
+		},
+		{
+			ID:            "old-stamped",
 			CreatedAt:     old,
 			EnvironmentID: "0",
 			Status:        ImageBuildStatusSuccess,
@@ -562,11 +623,47 @@ func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 
 	var remaining []string
 	require.NoError(t, db.WithContext(t.Context()).Model(&ImageBuild{}).Order("id").Pluck("id", &remaining).Error)
-	assert.Equal(t, []string{"old-running", "recent-success"}, remaining)
+	assert.Equal(t, []string{"old-running", "old-stamped", "recent-success"}, remaining)
 
 	deleted, err = svc.PruneHistory(t.Context(), 0)
 	require.NoError(t, err)
 	assert.Zero(t, deleted)
+}
+
+func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testing.T) {
+	db, err := setupBuildHistoryTestDB()
+	require.NoError(t, err)
+	require.NoError(t, db.WithContext(t.Context()).Create(&ImageBuild{
+		ID:            "git-build",
+		EnvironmentID: "0",
+		Status:        ImageBuildStatusSuccess,
+		ContextDir:    "https://github.com/getarcaneapp/example.git#main",
+		Tags:          database.StringSlice{"app:1.2.3"},
+	}).Error)
+	svc := &BuildService{db: db}
+	stamped := map[string]string{
+		labels.LabelUpdateStrategy:   "tag",
+		imageref.SourceBuildLabel:    "git-build",
+		imageref.SourceRevisionLabel: "0123456789abcdef",
+	}
+
+	queries := 0
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_source_builds", func(*gorm.DB) {
+		queries++
+	}))
+	ctx := WithSourceBuildCache(t.Context())
+	assert.Equal(t, "digest", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	// An image built from the stamped base inherits its labels but is not a tag of its build.
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "registry.example.com/derived:2.0.0", stamped).Strategy)
+	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(ctx), "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, 1, queries)
+	stamped[imageref.SourceBuildLabel] = "other-environment-build"
+	for range 2 {
+		assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	}
+	assert.Equal(t, 2, queries)
+	assert.Equal(t, "tag", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, 3, queries)
 }
 
 func setupBuildHistoryTestDB() (*database.DB, error) {
@@ -574,21 +671,25 @@ func setupBuildHistoryTestDB() (*database.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if autoMigrateErr := db.AutoMigrate(&ImageBuild{}, &event.Event{}, &settings.SettingVariable{}); autoMigrateErr != nil {
+	if autoMigrateErr := db.AutoMigrate(&ImageBuild{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}); autoMigrateErr != nil {
 		return nil, autoMigrateErr
 	}
 	return &database.DB{DB: db}, nil
 }
 
-func newEmptyGitRepositoryService(t *testing.T) *gitrepo.GitRepositoryService {
+func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositoryService {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepo.GitRepository{}))
-	return gitrepo.NewGitRepositoryService(&database.DB{DB: gormDB}, t.TempDir(), nil, nil)
+	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
+	return gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
+		DB:                    &database.DB{DB: gormDB},
+		WorkDir:               t.TempDir(),
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
 }
 
-func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepo.GitRepository) {
+func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepoInternal.GitRepository) {
 	t.Helper()
 	require.NoError(t, db.WithContext(t.Context()).Create(&repository).Error)
 }

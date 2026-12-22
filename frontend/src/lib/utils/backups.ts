@@ -7,6 +7,7 @@ import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import type {
+	BackupRepositoryStats,
 	SystemBackupDestination,
 	BackupManagementType,
 	UpdateBackupPolicy,
@@ -223,4 +224,66 @@ export function restorableVolumes(volumes: ProjectBackupVolume[]): ProjectVolume
 	return volumes
 		.filter((volume) => volume.included)
 		.map((volume) => ({ key: volume.key, name: volume.name, kind: volume.kind ?? 'named', included: true }));
+}
+
+export function backupStorageTotals(repositories: BackupRepositoryStats[]) {
+	return repositories.reduce(
+		(totals, repository) => ({
+			storedBytes: totals.storedBytes + repository.storedBytes,
+			rawBytes: totals.rawBytes + repository.rawBytes,
+			logicalBytes: totals.logicalBytes + repository.logicalBytes,
+			snapshotCount: totals.snapshotCount + repository.snapshotCount
+		}),
+		{ storedBytes: 0, rawBytes: 0, logicalBytes: 0, snapshotCount: 0 }
+	);
+}
+
+export type BackupStorageMetrics = {
+	totalBytes: number;
+	storedBytes: number;
+	compressionBytes: number;
+	deduplicationBytes: number;
+	compressionRatio: number;
+	deduplicationRatio: number;
+};
+
+export function backupStorageMetrics(
+	stats: Pick<BackupRepositoryStats, 'storedBytes' | 'rawBytes' | 'logicalBytes'>
+): BackupStorageMetrics {
+	const rawBytes = Math.max(stats.rawBytes, stats.storedBytes);
+	const totalBytes = Math.max(stats.logicalBytes, rawBytes);
+	return {
+		totalBytes,
+		storedBytes: stats.storedBytes,
+		compressionBytes: rawBytes - stats.storedBytes,
+		deduplicationBytes: totalBytes - rawBytes,
+		compressionRatio: stats.storedBytes > 0 ? rawBytes / stats.storedBytes : 1,
+		deduplicationRatio: rawBytes > 0 ? totalBytes / rawBytes : 1
+	};
+}
+
+export function refreshBackupHistory(refresh: Promise<unknown>): void {
+	void tryCatch(refresh).then((result) => {
+		if (result.error === null) return;
+		toast.error(m.common_refresh_failed({ resource: m.backup_history() }), {
+			description: extractApiErrorMessage(result.error)
+		});
+	});
+}
+
+export function backupBulkRemoveOptions(count: number) {
+	return {
+		title: m.remove_selected_backups_title({ count }),
+		message: m.remove_selected_backups_message(),
+		confirmLabel: m.common_remove(),
+		destructive: true,
+		messages: {
+			success: (succeeded: number) => m.common_bulk_remove_success({ count: succeeded, resource: m.backups() }),
+			partial: (success: number, total: number, failed: number) =>
+				m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
+			failure: () => m.common_bulk_remove_failed({ count, resource: m.backups() })
+		},
+		// Backup deletes hold a lease, so concurrent ones would reject each other.
+		sequential: true
+	};
 }

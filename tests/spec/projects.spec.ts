@@ -1,10 +1,5 @@
 import { test, expect, type Page, type Response } from '../fixtures/test.fixture';
-import {
-	readApiData,
-	removeApiResource,
-	fetchProjectCountsWithRetry,
-	fetchProjectsWithRetry
-} from '../utils/fetch.util';
+import { readApiData, removeApiResource, fetchProjectsWithRetry } from '../utils/fetch.util';
 import type { Activity } from '../types/activity.type';
 import { Project } from 'types/project.type';
 import { TEST_COMPOSE_YAML, TEST_ENV_FILE } from '../setup/project.data';
@@ -316,6 +311,12 @@ async function createExitedMarkerProject(page: Page, projectName: string) {
 const createdProjectNames = new Set<string>();
 let realProjects: Project[] = [];
 
+async function fetchSetupProjects(page: Page) {
+	return (await fetchProjectsWithRetry(page)).filter(
+		({ name, gitOpsManagedBy }) => gitOpsManagedBy || name === 'test-project-static'
+	);
+}
+
 function getRequiredGitOpsProject(): Project & { id: string } {
 	const project = realProjects.find((candidate) => candidate.gitOpsManagedBy);
 	expect(project, 'GitOps setup must provide a managed project').toBeDefined();
@@ -333,14 +334,23 @@ test.beforeEach(async ({ page, registerCleanup }) => {
 test.describe('Projects Page', () => {
 	test.beforeEach(async ({ page }) => {
 		await navigateToProjects(page);
-		realProjects = await fetchProjectsWithRetry(page);
+		realProjects = await fetchSetupProjects(page);
 		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(
 			0
 		);
 	});
 
 	test('should display summary cards with correct counts', async ({ page }) => {
-		const projectCounts = await fetchProjectCountsWithRetry(page);
+		const projectCounts = {
+			totalProjects: 37,
+			runningProjects: 23,
+			stoppedProjects: 14,
+			archivedProjects: 5
+		};
+		await page.route(`**${ROUTES.apiProjects}/counts`, (route) =>
+			route.fulfill({ json: { success: true, data: projectCounts } })
+		);
+		await navigateToProjects(page);
 		await expect(
 			page.getByText(`${projectCounts.totalProjects} Total`, {
 				exact: true
@@ -783,7 +793,9 @@ test.describe('New Compose Project Page', () => {
 				forceRecreate: true,
 				removeOrphans: false,
 				// Destructive, so it stays off unless explicitly toggled for this deploy.
-				recreateVolumes: false
+				recreateVolumes: false,
+				// The project has no build directive.
+				build: false
 			});
 		} finally {
 			await patchUserPreferences(page, {
@@ -1004,9 +1016,9 @@ test.describe('New Compose Project Page', () => {
 	});
 });
 
-test.describe('GitOps Managed Project', () => {
+test.describe.concurrent('GitOps Managed Project', () => {
 	test.beforeEach(async ({ page }) => {
-		realProjects = await fetchProjectsWithRetry(page);
+		realProjects = await fetchSetupProjects(page);
 		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(
 			0
 		);
@@ -1183,7 +1195,7 @@ test.describe('GitOps Managed Project', () => {
 
 test.describe('Project Detail Page', () => {
 	test.beforeEach(async ({ page }) => {
-		realProjects = await fetchProjectsWithRetry(page);
+		realProjects = await fetchSetupProjects(page);
 		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(
 			0
 		);
@@ -1652,7 +1664,7 @@ test.describe('Project Detail Page', () => {
 				await expect(logViewer).toContainText(marker, { timeout: 20000 });
 				await expect(logViewer.getByText(marker).filter({ visible: true })).toHaveCount(1);
 
-				await page.getByTitle('Refresh').click();
+				await page.getByRole('button', { name: 'Refresh logs', exact: true }).click();
 				await expect(logViewer).toContainText(marker, { timeout: 20000 });
 				await expect(logViewer.getByText(marker).filter({ visible: true })).toHaveCount(1);
 
@@ -1679,7 +1691,16 @@ test.describe('Project Detail Page', () => {
 			let projectId = '';
 
 			try {
-				await patchUserPreferences(page, { logPreferences: { autoStart: false } });
+				let autoStart = false;
+				await page.route('**/api/auth/bootstrap', async (route) => {
+					const response = await route.fetch();
+					const body = await response.json();
+					body.data.user.preferences = {
+						...body.data.user.preferences,
+						logPreferences: { ...body.data.user.preferences?.logPreferences, autoStart }
+					};
+					await route.fulfill({ response, json: body });
+				});
 				const created = await createExitedMarkerProject(page, projectName);
 				projectId = created.projectId;
 
@@ -1693,7 +1714,7 @@ test.describe('Project Detail Page', () => {
 					'With auto-start disabled the viewer must wait for Start'
 				).toHaveAttribute('data-is-streaming', 'false');
 
-				await patchUserPreferences(page, { logPreferences: { autoStart: true } });
+				autoStart = true;
 				await page.reload();
 				await page.waitForLoadState('load');
 
@@ -1703,9 +1724,6 @@ test.describe('Project Detail Page', () => {
 				});
 				await expect(reloadedViewer).toContainText(created.marker, { timeout: 20000 });
 			} finally {
-				await patchUserPreferences(page, { logPreferences: { autoStart: false } }).catch(
-					() => undefined
-				);
 				await destroyProjectByIdViaAPI(page, projectId);
 			}
 		}

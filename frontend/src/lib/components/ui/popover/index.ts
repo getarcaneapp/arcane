@@ -1,18 +1,6 @@
-import { Popover as PopoverPrimitive } from 'bits-ui';
+import { Popover } from 'bits-ui';
 
-import Content from './popover-content.svelte';
-import Trigger from './popover-trigger.svelte';
-const Root = PopoverPrimitive.Root;
-const Close = PopoverPrimitive.Close;
-
-export {
-	Root,
-	Content,
-	Trigger,
-	Close,
-	//
-	Root as Popover,
-	Content as PopoverContent,
-	Trigger as PopoverTrigger,
-	Close as PopoverClose
-};
+export const Root = Popover.Root;
+export const Close = Popover.Close;
+export { default as Content } from './popover-content.svelte';
+export { default as Trigger } from './popover-trigger.svelte';

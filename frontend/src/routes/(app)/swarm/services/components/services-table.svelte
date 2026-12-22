@@ -2,27 +2,24 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient, type QueryKey } from '@tanstack/svelte-query';
-	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ContainersIcon, GlobeIcon, TrashIcon, NetworksIcon, InspectIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmServiceSummary, SwarmServicePort } from '#lib/types/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { SwarmServicesPaginatedResponse } from '#lib/types/ui/swarm.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { getSwarmServiceModeLabel, getSwarmServiceModeVariant } from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
+
+	import { confirmDeleteService } from '../delete-service';
 
 	let {
 		services,
@@ -86,26 +83,11 @@
 	}
 
 	function handleDelete(service: ServiceRow) {
-		openConfirmDialog({
-			title: m.common_delete_title({ resource: m.swarm_service() }),
-			message: m.common_delete_confirm({ resource: m.swarm_service() }),
-			confirm: {
-				label: m.common_delete(),
-				destructive: true,
-				action: async () => {
-					isLoading.remove = true;
-					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.removeService(service.id, service.environmentId)),
-						message: m.common_delete_failed({ resource: `${m.swarm_service()} "${service.name}"` }),
-						setLoadingState: (v) => (isLoading.remove = v),
-						onSuccess: async () => {
-							toast.success(m.common_delete_success({ resource: `${m.swarm_service()} "${service.name}"` }));
-							await queryClient.invalidateQueries({ queryKey: invalidateKey });
-						}
-					});
-				}
-			}
-		});
+		confirmDeleteService(
+			service,
+			(loading) => (isLoading.remove = loading),
+			() => queryClient.invalidateQueries({ queryKey: invalidateKey })
+		);
 	}
 
 	const columns = $derived([
@@ -152,9 +134,9 @@
 {/snippet}
 
 {#snippet ModeCell({ value }: { value: unknown })}
-	<Badge variant={getSwarmServiceModeVariant(String(value ?? ''))} minWidth="20"
-		>{getSwarmServiceModeLabel(String(value ?? ''))}</Badge
-	>
+	<Badge variant={getSwarmServiceModeVariant(String(value ?? ''))} minWidth="20">
+		{getSwarmServiceModeLabel(String(value ?? ''))}
+	</Badge>
 {/snippet}
 
 {#snippet StackCell({ value }: { value: unknown })}

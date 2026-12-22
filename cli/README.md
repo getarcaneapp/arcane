@@ -1,6 +1,9 @@
 <div align="center">
 
-  <img src="../.github/assets/img/PNG-3.png" alt="Arcane Logo" width="500" />
+  <picture>
+    <source media="(max-width: 540px)" srcset="../.github/assets/img/arcane-trace-fill.svg" width="128" />
+    <img src="../.github/assets/img/arcane-full-trace-fill.svg" alt="Arcane" width="500" />
+  </picture>
   <p>The Official Command Line Client</p>
 
 <a href="https://pkg.go.dev/getarcane.dev/cli/v3"><img src="https://pkg.go.dev/badge/getarcane.dev/cli/v3.svg" alt="Go Reference"></a>

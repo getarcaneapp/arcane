@@ -540,8 +540,9 @@
 										{#each diag.websocket.connections as c (c.id)}
 											<Table.Row>
 												<Table.Cell>{wsKindLabels[c.kind] ?? c.kind}</Table.Cell>
-												<Table.Cell><span class="font-mono text-xs text-muted-foreground">{c.resourceId || '—'}</span></Table.Cell
-												>
+												<Table.Cell>
+													<span class="font-mono text-xs text-muted-foreground">{c.resourceId || '—'}</span>
+												</Table.Cell>
 												<Table.Cell><span class="font-mono text-xs text-muted-foreground">{c.clientIp || '—'}</span></Table.Cell>
 												<Table.Cell><span class="text-xs text-muted-foreground">{c.userId || '—'}</span></Table.Cell>
 												<Table.Cell>

@@ -149,21 +149,25 @@
 	let isOpen = $state(false);
 	let releaseNotesOpen = $state(false);
 	let releaseNotesTarget = $state<{ imageRef: string; version?: string; digest?: string } | null>(null);
-	const releaseNotesRef = $derived(imageRef || (repo && tag ? `${repo}:${tag}` : ''));
-	const canShowReleaseNotes = $derived(
-		!!effectiveUpdateInfo?.hasUpdate &&
-			effectiveUpdateInfo.updateType !== 'not_pulled' &&
-			!!releaseNotesRef &&
-			!!environmentId &&
-			hasPermission('image-updates:read', environmentId)
+	const isLocalImage = $derived(
+		effectiveUpdateInfo?.updateType !== 'source' && (!!isLocal || effectiveUpdateInfo?.updateType === 'local')
 	);
-
-	const isLocalImage = $derived(!!isLocal || effectiveUpdateInfo?.updateType === 'local');
 	const canCheckUpdate = $derived(
 		!!(repo && tag && repo !== '<none>' && tag !== '<none>') && !!(imageId || imageRef) && !isLocalImage
 	);
 	const hasError = $derived(!!effectiveUpdateInfo?.error && effectiveUpdateInfo.error.trim() !== '');
 	const isBlocked = $derived(!hasError && !!effectiveUpdateInfo?.hasUpdate && !!effectiveUpdateInfo.blocked);
+
+	const releaseNotesRef = $derived(imageRef || (repo && tag ? `${repo}:${tag}` : ''));
+	const canShowReleaseNotes = $derived(
+		!!effectiveUpdateInfo &&
+			!hasError &&
+			effectiveUpdateInfo.updateType !== 'not_pulled' &&
+			effectiveUpdateInfo.updateType !== 'source' &&
+			!!releaseNotesRef &&
+			!!environmentId &&
+			hasPermission('image-updates:read', environmentId)
+	);
 
 	const authLabel = $derived.by((): string | null => {
 		const mth = effectiveUpdateInfo?.authMethod;
@@ -189,6 +193,7 @@
 		if (effectiveUpdateInfo.updateType === 'not_pulled') return m.image_update_not_pulled_title();
 		if (!effectiveUpdateInfo.hasUpdate) return m.image_update_up_to_date_title();
 		if (isBlocked) return m.blocked();
+		if (effectiveUpdateInfo.updateType === 'source') return m.source_update();
 		if (effectiveUpdateInfo.updateType === 'digest' && !versionChanged) return m.image_update_digest_title();
 		return m.image_update_version_title();
 	});
@@ -220,10 +225,11 @@
 
 	function openReleaseNotes() {
 		isOpen = false;
+		const hasUpdate = !!effectiveUpdateInfo?.hasUpdate;
 		releaseNotesTarget = {
 			imageRef: releaseNotesRef,
-			version: effectiveUpdateInfo?.updateType === 'tag' ? effectiveUpdateInfo.latestVersion : undefined,
-			digest: effectiveUpdateInfo?.latestDigest
+			version: hasUpdate && effectiveUpdateInfo?.updateType === 'tag' ? effectiveUpdateInfo.latestVersion : undefined,
+			digest: hasUpdate ? effectiveUpdateInfo?.latestDigest : undefined
 		};
 		releaseNotesOpen = true;
 	}
@@ -470,7 +476,7 @@
 					<VerifiedCheckIcon class="size-4 shrink-0 text-success" aria-hidden="true" />
 				{:else if isBlocked}
 					<ShieldAlertIcon class="size-4 shrink-0 text-warning" aria-hidden="true" />
-				{:else if effectiveUpdateInfo?.updateType === 'digest'}
+				{:else if effectiveUpdateInfo?.updateType === 'digest' || effectiveUpdateInfo?.updateType === 'source'}
 					<CircleArrowUpIcon class="size-4 shrink-0 text-info" aria-hidden="true" />
 				{:else}
 					<CircleArrowUpIcon class="size-4 shrink-0 text-warning" aria-hidden="true" />
@@ -500,6 +506,14 @@
 						effectiveUpdateInfo?.blockedReason || m.blocked(),
 						'text-warning',
 						'bg-warning/15 text-warning'
+					)}
+				{:else if effectiveUpdateInfo?.updateType === 'source'}
+					{@render updateState(
+						CircleArrowUpIcon,
+						m.source_update(),
+						m.source_update_description({ commit: latestVersion ?? '' }),
+						'text-info',
+						'bg-info/15 text-info'
 					)}
 				{:else if effectiveUpdateInfo?.updateType === 'digest'}
 					{@render updateState(
@@ -542,11 +556,13 @@
 	<UpdateStatusPopover label={statusLabel} interactive directTrigger={canCheckUpdate} contentWidth="md">
 		{#snippet trigger({ props })}
 			{#if canCheckUpdate}
-				{@const triggerProps = mergeProps(props, {
-					onclick: checkImageUpdate,
-					class:
-						'relative touch-hit mr-2 inline-flex min-h-4 min-w-4 items-center gap-1.5 rounded-full text-left whitespace-nowrap text-muted-foreground transition-colors hover:text-info disabled:cursor-not-allowed'
-				})}
+				{const triggerProps = $derived(
+					mergeProps(props, {
+						onclick: checkImageUpdate,
+						class:
+							'relative touch-hit mr-2 inline-flex min-h-4 min-w-4 items-center gap-1.5 rounded-full text-left whitespace-nowrap text-muted-foreground transition-colors hover:text-info disabled:cursor-not-allowed'
+					})
+				)}
 				<button {...triggerProps} disabled={isChecking} data-testid="image-update-trigger">
 					{#if isChecking}
 						<Spinner tone="info" class="size-3 shrink-0" />
@@ -580,5 +596,6 @@
 		imageRef={releaseNotesTarget.imageRef}
 		version={releaseNotesTarget.version}
 		digest={releaseNotesTarget.digest}
+		{currentDigest}
 	/>
 {/if}

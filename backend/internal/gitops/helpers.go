@@ -13,12 +13,12 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
-func validateDeploySource(sync project.GitOpsSync) error {
+func validateDeploySource(sync projectInternal.GitOpsSync) error {
 	invalid := func(field, message string) error {
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: field, Err: errors.New(message)})
 	}
@@ -37,8 +37,6 @@ func validateDeploySource(sync project.GitOpsSync) error {
 		return invalid("composeOverridePath", "Override file must be a .yml or .yaml file.")
 	case cleanedOverride == path.Clean(filepath.ToSlash(sync.ComposePath)):
 		return invalid("composeOverridePath", "Override file must differ from the compose file.")
-	case sync.TargetType != "swarm_stack" && sync.SyncDirectory:
-		return invalid("composeOverridePath", "Project directory syncs only merge compose.override.yaml beside the compose file; rename it or list it in COMPOSE_FILE.")
 	}
 	if _, err := projects.ParseProjectEnvContent(kit.FromPtr(sync.EnvContent), nil); err != nil {
 		return invalid("envContent", err.Error())
@@ -135,9 +133,9 @@ func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[strin
 	return submitted["redeployPolicy"] && req.RedeployPolicy != "" && req.RedeployPolicy != types.GitOpsRedeployPolicyRunning
 }
 
-func validateUpdateMode(syncRecord *project.GitOpsSync, change SyncUpdate) error {
+func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdate) error {
 	switch {
-	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"]):
+	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
 	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
 		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
@@ -164,7 +162,7 @@ func validateUpdateMode(syncRecord *project.GitOpsSync, change SyncUpdate) error
 	return nil
 }
 
-func applyRedeployPolicyUpdate(syncRecord *project.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
+func applyRedeployPolicyUpdate(syncRecord *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
 	targetType := kit.Ternary(submitted["targetType"], req.TargetType, syncRecord.TargetType)
 	if !submitted["redeployPolicy"] && !submitted["redeployAfterSync"] {
 		return false, validateRedeployPolicyForTarget(targetType, syncRecord.EffectiveRedeployPolicy())

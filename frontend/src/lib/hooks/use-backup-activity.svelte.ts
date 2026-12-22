@@ -1,16 +1,13 @@
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { onMount } from 'svelte';
-import { toast } from 'svelte-sonner';
 
-import { m } from '#lib/paraglide/messages.js';
 import { backupActivityIdsQuery } from '#lib/query/backups.js';
 import { STREAM_CHANNEL_ACTIVITIES } from '#lib/services/stream-service.js';
-import { clientStream } from '#lib/stores/client-stream.svelte.js';
+import { clientStream } from '#lib/stores/client-stream.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import type { Activity, ActivityStreamEvent } from '#lib/types/activity.js';
-import { extractApiErrorMessage } from '#lib/utils/api.js';
-import { tryCatch } from '#lib/utils/try-catch.js';
+import { refreshBackupHistory } from '#lib/utils/backups.js';
 
 export function useBackupActivity(
 	getEnvironmentId: () => string,
@@ -30,12 +27,7 @@ export function useBackupActivity(
 	const activeIds = $derived(activeQuery.data ?? []);
 
 	function refreshHistory() {
-		void tryCatch(onChange()).then((result) => {
-			if (result.error === null) return;
-			toast.error(m.common_refresh_failed({ resource: m.backup_history() }), {
-				description: extractApiErrorMessage(result.error)
-			});
-		});
+		refreshBackupHistory(onChange());
 	}
 
 	onMount(() => {

@@ -6,7 +6,10 @@
 
 <div align="center">
 
-  <img src=".github/assets/img/arcane-full-trace-fill.svg" alt="Arcane Logo" width="500" />
+  <picture>
+    <source media="(max-width: 540px)" srcset=".github/assets/img/arcane-trace-fill.svg" width="128" />
+    <img src=".github/assets/img/arcane-full-trace-fill.svg" alt="Arcane" width="500" />
+  </picture>
   <p>Modern Docker Management, Designed for Everyone.</p>
 
 <a title="Crowdin" target="_blank" href="https://crowdin.com/project/arcane-docker-management"><img src="https://badges.crowdin.net/arcane-docker-management/localized.svg"></a>
@@ -26,6 +29,8 @@
 ## Documentation
 
 For setup instructions, configuration details, and development guides, visit the **[official documentation site](https://getarcane.app)**.
+
+Learn how to [install and build plugins](https://getarcane.app/docs/plugins) or browse the [community plugins](https://github.com/getarcaneapp/plugins).
 
 ## Sponsors
 

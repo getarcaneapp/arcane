@@ -15,26 +15,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/user"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -44,9 +47,9 @@ type (
 	enrollmentTestHarness struct {
 		db          *database.DB
 		tunnels     *agent.TunnelRegistry
-		environment *environment.EnvironmentService
-		swarm       *swarm.SwarmService
-		events      *event.EventService
+		environment *environmentInternal.EnvironmentService
+		swarm       *swarmInternal.SwarmService
+		events      *eventInternal.EventService
 		mtls        *agent.MTLS
 		service     *EnrollmentService
 	}
@@ -73,39 +76,40 @@ func newEnrollmentTestHarness(t *testing.T) enrollmentTestHarness {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 
-	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context())))
 	})
 
-	roleSvc := role.NewRoleService(db)
+	roleSvc := roleInternal.NewRoleService(db)
 	tunnels := agent.NewTunnelRegistry()
-	eventSvc := event.NewEventService(db, &config.Config{}, nil)
-	envSvc := environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+	eventSvc := eventInternal.NewEventService(db, &config.Config{}, nil)
+	envSvc := environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 		DB:              db,
 		Tunnels:         tunnels,
 		EventService:    eventSvc,
 		SettingsService: settingsSvc,
-		APIKeyService: apikey.NewApiKeyService(db, user.NewUserService(user.UserServiceParams{
+		APIKeyService: apikeyInternal.NewApiKeyService(db, userInternal.NewUserService(userInternal.UserServiceParams{
 			DB:                   db,
 			RoleService:          roleSvc,
-			RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+			RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 		}), roleSvc),
-		RemoteTransport: environment.NewRemoteTransport(db, settingsSvc, tunnels),
+		RemoteTransport: environmentInternal.NewRemoteTransport(db, settingsSvc, tunnels),
 		Config:          &config.Config{},
 		Ctx:             ctx,
 		Scheduler:       enrollmentTestScheduler{},
 	})
 
-	swarmSvc := swarm.NewSwarmService(swarm.SwarmServiceParams{
+	swarmSvc := swarmInternal.NewSwarmService(swarmInternal.SwarmServiceParams{
+		DockerService:      dockerInternal.NewDockerClientService(ctx, db, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
 		SettingsService:    settingsSvc,
-		KVService:          kv.NewKVService(db),
+		KVService:          kvInternal.NewKVService(db),
 		EnvironmentService: envSvc,
 		Tunnels:            tunnels,
 	})
@@ -136,7 +140,7 @@ func newEnrollmentTestHarness(t *testing.T) enrollmentTestHarness {
 func (h enrollmentTestHarness) createAgentEnvironment(t *testing.T, id, name, token string) {
 	t.Helper()
 	now := time.Now()
-	require.NoError(t, h.db.Create(&environment.Environment{
+	require.NoError(t, h.db.Create(&environmentInternal.Environment{
 		BaseModel: database.BaseModel{
 			ID:        id,
 			CreatedAt: now,
@@ -144,15 +148,15 @@ func (h enrollmentTestHarness) createAgentEnvironment(t *testing.T, id, name, to
 		},
 		Name:        name,
 		ApiUrl:      "agent://" + id,
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: new(token),
 	}).Error)
 }
 
-func (h enrollmentTestHarness) mtlsEvents(t *testing.T, envID string) []event.Event {
+func (h enrollmentTestHarness) mtlsEvents(t *testing.T, envID string) []eventInternal.Event {
 	t.Helper()
-	var events []event.Event
+	var events []eventInternal.Event
 	require.NoError(t, h.db.WithContext(t.Context()).
 		Where("type LIKE ?", "environment.mtls.%").
 		Where("environment_id = ? OR environment_id IS NULL", envID).
@@ -163,7 +167,7 @@ func (h enrollmentTestHarness) mtlsEvents(t *testing.T, envID string) []event.Ev
 
 func (h enrollmentTestHarness) createToken(t *testing.T, maxUses *int) *types.EnrollmentTokenCreated {
 	t.Helper()
-	created, err := h.environment.CreateEnrollmentToken(t.Context(), environment.CreateEnrollmentTokenParams{
+	created, err := h.environment.CreateEnrollmentToken(t.Context(), environmentInternal.CreateEnrollmentTokenParams{
 		Request: types.CreateEnrollmentTokenRequest{
 			MaxUses: maxUses,
 			Name:    "hosts",
@@ -245,7 +249,7 @@ func TestEnrollmentService_EnrollPlainAgent(t *testing.T) {
 	env, err := h.environment.GetEnvironmentByID(ctx, enrolled.EnvironmentID)
 	require.NoError(t, err)
 	assert.Equal(t, "host-1", env.Name)
-	assert.Equal(t, string(environment.EnvironmentStatusPending), env.Status)
+	assert.Equal(t, string(environmentInternal.EnvironmentStatusPending), env.Status)
 	assert.True(t, env.Enabled)
 	assert.Empty(t, kit.FromPtr(env.ParentEnvironmentID))
 	assert.Equal(t, enrolled.Token, kit.FromPtr(env.AccessToken))
@@ -307,9 +311,9 @@ func TestEnrollmentService_BoundTokenEnrollsIntoItsEnvironment(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
 	agentCfg := agent.NewMTLS(agent.MTLSConfig{AppURL: "https://arcane.example.com"})
-	env, err := h.environment.CreateEnvironment(ctx, &environment.Environment{
+	env, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{
 		Name:    "Production",
-		Status:  string(environment.EnvironmentStatusPending),
+		Status:  string(environmentInternal.EnvironmentStatusPending),
 		Enabled: true,
 	}, nil, nil)
 	require.NoError(t, err)
@@ -368,18 +372,27 @@ func TestEnrollmentService_BoundTokenEnrollsIntoItsEnvironment(t *testing.T) {
 	}
 	pending, err := h.environment.GetEnvironmentByID(ctx, env.ID)
 	require.NoError(t, err)
-	assert.Equal(t, string(environment.EnvironmentStatusPending), pending.Status)
+	assert.Equal(t, string(environmentInternal.EnvironmentStatusPending), pending.Status)
 	assert.Equal(t, enrolled.Token, kit.FromPtr(pending.AccessToken))
 
 	again, err := h.environment.MintDeploymentSnippets(ctx, env.ID, agentCfg)
 	require.NoError(t, err)
 	rotated, err := h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: again.EnrollmentToken,
-		Request:         types.AgentEnrollRequest{Hostname: "prod-host"},
+		AgentToken:      enrolled.Token,
+		Request: types.AgentEnrollRequest{
+			Hostname:       "prod-host",
+			RequestID:      "request-prod-new",
+			SwarmNodeID:    "manager1",
+			SwarmClusterID: "cluster1",
+		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, env.ID, rotated.EnvironmentID)
 	assert.NotEqual(t, enrolled.Token, rotated.Token, "re-enrolling a bound environment rotates its API key")
+	paired, err := h.environment.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "manager1", kit.FromPtr(paired.PairedSwarmManagerID))
 
 	_, err = h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: again.EnrollmentToken,
@@ -451,10 +464,10 @@ func TestEnrollmentService_RequestIDDoesNotCrossBoundTokens(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
 	agentCfg := agent.NewMTLS(agent.MTLSConfig{AppURL: "https://arcane.example.com"})
-	mint := func(name string) (*environment.Environment, *environment.DeploymentSnippets) {
-		env, err := h.environment.CreateEnvironment(ctx, &environment.Environment{
+	mint := func(name string) (*environmentInternal.Environment, *environmentInternal.DeploymentSnippets) {
+		env, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{
 			Name:    name,
-			Status:  string(environment.EnvironmentStatusPending),
+			Status:  string(environmentInternal.EnvironmentStatusPending),
 			Enabled: true,
 		}, nil, nil)
 		require.NoError(t, err)
@@ -492,9 +505,9 @@ func TestEnrollmentService_RequestIDDoesNotCrossBoundTokens(t *testing.T) {
 func TestEnrollmentService_RefundsUseWhenEnrollmentFails(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
-	env, err := h.environment.CreateEnvironment(ctx, &environment.Environment{
+	env, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{
 		Name:    "Gone",
-		Status:  string(environment.EnvironmentStatusPending),
+		Status:  string(environmentInternal.EnvironmentStatusPending),
 		Enabled: true,
 	}, nil, nil)
 	require.NoError(t, err)
@@ -515,46 +528,61 @@ func TestEnrollmentService_RefundsUseWhenEnrollmentFails(t *testing.T) {
 func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
-	now := time.Now()
-	require.NoError(t, h.db.Create(&environment.Environment{
-		BaseModel: database.BaseModel{
-			ID:        "enroll-manager",
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
-		Name:        "manager",
-		ApiUrl:      "agent://enroll-manager",
-		Status:      string(environment.EnvironmentStatusOnline),
-		Enabled:     true,
-		AccessToken: new("manager-token"),
-	}).Error)
-	startEnrollmentTestAgent(t, h.tunnels, "enroll-manager", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	manager, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{Name: "manager", Enabled: true}, nil, nil)
+	require.NoError(t, err)
+	deployment, err := h.environment.MintDeploymentSnippets(ctx, manager.ID, agent.NewMTLS(agent.MTLSConfig{AppURL: "https://arcane.example.com"}))
+	require.NoError(t, err)
+	_, err = h.service.Enroll(ctx, EnrollParams{
+		EnrollmentToken: deployment.EnrollmentToken,
+		Request:         types.AgentEnrollRequest{Hostname: "manager"},
+	})
+	require.NoError(t, err)
+	unpaired, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{Name: "other", Enabled: true}, nil, nil)
+	require.NoError(t, err)
+	startEnrollmentTestAgent(t, h.tunnels, unpaired.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agents/0/swarm/status" {
+			t.Error("worker discovery must skip unpaired environments")
+		}
+		http.NotFound(w, r)
+	}))
+	created := h.createToken(t, nil)
+	request := types.AgentEnrollRequest{
+		Hostname:        "worker-1",
+		SwarmNodeID:     "workernode1",
+		SwarmManagerIDs: []string{"manager1", "manager2"},
+	}
+	startEnrollmentTestAgent(t, h.tunnels, manager.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api/agents/0/swarm/init":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"nodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/status":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1"}}`))
+			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1","managerNodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/nodes/workernode1":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"workernode1","hostname":"worker-1","role":"worker","agent":{"state":"none"}}}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
-	created := h.createToken(t, nil)
+	adminCtx := context.WithValue(ctx, middleware.ContextKeyUserPermissions, authz.SudoPermissionSet())
+	_, err = h.swarm.InitSwarm(adminCtx, manager.ID, types.SwarmInitRequest{})
+	require.NoError(t, err)
+	operator := authz.NewPermissionSet()
+	operator.AddEnv(manager.ID, authz.PermSwarmInit)
+	recoveryCtx := context.WithValue(ctx, middleware.ContextKeyUserPermissions, operator)
+	_, err = h.swarm.InitSwarm(recoveryCtx, manager.ID, types.SwarmInitRequest{ForceNewCluster: true})
+	require.NoError(t, err)
 
-	request := types.AgentEnrollRequest{
-		Hostname:       "worker-1",
-		SwarmNodeID:    "workernode1",
-		SwarmClusterID: "cluster1",
-	}
 	enrolled, err := h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: created.Token,
 		Request:         request,
 	})
-	require.NoError(t, err)
+	require.NoError(t, err, "recovery with the same node ID must preserve the manager pairing")
 	env, err := h.environment.GetEnvironmentByID(ctx, enrolled.EnvironmentID)
 	require.NoError(t, err)
-	assert.Equal(t, "enroll-manager", kit.FromPtr(env.ParentEnvironmentID))
+	assert.Equal(t, manager.ID, kit.FromPtr(env.ParentEnvironmentID))
 	assert.Equal(t, "workernode1", kit.FromPtr(env.SwarmNodeID))
+	assert.Equal(t, "manager2", kit.FromPtr(env.SwarmManagerNodeID))
 	assert.Equal(t, enrolled.Token, kit.FromPtr(env.AccessToken))
 
 	restarted, err := h.service.Enroll(ctx, EnrollParams{
@@ -580,7 +608,7 @@ func TestEnrollmentService_SwarmNodeEnrollsThroughManagerWhenItsParentIsOffline(
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
 	now := time.Now()
-	require.NoError(t, h.db.Create(&environment.Environment{
+	require.NoError(t, h.db.Create(&environmentInternal.Environment{
 		BaseModel: database.BaseModel{
 			ID:        "joined-manager",
 			CreatedAt: now,
@@ -588,7 +616,7 @@ func TestEnrollmentService_SwarmNodeEnrollsThroughManagerWhenItsParentIsOffline(
 		},
 		Name:                "joined manager",
 		ApiUrl:              "agent://joined-manager",
-		Status:              string(environment.EnvironmentStatusOnline),
+		Status:              string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:             true,
 		AccessToken:         new("joined-manager-token"),
 		ParentEnvironmentID: new("offline-parent"),
@@ -625,7 +653,7 @@ func TestEnrollmentService_SwarmNodeEnrollsThroughManagerWhenItsParentIsOffline(
 func TestEnrollmentService_SwarmNodeDeploymentTokenEnrollsIntoNodeEnvironment(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
-	env, err := h.environment.EnsureSwarmNodeAgentEnvironment(ctx, environment.SwarmNodeAgentEnvironmentParams{
+	env, err := h.environment.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: "swarm-manager",
 		NodeID:              "nodedeploy1",
 		Hostname:            "worker-2",
@@ -642,7 +670,7 @@ func TestEnrollmentService_SwarmNodeDeploymentTokenEnrollsIntoNodeEnvironment(t 
 	token := h.token(t, func(token types.EnrollmentToken) bool { return kit.FromPtr(token.EnvironmentID) == env.ID })
 	assert.Equal(t, 1, kit.FromPtr(token.MaxUses))
 	var apiKeyCount int64
-	require.NoError(t, h.db.WithContext(ctx).Model(&apikey.ApiKey{}).Where("environment_id = ?", env.ID).Count(&apiKeyCount).Error)
+	require.NoError(t, h.db.WithContext(ctx).Model(&apikeyInternal.ApiKey{}).Where("environment_id = ?", env.ID).Count(&apiKeyCount).Error)
 	assert.Zero(t, apiKeyCount, "generating a node deployment creates no API key")
 
 	enrolled, err := h.service.Enroll(ctx, EnrollParams{
@@ -666,7 +694,7 @@ func TestEnrollmentService_UnreachableManagerIsRetryable(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
 	now := time.Now()
-	require.NoError(t, h.db.Create(&environment.Environment{
+	require.NoError(t, h.db.Create(&environmentInternal.Environment{
 		BaseModel: database.BaseModel{
 			ID:        "flaky-manager",
 			CreatedAt: now,
@@ -674,7 +702,7 @@ func TestEnrollmentService_UnreachableManagerIsRetryable(t *testing.T) {
 		},
 		Name:        "flaky",
 		ApiUrl:      "agent://flaky-manager",
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: new("flaky-token"),
 	}).Error)
@@ -777,13 +805,13 @@ func TestEnrollmentService_EnrollMTLS_IssuesClientAssets(t *testing.T) {
 	assert.Equal(t, "ca.crt", files[0].Name)
 	assert.Contains(t, files[0].Content, "BEGIN CERTIFICATE")
 	assert.Equal(t, "agent.crt", files[1].Name)
-	assert.NoFileExists(t, filepath.Join(h.mtls.AssetsDir, "clients", "env-mtls", "agent.key"))
+	assert.FileNotExists(t, filepath.Join(h.mtls.AssetsDir, "clients", "env-mtls", "agent.key"))
 
 	certBlock, _ := pem.Decode([]byte(files[1].Content))
 	require.NotNil(t, certBlock)
 	cert, err := x509.ParseCertificate(certBlock.Bytes)
 	require.NoError(t, err)
-	assert.Equal(t, "Lab-Server-env-mtls", cert.Subject.CommonName)
+	assert.Equal(t, "lab-server.agent.tunnel.internal", cert.Subject.CommonName)
 	csrBlock, _ := pem.Decode([]byte(csr))
 	request, err := x509.ParseCertificateRequest(csrBlock.Bytes)
 	require.NoError(t, err)
@@ -791,11 +819,11 @@ func TestEnrollmentService_EnrollMTLS_IssuesClientAssets(t *testing.T) {
 
 	events := h.mtlsEvents(t, "env-mtls")
 	require.Len(t, events, 3)
-	assert.Equal(t, event.EventTypeEnvironmentMTLSEnroll, events[0].Type)
-	assert.Equal(t, event.EventSeverityInfo, events[0].Severity)
+	assert.Equal(t, eventInternal.EventTypeEnvironmentMTLSEnroll, events[0].Type)
+	assert.Equal(t, eventInternal.EventSeverityInfo, events[0].Severity)
 	assert.Equal(t, "Lab Server", kit.FromPtr(events[0].ResourceName))
-	assert.Equal(t, event.EventTypeEnvironmentMTLSCAGenerated, events[1].Type)
-	assert.Equal(t, event.EventTypeEnvironmentMTLSCertIssued, events[2].Type)
+	assert.Equal(t, eventInternal.EventTypeEnvironmentMTLSCAGenerated, events[1].Type)
+	assert.Equal(t, eventInternal.EventTypeEnvironmentMTLSCertIssued, events[2].Type)
 	assert.Equal(t, "192.0.2.1", events[2].Metadata["remoteAddr"])
 }
 
@@ -863,7 +891,7 @@ func TestEnrollmentService_EnrollMTLS_AllowsRepeatAfterCooldownAndMarksReenrollm
 
 	events := h.mtlsEvents(t, "env-repeat-old")
 	require.Len(t, events, 4)
-	assert.Equal(t, event.EventTypeEnvironmentMTLSEnroll, events[3].Type)
-	assert.Equal(t, event.EventSeverityWarning, events[3].Severity)
+	assert.Equal(t, eventInternal.EventTypeEnvironmentMTLSEnroll, events[3].Type)
+	assert.Equal(t, eventInternal.EventSeverityWarning, events[3].Severity)
 	assert.Equal(t, true, events[3].Metadata["reenrollment"])
 }

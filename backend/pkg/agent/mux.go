@@ -25,8 +25,11 @@ const (
 	TunnelCapabilityForwardedPermissions = "forwarded-permissions-v1"
 	TunnelCapabilityForwardedGlobalAdmin = "forwarded-global-admin-v1"
 	TunnelCapabilityProjectTransfer      = "project-transfer-v2"
+	tunnelCapabilityProjectLogResume     = "project-log-resume-v1"
 	tunnelCapabilityProjectTransferV1    = "project-transfer-v1"
 	TunnelCapabilityDiagnosticsProfiling = "diagnostics-profiling-v1"
+	TunnelCapabilityVolumeContainerNames = "volume-container-names-v1"
+	TunnelCapabilityBuiltinVariables     = "builtin-variables-v1"
 	tunnelCapabilityMuxWindowPrefix      = "mux-window-mib:"
 	tunnelCapabilityReadinessLease       = "readiness-lease-v1"
 

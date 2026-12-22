@@ -5,7 +5,7 @@ import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 import { systemService } from '#lib/services/system-service.js';
 import versionService from '#lib/services/version-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import { LOCAL_DOCKER_ENVIRONMENT_ID, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { VersionInfo } from '#lib/types/version.js';
 import { readEachEnvironment } from '#lib/utils/environments.js';
 
@@ -54,10 +54,11 @@ export function environmentVersionsQuery(queryClient: QueryClient, environments:
 	});
 }
 
-export function upgradeAvailableQuery(scope: 'mobile-nav' | 'sidebar') {
+export function upgradeAvailableQuery() {
 	return queryOptions({
-		queryKey: queryKeys.system.upgradeAvailable(scope),
-		queryFn: () => systemUpgradeService.checkUpgradeAvailable()
+		queryKey: queryKeys.system.upgradeAvailable(),
+		queryFn: ({ signal }) => systemUpgradeService.checkUpgradeAvailable(LOCAL_DOCKER_ENVIRONMENT_ID, { signal, timeout: 5000 }),
+		retry: false
 	});
 }
 

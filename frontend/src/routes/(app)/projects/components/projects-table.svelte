@@ -193,7 +193,8 @@
 	const showProjectsRoot = $derived(
 		new Set((projects?.data ?? []).flatMap((project) => (project.projectsRoot ? [project.projectsRoot] : []))).size > 1
 	);
-	const selectedProjects = $derived.by(() => (projects?.data ?? []).filter((project) => selectedIds?.includes(rowKey(project))));
+	const selectedKeys = $derived(new Set(selectedIds));
+	const selectedProjects = $derived((projects?.data ?? []).filter((project) => selectedKeys.has(rowKey(project))));
 	const hasRedeployDisabledSelection = $derived.by(() => selectedProjects.some((project) => project.redeployDisabled));
 	const hasArchivedSelection = $derived.by(() => selectedProjects.some((project) => project.isArchived));
 	const isProjectArchiveBlocked = (project: Project) =>
@@ -344,12 +345,13 @@
 		<a
 			class="font-medium hover:underline"
 			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
-			>{item.name}</a
 		>
+			{item.name}
+		</a>
 		{#if item.isArchived}
-			<span class="rounded-xl bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-				>{m.projects_archived_badge()}</span
-			>
+			<span class="rounded-xl bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+				{m.projects_archived_badge()}
+			</span>
 		{/if}
 	</div>
 {/snippet}
@@ -390,7 +392,7 @@
 {/snippet}
 
 {#snippet ProviderField(value: { icon: IconType; text: string })}
-	{@const Icon = value.icon}
+	{const Icon = $derived(value.icon)}
 	<span class="inline-flex items-center gap-2">
 		<Icon class="size-3" />
 		<span>{value.text}</span>
@@ -398,7 +400,7 @@
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: ProjectRow })}
-	{@const statusTooltip = getStatusTooltip(item)}
+	{const statusTooltip = $derived(getStatusTooltip(item))}
 	{#if actionStatus[rowKey(item)] === 'redeploying'}
 		<Badge variant="primary" minWidth="20" beam>{m.common_action_redeploying()}</Badge>
 	{:else if statusTooltip}
@@ -407,7 +409,7 @@
 				<span class="inline-flex items-center gap-1.5">
 					<Badge variant={getStatusVariant(item.status)} minWidth="20">{capitalizeFirstLetter(item.status)}</Badge>
 					{#if item.configurationError}
-						<AlertIcon class="size-4 text-warning" aria-label={m.env_file_unreadable_title()} />
+						<AlertIcon class="size-4 text-warning" aria-hidden={false} aria-label={m.env_file_unreadable_title()} />
 					{/if}
 				</span>
 			</ArcaneTooltip.Trigger>
@@ -527,12 +529,12 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ProjectRow })}
-	{@const status = actionStatus[rowKey(item)]}
-	{@const envId = item.environmentId}
-	{@const configurationBlocked = !!item.configurationError?.blocksOperations}
-	{@const lifecycleDisabled = item.isArchived || isBulkActionRunning || !!status || configurationBlocked}
-	{@const archivedTitle = getRowArchivedTitle(item, configurationBlocked)}
-	<RowActionsMenu name={item.name}>
+	{const status = $derived(actionStatus[rowKey(item)])}
+	{const envId = $derived(item.environmentId)}
+	{const configurationBlocked = $derived(!!item.configurationError?.blocksOperations)}
+	{const lifecycleDisabled = $derived(item.isArchived || isBulkActionRunning || !!status || configurationBlocked)}
+	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
+	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() => goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))}
 			disabled={isBulkActionRunning || !!status}
@@ -541,7 +543,7 @@
 			{m.common_edit()}
 		</DropdownMenu.Item>
 
-		{#if item.gitOpsManagedBy && hasPermission('projects:update', envId)}
+		{#if item.gitOpsManagedBy && hasPermission('gitops:sync', envId) && (item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))}
 			<ActionMenuItem
 				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
 				disabled={isBulkActionRunning || !!status}

@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { cn } from '#lib/utils.js';
 
 	type TooltipSide = 'top' | 'right' | 'bottom' | 'left';
@@ -27,6 +28,10 @@
 		trigger,
 		content
 	}: Props = $props();
+
+	// Side placement can't fit beside the trigger on narrow screens; below/above lets it shift into view,
+	// and the max height keeps tall panels scrollable instead of clipped.
+	const isNarrow = new IsMobile({ honorLayoutMode: false });
 </script>
 
 <ArcaneTooltip.Root bind:open {interactive}>
@@ -42,9 +47,10 @@
 		</ArcaneTooltip.Trigger>
 	{/if}
 	<ArcaneTooltip.Content
-		{side}
+		side={isNarrow.current ? 'bottom' : side}
 		variant="panel"
 		class={cn(
+			'max-h-(--bits-floating-available-height) overflow-y-auto',
 			contentWidth === 'sm' && 'max-w-55',
 			contentWidth === 'md' && 'max-w-60',
 			contentWidth === 'lg' && 'max-w-70',

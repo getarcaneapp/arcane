@@ -17,6 +17,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - agent-data:/app/data
+      # Optional: mount extra disks read-only so host metrics include them.
+      # - /mnt/data:/mnt/data:ro
     # Use host cgroup namespace for better container self-detection
     # This allows Arcane to detect its own container ID more reliably
     cgroup: host

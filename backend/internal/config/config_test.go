@@ -1,14 +1,17 @@
 package config
 
 import (
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/robfig/cron/v3"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"kit.getarcane.app/fs"
 
@@ -342,6 +345,28 @@ func TestConfig_ListenAddr(t *testing.T) {
 	}
 }
 
+func TestLoad_ListenWithPort(t *testing.T) {
+	t.Setenv("ARCANE_PORT", "3552")
+
+	for _, testCase := range []struct {
+		listen   string
+		expected string
+	}{
+		{listen: ":80", expected: ":80"},
+		{listen: "0.0.0.0:80", expected: "0.0.0.0:80"},
+		{listen: "[::1]:80", expected: "[::1]:80"},
+		{listen: "::1", expected: "[::1]:3552"},
+		{listen: "127.0.0.1", expected: "127.0.0.1:3552"},
+	} {
+		t.Setenv("ARCANE_LISTEN", testCase.listen)
+		assert.Equal(t, testCase.expected, mustLoad(t).ListenAddr(), testCase.listen)
+	}
+
+	t.Setenv("ARCANE_LISTEN", "80")
+	_, err := Load()
+	require.ErrorContains(t, err, "ARCANE_LISTEN")
+}
+
 func TestConfig_GetManagerGRPCAddr(t *testing.T) {
 	t.Run("uses manager api url explicit port when present", func(t *testing.T) {
 		cfg := &Config{
@@ -563,4 +588,24 @@ func TestConfig_GetLocationSchedulesInZone(t *testing.T) {
 			assert.True(t, testCase.expected.Equal(schedule.Next(testCase.from)))
 		})
 	}
+}
+
+func TestConfig_GetAppURL(t *testing.T) {
+	assert.Equal(t, "http://localhost:3552", (&Config{Port: "3552"}).GetAppURL())
+	assert.Equal(t, "https://localhost:3552", (&Config{Port: "3552", TLSEnabled: true}).GetAppURL())
+	assert.Equal(t, "http://arcane.example.com", (&Config{Port: "3552", TLSEnabled: true, AppUrl: "http://arcane.example.com"}).GetAppURL())
+
+	checkOrigin := httpx.ValidateWebSocketOrigin((&Config{Port: "3552", TLSEnabled: true}).GetAppURL())
+
+	httpsReq := httptest.NewRequest(http.MethodGet, "/ws", http.NoBody)
+	httpsReq.Host = "localhost:3552"
+	httpsReq.TLS = &tls.ConnectionState{}
+	httpsReq.Header.Set("Origin", "https://localhost:3552")
+	assert.True(t, checkOrigin(httpsReq))
+
+	httpReq := httptest.NewRequest(http.MethodGet, "/ws", http.NoBody)
+	httpReq.Host = "localhost:3552"
+	httpReq.TLS = &tls.ConnectionState{}
+	httpReq.Header.Set("Origin", "http://localhost:3552")
+	assert.False(t, checkOrigin(httpReq))
 }

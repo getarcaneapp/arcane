@@ -1,7 +1,6 @@
 package transfer
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/v2"
@@ -17,7 +16,8 @@ import (
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
 )
@@ -25,26 +25,21 @@ import (
 type (
 	Environments struct {
 		Local     Environment
-		Transport environment.RemoteTransport
+		Transport environmentInternal.RemoteTransport
 		Tunnels   *agent.TunnelRegistry
 	}
 
 	remoteEnvironment struct {
-		transport environment.RemoteTransport
+		transport environmentInternal.RemoteTransport
 		tunnels   *agent.TunnelRegistry
 		id        string
 	}
-
-	streamLine struct {
-		Error string `json:"error"`
-		Done  bool   `json:"done"`
-	}
 )
 
-const agentPrefix = "/api/agents/" + environment.LocalEnvironmentID
+const agentPrefix = "/api/agents/" + environmentInternal.LocalEnvironmentID
 
 func (e Environments) Get(environmentID string) Environment {
-	if environmentID == environment.LocalEnvironmentID {
+	if environmentID == environmentInternal.LocalEnvironmentID {
 		return e.Local
 	}
 	return remoteEnvironment{
@@ -162,24 +157,11 @@ func (e remoteEnvironment) DeployProject(ctx context.Context, projectID string, 
 	if err != nil {
 		return err
 	}
-	scanner := bufio.NewScanner(bytes.NewReader(response.Body))
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		var line streamLine
-		if json.Unmarshal(scanner.Bytes(), &line) != nil {
-			continue
-		}
-		if strings.Contains(line.Error, common.ErrProjectLocked.Error()) {
-			return common.Classify(common.ErrProjectLocked, errors.New(line.Error))
-		}
-		if line.Error != "" {
-			return errors.New(line.Error)
-		}
-		if line.Done {
-			return nil
-		}
+	err = activity.ReadStreamResult(response.Body)
+	if err != nil && strings.Contains(err.Error(), common.ErrProjectLocked.Error()) {
+		return common.Classify(common.ErrProjectLocked, err)
 	}
-	return errors.Join(errors.New("deployment stream ended without completing"), scanner.Err())
+	return err
 }
 
 func (e remoteEnvironment) DownProject(ctx context.Context, projectID string, _ types.Actor) error {

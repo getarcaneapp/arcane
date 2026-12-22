@@ -120,6 +120,17 @@ func updateAdmissionKeys(containers []mobyContainer.Summary) func(targetIDs []st
 	}
 }
 
+// selfUpdateTriggered reports whether a self-update retained this run's leases for its upgrader.
+func selfUpdateTriggered(ctx context.Context) bool {
+	leases, ok := ctx.Value(updateAdmissionKey{}).(*updateLeases)
+	if !ok {
+		return false
+	}
+	leases.mu.Lock()
+	defer leases.mu.Unlock()
+	return len(leases.retain) > 0
+}
+
 func (s *UpdaterService) acquireUpdate(ctx context.Context, containerIDs []string, wait bool) (context.Context, func(), error) {
 	if len(kit.TrimNonEmpty(containerIDs)) == 0 {
 		return s.admitUpdate(ctx, nil, wait)

@@ -3,9 +3,14 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GitOpsSyncMode } from '#lib/types/gitops.js';
+	import type { FormInput } from '#lib/types/ui/form.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
-	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode) {
+	export type LockedLimits = Record<'files' | 'total' | 'binary', FormInput<number> | undefined>;
+
+	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode, lockedLimits: () => LockedLimits) {
+		const limit = (key: keyof LockedLimits) =>
+			z.preprocess((draft) => lockedLimits()[key]?.value ?? draft, z.coerce.number().int().nonnegative());
 		return z
 			.object({
 				name: z.string().default(''),
@@ -16,15 +21,16 @@
 				composeOverridePath: z.string().default(''),
 				envContent: z.string().default(''),
 				backupDirectory: z.string().default(''),
+				commitMessage: z.string().default(''),
 				backupPaths: z.array(z.string()).default([]),
 				includeEnvFile: z.boolean().default(false),
 				backupOnSave: z.boolean().default(true),
 				syncDirectory: z.boolean().default(false),
 				pullImageAfterSync: z.boolean().default(false),
 				redeployPolicy: z.enum(['running', 'always', 'never']).default('running'),
-				maxSyncFiles: z.coerce.number().int().nonnegative(),
-				maxSyncTotalSizeMb: z.coerce.number().int().nonnegative(),
-				maxSyncBinarySizeMb: z.coerce.number().int().nonnegative(),
+				maxSyncFiles: limit('files'),
+				maxSyncTotalSizeMb: limit('total'),
+				maxSyncBinarySizeMb: limit('binary'),
 				autoSync: z.boolean().default(true),
 				syncInterval: z.number().min(1).default(5),
 				preDeployScriptPath: z.string().default(''),
@@ -48,6 +54,14 @@
 							code: 'custom',
 							message: m.destination_folder_required(),
 							path: ['backupDirectory'],
+							input: value
+						});
+					}
+					if (value.commitMessage.trim().length > 200) {
+						ctx.issues.push({
+							code: 'custom',
+							message: m.common_max_length({ field: m.commit_message(), maxLength: 200 }),
+							path: ['commitMessage'],
 							input: value
 						});
 					}
@@ -85,11 +99,12 @@
 	import { gitOpsSyncListForEnvironmentQuery } from '#lib/query/gitops.js';
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { FileTreeNode, GitBranchInfo, GitOpsSync, GitRepository } from '#lib/types/gitops.js';
 	import type { Project } from '#lib/types/project.js';
-	import type { Settings } from '#lib/types/settings.js';
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate, GitOpsSyncWritable } from '#lib/types/ui/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
@@ -105,7 +120,7 @@
 		mode: GitOpsSyncMode;
 		targetType?: string;
 		projectId?: string;
-		settings: Settings;
+		settings: ResolvedSettings;
 		onSubmit: (detail: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) => void;
 	};
 
@@ -116,7 +131,7 @@
 		mode = $bindable(),
 		targetType,
 		projectId,
-		settings,
+		settings: agentSettings,
 		onSubmit
 	}: GitOpsSyncFormProps = $props();
 
@@ -167,6 +182,7 @@
 		return value * bytesPerMegabyte;
 	}
 
+	const settings = $derived(agentSettings.values);
 	const lifecycleEnabled = $derived(settings.lifecycleEnabled ?? false);
 
 	function formValues(): z.infer<GitOpsSyncFormSchema> {
@@ -195,6 +211,7 @@
 			composeOverridePath: syncToEdit?.composeOverridePath ?? '',
 			envContent: syncToEdit?.envContent ?? '',
 			backupDirectory: syncToEdit?.backupDirectory ?? '',
+			commitMessage: syncToEdit?.commitMessage ?? '',
 			backupPaths: syncToEdit?.backupPaths ?? [],
 			includeEnvFile: syncToEdit?.backupPaths?.includes(envFileName) ?? false,
 			backupOnSave: syncToEdit?.backupOnSave ?? true,
@@ -215,8 +232,22 @@
 		};
 	}
 
+	function agentLimit(key: 'gitSyncMaxFiles' | 'gitSyncMaxTotalSizeMb' | 'gitSyncMaxBinarySizeMb') {
+		const meta = agentSettings.meta[key];
+		if (!meta || meta.source === 'default') return undefined;
+		return { value: settings[key], error: null };
+	}
+
+	const lockedLimits = $derived({
+		files: agentLimit('gitSyncMaxFiles'),
+		total: agentLimit('gitSyncMaxTotalSizeMb'),
+		binary: mode === 'bidirectional' ? undefined : agentLimit('gitSyncMaxBinarySizeMb')
+	});
 	const form = createForm<GitOpsSyncFormSchema>(
-		gitOpsSyncFormSchema(() => mode),
+		gitOpsSyncFormSchema(
+			() => mode,
+			() => lockedLimits
+		),
 		untrack(formValues)
 	);
 	const inputs = form.inputs;
@@ -342,7 +373,15 @@
 		return backupProjectOptions.length === 1 && !isBidirectionalMode ? (backupProjectOptions[0]?.value ?? '') : '';
 	});
 	const selectedProject = $derived(projects.find((project) => project.id === selectedProjectId));
-	const suggestedBackupDirectory = $derived(selectedProject?.name ?? inputs.composePath.value.split('/').slice(0, -1).join('/'));
+	const suggestedBackupDirectory = $derived.by(() => {
+		if (!selectedProject) return inputs.composePath.value.split('/').slice(0, -1).join('/');
+		// Display names can hold slashes, backslashes, colons or dots that the backend rejects in a repository path.
+		const environmentFolder = environmentStore.available
+			.find((env) => env.id === environmentId)
+			?.name.trim()
+			.replace(/[^\p{L}\p{N}_-]+/gu, '-');
+		return [environmentFolder, selectedProject.name].filter(Boolean).join('/');
+	});
 	const effectiveBackupDirectory = $derived(inputs.backupDirectory.value.trim() || suggestedBackupDirectory);
 	const hookBrowseRoot = $derived.by(() => {
 		if (isBidirectionalMode) return effectiveBackupDirectory;
@@ -475,6 +514,7 @@
 				repositoryId,
 				branch: data.branch,
 				backupDirectory: data.backupDirectory.trim(),
+				commitMessage: data.commitMessage.trim(),
 				backupPaths,
 				backupOnSave: data.backupOnSave,
 				autoSync: data.autoSync,
@@ -483,9 +523,14 @@
 		}
 
 		return changedFields(
-			{ ...syncToEdit, backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b)) },
+			{
+				...syncToEdit,
+				commitMessage: syncToEdit.commitMessage ?? '',
+				backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b))
+			},
 			{
 				name,
+				commitMessage: data.commitMessage.trim(),
 				repositoryId,
 				branch: data.branch,
 				autoSync: data.autoSync,
@@ -494,6 +539,14 @@
 				backupPaths
 			}
 		);
+	}
+
+	function syncLimitFields(data: z.infer<GitOpsSyncFormSchema>) {
+		return {
+			...(!lockedLimits.files && { maxSyncFiles: data.maxSyncFiles }),
+			...(!lockedLimits.total && { maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb) }),
+			...(!isBidirectionalMode && !lockedLimits.binary && { maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb) })
+		};
 	}
 
 	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
@@ -505,10 +558,10 @@
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
+			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval,
+			commitMessage: data.commitMessage.trim(),
 			backupOnSave: data.backupOnSave,
 			backupPaths
 		};
@@ -528,6 +581,7 @@
 			{
 				...syncToEdit,
 				envContent: syncToEdit.envContent ?? '',
+				commitMessage: syncToEdit.commitMessage ?? '',
 				backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b))
 			},
 			fields
@@ -580,9 +634,7 @@
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
-			maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb),
+			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval
 		};
@@ -714,6 +766,7 @@
 				onTargetTypeChange={handleTargetTypeChange}
 				{projectOptions}
 				lockSyncDirectory={!canManageLifecycle && hookConfigured}
+				{lockedLimits}
 				{lifecycleEnabled}
 				{canManageLifecycle}
 				{hookConfigured}

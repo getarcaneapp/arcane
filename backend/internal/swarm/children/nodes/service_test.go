@@ -10,25 +10,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -52,17 +52,17 @@ func setupSwarmServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &environmentInternal.Environment{}))
 	return &database.DB{DB: db}
 }
 
-func newSettingsServiceForSwarmTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForSwarmTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
@@ -112,7 +112,7 @@ func startSwarmTestAgent(t *testing.T, tunnels *agent.TunnelRegistry, envID stri
 func createSwarmTestEnvironment(t *testing.T, db *database.DB, id, apiURL, status string, accessToken *string) {
 	t.Helper()
 	now := time.Now()
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID: id, CreatedAt: now, UpdatedAt: &now,
 		Name:        "env-" + id,
 		ApiUrl:      apiURL,
@@ -174,11 +174,11 @@ func TestService_FetchSwarmNodeIdentityViaAgent_UsesEnvironmentAccessToken(t *te
 	db := setupSwarmServiceTestDB(t)
 	settingsSvc, err := newSettingsServiceForSwarmTest(t, ctx, db)
 	require.NoError(t, err)
-	envSvc := environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+	envSvc := environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		DB:              db,
 		SettingsService: settingsSvc,
-		RemoteTransport: environment.NewRemoteTransport(db, settingsSvc, tunnels),
+		RemoteTransport: environmentInternal.NewRemoteTransport(db, settingsSvc, tunnels),
 	})
 
 	accessToken := "token-123"
@@ -206,7 +206,7 @@ func TestService_FetchSwarmNodeIdentityViaAgent_UsesEnvironmentAccessToken(t *te
 		db,
 		"env-1",
 		"agent://env-1",
-		string(environment.EnvironmentStatusOnline),
+		string(environmentInternal.EnvironmentStatusOnline),
 		&accessToken,
 	)
 
@@ -232,31 +232,31 @@ func TestService_BuildNodeAgentStatus(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		env     *environment.Environment
+		env     *environmentInternal.Environment
 		runtime swarmNodeAgentRuntime
 		want    types.NodeAgentState
 	}{
 		{
 			name:    "no runtime activity and never paired stays pending",
-			env:     &environment.Environment{Status: string(environment.EnvironmentStatusPending)},
+			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusPending)},
 			runtime: swarmNodeAgentRuntime{},
 			want:    types.NodeAgentStatePending,
 		},
 		{
 			name:    "tunnel with mismatched identity reports mismatched",
-			env:     &environment.Environment{Status: string(environment.EnvironmentStatusOnline)},
+			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusOnline)},
 			runtime: swarmNodeAgentRuntime{connected: true, identity: &SwarmNodeIdentity{SwarmNodeID: "other-node", SwarmActive: true}},
 			want:    types.NodeAgentStateMismatched,
 		},
 		{
 			name:    "tunnel connected without identity probe reports connected",
-			env:     &environment.Environment{Status: string(environment.EnvironmentStatusPending)},
+			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusPending)},
 			runtime: swarmNodeAgentRuntime{connected: true},
 			want:    types.NodeAgentStateConnected,
 		},
 		{
 			name:    "previously seen agent with no activity reports offline",
-			env:     &environment.Environment{Status: string(environment.EnvironmentStatusOnline), LastSeen: &now},
+			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusOnline), LastSeen: &now},
 			runtime: swarmNodeAgentRuntime{},
 			want:    types.NodeAgentStateOffline,
 		},
@@ -317,26 +317,26 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	ctx := t.Context()
 	db := setupSwarmServiceTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&apikey.ApiKey{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{},
-		&role.ApiKeyPermission{}, &user.User{}, &event.Event{},
+		&apikeyInternal.ApiKey{}, &roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{},
+		&roleInternal.ApiKeyPermission{}, &userInternal.User{}, &eventInternal.Event{},
 	))
 	sqlDB, err := db.DB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	settingsSvc, err := newSettingsServiceForSwarmTest(t, ctx, db)
 	require.NoError(t, err)
-	roleSvc := role.NewRoleService(db)
-	envSvc := environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+	roleSvc := roleInternal.NewRoleService(db)
+	envSvc := environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		SettingsService: settingsSvc,
-		APIKeyService: apikey.NewApiKeyService(db, user.NewUserService(user.UserServiceParams{
+		APIKeyService: apikeyInternal.NewApiKeyService(db, userInternal.NewUserService(userInternal.UserServiceParams{
 			DB:                   db,
 			RoleService:          roleSvc,
-			RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+			RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 		}), roleSvc),
-		RemoteTransport: environment.NewRemoteTransport(db, settingsSvc, tunnels),
+		RemoteTransport: environmentInternal.NewRemoteTransport(db, settingsSvc, tunnels),
 		Config:          &config.Config{},
 		Ctx:             ctx,
 		Scheduler:       swarmTestScheduler{},
@@ -348,11 +348,12 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 
 	worker1 := `{"success":true,"data":{"id":"workernode1","hostname":"worker-1","role":"worker","agent":{"state":"none"}}}`
 	parentNodes := map[string]string{
-		"managernode1": `{"success":true,"data":{"id":"managernode1","hostname":"manager-1","role":"manager","agent":{"state":"connected","bindingKind":"local"}}}`,
-		"workernode1":  worker1,
-		"w1":           worker1,
-		"workernode2":  `{"success":true,"data":{"id":"workernode2","hostname":"worker-2","role":"worker","agent":{"state":"none"}}}`,
-		"workernode3":  `{"success":true,"data":{"id":"workernode3","hostname":"worker-3","role":"worker","agent":{"state":"none"}}}`,
+		"/api/swarm/identity": `{"success":true,"data":{"swarmNodeId":"managernode1","hostname":"manager-1","role":"manager","swarmActive":true}}`,
+		"managernode1":        `{"success":true,"data":{"id":"managernode1","hostname":"manager-1","role":"manager","agent":{"state":"connected","bindingKind":"local"}}}`,
+		"workernode1":         worker1,
+		"w1":                  worker1,
+		"workernode2":         `{"success":true,"data":{"id":"workernode2","hostname":"worker-2","role":"worker","agent":{"state":"none"}}}`,
+		"workernode3":         `{"success":true,"data":{"id":"workernode3","hostname":"worker-3","role":"worker","agent":{"state":"none"}}}`,
 	}
 	startSwarmTestAgent(t, tunnels, "parent", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := parentNodes[strings.TrimPrefix(r.URL.Path, "/api/agents/0/swarm/nodes/")]
@@ -363,7 +364,7 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(body))
 	}))
-	createSwarmTestEnvironment(t, db, "parent", "agent://parent", string(environment.EnvironmentStatusOnline), new("parent-token"))
+	createSwarmTestEnvironment(t, db, "parent", "agent://parent", string(environmentInternal.EnvironmentStatusOnline), new("parent-token"))
 
 	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "../containers/json"})
 	require.ErrorIs(t, err, common.ErrBadRequest)
@@ -392,11 +393,15 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "managernode1"})
 	require.ErrorIs(t, err, common.ErrConflict, "the parent's own node is already covered")
 
+	parentNodes["managernode1"] = `{"success":true,"data":{"id":"managernode1","hostname":"manager-1","role":"manager","agent":{"state":"none"}}}`
+	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "managernode1"})
+	require.ErrorIs(t, err, common.ErrConflict, "the parent's own node is covered even when the parent reports no agent on it")
+
 	startSwarmTestAgent(t, tunnels, "worker2", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"data":{"swarmNodeId":"workernode2","hostname":"worker-2","role":"worker","swarmActive":true}}`))
 	}))
-	createSwarmTestEnvironment(t, db, "worker2", "agent://worker2", string(environment.EnvironmentStatusOnline), new("worker2-token"))
+	createSwarmTestEnvironment(t, db, "worker2", "agent://worker2", string(environmentInternal.EnvironmentStatusOnline), new("worker2-token"))
 	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "workernode2"})
 	require.ErrorIs(t, err, common.ErrConflict, "a connected agent that is not bound yet still covers its node")
 	_, err = envSvc.BindSwarmNodeEnvironment(ctx, "parent", "workernode2", "worker2", false)
@@ -408,7 +413,7 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	assert.Len(t, agentEnvs, 2, "no second environment is created for a covered node")
 
 	now := time.Now()
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		BaseModel: database.BaseModel{
 			ID:        "elsewhere",
 			CreatedAt: now,
@@ -416,7 +421,7 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 		},
 		Name:                "elsewhere",
 		ApiUrl:              "agent://elsewhere",
-		Status:              string(environment.EnvironmentStatusOffline),
+		Status:              string(environmentInternal.EnvironmentStatusOffline),
 		Hidden:              true,
 		ParentEnvironmentID: new("other-parent"),
 		SwarmNodeID:         new("workernode3"),
@@ -424,7 +429,7 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "workernode3"})
 	require.ErrorIs(t, err, common.ErrConflict, "a disabled environment of the node under another manager blocks a second one")
 	var nodeEnvs int64
-	require.NoError(t, db.Model(&environment.Environment{}).Where("swarm_node_id = ?", "workernode3").Count(&nodeEnvs).Error)
+	require.NoError(t, db.Model(&environmentInternal.Environment{}).Where("swarm_node_id = ?", "workernode3").Count(&nodeEnvs).Error)
 	assert.EqualValues(t, 1, nodeEnvs)
 }
 

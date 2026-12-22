@@ -5,7 +5,7 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { ArrowDownIcon, AgentConnectionIcon, EnvironmentsIcon } from '#lib/icons/index.js';
+	import { AlertIcon, ArrowDownIcon, AgentConnectionIcon, EnvironmentsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
@@ -22,13 +22,13 @@
 	}: {
 		value?: string;
 		permission?: string;
-		environments?: EnvironmentRef[];
+		environments?: (EnvironmentRef & { offline?: boolean })[];
 		variant?: 'toolbar' | 'field' | 'prefix';
 		allOption?: boolean;
 		readonly?: boolean;
 	} = $props();
 
-	const permitted = $derived(
+	const permitted: (EnvironmentRef & { offline?: boolean })[] = $derived(
 		(environments ?? environmentStore.shown).filter((env) => !permission || hasPermission(permission, env.id))
 	);
 	const options = $derived([
@@ -50,7 +50,7 @@
 </script>
 
 {#snippet environmentGlyph(environmentId: string)}
-	{@const Icon = environmentIcon(environmentId)}
+	{const Icon = $derived(environmentIcon(environmentId))}
 	<span
 		class="environment-glyph inline-flex shrink-0"
 		style:--environment-color={environmentColor(environmentId) ?? 'var(--muted-foreground)'}
@@ -107,9 +107,14 @@
 					</Select.Item>
 				{/if}
 				{#each permitted as env (env.id)}
-					<Select.Item value={env.id} label={env.name}>
-						{@render environmentGlyph(env.id)}
-						<span class="truncate">{env.name}</span>
+					<Select.Item value={env.id} label={env.name} disabled={env.offline}>
+						{#if env.offline}
+							<AlertIcon class="size-4 text-warning" />
+							<span class="truncate text-muted-foreground">{env.name}<span class="sr-only"> — {m.common_offline()}</span></span>
+						{:else}
+							{@render environmentGlyph(env.id)}
+							<span class="truncate">{env.name}</span>
+						{/if}
 					</Select.Item>
 				{/each}
 			</Select.Content>

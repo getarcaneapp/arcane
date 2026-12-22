@@ -206,7 +206,7 @@
 		</Empty.Root>
 	</div>
 {:else}
-	{@const StateIcon = stateVisual.icon}
+	{const StateIcon = $derived(stateVisual.icon)}
 	<div class="space-y-4">
 		<div class="flex flex-wrap items-center gap-4 rounded-xl border border-border/70 bg-card/10 p-4">
 			<div class={cn('flex size-12 shrink-0 items-center justify-center rounded-full ring-1 ring-inset', stateVisual.bg)}>
@@ -352,9 +352,9 @@
 									<FileTextIcon class="size-3.5" />
 									{m.changed_files_count({ count: entry.files.length })}
 								</span>
-								<span class="text-xs text-muted-foreground" title={formatDateTimeShort(entry.date)}
-									>{formatRelativeTime(entry.date)}</span
-								>
+								<span class="text-xs text-muted-foreground" title={formatDateTimeShort(entry.date)}>
+									{formatRelativeTime(entry.date)}
+								</span>
 							</li>
 						{/each}
 					</ul>

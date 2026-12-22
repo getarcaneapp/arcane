@@ -23,15 +23,17 @@
 	import LdapSettings from './components/ldap-settings.svelte';
 	import OidcSettings from './components/oidc-settings.svelte';
 	import RoleMappingsTab from './components/role-mappings-tab.svelte';
+	import ScimSettings from './components/scim-settings.svelte';
 
 	let { data }: PageProps = $props();
-	type AuthenticationTab = 'general' | 'oidc' | 'ldap' | 'mappings' | 'federated';
-	const formTabs: AuthenticationTab[] = ['general', 'oidc', 'ldap'];
+	type AuthenticationTab = 'general' | 'oidc' | 'ldap' | 'scim' | 'mappings' | 'federated';
+	const formTabs: AuthenticationTab[] = ['general', 'oidc', 'ldap', 'scim'];
 
 	const authenticationTabItems: TabItem[] = $derived([
 		{ value: 'general', label: m.common_general() },
 		{ value: 'oidc', label: m.common_oidc() },
 		{ value: 'ldap', label: m.ldap() },
+		{ value: 'scim', label: m.scim() },
 		{ value: 'mappings', label: m.oidc_role_mappings_title() },
 		{ value: 'federated', label: m.federated_credential_page_title() }
 	]);
@@ -96,7 +98,8 @@
 			ldapAttributeGroupMember: z.string(),
 			ldapAttributeGroupName: z.string(),
 			ldapSoftDeleteUsers: z.boolean(),
-			ldapSyncInterval: z.string()
+			ldapSyncInterval: z.string(),
+			scimEnabled: z.boolean()
 		})
 		.superRefine((formData, ctx) => {
 			const oidcEnabledForAuthValidation = isOidcLocked ? currentSettings.oidcEnabled : formData.oidcEnabled;
@@ -178,13 +181,15 @@
 			ldapAttributeGroupMember: source.ldapAttributeGroupMember,
 			ldapAttributeGroupName: source.ldapAttributeGroupName,
 			ldapSoftDeleteUsers: source.ldapSoftDeleteUsers,
-			ldapSyncInterval: source.ldapSyncInterval
+			ldapSyncInterval: source.ldapSyncInterval,
+			scimEnabled: source.scimEnabled
 		};
 	}
 
 	function tabForField(key: string): AuthenticationTab {
 		if (key.startsWith('oidc')) return 'oidc';
 		if (key.startsWith('ldap')) return 'ldap';
+		if (key.startsWith('scim')) return 'scim';
 		return 'general';
 	}
 
@@ -354,6 +359,33 @@
 						{/if}
 					</fieldset>
 				{/if}
+			</Tabs.Content>
+
+			<Tabs.Content value="scim" class="mt-6">
+				<fieldset disabled={isReadOnly} class="relative space-y-8">
+					<SettingsSection title={m.scim()}>
+						<SettingsRow
+							for="scimEnabledSwitch"
+							label={m.scim_provisioning()}
+							description={m.scim_provisioning_description()}
+							layout="switch"
+							lock={settingsStore.lock('scimEnabled')}
+						>
+							{#snippet children({ describedBy })}
+								<Switch
+									id="scimEnabledSwitch"
+									disabled={settingsStore.isLocked('scimEnabled')}
+									bind:checked={formInputs.scimEnabled.value}
+									aria-describedby={describedBy}
+								/>
+							{/snippet}
+						</SettingsRow>
+					</SettingsSection>
+
+					{#if formInputs.scimEnabled.value || currentSettings.scimEnabled}
+						<ScimSettings mergeAccounts={currentSettings.oidcMergeAccounts} />
+					{/if}
+				</fieldset>
 			</Tabs.Content>
 
 			<Tabs.Content value="mappings" class="mt-6">

@@ -1,6 +1,9 @@
 package authz
 
-import "slices"
+import (
+	"regexp"
+	"slices"
+)
 
 const (
 	BuiltInRoleAdmin         = "role_admin"
@@ -9,89 +12,99 @@ const (
 	BuiltInRoleDeployer      = "role_deployer"
 	BuiltInRoleMonitor       = "role_monitor"
 	BuiltInRoleViewer        = "role_viewer"
+	BuiltInRolePluginUser    = "role_plugin_user"
 	// Org-level permissions (require a global-scope role assignment).
 
-	PermUsersList                = "users:list"
-	PermUsersRead                = "users:read"
-	PermUsersCreate              = "users:create"
-	PermUsersUpdate              = "users:update"
-	PermUsersDelete              = "users:delete"
-	PermRolesList                = "roles:list"
-	PermRolesRead                = "roles:read"
-	PermGroupsList               = "groups:list"
-	PermGroupsRead               = "groups:read"
-	PermApiKeysList              = "apikeys:list"
-	PermApiKeysRead              = "apikeys:read"
-	PermApiKeysCreate            = "apikeys:create"
-	PermApiKeysUpdate            = "apikeys:update"
-	PermApiKeysDelete            = "apikeys:delete"
-	PermFederatedList            = "federated:list"
-	PermFederatedRead            = "federated:read"
-	PermFederatedCreate          = "federated:create"
-	PermFederatedUpdate          = "federated:update"
-	PermFederatedDelete          = "federated:delete"
-	PermSettingsRead             = "settings:read"
-	PermSettingsUpdate           = "settings:update"
-	PermEnvironmentsList         = "environments:list"
-	PermEnvironmentsRead         = "environments:read"
-	PermEnvironmentsCreate       = "environments:create"
-	PermEnvironmentsUpdate       = "environments:update"
-	PermEnvironmentsDelete       = "environments:delete"
-	PermEnvironmentsPair         = "environments:pair"
-	PermEnvironmentsSync         = "environments:sync"
-	PermEnvironmentsRestart      = "environments:restart"
-	PermRegistriesList           = "registries:list"
-	PermRegistriesRead           = "registries:read"
-	PermRegistriesCreate         = "registries:create"
-	PermRegistriesUpdate         = "registries:update"
-	PermRegistriesDelete         = "registries:delete"
-	PermRegistriesTest           = "registries:test"
-	PermRegistriesBrowse         = "registries:browse"
-	PermRegistriesDeleteTags     = "registries:delete-tags"
-	PermTemplatesList            = "templates:list"
-	PermTemplatesRead            = "templates:read"
-	PermTemplatesCreate          = "templates:create"
-	PermTemplatesUpdate          = "templates:update"
-	PermTemplatesDelete          = "templates:delete"
-	PermVariablesList            = "variables:list"
-	PermVariablesRead            = "variables:read"
-	PermVariablesCreate          = "variables:create"
-	PermVariablesUpdate          = "variables:update"
-	PermVariablesDelete          = "variables:delete"
-	PermVariablesSync            = "variables:sync"
-	PermGitReposList             = "git-repositories:list"
-	PermGitReposRead             = "git-repositories:read"
-	PermGitReposCreate           = "git-repositories:create"
-	PermGitReposUpdate           = "git-repositories:update"
-	PermGitReposDelete           = "git-repositories:delete"
-	PermGitReposTest             = "git-repositories:test"
-	PermGitReposSync             = "git-repositories:sync"
-	PermS3DestinationsList       = "s3-destinations:list"
-	PermS3DestinationsRead       = "s3-destinations:read"
-	PermS3DestinationsCreate     = "s3-destinations:create"
-	PermS3DestinationsUpdate     = "s3-destinations:update"
-	PermS3DestinationsDelete     = "s3-destinations:delete"
-	PermS3DestinationsTest       = "s3-destinations:test"
-	PermS3DestinationsSync       = "s3-destinations:sync"
-	PermSystemBackupsList        = "system-backups:list"
-	PermSystemBackupsRead        = "system-backups:read"
-	PermSystemBackupsCreate      = "system-backups:create"
-	PermSystemBackupsUpdate      = "system-backups:update"
-	PermSystemBackupsDelete      = "system-backups:delete"
-	PermSystemBackupsUpload      = "system-backups:upload"
-	PermSystemBackupsRestore     = "system-backups:restore"
-	PermSystemBackupsRecoveryKey = "system-backups:recovery-key"
-	PermEventsList               = "events:list"
-	PermEventsDelete             = "events:delete"
-	PermNotificationsList        = "notifications:list"
-	PermNotificationsRead        = "notifications:read"
-	PermNotificationsUpdate      = "notifications:update"
-	PermNotificationsDelete      = "notifications:delete"
-	PermNotificationsTest        = "notifications:test"
-	PermDiagnosticsRead          = "diagnostics:read"
-	PermDiagnosticsProfile       = "diagnostics:profile"
+	PermUsersList                 = "users:list"
+	PermUsersRead                 = "users:read"
+	PermUsersCreate               = "users:create"
+	PermUsersUpdate               = "users:update"
+	PermUsersDelete               = "users:delete"
+	PermRolesList                 = "roles:list"
+	PermRolesRead                 = "roles:read"
+	PermGroupsList                = "groups:list"
+	PermGroupsRead                = "groups:read"
+	PermApiKeysList               = "apikeys:list"
+	PermApiKeysRead               = "apikeys:read"
+	PermApiKeysCreate             = "apikeys:create"
+	PermApiKeysUpdate             = "apikeys:update"
+	PermApiKeysDelete             = "apikeys:delete"
+	PermFederatedList             = "federated:list"
+	PermFederatedRead             = "federated:read"
+	PermFederatedCreate           = "federated:create"
+	PermFederatedUpdate           = "federated:update"
+	PermFederatedDelete           = "federated:delete"
+	PermSettingsRead              = "settings:read"
+	PermSettingsUpdate            = "settings:update"
+	PermEnvironmentsList          = "environments:list"
+	PermEnvironmentsRead          = "environments:read"
+	PermEnvironmentsCreate        = "environments:create"
+	PermEnvironmentsUpdate        = "environments:update"
+	PermEnvironmentsDelete        = "environments:delete"
+	PermEnvironmentsPair          = "environments:pair"
+	PermEnvironmentsSync          = "environments:sync"
+	PermEnvironmentsRestart       = "environments:restart"
+	PermRegistriesList            = "registries:list"
+	PermRegistriesRead            = "registries:read"
+	PermRegistriesCreate          = "registries:create"
+	PermRegistriesUpdate          = "registries:update"
+	PermRegistriesDelete          = "registries:delete"
+	PermRegistriesTest            = "registries:test"
+	PermRegistriesBrowse          = "registries:browse"
+	PermRegistriesDeleteTags      = "registries:delete-tags"
+	PermTemplatesList             = "templates:list"
+	PermTemplatesRead             = "templates:read"
+	PermTemplatesCreate           = "templates:create"
+	PermTemplatesUpdate           = "templates:update"
+	PermTemplatesDelete           = "templates:delete"
+	PermVariablesList             = "variables:list"
+	PermVariablesRead             = "variables:read"
+	PermVariablesCreate           = "variables:create"
+	PermVariablesUpdate           = "variables:update"
+	PermVariablesDelete           = "variables:delete"
+	PermVariablesSync             = "variables:sync"
+	PermVariablesProvidersList    = "variables:providers:list"
+	PermVariablesProvidersRead    = "variables:providers:read"
+	PermVariablesProvidersCreate  = "variables:providers:create"
+	PermVariablesProvidersUpdate  = "variables:providers:update"
+	PermVariablesProvidersDelete  = "variables:providers:delete"
+	PermVariablesProvidersRefresh = "variables:providers:refresh"
+	PermGitReposList              = "git-repositories:list"
+	PermGitReposRead              = "git-repositories:read"
+	PermGitReposCreate            = "git-repositories:create"
+	PermGitReposUpdate            = "git-repositories:update"
+	PermGitReposDelete            = "git-repositories:delete"
+	PermGitReposTest              = "git-repositories:test"
+	PermGitReposSync              = "git-repositories:sync"
+	PermS3DestinationsList        = "s3-destinations:list"
+	PermS3DestinationsRead        = "s3-destinations:read"
+	PermS3DestinationsCreate      = "s3-destinations:create"
+	PermS3DestinationsUpdate      = "s3-destinations:update"
+	PermS3DestinationsDelete      = "s3-destinations:delete"
+	PermS3DestinationsTest        = "s3-destinations:test"
+	PermS3DestinationsSync        = "s3-destinations:sync"
+	PermSystemBackupsList         = "system-backups:list"
+	PermSystemBackupsRead         = "system-backups:read"
+	PermSystemBackupsCreate       = "system-backups:create"
+	PermSystemBackupsUpdate       = "system-backups:update"
+	PermSystemBackupsDelete       = "system-backups:delete"
+	PermSystemBackupsUpload       = "system-backups:upload"
+	PermSystemBackupsRestore      = "system-backups:restore"
+	PermSystemBackupsRecoveryKey  = "system-backups:recovery-key"
+	PermEventsList                = "events:list"
+	PermEventsDelete              = "events:delete"
+	PermNotificationsList         = "notifications:list"
+	PermNotificationsRead         = "notifications:read"
+	PermNotificationsUpdate       = "notifications:update"
+	PermNotificationsDelete       = "notifications:delete"
+	PermNotificationsTest         = "notifications:test"
+	PermDiagnosticsRead           = "diagnostics:read"
+	PermDiagnosticsProfile        = "diagnostics:profile"
 	// Env-scoped permissions (resolved against the {id} env ID in the path).
 
+	PermPluginsList               = "plugins:list"
+	PermPluginsRead               = "plugins:read"
+	PermPluginsExecute            = "plugins:execute"
 	PermContainersList            = "containers:list"
 	PermContainersRead            = "containers:read"
 	PermContainersLogs            = "containers:logs"
@@ -252,13 +265,14 @@ const (
 )
 
 var (
+	pluginPermission    = regexp.MustCompile(`^plugin:[a-z0-9][a-z0-9_-]{0,63}:[a-z0-9][a-z0-9_-]{0,63}$`)
 	orgLevelPermissions = buildOrgLevelPermissions()
 
-	allPermissionsSet = func() map[string]struct{} {
+	allPermissionsSet = func() map[string]int {
 		all := AllPermissions()
-		m := make(map[string]struct{}, len(all))
-		for _, p := range all {
-			m[p] = struct{}{}
+		m := make(map[string]int, len(all))
+		for i, p := range all {
+			m[p] = i
 		}
 		return m
 	}()
@@ -295,7 +309,7 @@ func IsOrgLevel(perm string) bool {
 }
 
 func IsEnvScoped(perm string) bool {
-	if _, ok := allPermissionsSet[perm]; !ok {
+	if !IsKnownPermission(perm) {
 		return false
 	}
 	return !IsOrgLevel(perm)
@@ -317,7 +331,7 @@ func AllPermissions() []string {
 
 func IsKnownPermission(perm string) bool {
 	_, ok := allPermissionsSet[perm]
-	return ok
+	return ok || pluginPermission.MatchString(perm)
 }
 
 func ExpandPermissions(perms []string) []string {
@@ -330,6 +344,9 @@ func ExpandPermissions(perms []string) []string {
 			continue
 		}
 		selected[perm] = struct{}{}
+		if pluginPermission.MatchString(perm) {
+			pending = append(pending, PermPluginsExecute)
+		}
 		pending = append(pending, permissionRequires[perm]...)
 	}
 	out := make([]string, 0, len(selected))
@@ -339,7 +356,10 @@ func ExpandPermissions(perms []string) []string {
 		}
 	}
 	for _, perm := range perms {
-		if _, ok := selected[perm]; ok && !IsKnownPermission(perm) {
+		if _, core := allPermissionsSet[perm]; core {
+			continue
+		}
+		if _, ok := selected[perm]; ok {
 			out = append(out, perm)
 			delete(selected, perm)
 		}

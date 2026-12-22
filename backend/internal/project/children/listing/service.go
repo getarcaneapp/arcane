@@ -11,18 +11,20 @@ import (
 	"time"
 
 	"github.com/docker/compose/v5/pkg/api"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
 
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -30,7 +32,7 @@ import (
 type (
 	Service struct {
 		containers    func(ctx context.Context) ([]mobyContainer.Summary, error)
-		imageService  *image.ImageService
+		imageService  *imageInternal.ImageService
 		summarizeRuns func(imageRefs []string, services []types.ProjectRuntimeService, scoped map[string]*types.ImageUpdateInfo) *types.ProjectUpdateInfo
 	}
 
@@ -56,7 +58,7 @@ type (
 
 func New(
 	containers func(ctx context.Context) ([]mobyContainer.Summary, error),
-	imageService *image.ImageService,
+	imageService *imageInternal.ImageService,
 	summarizeRuns func(imageRefs []string, services []types.ProjectRuntimeService, scoped map[string]*types.ImageUpdateInfo) *types.ProjectUpdateInfo,
 ) *Service {
 	return &Service{
@@ -234,18 +236,18 @@ func (s *Service) ReconcileStatuses(ctx context.Context, records []types.Project
 }
 
 func RelativePath(projectsDir, projectPath string) string {
-	if strings.TrimSpace(projectsDir) == "" || !projects.IsSafeSubdirectory(projectsDir, projectPath) || filepath.Clean(projectPath) == filepath.Clean(projectsDir) {
+	if strings.TrimSpace(projectsDir) == "" || !paths.IsSafeSubdirectory(projectsDir, projectPath) || filepath.Clean(projectPath) == filepath.Clean(projectsDir) {
 		return ""
 	}
 	relativePath, err := filepath.Rel(projectsDir, filepath.Clean(projectPath))
 	return kit.Ternary(err == nil, filepath.ToSlash(relativePath), "")
 }
 
-func ProjectRoot(roots []types.ProjectsDirectoryStatus, projectPath string) mo.Option[types.ProjectsDirectoryStatus] {
-	match, matchLen := mo.None[types.ProjectsDirectoryStatus](), -1
+func ProjectRoot(roots []types.ProjectsDirectoryStatus, projectPath string) kit.Option[types.ProjectsDirectoryStatus] {
+	match, matchLen := kit.None[types.ProjectsDirectoryStatus](), -1
 	for _, root := range roots {
-		if projects.IsSafeSubdirectory(root.ContainerPath, projectPath) && len(root.ContainerPath) > matchLen {
-			match, matchLen = mo.Some(root), len(root.ContainerPath)
+		if paths.IsSafeSubdirectory(root.ContainerPath, projectPath) && len(root.ContainerPath) > matchLen {
+			match, matchLen = kit.Some(root), len(root.ContainerPath)
 		}
 	}
 	return match
@@ -278,7 +280,7 @@ func row(roots []types.ProjectsDirectoryStatus, catalog string, p types.ProjectR
 		// Newly discovered projects have no persisted count yet; infer it from live containers so the parent can persist it.
 		ServiceCount:      cmp.Or(p.ServiceCount, len(services)),
 		IsArchived:        p.IsArchived,
-		HasBuildDirective: len(projects.ParseImageRefsJSON(kit.FromPtr(p.BuildImageRefsJSON))) > 0,
+		HasBuildDirective: len(imageref.ParseImageRefsJSON(kit.FromPtr(p.BuildImageRefsJSON))) > 0,
 		RedeployDisabled:  slices.ContainsFunc(services, func(service types.ProjectRuntimeService) bool { return service.RedeployDisabled }),
 	}
 }
@@ -332,6 +334,8 @@ func ApplyPresentation(ctx context.Context, projectsDir, catalog string, records
 			DirName:               d.DirName,
 			ComposeContent:        d.ComposeContent,
 			ComposeFileName:       d.ComposeFileName,
+			ComposeHash:           d.ComposeHash,
+			ComposeHistoryLimit:   d.ComposeHistoryLimit,
 			ComposeFiles:          d.ComposeFiles,
 			EnvContent:            d.EnvContent,
 			OverrideContent:       d.OverrideContent,
@@ -428,7 +432,7 @@ func (s *Service) DiscoveredUpdateRows(
 	}
 
 	scoped := func() map[string]*types.ImageUpdateInfo {
-		info, err := s.imageService.GetUpdateInfoByContainers(ctx, composeContainers)
+		info, err := s.imageService.GetUpdateInfoByContainers(ctx, slices.Concat(slices.Collect(maps.Values(containersByProject))...))
 		if err != nil {
 			slog.WarnContext(ctx, "failed to fetch discovered project tag updates", "error", err)
 			return nil

@@ -7,6 +7,7 @@
 	import PortMappingEditor, { type PortMappingRow } from '#lib/components/form/port-mapping-editor.svelte';
 	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -38,14 +39,24 @@
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'podman-pods:create', environments));
 
-	const optionalNumber = z.string().refine((value) => value === '' || Number(value) >= 0, m.podman_pod_invalid_number());
+	const optionalNumber = z
+		.string()
+		.trim()
+		.refine((value) => Number.isFinite(Number(value)) && Number(value) >= 0, m.podman_pod_invalid_number());
+	const optionalInteger = z
+		.string()
+		.trim()
+		.refine((value) => Number.isSafeInteger(Number(value)) && Number(value) >= 0, m.non_negative_integer());
 
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
+		name: z
+			.string()
+			.trim()
+			.min(1, m.common_field_required({ field: m.common_name() })),
 		hostname: z.string(),
 		exitPolicy: z.string(),
 		restartPolicy: z.string(),
-		restartRetries: z.string().refine((value) => value === '' || Number.isInteger(Number(value)), m.podman_pod_invalid_number()),
+		restartRetries: optionalInteger,
 		noInfra: z.boolean(),
 		infraImage: z.string(),
 		infraCommand: z.string(),
@@ -72,7 +83,7 @@
 		hostsFile: z.string(),
 		cgroupParent: z.string(),
 		cpus: optionalNumber,
-		cpuShares: z.string().refine((value) => value === '' || Number.isInteger(Number(value)), m.podman_pod_invalid_number()),
+		cpuShares: optionalInteger,
 		cpusetCpus: z.string(),
 		cpusetMems: z.string(),
 		memory: z.string(),
@@ -876,20 +887,13 @@
 				</Accordion.Content>
 			</Accordion.Item>
 
-			<Accordion.Item value="labels">
-				<Accordion.Trigger>{m.common_labels()}</Accordion.Trigger>
-				<Accordion.Content>
-					<div class="pt-4">
-						<KeyValueEditor
-							bind:rows={rows.labels}
-							keyPlaceholder={m.podman_pod_label_key_placeholder()}
-							valuePlaceholder={m.podman_pod_label_value_placeholder()}
-							addLabel={m.add_label()}
-							disabled={isLoading}
-						/>
-					</div>
-				</Accordion.Content>
-			</Accordion.Item>
+			<LabelsAccordionItem
+				bind:rows={rows.labels}
+				keyPlaceholder={m.podman_pod_label_key_placeholder()}
+				valuePlaceholder={m.podman_pod_label_value_placeholder()}
+				disabled={isLoading}
+				class="pt-4"
+			/>
 		</Accordion.Root>
 	</form>
 
@@ -897,9 +901,7 @@
 		<SheetFooterActions
 			bind:open
 			onCancel={() => handleOpenChange(false)}
-			cancelDisabled={isLoading}
-			submitDisabled={isLoading}
-			submitLoading={isLoading}
+			loading={isLoading}
 			onSubmit={handleSubmit}
 			submitLabel={m.common_create_button({ resource: m.podman_pod() })}
 		/>

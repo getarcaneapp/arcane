@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"path"
 	"slices"
@@ -20,13 +21,13 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
@@ -34,17 +35,17 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/volumes"
-	workspacepkg "getarcane.dev/arcane/v3/pkg/workspace"
+	"getarcane.dev/arcane/v3/pkg/workspace"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Dependencies struct {
 		Docker             *dockerInternal.DockerClientService
-		Events             *event.EventService
+		Events             *eventInternal.EventService
 		Locks              *concurrency.KeyedMutex
 		AcquireHelper      func(ctx context.Context, volumeName string) (string, func(), error)
 		RequireACFS        func(ctx context.Context, volumeName, containerID string) (bool, error)
@@ -52,7 +53,7 @@ type (
 		HelperImage        func(ctx context.Context) (string, error)
 		BackupStorageMount func(ctx context.Context, dockerClient *mobyClient.Client, target string, readOnly bool) (mobyMount.Mount, error)
 		RestoreFile        func(ctx context.Context, opts types.VolumeBackupFileRestoreOptions) (string, error)
-		Settings           *settings.SettingsService
+		Settings           *settingsInternal.SettingsService
 	}
 
 	Service struct {
@@ -101,8 +102,9 @@ type (
 
 const (
 	volumeWorkspaceValidatePathScript = `set -e
-rel="$1"
-allow_missing="$2"
+allow_missing="$1"
+shift
+for rel do
 cur=/volume
 remaining=$rel
 while :; do
@@ -115,7 +117,7 @@ while :; do
   if mode=$(stat -c '%A' -- "$cur" 2>/dev/null); then
     case "$mode" in l*) echo ARCANE_SYMLINK >&2; exit 42 ;; esac
   else
-    case "$allow_missing" in 1) exit 0 ;; esac
+    case "$allow_missing" in 1) continue 2 ;; esac
     echo ARCANE_NOT_FOUND >&2
     exit 44
   fi
@@ -123,10 +125,14 @@ while :; do
     '') ;;
     *) case "$mode" in d*) ;; *) echo ARCANE_NOT_DIRECTORY >&2; exit 47 ;; esac ;;
   esac
+done
 done`
 	volumeWorkspaceBackupCreateScript = `set -e
+while :; do
+case $# in 0) break ;; esac
 rel="$1"
 archive="$2"
+shift 2
 cur=/volume
 current=
 remaining=$rel
@@ -142,7 +148,7 @@ while :; do
     case "$mode" in l*) echo ARCANE_SYMLINK >&2; exit 42 ;; esac
   else
     printf 'absent\0%s\0' "$current"
-    exit 0
+    continue 2
   fi
   case "$remaining" in
     '') ;;
@@ -155,7 +161,9 @@ case "$rel" in
 esac
 cd "$parent"
 tar -cf "$archive" "./$entry"
-printf 'present\0'`
+printf 'present\0'
+done`
+	volumeWorkspaceHelperBatchSize = 100
 )
 
 func NewService(deps Dependencies) *Service {
@@ -163,7 +171,7 @@ func NewService(deps Dependencies) *Service {
 }
 
 func (s *Service) MaxFileSizeBytes(ctx context.Context) int64 {
-	return workspacepkg.MaxFileSizeBytes(s.deps.Settings.GetIntSetting(ctx, "volumeWorkspaceMaxFileSizeMb"))
+	return workspace.MaxFileSizeBytes(s.deps.Settings.GetIntSetting(ctx, "volumeWorkspaceMaxFileSizeMb"))
 }
 
 func (s *Service) GetVolumeWorkspace(ctx context.Context, volumeName, folderPath string) (*types.Workspace, error) {
@@ -281,11 +289,11 @@ func (s *Service) GetVolumeWorkspaceFile(ctx context.Context, volumeName, relati
 	if err != nil {
 		return nil, classifyVolumeWorkspaceExecError(err, stderr, "inspect volume workspace file")
 	}
-	var statResponse acfstypes.StatResponse
+	var statResponse acfs.StatResponse
 	if unmarshalErr := json.Unmarshal([]byte(stdout), &statResponse); unmarshalErr != nil {
 		return nil, fmt.Errorf("parse volume workspace stat: %w", unmarshalErr)
 	}
-	if statResponse.Version != acfstypes.ProtocolVersion {
+	if statResponse.Version != acfs.ProtocolVersion {
 		return nil, fmt.Errorf("unsupported acfs protocol %d", statResponse.Version)
 	}
 	entry := statResponse.Entry
@@ -304,14 +312,30 @@ func (s *Service) GetVolumeWorkspaceFile(ctx context.Context, volumeName, relati
 	}
 
 	previewLimit := maxFileSizeBytes
-	if previewLimit < int64(^uint64(0)>>1) {
+	if previewLimit < math.MaxInt64 {
 		previewLimit++
 	}
 	reader, size, err := s.startVolumeWorkspaceRead(ctx, containerID, rel, previewLimit, func() {})
 	if err != nil {
 		return nil, fmt.Errorf("read volume workspace file: %w", err)
 	}
-	content, readErr := io.ReadAll(reader)
+	content, err := readVolumeWorkspaceContent(reader, size)
+	if err != nil {
+		return nil, err
+	}
+	if size > maxFileSizeBytes {
+		return volumeWorkspaceFileContentResponse(rel, "regular", size, nil, maxFileSizeBytes)
+	}
+	return volumeWorkspaceFileContentResponse(rel, "regular", size, content, maxFileSizeBytes)
+}
+
+func readVolumeWorkspaceContent(reader io.ReadCloser, size int64) ([]byte, error) {
+	content := make([]byte, size)
+	_, readErr := io.ReadFull(reader, content)
+	if readErr == nil {
+		// The stream checks for trailing bytes and exec errors on the read after the payload.
+		_, readErr = io.Copy(io.Discard, reader)
+	}
 	closeErr := reader.Close()
 	if readErr != nil {
 		return nil, fmt.Errorf("read volume workspace file content: %w", readErr)
@@ -319,10 +343,7 @@ func (s *Service) GetVolumeWorkspaceFile(ctx context.Context, volumeName, relati
 	if closeErr != nil {
 		return nil, fmt.Errorf("close volume workspace file content: %w", closeErr)
 	}
-	if size > maxFileSizeBytes {
-		return volumeWorkspaceFileContentResponse(rel, "regular", size, nil, maxFileSizeBytes)
-	}
-	return volumeWorkspaceFileContentResponse(rel, "regular", size, content, maxFileSizeBytes)
+	return content, nil
 }
 
 func (s *Service) DownloadVolumeWorkspaceFile(ctx context.Context, volumeName, relativePath string) (io.ReadCloser, int64, error) {
@@ -442,7 +463,7 @@ func (s *Service) startVolumeWorkspaceRead(ctx context.Context, containerID, rel
 		}
 		return nil, 0, fmt.Errorf("parse volume workspace read header: %w", err)
 	}
-	if payloadSize > uint64(1<<63-1) {
+	if payloadSize > math.MaxInt64 || (limit > 0 && payloadSize > uint64(min(limit, math.MaxInt))) {
 		cancel()
 		_ = pipeReader.Close()
 		if execErr := <-done; execErr != nil && !errors.Is(execErr, context.Canceled) {
@@ -491,14 +512,14 @@ func (s *Service) UpdateVolumeWorkspace(
 	if count := len(manifest.FileChanges); count == 0 || count > 500 {
 		return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("fileChanges must contain between 1 and 500 changes"))
 	}
-	uploadReferences := make([]workspacepkg.UploadReference, 0, len(manifest.FileChanges))
+	uploadReferences := make([]workspace.UploadReference, 0, len(manifest.FileChanges))
 	for _, change := range manifest.FileChanges {
-		uploadReferences = append(uploadReferences, workspacepkg.UploadReference{Operation: change.Operation, UploadIndex: change.UploadIndex, BaselineIndex: change.BaselineIndex})
+		uploadReferences = append(uploadReferences, workspace.UploadReference{Operation: change.Operation, UploadIndex: change.UploadIndex, BaselineIndex: change.BaselineIndex})
 		if err := validateVolumeWorkspaceFileChange(change); err != nil {
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, err)
 		}
 	}
-	if err := workspacepkg.ValidateUploadIndices(uploadReferences, len(uploads), types.FileOpCreateFile, types.FileOpUpdateFile); err != nil {
+	if err := workspace.ValidateUploadIndices(uploadReferences, len(uploads), types.FileOpCreateFile, types.FileOpUpdateFile); err != nil {
 		return common.Classify(common.ErrVolumeWorkspaceBadRequest, err)
 	}
 	inspectionStartedAt := time.Now()
@@ -543,8 +564,8 @@ func (s *Service) UpdateVolumeWorkspace(
 	if err != nil {
 		return common.Classify(common.ErrVolumeWorkspaceBadRequest, err)
 	}
-	for _, relativePath := range scope {
-		if _, stderr, validateErr := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", relativePath, "1"}); validateErr != nil {
+	for batch := range slices.Chunk(scope, volumeWorkspaceHelperBatchSize) {
+		if _, stderr, validateErr := s.deps.Exec(ctx, containerID, "", append([]string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", "1"}, batch...)); validateErr != nil {
 			return classifyVolumeWorkspaceExecError(validateErr, stderr, "validate volume workspace path")
 		}
 	}
@@ -586,8 +607,8 @@ for rel do rm -rf -- "/volume/$rel"; done`, "sh"}, volumeWorkspaceRollbackPaths(
 	slog.DebugContext(ctx, "volume workspace changes applied", "volume", volumeName, "fileChangeCount", len(manifest.FileChanges), "duration", time.Since(applyStartedAt))
 
 	metadata := database.JSON{"action": "workspace_update", "fileChangeCount": len(manifest.FileChanges)}
-	if logErr := s.deps.Events.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeWorkspaceUpdate,
+	if logErr := s.deps.Events.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeWorkspaceUpdate,
 		ResourceType:  "volume",
 		ResourceID:    volumeName,
 		ResourceName:  volumeName,
@@ -611,17 +632,16 @@ func (s *Service) verifyVolumeWorkspaceBaselines(ctx context.Context, containerI
 			continue
 		}
 		baseline := uploads[*change.BaselineIndex]
-		reader, _, err := s.startVolumeWorkspaceRead(ctx, containerID, rel, int64(len(baseline))+1, func() {})
+		reader, size, err := s.startVolumeWorkspaceRead(ctx, containerID, rel, int64(len(baseline))+1, func() {})
 		if errors.Is(err, common.ErrVolumeWorkspaceNotFound) {
 			return common.Classify(common.ErrVolumeWorkspaceConflict, fmt.Errorf("file %s was removed since it was loaded; refresh it and try again", rel))
 		}
 		if err != nil {
 			return fmt.Errorf("read volume workspace file: %w", err)
 		}
-		current, readErr := io.ReadAll(reader)
-		closeErr := reader.Close()
-		if contentErr := cmp.Or(readErr, closeErr); contentErr != nil {
-			return fmt.Errorf("read volume workspace file content: %w", contentErr)
+		current, err := readVolumeWorkspaceContent(reader, size)
+		if err != nil {
+			return err
 		}
 		if !bytes.Equal(current, baseline) {
 			return common.Classify(common.ErrVolumeWorkspaceConflict, fmt.Errorf("file %s changed since it was loaded; refresh it and try again", rel))
@@ -799,7 +819,7 @@ func (s *Service) applyVolumeWorkspaceChanges(
 	for index := 0; index < len(changes); {
 		if changes[index].Operation == types.FileOpRestoreFile {
 			rel, _ := kit.NormalizeRelativePath(changes[index].RelativePath)
-			if _, stderr, err := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", rel, "1"}); err != nil {
+			if _, stderr, err := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", "1", rel}); err != nil {
 				return rollbackFailure(classifyVolumeWorkspaceExecError(err, stderr, "validate volume workspace path"))
 			}
 			stderr, err := s.deps.RestoreFile(ctx, types.VolumeBackupFileRestoreOptions{
@@ -839,7 +859,7 @@ func (s *Service) executeVolumeWorkspaceACFSBatch(
 	startIndex int,
 	identity volumeWorkspaceWriteIdentity,
 ) error {
-	applyChanges := make([]acfstypes.ApplyChange, 0, len(changes))
+	applyChanges := make([]acfs.ApplyChange, 0, len(changes))
 	for offset, change := range changes {
 		applyChange, err := mapVolumeWorkspaceChangeToACFS(change, stagedFiles[startIndex+offset])
 		if err != nil {
@@ -848,8 +868,8 @@ func (s *Service) executeVolumeWorkspaceACFSBatch(
 		applyChanges = append(applyChanges, applyChange)
 	}
 
-	manifestContent, err := json.Marshal(acfstypes.ApplyManifest{
-		Version: acfstypes.ProtocolVersion,
+	manifestContent, err := json.Marshal(acfs.ApplyManifest{
+		Version: acfs.ProtocolVersion,
 		Changes: applyChanges,
 	})
 	if err != nil {
@@ -870,39 +890,39 @@ func (s *Service) executeVolumeWorkspaceACFSBatch(
 	if err != nil {
 		return classifyVolumeWorkspaceExecError(err, stderr, "apply volume workspace changes")
 	}
-	var response acfstypes.ApplyResponse
+	var response acfs.ApplyResponse
 	if unmarshalErr := json.Unmarshal([]byte(stdout), &response); unmarshalErr != nil {
 		return fmt.Errorf("parse volume workspace apply response: %w", unmarshalErr)
 	}
-	if response.Version != acfstypes.ProtocolVersion || response.Applied != len(applyChanges) {
+	if response.Version != acfs.ProtocolVersion || response.Applied != len(applyChanges) {
 		return errors.New("invalid volume workspace apply response")
 	}
 	return nil
 }
 
-func mapVolumeWorkspaceChangeToACFS(change types.VolumeWorkspaceFileChange, staged volumeWorkspaceStagedFile) (acfstypes.ApplyChange, error) {
+func mapVolumeWorkspaceChangeToACFS(change types.VolumeWorkspaceFileChange, staged volumeWorkspaceStagedFile) (acfs.ApplyChange, error) {
 	relativePath, err := kit.NormalizeRelativePath(change.RelativePath)
 	if err != nil {
-		return acfstypes.ApplyChange{}, err
+		return acfs.ApplyChange{}, err
 	}
 	switch change.Operation {
 	case types.FileOpCreateFile, types.FileOpUpdateFile:
-		return acfstypes.ApplyChange{
-			Operation:  kit.Ternary(change.Operation == types.FileOpCreateFile, acfstypes.ApplyCreateFile, acfstypes.ApplyUpdateFile),
+		return acfs.ApplyChange{
+			Operation:  kit.Ternary(change.Operation == types.FileOpCreateFile, acfs.ApplyCreateFile, acfs.ApplyUpdateFile),
 			Path:       "/" + relativePath,
 			StagedName: path.Base(staged.path),
 			Size:       staged.size,
 			Recursive:  change.Recursive,
 		}, nil
 	case types.FileOpCreateFolder:
-		return acfstypes.ApplyChange{Operation: acfstypes.ApplyCreateFolder, Path: "/" + relativePath}, nil
+		return acfs.ApplyChange{Operation: acfs.ApplyCreateFolder, Path: "/" + relativePath}, nil
 	case types.FileOpRename:
 		newName, nameErr := kit.ValidateFileName(change.NewName)
 		if nameErr != nil {
-			return acfstypes.ApplyChange{}, nameErr
+			return acfs.ApplyChange{}, nameErr
 		}
-		return acfstypes.ApplyChange{
-			Operation:  acfstypes.ApplyRename,
+		return acfs.ApplyChange{
+			Operation:  acfs.ApplyRename,
 			Path:       "/" + relativePath,
 			TargetPath: "/" + path.Join(path.Dir(relativePath), newName),
 		}, nil
@@ -910,22 +930,22 @@ func mapVolumeWorkspaceChangeToACFS(change types.VolumeWorkspaceFileChange, stag
 		parent := ""
 		if strings.TrimSpace(change.NewParentPath) != "" {
 			if parent, err = kit.NormalizeRelativePath(change.NewParentPath); err != nil {
-				return acfstypes.ApplyChange{}, err
+				return acfs.ApplyChange{}, err
 			}
 		}
-		return acfstypes.ApplyChange{
-			Operation:  acfstypes.ApplyMove,
+		return acfs.ApplyChange{
+			Operation:  acfs.ApplyMove,
 			Path:       "/" + relativePath,
 			TargetPath: "/" + path.Join(parent, path.Base(relativePath)),
 		}, nil
 	case types.FileOpDelete:
-		return acfstypes.ApplyChange{
-			Operation: acfstypes.ApplyDelete,
+		return acfs.ApplyChange{
+			Operation: acfs.ApplyDelete,
 			Path:      "/" + relativePath,
 			Recursive: change.Recursive,
 		}, nil
 	default:
-		return acfstypes.ApplyChange{}, fmt.Errorf("unsupported volume workspace operation %q", change.Operation)
+		return acfs.ApplyChange{}, fmt.Errorf("unsupported volume workspace operation %q", change.Operation)
 	}
 }
 
@@ -1024,23 +1044,31 @@ func (s *Service) backupVolumeWorkspaceScope(ctx context.Context, containerID st
 		archives:      make([]volumeWorkspaceBackupArchive, 0, len(scope)),
 		absentEntries: make([]string, 0, len(scope)),
 	}
-	for index, relativePath := range scope {
-		archivePath := fmt.Sprintf("/tmp/arcane-workspace/backup-%d.tar", index)
-		stdout, stderr, err := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceBackupCreateScript, "sh", relativePath, archivePath})
+	for start := 0; start < len(scope); start += volumeWorkspaceHelperBatchSize {
+		batch := scope[start:min(start+volumeWorkspaceHelperBatchSize, len(scope))]
+		args := []string{"sh", "-c", volumeWorkspaceBackupCreateScript, "sh"}
+		for offset, relativePath := range batch {
+			args = append(args, relativePath, fmt.Sprintf("/tmp/arcane-workspace/backup-%d.tar", start+offset))
+		}
+		stdout, stderr, err := s.deps.Exec(ctx, containerID, "", args)
 		if err != nil {
 			return nil, classifyVolumeWorkspaceExecError(err, stderr, "back up volume workspace path")
 		}
 		fields := strings.Split(stdout, "\x00")
-		switch {
-		case len(fields) >= 1 && fields[0] == "present":
-			backup.archives = append(backup.archives, volumeWorkspaceBackupArchive{
-				relativePath: relativePath,
-				archivePath:  archivePath,
-			})
-		case len(fields) >= 2 && fields[0] == "absent" && fields[1] != "":
-			backup.absentEntries = append(backup.absentEntries, fields[1])
-		default:
-			return nil, errors.New("invalid volume workspace backup path response")
+		for offset, relativePath := range batch {
+			switch {
+			case len(fields) >= 1 && fields[0] == "present":
+				backup.archives = append(backup.archives, volumeWorkspaceBackupArchive{
+					relativePath: relativePath,
+					archivePath:  fmt.Sprintf("/tmp/arcane-workspace/backup-%d.tar", start+offset),
+				})
+				fields = fields[1:]
+			case len(fields) >= 2 && fields[0] == "absent" && fields[1] != "":
+				backup.absentEntries = append(backup.absentEntries, fields[1])
+				fields = fields[2:]
+			default:
+				return nil, errors.New("invalid volume workspace backup path response")
+			}
 		}
 	}
 	backup.absentEntries = normalizeVolumeWorkspaceScope(backup.absentEntries)
@@ -1164,26 +1192,26 @@ func classifyVolumeWorkspaceHelperSupportError(err error) error {
 }
 
 func classifyVolumeWorkspaceExecError(err error, stderr, fallbackContext string) error {
-	var response acfstypes.ErrorResponse
-	if decodeErr := json.Unmarshal([]byte(strings.TrimSpace(stderr)), &response); decodeErr == nil && response.Version == acfstypes.ProtocolVersion {
+	var response acfs.ErrorResponse
+	if decodeErr := json.Unmarshal([]byte(strings.TrimSpace(stderr)), &response); decodeErr == nil && response.Version == acfs.ProtocolVersion {
 		switch response.Code {
-		case acfstypes.ErrorInvalidPath, acfstypes.ErrorOutsideRoot, acfstypes.ErrorSymlink, acfstypes.ErrorSymlinkLoop:
+		case acfs.ErrorInvalidPath, acfs.ErrorOutsideRoot, acfs.ErrorSymlink, acfs.ErrorSymlinkLoop:
 			return common.Classify(common.ErrVolumeWorkspaceForbidden, errors.New(response.Message))
-		case acfstypes.ErrorNotFound:
+		case acfs.ErrorNotFound:
 			return common.Classify(common.ErrVolumeWorkspaceNotFound, errors.New("volume workspace file not found"))
-		case acfstypes.ErrorAlreadyExist:
+		case acfs.ErrorAlreadyExist:
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("volume workspace destination already exists"))
-		case acfstypes.ErrorNotDirectory:
+		case acfs.ErrorNotDirectory:
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("volume workspace parent is not a directory"))
-		case acfstypes.ErrorNotFile:
+		case acfs.ErrorNotFile:
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("volume workspace path is not a regular file"))
-		case acfstypes.ErrorNotEmpty:
+		case acfs.ErrorNotEmpty:
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("volume directory is not empty; recursive delete is required"))
-		case acfstypes.ErrorIsDirectory:
+		case acfs.ErrorIsDirectory:
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("path is a directory"))
-		case acfstypes.ErrorSizeMismatch, acfstypes.ErrorRootRemoval:
+		case acfs.ErrorSizeMismatch, acfs.ErrorRootRemoval:
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New(response.Message))
-		case acfstypes.ErrorInternal:
+		case acfs.ErrorInternal:
 			return fmt.Errorf("%s: %w", fallbackContext, err)
 		}
 	}
@@ -1219,7 +1247,7 @@ func volumeWorkspaceFileContentResponse(relativePath, kind string, size int64, c
 			return types.FileReadOnlySpecial
 		case size > maxFileSizeBytes:
 			return types.FileReadOnlyTooLarge
-		case !workspacepkg.IsTextContent(content):
+		case !workspace.IsTextContent(content):
 			return types.FileReadOnlyBinary
 		}
 		return ""
@@ -1256,14 +1284,14 @@ func decodeVolumeWorkspaceList(source io.Reader, maxEntries int, maxFileSizeByte
 			}
 			for decoder.PeekKind() != ']' {
 				if len(files) >= maxEntries {
-					slices.SortFunc(files, workspacepkg.CompareEntries)
+					slices.SortFunc(files, workspace.CompareEntries)
 					return &types.Workspace{Files: files, FileTreeTruncated: true}, nil
 				}
-				var entry acfstypes.Entry
+				var entry acfs.Entry
 				if unmarshalErr := json.UnmarshalDecode(decoder, &entry); unmarshalErr != nil {
 					return nil, unmarshalErr
 				}
-				files = append(files, workspacepkg.EntryFromACFS(entry, maxFileSizeBytes))
+				files = append(files, workspace.EntryFromACFS(entry, maxFileSizeBytes))
 			}
 			if _, readErr := decoder.ReadToken(); readErr != nil {
 				return nil, readErr
@@ -1289,9 +1317,9 @@ func decodeVolumeWorkspaceList(source io.Reader, maxEntries int, maxFileSizeByte
 	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, cmp.Or(err, errors.New("acfs list emitted trailing data"))
 	}
-	if version != acfstypes.ProtocolVersion {
+	if version != acfs.ProtocolVersion {
 		return nil, fmt.Errorf("unsupported acfs protocol %d", version)
 	}
-	slices.SortFunc(files, workspacepkg.CompareEntries)
+	slices.SortFunc(files, workspace.CompareEntries)
 	return &types.Workspace{Files: files, FileTreeTruncated: truncated}, nil
 }

@@ -13,14 +13,15 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	humav2 "github.com/danielgtaylor/huma/v2"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
+
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/health"
+	healthInternal "getarcane.dev/arcane/v3/internal/health"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -364,7 +365,7 @@ func TestVariableMaterializationRoutesAreAgentOnly(t *testing.T) {
 		Group:      router.Group("/api"),
 		AppContext: handlerutil.NewActivityAppContext(t.Context()),
 		Config:     &config.Config{AgentEnabled: true},
-		Deps:       HandlerDeps{Health: health.New(&health.Service{})},
+		Deps:       HandlerDeps{Health: healthInternal.New(&healthInternal.Service{})},
 	})
 	require.Nil(t, agentAPI.OpenAPI().Paths["/variables"])
 	materialized := agentAPI.OpenAPI().Paths["/agents/{id}/templates/variables"]

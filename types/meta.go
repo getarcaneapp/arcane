@@ -115,6 +115,18 @@ var jobMetadataRegistry = map[string]JobMetadata{
 			},
 		},
 	},
+	"provider-refresh": {
+		ID:             "provider-refresh",
+		Name:           "Secret Provider Refresh",
+		Description:    "Refetches values from enabled secret providers and syncs them to environments",
+		Category:       "sync",
+		SettingsKey:    "providerRefreshInterval",
+		EnabledKey:     "providerRefreshEnabled",
+		ManagerOnly:    true,
+		IsContinuous:   false,
+		CanRunManually: true,
+		Prerequisites:  []JobPrerequisiteMetadata{},
+	},
 	"analytics-heartbeat": {
 		ID:             "analytics-heartbeat",
 		Name:           "Analytics Heartbeat",

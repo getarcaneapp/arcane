@@ -1,20 +1,18 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import TrendChart from '#lib/components/trend-chart.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
-	import RiskTrendChart from '#lib/components/vulnerability/risk-trend-chart.svelte';
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
-	import { AlertIcon, ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
+	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { RiskDrivers, RiskImage } from '#lib/types/vulnerability.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import {
@@ -37,7 +35,9 @@
 	let trendDays = $state('30');
 	let findingRank = $state<'risk' | 'prevalence'>('risk');
 
-	const trendPoints = $derived(overview.trend.slice(-Number(trendDays)));
+	const trendPoints = $derived(
+		overview.trend.slice(-Number(trendDays)).map((point) => ({ date: point.date, value: point.riskScore }))
+	);
 	const topFindings = $derived(findingRank === 'risk' ? overview.riskiestFindings : overview.prevalentFindings);
 	const severitySegments = $derived(getSeveritySegments(overview.summary));
 	const exposureSegments = $derived<ShareBarSegment[]>([
@@ -150,31 +150,7 @@
 	</ArcaneTooltip.Root>
 {/snippet}
 
-{#if overview.failedEnvironments.length > 0}
-	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<Alert.Description>
-				{m.all_environments_unavailable({
-					environments: overview.failedEnvironments
-						.map(({ environment, message }) => `${environment.name} (${message})`)
-						.join(', ')
-				})}
-			</Alert.Description>
-			<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={onRetry} />
-		</div>
-	</Alert.Root>
-{/if}
-
-{#if overview.excludedEnvironments.length > 0}
-	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} class="mt-3">
-		<Alert.Description>
-			{m.all_environments_excluded({
-				count: overview.excludedEnvironments.length,
-				limit: settingsStore.current?.allEnvironmentsLimit ?? 0
-			})}
-		</Alert.Description>
-	</Alert.Root>
-{/if}
+<EnvironmentAlerts {overview} {onRetry} />
 
 {#if overview.drivers.imagesScanned === 0}
 	<EmptyState icon={SearchIcon} title={m.security_not_scanned_title()} description={m.security_not_scanned_description()} />
@@ -193,7 +169,7 @@
 					stroke={22}
 				/>
 				{#if overview.scoreDriver}
-					{@const driver = overview.scoreDriver}
+					{const driver = $derived(overview.scoreDriver)}
 					<button
 						type="button"
 						class="flex max-w-sm flex-col items-center gap-1.5 rounded-md px-2 py-1 text-center text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
@@ -235,7 +211,11 @@
 					/>
 				</div>
 				{#if trendPoints.length > 1}
-					<RiskTrendChart points={trendPoints} days={Number(trendDays)} />
+					<TrendChart
+						points={trendPoints}
+						days={Number(trendDays)}
+						label={(from, to) => m.security_risk_trend_summary({ from, to, days: Number(trendDays) })}
+					/>
 				{:else}
 					<p class="py-6 text-center text-sm text-muted-foreground">{m.security_risk_trend_empty()}</p>
 				{/if}
@@ -340,9 +320,9 @@
 											<span class="block text-3xs text-muted-foreground">{m.vuln_cvss()} {finding.cvss.toFixed(1)}</span>
 										{:else}
 											<span class="block text-sm font-semibold tabular-nums">{finding.imagesAffected}</span>
-											<span class="block text-3xs text-muted-foreground"
-												>{m.security_risk_value({ value: Math.round(finding.risk * 10) })}</span
-											>
+											<span class="block text-3xs text-muted-foreground">
+												{m.security_risk_value({ value: Math.round(finding.risk * 10) })}
+											</span>
 										{/if}
 									</span>
 								</button>
@@ -356,7 +336,7 @@
 				<h3 class="mb-3 text-sm font-medium">{m.security_riskiest_images()}</h3>
 				<ul class="divide-y divide-border/40">
 					{#each overview.riskiestImages as image (`${image.environmentId}:${image.imageId}`)}
-						{@const band = getRiskBandDisplay(image.riskBand, image.scoreStatus)}
+						{const band = $derived(getRiskBandDisplay(image.riskBand, image.scoreStatus))}
 						<li>
 							<a
 								href={resolve(`/(app)/images/[imageId]?tab=vulnerabilities&env=${encodeURIComponent(image.environmentId)}`, {

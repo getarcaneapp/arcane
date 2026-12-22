@@ -16,32 +16,33 @@ import (
 
 	"github.com/italypaleale/francis/actor"
 	"github.com/italypaleale/francis/builtin/workflow"
+	"gorm.io/gorm"
+
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/s3"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/upload"
-	userdomain "getarcane.dev/arcane/v3/internal/user"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/browser"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/policies"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/restore"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	s3util "getarcane.dev/arcane/v3/pkg/s3"
+	"getarcane.dev/arcane/v3/pkg/s3"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -70,16 +71,16 @@ type (
 	Dependencies struct {
 		Store            Store
 		DB               *database.DB
-		Policies         *backup.Policies
+		Policies         *backupInternal.Policies
 		Docker           *dockerInternal.DockerClientService
-		Events           *event.EventService
-		Settings         *settings.SettingsService
-		Engine           *backup.Engine
-		S3Destinations   *s3.S3DestinationService
-		RecoveryKeys     *backup.RecoveryKeyStore
-		Uploads          *upload.UploadService
-		Repository       *backup.VolumeRepository
-		Containers       *backup.Containers
+		Events           *eventInternal.EventService
+		Settings         *settingsInternal.SettingsService
+		Engine           *backupInternal.Engine
+		S3Destinations   *s3Internal.S3DestinationService
+		RecoveryKeys     *backupInternal.RecoveryKeyStore
+		Uploads          *uploadInternal.UploadService
+		Repository       *backupInternal.VolumeRepository
+		Containers       *backupInternal.Containers
 		Locks            *concurrency.KeyedMutex
 		AlreadyRunning   error
 		PolicyOverridden error
@@ -99,17 +100,17 @@ type (
 		flow     *flow.Engine
 		// backupWorkflow runs manual backups that StartBackup accepted.
 		backupWorkflow *flow.Workflow
-		watch          backup.RunWatch
+		watch          backupInternal.RunWatch
 		deps           Dependencies
 	}
 
 	// backupPlan is one run's resolved destinations; it doubles as the run's recovery checkpoint.
 	backupPlan struct {
-		Policy          *backup.Policy `json:"policy,omitempty"`
-		BackupID        string         `json:"backupId"`
-		S3DestinationID string         `json:"s3DestinationId"`
-		LocalEnabled    bool           `json:"localEnabled"`
-		S3Enabled       bool           `json:"s3Enabled"`
+		Policy          *backupInternal.Policy `json:"policy,omitempty"`
+		BackupID        string                 `json:"backupId"`
+		S3DestinationID string                 `json:"s3DestinationId"`
+		LocalEnabled    bool                   `json:"localEnabled"`
+		S3Enabled       bool                   `json:"s3Enabled"`
 	}
 
 	// manualBackupInput is a manual backup's workflow payload; the row and plan are frozen before it starts.
@@ -214,14 +215,14 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 		Fingerprint: "8bcb88f11ff66a2b5825101d5bd5f9914f9b76bc56e5d131a82499b819bf9c4a",
 		Concurrency: 4,
 		Timeout:     24 * time.Hour,
-		Activity:    activitylib.StartRequest{Type: types.ActivityTypeResourceAction},
+		Activity:    activity.StartRequest{Type: types.ActivityTypeResourceAction},
 		Labels:      map[string]string{"backup": "Creating backup"},
 		Steps:       []workflow.StepSpec{workflow.Step("backup", engine.Handler(s.runManualBackup), workflow.WithMaxAttempts(1))},
 	})
 	if err != nil {
 		return err
 	}
-	s.watch = backup.RunWatch{Flow: engine, Workflow: s.backupWorkflow, Fail: s.failRunning}
+	s.watch = backupInternal.RunWatch{Flow: engine, Workflow: s.backupWorkflow, Fail: s.failRunning}
 	return s.policies.RegisterWorkflows(engine)
 }
 
@@ -247,11 +248,11 @@ func (s *Service) List(ctx context.Context, volumeName string, params pagination
 	return backups, page, nil
 }
 
-func (s *Service) resolveBackupPlan(ctx context.Context, volumeName, trigger string, request types.CreateVolumeBackupRequest, policy *backup.Policy) (backupPlan, error) {
+func (s *Service) resolveBackupPlan(ctx context.Context, volumeName, trigger string, request types.CreateVolumeBackupRequest, policy *backupInternal.Policy) (backupPlan, error) {
 	if trigger != types.VolumeBackupTriggerSafety && policy == nil {
 		var err error
 		if request.PolicyID != "" {
-			if policy, err = s.deps.Policies.Get(ctx, backup.PolicyVolume, volumeName, request.PolicyID); err != nil {
+			if policy, err = s.deps.Policies.Get(ctx, backupInternal.PolicyVolume, volumeName, request.PolicyID); err != nil {
 				return backupPlan{}, err
 			}
 		}
@@ -260,12 +261,12 @@ func (s *Service) resolveBackupPlan(ctx context.Context, volumeName, trigger str
 			return backupPlan{}, common.ErrVolumeBackupPolicyNotFound
 		}
 	}
-	defaults, s3DestinationID := backup.DestinationOptions{Local: true, Remote: false}, request.S3DestinationID
+	defaults, s3DestinationID := backupInternal.DestinationOptions{Local: true, Remote: false}, request.S3DestinationID
 	if policy != nil {
-		defaults, s3DestinationID = backup.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}, policy.S3DestinationID
+		defaults, s3DestinationID = backupInternal.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}, policy.S3DestinationID
 	}
 	destination := kit.Ternary(trigger == types.VolumeBackupTriggerSafety, types.VolumeBackupDestinationLocal, request.Destination)
-	selected, s3DestinationID, err := backup.ResolveDestination(ctx, backup.DestinationRequest{
+	selected, s3DestinationID, err := backupInternal.ResolveDestination(ctx, backupInternal.DestinationRequest{
 		Class:           common.ErrBadRequest,
 		S3Destinations:  s.deps.S3Destinations,
 		Domain:          "volume",
@@ -306,23 +307,32 @@ func (s *Service) CreateSystemManagedBackup(ctx context.Context, volumeName stri
 		return nil, common.Classify(common.ErrBadRequest, errors.New("invalid system-managed volume backup policy id"))
 	}
 	trigger = cmp.Or(trigger, types.VolumeBackupTriggerManual)
-	transient := &backup.Policy{ //exhaustruct:enforce
+	transient := &backupInternal.Policy{ //exhaustruct:enforce
 		BaseModel:       database.BaseModel{ID: policyID, CreatedAt: time.Time{}, UpdatedAt: nil},
-		SubjectKind:     backup.PolicyVolume,
+		SubjectKind:     backupInternal.PolicyVolume,
 		SubjectID:       volumeName,
 		Schedule:        policy.Schedule,
 		S3DestinationID: policy.S3DestinationID,
-		Options:         backup.PolicyOptions{Volumes: nil, SelectionMode: "", EnvironmentIDs: nil, ProjectIDs: nil, VolumeSelection: "", ProjectVolumes: nil, VolumeNames: nil, IgnoreAnonymous: false},
-		RetentionCount:  policy.RetentionCount,
-		Enabled:         true,
-		StopContainers:  policy.StopContainers,
-		LocalEnabled:    policy.LocalEnabled,
-		S3Enabled:       policy.S3Enabled,
+		Options: backupInternal.PolicyOptions{
+			Volumes:         nil,
+			SelectionMode:   "",
+			EnvironmentIDs:  nil,
+			ProjectIDs:      nil,
+			VolumeSelection: "",
+			ProjectVolumes:  nil,
+			VolumeNames:     nil,
+			IgnoreAnonymous: false,
+		},
+		RetentionCount: policy.RetentionCount,
+		Enabled:        true,
+		StopContainers: policy.StopContainers,
+		LocalEnabled:   policy.LocalEnabled,
+		S3Enabled:      policy.S3Enabled,
 	}
 	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, trigger, policyID, func() (backupPlan, error) {
 		// A volume-level policy enabled while a scheduled run waited takes precedence over it.
 		if trigger == types.VolumeBackupTriggerScheduled {
-			overridden, err := s.deps.Policies.HasEnabled(ctx, backup.PolicyVolume, volumeName)
+			overridden, err := s.deps.Policies.HasEnabled(ctx, backupInternal.PolicyVolume, volumeName)
 			if err != nil {
 				return backupPlan{}, err
 			}
@@ -348,7 +358,7 @@ func (s *Service) prepareBackup(
 	// Other triggers fail fast, after their validation errors.
 	if trigger == types.VolumeBackupTriggerScheduled {
 		var err error
-		if lease, err = s.deps.Engine.AwaitRun(ctx, backup.VolumeAdmissionScope, volumeName); err != nil {
+		if lease, err = s.deps.Engine.AwaitRun(ctx, backupInternal.VolumeAdmissionScope, volumeName); err != nil {
 			return nil, backupPlan{}, nil, err
 		}
 	}
@@ -368,7 +378,7 @@ func (s *Service) prepareBackup(
 		CreatedAt:       time.Now(),
 		Status:          types.VolumeBackupStatusRunning,
 		Trigger:         trigger,
-		Destination:     backup.Destination(backup.DestinationOptions{Local: plan.LocalEnabled, Remote: plan.S3Enabled}),
+		Destination:     backupInternal.Destination(backupInternal.DestinationOptions{Local: plan.LocalEnabled, Remote: plan.S3Enabled}),
 		Format:          types.VolumeBackupFormatRustic,
 		S3DestinationID: plan.S3DestinationID,
 		PolicyID:        policyID,
@@ -392,7 +402,7 @@ func (s *Service) prepareBackup(
 
 func (s *Service) completeBackup(ctx context.Context, entry *types.VolumeBackup, err error) error {
 	// A shutdown-cancelled workflow task is handed back with its row still running; any other cancel records the failure.
-	if backup.HandedBack(ctx) {
+	if backupInternal.HandedBack(ctx) {
 		return ctx.Err()
 	}
 	if err == nil && entry.Status != types.VolumeBackupStatusSucceeded {
@@ -435,7 +445,7 @@ func (s *Service) executeBackup(ctx context.Context, entry *types.VolumeBackup, 
 		if saveErr := s.deps.Store.Save(context.WithoutCancel(ctx), entry); saveErr != nil {
 			return fmt.Errorf("failed to save volume backup result: %w", saveErr)
 		}
-		expired, retentionErr := backup.ExpiredRunIDs(ctx, s.deps.DB, "volume_backups", plan.Policy.ID, plan.Policy.RetentionCount)
+		expired, retentionErr := backupInternal.ExpiredRunIDs(ctx, s.deps.DB, "volume_backups", plan.Policy.ID, plan.Policy.RetentionCount)
 		expired = slices.DeleteFunc(expired, func(id string) bool { return id == entry.ID })
 		if retentionErr == nil && len(expired) > 0 {
 			var expiredEntries []*types.VolumeBackup
@@ -448,7 +458,7 @@ func (s *Service) executeBackup(ctx context.Context, entry *types.VolumeBackup, 
 		}
 	}
 	metadata := database.JSON{"action": "backup_create", "backup_id": entry.ID, "size": entry.Size, "destination": entry.Destination}
-	s.logBackupEvent(ctx, event.EventTypeVolumeBackupCreate, volumeName, &user, metadata)
+	s.logBackupEvent(ctx, eventInternal.EventTypeVolumeBackupCreate, volumeName, &user, metadata)
 	if entry.Status == types.VolumeBackupStatusSucceeded {
 		return nil
 	}
@@ -457,8 +467,8 @@ func (s *Service) executeBackup(ctx context.Context, entry *types.VolumeBackup, 
 
 func (s *Service) createSnapshots(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup, plan backupPlan, user types.Actor) error {
 	var restartErr error
-	err := s.deps.Repository.WriteRunSnapshots(ctx, dockerClient, snapshotRun(entry, plan), backup.SnapshotWrite{
-		Capture: func(ctx context.Context, repository backup.Repository, password string) (backup.Snapshot, error) {
+	err := s.deps.Repository.WriteRunSnapshots(ctx, dockerClient, snapshotRun(entry, plan), backupInternal.SnapshotWrite{
+		Capture: func(ctx context.Context, repository backupInternal.Repository, password string) (backupInternal.Snapshot, error) {
 			snapshot, restart, err := s.captureSnapshot(ctx, dockerClient, entry, plan, user, repository, password)
 			restartErr = restart
 			return snapshot, err
@@ -469,18 +479,18 @@ func (s *Service) createSnapshots(ctx context.Context, dockerClient *mobyClient.
 }
 
 func (s *Service) captureSnapshot(
-	ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup, plan backupPlan, user types.Actor, repository backup.Repository, password string,
-) (backup.Snapshot, error, error) {
+	ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup, plan backupPlan, user types.Actor, repository backupInternal.Repository, password string,
+) (backupInternal.Snapshot, error, error) {
 	helperImage, err := s.deps.HelperImage(ctx)
 	if err != nil {
-		return backup.Snapshot{}, nil, err
+		return backupInternal.Snapshot{}, nil, err
 	}
 	held, releaseRepository, err := s.deps.Engine.HoldRepository(ctx, repository.ID)
 	if err != nil {
-		return backup.Snapshot{}, nil, err
+		return backupInternal.Snapshot{}, nil, err
 	}
 	defer releaseRepository()
-	var snapshot backup.Snapshot
+	var snapshot backupInternal.Snapshot
 	var restartErr error
 	reject := func(ctx context.Context, err error) error {
 		cleanupCtx, cancelCleanup := context.WithTimeout(ctx, time.Minute)
@@ -490,15 +500,15 @@ func (s *Service) captureSnapshot(
 			s.deps.Engine.ForgetSnapshots(cleanupCtx, dockerClient, repository, password, []string{snapshot.ID}),
 		)
 	}
-	capture := backup.CapturePlan{
+	capture := backupInternal.CapturePlan{
 		Inspect: func(ctx context.Context, name string) (types.Volume, bool, error) {
-			return backup.InspectVolume(ctx, dockerClient, name)
+			return backupInternal.InspectVolume(ctx, dockerClient, name)
 		},
 		Stop: func(ctx context.Context) (func(context.Context) error, error) {
 			if !kit.FromPtr(plan.Policy).StopContainers {
 				return nil, nil
 			}
-			stopped, stopErr := s.deps.Containers.StopContainers(ctx, backup.ContainerScope{Volumes: []string{entry.VolumeName}}, user)
+			stopped, stopErr := s.deps.Containers.StopContainers(ctx, backupInternal.ContainerScope{Volumes: []string{entry.VolumeName}}, user)
 			start := func(ctx context.Context) error {
 				remaining, startErr := s.deps.Containers.StartContainers(ctx, stopped, user)
 				if startErr != nil && len(remaining) > 0 {
@@ -521,17 +531,17 @@ func (s *Service) captureSnapshot(
 		}},
 		Volumes: []string{entry.VolumeName},
 	}
-	err = backup.Capture(held, capture, func(ctx context.Context, mounts []mobyMount.Mount) error {
-		containerID, remove, helperErr := backup.StartHelper(ctx, s.deps.Docker, helperImage, mounts[:1])
+	err = backupInternal.Capture(held, capture, func(ctx context.Context, mounts []mobyMount.Mount) error {
+		containerID, remove, helperErr := backupInternal.StartHelper(ctx, s.deps.Docker, helperImage, mounts[:1])
 		if helperErr != nil {
 			return helperErr
 		}
-		ownerTag, ownerErr := backup.ReadVolumeOwnerTag(ctx, s.deps.Exec, containerID)
+		ownerTag, ownerErr := backupInternal.ReadVolumeOwnerTag(ctx, s.deps.Exec, containerID)
 		remove()
 		if ownerErr != nil {
 			return ownerErr
 		}
-		created, snapshotErr := s.deps.Engine.CreateSnapshot(ctx, dockerClient, repository, password, entry.VolumeName, backup.RootSnapshotInput(mounts[0], ownerTag))
+		created, snapshotErr := s.deps.Engine.CreateSnapshot(ctx, dockerClient, repository, password, entry.VolumeName, backupInternal.RootSnapshotInput(mounts[0], ownerTag))
 		if snapshotErr != nil {
 			return fmt.Errorf("failed to create %s Rustic snapshot: %w", kit.Ternary(plan.LocalEnabled, "local", "S3"), snapshotErr)
 		}
@@ -539,13 +549,13 @@ func (s *Service) captureSnapshot(
 		return nil
 	})
 	if err != nil {
-		return backup.Snapshot{}, restartErr, err
+		return backupInternal.Snapshot{}, restartErr, err
 	}
 	confirmCtx, cancelConfirm := context.WithTimeout(context.WithoutCancel(held), time.Minute)
 	confirmed, err := s.deps.Engine.ConfirmRunSnapshot(confirmCtx, dockerClient, repository, password, entry.ID, snapshot.ID)
 	cancelConfirm()
 	if err != nil {
-		return backup.Snapshot{}, restartErr, errors.Join(err, reject(context.WithoutCancel(held), err))
+		return backupInternal.Snapshot{}, restartErr, errors.Join(err, reject(context.WithoutCancel(held), err))
 	}
 	return confirmed, restartErr, nil
 }
@@ -573,6 +583,8 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 	if strings.TrimSpace(s3DestinationID) == "" {
 		return nil, common.Classify(common.ErrValidation, errors.New("select an S3 destination for the upload"))
 	}
+	// The destination cannot be removed until the uploaded snapshot's reference is saved.
+	defer s.deps.S3Destinations.HoldForUpload(s3DestinationID)()
 	remoteRepository, err := s.deps.Repository.Remote(ctx, s3DestinationID, "")
 	if err != nil {
 		return nil, err
@@ -581,7 +593,7 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 	if err != nil {
 		return nil, err
 	}
-	localRepository, err := s.deps.Repository.Local(ctx, dockerClient, backup.LocalRepositoryOptions{ReadOnly: true})
+	localRepository, err := s.deps.Repository.Local(ctx, dockerClient, backupInternal.LocalRepositoryOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +657,7 @@ func (s *Service) deleteArchiveBackup(ctx context.Context, entry *types.VolumeBa
 	if err := s.deps.Store.Delete(ctx, entry.ID); err != nil {
 		return err
 	}
-	s.logBackupEvent(ctx, event.EventTypeVolumeBackupDelete, entry.VolumeName, user, database.JSON{"action": "backup_delete", "backup_id": entry.ID})
+	s.logBackupEvent(ctx, eventInternal.EventTypeVolumeBackupDelete, entry.VolumeName, user, database.JSON{"action": "backup_delete", "backup_id": entry.ID})
 	return nil
 }
 
@@ -739,7 +751,7 @@ func (s *Service) DeleteExpiredBackups(ctx context.Context, deletion ExpiredBack
 
 func (s *Service) backupsByID(ctx context.Context, ids []string) ([]*types.VolumeBackup, error) {
 	entries := make([]*types.VolumeBackup, 0, len(ids))
-	for batch := range slices.Chunk(ids, backup.DeletionBatchSize) {
+	for batch := range slices.Chunk(ids, backupInternal.DeletionBatchSize) {
 		batchEntries, err := s.deps.Store.Runs(ctx, batch)
 		if err != nil {
 			return nil, err
@@ -750,9 +762,7 @@ func (s *Service) backupsByID(ctx context.Context, ids []string) ([]*types.Volum
 }
 
 func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.UnmanagedBackupSweep) ([]string, error) {
-	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
-		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-	})
+	listed, err := s.deps.Docker.ListVolumes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Docker volumes: %w", err)
 	}
@@ -760,11 +770,11 @@ func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.Unm
 	if len(listed.Warnings) > 0 {
 		return nil, fmt.Errorf("docker volume list is incomplete: %s", strings.Join(listed.Warnings, "; "))
 	}
-	volumeNames := make([]string, 0, len(listed.Items))
+	volumeNames := make(map[string]bool, len(listed.Items))
 	for _, item := range listed.Items {
-		volumeNames = append(volumeNames, item.Name)
+		volumeNames[item.Name] = true
 	}
-	policyIDs, err := s.deps.Policies.IDs(ctx, backup.PolicyVolume)
+	policyIDs, err := s.deps.Policies.IDs(ctx, backupInternal.PolicyVolume)
 	if err != nil {
 		return nil, err
 	}
@@ -775,22 +785,27 @@ func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.Unm
 		Find(&candidates).Error; loadErr != nil {
 		return nil, fmt.Errorf("failed to load volume backups: %w", loadErr)
 	}
-	return backup.ExpiredUnmanagedRunIDs(ctx, s.deps.DB, "volume_backups", orphanedVolumeBackupIDs(candidates, volumeNames, policyIDs), sweep)
+	return backupInternal.ExpiredUnmanagedRunIDs(ctx, s.deps.DB, "volume_backups", orphanedVolumeBackupIDs(candidates, volumeNames, policyIDs), sweep)
 }
 
 // Manual backups outlive their schedule, so only their volume decides.
-func orphanedVolumeBackupIDs(candidates []unmanagedCandidate, volumeNames, policyIDs []string) []string {
+func orphanedVolumeBackupIDs(candidates []unmanagedCandidate, volumeNames map[string]bool, policyIDs []string) []string {
+	activePolicyIDs := make(map[string]bool, len(policyIDs))
+	for _, id := range policyIDs {
+		activePolicyIDs[id] = true
+	}
+
 	var orphaned []string
 	for _, candidate := range candidates {
 		if candidate.Trigger == types.VolumeBackupTriggerDiscovered {
 			continue
 		}
-		managed := candidate.PolicyID == "" || candidate.Trigger == types.VolumeBackupTriggerManual || slices.Contains(policyIDs, candidate.PolicyID)
+		managed := candidate.PolicyID == "" || candidate.Trigger == types.VolumeBackupTriggerManual || activePolicyIDs[candidate.PolicyID]
 		if series, ok := strings.CutPrefix(candidate.PolicyID, types.SystemVolumePolicyPrefix); ok && candidate.Trigger != types.VolumeBackupTriggerManual {
 			owner, _, _ := strings.Cut(series, ":")
-			managed = owner == types.SystemVolumeManualSeriesOwner || slices.Contains(policyIDs, owner)
+			managed = owner == types.SystemVolumeManualSeriesOwner || activePolicyIDs[owner]
 		}
-		if !managed || !slices.Contains(volumeNames, candidate.VolumeName) {
+		if !managed || !volumeNames[candidate.VolumeName] {
 			orphaned = append(orphaned, candidate.ID)
 		}
 	}
@@ -803,7 +818,7 @@ func (s *Service) deleteRusticBackups(ctx context.Context, entries []*types.Volu
 	if err != nil {
 		return err
 	}
-	snapshots := make([]backup.RunSnapshots, 0, len(entries))
+	snapshots := make([]backupInternal.RunSnapshots, 0, len(entries))
 	for _, entry := range entries {
 		snapshots = append(snapshots, runSnapshots(entry))
 	}
@@ -814,10 +829,10 @@ func (s *Service) deleteRusticBackups(ctx context.Context, entries []*types.Volu
 				deleteErr = errors.Join(deleteErr, fmt.Errorf("failed to delete volume backup record: %w", deleteBackupErr))
 				continue
 			}
-			s.logBackupEvent(ctx, event.EventTypeVolumeBackupDelete, entry.VolumeName, user, database.JSON{"action": "backup_delete", "backup_id": entry.ID})
+			s.logBackupEvent(ctx, eventInternal.EventTypeVolumeBackupDelete, entry.VolumeName, user, database.JSON{"action": "backup_delete", "backup_id": entry.ID})
 			continue
 		}
-		entry.Destination = backup.Destination(backup.DestinationOptions{Local: entry.LocalSnapshotID != "", Remote: entry.RemoteSnapshotID != ""})
+		entry.Destination = backupInternal.Destination(backupInternal.DestinationOptions{Local: entry.LocalSnapshotID != "", Remote: entry.RemoteSnapshotID != ""})
 		if saveErr := s.deps.Store.Save(ctx, entry); saveErr != nil {
 			deleteErr = errors.Join(deleteErr, saveErr)
 		}
@@ -843,7 +858,7 @@ func (s *Service) pruneDeletedLocalBackups(ctx context.Context) error {
 	if !s.deps.Repository.LocalInitialized(ctx, dockerClient) {
 		return nil
 	}
-	repository, err := s.deps.Repository.Local(ctx, dockerClient, backup.LocalRepositoryOptions{})
+	repository, err := s.deps.Repository.Local(ctx, dockerClient, backupInternal.LocalRepositoryOptions{})
 	if err != nil {
 		return err
 	}
@@ -910,7 +925,7 @@ func (s *Service) DownloadBackup(ctx context.Context, backupID string, user *typ
 	if err != nil {
 		return nil, 0, err
 	}
-	s.logBackupEvent(ctx, event.EventTypeVolumeBackupDownload, entry.VolumeName, user, database.JSON{"action": "backup_download", "backup_id": backupID, "size": size})
+	s.logBackupEvent(ctx, eventInternal.EventTypeVolumeBackupDownload, entry.VolumeName, user, database.JSON{"action": "backup_download", "backup_id": backupID, "size": size})
 	return reader, size, nil
 }
 
@@ -921,7 +936,7 @@ func (s *Service) ExportVolumeArchive(ctx context.Context, volumeName string) (*
 	}
 	defer unlock()
 	exists, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
-		_, found, inspectErr := backup.InspectVolume(ctx, dockerClient, volumeName)
+		_, found, inspectErr := backupInternal.InspectVolume(ctx, dockerClient, volumeName)
 		return found, inspectErr
 	})
 	if err != nil {
@@ -935,7 +950,7 @@ func (s *Service) ExportVolumeArchive(ctx context.Context, volumeName string) (*
 		return nil, err
 	}
 	var session *types.UploadSession
-	err = backup.ArchiveOutput{
+	err = backupInternal.ArchiveOutput{
 		Add: func(ctx context.Context, _ mobyMount.Mount, size int64, body io.Reader) error {
 			var ingestErr error
 			session, ingestErr = s.deps.Uploads.IngestSession(ctx, types.UploadKindVolumeBackup, volumeName+".tar.gz", size, body)
@@ -946,7 +961,7 @@ func (s *Service) ExportVolumeArchive(ctx context.Context, volumeName string) (*
 		},
 		Exec:  s.deps.Exec,
 		Image: helperImage,
-		Parts: []mobyMount.Mount{backup.VolumePart(volumeName)},
+		Parts: []mobyMount.Mount{backupInternal.VolumePart(volumeName)},
 	}.Write(ctx, s.deps.Docker)
 	if err != nil {
 		return nil, fmt.Errorf("failed to package volume %s: %w", volumeName, err)
@@ -991,7 +1006,7 @@ func (s *Service) RestoreFile(ctx context.Context, opts types.VolumeBackupFileRe
 		return "", err
 	}
 	target := mobyMount.Mount{Type: mobyMount.TypeVolume, Source: opts.VolumeName, Target: "/volume"}
-	options := backup.RestoreOptions{SourcePath: cleaned, DestinationPath: path.Join(target.Target, cleaned)}
+	options := backupInternal.RestoreOptions{SourcePath: cleaned, DestinationPath: path.Join(target.Target, cleaned)}
 	if restoreErr := s.deps.Engine.RestoreSnapshot(ctx, dockerClient, repository, password, snapshotID, target, options); restoreErr != nil {
 		return "", fmt.Errorf("failed to restore %s from Rustic snapshot: %w", cleaned, restoreErr)
 	}
@@ -1014,7 +1029,7 @@ func (s *Service) discoverLocalBackups(ctx context.Context) (int, error) {
 	if !s.deps.Repository.LocalInitialized(ctx, dockerClient) {
 		return 0, nil
 	}
-	repository, err := s.deps.Repository.Local(ctx, dockerClient, backup.LocalRepositoryOptions{ReadOnly: true})
+	repository, err := s.deps.Repository.Local(ctx, dockerClient, backupInternal.LocalRepositoryOptions{ReadOnly: true})
 	if err != nil {
 		return 0, err
 	}
@@ -1023,7 +1038,7 @@ func (s *Service) discoverLocalBackups(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	snapshots, err := s.deps.Engine.ListSnapshots(ctx, dockerClient, repository, password)
-	if errors.Is(err, backup.ErrRepositoryMissing) {
+	if errors.Is(err, backupInternal.ErrRepositoryMissing) {
 		return 0, nil
 	}
 	if err != nil {
@@ -1033,16 +1048,17 @@ func (s *Service) discoverLocalBackups(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	var entries []*types.VolumeBackup
 	for _, snapshot := range snapshots {
-		if slices.Contains(knownIDs, snapshot.ID) {
+		if _, exists := known[snapshot.ID]; exists {
 			continue
 		}
 		if entry := discoveredVolumeBackup("", "", snapshot); entry != nil {
 			entries = append(entries, entry)
 		}
 	}
-	return backup.RecordDiscovered(ctx, backup.DiscoveredRecords[*types.VolumeBackup]{
+	return backupInternal.RecordDiscovered(ctx, backupInternal.DiscoveredRecords[*types.VolumeBackup]{
 		Entries: entries,
 		ID: func(entry *types.VolumeBackup) string {
 			return entry.ID
@@ -1054,8 +1070,8 @@ func (s *Service) discoverLocalBackups(ctx context.Context) (int, error) {
 
 // discoverRemoteBackups imports snapshots from every instance root on the destination; per-root failures are returned without blocking the others.
 func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID string) (int, []string, error) {
-	key, err := s.deps.RecoveryKeys.Get(ctx, backup.RecoveryKeyConfigID)
-	if errors.Is(err, backup.ErrRecoveryKeyNotConfigured) {
+	key, err := s.deps.RecoveryKeys.Get(ctx, backupInternal.RecoveryKeyConfigID)
+	if errors.Is(err, backupInternal.ErrRecoveryKeyNotConfigured) {
 		return 0, nil, errors.New("configure a recovery key in system backups before discovering volume backups")
 	}
 	if err != nil {
@@ -1065,7 +1081,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	if err != nil {
 		return 0, nil, fmt.Errorf("the selected S3 backup destination is not configured: %w", err)
 	}
-	roots, err := s3util.ListRepositoryRoots(ctx, configuration, backup.VolumeRoot)
+	roots, err := s3.ListRepositoryRoots(ctx, configuration, backupInternal.VolumeRoot)
 	if err != nil {
 		return 0, nil, fmt.Errorf("failed to list volume backup repositories: %w", err)
 	}
@@ -1073,10 +1089,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	if err != nil {
 		return 0, nil, err
 	}
-	known := make(map[string]struct{}, len(knownIDs))
-	for _, id := range knownIDs {
-		known[id] = struct{}{}
-	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return 0, nil, err
@@ -1106,7 +1119,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 			entries = append(entries, entry)
 		}
 	}
-	created, err := backup.RecordDiscovered(ctx, backup.DiscoveredRecords[*types.VolumeBackup]{
+	created, err := backupInternal.RecordDiscovered(ctx, backupInternal.DiscoveredRecords[*types.VolumeBackup]{
 		Entries: entries,
 		ID: func(entry *types.VolumeBackup) string {
 			return entry.ID
@@ -1120,13 +1133,13 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	return created, failures, err
 }
 
-func discoveredVolumeBackup(destinationID, root string, snapshot backup.DiscoveredSnapshot) *types.VolumeBackup {
+func discoveredVolumeBackup(destinationID, root string, snapshot backupInternal.DiscoveredSnapshot) *types.VolumeBackup {
 	volumeName := strings.TrimSpace(snapshot.Label)
-	if volumeName == "" || volumeName == systemRecoverySnapshotLabel || slices.Contains(snapshot.Tags, backup.ProjectSnapshotTag) {
+	if volumeName == "" || volumeName == systemRecoverySnapshotLabel || slices.Contains(snapshot.Tags, backupInternal.ProjectSnapshotTag) {
 		return nil
 	}
 	if snapshot.RunID() == "" && slices.ContainsFunc(snapshot.Tags, func(tag string) bool {
-		return strings.HasPrefix(tag, backup.VolumeOwnerTagPrefix)
+		return strings.HasPrefix(tag, backupInternal.VolumeOwnerTagPrefix)
 	}) {
 		return nil
 	}
@@ -1157,24 +1170,37 @@ func discoveredVolumeBackup(destinationID, root string, snapshot backup.Discover
 }
 
 func (s *Service) StartBackup(ctx context.Context, environmentID, volumeName string, user types.Actor, request types.CreateVolumeBackupRequest) (types.VolumeBackupEntry, error) {
-	requester := backup.NewResourceRequester(ctx, user, environmentID, authz.PermVolumesBackup, authz.ResourceTypeVolume, volumeName)
+	requester := backupInternal.NewResourceRequester(ctx, user, environmentID, authz.PermVolumesBackup, authz.ResourceTypeVolume, volumeName)
 	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, types.VolumeBackupTriggerManual, request.PolicyID, func() (backupPlan, error) {
 		plan, err := s.resolveBackupPlan(ctx, volumeName, types.VolumeBackupTriggerManual, request, nil)
 		if err != nil {
 			return backupPlan{}, err
 		}
-		return plan, s.deps.Engine.Authorize(ctx, requester)
+		if authorizeErr := s.deps.Engine.Authorize(ctx, requester); authorizeErr != nil {
+			return backupPlan{}, authorizeErr
+		}
+		exists, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
+			_, found, inspectErr := backupInternal.InspectVolume(ctx, dockerClient, volumeName)
+			return found, inspectErr
+		})
+		if err != nil {
+			return backupPlan{}, fmt.Errorf("failed to inspect volume for backup: %w", err)
+		}
+		if !exists {
+			return backupPlan{}, common.Classify(common.ErrNotFound, fmt.Errorf("volume %s not found", volumeName))
+		}
+		return plan, nil
 	})
 	if err != nil {
 		return types.VolumeBackupEntry{}, err
 	}
-	release := s.deps.Engine.Hold(backup.VolumeAdmissionScope, volumeName, entry.ID, lease)
+	release := s.deps.Engine.Hold(backupInternal.VolumeAdmissionScope, volumeName, entry.ID, lease)
 	input := manualBackupInput{Checkpoint: plan, VolumeName: volumeName, Requester: requester}
-	activityID, err := s.flow.Submit(ctx, s.backupWorkflow, input, activitylib.StartRequest{
+	activityID, err := s.flow.Submit(ctx, s.backupWorkflow, input, activity.StartRequest{
 		EnvironmentID: environmentID, ResourceType: new("volume"), ResourceID: new(volumeName), ResourceName: new(volumeName), StartedBy: &user,
 		Step: "Creating backup", LatestMessage: "Creating volume backup",
 		Metadata: database.JSON{"action": "create_volume_backup", "backupId": entry.ID, "destination": entry.Destination, "policyId": request.PolicyID, "s3DestinationId": entry.S3DestinationID},
-	}, backup.AcceptedTarget(entry.ID))
+	}, backupInternal.AcceptedTarget(entry.ID))
 	if err != nil {
 		release(ctx)
 		return types.VolumeBackupEntry{}, s.completeBackup(ctx, entry, err)
@@ -1224,7 +1250,7 @@ func (s *Service) ReconcileBackup(ctx context.Context, previous types.SchedulerR
 	}
 	// A failed backup was settled by its attempt; only an interrupted one is still running.
 	if entry.Status == types.VolumeBackupStatusFailed {
-		return outcome, backup.ErrBackupSettled
+		return outcome, backupInternal.ErrBackupSettled
 	}
 	if entry.VolumeName != volumeName {
 		return outcome, gorm.ErrRecordNotFound
@@ -1232,11 +1258,11 @@ func (s *Service) ReconcileBackup(ctx context.Context, previous types.SchedulerR
 	if entry.Status != types.VolumeBackupStatusSucceeded {
 		// Its stopped containers may have changed since, so fail rather than resume.
 		if checkpoint.Policy != nil && checkpoint.Policy.StopContainers {
-			return outcome, backup.FailStoppedRun(ctx, func(ctx context.Context, message string) error {
+			return outcome, backupInternal.FailStoppedRun(ctx, func(ctx context.Context, message string) error {
 				return s.deps.Store.Fail(ctx, entry.ID, message)
 			})
 		}
-		lease, admitted, acquireErr := s.deps.Engine.AcquireRun(ctx, backup.VolumeAdmissionScope, volumeName, "")
+		lease, admitted, acquireErr := s.deps.Engine.AcquireRun(ctx, backupInternal.VolumeAdmissionScope, volumeName, "")
 		if acquireErr != nil {
 			return outcome, acquireErr
 		}
@@ -1246,7 +1272,7 @@ func (s *Service) ReconcileBackup(ctx context.Context, previous types.SchedulerR
 		}
 		defer lease.Release(ctx)
 		if resumeErr := s.resumeBackup(ctx, previous, entry, checkpoint); resumeErr != nil {
-			return outcome, backup.SettleFailure(ctx, resumeErr, func(ctx context.Context, message string) error {
+			return outcome, backupInternal.SettleFailure(ctx, resumeErr, func(ctx context.Context, message string) error {
 				return s.failRunning(ctx, entry.ID, message)
 			})
 		}
@@ -1280,7 +1306,7 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 		return nil, decodeErr
 	}
 	defer func() {
-		err = backup.SettleFailure(ctx, err, func(ctx context.Context, message string) error {
+		err = backupInternal.SettleFailure(ctx, err, func(ctx context.Context, message string) error {
 			return s.deps.Store.Fail(ctx, input.Checkpoint.BackupID, message)
 		})
 	}()
@@ -1289,7 +1315,7 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 		return target.ID == input.VolumeName && len(target.RecoveryData) > 0
 	})
 	if !resuming {
-		lease, admitted, acquireErr := s.deps.Engine.AcquireRun(ctx, backup.VolumeAdmissionScope, input.VolumeName, input.Checkpoint.BackupID)
+		lease, admitted, acquireErr := s.deps.Engine.AcquireRun(ctx, backupInternal.VolumeAdmissionScope, input.VolumeName, input.Checkpoint.BackupID)
 		if acquireErr != nil {
 			return nil, acquireErr
 		}
@@ -1305,9 +1331,9 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 	if resuming {
 		outcome, reconcileErr := s.ReconcileBackup(ctx, previous, input.VolumeName)
 		// A settled row already records why it failed, so the run reports that rather than the sentinel.
-		if errors.Is(reconcileErr, backup.ErrBackupSettled) {
+		if errors.Is(reconcileErr, backupInternal.ErrBackupSettled) {
 			if entry, loadErr := s.deps.Store.Run(ctx, input.Checkpoint.BackupID); loadErr == nil && entry.Error != "" {
-				return nil, fmt.Errorf("%w: %s", backup.ErrBackupSettled, entry.Error)
+				return nil, fmt.Errorf("%w: %s", backupInternal.ErrBackupSettled, entry.Error)
 			}
 		}
 		if reconcileErr != nil {
@@ -1324,7 +1350,7 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 	}
 	requestedBy := types.SystemUser
 	if input.Requester.UserID != "" && input.Requester.UserID != "agent" {
-		var localUser userdomain.User
+		var localUser userInternal.User
 		if loadUserErr := s.deps.DB.WithContext(ctx).Where("id = ?", input.Requester.UserID).First(&localUser).Error; loadUserErr != nil {
 			return nil, loadUserErr
 		}

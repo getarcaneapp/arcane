@@ -9,6 +9,7 @@ export interface ApnsDevice {
 
 export interface ApnsStatus {
 	enabled: boolean;
+	repairRequired: boolean;
 	channelId?: string;
 	relayUrl: string;
 	devices: ApnsDevice[];

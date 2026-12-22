@@ -10,8 +10,12 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+
+	kit "kit.getarcane.app"
+
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 func TestDetectComposeFile_SupportsPodmanComposeNames(t *testing.T) {
@@ -351,6 +355,29 @@ func TestLoadComposeProject_EmptyProjectsDirectoryDoesNotCreateParentGlobalEnv(t
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestLoadComposeProject_SupportsRawEnvFileFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	composePath := filepath.Join(dir, "compose.yaml")
+	require.NoError(t, os.WriteFile(composePath, []byte(`services:
+  app:
+    image: alpine:latest
+    env_file:
+      - path: ./runtime.env
+        format: raw
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "runtime.env"), []byte("TEST_PASSWORD=example$TESTvalue\n"), 0o600))
+
+	project, err := LoadComposeProject(t.Context(), LoadOptions{
+		ComposeFile:       composePath,
+		ProjectName:       "demo",
+		ProjectsDirectory: dir,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "example$TESTvalue", kit.FromPtr(project.Services["app"].Environment["TEST_PASSWORD"]))
+}
+
 func TestLoadComposeProjectLenient_ToleratesUndefinedVariables(t *testing.T) {
 	t.Parallel()
 
@@ -660,5 +687,83 @@ func TestLoadComposeProject_PrepareRunsBeforeHostPathTranslation(t *testing.T) {
 		PathMapper:        pathMapper,
 	})
 	require.NoError(t, err)
-	assert.NoDirExists(t, filepath.Join(projectDir, "conf"), "nil prepare must not create bind directories")
+	assert.DirNotExists(t, filepath.Join(projectDir, "conf"), "nil prepare must not create bind directories")
+}
+
+func TestLoadComposeProject_PreservesWindowsBindPaths(t *testing.T) {
+	t.Parallel()
+
+	projectsRoot := t.TempDir()
+	projectDir := filepath.Join(projectsRoot, "bookorbit")
+	require.NoError(t, os.MkdirAll(projectDir, 0o755))
+
+	composePath := filepath.Join(projectDir, "compose.yaml")
+	require.NoError(t, os.WriteFile(composePath, []byte(`services:
+  bookorbit:
+    image: ghcr.io/bookorbit/bookorbit:latest
+    volumes:
+      - F:/Library:/books:ro
+      - C:\Users\x:/data
+      - F:/Library:/books-rw
+      - \\server\share\media:/media
+      - ./local:/local
+      - /mnt/nas:/nas
+      - books_data:/vol
+volumes:
+  books_data: {}
+`), 0o600))
+
+	cases := []struct {
+		name       string
+		pathMapper *PathMapper
+		wantLocal  string
+	}{
+		{
+			name:       "no path mapper",
+			pathMapper: nil,
+			wantLocal:  filepath.Join(projectDir, "local"),
+		},
+		{
+			name: "auto-discovery mount table",
+			pathMapper: NewPathMapperFromMounts([]selfcontainer.HostMount{
+				{Destination: projectsRoot, Source: "/run/desktop/mnt/host/c/DockerDesktop"},
+			}),
+			wantLocal: "/run/desktop/mnt/host/c/DockerDesktop/bookorbit/local",
+		},
+		{
+			name:       "single-prefix windows host path",
+			pathMapper: NewPathMapper(projectsRoot, "D:/arcane/projects"),
+			wantLocal:  "D:/arcane/projects/bookorbit/local",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			project, err := LoadComposeProject(t.Context(), LoadOptions{
+				ComposeFile:       composePath,
+				ProjectName:       "bookorbit",
+				ProjectsDirectory: projectsRoot,
+				PathMapper:        tc.pathMapper,
+			})
+			require.NoError(t, err)
+
+			volumesByTarget := make(map[string]composeTypes.ServiceVolumeConfig)
+			for _, volume := range project.Services["bookorbit"].Volumes {
+				volumesByTarget[volume.Target] = volume
+			}
+
+			assert.Equal(t, "F:/Library", volumesByTarget["/books"].Source)
+			assert.True(t, volumesByTarget["/books"].ReadOnly)
+			assert.Equal(t, `C:\Users\x`, volumesByTarget["/data"].Source)
+			assert.False(t, volumesByTarget["/data"].ReadOnly)
+			assert.Equal(t, "F:/Library", volumesByTarget["/books-rw"].Source)
+			assert.Equal(t, `\\server\share\media`, volumesByTarget["/media"].Source)
+			assert.Equal(t, tc.wantLocal, volumesByTarget["/local"].Source)
+			assert.Equal(t, "/mnt/nas", volumesByTarget["/nas"].Source)
+			assert.Equal(t, composeTypes.VolumeTypeVolume, volumesByTarget["/vol"].Type)
+			assert.Equal(t, "books_data", volumesByTarget["/vol"].Source)
+		})
+	}
 }

@@ -10,6 +10,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryFilesQuery } from '#lib/query/git-repositories.js';
 	import type { FileTreeNode } from '#lib/types/gitops.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	type FileBrowserDialogProps = {
 		open: boolean;
@@ -114,6 +115,8 @@
 					<div class="flex items-center justify-center py-8">
 						<Spinner class="size-6" />
 					</div>
+				{:else if fileTreeQuery.isError && files.length === 0}
+					<div class="p-6 text-center text-sm wrap-anywhere text-destructive">{extractApiErrorMessage(fileTreeQuery.error)}</div>
 				{:else if files.length === 0}
 					<div class="flex items-center justify-center py-8 text-sm text-muted-foreground">{m.git_sync_browse_no_files()}</div>
 				{:else}
@@ -129,7 +132,7 @@
 							</button>
 						{/if}
 						{#each files as file (file.path)}
-							{@const canSelect = file.type === 'directory' || fileFilter(file)}
+							{const canSelect = $derived(file.type === 'directory' || fileFilter(file))}
 							<button
 								type="button"
 								onclick={() => handleFileClick(file)}

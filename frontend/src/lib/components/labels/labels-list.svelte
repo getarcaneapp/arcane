@@ -69,7 +69,7 @@
 {/snippet}
 
 {#snippet resourceSection(resource: LabelResource)}
-	{@const kindLabel = RESOURCE_KIND_LABELS[resource.kind]}
+	{const kindLabel = $derived(RESOURCE_KIND_LABELS[resource.kind])}
 	<div class="space-y-1 border-l-2 border-border pl-4">
 		<div class="flex flex-wrap items-center gap-2 pb-1">
 			<span class="font-mono text-sm font-medium break-all text-foreground">{resource.name}</span>
@@ -126,7 +126,7 @@
 
 <div class="space-y-6">
 	{#each parsed.groups as group (group.id)}
-		{@const meta = GROUP_META[group.id]}
+		{const meta = $derived(GROUP_META[group.id])}
 		<DetailSection title={meta.title()} icon={meta.icon} class="first:border-t-0 first:pt-0">
 			<div class="space-y-5">
 				{#if group.fields.length > 0}

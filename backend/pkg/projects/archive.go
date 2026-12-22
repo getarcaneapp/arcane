@@ -18,15 +18,20 @@ import (
 	"strings"
 
 	"github.com/docker/go-units"
-	"github.com/shirou/gopsutil/v4/disk"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
 type (
+	archiveLimits struct {
+		entries int64
+		budget  int64
+		reserve int64
+	}
+
 	ProjectBundleWriter struct {
 		gzip *gzip.Writer
 		tar  *tar.Writer
@@ -40,7 +45,6 @@ const (
 	ProjectBundleProject  = "project.tar.gz"
 
 	maxArchiveEntries       = 200_000
-	unpackReserveBytes      = 1 << 30
 	maxProjectManifestBytes = 1 << 20
 	projectBundleVolumes    = "volumes/"
 )
@@ -53,13 +57,13 @@ func PackProjectDirectory(ctx context.Context, projectPath string, w io.Writer) 
 	root := acfs.Root{Path: projectPath}
 	gzipWriter := gzip.NewWriter(w)
 	tarWriter := tar.NewWriter(gzipWriter)
-	visit := func(entry acfstypes.Entry) error {
+	visit := func(entry acfs.Entry) error {
 		relativePath := strings.TrimPrefix(entry.Path, "/")
 		mode := os.FileMode(entry.UnixMode)
 		switch {
 		case entry.IsSymlink:
 			resolvedPath, resolveErr := filepath.EvalSymlinks(filepath.Join(projectPath, relativePath))
-			if resolveErr == nil && IsSafeSubdirectory(resolvedRoot, resolvedPath) {
+			if resolveErr == nil && paths.IsSafeSubdirectory(resolvedRoot, resolvedPath) {
 				linkTarget, err := root.Readlink(ctx, entry.Path)
 				if err == nil && filepath.IsAbs(linkTarget) {
 					linkTarget, err = filepath.Rel(filepath.Dir(filepath.Join(resolvedRoot, relativePath)), resolvedPath)
@@ -124,7 +128,7 @@ func PackProjectDirectory(ctx context.Context, projectPath string, w io.Writer) 
 		_, err = io.CopyN(tarWriter, reader, entry.Size)
 		return err
 	}
-	if _, walkErr := root.Walk(ctx, "/", acfstypes.WalkOptions{}, visit); walkErr != nil {
+	if _, walkErr := root.Walk(ctx, "/", acfs.WalkOptions{}, visit); walkErr != nil {
 		return fmt.Errorf("pack project directory: %w", walkErr)
 	}
 	if closeErr := tarWriter.Close(); closeErr != nil {
@@ -148,7 +152,7 @@ func ReadExternalEnvFile(ctx context.Context, projectPath string) (content []byt
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("resolve project directory: %w", err)
 	}
-	if IsSafeSubdirectory(resolvedRoot, envPath) {
+	if paths.IsSafeSubdirectory(resolvedRoot, envPath) {
 		return nil, 0, false, nil
 	}
 	content, err = acfs.Host{}.ReadFile(ctx, envPath)
@@ -223,21 +227,20 @@ func ownLink(hostPath, resolvedRoot, named string, sourceDirs []string) error {
 	return nil
 }
 
-func FreeSpaceBudget(ctx context.Context, dir string) (budget, reserve int64, err error) {
-	usage, err := disk.UsageWithContext(ctx, dir)
-	if err != nil {
-		return 0, 0, err
-	}
-	reserve = max(unpackReserveBytes, int64(usage.Total/20))
-	return int64(usage.Free) - reserve, reserve, nil
-}
-
 func UnpackProjectDirectory(ctx context.Context, root string, r io.Reader) error {
-	destination := acfs.Root{Path: root}
-	budget, reserve, err := FreeSpaceBudget(ctx, root)
+	budget, reserve, err := paths.FreeSpaceBudget(ctx, root)
 	if err != nil {
 		return fmt.Errorf("check free space for the project archive: %w", err)
 	}
+	return unpackProjectDirectory(ctx, root, r, archiveLimits{
+		entries: maxArchiveEntries,
+		budget:  budget,
+		reserve: reserve,
+	})
+}
+
+func unpackProjectDirectory(ctx context.Context, root string, r io.Reader, limits archiveLimits) error {
+	destination := acfs.Root{Path: root}
 	gzipReader, err := gzip.NewReader(r)
 	if err != nil {
 		return fmt.Errorf("open project archive: %w", err)
@@ -261,14 +264,14 @@ func UnpackProjectDirectory(ctx context.Context, root string, r io.Reader) error
 			return fmt.Errorf("read project archive: %w", nextErr)
 		}
 		entries++
-		if entries > maxArchiveEntries {
-			return fmt.Errorf("project archive has more than %d entries", maxArchiveEntries)
+		if entries > limits.entries {
+			return fmt.Errorf("project archive has more than %d entries", limits.entries)
 		}
-		if header.Typeflag == tar.TypeReg && header.Size > budget-written {
+		if header.Typeflag == tar.TypeReg && header.Size > limits.budget-written {
 			return fmt.Errorf(
 				"project archive needs more than the %s that can be unpacked while keeping %s free on the destination filesystem",
-				units.BytesSize(float64(max(budget, 0))),
-				units.BytesSize(float64(reserve)),
+				units.BytesSize(float64(max(limits.budget, 0))),
+				units.BytesSize(float64(limits.reserve)),
 			)
 		}
 		relativePath, pathErr := archiveEntryPath(header)

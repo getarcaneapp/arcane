@@ -2,66 +2,58 @@ package git
 
 import (
 	"context"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/go-git/go-billy/v5/osfs"
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/plumbing/transport/client"
-	"github.com/go-git/go-git/v5/plumbing/transport/server"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-git/go-billy/v6/memfs"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/backend"
+	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/storage/memory"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 )
 
-var installWriteTestTransportOnce sync.Once
+var pushAuth = AuthConfig{AuthType: "http", Username: "test", Token: "test"}
 
-func installWriteTestTransport(t *testing.T) {
+func newRemote(t *testing.T, opts ...memory.StorageOption) (string, *git.Repository) {
 	t.Helper()
-	installWriteTestTransportOnce.Do(func() {
-		client.InstallProtocol("http", server.NewClient(server.NewFilesystemLoader(osfs.New("/"))))
-	})
-}
-
-func newBareRepoURL(t *testing.T) string {
-	t.Helper()
-	installWriteTestTransport(t)
-	bare := filepath.Join(t.TempDir(), "bare.git")
-	_, err := gogit.PlainInit(bare, true)
+	t.Setenv("HOME", t.TempDir()) // Ignore local commit signing preferences.
+	repo, err := git.Init(memory.NewStorage(opts...), git.WithDefaultBranch("refs/heads/main"), git.WithWorkTree(memfs.New()))
 	require.NoError(t, err)
-	return "http://localhost" + bare
-}
-
-func noAuth() AuthConfig {
-	return AuthConfig{AuthType: "none"}
+	server := httptest.NewServer(backend.New(transport.MapLoader{"repo.git": repo.Storer}))
+	t.Cleanup(server.Close)
+	return server.URL + "/repo.git", repo
 }
 
 func pushCommit(t *testing.T, url, branch, message string, files map[string]string) string {
 	t.Helper()
 	writer := NewClient(t.TempDir())
-	checkout, err := writer.CheckoutForWrite(t.Context(), url, branch, noAuth())
+	checkout, err := writer.CheckoutForWrite(t.Context(), url, branch, pushAuth)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(checkout.RepoPath) })
+	defer writer.DiscardCheckout(t.Context(), checkout)
 
 	request := CommitRequest{Message: message, AuthorName: "Other", AuthorEmail: "other@localhost"}
 	for path, content := range files {
 		request.Files = append(request.Files, CommitFile{Path: path, Content: []byte(content)})
 	}
-	head, _, err := writer.CommitAndPush(t.Context(), checkout, request, noAuth())
+	head, _, err := writer.CommitAndPush(t.Context(), checkout, request, pushAuth)
 	require.NoError(t, err)
 	return head
 }
 
 func TestWriteCommitAndPush_CreatesBranchInEmptyRepository(t *testing.T) {
 	ctx := t.Context()
-	url := newBareRepoURL(t)
+	url, _ := newRemote(t)
 	gitClient := NewClient(t.TempDir())
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", noAuth())
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", pushAuth)
 	require.NoError(t, err)
+	defer gitClient.DiscardCheckout(ctx, checkout)
 	require.False(t, checkout.BranchExists)
 
 	request := CommitRequest{
@@ -70,17 +62,17 @@ func TestWriteCommitAndPush_CreatesBranchInEmptyRepository(t *testing.T) {
 		AuthorName:  "Arcane",
 		AuthorEmail: "arcane@localhost",
 	}
-	head, committed, err := gitClient.CommitAndPush(ctx, checkout, request, noAuth())
+	head, committed, err := gitClient.CommitAndPush(ctx, checkout, request, pushAuth)
 	require.NoError(t, err)
 	require.True(t, committed)
 	require.NotEmpty(t, head)
 
-	remoteHead, exists, err := gitClient.RemoteBranchHead(ctx, url, "main", noAuth())
+	remoteHead, exists, err := gitClient.RemoteBranchHead(ctx, url, "main", pushAuth)
 	require.NoError(t, err)
 	require.True(t, exists)
 	require.Equal(t, head, remoteHead)
 
-	second, committed, err := gitClient.CommitAndPush(ctx, checkout, request, noAuth())
+	second, committed, err := gitClient.CommitAndPush(ctx, checkout, request, pushAuth)
 	require.NoError(t, err)
 	assert.False(t, committed)
 	assert.Equal(t, head, second)
@@ -88,14 +80,14 @@ func TestWriteCommitAndPush_CreatesBranchInEmptyRepository(t *testing.T) {
 
 func TestCheckoutForWrite_CreatesMissingBranchFromDefault(t *testing.T) {
 	ctx := t.Context()
-	url := newBareRepoURL(t)
+	url, _ := newRemote(t)
 	gitClient := NewClient(t.TempDir())
 
-	pushCommit(t, url, "master", "seed", map[string]string{"unrelated/keep.txt": "keep\n"})
+	pushCommit(t, url, "main", "seed", map[string]string{"unrelated/keep.txt": "keep\n"})
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "feature", noAuth())
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "feature", pushAuth)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(checkout.RepoPath) })
+	defer gitClient.DiscardCheckout(ctx, checkout)
 	require.FileExists(t, filepath.Join(checkout.RepoPath, "unrelated", "keep.txt"))
 
 	head, committed, err := gitClient.CommitAndPush(ctx, checkout, CommitRequest{
@@ -103,33 +95,63 @@ func TestCheckoutForWrite_CreatesMissingBranchFromDefault(t *testing.T) {
 		Message:     "backup on new branch",
 		AuthorName:  "Arcane",
 		AuthorEmail: "arcane@localhost",
-	}, noAuth())
+	}, pushAuth)
 	require.NoError(t, err)
 	require.True(t, committed)
 
-	remoteHead, exists, err := gitClient.RemoteBranchHead(ctx, url, "feature", noAuth())
+	remoteHead, exists, err := gitClient.RemoteBranchHead(ctx, url, "feature", pushAuth)
 	require.NoError(t, err)
 	require.True(t, exists)
 	require.Equal(t, head, remoteHead)
 
 	verify := NewClient(t.TempDir())
-	repoPath, err := verify.Clone(ctx, url, "feature", noAuth(), 0)
+	repoPath, err := verify.Clone(ctx, url, "feature", pushAuth, 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(repoPath) })
 	assert.FileExists(t, filepath.Join(repoPath, "unrelated", "keep.txt"))
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "app", "compose.yaml"))
 }
 
+func TestWriteCommitAndPush_PushesNewBranchWhenFilesMatchDefault(t *testing.T) {
+	ctx := t.Context()
+	url, _ := newRemote(t)
+	gitClient := NewClient(t.TempDir())
+
+	seedHead := pushCommit(t, url, "main", "seed", map[string]string{"backups/app/compose.yaml": "services: {}\n"})
+
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "backup-copy", pushAuth)
+	require.NoError(t, err)
+	defer gitClient.DiscardCheckout(ctx, checkout)
+	require.False(t, checkout.BranchExists)
+	require.Equal(t, seedHead, checkout.HeadCommit)
+
+	head, committed, err := gitClient.CommitAndPush(ctx, checkout, CommitRequest{
+		Files:       []CommitFile{{Path: "backups/app/compose.yaml", Content: []byte("services: {}\n")}},
+		Message:     "backup with identical files",
+		AuthorName:  "Arcane",
+		AuthorEmail: "arcane@localhost",
+	}, pushAuth)
+	require.NoError(t, err)
+	assert.False(t, committed)
+	assert.Equal(t, seedHead, head)
+	assert.True(t, checkout.BranchExists)
+
+	remoteHead, exists, err := gitClient.RemoteBranchHead(ctx, url, "backup-copy", pushAuth)
+	require.NoError(t, err)
+	require.True(t, exists)
+	assert.Equal(t, seedHead, remoteHead)
+}
+
 func TestWriteCommitAndPush_RejectsWhenRemoteAdvanced(t *testing.T) {
 	ctx := t.Context()
-	url := newBareRepoURL(t)
+	url, _ := newRemote(t)
 	gitClient := NewClient(t.TempDir())
 
 	pushCommit(t, url, "main", "seed", map[string]string{"backups/app/compose.yaml": "services: {}\n"})
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", noAuth())
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", pushAuth)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(checkout.RepoPath) })
+	defer gitClient.DiscardCheckout(ctx, checkout)
 
 	pushCommit(t, url, "main", "other writer", map[string]string{"other/notes.txt": "notes\n"})
 
@@ -138,16 +160,18 @@ func TestWriteCommitAndPush_RejectsWhenRemoteAdvanced(t *testing.T) {
 		Message:     "stale backup",
 		AuthorName:  "Arcane",
 		AuthorEmail: "arcane@localhost",
-	}, noAuth())
+	}, pushAuth)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrPushRejected)
 }
 
 func TestDirectoryHistoryAndCommitDiff(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	ctx := t.Context()
 	repoPath := t.TempDir()
-	repo, err := gogit.PlainInit(repoPath, false)
+	repo, err := git.PlainInit(repoPath, false)
 	require.NoError(t, err)
+	defer func() { _ = repo.Close() }()
 	worktree, err := repo.Worktree()
 	require.NoError(t, err)
 
@@ -160,7 +184,7 @@ func TestDirectoryHistoryAndCommitDiff(t *testing.T) {
 			require.NoError(t, addErr)
 		}
 		signature := &object.Signature{Name: "Arcane", Email: "arcane@localhost", When: time.Now()}
-		hash, commitErr := worktree.Commit(message, &gogit.CommitOptions{Author: signature, Committer: signature})
+		hash, commitErr := worktree.Commit(message, &git.CommitOptions{Author: signature, Committer: signature})
 		require.NoError(t, commitErr)
 		return hash.String()
 	}
@@ -189,8 +213,9 @@ func TestDirectoryHistoryAndCommitDiff(t *testing.T) {
 func TestDirectoryHistory_LimitsAndMissingHead(t *testing.T) {
 	ctx := t.Context()
 	repoPath := t.TempDir()
-	_, err := gogit.PlainInit(repoPath, false)
+	repo, err := git.PlainInit(repoPath, false)
 	require.NoError(t, err)
+	require.NoError(t, repo.Close())
 
 	gitClient := NewClient(t.TempDir())
 	entries, err := gitClient.DirectoryHistory(ctx, repoPath, "backups/app", 10)

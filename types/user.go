@@ -46,6 +46,17 @@ type (
 		ActivityCenterLayout        *string                      `json:"activityCenterLayout,omitempty" enum:"tray,inspector" doc:"Display layout of the activity center"`
 		TopologyDefaultNetworks     *map[string]bool             `json:"topologyDefaultNetworks,omitempty" doc:"Visibility of default networks in the network topology diagram"`
 		SplitPaneSizes              *map[string]int              `json:"splitPaneSizes,omitempty" doc:"Saved pixel widths of resizable split panes"`
+		SidebarLayout               *SidebarLayout               `json:"sidebarLayout,omitempty" doc:"Order and visibility of navigation sidebar sections and items"`
+	}
+
+	SidebarLayout struct {
+		Sections []SidebarSectionLayout `json:"sections" maxItems:"20" doc:"Sidebar sections in display order"`
+		Hidden   []string               `json:"hidden" maxItems:"100" doc:"Routes hidden from the sidebar"`
+	}
+
+	SidebarSectionLayout struct {
+		ID    string   `json:"id" maxLength:"64" doc:"Sidebar section identifier"`
+		Items []string `json:"items" maxItems:"100" doc:"Routes in the section, in display order"`
 	}
 
 	TablePreferences struct {
@@ -57,6 +68,7 @@ type (
 		Search           string          `json:"search,omitempty" doc:"Active search query"`
 		ViewMode         string          `json:"viewMode,omitempty" enum:"list,grid" doc:"Display mode"`
 		HiddenColumns    []string        `json:"hiddenColumns,omitempty" doc:"Hidden column IDs"`
+		ShownColumns     []string        `json:"shownColumns,omitempty" doc:"Column IDs hidden by default that the user turned on"`
 	}
 
 	TableSort struct {
@@ -147,6 +159,7 @@ type (
 
 	RoleAssignmentSummary struct {
 		RoleID        string  `json:"roleId" doc:"Role ID granted by this assignment"`
+		RoleName      string  `json:"roleName,omitempty" doc:"Name of the role granted by this assignment"`
 		EnvironmentID *string `json:"environmentId,omitempty" doc:"Environment ID this assignment is scoped to; omit for a global assignment"`
 		ResourceType  *string `json:"resourceType,omitempty" enum:"project,container,volume,network,image,gitops" doc:"Optional resource kind this assignment is scoped to"`
 		ResourceID    *string `json:"resourceId,omitempty" doc:"Optional resource identifier this assignment is scoped to"`

@@ -16,6 +16,7 @@ import type {
 	ContainerPortBindingCreate
 } from '#lib/types/container.js';
 import type { ContainerCreate } from '#lib/types/ui/container.js';
+import type { FormInputs } from '#lib/types/ui/form.js';
 
 export const LINUX_CAPABILITIES = [
 	'AUDIT_CONTROL',
@@ -75,6 +76,8 @@ export const containerFormSchema = z.object({
 	memorySwapMb: z.coerce.number().default(0),
 	cpus: z.coerce.number().min(0).default(0),
 	cpuShares: z.coerce.number().min(0).default(0),
+	openStdin: z.boolean().default(false),
+	tty: z.boolean().default(false),
 	privileged: z.boolean().default(false),
 	readonlyRootfs: z.boolean().default(false),
 	autoRemove: z.boolean().default(false),
@@ -128,6 +131,8 @@ export function emptyContainerFormValues(): ContainerFormValues {
 		memorySwapMb: 0,
 		cpus: 0,
 		cpuShares: 0,
+		openStdin: false,
+		tty: false,
 		privileged: false,
 		readonlyRootfs: false,
 		autoRemove: false,
@@ -186,7 +191,7 @@ export function formValuesFromEditConfig(cfg: ContainerEditConfig): ContainerFor
 	};
 }
 
-function parseBindString(bind: string): VolumeMountRow {
+export function parseBindString(bind: string): VolumeMountRow {
 	const parts = bind.split(':');
 	const source = parts[0] ?? '';
 	const target = parts[1] ?? '';
@@ -269,19 +274,24 @@ export function rowsFromEditConfig(cfg: ContainerEditConfig): ContainerFormRows 
 	return rows;
 }
 
-function buildHealthcheck(values: ContainerFormValues): ContainerHealthcheckCreate | undefined {
+function buildHealthcheck(
+	values: ContainerFormValues,
+	current?: ContainerHealthcheckCreate
+): ContainerHealthcheckCreate | undefined {
 	if (values.healthMode === 'disable') return { test: ['NONE'] };
 	if (values.healthMode !== 'custom' || !values.healthTest.trim()) return undefined;
+	const testUnchanged = values.healthTest.trim() === healthTestToString(current?.test).trim();
 	return {
-		test: ['CMD-SHELL', values.healthTest.trim()],
+		test: testUnchanged ? current?.test : ['CMD-SHELL', values.healthTest.trim()],
 		interval: values.healthInterval || undefined,
 		timeout: values.healthTimeout || undefined,
 		startPeriod: values.healthStartPeriod || undefined,
+		startInterval: current?.startInterval,
 		retries: values.healthRetries || undefined
 	};
 }
 
-function buildEnv(rows: ContainerFormRows): string[] {
+export function buildEnv(rows: ContainerFormRows): string[] {
 	return rows.env.filter((row) => row.key.trim()).map((row) => `${row.key.trim()}=${row.value}`);
 }
 
@@ -305,7 +315,7 @@ function buildPortBindings(rows: ContainerFormRows): Record<string, ContainerPor
 	return bindings;
 }
 
-function buildBinds(rows: ContainerFormRows): string[] {
+export function buildBinds(rows: ContainerFormRows): string[] {
 	return rows.volumes.filter((row) => row.kind !== 'mount' && row.source.trim() && row.target.trim()).map(serializeBindRow);
 }
 
@@ -369,6 +379,8 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 		name: values.name.trim(),
 		image: values.image.trim(),
 		cmd: values.command.trim() ? splitShellWords(values.command.trim()) : undefined,
+		openStdin: values.openStdin,
+		tty: values.tty,
 		entrypoint: values.entrypoint.trim() ? splitShellWords(values.entrypoint.trim()) : undefined,
 		workingDir: values.workingDir.trim() || undefined,
 		user: values.user.trim() || undefined,
@@ -381,9 +393,12 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 	};
 }
 
-// The edit request always carries every form-owned section (empty included);
-// the backend preserves anything the form does not own.
-export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRows): ContainerEdit {
+// The edit request carries every form-owned section (empty included), except an unchanged
+// healthcheck or memory limit; the backend preserves anything it does not receive.
+export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRows, current: ContainerEditConfig): ContainerEdit {
+	const initial = formValuesFromEditConfig(current);
+	const healthcheck = buildHealthcheck(values, current.healthcheck);
+	const healthcheckUnchanged = JSON.stringify(healthcheck) === JSON.stringify(buildHealthcheck(initial, current.healthcheck));
 	const hostConfig: ContainerHostConfigEdit = {
 		binds: buildBinds(rows),
 		mounts: buildMounts(rows),
@@ -392,8 +407,9 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		privileged: values.privileged,
 		readonlyRootfs: values.readonlyRootfs,
 		autoRemove: values.autoRemove,
-		memory: Math.round(values.memoryMb * 1024 * 1024),
-		memorySwap: values.memorySwapMb > 0 ? Math.round(values.memorySwapMb * 1024 * 1024) : 0,
+		memory: values.memoryMb === initial.memoryMb ? undefined : Math.round(values.memoryMb * 1024 * 1024),
+		memorySwap:
+			values.memorySwapMb === initial.memorySwapMb ? undefined : Math.round(Math.max(values.memorySwapMb, 0) * 1024 * 1024),
 		nanoCpus: Math.round(values.cpus * 1e9),
 		cpuShares: values.cpuShares,
 		capAdd: [...rows.capAdd],
@@ -406,13 +422,28 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		workingDir: values.workingDir.trim(),
 		user: values.user.trim(),
 		hostname: values.hostname.trim(),
-		command: splitShellWords(values.command.trim()),
-		entrypoint: splitShellWords(values.entrypoint.trim()),
+		command: values.command.trim() === initial.command.trim() ? (current.command ?? []) : splitShellWords(values.command.trim()),
+		entrypoint:
+			values.entrypoint.trim() === initial.entrypoint.trim()
+				? (current.entrypoint ?? [])
+				: splitShellWords(values.entrypoint.trim()),
 		environment: buildEnv(rows),
 		labels: buildLabels(rows),
-		healthcheck: values.healthMode === 'inherit' ? undefined : buildHealthcheck(values),
-		clearHealthcheck: values.healthMode === 'inherit',
+		healthcheck: healthcheckUnchanged ? undefined : healthcheck,
+		clearHealthcheck: values.healthMode === 'inherit' && initial.healthMode !== 'inherit',
 		hostConfig,
 		networkingConfig: { endpointsConfig: buildEndpoints(rows) }
 	};
+}
+
+export function hasContainerFormChanges(
+	inputs: FormInputs<ContainerFormValues>,
+	initialValues: ContainerFormValues,
+	rows: ContainerFormRows,
+	initialRowsSnapshot: string
+): boolean {
+	for (const key of Object.keys(initialValues) as (keyof ContainerFormValues)[]) {
+		if (JSON.stringify(inputs[key].value) !== JSON.stringify(initialValues[key])) return true;
+	}
+	return JSON.stringify(rows) !== initialRowsSnapshot;
 }

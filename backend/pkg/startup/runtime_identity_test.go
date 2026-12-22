@@ -8,8 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/samber/mo"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	kit "kit.getarcane.app"
 )
@@ -299,9 +298,9 @@ func TestRuntimeIdentitySupplementaryGroups(t *testing.T) {
 		groups := runtimeIdentitySupplementaryGroups(
 			t.Context(),
 			"",
-			func(_ context.Context, socketPath string) mo.Option[uint32] {
+			func(_ context.Context, socketPath string) kit.Option[uint32] {
 				require.Equal(t, defaultDockerSocketPath, socketPath)
-				return mo.Some(uint32(997))
+				return kit.Some(uint32(997))
 			},
 		)
 
@@ -312,9 +311,9 @@ func TestRuntimeIdentitySupplementaryGroups(t *testing.T) {
 		groups := runtimeIdentitySupplementaryGroups(
 			t.Context(),
 			"unix:///tmp/docker.sock",
-			func(_ context.Context, socketPath string) mo.Option[uint32] {
+			func(_ context.Context, socketPath string) kit.Option[uint32] {
 				require.Equal(t, "/tmp/docker.sock", socketPath)
-				return mo.Some(uint32(998))
+				return kit.Some(uint32(998))
 			},
 		)
 
@@ -327,9 +326,9 @@ func TestRuntimeIdentitySupplementaryGroups(t *testing.T) {
 		groups := runtimeIdentitySupplementaryGroups(
 			t.Context(),
 			"tcp://docker:2375",
-			func(context.Context, string) mo.Option[uint32] {
+			func(context.Context, string) kit.Option[uint32] {
 				called = true
-				return mo.None[uint32]()
+				return kit.None[uint32]()
 			},
 		)
 
@@ -341,8 +340,8 @@ func TestRuntimeIdentitySupplementaryGroups(t *testing.T) {
 		groups := runtimeIdentitySupplementaryGroups(
 			t.Context(),
 			"unix:///tmp/missing.sock",
-			func(context.Context, string) mo.Option[uint32] {
-				return mo.None[uint32]()
+			func(context.Context, string) kit.Option[uint32] {
+				return kit.None[uint32]()
 			},
 		)
 
@@ -400,8 +399,8 @@ func TestEnsureSQLiteFilesExist(t *testing.T) {
 	require.NoError(t, ensureSQLiteFilesExist(t.Context(), "file:"+dbPath))
 
 	require.FileExists(t, dbPath)
-	require.NoFileExists(t, dbPath+"-wal")
-	require.NoFileExists(t, dbPath+"-shm")
+	require.FileNotExists(t, dbPath+"-wal")
+	require.FileNotExists(t, dbPath+"-shm")
 }
 
 func TestEnsureSQLiteFilesExistInternalCreatesParentDir(t *testing.T) {

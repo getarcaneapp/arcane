@@ -135,6 +135,21 @@ func RegisterRoutes(api huma.API, h *Handler) {
 	middleware.RegisterWithPermission(
 		api,
 		huma.Operation{
+			OperationID: "force-update-swarm-stack",
+			Method:      http.MethodPost,
+			Path:        "/agents/{id}/swarm/stacks/{name}/force-update",
+			Summary:     "Force update swarm stack services",
+			Tags: []string{
+				"Swarm",
+			},
+			Security: handlerutil.DefaultOperationSecurity(),
+		},
+		authz.PermSwarmStacksUpdate,
+		h.ForceUpdateStack,
+	)
+	middleware.RegisterWithPermission(
+		api,
+		huma.Operation{
 			OperationID: "list-swarm-stack-services",
 			Method:      http.MethodGet,
 			Path:        "/agents/{id}/swarm/stacks/{name}/services",

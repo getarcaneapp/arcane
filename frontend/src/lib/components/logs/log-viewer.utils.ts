@@ -1,11 +1,11 @@
-import { sanitizeLogText } from '#lib/utils/formatting.js';
+import { ansiToHtml, sanitizeLogText } from '#lib/utils/formatting.js';
 
 export interface LogViewerEntry {
 	id: number;
 	timestamp: string;
 	level: 'stdout' | 'stderr' | 'info' | 'error';
 	message: string;
-	html: string;
+	html?: string;
 	service?: string;
 	containerId?: string;
 	structured?: StructuredLogResult;
@@ -24,49 +24,40 @@ export interface LogViewerDisplayEntry {
 	entries: LogViewerEntry[];
 }
 
+function displayEntry(entries: LogViewerEntry[]): LogViewerDisplayEntry {
+	const id = entries[0]!.id;
+	const grouped = entries.length > 1;
+	return { id, key: `${grouped ? 'group' : 'single'}:${id}`, grouped, entries };
+}
+
 export function buildLogDisplayEntries(
-	logs: LogViewerEntry[],
-	options: {
-		groupAdjacentLines?: boolean;
-		type: 'container' | 'project' | 'service';
-	}
+	added: LogViewerEntry[],
+	{ group, firstId, previous }: { group: boolean; firstId: number; previous: LogViewerDisplayEntry[] }
 ): LogViewerDisplayEntry[] {
-	if (!options.groupAdjacentLines || options.type !== 'container') {
-		return logs.map((entry) => ({
-			id: entry.id,
-			key: `single:${entry.id}`,
-			grouped: false,
-			entries: [entry]
-		}));
+	if (!added.length && (!previous.length || previous[0]!.id >= firstId)) return previous;
+
+	let start = 0;
+	while (start < previous.length && previous[start]!.entries.at(-1)!.id < firstId) start++;
+	const rows = previous.slice(start);
+	const head = rows[0];
+	if (head && head.id < firstId) {
+		const kept = head.entries.findIndex((entry) => entry.id >= firstId);
+		rows[0] = displayEntry(head.entries.slice(kept));
 	}
 
-	const displayEntries: LogViewerDisplayEntry[] = [];
-
-	for (const entry of logs) {
-		const previous = displayEntries.at(-1);
-		const lastEntry = previous?.entries.at(-1);
-
-		if (previous && lastEntry && canGroupLogEntries(lastEntry, entry)) {
-			previous.entries.push(entry);
-			previous.grouped = true;
-			continue;
-		}
-
-		displayEntries.push({
-			id: entry.id,
-			key: `single:${entry.id}`,
-			grouped: false,
-			entries: [entry]
-		});
+	const tail = rows.at(-1);
+	let index = 0;
+	while (index < added.length) {
+		const first = added[index]!;
+		const extendsTail = group && index === 0 && tail && canGroupLogEntries(tail.entries.at(-1)!, first);
+		const entries = extendsTail ? tail.entries.slice() : [];
+		if (extendsTail) rows.pop();
+		do {
+			entries.push(added[index++]!);
+		} while (group && index < added.length && canGroupLogEntries(entries.at(-1)!, added[index]!));
+		rows.push(displayEntry(entries));
 	}
-
-	for (const displayEntry of displayEntries) {
-		if (displayEntry.grouped) {
-			displayEntry.key = `group:${displayEntry.id}`;
-		}
-	}
-
-	return displayEntries;
+	return rows;
 }
 
 function canGroupLogEntries(previous: LogViewerEntry, current: LogViewerEntry): boolean {
@@ -420,7 +411,12 @@ function findLogLevel(html: string): LogLevelMatch | null {
 	);
 }
 
-export function tintLogLevel(html: string): string {
+export function getRawLogHtml(entry: LogViewerEntry): string {
+	entry.html ??= tintLogLevel(ansiToHtml(entry.message));
+	return entry.html;
+}
+
+function tintLogLevel(html: string): string {
 	const match = findLogLevel(html);
 	if (!match) return html;
 	return `${html.slice(0, match.start)}<span class="${LOG_LEVEL_TONE_CLASSES[match.tone]}">${html.slice(match.start, match.end)}</span>${html.slice(match.end)}`;

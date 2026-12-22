@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
 
@@ -28,32 +29,34 @@ type (
 		EnvContent           string
 		ResolveImage         string
 		WorkingDir           string
+		ProjectsDirectory    string
 		WithRegistryAuth     bool
 		Prune                bool
 	}
 )
 
-func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts StackDeployOptions) error {
+func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts StackDeployOptions) (*composeTypes.Project, error) {
 	stackName := strings.TrimSpace(opts.Name)
 	if err := ValidateStackName(stackName); err != nil {
-		return invalidStackError(err)
+		return nil, invalidStackError(err)
 	}
 	ns := namespace{name: stackName}
-	resolveMode, err := normalizeResolveImageMode(opts.ResolveImage)
+	resolveMode, err := NormalizeResolveImageMode(opts.ResolveImage)
 	if err != nil {
-		return invalidStackError(err)
+		return nil, invalidStackError(err)
 	}
 
 	project, err := projects.LoadComposeProjectFromContent(ctx, types.ComposeContentOptions{
-		ProjectName:     stackName,
-		ComposeContent:  opts.ComposeContent,
-		OverrideContent: opts.OverrideContent,
-		EnvContent:      opts.EnvContent,
-		WorkingDir:      opts.WorkingDir,
-		PathMapper:      opts.PathMapper,
+		ProjectName:       stackName,
+		ComposeContent:    opts.ComposeContent,
+		OverrideContent:   opts.OverrideContent,
+		EnvContent:        opts.EnvContent,
+		WorkingDir:        opts.WorkingDir,
+		PathMapper:        opts.PathMapper,
+		ProjectsDirectory: opts.ProjectsDirectory,
 	})
 	if err != nil {
-		return invalidStackError(err)
+		return nil, invalidStackError(err)
 	}
 	project.Name = cmp.Or(project.Name, stackName)
 
@@ -61,16 +64,16 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 
 	networkNameByKey, err := ensureSwarmNetworks(ctx, dockerClient, project, ns, stackLabels)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if ensureSwarmVolumesErr := ensureSwarmVolumes(ctx, dockerClient, project, ns, stackLabels); ensureSwarmVolumesErr != nil {
-		return ensureSwarmVolumesErr
+		return nil, ensureSwarmVolumesErr
 	}
 
 	configPlans, err := planManagedFileResources(ctx, project.Configs, ns, project.WorkingDir, project.Environment, "config")
 	if err != nil {
-		return invalidStackError(err)
+		return nil, invalidStackError(err)
 	}
 	configMetaByKey, err := ensurePlannedFileResources(
 		ctx,
@@ -79,12 +82,12 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 		configFileResourceAdapter(dockerClient),
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	secretPlans, err := planManagedFileResources(ctx, project.Secrets, ns, project.WorkingDir, project.Environment, "secret")
 	if err != nil {
-		return invalidStackError(err)
+		return nil, invalidStackError(err)
 	}
 	secretMetaByKey, err := ensurePlannedFileResources(
 		ctx,
@@ -93,12 +96,12 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 		secretFileResourceAdapter(dockerClient),
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	existingServices, err := listStackServices(ctx, dockerClient, stackName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	desiredServices, err := reconcileStackServices(
@@ -115,7 +118,7 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 		resolveMode,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if opts.Prune {
@@ -125,16 +128,16 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 				continue
 			}
 			if _, serviceRemoveErr := dockerClient.ServiceRemove(ctx, svc.ID, mobyClient.ServiceRemoveOptions{}); serviceRemoveErr != nil {
-				return fmt.Errorf("failed to remove swarm service %s: %w", name, serviceRemoveErr)
+				return nil, fmt.Errorf("failed to remove swarm service %s: %w", name, serviceRemoveErr)
 			}
 		}
 	}
 
 	if cleanupStackResourcesErr := cleanupStackResources(ctx, dockerClient, stackName, configMetaByKey, secretMetaByKey); cleanupStackResourcesErr != nil {
-		return cleanupStackResourcesErr
+		return nil, cleanupStackResourcesErr
 	}
 
-	return nil
+	return project, nil
 }
 
 func reconcileStackServices(
@@ -256,7 +259,7 @@ func updateSwarmService(
 	return nil
 }
 
-func normalizeResolveImageMode(value string) (string, error) {
+func NormalizeResolveImageMode(value string) (string, error) {
 	mode := strings.ToLower(strings.TrimSpace(value))
 	if mode == "" {
 		return resolveImageAlways, nil
@@ -286,8 +289,22 @@ func preserveExistingResolvedImage(spec *mobySwarm.ServiceSpec, existing mobySwa
 	if spec.TaskTemplate.ContainerSpec == nil || existing.Spec.TaskTemplate.ContainerSpec == nil {
 		return
 	}
-	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) == stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
-		spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
+	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) != stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
+		return
+	}
+	spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
+
+	// The registry query that pinned the image also set its platforms: keep them with it.
+	existingPlacement := existing.Spec.TaskTemplate.Placement
+	if existingPlacement == nil || len(existingPlacement.Platforms) == 0 {
+		return
+	}
+	placement := kit.FromPtr(spec.TaskTemplate.Placement)
+	spec.TaskTemplate.Placement = &mobySwarm.Placement{ //exhaustruct:enforce
+		Constraints: placement.Constraints,
+		Preferences: placement.Preferences,
+		MaxReplicas: placement.MaxReplicas,
+		Platforms:   existingPlacement.Platforms,
 	}
 }
 

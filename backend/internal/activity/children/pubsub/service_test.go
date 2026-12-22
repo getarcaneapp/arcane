@@ -2,9 +2,10 @@ package pubsub
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestSubscribeMarksMissedEventsWhenBufferFull(t *testing.T) {
-	service := NewService(concurrency.NewSignal[string]())
+	service := NewService(concurrency.NewSignal[types.Activity]())
 
 	events, missedEvents, unsubscribe := service.Subscribe("0")
 	defer unsubscribe()
@@ -29,8 +30,24 @@ func TestSubscribeMarksMissedEventsWhenBufferFull(t *testing.T) {
 	require.False(t, missedEvents())
 }
 
+func TestSubscriberClearsRemovedQueueSlots(t *testing.T) {
+	sub := &subscriber{}
+	for range 3 {
+		sub.enqueue(types.ActivityStreamEvent{Type: "message"})
+	}
+	slots := sub.queue
+
+	sub.next()
+	require.Nil(t, slots[0])
+
+	sub.mu.Lock()
+	sub.dropOldestMessageLocked()
+	sub.mu.Unlock()
+	require.Nil(t, slots[2])
+}
+
 func TestSubscriberCoalescesProgressEvents(t *testing.T) {
-	service := NewService(concurrency.NewSignal[string]())
+	service := NewService(concurrency.NewSignal[types.Activity]())
 
 	events, missedEvents, unsubscribe := service.Subscribe("0")
 	defer unsubscribe()
@@ -66,7 +83,7 @@ func TestSubscriberCoalescesProgressEvents(t *testing.T) {
 }
 
 func TestDropsStaleSnapshotAfterTerminalPublish(t *testing.T) {
-	service := NewService(concurrency.NewSignal[string]())
+	service := NewService(concurrency.NewSignal[types.Activity]())
 
 	stale := types.Activity{
 		ID:            "act-1",
@@ -102,4 +119,17 @@ func TestDropsStaleSnapshotAfterTerminalPublish(t *testing.T) {
 		t.Fatalf("stale non-terminal snapshot reached subscriber: %+v", localEvent)
 	case <-time.After(100 * time.Millisecond):
 	}
+}
+
+func TestTerminalPublishExpiresWithoutAnotherCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(concurrency.NewSignal[types.Activity]())
+		require.True(t, service.admit(types.Activity{ID: "act-1", Status: types.ActivityStatusSuccess}))
+		progress := types.Activity{ID: "act-1", Status: types.ActivityStatusRunning}
+
+		time.Sleep(terminalPublishRetention)
+		require.False(t, service.admit(progress))
+		time.Sleep(time.Nanosecond)
+		require.True(t, service.admit(progress))
+	})
 }

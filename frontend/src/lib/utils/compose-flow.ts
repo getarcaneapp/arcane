@@ -10,6 +10,7 @@ import type { Template } from '#lib/types/template.js';
 import type { ProjectEditorLayout } from '#lib/types/user.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
+import { workspaceFileBasename } from '#lib/utils/workspace-files.js';
 
 export type ConvertedDockerRun = {
 	dockerCompose: string;
@@ -42,17 +43,52 @@ export const templateBtnClass = arcaneButtonVariants({
 export const composeTreeSplitProps = {
 	variant: 'gap',
 	handleSize: 12,
-	firstClass: 'flex min-h-0 flex-col',
+	firstClass: 'flex min-h-0 flex-col data-stacked:max-h-[30%] data-stacked:flex-initial',
 	secondClass: 'flex min-h-0 flex-col',
 	minSize: 200,
 	maxSize: 480,
 	minSecondSize: 360,
 	defaultRatio: 0.22,
-	stackBelow: 1024,
+	stackBelow: 'auto',
 	fitFirst: true
 } as const;
 
+// Tab keys are fixed names (compose, env, ...) or `file:<relativePath>`.
+export function composeWorkspaceTabs(keys: string[], fixedNames: Record<string, string>, fixedIconClass: Record<string, string>) {
+	return keys.map((key) => ({
+		key,
+		label: fixedNames[key] ?? workspaceFileBasename(key.slice(5)),
+		title: fixedNames[key] ?? key.slice(5),
+		iconClass: fixedIconClass[key] ?? 'text-muted-foreground',
+		pending: false
+	}));
+}
+
 export type ProjectEditorLayoutMode = Exclude<ProjectEditorLayout, 'auto'>;
+
+export function composeMayRenameManagedVolumes(content: string): boolean {
+	if (!content.trim()) return false;
+	try {
+		const doc = parseDocument(content);
+		if (doc.errors.length > 0) return false;
+		const parsed: unknown = doc.toJS();
+		if (!parsed || typeof parsed !== 'object') return false;
+		const volumes = (parsed as Record<string, unknown>)['volumes'];
+		if (!volumes || typeof volumes !== 'object' || Array.isArray(volumes)) return false;
+
+		return Object.values(volumes).some((value) => {
+			if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
+			const volume = value as Record<string, unknown>;
+			const external = volume['external'];
+			if (external === true || (typeof external === 'object' && external !== null)) return false;
+			if (typeof external === 'string' && external.trim().toLowerCase() === 'true') return false;
+			const name = volume['name'];
+			return typeof name !== 'string' || !name.trim() || /(?:^|[^$])(?:\$\$)*\$(?:[A-Za-z_][A-Za-z0-9_]*|\{)/.test(name);
+		});
+	} catch {
+		return false;
+	}
+}
 
 export function projectEditorLayoutPreference(): ProjectEditorLayout {
 	const value = userStore.current?.preferences?.defaultProjectEditorLayout;

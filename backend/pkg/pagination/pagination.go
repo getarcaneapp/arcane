@@ -4,9 +4,10 @@ import kit "kit.getarcane.app"
 
 type (
 	Params struct {
-		Start     int
-		Limit     int
-		SkipCount bool
+		KnownTotal *int64
+		Start      int
+		Limit      int
+		SkipCount  bool
 	}
 )
 

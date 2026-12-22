@@ -12,6 +12,7 @@
 	import BackupHistoryDialog from '#lib/components/gitops/backup-history-dialog.svelte';
 	import BackupResolveDialog from '#lib/components/gitops/backup-resolve-dialog.svelte';
 	import BackupStateBadge from '#lib/components/gitops/backup-state-badge.svelte';
+	import DriftBadge from '#lib/components/gitops/drift-badge.svelte';
 	import { LifecycleIndicator } from '#lib/components/lifecycle-indicator/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -40,7 +41,7 @@
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl } from '#lib/utils/navigation.js';
@@ -160,17 +161,8 @@
 
 	async function handleDeleteSelected(ids: string[]) {
 		bulkConfirmAndRun({
-			ids,
-			title: m.common_remove_title({ resource: `${ids.length} ${m.resource_sync()}(s)` }),
-			message: m.common_remove_message({ resource: `${ids.length} ${m.resource_sync()}(s)` }),
-			confirmLabel: m.common_remove(),
-			destructive: true,
+			...bulkRemoveOptions(ids, m.resource_sync()),
 			runInEnvironment: (id, environmentId) => gitOpsSyncService.deleteSync(environmentId, id),
-			messages: {
-				success: (count) => m.common_delete_success({ resource: `${count} ${m.resource_sync()}(s)` }),
-				partial: (_success, _total, failed) => m.common_delete_failed({ resource: `${failed} items` }),
-				failure: () => m.common_delete_failed({ resource: `${ids.length} items` })
-			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onItemFailure: (key) => {
 				const sync = syncs.data.find((item) => rowKey(item) === key);
@@ -179,8 +171,7 @@
 			onComplete: async (result) => {
 				if (result.success > 0) await invalidateSyncs();
 			},
-			clearSelection: () => (selectedIds = []),
-			sequential: true
+			clearSelection: () => (selectedIds = [])
 		});
 	}
 
@@ -279,6 +270,11 @@
 			cell: StatusCell
 		},
 		{
+			accessorKey: 'drift',
+			title: m.drift(),
+			cell: DriftCell
+		},
+		{
 			accessorKey: 'lastSyncCommit',
 			title: m.commit(),
 			sortable: true,
@@ -300,6 +296,7 @@
 		{ id: 'composePath', label: m.repository_path(), defaultVisible: true },
 		{ id: 'autoSync', label: m.git_sync_auto_sync(), defaultVisible: true },
 		{ id: 'lastSyncStatus', label: m.git_sync_status(), defaultVisible: true },
+		{ id: 'drift', label: m.drift(), defaultVisible: true },
 		{ id: 'backupState', label: m.backup_state(), defaultVisible: true },
 		{ id: 'lastSyncCommit', label: m.commit(), defaultVisible: false },
 		{ id: 'lastSyncAt', label: m.git_sync_last_sync(), defaultVisible: true }
@@ -337,7 +334,7 @@
 {/snippet}
 
 {#snippet DirectionCell({ item }: { item: SyncRow })}
-	{@const DirectionIcon = directionIcon(item)}
+	{const DirectionIcon = $derived(directionIcon(item))}
 	<span class="inline-flex items-center gap-1.5 text-sm">
 		<DirectionIcon class="size-3.5 text-muted-foreground" />
 		{directionLabel(item)}
@@ -352,10 +349,11 @@
 {/snippet}
 
 {#snippet PathCell({ item }: { item: SyncRow })}
-	{@const path = isBackup(item) ? (item.backupDirectory ?? '') : item.composePath}
-	{@const route = isBackup(item) ? 'tree' : 'blob'}
-	{@const fileUrl =
-		item.repository?.url && path ? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider) : null}
+	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
+	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
+	{const fileUrl = $derived(
+		item.repository?.url && path ? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider) : null
+	)}
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		{#if !path}
@@ -376,8 +374,9 @@
 {/snippet}
 
 {#snippet AutoSyncCell({ item }: { item: SyncRow })}
-	<Badge variant={item.autoSync ? 'blue' : 'gray'} minWidth="20">{item.autoSync ? m.common_enabled() : m.common_disabled()}</Badge
-	>
+	<Badge variant={item.autoSync ? 'blue' : 'gray'} minWidth="20">
+		{item.autoSync ? m.common_enabled() : m.common_disabled()}
+	</Badge>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: SyncRow })}
@@ -394,11 +393,26 @@
 	{/if}
 {/snippet}
 
+{#snippet DriftField(item: SyncRow)}
+	{const allowed = $derived(hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item)))}
+	<DriftBadge
+		sync={item}
+		onRefresh={invalidateSyncs}
+		onSync={allowed && !isLoading.syncing ? () => handlePerformSync(item) : undefined}
+	/>
+{/snippet}
+
+{#snippet DriftCell({ item }: { item: SyncRow })}
+	{#if isBackup(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
+{/snippet}
+
 {#snippet CommitCell({ item }: { item: SyncRow })}
 	{#if item.lastSyncCommit}
-		{@const commitUrl = item.repository?.url
-			? toGitRouteUrl(item.repository.url, 'commit', item.lastSyncCommit, '', item.repository.provider)
-			: null}
+		{const commitUrl = $derived(
+			item.repository?.url
+				? toGitRouteUrl(item.repository.url, 'commit', item.lastSyncCommit, '', item.repository.provider)
+				: null
+		)}
 		<div class="flex min-w-0 items-center gap-1.5">
 			<HashIcon class="size-3.5 shrink-0 text-muted-foreground" />
 			{#if commitUrl}
@@ -422,7 +436,7 @@
 {/snippet}
 
 {#snippet LastSyncCell({ item }: { item: SyncRow })}
-	{@const timestamp = isBackup(item) ? item.lastBackupAt : item.lastSyncAt}
+	{const timestamp = $derived(isBackup(item) ? item.lastBackupAt : item.lastSyncAt)}
 	<span class="text-sm">{timestamp ? formatDateTimeShort(timestamp) : m.common_never()}</span>
 {/snippet}
 
@@ -482,6 +496,15 @@
 				show: mobileFieldVisibility['composePath'] ?? true
 			},
 			{
+				label: m.drift(),
+				getValue: (item: SyncRow) => item,
+				type: 'component' as const,
+				component: DriftField,
+				icon: AlertIcon,
+				iconVariant: 'gray' as const,
+				show: !isBackup(item) && (mobileFieldVisibility['drift'] ?? true)
+			},
+			{
 				label: item.mode === 'bidirectional' ? m.git_sync_status() : m.backup_state(),
 				getValue: (item: SyncRow) => item,
 				type: 'component' as const,
@@ -495,6 +518,20 @@
 	/>
 {/snippet}
 
+{#snippet BackupHistoryItems(item: SyncRow, canResolveItem: boolean)}
+	<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
+		<ClockIcon class="size-4" />
+		{m.history()}
+	</DropdownMenu.Item>
+
+	{#if item.backupState === 'needs_attention' && canResolveItem}
+		<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
+			<AlertIcon class="size-4" />
+			{m.resolve()}
+		</DropdownMenu.Item>
+	{/if}
+{/snippet}
+
 {#snippet RowActions({ item }: { item: SyncRow })}
 	<RowActionsMenu name={item.name}>
 		{#if isBackup(item)}
@@ -503,17 +540,7 @@
 				{m.back_up_now()}
 			</DropdownMenu.Item>
 
-			<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
-				<ClockIcon class="size-4" />
-				{m.history()}
-			</DropdownMenu.Item>
-
-			{#if item.backupState === 'needs_attention' && canPush(item)}
-				<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
-					<AlertIcon class="size-4" />
-					{m.resolve()}
-				</DropdownMenu.Item>
-			{/if}
+			{@render BackupHistoryItems(item, canPush(item))}
 
 			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={!canEditPush(item)}>
 				<SettingsIcon class="size-4" />
@@ -542,17 +569,7 @@
 			</DropdownMenu.Item>
 
 			{#if pushesToGit(item)}
-				<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
-					<ClockIcon class="size-4" />
-					{m.history()}
-				</DropdownMenu.Item>
-
-				{#if item.backupState === 'needs_attention' && canResolve(item)}
-					<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
-						<AlertIcon class="size-4" />
-						{m.resolve()}
-					</DropdownMenu.Item>
-				{/if}
+				{@render BackupHistoryItems(item, canResolve(item))}
 			{/if}
 
 			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={pushesToGit(item) && !canEditPush(item)}>

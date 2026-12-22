@@ -84,9 +84,9 @@
 							</Table.Header>
 							<Table.Body>
 								{#each env.actorTypes as t (t.actorType)}
-									{@const key = `${env.environmentId}:${t.actorType}`}
-									{@const expandable = hasDetails(t)}
-									{@const open = expandable && expanded.has(key)}
+									{const key = $derived(`${env.environmentId}:${t.actorType}`)}
+									{const expandable = $derived(hasDetails(t))}
+									{const open = $derived(expandable && expanded.has(key))}
 									<Table.Row
 										variant={expandable ? 'default' : 'static'}
 										data-expanded={open ? true : undefined}
@@ -105,8 +105,9 @@
 										<Table.Cell>
 											<span class="tabular-nums">
 												{t.activeActors}{#if t.concurrencyLimit > 0}<span class="text-muted-foreground">
-														/ {m.common_limit()} {t.concurrencyLimit}</span
-													>{/if}
+														/ {m.common_limit()}
+														{t.concurrencyLimit}
+													</span>{/if}
 											</span>
 										</Table.Cell>
 										{#each [t.storedStates, t.pendingAlarms, t.pendingJobs, t.leasedAlarms, t.completedJobs] as value, i (i)}
@@ -158,9 +159,9 @@
 			{#each t.instances as instance (instance.actorId)}
 				<li class="flex items-baseline gap-3 py-1 pl-3 text-xs">
 					<span class="font-medium">{instance.name || instance.actorId.slice(0, 12)}</span>
-					<span class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground" title={instance.actorId}
-						>{instance.actorId}</span
-					>
+					<span class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground" title={instance.actorId}>
+						{instance.actorId}
+					</span>
 					<span class="shrink-0 text-2xs text-muted-foreground tabular-nums">
 						{m.common_started()}
 						<span class="text-foreground">{formatTime(instance.activatedAt)}</span>

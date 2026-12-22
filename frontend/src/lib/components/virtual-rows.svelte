@@ -19,8 +19,8 @@
 
 <div class={cn('relative h-(--total-height)', className)} style={`--total-height: ${virtualizer.totalSize}px`}>
 	{#each virtualizer.virtualItems as virtualItem (virtualItem.key)}
-		{@const item = rows[virtualItem.index]}
-		{#if item}
+		{const item = $derived(rows[virtualItem.index])}
+		{#if item != null}
 			<div
 				class="absolute top-0 left-0 w-full translate-y-(--row-start)"
 				style={`--row-start: ${virtualItem.start}px`}

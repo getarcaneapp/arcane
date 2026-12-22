@@ -19,12 +19,12 @@ import (
 
 	"kit.getarcane.app/docker/streams/agg"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/version"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	versionInternal "getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -35,19 +35,19 @@ import (
 type (
 	StreamParams struct {
 		API                huma.API
-		ActivityHandler    *activity.ActivityHandler
-		EnvironmentHandler *environment.EnvironmentHandler
-		EventService       *event.EventService
-		VersionService     *version.VersionService
-		SystemService      *system.SystemService
+		ActivityHandler    *activityInternal.ActivityHandler
+		EnvironmentHandler *environmentInternal.EnvironmentHandler
+		EventService       *eventInternal.EventService
+		VersionService     *versionInternal.VersionService
+		SystemService      *systemInternal.SystemService
 	}
 
 	StreamHandler struct {
-		events      *event.EventService
-		activity    *activity.ActivityHandler
-		environment *environment.EnvironmentHandler
-		version     *version.VersionService
-		system      *system.SystemService
+		events      *eventInternal.EventService
+		activity    *activityInternal.ActivityHandler
+		environment *environmentInternal.EnvironmentHandler
+		version     *versionInternal.VersionService
+		system      *systemInternal.SystemService
 	}
 
 	StreamClientInput struct {
@@ -167,7 +167,7 @@ func (h *StreamHandler) StreamClient(ctx context.Context, input *StreamClientInp
 		}
 		activityPerms := streamChannelConditions.Required("channels", types.StreamChannelActivities)
 		if !slices.ContainsFunc(activityPerms, func(perm string) bool {
-			return !ps.Allows(perm, environment.LocalEnvironmentID)
+			return !ps.Allows(perm, environmentInternal.LocalEnvironmentID)
 		}) {
 			producers = append(producers, forwardStreamChannel(
 				types.StreamChannelActivities, wrapActivity,
@@ -218,7 +218,7 @@ func (h *StreamHandler) StreamClient(ctx context.Context, input *StreamClientInp
 	}
 
 	if requested[types.StreamChannelUpgrade] && !slices.ContainsFunc(streamChannelConditions.Required("channels", types.StreamChannelUpgrade), func(perm string) bool {
-		return !ps.Allows(perm, environment.LocalEnvironmentID)
+		return !ps.Allows(perm, environmentInternal.LocalEnvironmentID)
 	}) {
 		producers = append(producers, forwardStreamChannel(
 			types.StreamChannelUpgrade,

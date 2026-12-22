@@ -5,12 +5,12 @@ import (
 	"time"
 
 	kit "kit.getarcane.app"
-	acfstypes "kit.getarcane.app/acfs/types"
+	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/types/v3"
 )
 
-func EntryFromACFS(entry acfstypes.Entry, maxFileSizeBytes int64) types.WorkspaceFileEntry {
+func EntryFromACFS(entry acfs.Entry, maxFileSizeBytes int64) types.WorkspaceFileEntry {
 	readOnlyReason := func() string {
 		switch {
 		case entry.IsDirectory:

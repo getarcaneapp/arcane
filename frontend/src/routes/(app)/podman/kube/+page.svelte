@@ -11,19 +11,18 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { ArrowDownIcon, ArrowLeftIcon, CloseIcon, LayersIcon, TerminalIcon, TrashIcon } from '#lib/icons/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
+	import { ArrowLeftIcon, CloseIcon, LayersIcon, TerminalIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanKubeGenerateSourcesQuery, podmanKubeNetworksQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
 	import { type KubeGenerateType, PODMAN_KUBE_GENERATE_TYPES } from '#lib/types/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { templateBtnClass } from '#lib/utils/compose-flow.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
@@ -38,6 +37,9 @@
 	const environmentId = $derived(destinationEnvironmentId(picked, 'podman-kube:create', podmanEnvs));
 
 	let yaml = $state('');
+	// YAML that was last generated or played, so leaving loses nothing new.
+	let settledYaml = $state('');
+	useUnsavedChangesGuard(() => yaml.trim() !== '' && yaml !== settledYaml);
 	let start = $state(true);
 	let replace = $state(false);
 	let generateOpen = $state(false);
@@ -91,11 +93,12 @@
 			return;
 		}
 		const targetId = environmentId;
+		const playYaml = yaml;
 		loading.play = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
 				podmanService.kubePlay(
-					{ yaml, start, replace, networks: selection.networks.length > 0 ? selection.networks : undefined },
+					{ yaml: playYaml, start, replace, networks: selection.networks.length > 0 ? selection.networks : undefined },
 					targetId
 				)
 			),
@@ -105,6 +108,7 @@
 				if ((report.pods ?? []).some((pod) => (pod.containerErrors ?? []).length > 0)) {
 					toast.error(m.podman_kube_play_partial({ count: report.pods?.length ?? 0 }));
 				} else {
+					settledYaml = playYaml;
 					toast.success(m.podman_kube_play_success({ count: report.pods?.length ?? 0 }));
 				}
 				await invalidatePods(targetId);
@@ -156,11 +160,22 @@
 		});
 	}
 
-	async function handleGenerate() {
+	function handleGenerate() {
 		if (selection.generateNames.length === 0) {
 			toast.error(m.common_field_required({ field: m.podman_kube_generate_names() }));
 			return;
 		}
+		if (!yaml.trim()) {
+			return generate();
+		}
+		openConfirmDialog({
+			title: m.replace_yaml_title(),
+			message: m.replace_yaml_description(),
+			confirm: { label: m.replace(), destructive: true, action: generate }
+		});
+	}
+
+	async function generate() {
 		const targetId = environmentId;
 		loading.generate = true;
 		await handleApiResultWithCallbacks({
@@ -175,6 +190,7 @@
 			onSuccess: (response) => {
 				if (targetId !== environmentId) return;
 				yaml = response.yaml;
+				settledYaml = response.yaml;
 				generateOpen = false;
 			}
 		});
@@ -238,51 +254,26 @@
 						permission="podman-kube:create"
 						environments={podmanEnvs}
 					/>
-					<ButtonGroup.Root>
+					{#if hasPermission('podman-kube:delete', environmentId) && yaml.trim()}
 						<ArcaneButton
-							action="deploy"
+							action="base"
 							tone="ghost"
-							class={`${templateBtnClass} gap-2 rounded-r-none`}
-							customLabel={m.podman_kube_play()}
-							onclick={handlePlay}
-							loading={loading.play}
-							disabled={loading.play || loading.down || !yaml.trim()}
+							icon={TrashIcon}
+							customLabel={m.common_down()}
+							onclick={handleDown}
+							loading={loading.down}
+							disabled={loading.play || loading.down}
 						/>
-						{#if hasAnyPermission(['podman-kube:read', 'podman-kube:delete'], environmentId)}
-							<DropdownMenu.Root>
-								<DropdownMenu.Trigger>
-									{#snippet child({ props })}
-										<ArcaneButton
-											{...props}
-											action="base"
-											tone="ghost"
-											class={`${templateBtnClass} -ml-px rounded-l-none px-2`}
-											icon={ArrowDownIcon}
-										/>
-									{/snippet}
-								</DropdownMenu.Trigger>
-								<DropdownMenu.Content align="end" class="min-w-55">
-									<DropdownMenu.Group>
-										{#if hasPermission('podman-kube:read', environmentId)}
-											<DropdownMenu.Item disabled={loading.play || loading.down} onclick={() => (generateOpen = true)}>
-												<TerminalIcon class="size-4" />
-												{m.podman_kube_generate()}
-											</DropdownMenu.Item>
-										{/if}
-										{#if hasPermission('podman-kube:read', environmentId) && hasPermission('podman-kube:delete', environmentId)}
-											<DropdownMenu.Separator />
-										{/if}
-										{#if hasPermission('podman-kube:delete', environmentId)}
-											<DropdownMenu.Item disabled={loading.play || loading.down || !yaml.trim()} onclick={handleDown}>
-												<TrashIcon class="size-4" />
-												{m.common_down()}
-											</DropdownMenu.Item>
-										{/if}
-									</DropdownMenu.Group>
-								</DropdownMenu.Content>
-							</DropdownMenu.Root>
-						{/if}
-					</ButtonGroup.Root>
+					{/if}
+					<ArcaneButton
+						action="deploy"
+						tone="ghost"
+						class={`${templateBtnClass} gap-2`}
+						customLabel={m.podman_kube_play()}
+						onclick={handlePlay}
+						loading={loading.play}
+						disabled={loading.play || loading.down || !yaml.trim()}
+					/>
 				</div>
 			{/if}
 		</div>
@@ -309,6 +300,17 @@
 						updateSelection({ networks: value })
 					)}
 				</div>
+				{#if hasPermission('podman-kube:read', environmentId)}
+					<ArcaneButton
+						action="base"
+						tone="outline"
+						size="sm"
+						icon={TerminalIcon}
+						customLabel={m.podman_kube_generate()}
+						disabled={loading.play || loading.down}
+						onclick={() => (generateOpen = true)}
+					/>
+				{/if}
 			</div>
 
 			{#if selection.resultLines.length > 0}

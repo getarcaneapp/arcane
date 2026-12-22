@@ -267,11 +267,19 @@ func RestoreLayout(projectMounts []mobyMount.Mount, parts []RestorePart, capture
 			continue
 		}
 		restored[part.Snapshot] = part.Target
-		mounts = append(mounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: part.Target, Target: path.Join(RestoreRoot, "volumes", part.Snapshot)})
+		kind := mobyMount.TypeVolume
+		if path.IsAbs(part.Target) {
+			if part.Key != part.Target || part.Snapshot != part.Target {
+				return mobyMount.Mount{}, RestoreOptions{}, common.Classify(common.ErrValidation, errors.New("bind mounts can only be restored in place"))
+			}
+			kind = mobyMount.TypeBind
+		}
+		mounts = append(mounts, mobyMount.Mount{Type: kind, Source: part.Target, Target: path.Join(RestoreRoot, "volumes", SnapshotDirectory(part.Snapshot))})
 	}
 	for _, name := range captured {
 		if _, ok := restored[name]; !ok {
-			globs = append(globs, "!/volumes/"+name, "!/volumes/"+name+"/**")
+			dir := SnapshotDirectory(name)
+			globs = append(globs, "!/volumes/"+dir, "!/volumes/"+dir+"/**")
 		}
 	}
 	if len(mounts) == 0 {

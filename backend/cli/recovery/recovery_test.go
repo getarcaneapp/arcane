@@ -7,16 +7,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyMount "github.com/moby/moby/api/types/mount"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/backup"
+	mobyMount "github.com/moby/moby/api/types/mount"
+
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/types/v3"
 )
 
@@ -27,16 +28,16 @@ func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, string)
 	require.NoError(t, err)
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&system.SystemBackupRun{}, &activity.Activity{}, &settings.SettingVariable{}, &backup.SystemBackupRecoveryConfig{}))
-	require.NoError(t, db.Create(&settings.SettingVariable{Key: "projectsDirectory", Value: "/app/data/projects"}).Error)
+	require.NoError(t, db.AutoMigrate(&systemInternal.SystemBackupRun{}, &activityInternal.Activity{}, &settingsInternal.SettingVariable{}, &backupInternal.SystemBackupRecoveryConfig{}))
+	require.NoError(t, db.Create(&settingsInternal.SettingVariable{Key: "projectsDirectory", Value: "/app/data/projects"}).Error)
 	for i, id := range runIDs {
-		require.NoError(t, db.Create(&system.SystemBackupRun{
+		require.NoError(t, db.Create(&systemInternal.SystemBackupRun{
 			ID: id, CreatedAt: time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC),
-			Status: system.SystemBackupStatusRunning,
+			Status: systemInternal.SystemBackupStatusRunning,
 		}).Error)
 	}
 	resourceType := "system_backup"
-	require.NoError(t, db.Create(&activity.Activity{
+	require.NoError(t, db.Create(&activityInternal.Activity{
 		ID: "activity-1", EnvironmentID: "0", Type: types.ActivityTypeResourceAction,
 		Status: types.ActivityStatusRunning, ResourceType: &resourceType,
 		StartedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
@@ -49,7 +50,7 @@ func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, string)
 
 func TestFinalizeRestoredBackup(t *testing.T) {
 	databaseURL, dsn := newRestoredDatabaseForTest(t, "older", "selected")
-	recoveryKey, err := backup.GenerateRecoveryKey()
+	recoveryKey, err := backupInternal.GenerateRecoveryKey()
 	require.NoError(t, err)
 
 	require.NoError(t, finalizeRestoredBackup(t.Context(), map[string]string{
@@ -69,32 +70,32 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	var selected, older, safety system.SystemBackupRun
+	var selected, older, safety systemInternal.SystemBackupRun
 	require.NoError(t, db.First(&selected, "id = ?", "selected").Error)
-	require.Equal(t, system.SystemBackupStatusSucceeded, selected.Status)
+	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, selected.Status)
 	require.EqualValues(t, 1234, selected.Size)
 	require.Equal(t, "snapshot-1", selected.RemoteSnapshotID)
 	require.Equal(t, "destination-1", selected.S3DestinationID)
 	require.NoError(t, db.First(&older, "id = ?", "older").Error)
-	require.Equal(t, system.SystemBackupStatusRunning, older.Status)
+	require.Equal(t, systemInternal.SystemBackupStatusRunning, older.Status)
 	require.NoError(t, db.First(&safety, "id = ?", "safety").Error)
-	require.Equal(t, system.SystemBackupStatusSucceeded, safety.Status)
-	require.Equal(t, system.SystemBackupTriggerSafety, safety.Trigger)
+	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, safety.Status)
+	require.Equal(t, systemInternal.SystemBackupTriggerSafety, safety.Trigger)
 	require.Equal(t, "safety-snapshot", safety.LocalSnapshotID)
 	require.EqualValues(t, 4321, safety.Size)
-	var entry activity.Activity
+	var entry activityInternal.Activity
 	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
 	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
-	var projectsSetting settings.SettingVariable
+	var projectsSetting settingsInternal.SettingVariable
 	require.NoError(t, db.First(&projectsSetting, "key = ?", "projectsDirectory").Error)
 	require.Equal(t, "/srv/projects", projectsSetting.Value)
-	var projectsDirectories settings.SettingVariable
+	var projectsDirectories settingsInternal.SettingVariable
 	require.NoError(t, db.First(&projectsDirectories, "key = ?", "projectsDirectories").Error)
 	require.JSONEq(t, `[{"path":"/srv/more","enabled":true}]`, projectsDirectories.Value)
-	var discoveryPending settings.SettingVariable
-	require.NoError(t, db.First(&discoveryPending, "key = ?", backup.ProjectDiscoveryPendingKey).Error)
+	var discoveryPending settingsInternal.SettingVariable
+	require.NoError(t, db.First(&discoveryPending, "key = ?", backupInternal.ProjectDiscoveryPendingKey).Error)
 	require.Equal(t, "true", discoveryPending.Value)
-	storedKey, err := backup.NewRecoveryKeyStore(&database.DB{DB: db}).Get(t.Context(), backup.RecoveryKeyConfigID)
+	storedKey, err := backupInternal.NewRecoveryKeyStore(&database.DB{DB: db}).Get(t.Context(), backupInternal.RecoveryKeyConfigID)
 	require.NoError(t, err)
 	require.Equal(t, recoveryKey, storedKey)
 }
@@ -109,10 +110,10 @@ func TestFinalizeRestoredBackupInternalFallsBackForLegacyManifest(t *testing.T) 
 
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	var newest system.SystemBackupRun
+	var newest systemInternal.SystemBackupRun
 	require.NoError(t, db.First(&newest, "id = ?", "newest").Error)
-	require.Equal(t, system.SystemBackupStatusSucceeded, newest.Status)
-	var entry activity.Activity
+	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, newest.Status)
+	var entry activityInternal.Activity
 	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
 	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
 }
@@ -137,7 +138,7 @@ func stagedRestoreRequest(data string) types.RecoveryRestoreRequest {
 		return types.RecoveryRestoreStage{
 			Swap: &types.RecoveryRestoreSwap{Directory: data, ID: snapshotID, Preserve: []string{"projects"}},
 			Target: types.RecoveryRestoreTarget{
-				Path:   "/restore/" + backup.SwapStagingPrefix + snapshotID,
+				Path:   "/restore/" + backupInternal.SwapStagingPrefix + snapshotID,
 				Mounts: []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: "arcane-data", Target: "/restore"}},
 			},
 			SnapshotID: snapshotID,
@@ -164,13 +165,13 @@ func TestRestoreDataInternalSkipsRollbackWhenTheSwapChangesNothing(t *testing.T)
 	restarts := 0
 	err := restoreData(t.Context(), stagedRestoreRequest(data), func(_ context.Context, stage types.RecoveryRestoreStage) error {
 		restored = append(restored, stage.SnapshotID)
-		staging := filepath.Join(data, backup.SwapStagingPrefix+stage.SnapshotID)
+		staging := filepath.Join(data, backupInternal.SwapStagingPrefix+stage.SnapshotID)
 		require.NoError(t, os.MkdirAll(staging, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(staging, "arcane.db"), []byte("restored"), 0o600))
 		return os.Chmod(data, 0o500)
-	}, countingArcane(&restarts))
+	}, countingArcane(&restarts), nil)
 
-	require.ErrorIs(t, err, backup.ErrSwapNotApplied)
+	require.ErrorIs(t, err, backupInternal.ErrSwapNotApplied)
 	require.ErrorContains(t, err, "nothing was restored")
 	require.Equal(t, []string{"restore"}, restored)
 	require.Equal(t, 1, restarts)
@@ -189,10 +190,10 @@ func TestRestoreDataInternalSwapsStagedRestoreAroundProjects(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(data, "arcane.db"), []byte("live"), 0o600))
 	restarts := 0
 	err := restoreData(t.Context(), stagedRestoreRequest(data), func(_ context.Context, stage types.RecoveryRestoreStage) error {
-		staging := filepath.Join(data, backup.SwapStagingPrefix+stage.SnapshotID)
+		staging := filepath.Join(data, backupInternal.SwapStagingPrefix+stage.SnapshotID)
 		require.NoError(t, os.MkdirAll(staging, 0o700))
 		return os.WriteFile(filepath.Join(staging, "arcane.db"), []byte("restored"), 0o600)
-	}, countingArcane(&restarts))
+	}, countingArcane(&restarts), nil)
 
 	require.NoError(t, err)
 	require.Zero(t, restarts)

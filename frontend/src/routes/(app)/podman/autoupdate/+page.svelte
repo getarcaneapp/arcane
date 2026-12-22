@@ -2,17 +2,18 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { AlertIcon, InfoIcon, UpdateIcon } from '#lib/icons/index.js';
+	import { AlertIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { PodmanAutoUpdateMode, PodmanAutoUpdateResult } from '#lib/types/podman.js';
+	import type { PodmanAutoUpdateMode, PodmanAutoUpdateOptions, PodmanAutoUpdateResult } from '#lib/types/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { actionEnvironments, settleAcrossEnvironments } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
@@ -49,14 +50,24 @@
 		}
 	}
 
-	async function handleRun() {
+	function handleRun() {
+		const preview = hasRest && dryRun;
+		const targets = runnableEnvs.filter((env) => !preview || modeOf(env.id) === 'rest');
+		const options = { dryRun: preview, rollback };
+		if (preview) return runAutoUpdate(targets, options);
+		openConfirmDialog({
+			title: m.podman_autoupdate_run(),
+			message: m.run_auto_update_confirm({ agents: targets.map((env) => env.name).join(', ') }),
+			confirm: { label: m.podman_autoupdate_run(), action: () => runAutoUpdate(targets, options) }
+		});
+	}
+
+	async function runAutoUpdate(targets: EnvironmentRef[], options: PodmanAutoUpdateOptions) {
 		running = true;
+		results = [];
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
-				settleAcrossEnvironments(
-					runnableEnvs.filter((env) => !dryRun || modeOf(env.id) === 'rest'),
-					(id) => podmanService.runAutoUpdate(modeOf(id) === 'rest' ? { dryRun, rollback } : {}, id)
-				)
+				settleAcrossEnvironments(targets, (id) => podmanService.runAutoUpdate(modeOf(id) === 'rest' ? options : {}, id))
 			),
 			message: m.podman_autoupdate_failed(),
 			setLoadingState: (value) => (running = value),
@@ -81,6 +92,7 @@
 			<EmptyState icon={UpdateIcon} title={m.common_unavailable()} description={m.podman_autoupdate_unavailable()} />
 		{:else}
 			<div class="space-y-4">
+				<p class="text-sm text-muted-foreground">{m.podman_autoupdate_subtitle()}</p>
 				<div class="overflow-x-auto rounded-lg border">
 					<Table.Root aria-label={m.auto_update()}>
 						<Table.Header>
@@ -93,8 +105,8 @@
 						</Table.Header>
 						<Table.Body>
 							{#each podmanEnvs as env (env.id)}
-								{@const status = data.podmanStatuses[env.id]}
-								{@const mode = modeOf(env.id)}
+								{const status = $derived(data.podmanStatuses[env.id])}
+								{const mode = $derived(modeOf(env.id))}
 								<Table.Row>
 									<Table.Cell>{env.name}</Table.Cell>
 									<Table.Cell><span class="font-mono text-xs">{status?.version ?? ''}</span></Table.Cell>
@@ -102,7 +114,7 @@
 										<Badge variant={mode === 'unavailable' ? 'gray' : 'green'} size="sm">{modeLabel(mode)}</Badge>
 									</Table.Cell>
 									<Table.Cell>
-										<span class="text-xs text-muted-foreground">
+										<span class="block min-w-48 text-xs whitespace-normal text-muted-foreground">
 											{#if mode === 'unavailable'}
 												{status?.systemdReason || m.podman_autoupdate_unavailable()}
 											{:else if mode === 'rest'}
@@ -131,7 +143,7 @@
 						{/if}
 						<ArcaneButton
 							action="update"
-							customLabel={m.podman_autoupdate_run()}
+							customLabel={hasRest && dryRun ? m.preview_updates() : m.podman_autoupdate_run()}
 							onclick={handleRun}
 							loading={running}
 							disabled={running}
@@ -143,14 +155,16 @@
 					<DetailSection title={environment.name} icon={UpdateIcon}>
 						<div class="space-y-4">
 							{#if result.unit}
-								<DetailSection title={m.podman_unit()} icon={InfoIcon}>
-									<KeyValueGrid>
-										<KeyValueCard label={m.podman_unit()}>{result.unit.name}</KeyValueCard>
-										<KeyValueCard label={m.podman_unit_active_state()}>
+								<KeyValueGrid>
+									<KeyValueCard label={m.podman_unit()}>{result.unit.name}</KeyValueCard>
+									<KeyValueCard label={m.common_status()}>
+										{#if !result.errors?.length && result.unit.activeState === 'inactive' && result.unit.subState === 'dead'}
+											<Badge variant="green" size="sm">{m.completed()}</Badge>
+										{:else}
 											{result.unit.activeState} ({result.unit.subState})
-										</KeyValueCard>
-									</KeyValueGrid>
-								</DetailSection>
+										{/if}
+									</KeyValueCard>
+								</KeyValueGrid>
 							{/if}
 
 							{#if (result.reports ?? []).length > 0}

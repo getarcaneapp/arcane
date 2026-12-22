@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 var (
@@ -20,6 +20,7 @@ var (
 		"ARCANE_ACTOR_PORT",
 		"ARCANE_ADMIN_STATIC_API_KEY",
 		"ARCANE_AGENT",
+		"ARCANE_AGENT_LISTEN",
 		"ARCANE_AGENT_MTLS_ASSETS_DIR",
 		"ARCANE_AGENT_MTLS_CA_FILE",
 		"ARCANE_AGENT_MTLS_CERT_FILE",
@@ -29,10 +30,10 @@ var (
 		"ARCANE_AGENT_RECONNECT_INTERVAL",
 		"ARCANE_AGENT_TOKEN",
 		"ARCANE_AGENT_TRANSPORT",
+		"ARCANE_AGENT_URL",
 		"ARCANE_ALLOW_CLI_MFA_RESET",
 		"ARCANE_ALLOW_CLI_PASSWORD_RESET",
 		"ARCANE_ALLOW_DOWNGRADE",
-		"ARCANE_APNS_KEY_ALGORITHM",
 		"ARCANE_APNS_RELAY_URL",
 		"ARCANE_APP_URL",
 		"ARCANE_AUTO_LOGIN_PASSWORD",
@@ -99,11 +100,18 @@ var (
 		"autoUpdateMode",
 		"avatarMaxUploadSizeMb",
 		"baseServerUrl",
+		"buildDefaultNoCache",
+		"buildDefaultPlatforms",
+		"buildDefaultPull",
 		"buildHistoryRetentionDays",
 		"buildProvider",
 		"buildTimeout",
 		"buildsDirectory",
+		"composeHistoryLimit",
 		"containerOperationTimeout",
+		"containerStatsEnabled",
+		"dashboardDiskCriticalPercent",
+		"dashboardDiskWarningPercent",
 		"defaultDeployPullPolicy",
 		"defaultShell",
 		"deployWaitTimeout",
@@ -113,6 +121,7 @@ var (
 		"diskUsagePath",
 		"dockerApiTimeout",
 		"dockerClientRefreshInterval",
+		"dockerDiskUsageEnabled",
 		"dockerHost",
 		"dockerImagePullTimeout",
 		"enableGravatar",
@@ -135,8 +144,13 @@ var (
 		"hstsEnabled",
 		"http2ReceiveWindowMb",
 		"httpClientTimeout",
+		"imageAutoPatchApproval",
+		"imageAutoPatchDeploy",
 		"imageAutoPatchEnabled",
 		"imageAutoPatchInterval",
+		"imageAutoPatchProjects",
+		"imageAutoPatchRefresh",
+		"imageAutoPatchSources",
 		"imageEventWatcherEnabled",
 		"imageOperationTimeout",
 		"imagePatchAllPlatforms",
@@ -166,6 +180,15 @@ var (
 		"lifecycleMaxTimeoutSec",
 		"maxConcurrentActivities",
 		"maxImageUploadSize",
+		"metricsAlertCpuPercent",
+		"metricsAlertCpuTemperature",
+		"metricsAlertDiskPercent",
+		"metricsAlertDurationMinutes",
+		"metricsAlertMemoryPercent",
+		"metricsAlertsEnabled",
+		"metricsEnabled",
+		"metricsRetentionDays",
+		"metricsSampleInterval",
 		"networkOperationTimeout",
 		"notificationsIncludeReleaseLinks",
 		"oidcAuthorizationEndpoint",
@@ -196,7 +219,10 @@ var (
 		"projectWorkspaceMaxFileSizeMb",
 		"projectsDirectories",
 		"projectsDirectory",
+		"providerRefreshEnabled",
+		"providerRefreshInterval",
 		"proxyRequestTimeout",
+		"pruneAfterUpdating",
 		"pruneBuildCacheMode",
 		"pruneBuildCacheUntil",
 		"pruneContainerMode",
@@ -210,10 +236,13 @@ var (
 		"registryTimeout",
 		"scheduledPruneEnabled",
 		"scheduledPruneInterval",
+		"scimEnabled",
 		"swarmOperationTimeout",
 		"swarmStackSourcesDirectory",
 		"templatesDirectory",
+		"toolsImageAlwaysPull",
 		"toolsImageRegistry",
+		"toolsImageVersion",
 		"trivyConcurrentScanContainers",
 		"trivyConfig",
 		"trivyCpuLimit",
@@ -440,7 +469,7 @@ func sortedCategoryEnvPairs(entries []SettingEntry) []string {
 }
 
 func countDocumentedSettings() int {
-	settingsType := reflect.TypeFor[settings.Settings]()
+	settingsType := reflect.TypeFor[settingsInternal.Settings]()
 	count := 0
 
 	for field := range settingsType.Fields() {

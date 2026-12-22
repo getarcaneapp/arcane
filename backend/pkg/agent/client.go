@@ -15,7 +15,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/coder/websocket"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -287,7 +287,10 @@ func (c *TunnelClient) serveTunnelSession(ctx context.Context, conn TunnelConnec
 			TunnelCapabilityForwardedGlobalAdmin,
 			tunnelCapabilityProjectTransferV1,
 			TunnelCapabilityProjectTransfer,
+			tunnelCapabilityProjectLogResume,
 			TunnelCapabilityDiagnosticsProfiling,
+			TunnelCapabilityVolumeContainerNames,
+			TunnelCapabilityBuiltinVariables,
 			tunnelCapabilityMuxWindowPrefix + strconv.Itoa(streamWindowMiB),
 			tunnelCapabilityReadinessLease,
 		},

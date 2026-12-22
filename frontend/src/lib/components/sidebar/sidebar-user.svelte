@@ -6,7 +6,7 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
-	import { LogoutIcon, SettingsIcon, UserIcon } from '#lib/icons/index.js';
+	import { EditIcon, LogoutIcon, SettingsIcon, UserIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { User } from '#lib/types/user.js';
@@ -108,6 +108,11 @@
 					>
 						<SettingsIcon class="size-4 shrink-0 text-muted-foreground" />
 						<span>{m.account_preferences()}</span>
+					</DropdownMenu.Item>
+
+					<DropdownMenu.Item onSelect={() => (sidebar.editing = true)}>
+						<EditIcon class="size-4 shrink-0 text-muted-foreground" />
+						<span>{m.customize_sidebar()}</span>
 					</DropdownMenu.Item>
 
 					{#if !autoLoginEnabled}

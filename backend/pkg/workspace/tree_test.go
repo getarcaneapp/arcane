@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/types/v3"
 )
@@ -234,9 +234,9 @@ func TestApplyWorkspaceFileChanges_MovesProjectPaths(t *testing.T) {
 	}, nil, Options{ProtectedFiles: testProtectedFiles})
 	require.NoError(t, err)
 
-	assert.NoFileExists(t, filepath.Join(projectDir, "config", "app.yaml"))
+	assert.FileNotExists(t, filepath.Join(projectDir, "config", "app.yaml"))
 	assert.FileExists(t, filepath.Join(projectDir, "archive", "app.yaml"))
-	assert.NoDirExists(t, filepath.Join(projectDir, "config", "nested"))
+	assert.DirNotExists(t, filepath.Join(projectDir, "config", "nested"))
 	assert.FileExists(t, filepath.Join(projectDir, "nested", "child.txt"))
 }
 

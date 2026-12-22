@@ -11,11 +11,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/containerd/errdefs"
+
 	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -23,12 +23,12 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/docker"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -37,7 +37,7 @@ import (
 type (
 	Service struct {
 		dockerService *dockerInternal.DockerClientService
-		imageService  *image.ImageService
+		imageService  *imageInternal.ImageService
 	}
 )
 
@@ -50,9 +50,7 @@ const (
 	LifecycleStatusTimeout      = "timeout"
 )
 
-var lifecycleEnvKeyRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-func New(dockerService *dockerInternal.DockerClientService, imageService *image.ImageService) *Service {
+func New(dockerService *dockerInternal.DockerClientService, imageService *imageInternal.ImageService) *Service {
 	return &Service{
 		dockerService: dockerService,
 		imageService:  imageService,
@@ -114,7 +112,7 @@ func ParseKeyValueEnv(stdout string) (map[string]string, error) {
 		if !found || key == "" {
 			return nil, fmt.Errorf("line %d: expected KEY=VALUE, got %q", lineNum, line)
 		}
-		if !lifecycleEnvKeyRegex.MatchString(key) {
+		if !projects.EnvKeyPattern.MatchString(key) {
 			return nil, fmt.Errorf("line %d: invalid env key %q", lineNum, key)
 		}
 		env[key] = value
@@ -140,7 +138,7 @@ func (s *Service) RunScript(
 	if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, runnerImage)
 	}); inspectErr != nil {
-		if pullErr := s.imageService.Pull(ctx, image.PullRequest{
+		if pullErr := s.imageService.Pull(ctx, imageInternal.PullRequest{
 			Ref:      runnerImage,
 			Progress: io.Discard,
 			User:     actor,
@@ -296,11 +294,11 @@ func ValidateScriptPath(ctx context.Context, projectPath, scriptPath string) err
 	if err != nil {
 		return fmt.Errorf("resolve script path: %w", err)
 	}
-	if !projects.IsSafeSubdirectory(absProject, absScript) {
+	if !paths.IsSafeSubdirectory(absProject, absScript) {
 		return fmt.Errorf("script path %q escapes project directory", scriptPath)
 	}
 
-	entry, err := acfs.Root{Path: absProject}.Stat(ctx, "/"+filepath.ToSlash(scriptPath), acfstypes.StatOptions{})
+	entry, err := acfs.Root{Path: absProject}.Stat(ctx, "/"+filepath.ToSlash(scriptPath), acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			// The runner image's user may read a path Arcane's uid cannot traverse (#3373); let the run surface real problems.

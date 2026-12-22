@@ -5,8 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
@@ -31,7 +29,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/fs/atomic"
@@ -48,6 +45,7 @@ const (
 	generatedClientMTLSSubdir   = "clients"
 	generatedMTLSCACertFileName = "ca.crt"
 	generatedMTLSCAKeyFileName  = "ca.key"
+	generatedMTLSLegacyCAName   = "ca-legacy.crt"
 	generatedMTLSClientCertName = "agent.crt"
 	generatedMTLSClientKeyName  = "agent.key"
 	generatedMTLSPendingKeyName = "agent.key.pending"
@@ -88,7 +86,10 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	if m.Mode == MTLSModeDisabled {
 		return nil, nil
 	}
-	if m.CAFile == "" {
+	var legacy *x509.Certificate
+	// A configured path to the Arcane-managed CA is migrated here too, before the pool is built.
+	generated := m.UsesGeneratedCA(ctx)
+	if generated {
 		assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
 		if err != nil {
 			return nil, err
@@ -96,6 +97,10 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 		if _, _, caErr := ensureManagerCA(ctx, assetsDir); caErr != nil {
 			return nil, caErr
 		}
+		if legacy, err = m.refreshLegacyCA(ctx, assetsDir); err != nil {
+			return nil, err
+		}
+		m.legacyCA.Store(legacy)
 		m.MTLSConfig = MTLSConfig{
 			Mode:       m.Mode,
 			CAFile:     filepath.Join(assetsDir, generatedMTLSCACertFileName),
@@ -112,12 +117,75 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	if err := appendCAFile(ctx, caPool, m.CAFile); err != nil {
 		return nil, fmt.Errorf("failed to load agent mTLS CA file: %w", err)
 	}
+	if legacy != nil {
+		caPool.AddCert(legacy)
+	}
 	// Agents enroll before owning a certificate, so even "required" mode verifies only given certificates.
-	return &tls.Config{
+	server := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		ClientAuth: tls.VerifyClientCertIfGiven,
 		ClientCAs:  caPool,
-	}, nil
+	}
+	if generated && legacy == nil {
+		// Browsers can abort WebSocket handshakes on a client certificate prompt.
+		// Only ML-DSA-87 clients can present a certificate from this CA.
+		server.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if slices.Contains(hello.SignatureSchemes, tls.MLDSA87) {
+				return nil, nil
+			}
+			web := server.Clone()
+			web.ClientAuth = tls.NoClientCert
+			web.ClientCAs = nil
+			web.GetConfigForClient = nil
+			return web, nil
+		}
+	}
+	return server, nil
+}
+
+// refreshLegacyCA keeps a replaced pre-ML-DSA CA trusted until a startup finds no remaining legacy client certs.
+func (m *MTLS) refreshLegacyCA(ctx context.Context, assetsDir string) (*x509.Certificate, error) {
+	if err := (acfs.Host{}).MkdirAll(ctx, assetsDir, fs.DirPerm); err != nil {
+		return nil, fmt.Errorf("failed to create agent mTLS assets dir: %w", err)
+	}
+	unlock, err := lockAgentMTLSPath(ctx, assetsDir, ".ca.lock")
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	legacyPEM, err := acfs.Root{Path: assetsDir}.ReadFile(ctx, "/"+generatedMTLSLegacyCAName)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read legacy agent mTLS CA: %w", err)
+	}
+	block, _ := pem.Decode(legacyPEM)
+	if block == nil {
+		return nil, errors.New("legacy agent mTLS CA is not PEM encoded")
+	}
+	legacy, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse legacy agent mTLS CA: %w", err)
+	}
+	clientCerts, err := filepath.Glob(filepath.Join(assetsDir, generatedClientMTLSSubdir, "*", generatedMTLSClientCertName))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list agent mTLS client certificates: %w", err)
+	}
+	for _, certPath := range clientCerts {
+		envID := filepath.Base(filepath.Dir(certPath))
+		cert, certErr := m.ClientCertificate(ctx, envID)
+		if certErr == nil && time.Now().Before(cert.NotAfter) && cert.CheckSignatureFrom(legacy) == nil {
+			slog.WarnContext(ctx, "Trusting the legacy agent mTLS CA until remaining agents re-enroll with ML-DSA-87", "environmentId", envID)
+			return legacy, nil
+		}
+	}
+	if removeErr := (acfs.Root{Path: assetsDir}).RemoveAll(ctx, "/"+generatedMTLSLegacyCAName); removeErr != nil {
+		return nil, fmt.Errorf("failed to remove legacy agent mTLS CA: %w", removeErr)
+	}
+	slog.InfoContext(ctx, "Removed the legacy agent mTLS CA; all agents use ML-DSA-87 certificates")
+	return nil, nil
 }
 
 func (m *MTLS) CAPath(ctx context.Context) (string, error) {
@@ -137,7 +205,7 @@ func (m *MTLS) CAPath(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve agent mTLS CA path: %w", err)
 	}
-	if _, statErr := (acfs.Host{}).Stat(ctx, caAbs, types.StatOptions{FollowFinal: true}); statErr != nil {
+	if _, statErr := (acfs.Host{}).Stat(ctx, caAbs, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 		return "", fmt.Errorf("stat agent mTLS CA: %w", statErr)
 	}
 	return caPath, nil
@@ -194,20 +262,7 @@ func (m *MTLS) IssueClient(ctx context.Context, opts IssueClientOptions) (*Gener
 		!time.Now().Add(agentMTLSRenewBefore).Before(stored.NotAfter) ||
 		stored.CheckSignatureFrom(ca.Leaf) != nil || (uriSAN != nil && !certificateHasURISAN(stored, uriSAN)))
 	if certIssued {
-		// The common name is display metadata: "<name>-<id>", capped at 64 characters.
-		safeEnvName := generatedAssetNameSanitizer.ReplaceAllString(strings.TrimSpace(opts.EnvironmentName), "-")
-		commonName := safeEnvID
-		if name := strings.Trim(safeEnvName, "-_"); name != "" && len(safeEnvID) < 63 {
-			if name = strings.Trim(name[:min(len(name), 63-len(safeEnvID))], "-_"); name != "" {
-				commonName = name + "-" + safeEnvID
-			}
-		}
-		dnsSANs := []string{"arcane-agent"}
-		if name := strings.Trim(safeEnvName, "-_."); name != "" && uriSAN != nil {
-			dnsSANs = append(dnsSANs, name+".agent."+uriSAN.Host)
-		}
-
-		template, templateErr := certgen.NewAgentMTLSClientTemplate(commonName, uriSAN, dnsSANs)
+		template, templateErr := certgen.NewAgentMTLSClientTemplate(safeEnvID, opts.EnvironmentName, uriSAN)
 		if templateErr != nil {
 			return nil, templateErr
 		}
@@ -360,7 +415,7 @@ func (m *MTLS) ResetClient(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, statErr := (acfs.Host{}).Stat(ctx, assetsDir, types.StatOptions{FollowFinal: true}); errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := (acfs.Host{}).Stat(ctx, assetsDir, acfs.StatOptions{FollowFinal: true}); errors.Is(statErr, os.ErrNotExist) {
 		return nil
 	}
 	for _, name := range []string{generatedMTLSClientCertName, generatedMTLSClientKeyName, generatedMTLSPendingKeyName} {
@@ -386,7 +441,12 @@ func (m *MTLS) enrollClient(ctx context.Context, agentToken string) error {
 		return nil
 	}
 
-	_, reason := loadClientCertificate(certPath, keyPath, time.Now(), agentMTLSRenewBefore)
+	cert, reason := loadClientCertificate(certPath, keyPath, time.Now(), agentMTLSRenewBefore)
+	// Pre-ML-DSA assets still connect, so a failed migration keeps them.
+	legacy := reason == "" && (!supportedGeneratedKey(cert.Leaf.PublicKey) || cert.Leaf.SignatureAlgorithm != x509.MLDSA87)
+	if legacy {
+		reason = "certificate is not issued with ML-DSA-87"
+	}
 	if reason != "" {
 		if fileExists(ctx, certPath) {
 			slog.WarnContext(ctx, "Existing agent mTLS assets need renewal; enrolling new assets", "reason", reason, "certPath", certPath)
@@ -394,7 +454,7 @@ func (m *MTLS) enrollClient(ctx context.Context, agentToken string) error {
 		if enrollErr := m.downloadClientAssets(ctx, agentToken, assetsDir, certPath, keyPath); enrollErr != nil {
 			_, currentReason := loadClientCertificate(certPath, keyPath, time.Now(), 0)
 			switch {
-			case currentReason == "" && errors.Is(enrollErr, errEnrollUnreachable):
+			case currentReason == "" && (legacy || errors.Is(enrollErr, errEnrollUnreachable)):
 				slog.WarnContext(ctx, "Agent mTLS renewal failed; keeping the current client certificate until it expires", "error", enrollErr, "certPath", certPath)
 			case m.Mode != MTLSModeRequired:
 				slog.WarnContext(ctx, "Agent mTLS enrollment failed; proceeding without client certificate", "error", enrollErr)
@@ -615,12 +675,17 @@ func (m *MTLS) UsesGeneratedCA(ctx context.Context) bool {
 	}
 	assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
 	caFile, absErr := filepath.Abs(m.CAFile)
-	return err == nil && absErr == nil && caFile == filepath.Join(assetsDir, generatedMTLSCACertFileName)
+	if err != nil || absErr != nil || caFile != filepath.Join(assetsDir, generatedMTLSCACertFileName) {
+		return false
+	}
+	// An operator-supplied bundle placed at the generated path has a plain key and is left alone.
+	rawKey, keyErr := acfs.Root{Path: assetsDir}.ReadFile(ctx, "/"+generatedMTLSCAKeyFileName)
+	return keyErr == nil && strings.HasPrefix(strings.TrimSpace(string(rawKey)), caKeyEncryptedPrefix)
 }
 
 func (m *MTLS) assetsDir(ctx context.Context, name string) (string, error) {
 	baseDir := filepath.Join("data", name)
-	if _, statErr := (acfs.Host{}).Stat(ctx, "/app/data", types.StatOptions{FollowFinal: true}); m.AssetsDir == "" && statErr == nil {
+	if _, statErr := (acfs.Host{}).Stat(ctx, "/app/data", acfs.StatOptions{FollowFinal: true}); m.AssetsDir == "" && statErr == nil {
 		baseDir = "/app/data/" + name
 	}
 	resolved, err := filepath.Abs(cmp.Or(m.AssetsDir, baseDir))
@@ -699,6 +764,9 @@ func ensureManagerCA(ctx context.Context, assetsDir string) (tls.Certificate, bo
 			return ca, false, nil
 		}
 		slog.WarnContext(ctx, "Agent mTLS CA uses an unsupported algorithm; regenerating it", "certPath", certPath)
+		if writeErr := atomic.WriteFile(filepath.Join(assetsDir, generatedMTLSLegacyCAName), certPEM, fs.FilePerm); writeErr != nil {
+			return tls.Certificate{}, false, writeErr
+		}
 	}
 
 	privateKey, err := certgen.GenerateMLDSA87PrivateKey()
@@ -761,13 +829,8 @@ func loadClientCertificate(certPath, keyPath string, now time.Time, renewBefore 
 }
 
 func supportedGeneratedKey(publicKey crypto.PublicKey) bool {
-	switch key := publicKey.(type) {
-	case *ecdsa.PublicKey:
-		return key.Curve == elliptic.P384()
-	case *mldsa.PublicKey:
-		return key.Parameters() == mldsa.MLDSA87()
-	}
-	return false
+	key, ok := publicKey.(*mldsa.PublicKey)
+	return ok && key.Parameters() == mldsa.MLDSA87()
 }
 
 func lockAgentMTLSPath(ctx context.Context, dir, lockName string) (func(), error) {
@@ -851,6 +914,6 @@ func removeStaleLock(ctx context.Context, lockPath string) bool {
 }
 
 func fileExists(ctx context.Context, localPath string) bool {
-	entry, err := acfs.Host{}.Stat(ctx, localPath, types.StatOptions{FollowFinal: true})
+	entry, err := acfs.Host{}.Stat(ctx, localPath, acfs.StatOptions{FollowFinal: true})
 	return err == nil && !entry.IsDirectory
 }

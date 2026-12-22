@@ -17,28 +17,45 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyVolume "github.com/moby/moby/api/types/volume"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyVolume "github.com/moby/moby/api/types/volume"
+	mobyClient "github.com/moby/moby/client"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	"kit.getarcane.app/acfs"
+
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/s3"
-	"getarcane.dev/arcane/v3/internal/settings"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/types/v3"
 )
+
+func TestVolumeContainerNamesOnlyIncludesReadableAttachments(t *testing.T) {
+	reader := authz.NewPermissionSet()
+	reader.AddEnv("0", authz.PermContainersList)
+	reader.AddResource("0", authz.ResourceTypeContainer, "web", authz.PermContainersRead)
+	reader.AddResource("0", authz.ResourceTypeContainer, "other", authz.PermContainersRead)
+	ctx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, reader)
+	containers := []mobyContainer.Summary{
+		{ID: "a", Names: []string{"/web"}},
+		{ID: "b", Names: []string{"/private"}},
+		{ID: "other", Names: []string{"/unattached"}},
+	}
+
+	names := (&VolumeService{}).volumeContainerNames(ctx, "0", containers, []string{"a", "b"})
+	require.Equal(t, map[string]string{"a": "web"}, names)
+}
 
 func TestEnrichVolumesWithUsageData(t *testing.T) {
 	tests := []struct {
@@ -93,11 +110,11 @@ func TestEnrichVolumesWithUsageData(t *testing.T) {
 	}
 }
 
-func newBackupVolumeTestRepository(t *testing.T) *backup.VolumeRepository {
+func newBackupVolumeTestRepository(t *testing.T) *backupInternal.VolumeRepository {
 	t.Helper()
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
-	return backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{
+	return backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{
 		Docker:           newVolumeTestDockerService(t, newVolumeServiceTestDockerClient(t, server)),
 		BackupVolumeName: "arcane-backups",
 	})
@@ -149,12 +166,7 @@ func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	require.NoError(t, gormDB.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
 	require.NoError(t, gormDB.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
 
-	service := NewVolumeService(VolumeServiceParams{
-		Config:   &config.Config{},
-		DB:       &database.DB{DB: gormDB},
-		Policies: backup.NewPolicies(&database.DB{DB: gormDB}),
-	})
-	require.NoError(t, service.renameVolumeMetadata(t.Context(), "source-data", "renamed-data"))
+	require.NoError(t, RenameBackupMetadata(gormDB.WithContext(t.Context()), backupInternal.NewPolicies(&database.DB{DB: gormDB}), "source-data", "renamed-data"))
 
 	var renamedPolicy string
 	require.NoError(t, gormDB.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
@@ -286,10 +298,16 @@ func TestDownloadVolumeWorkspaceFileHoldsReadLockUntilClosed(t *testing.T) {
 
 	dockerService := newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server))
 	service := NewVolumeService(VolumeServiceParams{
-		Config:        &config.Config{},
-		DockerService: dockerService,
+		Config:          &config.Config{},
+		DockerService:   dockerService,
+		SettingsService: newVolumeTestSettingsService(t),
 	})
-	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfstypes.ProtocolVersion}
+	service.helperByVolume["workspace-volume"] = &volumeHelper{
+		id:            "helper",
+		selectedImage: service.settingsService.GetSettingsConfig().ToolsImage().Reference(),
+		lastUsedAt:    time.Now(),
+		protocol:      acfs.ProtocolVersion,
+	}
 	reader, size, err := service.workspace.DownloadVolumeWorkspaceFile(t.Context(), "workspace-volume", "file.txt")
 	require.NoError(t, err)
 	require.EqualValues(t, 7, size)
@@ -306,16 +324,16 @@ func TestDownloadVolumeWorkspaceFileHoldsReadLockUntilClosed(t *testing.T) {
 	unlockMutation()
 }
 
-func newVolumeWorkspaceTestSettings(t *testing.T, name string) *settings.SettingsService {
+func newVolumeWorkspaceTestSettings(t *testing.T, name string) *settingsInternal.SettingsService {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     &database.DB{DB: gormDB},
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -371,7 +389,12 @@ func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 		DockerService:   newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server)),
 		SettingsService: settingsService,
 	})
-	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfstypes.ProtocolVersion}
+	service.helperByVolume["workspace-volume"] = &volumeHelper{
+		id:            "helper",
+		selectedImage: settingsService.GetSettingsConfig().ToolsImage().Reference(),
+		lastUsedAt:    time.Now(),
+		protocol:      acfs.ProtocolVersion,
+	}
 
 	folder, err := service.workspace.GetVolumeWorkspace(t.Context(), "workspace-volume", "config/")
 	require.NoError(t, err)
@@ -463,9 +486,9 @@ func TestUpdateVolumeWorkspaceRejectsChangedFileBeforeStaging(t *testing.T) {
 func TestVolumeBackup_ListResolvesDestinationName(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-destination-name?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&VolumeBackup{}, &s3.S3Destination{}))
+	require.NoError(t, gormDB.AutoMigrate(&VolumeBackup{}, &s3Internal.S3Destination{}))
 	db := &database.DB{DB: gormDB}
-	destination := &s3.S3Destination{
+	destination := &s3Internal.S3Destination{
 		Name:            "Offsite",
 		Bucket:          "volume-backups",
 		Region:          "us-east-1",
@@ -482,13 +505,13 @@ func TestVolumeBackup_ListResolvesDestinationName(t *testing.T) {
 	}).Error)
 
 	settingsService := newVolumeTestSettingsService(t)
-	s3Destinations := s3.NewS3DestinationService(db, nil)
+	s3Destinations := s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db})
 	service := NewVolumeService(VolumeServiceParams{
 		Config:          &config.Config{},
 		DB:              db,
 		SettingsService: settingsService,
 		S3Destinations:  s3Destinations,
-		Repository:      backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Settings: settingsService, S3Destinations: s3Destinations}),
+		Repository:      backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Settings: settingsService, S3Destinations: s3Destinations}),
 	})
 	backups, _, err := service.backup.List(t.Context(), "app-data", pagination.QueryParams{})
 	require.NoError(t, err)

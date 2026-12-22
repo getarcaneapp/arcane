@@ -31,12 +31,14 @@ import (
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 	certgen "getarcane.dev/cli/v3/pkg/generate"
 )
 
 type (
+	DedicatedListenerPortKey struct{}
+
 	EnvironmentResolver func(ctx context.Context, token string) (environmentID string, err error)
 
 	StatusUpdateCallback func(ctx context.Context, environmentID string, state ConnectionState)
@@ -106,24 +108,21 @@ func (s *TunnelServer) GRPCServerOptions() []grpc.ServerOption {
 		if token == "" {
 			return status.Error(codes.Unauthenticated, errAgentTokenRequired)
 		}
-		envID, err := s.resolveEnvironment(ctx, token)
-		if err != nil {
-			return status.Error(codes.Unauthenticated, "invalid agent token")
-		}
-
 		p, _ := peer.FromContext(ctx)
 		tlsInfo, isTLS := kit.FromPtr(p).AuthInfo.(credentials.TLSInfo)
 		state := kit.Ternary(isTLS, &tlsInfo.State, nil)
-		if identityErr := s.requireCertificateIdentity(state, envID); identityErr != nil {
+		identity, err := s.resolveEnvironment(ctx, token, state)
+		if err != nil {
+			return status.Error(codes.Unauthenticated, "invalid agent token")
+		}
+		defer s.registry.pending.Delete(identity)
+		if identityErr := s.requireCertificateIdentity(state, identity.environmentID); identityErr != nil {
 			return status.Error(codes.Unauthenticated, identityErr.Error())
 		}
 
 		return handler(srv, &contextualServerStream{
 			ServerStream: ss,
-			ctx: context.WithValue(ctx, streamIdentityKey{}, streamIdentity{
-				environmentID: envID,
-				securityMode:  kit.Ternary(hasVerifiedPeerCertificate(state), "mtls", "token"),
-			}),
+			ctx:          context.WithValue(ctx, streamIdentityKey{}, identity),
 		})
 	}
 
@@ -167,7 +166,7 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 	req := c.Request()
 	ctx := req.Context()
 
-	conn, err := wshub.Accept(c.Response(), req, nil)
+	conn, err := ws.Accept(c.Response(), req, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to upgrade agent tunnel connection", "error", err)
 		return nil
@@ -202,21 +201,23 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 		return reject(errAgentTokenRequired)
 	}
 
-	envID, err := s.resolveEnvironment(ctx, token)
+	identity, err := s.resolveEnvironment(ctx, token, req.TLS)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to resolve agent token", "error", err)
 		return reject("invalid agent token")
 	}
-	if identityErr := s.requireCertificateIdentity(req.TLS, envID); identityErr != nil {
-		slog.WarnContext(ctx, "Rejected websocket agent tunnel with mismatched client certificate", "environmentId", envID, "error", identityErr)
+	defer s.registry.pending.Delete(identity)
+	if identityErr := s.requireCertificateIdentity(req.TLS, identity.environmentID); identityErr != nil {
+		slog.WarnContext(ctx, "Rejected websocket agent tunnel with mismatched client certificate", "environmentId", identity.environmentID, "error", identityErr)
 		return reject("client certificate does not match environment")
 	}
 	conn.SetReadLimit(maxWebSocketTunnelMessageSize)
 
-	s.manageConnectedTunnel(ctx, registerMsg, AgentTunnelConfig{
+	s.manageConnectedTunnel(context.WithValue(ctx, streamIdentityKey{}, identity), registerMsg, AgentTunnelConfig{
 		Conn:          tunnelConn,
-		EnvironmentID: envID,
-		SecurityMode:  kit.Ternary(hasVerifiedPeerCertificate(req.TLS), "mtls", "token"),
+		EnvironmentID: identity.environmentID,
+		SecurityMode:  identity.securityMode,
+		currentCA:     identity.currentCA,
 		RemoteAddr:    c.RealIP(),
 	})
 	return nil
@@ -238,8 +239,8 @@ func (s *TunnelServer) Connect(stream grpc.BidiStreamingServer[tunnelpb.AgentMes
 		return status.Error(codes.Unauthenticated, "first message must be register")
 	}
 
-	identity, _ := ctx.Value(streamIdentityKey{}).(streamIdentity)
-	if strings.TrimSpace(identity.environmentID) == "" {
+	identity, _ := ctx.Value(streamIdentityKey{}).(*streamIdentity)
+	if identity == nil || strings.TrimSpace(identity.environmentID) == "" {
 		return status.Error(codes.Unauthenticated, "authenticated environment is missing from stream context")
 	}
 
@@ -247,6 +248,7 @@ func (s *TunnelServer) Connect(stream grpc.BidiStreamingServer[tunnelpb.AgentMes
 		Conn:          NewGRPCManagerTunnelConn(stream),
 		EnvironmentID: identity.environmentID,
 		SecurityMode:  identity.securityMode,
+		currentCA:     identity.currentCA,
 		RemoteAddr:    grpcPeerHost(ctx),
 	})
 	return nil
@@ -264,15 +266,32 @@ func grpcPeerHost(ctx context.Context) string {
 	return host
 }
 
-func (s *TunnelServer) resolveEnvironment(ctx context.Context, token string) (string, error) {
+func (s *TunnelServer) resolveEnvironment(ctx context.Context, token string, state *tls.ConnectionState) (*streamIdentity, error) {
 	if s.resolver == nil {
-		return "", errors.New("agent resolver is not configured")
+		return nil, errors.New("agent resolver is not configured")
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", errors.New(errAgentTokenRequired)
+		return nil, errors.New(errAgentTokenRequired)
 	}
-	return s.resolver(ctx, token)
+	for {
+		revision := s.registry.deletions.Load()
+		envID, err := s.resolver(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		identity := &streamIdentity{
+			environmentID: envID,
+			securityMode:  kit.Ternary(hasVerifiedPeerCertificate(state), "mtls", "token"),
+			currentCA:     s.presentsCurrentCA(state),
+		}
+		s.registry.pending.Store(identity, envID)
+		// Retry if a deletion could have missed this handshake during token resolution.
+		if revision == s.registry.deletions.Load() {
+			return identity, nil
+		}
+		s.registry.pending.Delete(identity)
+	}
 }
 
 func agentToken(values func(key string) []string) (string, string) {
@@ -290,14 +309,17 @@ func agentToken(values func(key string) []string) (string, string) {
 }
 
 func (s *TunnelServer) manageConnectedTunnel(ctx context.Context, registerMsg *TunnelMessage, cfg AgentTunnelConfig) {
+	listenerPort, _ := ctx.Value(DedicatedListenerPortKey{}).(string)
 	tunnel := NewAgentTunnel(AgentTunnelConfig{
-		Conn:          cfg.Conn,
-		Host:          registerMsg.Host,
-		EnvironmentID: cfg.EnvironmentID,
-		AgentInstance: strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(registerMsg.AgentInstance), "\n", ""), "\r", ""),
-		SecurityMode:  cfg.SecurityMode,
-		RemoteAddr:    cfg.RemoteAddr,
-		Capabilities:  registerMsg.Capabilities,
+		DedicatedListenerPort: listenerPort,
+		Conn:                  cfg.Conn,
+		Host:                  registerMsg.Host,
+		EnvironmentID:         cfg.EnvironmentID,
+		AgentInstance:         strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(registerMsg.AgentInstance), "\n", ""), "\r", ""),
+		SecurityMode:          cfg.SecurityMode,
+		currentCA:             cfg.currentCA,
+		RemoteAddr:            cfg.RemoteAddr,
+		Capabilities:          registerMsg.Capabilities,
 	})
 
 	// The span covers the connection lifetime; ctx stays unparented so per-message work doesn't nest under it.
@@ -341,6 +363,10 @@ func (s *TunnelServer) serveConnectedTunnel(ctx context.Context, tunnel *AgentTu
 		slog.WarnContext(ctx, "Rejected duplicate agent session", "environmentId", envID, "agentInstanceId", tunnel.AgentInstance, "reason", registration.Reason)
 		reject(registration.Reason)
 		return errors.New(registration.Reason)
+	}
+	// Only an accepted tunnel proves the new certificate is in use; a rejected replacement must not lock out the legacy agent.
+	if tunnel.currentCA {
+		s.MTLS.migrated.Store(generatedAssetNameSanitizer.ReplaceAllString(strings.TrimSpace(envID), "_"), true)
 	}
 
 	defer func() {
@@ -430,5 +456,19 @@ func (s *TunnelServer) requireCertificateIdentity(state *tls.ConnectionState, en
 	if !certificateHasURISAN(state.VerifiedChains[0][0], expected) {
 		return fmt.Errorf("verified agent mTLS client certificate does not match environment %s", strings.TrimSpace(envID))
 	}
+	// The legacy CA stays in the pool until restart, so a superseded legacy cert is refused per environment here.
+	if _, migrated := s.MTLS.migrated.Load(safeEnvID); migrated && !s.presentsCurrentCA(state) {
+		return fmt.Errorf("agent mTLS client certificate for environment %s was issued by the retired legacy CA", strings.TrimSpace(envID))
+	}
 	return nil
+}
+
+// presentsCurrentCA reports a verified client certificate that does not chain to the still-trusted legacy CA.
+func (s *TunnelServer) presentsCurrentCA(state *tls.ConnectionState) bool {
+	if s.MTLS.Mode == MTLSModeDisabled || !hasVerifiedPeerCertificate(state) {
+		return false
+	}
+	legacy := s.MTLS.legacyCA.Load()
+	chain := state.VerifiedChains[0]
+	return legacy != nil && !chain[len(chain)-1].Equal(legacy)
 }

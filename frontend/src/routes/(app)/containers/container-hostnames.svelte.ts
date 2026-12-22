@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import { containerService } from '#lib/services/container-service.js';
 import type { ContainerSummary } from '#lib/types/container.js';
@@ -10,9 +10,11 @@ type Row = EnvironmentRow<ContainerSummary>;
 
 export class ContainerHostnames {
 	readonly #entries = new SvelteMap<string, string | typeof failed>();
+	/* oxvelte-disable svelte/prefer-svelte-reactivity -- Row registration and request tracking must not invalidate row effects. */
 	readonly #workers = new Map<string, Promise<void>>();
 	readonly #requests = new Map<string, { controller: AbortController; keys: string[] }>();
 	readonly #rendered = new Map<string, { row: Row; count: number }>();
+	/* oxvelte-enable svelte/prefer-svelte-reactivity */
 	#sync: Promise<void> | undefined;
 
 	get(row: Row): string | undefined {
@@ -56,7 +58,7 @@ export class ContainerHostnames {
 	}
 
 	#loadRenderedEnvironments() {
-		const environmentIds = new Set(Array.from(this.#rendered.values(), ({ row }) => row.environmentId));
+		const environmentIds = new SvelteSet(Array.from(this.#rendered.values(), ({ row }) => row.environmentId));
 		return Promise.all(
 			Array.from(environmentIds, (environmentId) => {
 				const running = this.#workers.get(environmentId);

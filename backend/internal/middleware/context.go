@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 )
 
@@ -23,9 +23,13 @@ const (
 	HeaderUpdateInitiatorDisplayName            = "X-Arcane-Update-Initiator-Display-Name"
 	HeaderForwardedPermissions                  = "X-Arcane-Forwarded-Permissions"
 	HeaderIconCatalog                           = "X-Arcane-Icon-Catalog"
+	ContextKeyEnvironmentTokenHash   ContextKey = "environmentTokenHash"
 	ContextKeyApiKeyID               ContextKey = "apiKeyID"
+	ContextKeyPluginOperation        ContextKey = "pluginOperation"
 	ContextKeyUserID                 ContextKey = "userID"
 	ContextKeyCurrentSessionID       ContextKey = "currentSessionID"
+	ContextKeyCurrentSessionSource   ContextKey = "currentSessionSource"
+	ContextKeyIsServiceAccount       ContextKey = "isServiceAccount"
 	ContextKeyUserPermissions        ContextKey = "userPermissions"
 	ContextKeyRemoteAddr             ContextKey = "remoteAddr"
 	ContextKeyCurrentUser            ContextKey = "currentUser"
@@ -43,6 +47,16 @@ func GetCurrentSessionIDFromContext(ctx context.Context) (string, bool) {
 	return sessionID, ok
 }
 
+func GetCurrentSessionSourceFromContext(ctx context.Context) (string, bool) {
+	source, ok := ctx.Value(ContextKeyCurrentSessionSource).(string)
+	return source, ok
+}
+
+func IsServiceAccountFromContext(ctx context.Context) bool {
+	isServiceAccount, _ := ctx.Value(ContextKeyIsServiceAccount).(bool)
+	return isServiceAccount
+}
+
 // Returns nil, false on unauthenticated paths.
 func PermissionsFromContext(ctx context.Context) (*authz.PermissionSet, bool) {
 	ps, ok := ctx.Value(ContextKeyUserPermissions).(*authz.PermissionSet)
@@ -57,7 +71,7 @@ func GetRemoteAddrFromContext(ctx context.Context) string {
 func NewActivityBatchID() func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		if batchID := strings.TrimSpace(ctx.Header(HeaderActivityBatchID)); batchID != "" {
-			ctx = huma.WithContext(ctx, activitylib.WithActivityBatchID(ctx.Context(), batchID))
+			ctx = huma.WithContext(ctx, activity.WithActivityBatchID(ctx.Context(), batchID))
 		}
 		next(ctx)
 	}

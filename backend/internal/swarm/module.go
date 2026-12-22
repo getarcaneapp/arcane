@@ -7,8 +7,8 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/swarm/children/configs"
 	"getarcane.dev/arcane/v3/internal/swarm/children/nodes"
@@ -23,13 +23,13 @@ import (
 type (
 	Module struct {
 		service     *SwarmService
-		environment *environment.EnvironmentService
-		event       *event.EventService
+		environment *environmentInternal.EnvironmentService
+		event       *eventInternal.EventService
 		mtls        *agent.MTLS
 	}
 )
 
-func New(service *SwarmService, environmentService *environment.EnvironmentService, eventService *event.EventService, mtls *agent.MTLS) *Module {
+func New(service *SwarmService, environmentService *environmentInternal.EnvironmentService, eventService *eventInternal.EventService, mtls *agent.MTLS) *Module {
 	return &Module{
 		service:     service,
 		environment: environmentService,

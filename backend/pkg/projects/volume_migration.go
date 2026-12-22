@@ -17,11 +17,12 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/opencontainers/go-digest"
+	"go.yaml.in/yaml/v4"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
-	"go.yaml.in/yaml/v4"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -29,6 +30,7 @@ import (
 	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -45,9 +47,10 @@ type (
 		DockerClient   *mobyClient.Client
 		UsageCache     *docker.VolumeUsageCache
 		ComposeProject *composeTypes.Project
+		PullImage      volumes.PullImage
 		OldComposeName string
 		NewComposeName string
-		ToolsImage     string
+		ToolsImage     volumes.ToolsImage
 	}
 )
 
@@ -82,6 +85,7 @@ func PlanVolumeMigration(ctx context.Context, cfg VolumeMigrationPlanConfig) (ty
 		OldProject:   cfg.OldComposeName,
 		NewProject:   cfg.NewComposeName,
 		ToolsImage:   cfg.ToolsImage,
+		PullImage:    cfg.PullImage,
 	}), nil
 }
 
@@ -188,6 +192,7 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 	classified := ClassifyProjectVolumes(opts.Project)
 	resolved := make([]types.ProjectVolume, 0, len(classified))
 	inspected := map[string]types.Volume{}
+	existsByName := map[string]bool{}
 	for _, volume := range classified {
 		if opts.BackupStore != "" && volume.Name == opts.BackupStore {
 			resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
@@ -209,16 +214,21 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 			resolved = append(resolved, volume)
 			continue
 		}
-		existing, exists, err := opts.Inspect(ctx, volume.Name)
-		if err != nil {
-			return nil, nil, fmt.Errorf("inspect volume %s: %w", volume.Name, err)
+		existing, cached := inspected[volume.Name]
+		if !cached {
+			var err error
+			existing, existsByName[volume.Name], err = opts.Inspect(ctx, volume.Name)
+			if err != nil {
+				return nil, nil, fmt.Errorf("inspect volume %s: %w", volume.Name, err)
+			}
+			inspected[volume.Name] = existing
 		}
+		exists := existsByName[volume.Name]
 		included := exists && cmp.Or(existing.Driver, "local") == "local" && len(existing.Options) == 0
 		kind := volume.Kind
 		if exists && !included && kind == types.ProjectVolumeNamed {
 			kind = types.ProjectVolumeDriverOpts
 		}
-		inspected[volume.Name] = existing
 		resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
 			Labels:       volume.Labels,
 			DockerLabels: nil,
@@ -247,8 +257,11 @@ func ProjectContainerUse(composeName string, containers []mobyContainer.Summary)
 			continue
 		}
 		for _, m := range c.Mounts {
-			if m.Type == mobyMount.TypeVolume {
+			switch m.Type {
+			case mobyMount.TypeVolume:
 				inUse[m.Name] = true
+			case mobyMount.TypeBind:
+				inUse[m.Source] = true
 			}
 		}
 	}
@@ -408,11 +421,15 @@ func ApplyRenameVolumeMigration(ctx context.Context,
 	if volumeMigration == nil {
 		return nil
 	}
+	// Mark target volumes active before copying so crash recovery cleans up partial copies.
+	if err := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseTargetsCopied); err != nil {
+		return err
+	}
 	if err := volumeMigration.Apply(ctx); err != nil {
 		return fmt.Errorf("failed to rename project volumes: %w", err)
 	}
 	*applied = true
-	return operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseTargetsCopied)
+	return nil
 }
 
 func FinalizeRenameAfterCommit(ctx context.Context,
@@ -422,27 +439,29 @@ func FinalizeRenameAfterCommit(ctx context.Context,
 	renameJournal *types.ProjectRenameJournal,
 	journalActive *bool,
 ) {
+	finalizeCtx, cancelFinalize := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+	defer cancelFinalize()
 	if renameJournal != nil {
-		if err := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseProjectStateCommitted); err != nil {
-			slog.WarnContext(ctx, "failed to mark project rename journal committed", "projectId", projectID, "error", err)
+		if err := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseProjectStateCommitted); err != nil {
+			slog.WarnContext(finalizeCtx, "failed to mark project rename journal committed", "projectId", projectID, "error", err)
 		}
 	}
 
 	if committer, ok := volumeMigration.(types.VolumeRenameCommitter); ok {
-		if err := committer.Commit(ctx); err != nil {
-			slog.WarnContext(ctx, "failed to clean up project source volumes after committed rename", "projectId", projectID, "error", err)
+		if err := committer.Commit(finalizeCtx); err != nil {
+			slog.WarnContext(finalizeCtx, "failed to clean up project source volumes after committed rename", "projectId", projectID, "error", err)
 			if _, localOk := errors.AsType[*types.SourceCleanupError](err); localOk {
-				if writeErr := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseSourceCleanupPending); writeErr != nil {
-					slog.WarnContext(ctx, "failed to mark project rename source cleanup pending", "projectId", projectID, "error", writeErr)
+				if writeErr := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseSourceCleanupPending); writeErr != nil {
+					slog.WarnContext(finalizeCtx, "failed to mark project rename source cleanup pending", "projectId", projectID, "error", writeErr)
 				}
 			}
 			return
-		} else if writeJournalErr := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseOldVolumesRemoved); writeJournalErr != nil {
-			slog.WarnContext(ctx, "failed to mark old project rename volumes removed", "projectId", projectID, "error", writeJournalErr)
+		} else if writeJournalErr := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseOldVolumesRemoved); writeJournalErr != nil {
+			slog.WarnContext(finalizeCtx, "failed to mark old project rename volumes removed", "projectId", projectID, "error", writeJournalErr)
 		}
 	}
 
-	completeRenameJournal(ctx, operations, renameJournal, projectID, journalActive)
+	completeRenameJournal(finalizeCtx, operations, renameJournal, projectID, journalActive)
 }
 
 func completeRenameJournal(ctx context.Context, operations types.ProjectRenameRecoveryOperations, renameJournal *types.ProjectRenameJournal, projectID string, journalActive *bool) {

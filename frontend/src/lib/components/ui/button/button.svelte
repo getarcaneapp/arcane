@@ -83,6 +83,7 @@
 </script>
 
 {#if href}
+	<!-- oxvelte-disable svelte/no-navigation-without-resolve -- Callers supply a ResolvedPathname. -->
 	<a
 		bind:this={ref}
 		data-slot="button"
@@ -95,6 +96,7 @@
 	>
 		{@render children?.()}
 	</a>
+	<!-- oxvelte-enable svelte/no-navigation-without-resolve -->
 {:else}
 	<button
 		bind:this={ref}

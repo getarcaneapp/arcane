@@ -340,9 +340,10 @@ test.describe('Security Page', () => {
 			.getByRole('navigation', { name: 'Table pagination' })
 			.getByRole('button', { name: 'Go to next page', exact: true })
 			.click();
-		await refreshed;
+		const currentPageResponse = await refreshed;
 		await expect(page.getByRole('row').filter({ hasText: 'CVE-2026-0003' })).toBeVisible();
 
+		const currentPageParams = new URL(currentPageResponse.url()).searchParams;
 		const listRequestsBeforeExport = listRequests.length;
 		const content = await exportCsv(page, outputPath);
 
@@ -359,7 +360,10 @@ test.describe('Security Page', () => {
 		await expect(page.getByRole('row').filter({ hasText: 'CVE-2026-0003' })).toBeVisible();
 		await expect(page.getByRole('row').filter({ hasText: 'CVE-2026-0001' })).toHaveCount(0);
 		await expect(panel.getByPlaceholder('Search…')).toHaveValue('openssl');
-		expect(listRequests).toHaveLength(listRequestsBeforeExport);
+		// Live updates may refetch the visible page; exporting must not fetch other pages.
+		for (const params of listRequests.slice(listRequestsBeforeExport)) {
+			expect(Object.fromEntries(params)).toEqual(Object.fromEntries(currentPageParams));
+		}
 	});
 
 	test('exports only ignored vulnerabilities when the ignored switch is on', async ({

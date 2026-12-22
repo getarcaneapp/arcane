@@ -19,43 +19,47 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+	"github.com/italypaleale/francis/builtin/workflow"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/apns"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/project"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/notifications"
@@ -86,7 +90,7 @@ type (
 	fakeProjectUpdater struct {
 		projects     map[string]updater.ComposeProject
 		updateErrs   map[string]error
-		imageChanges map[string]map[string]updatertypes.ServiceImageChange
+		imageChanges map[string]map[string]updater.ServiceImageChange
 		calls        []string
 	}
 
@@ -111,6 +115,10 @@ type (
 		tags    []string
 		removed []string
 		mu      sync.Mutex
+	}
+
+	fakeSkippedWorkflowTask struct {
+		workflow.Task
 	}
 )
 
@@ -167,9 +175,9 @@ func (f *fakeProjectUpdater) UpdateServices(_ context.Context, projectID string,
 	return f.updateErrs[projectID]
 }
 
-func (f *fakeProjectUpdater) UpdateServiceImages(_ context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
+func (f *fakeProjectUpdater) UpdateServiceImages(_ context.Context, projectID string, changes map[string]updater.ServiceImageChange) error {
 	if f.imageChanges == nil {
-		f.imageChanges = map[string]map[string]updatertypes.ServiceImageChange{}
+		f.imageChanges = map[string]map[string]updater.ServiceImageChange{}
 	}
 	f.imageChanges[projectID] = changes
 	services := slices.Sorted(maps.Keys(changes))
@@ -268,35 +276,35 @@ func (m *mockSystemUpgradeService) TriggerUpgradeViaCLI(_ context.Context, user 
 func TestUpdaterService_ApplyPendingNoRecords(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}, &settings.SettingVariable{}))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}, &settingsInternal.SettingVariable{}))
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
 	notif := newTestNotificationService(t, db)
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
 	require.NoError(t, admission.Register(harness.Runtime))
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
-		ActivityService: activity.NewActivityService(db, settingsService),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		SettingsService: settingsService,
 		DockerService:   newUnreachableDockerService(t),
-		ProjectService: project.NewProjectService(project.ProjectServiceParams{
+		ProjectService: projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		}),
-		ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+		ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 			DB:                  db,
-			ActivityService:     activity.NewActivityService(db, settingsService),
+			ActivityService:     activityInternal.NewActivityService(db, settingsService),
 			DockerService:       newEmptyContainerListDockerService(t),
 			NotificationService: notif,
 		}),
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		NotificationService: notif,
 		Admission:           admission,
 	})
@@ -337,7 +345,7 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 	ctx := t.Context()
 	newAdmission := func(t *testing.T) *runs.Admission {
 		t.Helper()
-		harness := flowtest.New(t, activity.NewActivityService(setupProjectTestDB(t), nil))
+		harness := flowtest.New(t, activityInternal.NewActivityService(setupProjectTestDB(t), nil))
 		admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
 		require.NoError(t, admission.Register(harness.Runtime))
 		harness.Start(t)
@@ -347,7 +355,7 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 	t.Run("server label triggers upgrade with system user", func(t *testing.T) {
 		mockUpgrade := &mockSystemUpgradeService{}
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
-			EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+			EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 			DockerService: newEmptyContainerListDockerService(t),
 			SelfUpgrader:  mockUpgrade,
 			Admission:     newAdmission(t),
@@ -373,19 +381,23 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 	t.Run("engine target keeps the selected tag and pulls the frozen digest", func(t *testing.T) {
 		mockUpgrade := &mockSystemUpgradeService{}
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
-			EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+			EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 			DockerService: newEmptyContainerListDockerService(t),
 			SelfUpgrader:  mockUpgrade,
 			Admission:     newAdmission(t),
 		})
 		require.NoError(t, svcErr)
 
-		frozen := svc.recovery.WithSingleTarget(ctx, &types.FrozenUpdateTarget{
+		admitted, release, err := svc.acquireUpdate(ctx, []string{"container-1"}, false)
+		require.NoError(t, err)
+		defer release()
+		frozen := svc.recovery.WithSingleTarget(admitted, &types.FrozenUpdateTarget{
 			ContainerID:     "container-1",
 			DesiredImageRef: "ghcr.io/getarcaneapp/arcane:next",
 			DesiredDigest:   "sha256:frozen",
 		}, func() error { return nil })
-		err := svc.TriggerSelfUpdate(frozen, updater.SelfUpdateTarget{
+		require.False(t, selfUpdateTriggered(admitted))
+		err = svc.TriggerSelfUpdate(frozen, updater.SelfUpdateTarget{
 			ContainerID:   "container-1",
 			ContainerName: "arcane",
 			InstanceType:  "agent",
@@ -396,12 +408,14 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 		require.NotNil(t, mockUpgrade.capturedTarget)
 		assert.Equal(t, "ghcr.io/getarcaneapp/arcane:next", mockUpgrade.capturedTarget.NewImageRef)
 		assert.Equal(t, "ghcr.io/getarcaneapp/arcane@sha256:frozen", mockUpgrade.capturedTarget.PullImageRef)
+		// The accepted run must see the trigger, or it fails confirming an image the upgrader has not deployed yet (#5601).
+		assert.True(t, selfUpdateTriggered(admitted))
 	})
 
 	t.Run("agent label triggers upgrade", func(t *testing.T) {
 		mockUpgrade := &mockSystemUpgradeService{}
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
-			EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+			EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 			DockerService: newEmptyContainerListDockerService(t),
 			SelfUpgrader:  mockUpgrade,
 			Admission:     newAdmission(t),
@@ -419,7 +433,7 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 	t.Run("non Arcane labels fail without triggering upgrade", func(t *testing.T) {
 		mockUpgrade := &mockSystemUpgradeService{}
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
-			EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+			EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 			DockerService: newEmptyContainerListDockerService(t),
 			SelfUpgrader:  mockUpgrade,
 			Admission:     newAdmission(t),
@@ -438,7 +452,7 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 	t.Run("upgrade errors are wrapped", func(t *testing.T) {
 		mockUpgrade := &mockSystemUpgradeService{triggerError: errors.New("upgrade failed")}
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
-			EventService:  event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+			EventService:  eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 			DockerService: newEmptyContainerListDockerService(t),
 			SelfUpgrader:  mockUpgrade,
 			Admission:     newAdmission(t),
@@ -456,7 +470,7 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 
 func TestUpdaterService_StatusTracking(t *testing.T) {
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
-		EventService: event.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
+		EventService: eventInternal.NewEventService(setupProjectTestDB(t), &config.Config{}, nil),
 	})
 	require.NoError(t, svcErr)
 
@@ -482,7 +496,7 @@ func TestUpdaterService_StatusTracking(t *testing.T) {
 
 func TestUpdaterService_DockerClientAdapter(t *testing.T) {
 	t.Run("active engine updates correlate before the stop event is recorded", func(t *testing.T) {
-		events := event.NewEventService(nil, &config.Config{}, nil)
+		events := eventInternal.NewEventService(nil, &config.Config{}, nil)
 		svc, err := NewUpdaterService(UpdaterServiceParams{
 			EventService: events,
 		})
@@ -502,18 +516,18 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 
 	t.Run("delegates to Arcane image puller", func(t *testing.T) {
 		db := setupProjectTestDB(t)
-		require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kv.KVEntry{}))
-		settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}))
+		settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 			Ctx:    ctx,
 			DB:     db,
 			Config: &config.Config{},
-			Env:    settings.Env{},
+			Env:    settingsInternal.Env{},
 		})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
 		server := newImagePullServerWithObserver(t, nil, nil)
 		dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
-		imageSvc := image.NewImageService(image.ImageServiceParams{
+		imageSvc := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 			DB:            db,
 			DockerService: dockerSvc,
 			RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
@@ -521,30 +535,31 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 				DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
 					return dockerSvc.GetClient(ctx)
 				},
-				KVService:       kv.NewKVService(db),
+				KVService:       kvInternal.NewKVService(db),
 				SettingsService: settingsService,
 			}),
-			ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+			ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 				DB:              db,
-				ActivityService: activity.NewActivityService(db, settingsService),
+				ActivityService: activityInternal.NewActivityService(db, settingsService),
 				SettingsService: settingsService,
 				DockerService:   dockerSvc,
 			}),
-			EventService:    event.NewEventService(db, &config.Config{}, nil),
+			EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 			SettingsService: settingsService,
 		})
-		projectSvc := project.NewProjectService(project.ProjectServiceParams{
+		projectSvc := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		})
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 			DB:              db,
-			EventService:    event.NewEventService(db, &config.Config{}, nil),
-			ActivityService: activity.NewActivityService(db, settingsService),
+			EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+			ActivityService: activityInternal.NewActivityService(db, settingsService),
 			SettingsService: settingsService,
 			DockerService:   dockerSvc,
 			ProjectService:  projectSvc,
 			ImageService:    imageSvc,
+			BuildService:    newTestBuildService(t, db, dockerSvc, settingsService),
 		})
 		require.NoError(t, svcErr)
 		var progress bytes.Buffer
@@ -557,7 +572,7 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 
 	t.Run("passes database registry credentials to Arcane image puller", func(t *testing.T) {
 		db := setupProjectTestDB(t)
-		require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kv.KVEntry{}))
+		require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}))
 		crypto.InitEncryption(crypto.Config{
 			Environment:   string(config.AppEnvironmentTest),
 			EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
@@ -571,44 +586,45 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 				gotAuth = authHeader
 			}
 		})
-		settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 			Ctx:    ctx,
 			DB:     db,
 			Config: &config.Config{},
-			Env:    settings.Env{},
+			Env:    settingsInternal.Env{},
 		})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
 		dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
 		registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB:        db,
-			KVService: kv.NewKVService(db),
+			KVService: kvInternal.NewKVService(db),
 		})
-		imageSvc := image.NewImageService(image.ImageServiceParams{
+		imageSvc := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 			DB:              db,
 			DockerService:   dockerSvc,
 			RegistryService: registrySvc,
-			ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+			ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 				DB:              db,
-				ActivityService: activity.NewActivityService(db, settingsService),
+				ActivityService: activityInternal.NewActivityService(db, settingsService),
 				RegistryService: registrySvc,
 				DockerService:   dockerSvc,
 			}),
-			EventService:    event.NewEventService(db, &config.Config{}, nil),
+			EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 			SettingsService: settingsService,
 		})
-		projectSvc := project.NewProjectService(project.ProjectServiceParams{
+		projectSvc := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		})
 		svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 			DB:              db,
-			EventService:    event.NewEventService(db, &config.Config{}, nil),
-			ActivityService: activity.NewActivityService(db, settingsService),
+			EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+			ActivityService: activityInternal.NewActivityService(db, settingsService),
 			SettingsService: settingsService,
 			DockerService:   dockerSvc,
 			ProjectService:  projectSvc,
 			ImageService:    imageSvc,
+			BuildService:    newTestBuildService(t, db, dockerSvc, settingsService),
 		})
 		require.NoError(t, svcErr)
 		var progress bytes.Buffer
@@ -632,12 +648,12 @@ func TestUpdaterService_PendingImageUpdatesAdapter(t *testing.T) {
 	latestDigest := "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 	lastError := "previous check failed"
 	checkTime := time.Now().Add(-time.Hour).UTC()
-	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:             "pending",
 		Repository:     "registry.example.com/team/app",
 		Tag:            "1.2.3",
 		HasUpdate:      true,
-		UpdateType:     imageupdate.UpdateTypeTag,
+		UpdateType:     imageupdateInternal.UpdateTypeTag,
 		CurrentVersion: "1.2.3",
 		LatestVersion:  &latest,
 		CurrentDigest:  &currentDigest,
@@ -645,17 +661,17 @@ func TestUpdaterService_PendingImageUpdatesAdapter(t *testing.T) {
 		CheckTime:      checkTime,
 		LastError:      &lastError,
 	}).Error)
-	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:         "not-pending",
 		Repository: "registry.example.com/team/old",
 		Tag:        "1.0.0",
 		HasUpdate:  false,
-		UpdateType: imageupdate.UpdateTypeDigest,
+		UpdateType: imageupdateInternal.UpdateTypeDigest,
 		CheckTime:  checkTime,
 	}).Error)
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	notif := newTestNotificationService(t, db)
-	imageUpdates := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
 		DockerService:       newEmptyContainerListDockerService(t),
@@ -663,7 +679,7 @@ func TestUpdaterService_PendingImageUpdatesAdapter(t *testing.T) {
 	})
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService:     newTestActivityService(t, db),
 		ImageUpdateService:  imageUpdates,
 		NotificationService: notif,
@@ -704,13 +720,13 @@ func newEmptyContainerListDockerService(t *testing.T) *dockerInternal.DockerClie
 
 func TestUpdaterService_PendingImageUpdatesAbortsWhenNotificationEligibilityUnresolved(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}, &notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &notificationInternal.NotificationSettings{}))
 	notif := newTestNotificationService(t, db)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(server.Close)
-	imageUpdates := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
 		DockerService:       newSettingsDockerService(t, newTestDockerClient(t, server)),
@@ -718,13 +734,13 @@ func TestUpdaterService_PendingImageUpdatesAbortsWhenNotificationEligibilityUnre
 	})
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService:     newTestActivityService(t, db),
 		ImageUpdateService:  imageUpdates,
 		NotificationService: notif,
 	})
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:         "sha256:pending",
 		Repository: "test/repo",
 		Tag:        "latest",
@@ -734,7 +750,7 @@ func TestUpdaterService_PendingImageUpdatesAbortsWhenNotificationEligibilityUnre
 	records, err := svc.PendingImageUpdates(t.Context())
 	require.ErrorContains(t, err, "flush pending update notifications")
 	require.Nil(t, records)
-	var reloaded imageupdate.ImageUpdateRecord
+	var reloaded imageupdateInternal.ImageUpdateRecord
 	require.NoError(t, db.First(&reloaded, "id = ?", "sha256:pending").Error)
 	require.True(t, reloaded.HasUpdate)
 	require.False(t, reloaded.NotificationSent)
@@ -743,7 +759,7 @@ func TestUpdaterService_PendingImageUpdatesAbortsWhenNotificationEligibilityUnre
 func TestUpdaterService_PendingImageUpdatesFlushesPendingNotifications(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}, &notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &notificationInternal.NotificationSettings{}))
 
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -751,7 +767,7 @@ func TestUpdaterService_PendingImageUpdatesFlushesPendingNotifications(t *testin
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	require.NoError(t, db.Create(&notification.NotificationSettings{
+	require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
 		Provider: notifications.NotificationProviderGeneric,
 		Enabled:  true,
 		Config: database.JSON{
@@ -762,7 +778,7 @@ func TestUpdaterService_PendingImageUpdatesFlushesPendingNotifications(t *testin
 	}).Error)
 
 	notif := newTestNotificationService(t, db)
-	imageUpdates := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
 		DockerService:       newEmptyContainerListDockerService(t),
@@ -770,14 +786,14 @@ func TestUpdaterService_PendingImageUpdatesFlushesPendingNotifications(t *testin
 	})
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService:     newTestActivityService(t, db),
 		ImageUpdateService:  imageUpdates,
 		NotificationService: notif,
 	})
 	require.NoError(t, svcErr)
 
-	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:               "pending-unnotified",
 		Repository:       "test/repo",
 		Tag:              "latest",
@@ -790,7 +806,7 @@ func TestUpdaterService_PendingImageUpdatesFlushesPendingNotifications(t *testin
 	require.NoError(t, err)
 	require.Len(t, records, 1)
 	require.EqualValues(t, 1, calls.Load())
-	var reloaded imageupdate.ImageUpdateRecord
+	var reloaded imageupdateInternal.ImageUpdateRecord
 	require.NoError(t, db.First(&reloaded, "id = ?", "pending-unnotified").Error)
 	assert.True(t, reloaded.NotificationSent)
 }
@@ -798,10 +814,10 @@ func TestUpdaterService_PendingImageUpdatesFlushesPendingNotifications(t *testin
 func TestUpdaterService_PendingImageUpdatesNoProvidersLeavesUnnotified(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}, &notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &notificationInternal.NotificationSettings{}))
 
 	notif := newTestNotificationService(t, db)
-	imageUpdates := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
 		DockerService:       newEmptyContainerListDockerService(t),
@@ -809,14 +825,14 @@ func TestUpdaterService_PendingImageUpdatesNoProvidersLeavesUnnotified(t *testin
 	})
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService:     newTestActivityService(t, db),
 		ImageUpdateService:  imageUpdates,
 		NotificationService: notif,
 	})
 	require.NoError(t, svcErr)
 
-	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
 		ID:               "pending-no-provider",
 		Repository:       "test/repo",
 		Tag:              "latest",
@@ -828,7 +844,7 @@ func TestUpdaterService_PendingImageUpdatesNoProvidersLeavesUnnotified(t *testin
 
 	require.NoError(t, err)
 	require.Len(t, records, 1)
-	var reloaded imageupdate.ImageUpdateRecord
+	var reloaded imageupdateInternal.ImageUpdateRecord
 	require.NoError(t, db.First(&reloaded, "id = ?", "pending-no-provider").Error)
 	assert.False(t, reloaded.NotificationSent)
 }
@@ -839,7 +855,7 @@ func TestUpdaterService_RecordUpdateRunAdapter(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&AutoUpdateRecord{}))
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService: newTestActivityService(t, db),
 	})
 	require.NoError(t, svcErr)
@@ -885,20 +901,20 @@ func TestUpdaterService_RecordUpdateRunAdapter(t *testing.T) {
 func TestUpdaterService_RecordUpdateRunAppendsActivityMessage(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&AutoUpdateRecord{}, &activity.Activity{}, &activity.ActivityMessage{}))
-	activityService := activity.NewActivityService(db, nil)
-	settingsService, settingsErr := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, db.AutoMigrate(&AutoUpdateRecord{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	activityService := activityInternal.NewActivityService(db, nil)
+	settingsService, settingsErr := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, settingsErr)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		SettingsService: settingsService,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService: activityService,
 	})
 	require.NoError(t, svcErr)
@@ -958,7 +974,7 @@ func TestUpdaterService_RecordUpdateRunAppendsActivityMessage(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			started, err := activityService.StartActivity(ctx, activitylib.StartRequest{EnvironmentID: "0", Type: types.ActivityTypeAutoUpdate})
+			started, err := activityService.StartActivity(ctx, activity.StartRequest{EnvironmentID: "0", Type: types.ActivityTypeAutoUpdate})
 			require.NoError(t, err)
 
 			require.NoError(t, svc.RecordUpdateRun(contextWithActivityID(ctx, started.ID), tt.result))
@@ -977,17 +993,17 @@ func TestUpdaterService_AcceptSingleContainerUpdateUsesQueuedActivity(t *testing
 		name := kit.Ternary(cancelActivity, "activity cancellation while queued", "request disconnect")
 		t.Run(name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
-			require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
+			require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 			sqlDB, err := db.DB.DB()
 			require.NoError(t, err)
 			sqlDB.SetMaxOpenConns(1)
-			activityService := activity.NewActivityService(db, nil)
+			activityService := activityInternal.NewActivityService(db, nil)
 			harness := flowtest.New(t, activityService)
 			admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
 			require.NoError(t, admission.Register(harness.Runtime))
 			svc, err := NewUpdaterService(UpdaterServiceParams{
 				DB:              db,
-				EventService:    event.NewEventService(db, &config.Config{}, nil),
+				EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 				DockerService:   newEmptyContainerListDockerService(t),
 				ActivityService: activityService,
 				Admission:       admission,
@@ -1005,7 +1021,7 @@ func TestUpdaterService_AcceptSingleContainerUpdateUsesQueuedActivity(t *testing
 			defer release()
 
 			requestCtx, cancelRequest := context.WithCancel(t.Context())
-			workCtx := activitylib.ActivityRuntimeContext(requestCtx, t.Context())
+			workCtx := activity.ActivityRuntimeContext(requestCtx, t.Context())
 			type acceptResult struct {
 				activity *types.Activity
 				err      error
@@ -1033,7 +1049,7 @@ func TestUpdaterService_AcceptSingleContainerUpdateUsesQueuedActivity(t *testing
 
 			wantStatus := kit.Ternary(cancelActivity, types.ActivityStatusCancelled, types.ActivityStatusFailed)
 			require.Eventually(t, func() bool {
-				var saved activity.Activity
+				var saved activityInternal.Activity
 				return db.First(&saved, "id = ?", item.ID).Error == nil && saved.Status == wantStatus
 			}, 5*time.Second, 10*time.Millisecond)
 		})
@@ -1042,11 +1058,11 @@ func TestUpdaterService_AcceptSingleContainerUpdateUsesQueuedActivity(t *testing
 
 func TestUpdaterService_AcceptSingleContainerUpdateFailureFinalizes(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
-	activityService := activity.NewActivityService(db, nil)
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	activityService := activityInternal.NewActivityService(db, nil)
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		DockerService:   newUnreachableDockerService(t),
 		ActivityService: activityService,
 	})
@@ -1057,12 +1073,12 @@ func TestUpdaterService_AcceptSingleContainerUpdateFailureFinalizes(t *testing.T
 	accepted, err := svc.AcceptSingleContainerUpdate(t.Context(), "container-1")
 	require.Nil(t, accepted)
 	require.ErrorContains(t, err, "start container-update")
-	var saved activity.Activity
+	var saved activityInternal.Activity
 	require.NoError(t, db.First(&saved, "resource_id = ?", "container-1").Error)
 	require.Equal(t, types.ActivityStatusFailed, saved.Status)
 
 	unmigrated := setupProjectTestDB(t)
-	require.NoError(t, svc.execution.RegisterWorkflows(flowtest.New(t, activity.NewActivityService(unmigrated, nil)).Engine))
+	require.NoError(t, svc.execution.RegisterWorkflows(flowtest.New(t, activityInternal.NewActivityService(unmigrated, nil)).Engine))
 	accepted, err = svc.AcceptSingleContainerUpdate(t.Context(), "container-2")
 	require.Nil(t, accepted)
 	require.ErrorContains(t, err, "start container-update activity")
@@ -1135,17 +1151,17 @@ func TestUpdaterService_SingleContainerActivityResultMessages(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
-			require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
-			activityService := activity.NewActivityService(db, nil)
+			require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+			activityService := activityInternal.NewActivityService(db, nil)
 			svc, err := NewUpdaterService(UpdaterServiceParams{
 				DB:              db,
-				EventService:    event.NewEventService(db, &config.Config{}, nil),
+				EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 				ActivityService: activityService,
 			})
 			require.NoError(t, err)
 			started, err := activityService.StartActivity(
 				t.Context(),
-				activitylib.StartRequest{
+				activity.StartRequest{
 					EnvironmentID: "0",
 					Type:          types.ActivityTypeAutoUpdate,
 					Metadata:      database.JSON{"containerID": "old-id"},
@@ -1153,7 +1169,7 @@ func TestUpdaterService_SingleContainerActivityResultMessages(t *testing.T) {
 			)
 			require.NoError(t, err)
 			svc.finishSingleContainerUpdate(t.Context(), started.ID, tt.result, nil)
-			var saved activity.Activity
+			var saved activityInternal.Activity
 			require.NoError(t, db.First(&saved, "id = ?", started.ID).Error)
 			require.Equal(t, tt.wantStatus, saved.Status)
 			require.Equal(t, tt.wantMessage, saved.LatestMessage)
@@ -1271,18 +1287,19 @@ func TestUpdaterService_ApplyPending_ProjectFailureDoesNotBlockOtherProjects(t *
 	}
 
 	db := setupProjectTestDB(t)
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
 	require.NoError(t, admission.Register(harness.Runtime))
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		ActivityService: newTestActivityService(t, db),
-		ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+		SettingsService: newTestSettingsService(t, db),
+		ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 			DB:              db,
 			ActivityService: newTestActivityService(t, db),
 			DockerService:   newEmptyContainerListDockerService(t),
 		}),
-		EventService: event.NewEventService(db, &config.Config{}, nil),
+		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 		Admission:    admission,
 	})
 	require.NoError(t, svcErr)
@@ -1334,7 +1351,7 @@ func TestUpdaterService_ApplyPending_ProjectFailureDoesNotBlockOtherProjects(t *
 	assert.ElementsMatch(t, []string{newRefFailed, newRefUpdated}, puller.pulled)
 	assert.ElementsMatch(t, []string{"project-fail:app", "project-success:app"}, projectUpdater.calls)
 
-	assert.Equal(t, updatertypes.ServiceImageChange{ExpectedRef: oldRefUpdated, TargetRef: newRefUpdated}, projectUpdater.imageChanges["project-success"]["app"])
+	assert.Equal(t, updater.ServiceImageChange{ExpectedRef: oldRefUpdated, TargetRef: newRefUpdated}, projectUpdater.imageChanges["project-success"]["app"])
 	statusByResource := map[string]string{}
 	errorByResource := map[string]string{}
 	for _, item := range result.Items {
@@ -1419,19 +1436,20 @@ func TestUpdaterService_ApplyPending_RoutesLegacyArcaneServerThroughSelfUpgrade(
 	mockUpgrade := &mockSystemUpgradeService{}
 
 	db := setupProjectTestDB(t)
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
 	require.NoError(t, admission.Register(harness.Runtime))
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		ActivityService: newTestActivityService(t, db),
+		SettingsService: newTestSettingsService(t, db),
 		DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
-		ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+		ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 			DB:              db,
 			ActivityService: newTestActivityService(t, db),
 			DockerService:   newEmptyContainerListDockerService(t),
 		}),
-		EventService: event.NewEventService(db, &config.Config{}, nil),
+		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 		SelfUpgrader: mockUpgrade,
 		Admission:    admission,
 	})
@@ -1485,18 +1503,22 @@ func TestUpdaterService_ApplyPending_RoutesLegacyArcaneServerThroughSelfUpgrade(
 func TestUpdateLabelPolicyMarksQuadletContainersUnmanaged(t *testing.T) {
 	tests := []struct {
 		labels    map[string]string
+		guardErr  error
 		name      string
 		unmanaged bool
 	}{
 		{name: "unlabelled", labels: map[string]string{}},
-		{name: "quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, unmanaged: true},
+		{name: "quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, guardErr: common.ErrContainerQuadletManaged, unmanaged: true},
+		{name: "stale unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "gone.service"}},
+		{name: "verification failed", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, guardErr: context.DeadlineExceeded, unmanaged: true},
 		{name: "empty quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: ""}},
 		{name: "updater opt out", labels: map[string]string{labels.LabelUpdater: "false"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.unmanaged, updateLabelPolicy.UnmanagedReason(tt.labels) != "")
+			policy := updateLabelPolicy(t.Context(), func(context.Context, map[string]string) error { return tt.guardErr })
+			assert.Equal(t, tt.unmanaged, policy.UnmanagedReason(tt.labels) != "")
 		})
 	}
 }
@@ -1602,20 +1624,20 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&project.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
 	return &database.DB{DB: db}
 }
 
 func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	db := setupProjectTestDB(t)
 	imageRef := "registry.example.com/team/app:1.2.3"
-	stored := []imageupdate.ImageUpdateRecord{
+	stored := []imageupdateInternal.ImageUpdateRecord{
 		{
 			ID:         "shared-image",
 			Repository: "registry.example.com/team/app",
 			Tag:        "1.2.3",
 			HasUpdate:  true,
-			UpdateType: imageupdate.UpdateTypeDigest,
+			UpdateType: imageupdateInternal.UpdateTypeDigest,
 		},
 		{
 			ID:            "container::tag-a",
@@ -1624,7 +1646,7 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 			Repository:    "registry.example.com/team/app",
 			Tag:           "1.2.3",
 			HasUpdate:     true,
-			UpdateType:    imageupdate.UpdateTypeTag,
+			UpdateType:    imageupdateInternal.UpdateTypeTag,
 			LatestVersion: new("1.3.0"),
 		},
 		{
@@ -1634,7 +1656,7 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 			Repository:    "registry.example.com/team/app",
 			Tag:           "1.2.3",
 			HasUpdate:     true,
-			UpdateType:    imageupdate.UpdateTypeTag,
+			UpdateType:    imageupdateInternal.UpdateTypeTag,
 			LatestVersion: new("1.2.4"),
 		},
 	}
@@ -1671,9 +1693,9 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	}
 	server := newUpdaterApplyPendingDockerServer(t, containers, nil, nil, nil)
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
-	require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	notif := newTestNotificationService(t, db)
-	imageUpdates := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
 		DockerService:       dockerSvc,
@@ -1681,7 +1703,7 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	})
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
+		EventService:        eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService:     newTestActivityService(t, db),
 		DockerService:       dockerSvc,
 		ImageUpdateService:  imageUpdates,
@@ -1702,7 +1724,7 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	assert.Equal(t, "shared-image", byContainer["digest-b"].ID)
 
 	require.NoError(t, svc.ClearImageUpdateRecord(t.Context(), byContainer["tag-a"]))
-	var pending []imageupdate.ImageUpdateRecord
+	var pending []imageupdateInternal.ImageUpdateRecord
 	require.NoError(t, db.Where("has_update = ?", true).Find(&pending).Error)
 	var pendingIDs []string
 	for _, record := range pending {
@@ -1730,12 +1752,12 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
 			imageRef := "registry.example.com/team/app:1.2.3"
-			record := imageupdate.ImageUpdateRecord{
+			record := imageupdateInternal.ImageUpdateRecord{
 				ID:         "shared-image",
 				Repository: "registry.example.com/team/app",
 				Tag:        "1.2.3",
 				HasUpdate:  true,
-				UpdateType: imageupdate.UpdateTypeDigest,
+				UpdateType: imageupdateInternal.UpdateTypeDigest,
 			}
 			require.NoError(t, db.Create(&record).Error)
 			containers := []mobyContainer.Summary{
@@ -1765,7 +1787,7 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 			dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
 			svc, err := NewUpdaterService(UpdaterServiceParams{
 				DB:              db,
-				EventService:    event.NewEventService(db, &config.Config{}, nil),
+				EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 				ActivityService: newTestActivityService(t, db),
 				DockerService:   dockerSvc,
 			})
@@ -1778,7 +1800,7 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 				HasUpdate:   record.HasUpdate,
 				UpdateType:  updater.UpdateType(record.UpdateType),
 			}))
-			var actual imageupdate.ImageUpdateRecord
+			var actual imageupdateInternal.ImageUpdateRecord
 			require.NoError(t, db.First(&actual, "id = ?", record.ID).Error)
 			assert.Equal(t, tt.wantPending, actual.HasUpdate)
 		})
@@ -1813,7 +1835,7 @@ func TestUpdaterProjectChecksWithoutContainers(t *testing.T) {
 		ImagePuller:            puller,
 	})
 	require.NoError(t, err)
-	service := &UpdaterService{engine: engine}
+	service := &UpdaterService{engine: engine, deps: updaterDependencies{Docker: newSettingsDockerService(t, newTestDockerClient(t, server))}}
 	for _, metadata := range []bool{false, true} {
 		for _, tt := range []struct {
 			name, constraint, target string
@@ -1865,7 +1887,7 @@ func TestUpdaterProjectChecksWithoutContainers(t *testing.T) {
 
 func TestSingleUpdatePersistsSuccessfulActivity(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}, &AutoUpdateRecord{}))
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}, &AutoUpdateRecord{}))
 	pool, err := db.DB.DB()
 	require.NoError(t, err)
 	pool.SetMaxOpenConns(1)
@@ -1899,15 +1921,15 @@ func TestSingleUpdatePersistsSuccessfulActivity(t *testing.T) {
 	}))
 	defer server.Close()
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
-	activityService := activity.NewActivityService(db, settingsService)
+	activityService := activityInternal.NewActivityService(db, settingsService)
 	harness := flowtest.New(t, activityService)
 	admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
 	require.NoError(t, admission.Register(harness.Runtime))
@@ -1915,7 +1937,7 @@ func TestSingleUpdatePersistsSuccessfulActivity(t *testing.T) {
 		DB:              db,
 		SettingsService: settingsService,
 		DockerService:   dockerSvc,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService: activityService,
 		Admission:       admission,
 	})
@@ -1935,15 +1957,15 @@ func TestSingleUpdatePersistsSuccessfulActivity(t *testing.T) {
 
 func TestUpdaterService_WorkflowDefinitionsAreVersioned(t *testing.T) {
 	db := setupProjectTestDB(t)
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
-	imageUpdates := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
+	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:              db,
 		ActivityService: newTestActivityService(t, db),
 	})
 	require.NoError(t, imageUpdates.RegisterWorkflows(harness.Engine))
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:                 db,
-		EventService:       event.NewEventService(db, &config.Config{}, nil),
+		EventService:       eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService:    newTestActivityService(t, db),
 		ImageUpdateService: imageUpdates,
 	})
@@ -1959,7 +1981,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
 		{
 			ID:           "young",
 			Repository:   "registry.example.com/young",
@@ -1981,19 +2003,19 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 			HasUpdate:  true,
 		},
 	}).Error)
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
 	require.NoError(t, settingsService.SetIntSetting(ctx, "autoUpdateDelay", 24))
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, settingsService),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		SettingsService: settingsService,
 	})
 	require.NoError(t, err)
@@ -2002,7 +2024,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 
 	deferred, err := svc.autoUpdateDeferral(ctx, now)
 	require.NoError(t, err)
-	require.NoError(t, settingsService.UpdateSetting(ctx, "autoUpdateMode", settings.ContainerModeInclude))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "autoUpdateMode", settingsInternal.ContainerModeInclude))
 	deferredInclude, err := svc.autoUpdateDeferral(ctx, now)
 	require.NoError(t, err)
 
@@ -2042,7 +2064,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&[]imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
 		{
 			ID:            "blocked",
 			Repository:    "registry.example.com/blocked",
@@ -2066,11 +2088,11 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 			HasUpdate:  true,
 		},
 	}).Error)
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
@@ -2083,8 +2105,8 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxLow", -1))
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, settingsService),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, settingsService),
 		SettingsService: settingsService,
 	})
 	require.NoError(t, err)
@@ -2147,47 +2169,43 @@ func TestAggregateHistoryMergesNewestFirst(t *testing.T) {
 	require.Len(t, body.FailedEnvironments, 1)
 }
 
-func newTestActivityService(t *testing.T, db *database.DB) *activity.ActivityService {
+func newTestActivityService(t *testing.T, db *database.DB) *activityInternal.ActivityService {
 	t.Helper()
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &activity.Activity{}, &activity.ActivityMessage{}))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settings.Env{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
-	})
-	return activity.NewActivityService(db, settingsService)
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	return activityInternal.NewActivityService(db, newTestSettingsService(t, db))
 }
 
-func newTestNotificationService(t *testing.T, db *database.DB) *notification.NotificationService {
+func newTestSettingsService(t *testing.T, db *database.DB) *settingsInternal.SettingsService {
 	t.Helper()
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
 	})
-	require.NoError(t, db.AutoMigrate(&event.Event{}, &environment.Environment{}, &notification.NotificationSettings{}))
+	return settingsService
+}
+
+func newTestNotificationService(t *testing.T, db *database.DB) *notificationInternal.NotificationService {
+	t.Helper()
+	settingsService := newTestSettingsService(t, db)
+	require.NoError(t, db.AutoMigrate(&eventInternal.Event{}, &environmentInternal.Environment{}, &notificationInternal.NotificationSettings{}))
 	cfg := &config.Config{}
-	eventService := event.NewEventService(db, cfg, nil)
-	return notification.NewNotificationService(notification.NotificationServiceParams{
+	eventService := eventInternal.NewEventService(db, cfg, nil)
+	return notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
 		DB:     db,
 		Config: cfg,
-		EnvironmentSvc: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		EnvironmentSvc: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB:              db,
 			EventService:    eventService,
 			SettingsService: settingsService,
 		}),
 		EventSvc: eventService,
-		APNSSvc: apns.NewApnsService(apns.ApnsServiceParams{
+		APNSSvc: apnsInternal.NewApnsService(apnsInternal.ApnsServiceParams{
 			LifecycleCtx:    t.Context(),
 			DB:              db,
 			Config:          cfg,
@@ -2196,85 +2214,6 @@ func newTestNotificationService(t *testing.T, db *database.DB) *notification.Not
 		}),
 		SettingsService: settingsService,
 	})
-}
-
-func TestEvaluateVulnerabilityGate(t *testing.T) {
-	tests := []struct {
-		name    string
-		wantErr string
-		found   types.VulnerabilitySeveritySummary
-		limits  types.VulnerabilitySeveritySummary
-	}{
-		{
-			name: "unlimited severities never block",
-			found: types.VulnerabilitySeveritySummary{
-				Critical: 9,
-				High:     40,
-				Medium:   100,
-				Low:      500,
-			},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: -1,
-				High:     -1,
-				Medium:   -1,
-				Low:      -1,
-			},
-		},
-		{
-			name: "counts at the limit pass",
-			found: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     5,
-				Medium:   10,
-				Low:      20,
-			},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     5,
-				Medium:   10,
-				Low:      20,
-			},
-		},
-		{
-			name:  "one severity over the limit blocks",
-			found: types.VulnerabilitySeveritySummary{Critical: 1},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     -1,
-				Medium:   -1,
-				Low:      -1,
-			},
-			wantErr: "update blocked by vulnerability gate: 1 critical (limit 0)",
-		},
-		{
-			name: "every exceeded severity is reported",
-			found: types.VulnerabilitySeveritySummary{
-				Critical: 3,
-				High:     12,
-				Medium:   2,
-				Low:      7,
-			},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     5,
-				Medium:   -1,
-				Low:      6,
-			},
-			wantErr: "update blocked by vulnerability gate: 3 critical (limit 0), 12 high (limit 5), 7 low (limit 6)",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := evaluateVulnerabilityGate(tt.found, tt.limits)
-
-			if tt.wantErr == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.EqualError(t, err, tt.wantErr)
-			assert.ErrorIs(t, err, common.ErrForbidden)
-		})
-	}
 }
 
 func (f *fakeVulnerabilityScanner) ScanImageAndWait(_ context.Context, _, imageID string, _ types.Actor) (*types.VulnerabilityScanResult, error) {
@@ -2351,15 +2290,15 @@ func newGateDockerServer(t *testing.T, digest string) (*httptest.Server, *gateDo
 	return server, calls
 }
 
-func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, scanner VulnerabilityScanner) *UpdaterService {
+func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, scanner vulnerabilityInternal.ImageScanner) *UpdaterService {
 	t.Helper()
 	ctx := t.Context()
-	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kv.KVEntry{}))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}))
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
@@ -2371,17 +2310,17 @@ func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, 
 	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxLow", -1))
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
 	cfg := &config.Config{}
-	eventSvc := event.NewEventService(db, cfg, nil)
-	activitySvc := activity.NewActivityService(db, settingsService)
+	eventSvc := eventInternal.NewEventService(db, cfg, nil)
+	activitySvc := activityInternal.NewActivityService(db, settingsService)
 	registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 		DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
 			return dockerSvc.GetClient(ctx)
 		},
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: settingsService,
 	})
-	imageUpdateSvc := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+	imageUpdateSvc := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:              db,
 		ActivityService: activitySvc,
 		SettingsService: settingsService,
@@ -2389,28 +2328,28 @@ func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, 
 		EventService:    eventSvc,
 		RegistryService: registrySvc,
 	})
-	imageSvc := image.NewImageService(image.ImageServiceParams{
+	imageSvc := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:                 db,
 		DockerService:      dockerSvc,
 		RegistryService:    registrySvc,
 		ImageUpdateService: imageUpdateSvc,
 		EventService:       eventSvc,
 		SettingsService:    settingsService,
-		VulnerabilityService: vulnerability.NewVulnerabilityService(vulnerability.VulnerabilityServiceParams{
+		VulnerabilityService: vulnerabilityInternal.NewVulnerabilityService(vulnerabilityInternal.VulnerabilityServiceParams{
 			DB:              db,
 			Config:          cfg,
 			DockerService:   dockerSvc,
 			EventService:    eventSvc,
 			SettingsService: settingsService,
-			NotificationService: notification.NewNotificationService(notification.NotificationServiceParams{
+			NotificationService: notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
 				DB:     db,
 				Config: cfg,
 			}),
 			ActivityService: activitySvc,
-			KVService:       kv.NewKVService(db),
+			KVService:       kvInternal.NewKVService(db),
 		}),
 	})
-	projectSvc := project.NewProjectService(project.ProjectServiceParams{
+	projectSvc := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:            db,
 		DockerService: newUnreachableDockerService(t),
 	})
@@ -2424,9 +2363,30 @@ func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, 
 		ImageService:         imageSvc,
 		ImageUpdateService:   imageUpdateSvc,
 		VulnerabilityService: scanner,
+		BuildService:         newTestBuildService(t, db, dockerSvc, settingsService),
 	})
 	require.NoError(t, err)
 	return svc
+}
+
+func newTestBuildService(t *testing.T, db *database.DB, dockerSvc *dockerInternal.DockerClientService, settingsService *settingsInternal.SettingsService) *buildInternal.BuildService {
+	t.Helper()
+	eventSvc := eventInternal.NewEventService(db, &config.Config{}, nil)
+	buildSvc, err := buildInternal.NewBuildService(buildInternal.BuildServiceParams{
+		DB:            db,
+		LocalSettings: settingsService,
+		DockerService: dockerSvc,
+		GitRepository: gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
+			DB:                    db,
+			WorkDir:               t.TempDir(),
+			EventService:          eventSvc,
+			SettingsService:       settingsService,
+			CheckRemoteReferences: func(context.Context, string) error { return nil },
+		}),
+		EventService: eventSvc,
+	})
+	require.NoError(t, err)
+	return buildSvc
 }
 
 func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
@@ -2444,15 +2404,15 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		wantForbid  bool
 	}{
 		{
-			name:      "allowed image proceeds to the tagged pull",
+			name:      "allowed image is tagged without a second pull",
 			scanner:   &fakeVulnerabilityScanner{result: &types.VulnerabilityScanResult{Summary: &types.VulnerabilitySeveritySummary{High: 4}}},
-			wantPulls: []string{digestRef, digestRef},
+			wantPulls: []string{digestRef},
 			wantTags:  []string{imageRef},
 		},
 		{
 			name:        "rejected image is removed and its update blocked",
 			scanner:     &fakeVulnerabilityScanner{result: &types.VulnerabilityScanResult{Summary: &types.VulnerabilitySeveritySummary{Critical: 1}}},
-			wantErr:     vulnerabilityGateBlockedPrefix + "1 critical (limit 0)",
+			wantErr:     vulnerabilityInternal.UpdateGateBlockedPrefix + "1 critical (limit 0)",
 			wantPulls:   []string{digestRef},
 			wantRemoved: []string{digestRef},
 			wantBlocked: "1 critical (limit 0)",
@@ -2461,7 +2421,7 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		{
 			name:        "scan error fails without a block",
 			scanner:     &fakeVulnerabilityScanner{err: errors.New("trivy unavailable")},
-			wantErr:     vulnerabilityGateScanFailedPrefix + "trivy unavailable",
+			wantErr:     vulnerabilityInternal.UpdateGateScanFailedPrefix + "trivy unavailable",
 			wantPulls:   []string{digestRef},
 			wantRemoved: []string{digestRef},
 		},
@@ -2469,11 +2429,11 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
-			require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+			require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
 				ID:           "sha256:current-image",
 				Repository:   "registry.example.com/team/app",
 				Tag:          "latest",
-				UpdateType:   imageupdate.UpdateTypeDigest,
+				UpdateType:   imageupdateInternal.UpdateTypeDigest,
 				LatestDigest: new(digest),
 				HasUpdate:    true,
 			}).Error)
@@ -2495,9 +2455,86 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 			assert.Equal(t, tt.wantPulls, calls.pulls)
 			assert.Equal(t, tt.wantTags, calls.tags)
 			assert.Equal(t, tt.wantRemoved, calls.removed)
-			var record imageupdate.ImageUpdateRecord
+			var record imageupdateInternal.ImageUpdateRecord
 			require.NoError(t, db.Where("id = ?", "sha256:current-image").First(&record).Error)
 			assert.Equal(t, tt.wantBlocked, kit.FromPtr(record.BlockedReason))
 		})
 	}
+}
+
+func (fakeSkippedWorkflowTask) DecodeOutput(string, any) error { return workflow.ErrStepSkipped }
+
+func TestUpdaterService_ApplyAutoUpdateBusyWithPendingSource(t *testing.T) {
+	ctx := t.Context()
+	db := setupProjectTestDB(t)
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+		ID:               "source-1",
+		ContainerID:      "iii999",
+		Repository:       "local/solo",
+		Tag:              "latest",
+		UpdateType:       imageupdateInternal.UpdateTypeSource,
+		HasUpdate:        true,
+		NotificationSent: true,
+	}).Error)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/containers/json") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(admissionTestContainers))
+	}))
+	t.Cleanup(server.Close)
+
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsInternal.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
+	require.NoError(t, settingsService.SetIntSetting(ctx, "autoUpdateDelay", 0))
+
+	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
+	eventSvc := eventInternal.NewEventService(db, &config.Config{}, nil)
+	activitySvc := activityInternal.NewActivityService(db, settingsService)
+	harness := flowtest.New(t, activitySvc)
+	admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
+	require.NoError(t, admission.Register(harness.Runtime))
+	harness.Start(t)
+
+	svc, err := NewUpdaterService(UpdaterServiceParams{
+		DB:              db,
+		SettingsService: settingsService,
+		DockerService:   dockerSvc,
+		EventService:    eventSvc,
+		ActivityService: activitySvc,
+		Admission:       admission,
+		ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
+			DB:              db,
+			DockerService:   dockerSvc,
+			SettingsService: settingsService,
+		}),
+		BuildService: newTestBuildService(t, db, dockerSvc, settingsService),
+	})
+	require.NoError(t, err)
+
+	held, admitted, err := admission.TryAcquire(ctx, types.SchedulerAdmissionKey{Scope: "updater", ID: "container:solo"})
+	require.NoError(t, err)
+	require.True(t, admitted)
+	defer held.Release(ctx)
+
+	runCtx := jobcontext.WithExecution(ctx, types.SchedulerRun{
+		ID:      "run",
+		Outcome: types.SchedulerOutcome{Targets: []types.TargetOutcome{{ID: "auto-update", RecoveryData: []byte(`{}`)}}},
+	}, nil)
+	out, err := svc.applyAutoUpdate(runCtx, flow.Task{Task: fakeSkippedWorkflowTask{}})
+	require.NoError(t, err)
+	applied, ok := out.(autoUpdateApplied)
+	require.True(t, ok)
+	assert.False(t, applied.Completed)
+	assert.True(t, applied.Busy)
+	assert.False(t, applied.Started)
 }

@@ -5,7 +5,8 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import AddTemplateRegistrySheet from '#lib/components/sheets/add-template-registry-sheet.svelte';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import RegistryManager from '#lib/components/registry-manager.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
@@ -15,13 +16,12 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateListQuery, templateRegistriesQuery } from '#lib/query/templates.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { TemplateRegistryCreate, TemplateRegistryUpdate } from '#lib/types/ui/template.js';
+	import type { TemplateRegistryUpdate } from '#lib/types/ui/template.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import RegistryManager from './components/registry-manager.svelte';
 	import TemplateGallery from './components/template-gallery.svelte';
 
 	let { data } = $props();
@@ -57,8 +57,6 @@
 		removing: {} as Record<string, boolean>,
 		updating: {} as Record<string, boolean>
 	});
-
-	let showAddRegistrySheet = $state(false);
 
 	async function invalidateTemplateData() {
 		await Promise.all([
@@ -106,23 +104,17 @@
 		}
 	}));
 
-	const addRegistryMutation = createMutation(() => ({
-		mutationFn: (registry: TemplateRegistryCreate) =>
-			templateService.addRegistry({
-				name: registry.name.trim(),
-				url: registry.url.trim(),
-				description: registry.description?.trim() || undefined,
-				enabled: registry.enabled
-			}),
-		onSuccess: async () => {
-			await invalidateTemplateData();
-			showAddRegistrySheet = false;
-			toast.success(m.common_create_success({ resource: m.resource_registry() }));
-		},
-		onError: (error) => {
-			toast.error(m.registries_save_failed(), { description: extractApiErrorMessage(error) });
-		}
-	}));
+	async function addRegistry({ url, enabled }: { url: string; enabled: boolean }) {
+		const registry = await templateService.fetchRegistry(url);
+		if (!registry.name || !Array.isArray(registry.templates)) throw new Error(m.templates_registry_invalid_format());
+		await templateService.addRegistry({
+			name: registry.name.trim(),
+			url,
+			description: registry.description?.trim() || undefined,
+			enabled
+		});
+		await invalidateTemplateData();
+	}
 
 	function updateRegistry(id: string, updates: TemplateRegistryUpdate) {
 		if (isLoading.updating[id]) return;
@@ -135,7 +127,16 @@
 
 	function removeRegistry(id: string) {
 		if (isLoading.removing[id]) return;
-		removeRegistryMutation.mutate(id);
+		const name = registries.find((r) => r.id === id)?.name ?? id;
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: m.resource_registry() }),
+			message: m.common_remove_confirm({ resource: `${m.resource_registry()} "${name}"` }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: () => removeRegistryMutation.mutate(id)
+			}
+		});
 	}
 
 	async function refreshTemplates() {
@@ -223,20 +224,12 @@
 					<RegistryManager
 						{registries}
 						{isLoading}
-						onAddRegistry={() => (showAddRegistrySheet = true)}
+						onAddRegistry={addRegistry}
 						onUpdateRegistry={updateRegistry}
 						onRemoveRegistry={removeRegistry}
 					/>
 				</Tabs.Content>
 			</Tabs.Root>
 		</div>
-	{/snippet}
-
-	{#snippet additionalContent()}
-		<AddTemplateRegistrySheet
-			bind:open={showAddRegistrySheet}
-			onSubmit={(registry) => addRegistryMutation.mutate(registry)}
-			isLoading={addRegistryMutation.isPending}
-		/>
 	{/snippet}
 </ResourcePageLayout>

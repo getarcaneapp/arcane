@@ -25,14 +25,14 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/apns"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/notification/children/templates"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/notifications"
@@ -44,11 +44,17 @@ type (
 	NotificationService struct {
 		db              *database.DB
 		config          *config.Config
-		environmentSvc  *environment.EnvironmentService
-		eventSvc        *event.EventService
-		apnsSvc         *apns.ApnsService
-		settingsService *settings.SettingsService
+		environmentSvc  *environmentInternal.EnvironmentService
+		eventSvc        *eventInternal.EventService
+		apnsSvc         *apnsInternal.ApnsService
+		settingsService *settingsInternal.SettingsService
 		templates       *templates.Service
+	}
+
+	// DeliveryProgress belongs to a single notification. A nil failed set means the first attempt.
+	DeliveryProgress struct {
+		failed     map[notifications.NotificationProvider]bool
+		pushFailed bool
 	}
 
 	NotificationTarget struct {
@@ -61,10 +67,10 @@ type (
 
 		DB              *database.DB
 		Config          *config.Config
-		EnvironmentSvc  *environment.EnvironmentService
-		EventSvc        *event.EventService
-		APNSSvc         *apns.ApnsService
-		SettingsService *settings.SettingsService
+		EnvironmentSvc  *environmentInternal.EnvironmentService
+		EventSvc        *eventInternal.EventService
+		APNSSvc         *apnsInternal.ApnsService
+		SettingsService *settingsInternal.SettingsService
 	}
 
 	// Only vulnerabilities with a fixed version should trigger this notification.
@@ -87,13 +93,17 @@ type (
 )
 
 const (
-	notificationDispatchConcurrency      = 4
-	notificationTestTypeSimple           = "simple"
-	notificationTestTypeImageUpdate      = "image-update"
-	notificationTestTypeBatchImageUpdate = "batch-image-update"
-	notificationTestTypeVulnerability    = "vulnerability-found"
-	notificationTestTypePruneReport      = "prune-report"
-	notificationTestTypeAutoHeal         = "auto-heal"
+	notificationDispatchConcurrency          = 4
+	notificationTestTypeSimple               = "simple"
+	notificationTestTypeImageUpdate          = "image-update"
+	notificationTestTypeBatchImageUpdate     = "batch-image-update"
+	notificationTestTypeVulnerability        = "vulnerability-found"
+	notificationTestTypePruneReport          = "prune-report"
+	notificationTestTypeAutoHeal             = "auto-heal"
+	notificationTestTypeMetricsAlert         = "metrics-alert"
+	notificationTestTypeContainerEvent       = "container-event"
+	notificationTestTypeDeploymentSuccessful = "deployment-successful"
+	notificationTestTypeDeploymentFailed     = "deployment-failed"
 )
 
 var (
@@ -120,12 +130,16 @@ var (
 	}
 
 	notificationTestEventTypes = map[string]notifications.NotificationEventType{
-		notificationTestTypeSimple:           "",
-		notificationTestTypeImageUpdate:      notifications.NotificationEventImageUpdate,
-		notificationTestTypeBatchImageUpdate: notifications.NotificationEventImageUpdate,
-		notificationTestTypeVulnerability:    notifications.NotificationEventVulnerabilityFound,
-		notificationTestTypePruneReport:      notifications.NotificationEventPruneReport,
-		notificationTestTypeAutoHeal:         notifications.NotificationEventAutoHeal,
+		notificationTestTypeSimple:               "",
+		notificationTestTypeImageUpdate:          notifications.NotificationEventImageUpdate,
+		notificationTestTypeBatchImageUpdate:     notifications.NotificationEventImageUpdate,
+		notificationTestTypeVulnerability:        notifications.NotificationEventVulnerabilityFound,
+		notificationTestTypePruneReport:          notifications.NotificationEventPruneReport,
+		notificationTestTypeAutoHeal:             notifications.NotificationEventAutoHeal,
+		notificationTestTypeMetricsAlert:         notifications.NotificationEventMetricsAlert,
+		notificationTestTypeContainerEvent:       notifications.NotificationEventContainerDied,
+		notificationTestTypeDeploymentSuccessful: notifications.NotificationEventDeploymentSuccessful,
+		notificationTestTypeDeploymentFailed:     notifications.NotificationEventDeploymentFailed,
 	}
 
 	ErrUnauthorizedNotificationDispatch = errors.New("unauthorized notification dispatch")
@@ -211,7 +225,7 @@ func (s *NotificationService) DispatchNotification(ctx context.Context, accessTo
 
 	env, err := s.environmentSvc.ResolveEnvironmentByAccessToken(ctx, accessToken)
 	if err != nil {
-		if errors.Is(err, environment.ErrEnvironmentAccessTokenRequired) || errors.Is(err, environment.ErrInvalidEnvironmentAccessToken) {
+		if errors.Is(err, environmentInternal.ErrEnvironmentAccessTokenRequired) || errors.Is(err, environmentInternal.ErrInvalidEnvironmentAccessToken) {
 			return types.NotificationDispatchResponse{}, ErrUnauthorizedNotificationDispatch
 		}
 		return types.NotificationDispatchResponse{}, err
@@ -311,6 +325,27 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 		}
 		logManagerDispatchNotification(ctx, target, payload.Kind)
 		return s.sendAutoHealNotificationForTarget(ctx, target, payload.AutoHeal.ContainerName, payload.AutoHeal.ContainerID)
+	case types.NotificationDispatchKindMetricsAlert:
+		if payload.MetricsAlert == nil {
+			return 0, common.Classify(common.ErrValidation, errors.New("metrics alert payload is required"))
+		}
+		return s.sendMetricsAlertNotificationForTarget(ctx, target, *payload.MetricsAlert, nil)
+	case types.NotificationDispatchKindDeployment:
+		deployment := payload.Deployment
+		if deployment == nil || strings.TrimSpace(deployment.Project) == "" || strings.TrimSpace(deployment.Source) == "" {
+			return 0, common.Classify(common.ErrValidation, errors.New("deployment project and source are required"))
+		}
+		eventType := kit.Ternary(deployment.Failure == "", notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed)
+		content := s.templates.Deployment(target.EnvironmentName, *deployment)
+		content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, eventType)
+		metadata := database.JSON{"eventType": string(eventType), "source": deployment.Source, "elapsed": deployment.Elapsed}
+		return s.notifyEnabledProviders(ctx, target, eventType, deployment.Project, metadata, content, nil)
+	case types.NotificationDispatchKindContainerEvent:
+		if payload.ContainerEvent == nil {
+			return 0, common.Classify(common.ErrValidation, errors.New("container event payload is required"))
+		}
+		logManagerDispatchNotification(ctx, target, payload.Kind)
+		return s.sendContainerEventNotificationForTarget(ctx, target, *payload.ContainerEvent)
 	default:
 		return 0, fmt.Errorf("%s: %w", payload.Kind, ErrUnsupportedDispatchKind)
 	}
@@ -337,15 +372,22 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 	case provider == notifications.NotificationProviderGeneric:
 		genericConfig, decodeErr := notifications.DecodeConfig[notifications.GenericConfig](localConfig, "Generic")
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, common.Classify(common.ErrValidation, decodeErr)
 		}
 		if validateErr := notifications.ValidateGenericPayloadTemplate(genericConfig); validateErr != nil {
 			return nil, common.Classify(common.ErrInvalidNotificationPayloadTemplate, validateErr)
 		}
-	case enabled && provider == notifications.NotificationProviderEmail:
+	case provider == notifications.NotificationProviderEmail:
 		emailConfig, decodeErr := notifications.DecodeConfig[notifications.EmailConfig](localConfig, "email")
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, common.Classify(common.ErrValidation, decodeErr)
+		}
+		// A disabled provider keeps its template, so check it either way.
+		if validateErr := s.templates.ValidateEmailTemplate(emailConfig.EmailTemplate); validateErr != nil {
+			return nil, common.Classify(common.ErrInvalidNotificationEmailTemplate, validateErr)
+		}
+		if !enabled {
+			break
 		}
 		if validateErr := notifications.ValidateEmailAddresses(emailConfig); validateErr != nil {
 			return nil, common.Classify(common.ErrValidation, validateErr)
@@ -353,7 +395,7 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 	case enabled && provider == notifications.NotificationProviderTelegram:
 		telegramConfig, decodeErr := notifications.DecodeConfig[notifications.TelegramConfig](localConfig, "Telegram")
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, common.Classify(common.ErrValidation, decodeErr)
 		}
 		if validateErr := notifications.ValidateTelegramChatIDs(telegramConfig); validateErr != nil {
 			return nil, common.Classify(common.ErrValidation, validateErr)
@@ -427,10 +469,21 @@ func encryptNotificationConfigCredentials(provider notifications.NotificationPro
 		if authMode, _ := localConfig["authMode"].(string); authMode == string(notifications.EmailAuthModeNone) {
 			delete(preserveConfig, "smtpPassword")
 		}
+	case notifications.NotificationProviderNtfy:
+		if password, ok := localConfig["password"]; ok && password == nil {
+			delete(preserveConfig, "password")
+			delete(encryptedConfig, "password")
+		}
+		if host, ok := localConfig["host"].(string); ok && strings.TrimSpace(host) == "" {
+			encryptedConfig["host"] = notifications.DefaultNtfyHost
+		}
 	}
 
 	if targetField := notificationTargetFieldByProvider[provider]; targetField != "" {
 		currentTarget, _ := existingConfig[targetField].(string)
+		if provider == notifications.NotificationProviderNtfy && strings.TrimSpace(currentTarget) == "" {
+			currentTarget = notifications.DefaultNtfyHost
+		}
 		nextTarget, _ := encryptedConfig[targetField].(string)
 		if strings.TrimSpace(nextTarget) == "" && strings.TrimSpace(currentTarget) != "" {
 			nextTarget = currentTarget
@@ -498,14 +551,13 @@ func (s *NotificationService) DeleteSettings(ctx context.Context, provider notif
 	return nil
 }
 
-// isEventEnabled defaults to enabled when the config has no entry for eventType.
 func (s *NotificationService) isEventEnabled(localConfig database.JSON, eventType notifications.NotificationEventType) bool {
-	events, ok := localConfig["events"].(map[string]any)
-	if !ok {
-		return true
-	}
+	events, _ := localConfig["events"].(map[string]any)
 	enabled, ok := events[string(eventType)].(bool)
-	return !ok || enabled
+	if !ok {
+		return eventType.EnabledByDefault()
+	}
+	return enabled
 }
 
 func (s *NotificationService) send(
@@ -546,6 +598,7 @@ func (s *NotificationService) notifyEnabledProviders(
 	logRef string,
 	metadata database.JSON,
 	content notifications.Content,
+	progress *DeliveryProgress,
 ) (int, error) {
 	notificationSettings, err := s.GetAllSettings(ctx)
 	if err != nil {
@@ -554,11 +607,18 @@ func (s *NotificationService) notifyEnabledProviders(
 
 	eligible := make([]NotificationSettings, 0, len(notificationSettings))
 	for _, setting := range notificationSettings {
+		if progress != nil && progress.failed != nil && !progress.failed[setting.Provider] {
+			continue
+		}
 		if setting.Enabled && s.isEventEnabled(setting.Config, eventType) {
 			eligible = append(eligible, setting)
 		}
 	}
 
+	sendPush := progress == nil || progress.failed == nil || progress.pushFailed
+	if progress != nil {
+		*progress = DeliveryProgress{failed: make(map[notifications.NotificationProvider]bool)}
+	}
 	handled := make([]bool, len(eligible))
 	sendErrs := make([]error, len(eligible))
 	var g errgroup.Group
@@ -584,9 +644,9 @@ func (s *NotificationService) notifyEnabledProviders(
 		}
 
 		providerName := string(setting.Provider)
-		req := event.CreateEventRequest{
-			Type:          event.EventTypeNotificationSend,
-			Severity:      event.EventSeveritySuccess,
+		req := eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeNotificationSend,
+			Severity:      eventInternal.EventSeveritySuccess,
 			Title:         "Notification sent via " + providerName,
 			Description:   logRef,
 			ResourceType:  new("notification"),
@@ -599,9 +659,12 @@ func (s *NotificationService) notifyEnabledProviders(
 		if sendErrs[i] == nil {
 			delivered++
 		} else {
+			if progress != nil {
+				progress.failed[setting.Provider] = true
+			}
 			msg := sendErrs[i].Error()
 			errs = append(errs, fmt.Sprintf("%s: %s", providerName, msg))
-			req.Severity = event.EventSeverityError
+			req.Severity = eventInternal.EventSeverityError
 			req.Title = "Notification failed via " + providerName
 			req.Description = fmt.Sprintf("%s: %s", logRef, msg)
 			req.Metadata["status"] = "failed"
@@ -626,12 +689,18 @@ func (s *NotificationService) notifyEnabledProviders(
 
 	// A queued push counts as a delivery, so push-only setups still mark
 	// updates notified instead of re-sending them on every poll.
-	enqueued, enqueueErr := s.apnsSvc.Enqueue(ctx, target.EnvironmentID, target.EnvironmentName, eventType, logRef, metadata)
-	if enqueueErr != nil {
-		slog.WarnContext(ctx, "Failed to enqueue mobile push notification", "error", enqueueErr)
-	}
-	if enqueued {
-		delivered++
+	if sendPush {
+		enqueued, enqueueErr := s.apnsSvc.Enqueue(ctx, target.EnvironmentID, target.EnvironmentName, eventType, logRef, metadata)
+		if enqueueErr != nil {
+			slog.WarnContext(ctx, "Failed to enqueue mobile push notification", "error", enqueueErr)
+			if progress != nil {
+				progress.pushFailed = true
+				errs = append(errs, "mobile push: "+enqueueErr.Error())
+			}
+		}
+		if enqueued {
+			delivered++
+		}
 	}
 
 	if len(errs) > 0 {
@@ -686,7 +755,7 @@ func (s *NotificationService) sendBatchContainerUpdateNotificationForTarget(ctx 
 	content := s.templates.BatchContainerUpdate(target.EnvironmentName, entries)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventContainerUpdate)
 	logRef := strings.Join(containerNames, ", ")
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventContainerUpdate, logRef, metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventContainerUpdate, logRef, metadata, content, nil)
 }
 
 // Zero means no provider has this event enabled, so callers must not mark the update notified.
@@ -733,7 +802,7 @@ func (s *NotificationService) sendImageUpdateNotificationForTarget(
 	}
 	content := s.templates.ImageUpdate(target.EnvironmentName, imageRef, updateInfo)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, eventType)
-	return s.notifyEnabledProviders(ctx, target, eventType, imageRef, metadata, content)
+	return s.notifyEnabledProviders(ctx, target, eventType, imageRef, metadata, content, nil)
 }
 
 func (s *NotificationService) SendContainerUpdateNotification(ctx context.Context, update ContainerUpdateEvent) error {
@@ -768,7 +837,7 @@ func (s *NotificationService) sendContainerUpdateNotificationForTarget(ctx conte
 	}
 	content := s.templates.ContainerUpdate(target.EnvironmentName, containerName, imageRef, oldDigest, newDigest)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventContainerUpdate)
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventContainerUpdate, imageRef, metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventContainerUpdate, imageRef, metadata, content, nil)
 }
 
 // Only daily summary payloads are sent; legacy per-CVE payloads are ignored.
@@ -812,7 +881,7 @@ func (s *NotificationService) sendVulnerabilityNotificationForTarget(ctx context
 	}
 	content := s.templates.Vulnerability(target.EnvironmentName, types.NotificationDispatchVulnerabilityFound(payload))
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventVulnerabilityFound)
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventVulnerabilityFound, payload.ImageName, metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventVulnerabilityFound, payload.ImageName, metadata, content, nil)
 }
 
 // Zero means no provider has this event enabled, so callers must not mark the updates notified.
@@ -862,7 +931,7 @@ func (s *NotificationService) sendBatchImageUpdateNotificationForTarget(ctx cont
 		s.settingsService.GetSettingsConfig().NotificationsIncludeReleaseLinks.IsTrue(),
 	)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventImageUpdate)
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventImageUpdate, strings.Join(slices.Sorted(maps.Keys(updatesWithChanges)), ", "), metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventImageUpdate, strings.Join(slices.Sorted(maps.Keys(updatesWithChanges)), ", "), metadata, content, nil)
 }
 
 func (s *NotificationService) SendPruneReportNotification(ctx context.Context, result *types.PruneAllResult) error {
@@ -911,7 +980,7 @@ func (s *NotificationService) sendPruneReportNotificationForTarget(ctx context.C
 	}
 	content := s.templates.PruneReport(target.EnvironmentName, result)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventPruneReport)
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "System Prune Report", metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "System Prune Report", metadata, content, nil)
 }
 
 func (s *NotificationService) SendAutoHealNotification(ctx context.Context, containerName, containerID string) error {
@@ -935,6 +1004,58 @@ func (s *NotificationService) SendAutoHealNotification(ctx context.Context, cont
 	return err
 }
 
+func (s *NotificationService) SendDeploymentNotification(ctx context.Context, deployment types.NotificationDispatchDeployment) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	payload := types.NotificationDispatchRequest{Kind: types.NotificationDispatchKindDeployment, Deployment: &deployment}
+	var err error
+	if s.config.AgentEnabled {
+		_, err = s.dispatchNotificationToManager(ctx, payload)
+	} else {
+		_, err = s.DispatchNotificationForEnvironment(ctx, "0", payload)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "Deployment notification failed", "project", deployment.Project, "error", err)
+	}
+}
+
+func (s *NotificationService) SendContainerEventNotification(ctx context.Context, containerEvent types.NotificationDispatchContainerEvent) error {
+	if s.config.AgentEnabled {
+		_, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
+			Kind:           types.NotificationDispatchKindContainerEvent,
+			ContainerEvent: &containerEvent,
+		})
+		return err
+	}
+
+	target, err := s.ResolveNotificationTarget(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.sendContainerEventNotificationForTarget(ctx, target, containerEvent)
+	return err
+}
+
+func (s *NotificationService) sendContainerEventNotificationForTarget(ctx context.Context, target NotificationTarget, containerEvent types.NotificationDispatchContainerEvent) (int, error) {
+	eventType := notifications.NotificationEventType(containerEvent.EventType)
+	switch eventType {
+	case notifications.NotificationEventContainerOOM, notifications.NotificationEventContainerDied, notifications.NotificationEventContainerUnhealthy:
+	default:
+		return 0, common.Classify(common.ErrValidation, fmt.Errorf("unsupported container event type %q", containerEvent.EventType))
+	}
+	metadata := database.JSON{
+		"containerID": containerEvent.ContainerID,
+		"eventType":   containerEvent.EventType,
+	}
+	if containerEvent.ExitCode != "" {
+		metadata["exitCode"] = containerEvent.ExitCode
+	}
+	content := s.templates.ContainerEvent(target.EnvironmentName, containerEvent.ContainerName, eventType, containerEvent.ExitCode)
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, eventType)
+	return s.notifyEnabledProviders(ctx, target, eventType, containerEvent.ContainerName, metadata, content, nil)
+}
+
 func (s *NotificationService) sendAutoHealNotificationForTarget(ctx context.Context, target NotificationTarget, containerName, containerID string) (int, error) {
 	metadata := database.JSON{
 		"containerID": containerID,
@@ -942,7 +1063,53 @@ func (s *NotificationService) sendAutoHealNotificationForTarget(ctx context.Cont
 	}
 	content := s.templates.AutoHeal(target.EnvironmentName, containerName)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventAutoHeal)
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventAutoHeal, containerName, metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventAutoHeal, containerName, metadata, content, nil)
+}
+
+// SendMetricsAlertNotification reports a host metric crossing or recovering from its threshold; agents forward it to the manager.
+func (s *NotificationService) SendMetricsAlertNotification(ctx context.Context, alert types.NotificationDispatchMetricsAlert, progress *DeliveryProgress) error {
+	if s.config.AgentEnabled {
+		_, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
+			Kind:         types.NotificationDispatchKindMetricsAlert,
+			MetricsAlert: &alert,
+		})
+		return err
+	}
+
+	target, err := s.ResolveNotificationTarget(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.sendMetricsAlertNotificationForTarget(ctx, target, alert, progress)
+	return err
+}
+
+func (s *NotificationService) sendMetricsAlertNotificationForTarget(
+	ctx context.Context,
+	target NotificationTarget,
+	alert types.NotificationDispatchMetricsAlert,
+	progress *DeliveryProgress,
+) (int, error) {
+	metadata := database.JSON{
+		"metric":    string(alert.Metric),
+		"value":     alert.Value,
+		"threshold": alert.Threshold,
+		"resolved":  alert.Resolved,
+		"eventType": string(notifications.NotificationEventMetricsAlert),
+	}
+	content := s.templates.MetricsAlert(target.EnvironmentName, alert)
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventMetricsAlert)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventMetricsAlert, notifications.MetricsAlertLabel(alert), metadata, content, progress)
+}
+
+func normalizeNotificationTestType(raw string) (string, notifications.NotificationEventType, error) {
+	testType := cmp.Or(strings.TrimSpace(raw), notificationTestTypeSimple)
+	eventType, ok := notificationTestEventTypes[testType]
+	if !ok {
+		return "", "", common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported notification test type: %s", testType))
+	}
+	return testType, eventType, nil
 }
 
 func (s *NotificationService) TestNotification(ctx context.Context, provider notifications.NotificationProvider, testType string) (string, error) {
@@ -953,10 +1120,9 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 	if err != nil {
 		return "", fmt.Errorf("please save your %s settings before testing", provider)
 	}
-	testType = cmp.Or(strings.TrimSpace(testType), notificationTestTypeSimple)
-	eventType, ok := notificationTestEventTypes[testType]
-	if !ok {
-		return "", fmt.Errorf("unsupported notification test type: %s", testType)
+	testType, eventType, err := normalizeNotificationTestType(testType)
+	if err != nil {
+		return "", err
 	}
 
 	var warning string
@@ -976,12 +1142,46 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 		return "", err
 	}
 
-	var content notifications.Content
+	content := s.testContent(target.EnvironmentName, provider, testType)
+
+	// Event vars let the test exercise a generic payload template; the simple test renders image-update content.
+	testEventType := cmp.Or(eventType, notifications.NotificationEventImageUpdate)
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, testEventType)
+	handled, sendErr := s.send(ctx, target, testEventType, setting, content)
+	if !handled {
+		return "", fmt.Errorf("unknown provider: %s", provider)
+	}
+	return warning, sendErr
+}
+
+// PreviewEmailTemplate renders a test type's sample email with a custom template, or the default for any empty part.
+func (s *NotificationService) PreviewEmailTemplate(ctx context.Context, custom types.EmailTemplate, testType string) (string, string, error) {
+	testType, _, err := normalizeNotificationTestType(testType)
+	if err != nil {
+		return "", "", err
+	}
+	target, err := s.ResolveNotificationTarget(ctx, "0")
+	if err != nil {
+		return "", "", err
+	}
+	// Strict, so an invalid custom part shows its error instead of falling back to the default layout.
+	subject, html, err := s.testContent(target.EnvironmentName, notifications.NotificationProviderEmail, testType).RenderEmail(ctx, notifications.EmailRenderOptions{
+		Template: custom,
+		Strict:   true,
+	})
+	if err != nil {
+		return "", "", common.Classify(common.ErrInvalidNotificationEmailTemplate, err)
+	}
+	return subject, html, nil
+}
+
+// testContent builds the sample notification each test type sends, also used to preview email templates.
+func (s *NotificationService) testContent(environmentName string, provider notifications.NotificationProvider, testType string) notifications.Content {
 	switch {
 	case provider == notifications.NotificationProviderEmail && testType == notificationTestTypeSimple:
-		content = s.templates.TestEmail(target.EnvironmentName)
+		return s.templates.TestEmail(environmentName)
 	case testType == notificationTestTypeVulnerability:
-		content = s.templates.Vulnerability(target.EnvironmentName, types.NotificationDispatchVulnerabilityFound{
+		return s.templates.Vulnerability(environmentName, types.NotificationDispatchVulnerabilityFound{
 			CVEID:        "Daily Summary - " + time.Now().UTC().Format("2006-01-02"),
 			Severity:     "Critical:1 High:3 Medium:2 Low:1 Unknown:0",
 			ImageName:    "5 image(s) scanned, 2 with fixable vulnerabilities",
@@ -989,9 +1189,28 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 			PkgName:      "CVE-2025-1234, CVE-2025-5678, CVE-2026-0001",
 		})
 	case testType == notificationTestTypeAutoHeal:
-		content = s.templates.AutoHeal(target.EnvironmentName, "test-container")
+		return s.templates.AutoHeal(environmentName, "test-container")
+	case testType == notificationTestTypeMetricsAlert:
+		return s.templates.MetricsAlert(environmentName, types.NotificationDispatchMetricsAlert{
+			Metric:          types.MetricsAlertMetricCPU,
+			Value:           94.2,
+			Threshold:       90,
+			DurationMinutes: 5,
+			Resolved:        false,
+		})
+	case testType == notificationTestTypeDeploymentSuccessful || testType == notificationTestTypeDeploymentFailed:
+		return s.templates.Deployment(environmentName, types.NotificationDispatchDeployment{
+			Project:         "test-project",
+			Source:          "GitOps",
+			Revision:        &types.DeploymentRevision{Repository: "example/app", Branch: "main", PreviousCommit: "a1b2c3d", Commit: "d4e5f6a", Message: "Update web service"},
+			ChangedServices: []string{"web: nginx:1.27 → nginx:1.28"},
+			Elapsed:         "12s",
+			Failure:         kit.Ternary(testType == notificationTestTypeDeploymentFailed, "Web service failed its health check", ""),
+		})
+	case testType == notificationTestTypeContainerEvent:
+		return s.templates.ContainerEvent(environmentName, "test-container", notifications.NotificationEventContainerDied, "1")
 	case testType == notificationTestTypePruneReport:
-		content = s.templates.PruneReport(target.EnvironmentName, &types.PruneAllResult{
+		return s.templates.PruneReport(environmentName, &types.PruneAllResult{
 			Success:                  true,
 			ContainersPruned:         []string{"a1b2c3d4e5f6", "f6e5d4c3b2a1"},
 			ImagesDeleted:            []string{"sha256:1111111111111111111111111111111111111111111111111111111111111111"},
@@ -1005,7 +1224,7 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 			Errors:                   []string{},
 		})
 	case testType == notificationTestTypeBatchImageUpdate:
-		content = s.templates.BatchImageUpdate(target.EnvironmentName, map[string]*types.ImageUpdateResponse{
+		return s.templates.BatchImageUpdate(environmentName, map[string]*types.ImageUpdateResponse{
 			"nginx:latest": {
 				HasUpdate:      true,
 				UpdateType:     "digest",
@@ -1034,7 +1253,7 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 		}, true)
 	default:
 		imageRef := kit.Ternary(testType == notificationTestTypeSimple, "test/image:latest", "nginx:latest")
-		content = s.templates.ImageUpdate(target.EnvironmentName, imageRef, &types.ImageUpdateResponse{
+		return s.templates.ImageUpdate(environmentName, imageRef, &types.ImageUpdateResponse{
 			HasUpdate:      true,
 			UpdateType:     "digest",
 			CurrentDigest:  "sha256:abc123def456789012345678901234567890",
@@ -1043,13 +1262,4 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 			ResponseTimeMs: 100,
 		})
 	}
-
-	// Event vars let the test exercise a generic payload template; the simple test renders image-update content.
-	testEventType := cmp.Or(eventType, notifications.NotificationEventImageUpdate)
-	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, testEventType)
-	handled, sendErr := s.send(ctx, target, testEventType, setting, content)
-	if !handled {
-		return "", fmt.Errorf("unknown provider: %s", provider)
-	}
-	return warning, sendErr
 }

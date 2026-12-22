@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,21 +14,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyEvents "github.com/moby/moby/api/types/events"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -66,6 +69,43 @@ func TestDockerClientService_GetClientPinsEffectiveAPIVersion(t *testing.T) {
 			assert.NotEqual(t, mobyClient.MaxAPIVersion, cli.ClientVersion())
 		})
 	}
+}
+
+func TestQNAPDashboardSkipsExpensiveRequests(t *testing.T) {
+	var statsCalls atomic.Int32
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/_ping":
+			w.Header().Set("Api-Version", "1.46")
+			w.Header().Set("Server", "Docker/27.1.2-qnap16 (linux)")
+		case "/v1.46/containers/web/stats?one-shot=true&stream=false":
+			statsCalls.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		case "/v1.46/containers/json?all=1":
+			_, _ = w.Write([]byte(`[{"Id":"web"}]`))
+		default:
+			t.Errorf("unexpected Docker request: %s", r.URL)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	})
+	svc := newDockerClientServiceForTest(t, server.URL)
+	defer svc.Close()
+	items, err := svc.ListContainers(t.Context(), true)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	_, err = svc.GetDiskUsage(t.Context())
+	require.ErrorIs(t, err, common.ErrDockerDiskUsageDisabled)
+	_, err = svc.ContainerStats(t.Context(), items[0].ID, mobyClient.ContainerStatsOptions{})
+	require.ErrorIs(t, err, common.ErrContainerStatsDisabled)
+	require.Zero(t, statsCalls.Load())
+
+	require.NoError(t, svc.settingsService.UpdateSettings(t.Context(), types.SettingsUpdate{types.FeatureContainerStatsSettingKey: "true"}))
+	response, err := svc.ContainerStats(t.Context(), items[0].ID, mobyClient.ContainerStatsOptions{})
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, int32(1), statsCalls.Load())
+	_, err = svc.DiskUsage(t.Context(), mobyClient.DiskUsageOptions{Volumes: true})
+	require.ErrorIs(t, err, common.ErrDockerDiskUsageDisabled)
 }
 
 func TestDockerClientService_GetClientReturnsCachedClientUntilRefresh(t *testing.T) {
@@ -500,6 +540,93 @@ func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) 
 	assert.Equal(t, int32(4), listCalls.Load(), "an Arcane write drops the cached list before its event arrives")
 }
 
+func TestDockerClientService_GetDiskUsageSharesOneFetchAcrossQueuedInventoryChanges(t *testing.T) {
+	var usageCalls atomic.Int32
+	releaseUsage := make(chan struct{})
+	daemonEvents := make(chan mobyEvents.Message)
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch path.Base(r.URL.Path) {
+		case "_ping":
+			w.Header().Set("Api-Version", "1.41")
+			w.WriteHeader(http.StatusOK)
+		case "events":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			assert.NoError(t, http.NewResponseController(w).Flush())
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case message := <-daemonEvents:
+					assert.NoError(t, json.MarshalWrite(w, message))
+					assert.NoError(t, http.NewResponseController(w).Flush())
+				}
+			}
+		case "df":
+			// Only the two expected fetches are held, so an unexpected third fails the count instead of hanging.
+			if usageCalls.Add(1) <= 2 {
+				select {
+				case <-releaseUsage:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		case "json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	svc := newDockerClientServiceForTest(t, server.URL)
+	t.Cleanup(svc.Close)
+	stop := concurrency.Supervise(t.Context(), concurrency.SuperviseConfig{
+		Run: func(ctx context.Context) error {
+			svc.WatchEvents(ctx)
+			return nil
+		},
+		Name: "Docker event watcher",
+	}).Stop
+	t.Cleanup(func() { _ = stop(context.WithoutCancel(t.Context())) })
+	require.Eventually(t, func() bool { return svc.inventory.Load() != nil }, time.Second, time.Millisecond)
+
+	// An abandoned request returns at once but leaves its fetch queued, so each one is registered before the next step.
+	abandoned, cancel := context.WithCancel(t.Context())
+	cancel()
+	var flights []string
+	request := func() {
+		flights = append(flights, fmt.Sprintf("%p", svc.inventory.Load()))
+		_, err := svc.GetDiskUsage(abandoned)
+		require.ErrorIs(t, err, context.Canceled)
+	}
+	// Each event replaces the inventory, as on a busy host, while a fetch is still running.
+	changeInventory := func(timeNano int64) {
+		previous := svc.inventory.Load()
+		daemonEvents <- mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionDie, TimeNano: timeNano}
+		require.Eventually(t, func() bool { return svc.inventory.Load() != previous }, time.Second, time.Millisecond)
+	}
+
+	request()
+	require.Eventually(t, func() bool { return usageCalls.Load() == 1 }, 10*time.Second, time.Millisecond)
+	for i := range 3 {
+		changeInventory(int64(i + 1))
+		request()
+	}
+	releaseUsage <- struct{}{}
+	require.Eventually(t, func() bool { return usageCalls.Load() == 2 }, 30*time.Second, time.Millisecond)
+	changeInventory(4)
+	releaseUsage <- struct{}{}
+
+	// Joining each flight waits for it to finish; one that already finished runs the no-op instead.
+	for _, flight := range flights {
+		_, err, _ := svc.diskUsageFlight.Do(flight, func() (any, error) { return nil, nil })
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(2), usageCalls.Load(), "requests queued behind a fetch share the next one")
+}
+
 func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {
 	var mu sync.Mutex
 	var statusFilters []map[string]bool
@@ -561,6 +688,44 @@ func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {
 	}, statusFilters)
 }
 
+func TestFetchDiskUsage_NormalizesPodmanImageRows(t *testing.T) {
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/system/df"):
+			_, _ = w.Write([]byte(`{"Images":[` +
+				`{"Id":"a0e2","RepoTags":["<none>"],"Containers":0,"Size":148},` +
+				`{"Id":"d70d","RepoTags":["beta"],"Containers":1,"Size":167},` +
+				`{"Id":"d70d","RepoTags":["<none>"],"Containers":1,"Size":167},` +
+				`{"Id":"gone","RepoTags":["<none>"],"Containers":0,"Size":1}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/images/json"):
+			_, _ = w.Write([]byte(`[` +
+				`{"Id":"sha256:a0e2","RepoTags":[]},` +
+				`{"Id":"sha256:d70d","RepoTags":["ghcr.io/tasmoadmin/tasmoadmin:beta"]}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	cli, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
+
+	usage, err := FetchDiskUsage(t.Context(), cli, mobyClient.DiskUsageOptions{Images: true, Verbose: true})
+	require.NoError(t, err)
+	require.Len(t, usage.Images.Items, 2)
+	assert.Equal(t, "sha256:a0e2", usage.Images.Items[0].ID)
+	assert.Empty(t, usage.Images.Items[0].RepoTags)
+	assert.EqualValues(t, 148, usage.Images.Items[0].Size)
+	assert.Equal(t, "sha256:d70d", usage.Images.Items[1].ID)
+	assert.Equal(t, []string{"ghcr.io/tasmoadmin/tasmoadmin:beta"}, usage.Images.Items[1].RepoTags)
+	assert.EqualValues(t, 1, usage.Images.Items[1].Containers)
+}
+
 func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 	images := []mobyImage.Summary{
 		{ID: "sha256:image-a", Containers: -1, Size: 100},
@@ -598,13 +763,13 @@ func newDockerClientServiceForTest(t *testing.T, host string) *DockerClientServi
 	t.Helper()
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gdb}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })

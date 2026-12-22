@@ -29,7 +29,11 @@
 {#snippet content()}
 	<code
 		data-slot="code-block-code"
-		class=" grid min-h-lh min-w-max content-start in-data-numbered:grid-cols-[auto_1fr] in-data-wrap:min-w-0"
+		class={cn(
+			'grid min-h-lh min-w-max content-start',
+			wrap && 'min-w-0',
+			lineNumbers ? 'grid-cols-[auto_minmax(0,1fr)]' : wrap && 'grid-cols-1'
+		)}
 	>
 		{#if lines}
 			{#each lines as line, index (index)}
@@ -54,7 +58,7 @@
 	tabindex={0}
 	style:--code-block-start-line={startLine - 1}
 	class={cn(
-		'min-h-0 min-w-0 scroll-fade-x scrollbar-thin overflow-auto px-3 py-3 text-start font-code leading-relaxed outline-none [counter-reset:line_var(--code-block-start-line)] group-has-data-[slot=code-block-footer]/code-block:pb-2 group-has-data-[slot=code-block-header]/code-block:pt-2 group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:py-2.5 group-data-[size=sm]/code-block:group-has-data-[slot=code-block-header]/code-block:pt-1.5 data-wrap:scroll-fade-y data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap',
+		'min-h-0 min-w-0 scroll-fade-x scrollbar-thin overflow-auto px-3 py-3 text-start font-code leading-relaxed outline-none [counter-reset:line_var(--code-block-start-line)] group-has-data-[slot=code-block-footer]/code-block:pb-2 group-has-data-[slot=code-block-header]/code-block:pt-2 group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:py-2.5 group-data-[size=sm]/code-block:group-has-data-[slot=code-block-header]/code-block:pt-1.5 data-wrap:scroll-fade-y data-wrap:wrap-anywhere data-wrap:whitespace-pre-wrap',
 		className
 	)}
 	{...restProps}>{@render content()}</pre>

@@ -1,15 +1,15 @@
 {
 	"extends": "$app/tsconfig",
-	"include": ["src"],
+	"include": ["src", "vite.config.ts"],
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
 	"compilerOptions": {
 		"paths": {
 			"#lib/*.svelte": ["./src/lib/*.svelte"]
 		},
-		"target": "ES2025",
+		"target": "es2026",
 		"verbatimModuleSyntax": true,
 		"allowJs": true,
 		"checkJs": false,
-		"esModuleInterop": true,
 		"forceConsistentCasingInFileNames": true,
 		"resolveJsonModule": true,
 		"skipLibCheck": true,

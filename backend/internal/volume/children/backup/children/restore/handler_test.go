@@ -6,15 +6,15 @@ import (
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/types/v3"
 )
 
 func TestUploadAndRestoreReturnsNotFoundForUnknownSession(t *testing.T) {
-	h := &Handler{service: &Service{}, uploadService: upload.NewUploadService(nil)}
+	h := &Handler{service: &Service{}, uploadService: uploadInternal.NewUploadService(nil)}
 
 	ctx := context.WithValue(t.Context(), types.CurrentUserContextKey{}, &types.Actor{ID: "u-1"})
 

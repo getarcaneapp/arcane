@@ -372,6 +372,7 @@ test.describe('Arcane upgrades', () => {
 	const UPGRADE_CHANNEL = 'arcane-upgrade';
 	const START_ROUTE = /\/api\/agents\/0\/system\/upgrade\/jobs$/;
 	const CURRENT_ROUTE = /\/api\/agents\/0\/system\/upgrade\/jobs\/current$/;
+	const APP_VERSION_ROUTE = /\/api\/app\/version(?:\?.*)?$/;
 	const STREAM_ROUTE = /\/api\/stream(?:\?.*)?$/;
 	const reloadCounts = new WeakMap<Page, number>();
 
@@ -491,6 +492,14 @@ test.describe('Arcane upgrades', () => {
 		onStart: (route: Route, server: UpgradeServer) => Promise<void>
 	) {
 		const server: UpgradeServer = { job: null, startCalls: 0 };
+		await page.route(APP_VERSION_ROUTE, async (route) => {
+			const response = await route.fetch();
+			const data = (await response.json()) as Record<string, unknown>;
+			await route.fulfill({
+				response,
+				json: { ...data, newestVersion: '2.0.0', updateAvailable: true }
+			});
+		});
 		await page.route(START_ROUTE, async (route) => {
 			server.startCalls++;
 			await onStart(route, server);

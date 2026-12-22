@@ -15,12 +15,13 @@
 		imageRef: string;
 		version?: string;
 		digest?: string;
+		currentDigest?: string;
 	}
 
-	let { open = $bindable(false), environmentId, imageRef, version, digest }: Props = $props();
+	let { open = $bindable(false), environmentId, imageRef, version, digest, currentDigest }: Props = $props();
 
 	const releaseNotesQuery = createQuery(() => ({
-		...imageReleaseNotesQuery(environmentId, imageRef, version, digest),
+		...imageReleaseNotesQuery(environmentId, imageRef, version, digest, currentDigest),
 		enabled: open && !!environmentId && !!imageRef,
 		retry: false,
 		staleTime: 10 * 60_000

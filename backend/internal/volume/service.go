@@ -15,32 +15,32 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
+	"go.uber.org/fx"
+	"golang.org/x/sync/singleflight"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
-	"go.uber.org/fx"
-	"golang.org/x/sync/singleflight"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/image"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/upload"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	volumebackup "getarcane.dev/arcane/v3/internal/volume/children/backup"
 	"getarcane.dev/arcane/v3/internal/volume/children/workspace"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -49,6 +49,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -62,13 +63,13 @@ type (
 		helperGroup     singleflight.Group
 		db              *database.DB
 		dockerService   *dockerInternal.DockerClientService
-		eventService    *event.EventService
-		settingsService *settings.SettingsService
-		imageService    *image.ImageService
+		eventService    *eventInternal.EventService
+		settingsService *settingsInternal.SettingsService
+		imageService    *imageInternal.ImageService
 		helperByVolume  map[string]*volumeHelper
 		backup          *volumebackup.Service
-		repository      *backup.VolumeRepository
-		policies        *backup.Policies
+		repository      *backupInternal.VolumeRepository
+		policies        *backupInternal.Policies
 		workspace       *workspace.Service
 		workspaceLocks  concurrency.KeyedMutex
 		helperMu        sync.Mutex
@@ -79,17 +80,17 @@ type (
 
 		DB              *database.DB
 		DockerService   *dockerInternal.DockerClientService
-		EventService    *event.EventService
-		SettingsService *settings.SettingsService
-		ImageService    *image.ImageService
-		Engine          *backup.Engine
-		Repository      *backup.VolumeRepository
-		Containers      *backup.Containers
-		S3Destinations  *s3.S3DestinationService
+		EventService    *eventInternal.EventService
+		SettingsService *settingsInternal.SettingsService
+		ImageService    *imageInternal.ImageService
+		Engine          *backupInternal.Engine
+		Repository      *backupInternal.VolumeRepository
+		Containers      *backupInternal.Containers
+		S3Destinations  *s3Internal.S3DestinationService
 		Config          *config.Config
-		RecoveryKeys    *backup.RecoveryKeyStore
-		Policies        *backup.Policies
-		Uploads         *upload.UploadService
+		RecoveryKeys    *backupInternal.RecoveryKeyStore
+		Policies        *backupInternal.Policies
+		Uploads         *uploadInternal.UploadService
 		Ctx             context.Context
 		Scheduler       types.DynamicScheduler
 		Admission       *runs.Admission
@@ -124,6 +125,9 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		policies:        p.Policies,
 		helperByVolume:  make(map[string]*volumeHelper),
 	}
+	helperImage := func(ctx context.Context) (string, error) {
+		return service.getVolumeHelperImage(ctx, p.SettingsService.GetSettingsConfig().ToolsImage())
+	}
 	backupDeps := volumebackup.Dependencies{
 		Store:            service.backupStore(),
 		DB:               p.DB,
@@ -140,7 +144,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		Locks:            &service.workspaceLocks,
 		AlreadyRunning:   ErrVolumeBackupAlreadyRunning,
 		PolicyOverridden: ErrVolumeBackupPolicyOverridden,
-		HelperImage:      service.getVolumeHelperImage,
+		HelperImage:      helperImage,
 		AcquireHelper:    service.acquireVolumeHelper,
 		StopHelper:       service.StopHelper,
 		Exec:             service.execInContainer,
@@ -156,7 +160,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		AcquireHelper:      service.acquireVolumeHelper,
 		RequireACFS:        service.requireVolumeHelperACFS,
 		Exec:               service.execInContainer,
-		HelperImage:        service.getVolumeHelperImage,
+		HelperImage:        helperImage,
 		BackupStorageMount: p.Repository.StorageMount,
 		RestoreFile:        service.backup.RestoreFile,
 		Settings:           p.SettingsService,
@@ -188,7 +192,7 @@ func (s *VolumeService) RegisterBackupJobsOnStartup(ctx context.Context) {
 
 // HasEnabledBackupPolicy reports whether a volume-level schedule takes precedence over centralized backups.
 func (s *VolumeService) HasEnabledBackupPolicy(ctx context.Context, volumeName string) (bool, error) {
-	return s.policies.HasEnabled(ctx, backup.PolicyVolume, volumeName)
+	return s.policies.HasEnabled(ctx, backupInternal.PolicyVolume, volumeName)
 }
 
 // CreateSystemManagedBackup runs the existing volume backup workflow with a transient centralized policy.
@@ -208,11 +212,11 @@ func (s *VolumeService) CreateSystemManagedBackup(
 }
 
 func (s *VolumeService) ArchiveVolumes(ctx context.Context, parts []mobyMount.Mount, add func(ctx context.Context, part mobyMount.Mount, size int64, body io.Reader) error) error {
-	helperImage, err := s.getVolumeHelperImage(ctx)
+	helperImage, err := s.getVolumeHelperImage(ctx, s.settingsService.GetSettingsConfig().ToolsImage())
 	if err != nil {
 		return err
 	}
-	return backup.ArchiveOutput{
+	return backupInternal.ArchiveOutput{
 		Add:   add,
 		Exec:  s.execInContainer,
 		Image: helperImage,
@@ -261,7 +265,7 @@ func (s *VolumeService) ApplySeriesRetention(ctx context.Context, retention type
 		Expired: func(ctx context.Context, within []string) ([]string, error) {
 			var expired []string
 			for _, seriesID := range retention.SeriesIDs {
-				ids, err := backup.ExpiredRunIDs(ctx, s.db, "volume_backups", seriesID, retention.Keep)
+				ids, err := backupInternal.ExpiredRunIDs(ctx, s.db, "volume_backups", seriesID, retention.Keep)
 				if err != nil {
 					return nil, err
 				}
@@ -417,7 +421,7 @@ func (s *VolumeService) listBackups(ctx context.Context, volumeName string, para
 	return records, page, nil
 }
 
-func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*types.Volume, error) {
+func (s *VolumeService) GetVolumeByName(ctx context.Context, envID, name string) (*types.Volume, error) {
 	slog.DebugContext(ctx, "volume service: get volume", "volume", name)
 	volResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
@@ -425,7 +429,7 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	if err != nil {
 		return nil, fmt.Errorf("volume not found: %w", err)
 	}
-	usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
+	usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (kit.Option[[]mobyVolume.Volume], error) {
 		return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 	})
 	v := types.NewVolume(enrichVolumesWithUsageData([]mobyVolume.Volume{volResult.Volume}, usage.OrEmpty())[0])
@@ -434,14 +438,53 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	if err != nil {
 		slog.WarnContext(ctx, "failed to get containers using volume", "volume", name, "error", err.Error())
 	} else {
-		containerIDs := docker.FilterContainersUsingVolume(containers, name)
+		containerIDs := docker.FilterContainersUsingVolume(s.withoutIdleHelpers(containers), name)
 		v.Containers = containerIDs
-		if len(containerIDs) > 0 {
-			v.InUse = true
+		// A cached RefCount can outlive the containers it counted, so the current containers decide.
+		v.InUse = len(containerIDs) > 0
+		if v.InUse {
+			v.ContainerNames = s.volumeContainerNames(ctx, envID, containers, containerIDs)
 		}
 	}
 
 	return &v, nil
+}
+
+func (s *VolumeService) volumeContainerNames(ctx context.Context, envID string, containers []mobyContainer.Summary, ids []string) map[string]string {
+	ps, ok := middleware.PermissionsFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, envID, authz.PermContainersRead)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to resolve container read permissions", "error", err)
+		return nil
+	}
+	attached := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		attached[id] = true
+	}
+	names := make(map[string]string, len(ids))
+	for _, c := range containers {
+		if !attached[c.ID] {
+			continue
+		}
+		name := docker.ContainerNameFromNames(c.Names)
+		if name == "" {
+			continue
+		}
+		if unrestricted || middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
+			EnvID:          envID,
+			Permission:     authz.PermContainersRead,
+			ContainerID:    c.ID,
+			Names:          []string{name},
+			Labels:         c.Labels,
+			AllowedCompose: allowedCompose,
+		}) {
+			names[c.ID] = name
+		}
+	}
+	return names
 }
 
 func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.VolumeCreateOptions, user types.Actor) (*types.Volume, error) {
@@ -451,8 +494,8 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 	}
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeVolumeError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeVolumeError,
 			ResourceType:  "volume",
 			ResourceName:  options.Name,
 			UserID:        user.ID,
@@ -468,8 +511,8 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		return dockerClient.VolumeCreate(ctx, options)
 	})
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeVolumeError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeVolumeError,
 			ResourceType:  "volume",
 			ResourceName:  options.Name,
 			UserID:        user.ID,
@@ -485,8 +528,8 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		return dockerClient.VolumeInspect(ctx, created.Volume.Name, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeVolumeError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeVolumeError,
 			ResourceType:  "volume",
 			ResourceID:    created.Volume.Name,
 			ResourceName:  created.Volume.Name,
@@ -507,8 +550,8 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		"driver": vol.Volume.Driver,
 		"name":   vol.Volume.Name,
 	}
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeCreate,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeCreate,
 		ResourceType:  "volume",
 		ResourceID:    vol.Volume.Name,
 		ResourceName:  vol.Volume.Name,
@@ -539,8 +582,8 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	}
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeVolumeError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeVolumeError,
 			ResourceType:  "volume",
 			ResourceID:    name,
 			ResourceName:  name,
@@ -562,8 +605,8 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	if _, volumeRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 		return dockerClient.VolumeRemove(ctx, name, mobyClient.VolumeRemoveOptions{Force: force})
 	}); volumeRemoveErr != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeVolumeError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeVolumeError,
 			ResourceType:  "volume",
 			ResourceID:    name,
 			ResourceName:  name,
@@ -579,8 +622,8 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 		"action": "delete",
 		"name":   name,
 	}
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeDelete,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeDelete,
 		ResourceType:  "volume",
 		ResourceID:    name,
 		ResourceName:  name,
@@ -630,8 +673,8 @@ func (s *VolumeService) PruneVolumes(ctx context.Context) (*types.VolumePruneRep
 		"spaceReclaimed":            volumePruneResult.Report.SpaceReclaimed,
 		"internalVolumeFilterLabel": internalVolumePruneFilterValue,
 	}
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeDelete,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeDelete,
 		ResourceType:  "volume",
 		ResourceName:  "bulk_prune",
 		UserID:        types.SystemUser.ID,
@@ -668,17 +711,21 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 	if err != nil {
 		return false, nil, fmt.Errorf("failed to get containers using volume: %w", err)
 	}
-	containerIDs := docker.FilterContainersUsingVolume(containers, vol.Volume.Name)
+	containerIDs := docker.FilterContainersUsingVolume(s.withoutIdleHelpers(containers), vol.Volume.Name)
 
 	inUse := len(containerIDs) > 0
 	return inUse, containerIDs, nil
 }
 
 // GetVolumeSizes returns disk usage data for all volumes.
-// This is a slow operation as it calls Docker's DiskUsage API.
+// It waits for Docker's DiskUsage API, which can take minutes, so the volume operation timeout does not apply.
 func (s *VolumeService) GetVolumeSizes(ctx context.Context) (map[string]VolumeSizeData, error) {
 	slog.DebugContext(ctx, "volume service: get volume sizes")
-	usageVolumes, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, s.dockerService.VolumeUsage.Get)
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
+	}
+	usageVolumes, err := s.dockerService.VolumeUsage.Get(ctx, dockerClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get volume usage data: %w", err)
 	}
@@ -819,9 +866,7 @@ func (s *VolumeService) isInternalVolume(v types.Volume, isBackupVolume func(nam
 
 // ListBackupVolumeOptions returns the current non-internal volumes used by centralized backup selection.
 func (s *VolumeService) ListBackupVolumeOptions(ctx context.Context) ([]types.SystemVolumeBackupOption, error) {
-	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
-		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-	})
+	result, err := s.dockerService.ListVolumes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Docker volumes: %w", err)
 	}
@@ -896,24 +941,12 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	)
 
 	// Run volume list and container list in parallel for better performance
-	type volumeListResult struct {
-		err     error
-		volumes []mobyVolume.Volume
-	}
 	type containerMapResult struct {
 		containerMap map[string][]string
 		err          error
 	}
 
-	volChan := make(chan volumeListResult, 1)
 	containerChan := make(chan containerMapResult, 1)
-
-	go func() {
-		volListBody, volumeListErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
-			return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-		})
-		volChan <- volumeListResult{volumes: volListBody.Items, err: volumeListErr}
-	}()
 
 	go func() {
 		containers, listErr := s.dockerService.ListContainers(ctx, false)
@@ -922,7 +955,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 			return
 		}
 		containerMap := make(map[string][]string)
-		for _, c := range containers {
+		for _, c := range s.withoutIdleHelpers(containers) {
 			for _, m := range c.Mounts {
 				if m.Type == mobyMount.TypeVolume && m.Name != "" {
 					containerMap[m.Name] = append(containerMap[m.Name], c.ID)
@@ -932,10 +965,9 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		containerChan <- containerMapResult{containerMap: containerMap}
 	}()
 
-	// Wait for both results
-	volResult := <-volChan
-	if volResult.err != nil {
-		return nil, pagination.Response{}, types.VolumeUsageCounts{}, fmt.Errorf("failed to list Docker volumes: %w", volResult.err)
+	volResult, listErr := s.dockerService.ListVolumes(ctx)
+	if listErr != nil {
+		return nil, pagination.Response{}, types.VolumeUsageCounts{}, fmt.Errorf("failed to list Docker volumes: %w", listErr)
 	}
 
 	containerResult := <-containerChan
@@ -952,10 +984,10 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	// background so this list request never waits for Docker's DiskUsage call.
 	var usageVolumes []mobyVolume.Volume
 	if params.Sort == "size" {
-		usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
+		usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (kit.Option[[]mobyVolume.Volume], error) {
 			return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 		})
-		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.volumes) == 0) {
+		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.Items) == 0) {
 			usageVolumes = uv
 			usageCacheSnapshot = "available"
 		} else {
@@ -965,7 +997,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		}
 	}
 
-	enrichedVolumes := enrichVolumesWithUsageData(volResult.volumes, usageVolumes)
+	enrichedVolumes := enrichVolumesWithUsageData(volResult.Items, usageVolumes)
 	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermVolumesList); permErr != nil {
 		return nil, pagination.Response{}, types.VolumeUsageCounts{}, permErr
 	} else if !unrestricted {
@@ -992,9 +1024,10 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		}
 		if containerIDs, ok := volumeContainerMap[v.Name]; ok {
 			volDto.Containers = containerIDs
-			if len(containerIDs) > 0 {
-				volDto.InUse = true
-			}
+		}
+		// A cached RefCount can outlive the containers it counted, so the current containers decide.
+		if containerResult.err == nil {
+			volDto.InUse = len(volDto.Containers) > 0
 		}
 		items = append(items, volDto)
 	}
@@ -1017,7 +1050,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		"effectiveSort", effectiveParams.Sort,
 		"effectiveOrder", effectiveParams.Order,
 		"usageCacheSnapshot", usageCacheSnapshot,
-		"dockerVolumes", len(volResult.volumes),
+		"dockerVolumes", len(volResult.Items),
 		"usageVolumes", len(usageVolumes),
 		"includedVolumes", len(items),
 		"matchedVolumes", result.TotalCount,
@@ -1068,6 +1101,17 @@ func (s *VolumeService) AggregateVolumeCounts(ctx context.Context) (types.ApiRes
 }
 
 func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResponse[[]VolumeSizeInfo], error) {
+	if scope, ok := httpx.EnvironmentScopeFromContext(ctx); ok && scope.Timeout == 0 {
+		ctx = httpx.WithEnvironmentScope(ctx, &httpx.EnvironmentScope{ //exhaustruct:enforce
+			Handler: scope.Handler,
+			Request: scope.Request,
+			Resolve: scope.Resolve,
+			Path:    scope.Path,
+			IDs:     scope.IDs,
+			Body:    scope.Body,
+			Timeout: timeouts.DefaultDockerDiskUsage,
+		})
+	}
 	collection, err := httpx.CollectEnvironments[types.ApiResponse[[]VolumeSizeInfo]](ctx, nil)
 	if err != nil {
 		return types.ApiResponse[[]VolumeSizeInfo]{}, err
@@ -1129,7 +1173,8 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		UsageCache:   s.dockerService.VolumeUsage,
 		OldName:      oldName,
 		NewName:      newName,
-		ToolsImage:   volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value),
+		ToolsImage:   s.settingsService.GetSettingsConfig().ToolsImage(),
+		PullImage:    s.imageService.PullImage,
 	})
 	if err != nil {
 		s.logVolumeRenameError(ctx, oldName, newName, user, "plan", err)
@@ -1143,8 +1188,10 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		return nil, applyErr
 	}
 
-	if renameVolumeMetadataErr := s.renameVolumeMetadata(ctx, oldName, newName); renameVolumeMetadataErr != nil {
-		rollbackErr := migration.Rollback(ctx)
+	if renameVolumeMetadataErr := RenameBackupMetadata(s.db.WithContext(ctx), s.policies, oldName, newName); renameVolumeMetadataErr != nil {
+		rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+		defer cancelRollback()
+		rollbackErr := migration.Rollback(rollbackCtx)
 		combinedErr := errors.Join(fmt.Errorf("rename volume metadata: %w", renameVolumeMetadataErr), rollbackErr)
 		s.logVolumeRenameError(ctx, oldName, newName, user, "metadata", combinedErr)
 		return nil, combinedErr
@@ -1157,8 +1204,10 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 				// failed, so the rename itself succeeded.
 				slog.WarnContext(ctx, "volume renamed but source volume could not be removed", "oldVolume", oldName, "newVolume", newName, "error", commitErr.Error())
 			} else {
-				metadataErr := s.renameVolumeMetadata(ctx, newName, oldName)
-				rollbackErr := migration.Rollback(ctx)
+				rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+				defer cancelRollback()
+				metadataErr := RenameBackupMetadata(s.db.WithContext(rollbackCtx), s.policies, newName, oldName)
+				rollbackErr := migration.Rollback(rollbackCtx)
 				combinedErr := errors.Join(commitErr, metadataErr, rollbackErr)
 				s.logVolumeRenameError(ctx, oldName, newName, user, "commit", combinedErr)
 				return nil, combinedErr
@@ -1169,15 +1218,15 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 	s.takeHelperID(oldName)
 	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 
-	renamed, err := s.GetVolumeByName(ctx, newName)
+	renamed, err := s.GetVolumeByName(ctx, types.LocalDockerEnvironmentID, newName)
 	if err != nil {
 		s.logVolumeRenameError(ctx, oldName, newName, user, "inspect-renamed", err)
 		return nil, fmt.Errorf("inspect renamed volume: %w", err)
 	}
 
 	metadata := database.JSON{"action": "rename", "oldName": oldName, "newName": newName}
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeRename,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeRename,
 		ResourceType:  "volume",
 		ResourceID:    newName,
 		ResourceName:  newName,
@@ -1194,12 +1243,12 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 
 // Backup jobs are keyed by policy ID and re-read the policy row on every run,
 // so renaming volume_name requires no job rescheduling.
-func (s *VolumeService) renameVolumeMetadata(ctx context.Context, oldName, newName string) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func RenameBackupMetadata(db *gorm.DB, policies *backupInternal.Policies, oldName, newName string) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&VolumeBackup{}).Where("volume_name = ?", oldName).Update("volume_name", newName).Error; err != nil {
 			return fmt.Errorf("rename volume backup history: %w", err)
 		}
-		if err := s.policies.Rename(tx, backup.PolicyVolume, oldName, newName); err != nil {
+		if err := policies.Rename(tx, backupInternal.PolicyVolume, oldName, newName); err != nil {
 			return fmt.Errorf("rename volume backup policies: %w", err)
 		}
 		return nil
@@ -1207,8 +1256,8 @@ func (s *VolumeService) renameVolumeMetadata(ctx context.Context, oldName, newNa
 }
 
 func (s *VolumeService) logVolumeRenameError(ctx context.Context, oldName, newName string, user types.Actor, step string, err error) {
-	s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeError,
+	s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeError,
 		ResourceType:  "volume",
 		ResourceID:    oldName,
 		ResourceName:  oldName,

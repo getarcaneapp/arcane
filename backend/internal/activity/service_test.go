@@ -10,22 +10,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/s3"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -330,13 +330,13 @@ func TestActivityServiceListOrderStableUnderProgressUpdates(t *testing.T) {
 	require.Equal(t, expected, listIDs())
 }
 
-func setupQueuedActivityService(t *testing.T) (*ActivityService, *settings.SettingsService, context.Context) {
+func setupQueuedActivityService(t *testing.T) (*ActivityService, *settingsInternal.SettingsService, context.Context) {
 	t.Helper()
 	ctx := t.Context()
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Activity{}, &ActivityMessage{}, &settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&Activity{}, &ActivityMessage{}, &settingsInternal.SettingVariable{}))
 	wrapped := &database.DB{DB: db}
 
 	// Every extra pooled connection to a :memory: SQLite database is a fresh
@@ -351,13 +351,13 @@ func setupQueuedActivityService(t *testing.T) (*ActivityService, *settings.Setti
 	return NewActivityService(wrapped, localSettings), localSettings, ctx
 }
 
-func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
@@ -459,7 +459,7 @@ func TestActivityServiceCancelWhileQueuedUnblocksAwait(t *testing.T) {
 
 	select {
 	case awaitErr := <-awaitDone:
-		require.ErrorIs(t, awaitErr, activitylib.ErrCanceled)
+		require.ErrorIs(t, awaitErr, activity.ErrCanceled)
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "cancel did not unblock the queued slot wait")
 	}
@@ -469,8 +469,8 @@ func TestActivityServiceTrackAndRequestCancel(t *testing.T) {
 	db := setupActivityServiceTestDB(t)
 	service := NewActivityService(db, nil)
 
-	appCtx := activitylib.WithAppLifecycleContext(t.Context())
-	runtimeCtx := activitylib.ActivityRuntimeContext(t.Context(), appCtx)
+	appCtx := activity.WithAppLifecycleContext(t.Context())
+	runtimeCtx := activity.ActivityRuntimeContext(t.Context(), appCtx)
 
 	created, err := service.StartActivity(runtimeCtx, StartActivityRequest{
 		EnvironmentID: "0",
@@ -484,12 +484,12 @@ func TestActivityServiceTrackAndRequestCancel(t *testing.T) {
 
 	require.True(t, service.RequestCancel(created.ID))
 	require.ErrorIs(t, workCtx.Err(), context.Canceled)
-	require.ErrorIs(t, context.Cause(workCtx), activitylib.ErrCanceled)
-	require.ErrorIs(t, context.Cause(workCtx), activitylib.ErrCanceled)
+	require.ErrorIs(t, context.Cause(workCtx), activity.ErrCanceled)
+	require.ErrorIs(t, context.Cause(workCtx), activity.ErrCanceled)
 
 	// Completion must land even though the work context is cancelled (this is the
 	// path CompleteHandlerActivity takes after re-wrapping the work context).
-	completed, err := service.CompleteActivity(activitylib.ActivityRuntimeContext(workCtx, nil), created.ID, types.ActivityStatusCancelled, "Cancelled by user", nil)
+	completed, err := service.CompleteActivity(activity.ActivityRuntimeContext(workCtx, nil), created.ID, types.ActivityStatusCancelled, "Cancelled by user", nil)
 	require.NoError(t, err)
 	require.Equal(t, "cancelled", string(completed.Status))
 	require.NotNil(t, completed.EndedAt)
@@ -739,6 +739,27 @@ func TestActivityServiceAppendMessagesBatch(t *testing.T) {
 	require.ErrorContains(t, err, "activity not found")
 }
 
+func TestRemoteActivityWindowUsesPageMetadata(t *testing.T) {
+	service := NewActivityService(setupActivityServiceTestDB(t), nil)
+	params := pagination.QueryParams{Limit: 100, SkipCount: true}
+	for _, available := range []int{99, 100, 101} {
+		remote, page, err := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
+			if start != 0 {
+				return nil, pagination.Response{}, context.DeadlineExceeded
+			}
+			return make([]types.Activity, min(available, limit)), pagination.Response{
+				TotalItems:  pagination.UnknownTotal,
+				HasNextPage: available > limit,
+			}, nil
+		})
+		require.NoError(t, err)
+		rows, merged, err := service.ListRemoteActivities(t.Context(), "remote", remote, page, params)
+		require.NoError(t, err)
+		require.Len(t, rows, min(available, 100))
+		require.Equal(t, available > 100, merged.HasNextPage)
+	}
+}
+
 func TestJobSummaryReopensAndRejectsStaleSnapshots(t *testing.T) {
 	db := setupActivityServiceTestDB(t)
 	service := NewActivityService(db, nil)
@@ -785,12 +806,13 @@ func TestJobSummaryReopensAndRejectsStaleSnapshots(t *testing.T) {
 	require.EqualValues(t, 1, page.TotalItems)
 	require.Equal(t, "remote", rows[0].EnvironmentID)
 	remoteItems := []types.Activity{{ID: "agent-work", EnvironmentID: "0", Type: types.ActivityTypeImagePull, Status: types.ActivityStatusRunning, CreatedAt: now}}
-	rows, page, err = service.ListRemoteActivities(ctx, "remote", remoteItems, int64(len(remoteItems)), pagination.QueryParams{Start: 1, Limit: 1})
+	remotePage := pagination.Response{TotalItems: int64(len(remoteItems))}
+	rows, page, err = service.ListRemoteActivities(ctx, "remote", remoteItems, remotePage, pagination.QueryParams{Start: 1, Limit: 1})
 	require.NoError(t, err)
 	require.EqualValues(t, 2, page.TotalItems)
 	require.Len(t, rows, 1)
 	require.Equal(t, run.ActivityID, rows[0].ID)
-	rows, _, err = service.ListRemoteActivities(ctx, "remote", remoteItems, int64(len(remoteItems)), pagination.QueryParams{Limit: 1})
+	rows, _, err = service.ListRemoteActivities(ctx, "remote", remoteItems, remotePage, pagination.QueryParams{Limit: 1})
 	require.NoError(t, err)
 	require.Equal(t, "agent-work", rows[0].ID)
 	require.Equal(t, "remote", rows[0].EnvironmentID)
@@ -898,7 +920,7 @@ func TestSyncResourcesToEnvironmentOutcomes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupActivityServiceTestDB(t)
-			require.NoError(t, db.AutoMigrate(&environment.Environment{}, &registryInternal.ContainerRegistry{}, &gitrepo.GitRepository{}, &s3.S3Destination{}))
+			require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}, &registryInternal.ContainerRegistry{}, &gitrepoInternal.GitRepository{}, &s3Internal.S3Destination{}))
 			sqlDB, err := db.DB.DB()
 			require.NoError(t, err)
 			sqlDB.SetMaxOpenConns(1)
@@ -955,11 +977,11 @@ func TestSyncResourcesToEnvironmentOutcomes(t *testing.T) {
 			}).Start(agentCtx)
 			require.NoError(t, startErr)
 			require.True(t, tunnels.WaitForActive(t.Context(), "remote", agent.WaitForActiveOptions{Timeout: 5 * time.Second}).IsPresent())
-			require.NoError(t, db.Create(&environment.Environment{ID: "remote", Name: "Remote", ApiUrl: "agent://remote", AccessToken: new("agent-token"), Enabled: true}).Error)
-			service := environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+			require.NoError(t, db.Create(&environmentInternal.Environment{ID: "remote", Name: "Remote", ApiUrl: "agent://remote", AccessToken: new("agent-token"), Enabled: true}).Error)
+			service := environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 				DB:              db,
 				Tunnels:         tunnels,
-				RemoteTransport: environment.NewRemoteTransport(db, nil, tunnels),
+				RemoteTransport: environmentInternal.NewRemoteTransport(db, nil, tunnels),
 				VariableSyncer:  activityTestVariableSyncer{},
 			})
 			activityService := NewActivityService(db, nil)

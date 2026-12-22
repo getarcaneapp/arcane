@@ -7,7 +7,10 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
+
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
@@ -15,13 +18,67 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
+
+func (s *Service) binds(ctx context.Context, project types.Project) ([]types.ProjectVolume, error) {
+	declared := map[string]bool{}
+	for _, service := range project.Services {
+		for _, mount := range service.Volumes {
+			if mount.Type == composeTypes.VolumeTypeBind && !mount.ReadOnly && path.IsAbs(mount.Source) {
+				declared[path.Clean(mount.Source)] = true
+			}
+		}
+	}
+	if len(declared) == 0 {
+		return nil, nil
+	}
+	// An edit to Compose alone must not grant access to a new host path.
+	containers, err := s.deps.ProjectContainers(ctx, project.ID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.deps.Docker.GetClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mounts, _, err := backupInternal.CurrentMounts(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	protected := []string{project.Path, "/backups"}
+	for _, dir := range protected {
+		if m := docker.MountForSubpath(mounts, dir, dir); m != nil && m.Type == mobyMount.TypeBind {
+			protected = append(protected, m.Source)
+		}
+	}
+	protected = append(protected, "/dev", "/proc", "/sys", "/run", "/var/run", "/etc", "/var/lib/docker", "/var/lib/containers")
+	var sources []string
+	for _, container := range containers {
+		for _, mount := range container.Mounts {
+			if mount.Type == mobyMount.TypeBind && mount.RW && declared[mount.Source] {
+				sources = append(sources, mount.Source)
+			}
+		}
+	}
+	slices.Sort(sources)
+	var binds []types.ProjectVolume
+	for _, source := range sources {
+		if source == "/" || strings.HasSuffix(source, ".sock") || slices.ContainsFunc(protected, func(dir string) bool {
+			return kit.FilePathMatches(source, dir) || kit.FilePathMatches(dir, source)
+		}) {
+			continue
+		}
+		protected = append(protected, source)
+		binds = append(binds, types.ProjectVolume{Key: source, Name: source, Kind: types.ProjectVolumeBind, Included: true})
+	}
+	return binds, nil
+}
 
 func (p plan) mountedVolumeNames() []string {
 	var names []string
@@ -52,7 +109,7 @@ func admissions(projectID string, volumeNames []string) []types.SchedulerAdmissi
 func volumeAdmissions(names []string) []types.SchedulerAdmissionKey {
 	keys := make([]types.SchedulerAdmissionKey, 0, len(names))
 	for _, name := range names {
-		keys = append(keys, types.SchedulerAdmissionKey{Scope: backup.VolumeAdmissionScope, ID: name})
+		keys = append(keys, types.SchedulerAdmissionKey{Scope: backupInternal.VolumeAdmissionScope, ID: name})
 	}
 	return keys
 }
@@ -61,6 +118,18 @@ func release(ctx context.Context, leases []*runs.Lease) {
 	for _, lease := range leases {
 		lease.Release(ctx)
 	}
+}
+
+func storageInUse(name string, inUse map[string]bool) bool {
+	if !path.IsAbs(name) {
+		return inUse[name]
+	}
+	for source := range inUse {
+		if source == "/" || kit.FilePathMatches(source, name) || kit.FilePathMatches(name, source) {
+			return true
+		}
+	}
+	return false
 }
 
 func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.ProjectVolume {
@@ -76,7 +145,7 @@ func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.Pro
 			Archive:      volume.Archive,
 			Included:     volume.Included,
 			Missing:      volume.Missing,
-			InUse:        volume.Included && inUse[volume.Name],
+			InUse:        volume.Included && storageInUse(volume.Name, inUse),
 			BackupStore:  volume.BackupStore,
 		})
 	}
@@ -84,7 +153,7 @@ func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.Pro
 }
 
 func snapshotTags(entry *ProjectBackup) []string {
-	tags := []string{backup.ProjectSnapshotTag, projectTagPrefix + entry.ProjectID, triggerTagPrefix + entry.Trigger}
+	tags := []string{backupInternal.ProjectSnapshotTag, projectTagPrefix + entry.ProjectID, triggerTagPrefix + entry.Trigger}
 	if entry.PolicyID != "" {
 		tags = append(tags, policyTagPrefix+entry.PolicyID)
 	}
@@ -94,23 +163,32 @@ func snapshotTags(entry *ProjectBackup) []string {
 	return tags
 }
 
-func snapshotRun(entry *ProjectBackup, p plan) backup.SnapshotRun {
-	return backup.SnapshotRun{
+func snapshotRun(entry *ProjectBackup, p plan) backupInternal.SnapshotRun {
+	return backupInternal.SnapshotRun{
 		Snapshots:          entry.snapshots(),
 		RunID:              entry.ID,
 		Label:              entry.ProjectName,
-		Tags:               append(snapshotTags(entry), backup.RunSnapshotTag(entry.ID)),
-		DestinationOptions: backup.DestinationOptions{Local: p.LocalEnabled, Remote: p.S3Enabled},
+		Tags:               append(snapshotTags(entry), backupInternal.RunSnapshotTag(entry.ID)),
+		DestinationOptions: backupInternal.DestinationOptions{Local: p.LocalEnabled, Remote: p.S3Enabled},
 	}
 }
 
-func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backup.CreateSnapshotInput {
+func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backupInternal.CreateSnapshotInput {
 	mounts := slices.Clone(projectMounts)
 	for _, name := range p.volumeNames() {
-		mounts = append(mounts, backup.VolumePart(name))
+		if path.IsAbs(name) {
+			mounts = append(mounts, mobyMount.Mount{
+				Type:     mobyMount.TypeBind,
+				Source:   name,
+				Target:   path.Join(backupInternal.SnapshotRoot, "volumes", backupInternal.SnapshotDirectory(name)),
+				ReadOnly: true,
+			})
+		} else {
+			mounts = append(mounts, backupInternal.VolumePart(name))
+		}
 	}
-	mounts = append(mounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: metaVolume, Target: path.Join(backup.SnapshotRoot, "meta"), ReadOnly: true})
-	return backup.CreateSnapshotInput{Mounts: mounts, Sources: []string{backup.SnapshotRoot}, AsPath: "/", Tags: snapshotTags(entry)}
+	mounts = append(mounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: metaVolume, Target: path.Join(backupInternal.SnapshotRoot, "meta"), ReadOnly: true})
+	return backupInternal.CreateSnapshotInput{Mounts: mounts, Sources: []string{backupInternal.SnapshotRoot}, AsPath: "/", Tags: snapshotTags(entry)}
 }
 
 func nestedTargets(mounts []mobyMount.Mount) []string {
@@ -121,8 +199,8 @@ func nestedTargets(mounts []mobyMount.Mount) []string {
 	return targets
 }
 
-func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, source backup.SourceMountOptions) ([]mobyMount.Mount, error) {
-	mounts, inContainer, err := backup.CurrentMounts(ctx, dockerClient)
+func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, source backupInternal.SourceMountOptions) ([]mobyMount.Mount, error) {
+	mounts, inContainer, err := backupInternal.CurrentMounts(ctx, dockerClient)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +208,7 @@ func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, s
 	if err != nil {
 		return nil, fmt.Errorf("resolve project directory: %w", err)
 	}
-	resolved, err := backup.SourceMounts(backup.SourceMountOptions{
+	resolved, err := backupInternal.SourceMounts(backupInternal.SourceMountOptions{
 		Mounts:        mounts,
 		ContainerPath: containerPath,
 		Target:        source.Target,

@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/containerd/errdefs"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
@@ -60,6 +62,14 @@ const (
 )
 
 var errVolumeReplaced = common.Classify(common.ErrConflict, errors.New("a volume was removed or replaced while it was copied, so the backup failed; start it again"))
+
+func SnapshotDirectory(name string) string {
+	if path.IsAbs(name) {
+		// Host paths must never become snapshot paths or restore globs.
+		return fmt.Sprintf("_bind_%x", sha256.Sum256([]byte(name)))
+	}
+	return name
+}
 
 func VolumePart(name string) mobyMount.Mount {
 	return mobyMount.Mount{Type: mobyMount.TypeVolume, Source: name, Target: path.Join(SnapshotRoot, "volumes", name), ReadOnly: true}

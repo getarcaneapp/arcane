@@ -9,6 +9,7 @@ import type { Activity } from '#lib/types/activity.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
+import { hasShownPermission } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 type ContainerLifecycleAction = 'start' | 'stop' | 'restart' | 'pause' | 'unpause';
@@ -184,4 +185,20 @@ export function confirmAndUpdateContainer({
 			}
 		}
 	});
+}
+
+/** How a bulk container update runs and reports: each request is only accepted, the work continues as an activity. */
+export function bulkContainerUpdateOptions(onAccepted: (activity: Activity) => void) {
+	return {
+		runInEnvironment: (id: string, environmentId: string) => containerService.updateContainer(id, environmentId),
+		messages: {
+			success: (count: number) => m.containers_bulk_update_accepted({ count }),
+			partial: (success: number, total: number, failed: number) =>
+				m.containers_bulk_update_accept_partial({ success, total, failed }),
+			failure: () => m.containers_bulk_update_accept_failed()
+		},
+		acceptanceOnly: true,
+		activityLink: hasShownPermission('activities:read'),
+		onItemSuccess: (_id: string, activity: Activity) => onAccepted(activity)
+	};
 }

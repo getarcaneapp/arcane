@@ -6,9 +6,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.opentelemetry.io/otel"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/logging"
@@ -16,19 +17,21 @@ import (
 
 type (
 	Module struct {
+		volumeService   *volumeInternal.VolumeService
 		service         *ContainerService
 		dockerService   *dockerInternal.DockerClientService
-		activityService *activity.ActivityService
+		activityService *activityInternal.ActivityService
 	}
 )
 
-func New(service *ContainerService, dockerService *dockerInternal.DockerClientService, activityService *activity.ActivityService) *Module {
+func New(service *ContainerService, activityService *activityInternal.ActivityService, volumeService *volumeInternal.VolumeService) *Module {
 	if err := service.stats.ObserveResources(otel.Meter(logging.InstrumentationName), service.dockerService.ListContainers); err != nil {
 		otel.Handle(err)
 	}
 	return &Module{
+		volumeService:   volumeService,
 		service:         service,
-		dockerService:   dockerService,
+		dockerService:   service.dockerService,
 		activityService: activityService,
 	}
 }
@@ -42,20 +45,22 @@ func (m *Module) Service() *ContainerService {
 
 func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppContext) {
 	if m == nil {
-		RegisterContainers(api, nil, nil, nil, appCtx)
+		RegisterContainers(api, nil, nil, nil, nil, appCtx)
 		return
 	}
-	RegisterContainers(api, m.service, m.dockerService, m.activityService, appCtx)
+	RegisterContainers(api, m.service, m.dockerService, m.activityService, m.volumeService, appCtx)
 }
 
 func RegisterContainers(
 	api huma.API,
 	containerSvc *ContainerService,
 	dockerSvc *dockerInternal.DockerClientService,
-	activitySvc *activity.ActivityService,
+	activitySvc *activityInternal.ActivityService,
+	volumeSvc *volumeInternal.VolumeService,
 	appCtx handlerutil.ActivityAppContext,
 ) {
 	h := &ContainerHandler{
+		volumeService:    volumeSvc,
 		containerService: containerSvc,
 		dockerService:    dockerSvc,
 		activityService:  activitySvc,

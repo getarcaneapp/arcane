@@ -93,7 +93,7 @@ func webhookRow(item types.Webhook) []string {
 		lastTriggered = item.LastTriggeredAt.Format(time.RFC3339)
 	}
 	target := item.TargetType
-	if name := cmp.Or(item.TargetName, item.TargetID); name != "" {
+	if name := targetDescription(item.WebhookTargets, cmp.Or(item.TargetName, item.TargetID)); name != "" {
 		target += "/" + name
 	}
 	return []string{
@@ -107,13 +107,43 @@ func webhookRow(item types.Webhook) []string {
 	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		name     string
-		target   string
-		action   string
-		targetID string
+func targetDescription(targets types.WebhookTargets, name string) string {
+	switch targets.TargetMode {
+	case "all":
+		name = "all"
+	case "repository":
+		name = "repository:" + targets.RepositoryID
+	case "selected":
+		if len(targets.ResourceIDs) > 1 || name == "" {
+			name = strings.Join(targets.ResourceIDs, ",")
+		}
 	}
+	if targets.Branch != "" {
+		name += " branch=" + targets.Branch
+	}
+	if targets.ChangedFilesOnly {
+		name += " changed-files-only"
+	}
+	if targets.SkipDisabled {
+		name += " skip-disabled"
+	}
+	return name
+}
+
+func addTargetFlags(command *cobra.Command, opts *types.Webhook) {
+	flags := command.Flags()
+	cmdutil.EnumVarP(command, flags, &opts.TargetMode, "target-mode", "", "", "Project or GitOps scope on this agent", "selected", "all", "repository")
+	flags.StringVar(&opts.TargetID, "target-id", "", "Single container, project, GitOps sync, or provider ID")
+	flags.StringSliceVar(&opts.ResourceIDs, "resource-ids", nil, "Selected project or GitOps sync IDs (comma-separated or repeated)")
+	flags.StringVar(&opts.RepositoryID, "repository-id", "", "Git repository ID for repository mode")
+	flags.StringVar(&opts.Branch, "branch", "", "Limit GitOps syncs to this branch (empty for any branch)")
+	flags.BoolVar(&opts.ChangedFilesOnly, "changed-files-only", false, "Only sync when managed files change")
+	flags.BoolVar(&opts.SkipDisabled, "skip-disabled", false, "Skip GitOps syncs with automatic sync or repository disabled")
+	command.MarkFlagsMutuallyExclusive("target-id", "resource-ids", "repository-id")
+}
+
+func newCreateCmd() *cobra.Command {
+	var opts types.Webhook
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a webhook",
@@ -129,19 +159,14 @@ func newCreateCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.Webhooks(c.EnvID()),
 				FailureMessage: "failed to create webhook",
-				Body: types.Webhook{
-					Name:       opts.name,
-					TargetType: opts.target,
-					ActionType: opts.action,
-					TargetID:   opts.targetID,
-				},
+				Body:           opts,
 				Render: func(data types.WebhookCreated) error {
 					output.Success("Webhook %s created successfully", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Target Type", data.TargetType)
 					output.KeyValue("Action", data.ActionType)
-					if data.TargetID != "" {
-						output.KeyValue("Target ID", data.TargetID)
+					if target := targetDescription(data.WebhookTargets, data.TargetID); target != "" {
+						output.KeyValue("Target", target)
 					}
 					if data.Token != "" {
 						output.Warning("Store this token securely — it will not be shown again")
@@ -153,10 +178,10 @@ func newCreateCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeDestination, command)
-	command.Flags().StringVar(&opts.name, "name", "", "Webhook name")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.target, "target", "", "", "Target type", "container", "project", "updater", "gitops")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.action, "action", "", "", "Action to run", "update", "start", "stop", "restart", "redeploy", "up", "down", "run", "sync")
-	command.Flags().StringVar(&opts.targetID, "target-id", "", "Container ID, project ID, or GitOps sync ID to target (not needed for updater webhooks)")
+	command.Flags().StringVar(&opts.Name, "name", "", "Webhook name")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.TargetType, "target", "", "", "Target type", "container", "project", "updater", "gitops", "provider")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.ActionType, "action", "", "", "Action to run", "update", "start", "stop", "restart", "redeploy", "up", "down", "run", "sync", "refresh")
+	addTargetFlags(command, &opts)
 	_ = command.MarkFlagRequired("name")
 	_ = command.MarkFlagRequired("target")
 	_ = command.MarkFlagRequired("action")
@@ -164,17 +189,34 @@ func newCreateCmd() *cobra.Command {
 }
 
 func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		enabled bool
-	}
+	var opts types.Webhook
 	command := &cobra.Command{
 		Use:          "update <webhook-id>",
 		Short:        "Update a webhook",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !cmd.Flags().Changed("enabled") {
-				return errors.New("no fields to update: specify --enabled")
+			body := map[string]any{}
+			for _, field := range []struct {
+				value any
+				flag  string
+				key   string
+			}{
+				{flag: "enabled", key: "enabled", value: opts.Enabled},
+				{flag: "target-mode", key: "targetMode", value: opts.TargetMode},
+				{flag: "target-id", key: "targetId", value: opts.TargetID},
+				{flag: "resource-ids", key: "resourceIds", value: opts.ResourceIDs},
+				{flag: "repository-id", key: "repositoryId", value: opts.RepositoryID},
+				{flag: "branch", key: "branch", value: opts.Branch},
+				{flag: "changed-files-only", key: "changedFilesOnly", value: opts.ChangedFilesOnly},
+				{flag: "skip-disabled", key: "skipDisabled", value: opts.SkipDisabled},
+			} {
+				if cmd.Flags().Changed(field.flag) {
+					body[field.key] = field.value
+				}
+			}
+			if len(body) == 0 {
+				return errors.New("no fields to update: specify --enabled or target options")
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -184,17 +226,18 @@ func newUpdateCmd() *cobra.Command {
 			return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
 				Method:         http.MethodPatch,
 				Path:           clitypes.Webhook(c.EnvID(), args[0]),
-				Body:           map[string]any{"enabled": opts.enabled},
+				Body:           body,
 				FailureMessage: "failed to update webhook",
 				Render: func(jsontext.Value) error {
-					output.Success("Webhook %s %s", args[0], kit.Ternary(opts.enabled, "enabled", "disabled"))
+					output.Success("Webhook %s updated", args[0])
 					return nil
 				},
 			})
 		},
 	}
 	cmdutil.SetResource(webhookRef, command)
-	command.Flags().BoolVar(&opts.enabled, "enabled", true, "Whether the webhook is active")
+	command.Flags().BoolVar(&opts.Enabled, "enabled", true, "Whether the webhook is active")
+	addTargetFlags(command, &opts)
 	return command
 }
 

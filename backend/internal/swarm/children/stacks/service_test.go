@@ -11,18 +11,20 @@ import (
 	"strings"
 	"testing"
 
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/settings"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -46,15 +48,15 @@ func setupSwarmServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &environmentInternal.Environment{}))
 	return &database.DB{DB: db}
 }
 
-func newSettingsServiceForSwarmTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForSwarmTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	settingsEnv, err := settings.LoadEnv()
+	settingsEnv, err := settingsInternal.LoadEnv()
 	require.NoError(t, err)
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
@@ -71,10 +73,10 @@ func stubStackSourceUpdateDeploy(t *testing.T) *stackSourceDeployRecorder {
 	original := deployStackAfterSourceUpdate
 	t.Cleanup(func() { deployStackAfterSourceUpdate = original })
 	rec := &stackSourceDeployRecorder{}
-	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 		rec.calls++
 		rec.lastReq = req
-		return &types.SwarmStackDeployResponse{Name: req.Name}, nil
+		return &composeTypes.Project{Name: req.Name}, nil
 	}
 	return rec
 }
@@ -150,7 +152,7 @@ func TestService_UpdateAndGetStackSource_UsesStoredFilesWithoutSwarmManager(t *t
 		Submitted: fullStackSourceSubmitted,
 	})
 	require.NoError(t, err)
-	require.NoFileExists(t, filepath.Join(rootDir, "0", "demo-stack", "scripts", "setup.sh"))
+	require.FileNotExists(t, filepath.Join(rootDir, "0", "demo-stack", "scripts", "setup.sh"))
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)
 	require.Len(t, source.Files, 1)
@@ -198,7 +200,7 @@ func TestService_UpdateAndGetStackSource_RoundTripsOverride(t *testing.T) {
 		Submitted: fullStackSourceSubmitted,
 	})
 	require.NoError(t, err)
-	require.NoFileExists(t, overridePath)
+	require.FileNotExists(t, overridePath)
 
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)
@@ -222,12 +224,12 @@ func TestService_UpdateStackSource_PrunesAndRestoresOnDeployFailure(t *testing.T
 	t.Cleanup(func() { deployStackAfterSourceUpdate = original })
 	var lastReq types.SwarmStackDeployRequest
 	var deployErr error
-	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 		lastReq = req
 		if deployErr != nil {
 			return nil, deployErr
 		}
-		return &types.SwarmStackDeployResponse{Name: req.Name}, nil
+		return &composeTypes.Project{Name: req.Name}, nil
 	}
 
 	firstCompose := "services:\n  web:\n    image: nginx:alpine\n"

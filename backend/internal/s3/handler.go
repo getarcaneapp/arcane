@@ -34,6 +34,11 @@ type (
 		ID string `path:"id" doc:"S3 destination ID"`
 	}
 
+	deleteS3DestinationInput struct {
+		ID        string `path:"id" doc:"S3 destination ID"`
+		LocalOnly bool   `query:"localOnly" doc:"Drop backup records for the destination, here and on remote environments, without contacting the bucket"`
+	}
+
 	createS3DestinationInput struct {
 		types.Create[types.S3Destination]
 	}
@@ -150,8 +155,12 @@ func (h *s3DestinationHandler) update(ctx context.Context, input *updateS3Destin
 	return &s3DestinationOutput{Body: *destination}, nil
 }
 
-func (h *s3DestinationHandler) delete(ctx context.Context, input *s3DestinationIDInput) (*handlerutil.Out[types.MessageResponse], error) {
-	err := h.service.DeleteS3Destination(ctx, input.ID)
+func (h *s3DestinationHandler) delete(ctx context.Context, input *deleteS3DestinationInput) (*handlerutil.Out[types.MessageResponse], error) {
+	remove := h.service.DeleteS3Destination
+	if input.LocalOnly {
+		remove = h.service.ForgetS3Destination
+	}
+	err := remove(ctx, input.ID)
 	if errors.Is(err, ErrS3DestinationNotFound) {
 		return nil, huma.Error404NotFound(err.Error())
 	}

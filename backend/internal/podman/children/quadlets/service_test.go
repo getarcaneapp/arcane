@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/podman"
@@ -16,7 +16,8 @@ import (
 
 type (
 	fakeSystemd struct {
-		calls []string
+		calls     []string
+		notLoaded bool
 	}
 )
 
@@ -26,6 +27,9 @@ func (f *fakeSystemd) Availability(context.Context) types.PodmanSystemdAvailabil
 
 func (f *fakeSystemd) Start(_ context.Context, unit string) error {
 	f.calls = append(f.calls, "start "+unit)
+	if f.notLoaded {
+		return common.ErrNotFound
+	}
 	return nil
 }
 
@@ -39,6 +43,12 @@ func (f *fakeSystemd) Restart(_ context.Context, unit string) error {
 	return nil
 }
 
+func (f *fakeSystemd) Reload(context.Context) error {
+	f.calls = append(f.calls, "daemon-reload")
+	f.notLoaded = false
+	return nil
+}
+
 func (f *fakeSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUnitStatus, error) {
 	return types.PodmanUnitStatus{
 		Name:        unit,
@@ -46,6 +56,10 @@ func (f *fakeSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUn
 		ActiveState: "active",
 		SubState:    "running",
 	}, nil
+}
+
+func (f *fakeSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {
+	return "", common.ErrNotFound
 }
 
 func (f *fakeSystemd) UnitByPID(context.Context, uint32) (string, error) {
@@ -185,6 +199,16 @@ func TestLifecycleRunsDerivedUnitAndReadsStatus(t *testing.T) {
 	assert.Equal(t, "active", status.ActiveState)
 }
 
+func TestLifecycleReloadsSystemdForUnloadedQuadlet(t *testing.T) {
+	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"test.container","Status":"Not loaded"}]`, nil))
+	*systemd = fakeSystemd{notLoaded: true}
+
+	status, err := svc.Lifecycle(t.Context(), "test.container", podman.Systemd.Start)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"start test.service", "daemon-reload", "start test.service"}, systemd.calls)
+	assert.Equal(t, "test.service", status.Name)
+}
+
 func TestLifecycleRejectsTemplates(t *testing.T) {
 	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"worker@.container","Status":"loaded template"}]`, nil))
 
@@ -206,23 +230,29 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 		listBody      string
 		wantQuery     string
 		appsSupported bool
+		wantErr       bool
 	}{
 		{
 			name:          "app member keeps its application",
-			listBody:      `[{"Name":"web.container","App":"shop"}]`,
+			listBody:      `[{"Name":"web.container","App":"shop","Path":"/etc/containers/systemd/shop/web.container"}]`,
 			appsSupported: true,
 			wantQuery:     "application=shop&replace=true",
 		},
 		{
 			name:          "standalone quadlet",
-			listBody:      `[{"Name":"web.container"}]`,
+			listBody:      `[{"Name":"web.container","Path":"/etc/containers/systemd/web.container"}]`,
 			appsSupported: true,
 			wantQuery:     "replace=true",
 		},
 		{
 			name:      "apps unsupported",
-			listBody:  `[{"Name":"web.container","App":"shop"}]`,
+			listBody:  `[{"Name":"web.container","App":"shop","Path":"/etc/containers/systemd/web.container"}]`,
 			wantQuery: "replace=true",
+		},
+		{
+			name:     "subfolder quadlet is refused instead of copied to the install directory",
+			listBody: `[{"Name":"web.container","Path":"/etc/containers/systemd/test/web.container"}]`,
+			wantErr:  true,
 		},
 	}
 
@@ -230,6 +260,7 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var gotQuery string
 			svc, _ := newTestService(t, tt.appsSupported, listHandler(tt.listBody, func(w http.ResponseWriter, r *http.Request) {
+				assert.False(t, tt.wantErr, "refused update must not reach Podman")
 				assert.Equal(t, http.MethodPost, r.Method)
 				assert.Equal(t, "/v4.0.0/libpod/quadlets", r.URL.Path)
 				gotQuery = r.URL.RawQuery
@@ -237,6 +268,10 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 			}))
 
 			report, err := svc.Update(t.Context(), "web.container", types.QuadletUpdateRequest{Content: "[Container]\nImage=nginx\n"})
+			if tt.wantErr {
+				require.ErrorIs(t, err, common.ErrConflict)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantQuery, gotQuery)
 			assert.Contains(t, report.InstalledQuadlets, "web.container")

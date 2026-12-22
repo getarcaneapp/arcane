@@ -23,7 +23,10 @@ type (
 	Runtime struct {
 		Client        *podman.Client
 		Systemd       podman.Systemd
+		Version       string
 		AppsSupported bool
+		Rootless      bool
+		Local         bool
 	}
 
 	Service struct {
@@ -146,15 +149,16 @@ func (s *Service) Get(ctx context.Context, name string) (types.QuadletDetail, er
 	}
 
 	return types.QuadletDetail{
-		Name:       detail.Name,
-		UnitName:   detail.UnitName,
-		Path:       detail.Path,
-		Status:     detail.Status,
-		App:        detail.App,
-		Type:       detail.Type,
-		Template:   detail.Template,
-		UnitStatus: kit.Ternary(unitErr == nil, &unitStatus, nil),
-		Containers: containers,
+		Name:             detail.Name,
+		UnitName:         detail.UnitName,
+		Path:             detail.Path,
+		Status:           detail.Status,
+		App:              detail.App,
+		Type:             detail.Type,
+		Template:         detail.Template,
+		UnitStatus:       kit.Ternary(unitErr == nil, &unitStatus, nil),
+		JournalAvailable: journalArgs(ctx, rt, entry) != nil,
+		Containers:       containers,
 	}, nil
 }
 
@@ -171,16 +175,24 @@ func (s *Service) File(ctx context.Context, name string) (types.QuadletFile, err
 	return types.QuadletFile{Name: name, Content: content}, nil
 }
 
+func quadletFileName(raw string) (string, error) {
+	name, err := kit.ValidateFileName(raw)
+	ext := path.Ext(name)
+	if err != nil || name == ext || !slices.Contains(installableTypes, types.QuadletType(strings.TrimPrefix(ext, "."))) {
+		return "", common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported quadlet file %q", raw))
+	}
+	return name, nil
+}
+
 func (s *Service) Install(ctx context.Context, req types.QuadletInstallRequest) (types.QuadletInstallReport, error) {
 	rt, err := s.runtime(ctx)
 	if err != nil {
 		return types.QuadletInstallReport{}, err
 	}
 
-	name := strings.TrimSpace(req.Name)
-	quadletType := types.QuadletType(strings.TrimPrefix(path.Ext(name), "."))
-	if strings.TrimSuffix(name, path.Ext(name)) == "" || !slices.Contains(installableTypes, quadletType) {
-		return types.QuadletInstallReport{}, common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported quadlet file %q", name))
+	name, nameErr := quadletFileName(req.Name)
+	if nameErr != nil {
+		return types.QuadletInstallReport{}, nameErr
 	}
 	if req.App != "" && !rt.AppsSupported {
 		return types.QuadletInstallReport{}, common.Classify(common.ErrBadRequest, errors.New("quadlet applications require Podman 6.1 or later"))
@@ -206,6 +218,26 @@ func (s *Service) Update(ctx context.Context, name string, req types.QuadletUpda
 	entry, err := find(ctx, rt.Client, name)
 	if err != nil {
 		return types.QuadletInstallReport{}, err
+	}
+
+	// Podman replaces only <install dir>[/<app> on 6.1+]/<name>; anywhere else it would write a second copy.
+	dir := path.Dir(entry.Path)
+	if rt.AppsSupported && entry.App != "" && path.Base(dir) == entry.App {
+		dir = path.Dir(dir)
+	}
+	inInstallDir := dir == "/etc/containers/systemd"
+	reload := "systemctl daemon-reload"
+	if rt.Rootless {
+		// The API does not expose the user's config dir; its quadlet root is the first containers/systemd in the path.
+		configDir, _, found := strings.Cut(dir+"/", "/containers/systemd/")
+		inInstallDir = found && configDir+"/containers/systemd" == dir && !strings.HasPrefix(dir, "/run/")
+		reload = "systemctl --user daemon-reload as the user that owns it"
+	}
+	if !inInstallDir {
+		return types.QuadletInstallReport{}, common.Classify(common.ErrConflict, fmt.Errorf(
+			"quadlet %s is stored at %s, outside the Podman quadlet install directory, and Podman can only save edits there; edit the file on the host and run %s instead",
+			name, entry.Path, reload,
+		))
 	}
 
 	return rt.Client.QuadletInstall(ctx, podman.QuadletInstallOptions{
@@ -256,7 +288,17 @@ func (s *Service) Lifecycle(ctx context.Context, name string, action func(podman
 	}
 	actionErr := action(rt.Systemd, ctx, detail.UnitName)
 	if errors.Is(actionErr, common.ErrNotFound) {
-		return types.PodmanUnitStatus{}, common.Classify(common.ErrConflict, fmt.Errorf("quadlet %s has no systemd unit %s; systemd skips quadlet files it cannot parse", name, detail.UnitName))
+		// Files written outside Arcane have no unit until systemd reruns the quadlet generator.
+		if reloadErr := rt.Systemd.Reload(ctx); reloadErr != nil {
+			return types.PodmanUnitStatus{}, reloadErr
+		}
+		actionErr = action(rt.Systemd, ctx, detail.UnitName)
+	}
+	if errors.Is(actionErr, common.ErrNotFound) {
+		return types.PodmanUnitStatus{}, common.Classify(common.ErrConflict, fmt.Errorf(
+			"quadlet %s has no systemd unit %s even after a systemd daemon-reload; the quadlet generator could not parse the file",
+			name, detail.UnitName,
+		))
 	}
 	if actionErr != nil {
 		return types.PodmanUnitStatus{}, actionErr

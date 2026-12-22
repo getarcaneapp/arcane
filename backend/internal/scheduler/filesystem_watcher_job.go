@@ -11,21 +11,21 @@ import (
 	"time"
 
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/tripwire"
 
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/template"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
 type (
 	FilesystemWatcherJob struct {
-		projectService   *project.ProjectService
-		templateService  *template.TemplateService
-		settingsService  *settings.SettingsService
+		projectService   *projectInternal.ProjectService
+		templateService  *templateInternal.TemplateService
+		settingsService  *settingsInternal.SettingsService
 		lifecycleCtx     context.Context
 		projectsWatcher  *tripwire.Watcher[string]
 		templatesWatcher *tripwire.Watcher[struct{}]
@@ -40,9 +40,9 @@ var errWatcherStopped = errors.New("filesystem watcher stopped")
 
 func NewFilesystemWatcherJob(
 	ctx context.Context,
-	projectService *project.ProjectService,
-	templateService *template.TemplateService,
-	settingsService *settings.SettingsService,
+	projectService *projectInternal.ProjectService,
+	templateService *templateInternal.TemplateService,
+	settingsService *settingsInternal.SettingsService,
 ) (*FilesystemWatcherJob, error) {
 	return &FilesystemWatcherJob{
 		projectService:  projectService,
@@ -119,7 +119,7 @@ func (j *FilesystemWatcherJob) RestartProjectsWatcher(ctx context.Context) error
 	}
 	roots := slices.Clip(enabledRoots[:1])
 	for _, root := range enabledRoots[1:] {
-		if _, statErr := (acfs.Host{}).Stat(ctx, root, types.StatOptions{FollowFinal: true}); statErr != nil {
+		if _, statErr := (acfs.Host{}).Stat(ctx, root, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 			slog.WarnContext(ctx, "Skipping projects filesystem watcher for unavailable projects directory", "path", root, "error", statErr)
 			continue
 		}
@@ -184,7 +184,7 @@ func (j *FilesystemWatcherJob) RestartTemplatesWatcher(ctx context.Context) erro
 	if err != nil {
 		return err
 	}
-	templatesDir, err := projects.GetTemplatesDirectory(ctx, localSettings.TemplatesDirectory.Value)
+	templatesDir, err := paths.GetTemplatesDirectory(ctx, localSettings.TemplatesDirectory.Value)
 	if err != nil {
 		return err
 	}
@@ -196,7 +196,7 @@ func (j *FilesystemWatcherJob) RestartTemplatesWatcher(ctx context.Context) erro
 
 	// Watching overlapping trees would auto-import local templates as projects.
 	for _, root := range roots {
-		if projects.IsSafeSubdirectory(root, templatesDir) || projects.IsSafeSubdirectory(templatesDir, root) {
+		if paths.IsSafeSubdirectory(root, templatesDir) || paths.IsSafeSubdirectory(templatesDir, root) {
 			slog.ErrorContext(ctx,
 				"Templates and projects directories overlap; templates watcher disabled",
 				"projectsDirectory", root,

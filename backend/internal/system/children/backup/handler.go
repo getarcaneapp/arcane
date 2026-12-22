@@ -9,11 +9,11 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -23,7 +23,7 @@ import (
 type (
 	Handler struct {
 		service  *Service
-		activity *activity.ActivityService
+		activity *activityInternal.ActivityService
 		appCtx   context.Context
 	}
 
@@ -80,6 +80,14 @@ type (
 		Body types.SystemBackupRecoveryKey
 	}
 
+	VerifySystemBackupRecoveryKeyInput struct {
+		Body types.SystemBackupRecoveryKey
+	}
+
+	VerifySystemBackupRecoveryKeyOutput struct {
+		Body types.SystemBackupRecoveryKeyCheck
+	}
+
 	CreateSystemBackupInput struct {
 		Body types.CreateSystemBackupRequest
 	}
@@ -119,7 +127,7 @@ type (
 	}
 )
 
-func NewHandler(service *Service, activityService *activity.ActivityService, appCtx context.Context) *Handler {
+func NewHandler(service *Service, activityService *activityInternal.ActivityService, appCtx context.Context) *Handler {
 	return &Handler{service: service, activity: activityService, appCtx: appCtx}
 }
 
@@ -191,7 +199,7 @@ func (h *Handler) UpdatePolicies(ctx context.Context, input *UpdateSystemBackupP
 		return nil, err
 	}
 	var policies *types.SystemBackupPolicyCollection
-	_, err = activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	_, err = activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: "policies", ResourceName: "Arcane", User: user,
 		Step: "Saving system backup schedules", Message: "Saving Arcane system backup schedules", SuccessMessage: "Arcane system backup schedules saved",
 		Metadata: database.JSON{"action": "update_system_backup_policies", "policyCount": len(input.Body.Policies)},
@@ -223,7 +231,7 @@ func (h *Handler) SetRecoveryKey(ctx context.Context, input *SetSystemBackupReco
 		return nil, err
 	}
 	var status *types.SystemBackupRecoveryKeyStatus
-	_, err = activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	_, err = activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: "recovery-key", ResourceName: "Arcane", User: user,
 		Step: "Configuring recovery key", Message: "Configuring Arcane system backup recovery key", SuccessMessage: "Arcane system backup recovery key configured",
 		Metadata: database.JSON{"action": "set_system_backup_recovery_key"},
@@ -241,6 +249,15 @@ func (h *Handler) SetRecoveryKey(ctx context.Context, input *SetSystemBackupReco
 	return &SystemBackupRecoveryKeyOutput{Body: *status}, nil
 }
 
+func (h *Handler) VerifyRecoveryKey(ctx context.Context, input *VerifySystemBackupRecoveryKeyInput) (*VerifySystemBackupRecoveryKeyOutput, error) {
+	check, err := h.service.VerifyRecoveryKey(ctx, input.Body.RecoveryKey)
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
+	return &VerifySystemBackupRecoveryKeyOutput{Body: *check}, nil
+}
+
 func (h *Handler) Discover(ctx context.Context, input *DiscoverSystemBackupsInput) (*handlerutil.Out[int], error) {
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
@@ -248,7 +265,7 @@ func (h *Handler) Discover(ctx context.Context, input *DiscoverSystemBackupsInpu
 	}
 	count := 0
 	destination := cmp.Or(input.Body.Destination, types.SystemBackupDestinationS3)
-	_, err = activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	_, err = activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: string(destination), ResourceName: "Arcane", User: user,
 		Step: "Discovering system backups", Message: "Discovering Arcane system backups", SuccessMessage: "Arcane system backup discovery completed",
 		Metadata: database.JSON{"action": "discover_system_backups", "destination": destination, "s3DestinationId": input.Body.S3DestinationID},
@@ -271,7 +288,7 @@ func (h *Handler) Create(ctx context.Context, input *CreateSystemBackupInput) (*
 	if err != nil {
 		return nil, err
 	}
-	run, err := h.service.StartBackup(activitylib.ActivityRuntimeContext(ctx, h.appCtx), *user, input.Body)
+	run, err := h.service.StartBackup(activity.ActivityRuntimeContext(ctx, h.appCtx), *user, input.Body)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -291,7 +308,7 @@ func (h *Handler) restore(ctx context.Context, input *RestoreSystemBackupInput) 
 	if err != nil {
 		return nil, err
 	}
-	activityID, err := activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	activityID, err := activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: input.ID, ResourceName: "Arcane", User: user,
 		Step: "Preparing system restore", Message: "Preparing Arcane system restore", SuccessMessage: "Arcane system restore started",
 		Metadata: database.JSON{"action": "restore_system_backup", "backupId": input.ID},
@@ -323,7 +340,7 @@ func (h *Handler) restoreFiles(ctx context.Context, input *RestoreSystemBackupIn
 	if err != nil {
 		return nil, err
 	}
-	activityID, err := activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	activityID, err := activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: input.ID, ResourceName: "Arcane", User: user,
 		Step: "Restoring project files", Message: "Restoring project files from Arcane system backup", SuccessMessage: "Arcane project files restored successfully",
 		Metadata: database.JSON{"action": "restore_system_backup_files", "backupId": input.ID, "pathCount": len(input.Body.Paths), "selectAll": input.Body.SelectAll, "search": input.Body.Search},
@@ -343,7 +360,7 @@ func (h *Handler) Upload(ctx context.Context, input *UploadSystemBackupInput) (*
 		return nil, err
 	}
 	var run *types.SystemBackupRun
-	_, err = activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	_, err = activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: input.ID, ResourceName: "Arcane", User: user,
 		Step: "Uploading system backup", Message: "Uploading Arcane system backup", SuccessMessage: "Arcane system backup uploaded successfully",
 		Metadata: database.JSON{"action": "upload_system_backup", "backupId": input.ID, "s3DestinationId": input.Body.S3DestinationID},
@@ -363,7 +380,7 @@ func (h *Handler) Delete(ctx context.Context, input *DeleteSystemBackupInput) (*
 	if err != nil {
 		return nil, err
 	}
-	activityID, err := activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
+	activityID, err := activity.RunHandlerActivity(activity.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activity.HandlerOptions{
 		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: input.ID, ResourceName: "Arcane", User: user,
 		Step: "Deleting system backup", Message: "Deleting Arcane system backup", SuccessMessage: "Arcane system backup deleted successfully",
 		Metadata: database.JSON{"action": "delete_system_backup", "backupId": input.ID},

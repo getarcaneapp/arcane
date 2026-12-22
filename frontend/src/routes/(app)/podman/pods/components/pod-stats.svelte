@@ -68,10 +68,10 @@
 				</Table.Header>
 				<Table.Body>
 					{#each running as container (container.key)}
-						{@const memory = statsManager.getMemoryUsage(container.key)}
-						{@const sample = statsManager.getSample(container.key)}
-						{@const loading = statsManager.isLoading(container.key)}
-						{@const unavailable = statsManager.hasError(container.key)}
+						{const memory = $derived(statsManager.getMemoryUsage(container.key))}
+						{const sample = $derived(statsManager.getSample(container.key))}
+						{const loading = $derived(statsManager.isLoading(container.key))}
+						{const unavailable = $derived(statsManager.hasError(container.key))}
 						<Table.Row>
 							<Table.Cell>{container.name}</Table.Cell>
 							<Table.Cell>

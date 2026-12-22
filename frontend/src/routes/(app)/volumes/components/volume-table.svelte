@@ -296,7 +296,7 @@
 {/snippet}
 
 {#snippet SizeCell({ item }: { item: VolumeRow })}
-	{@const sizeInfo = sizesMap.get(rowKey(item))}
+	{const sizeInfo = $derived(sizesMap.get(rowKey(item)))}
 	{#if sizeInfo && sizeInfo.size >= 0}
 		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size)}</span>
 	{:else if sizesLoading && sizesMap.size === 0}
@@ -313,8 +313,9 @@
 		<span
 			class="text-sm text-muted-foreground"
 			title={m.volumes_size_calculation_failed({ error: extractApiErrorMessage(sizesQuery.error) })}
-			>{m.common_unavailable()}</span
 		>
+			{m.common_unavailable()}
+		</span>
 	{:else}
 		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>-</span>
 	{/if}
@@ -362,7 +363,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: VolumeRow })}
-	<RowActionsMenu name={item.name}>
+	<RowActionsMenu resource={{ type: 'volume', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
 				goto(resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id }))}

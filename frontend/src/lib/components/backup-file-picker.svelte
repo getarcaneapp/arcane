@@ -40,7 +40,7 @@
 		onRootLoad?: (state: BackupFileRootLoadState) => void;
 	} = $props();
 
-	let pages = $state<Record<string, FolderPageState>>({});
+	let pages = $state.raw<Record<string, FolderPageState>>({});
 	const expandedFolders = new SvelteSet<string>();
 	const selectedDirectoryPaths = new SvelteSet<string>();
 	let debouncedSearch = $state(untrack(() => search.trim()));
@@ -263,7 +263,7 @@
 			onCheckedChange={(checked) => toggleEntry(row.entry, checked)}
 		/>
 	{:else}
-		{@const state = pages[row.folder]}
+		{const state = $derived(pages[row.folder])}
 		<div
 			class="flex min-h-8 items-center gap-1.5 pr-2 pl-(--indent) text-xs text-muted-foreground"
 			style={`--indent: ${0.5 + row.depth * 1}rem`}

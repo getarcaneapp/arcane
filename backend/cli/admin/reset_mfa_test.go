@@ -5,15 +5,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/passkey"
-	"getarcane.dev/arcane/v3/internal/session"
-	userdomain "getarcane.dev/arcane/v3/internal/user"
+	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
 
@@ -22,12 +22,12 @@ func newResetMFATestDB(t *testing.T) *database.DB {
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, gormDB.AutoMigrate(
-		&userdomain.User{},
-		&session.UserSession{},
-		&passkey.Passkey{},
-		&passkey.PasskeyCeremony{},
-		&passkey.AuthTransaction{},
-		&passkey.PasskeyRecoveryCode{},
+		&userInternal.User{},
+		&sessionInternal.UserSession{},
+		&passkeyInternal.Passkey{},
+		&passkeyInternal.PasskeyCeremony{},
+		&passkeyInternal.AuthTransaction{},
+		&passkeyInternal.PasskeyRecoveryCode{},
 	))
 
 	db := &database.DB{DB: gormDB}
@@ -54,13 +54,13 @@ func TestConfirmMFAReset(t *testing.T) {
 func TestResetMFACommandServiceStatePreservesPasskey(t *testing.T) {
 	db := newResetMFATestDB(t)
 	ctx := t.Context()
-	user := &userdomain.User{
+	user := &userInternal.User{
 		ID:                "mfa-reset-user",
 		Username:          "alice",
 		PasskeyMFAEnabled: true,
 	}
 	require.NoError(t, db.Create(user).Error)
-	passkeyRecord := &passkey.Passkey{
+	passkeyRecord := &passkeyInternal.Passkey{
 		ID:           "mfa-reset-passkey",
 		UserID:       user.ID,
 		RPID:         "arcane.example.test",
@@ -69,26 +69,26 @@ func TestResetMFACommandServiceStatePreservesPasskey(t *testing.T) {
 		Name:         "Alice's key",
 	}
 	require.NoError(t, db.Create(passkeyRecord).Error)
-	sessionService := session.NewSessionService(db)
+	sessionService := sessionInternal.NewSessionService(db)
 	firstSession, _, err := sessionService.CreateSession(ctx, user.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
 	secondSession, _, err := sessionService.CreateSession(ctx, user.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&passkey.PasskeyRecoveryCode{
+	require.NoError(t, db.Create(&passkeyInternal.PasskeyRecoveryCode{
 		ID:       "mfa-reset-code",
 		UserID:   user.ID,
 		CodeHash: "stored-hash",
 	}).Error)
-	transaction := &passkey.AuthTransaction{
+	transaction := &passkeyInternal.AuthTransaction{
 		ID:        "mfa-reset-transaction",
 		Kind:      "mfa",
 		UserID:    user.ID,
-		Source:    session.UserSessionSourceLocal,
+		Source:    sessionInternal.UserSessionSourceLocal,
 		Status:    "pending",
 		ExpiresAt: time.Now().Add(time.Minute),
 	}
 	require.NoError(t, db.Create(transaction).Error)
-	require.NoError(t, db.Create(&passkey.PasskeyCeremony{
+	require.NoError(t, db.Create(&passkeyInternal.PasskeyCeremony{
 		ID:                "mfa-reset-ceremony",
 		Purpose:           "mfa",
 		UserID:            new(user.ID),
@@ -98,21 +98,21 @@ func TestResetMFACommandServiceStatePreservesPasskey(t *testing.T) {
 		ExpiresAt:         time.Now().Add(time.Minute),
 	}).Error)
 
-	service := passkey.NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"})
+	service := passkeyInternal.NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"}, func(string) {})
 	require.NoError(t, service.ResetMFAForUser(ctx, user.ID))
 
-	var updatedUser userdomain.User
+	var updatedUser userInternal.User
 	require.NoError(t, db.Where("id = ?", user.ID).First(&updatedUser).Error)
 	require.False(t, updatedUser.PasskeyMFAEnabled)
 	var count int64
-	require.NoError(t, db.Model(&passkey.PasskeyRecoveryCode{}).Where("user_id = ?", user.ID).Count(&count).Error)
+	require.NoError(t, db.Model(&passkeyInternal.PasskeyRecoveryCode{}).Where("user_id = ?", user.ID).Count(&count).Error)
 	require.Zero(t, count)
-	require.NoError(t, db.Model(&passkey.PasskeyCeremony{}).Where("user_id = ?", user.ID).Count(&count).Error)
+	require.NoError(t, db.Model(&passkeyInternal.PasskeyCeremony{}).Where("user_id = ?", user.ID).Count(&count).Error)
 	require.Zero(t, count)
-	require.NoError(t, db.Model(&passkey.AuthTransaction{}).Where("user_id = ?", user.ID).Count(&count).Error)
+	require.NoError(t, db.Model(&passkeyInternal.AuthTransaction{}).Where("user_id = ?", user.ID).Count(&count).Error)
 	require.Zero(t, count)
 
-	var preserved passkey.Passkey
+	var preserved passkeyInternal.Passkey
 	require.NoError(t, db.Where("id = ?", passkeyRecord.ID).First(&preserved).Error)
 	require.Equal(t, passkeyRecord.ID, preserved.ID)
 	first, err := sessionService.GetSessionByID(ctx, firstSession.ID)

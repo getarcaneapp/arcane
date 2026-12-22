@@ -22,6 +22,8 @@ type (
 		OverrideContent string
 		EnvContent      string
 		WorkingDir      string
+		// ProjectsDirectory holds the environment's global variables, loaded as for projects.
+		ProjectsDirectory string
 	}
 
 	StackRenderResult struct {
@@ -43,12 +45,13 @@ func RenderStackConfig(ctx context.Context, opts StackRenderOptions) (*StackRend
 	ns := namespace{name: stackName}
 
 	project, err := projects.LoadComposeProjectFromContent(ctx, types.ComposeContentOptions{
-		ProjectName:     stackName,
-		ComposeContent:  opts.ComposeContent,
-		OverrideContent: opts.OverrideContent,
-		EnvContent:      opts.EnvContent,
-		WorkingDir:      opts.WorkingDir,
-		PathMapper:      opts.PathMapper,
+		ProjectName:       stackName,
+		ComposeContent:    opts.ComposeContent,
+		OverrideContent:   opts.OverrideContent,
+		EnvContent:        opts.EnvContent,
+		WorkingDir:        opts.WorkingDir,
+		PathMapper:        opts.PathMapper,
+		ProjectsDirectory: opts.ProjectsDirectory,
 	})
 	if err != nil {
 		return nil, invalidStackError(err)

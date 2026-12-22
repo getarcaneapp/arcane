@@ -19,7 +19,7 @@
 		collapseThreshold?: number;
 		handleSize?: number;
 		variant?: 'default' | 'flush' | 'gap';
-		stackBelow?: number;
+		stackBelow?: number | 'auto';
 		class?: string;
 		firstClass?: string;
 		secondClass?: string;
@@ -59,8 +59,15 @@
 	let containerWidth = $state(0);
 	let isResizing = false;
 	let lastSize = 0;
-	const initialPreferences = untrack(() => ({ key: persistKey, size, storage: persistStorage }));
+	const initialPreferences = untrack(() => ({
+		key: persistKey,
+		size,
+		storage: persistStorage,
+		allowCollapse,
+		collapseThreshold
+	}));
 	let persistedState: PreferenceState<number | null> | null = null;
+	let persistedCollapsedState: PreferenceState<'first' | 'second' | null> | null = null;
 	if (initialPreferences.key) {
 		persistedState =
 			initialPreferences.storage === 'local'
@@ -69,11 +76,23 @@
 						storage: initialPreferences.storage,
 						syncTabs: false
 					});
+		if (initialPreferences.storage === 'session') {
+			persistedCollapsedState = new PersistedState<'first' | 'second' | null>(`${initialPreferences.key}:collapsed`, null, {
+				storage: 'session',
+				syncTabs: false
+			});
+		}
 	}
 	const storedSize = persistedState?.current;
 	if (storedSize !== null && storedSize !== undefined) size = storedSize;
+	const storedCollapsed = persistedCollapsedState?.current;
+	let collapsedByUser: 'first' | 'second' | null = null;
+	if (storedCollapsed === 'first' || storedCollapsed === 'second') {
+		collapsedByUser = storedCollapsed;
+	} else if (initialPreferences.allowCollapse && size !== null && size <= initialPreferences.collapseThreshold) {
+		collapsedByUser = 'first';
+	}
 	let userSized = $state(storedSize !== null && storedSize !== undefined);
-	const isStacked = $derived(stackBelow !== undefined && containerWidth < stackBelow);
 	let resizeStartX = 0;
 	let resizeStartWidth = 0;
 
@@ -84,6 +103,9 @@
 		return handleSize;
 	});
 
+	const stackThreshold = $derived(stackBelow === 'auto' ? minSize + layoutHandleSize + minSecondSize : stackBelow);
+	const isStacked = $derived(stackThreshold !== undefined && containerWidth < stackThreshold);
+
 	const getAvailableWidth = () => Math.max(0, containerWidth - layoutHandleSize);
 
 	const getMaxNormalSize = () => {
@@ -92,10 +114,10 @@
 		return base;
 	};
 
-	const layout = $derived.by(() => {
+	const layout = $derived.by((): { size: number; collapsedSide: 'first' | 'second' | null } => {
 		const available = getAvailableWidth();
 		const requested = size ?? Math.round(available * defaultRatio);
-		if (available <= 0) return { size: 0, collapsedSide: null };
+		if (isStacked || available <= 0) return { size: 0, collapsedSide: null };
 		if (allowCollapse && requested <= collapseThreshold) return { size: 0, collapsedSide: 'first' };
 		if (allowCollapse && maxSize === undefined && requested >= available - collapseThreshold) {
 			return { size: available, collapsedSide: 'second' };
@@ -117,31 +139,53 @@
 	};
 
 	const commitSize = () => {
+		if (persistedCollapsedState) {
+			persistedCollapsedState.current = collapsedByUser;
+		}
 		if (!persistedState || size === null) return;
 		persistedState.current = size;
 	};
 
-	const applySize = (nextSize: number, persist = false) => {
+	const applySize = (nextSize: number, persist = false, allowAutoCollapse = true) => {
 		const available = getAvailableWidth();
 		if (available <= 0) return;
 		const maxNormal = getMaxNormalSize();
 		const safeMin = Math.min(minSize, maxNormal);
 
-		if (allowCollapse && nextSize <= collapseThreshold) {
+		if (allowAutoCollapse && allowCollapse && nextSize <= collapseThreshold) {
+			collapsedByUser = 'first';
 			size = 0;
 			if (persist) commitSize();
 			return;
 		}
-		if (allowCollapse && maxSize === undefined && nextSize >= available - collapseThreshold) {
+		if (allowAutoCollapse && allowCollapse && maxSize === undefined && nextSize >= available - collapseThreshold) {
+			collapsedByUser = 'second';
 			size = available;
 			if (persist) commitSize();
 			return;
 		}
 
+		collapsedByUser = null;
 		const clamped = clampSize(nextSize, safeMin, maxNormal);
 		size = clamped;
 		lastSize = clamped;
 		if (persist) commitSize();
+	};
+
+	const syncSizeToContainer = () => {
+		if (isResizing || isStacked) return;
+		ensureInitialSize();
+		if (size === null) return;
+		if (allowCollapse && collapsedByUser === 'first') {
+			size = 0;
+			return;
+		}
+		if (allowCollapse && maxSize === undefined && collapsedByUser === 'second') {
+			const available = getAvailableWidth();
+			if (available > 0) size = available;
+			return;
+		}
+		applySize(size, false, false);
 	};
 
 	const handleMove = (event: PointerEvent) => {
@@ -160,12 +204,13 @@
 
 	function measureContainer(node: HTMLDivElement) {
 		containerRef = node;
-		containerWidth = node.getBoundingClientRect().width;
+		untrack(() => {
+			containerWidth = node.getBoundingClientRect().width;
+			syncSizeToContainer();
+		});
 		const observer = new ResizeObserver(() => {
 			containerWidth = node.getBoundingClientRect().width;
-			if (isResizing || isStacked) return;
-			ensureInitialSize();
-			if (size !== null) applySize(size);
+			syncSizeToContainer();
 		});
 		observer.observe(node);
 		return () => {
@@ -186,7 +231,7 @@
 			node.style.width = 'max-content';
 			const contentWidth = Math.ceil(node.getBoundingClientRect().width);
 			node.style.width = previousWidth;
-			applySize(contentWidth);
+			applySize(contentWidth, false, false);
 		};
 		let frame = 0;
 		const scheduleFit = () => {
@@ -222,6 +267,7 @@
 
 	function restoreCollapsed() {
 		userSized = true;
+		collapsedByUser = null;
 		const maxNormal = getMaxNormalSize();
 		const safeMin = Math.min(minSize, maxNormal);
 		const restored = clampSize(lastSize || safeMin, safeMin, maxNormal);
@@ -236,6 +282,7 @@
 
 <div
 	{@attach measureContainer}
+	data-stacked={isStacked || undefined}
 	class={[
 		'flex min-h-0 min-w-0',
 		isStacked && variant === 'flush' && 'flex-col',
@@ -246,6 +293,7 @@
 >
 	<div
 		{@attach fitFirstPane}
+		data-stacked={isStacked || undefined}
 		class={['min-h-0 min-w-0 overflow-hidden', isStacked ? 'flex-1' : 'w-(--first-size) flex-none', firstClass]}
 		style={isStacked ? undefined : `--first-size: ${layout.size}px`}
 		aria-hidden={!isStacked && collapsedSide === 'first'}
@@ -299,6 +347,7 @@
 	{/if}
 
 	<div
+		data-stacked={isStacked || undefined}
 		class={[
 			'min-h-0 min-w-0 overflow-hidden',
 			!isStacked && collapsedSide === 'second' ? 'w-0 shrink-0 grow-0 basis-0' : 'flex-1',

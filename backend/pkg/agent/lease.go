@@ -90,10 +90,25 @@ func (r *TunnelRegistry) Acquire(ctx context.Context, envID string, opts Acquire
 }
 
 func (s *TunnelServer) muxLeaseHandler(ctx context.Context, tunnel *AgentTunnel) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		tunnel.leaseMu.Lock()
 		defer tunnel.leaseMu.Unlock()
-		s.registry.GrantLeases([]string{tunnel.EnvironmentID})
+		renewed, err := s.registry.tunnels.ApplyTyped(ctx, "renew agent readiness lease", func(tunnels map[string]*AgentTunnel) (bool, bool, error) {
+			if tunnels[tunnel.EnvironmentID] != tunnel || !slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
+				return false, false, nil
+			}
+			s.registry.GrantLeases([]string{tunnel.EnvironmentID})
+			return true, false, nil
+		})
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to renew agent readiness lease", "environmentId", tunnel.EnvironmentID, "error", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !renewed {
+			w.WriteHeader(http.StatusGone)
+			return
+		}
 		if tunnel.leaseLapsed {
 			tunnel.leaseLapsed = false
 			slog.InfoContext(ctx, "Agent resumed renewing its readiness lease", "environmentId", tunnel.EnvironmentID)

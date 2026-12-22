@@ -3,7 +3,7 @@ package ws
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/go-openapi/testify/v2/assert"
 )
 
 func TestNormalizeContainerLine(t *testing.T) {
@@ -90,6 +90,34 @@ func TestNormalizeContainerLine(t *testing.T) {
 			expectedLevel: "stderr",
 			expectedMsg:   "late failure",
 			expectedTS:    "2024-06-01T12:00:00Z",
+		},
+		{
+			name:          "RFC3339 positive timezone offset normalized to UTC",
+			raw:           "2024-01-15T12:30:45.123456789+02:00 hello from podman",
+			expectedLevel: "stdout",
+			expectedMsg:   "hello from podman",
+			expectedTS:    "2024-01-15T10:30:45.123456789Z",
+		},
+		{
+			name:          "stderr with negative timezone offset",
+			raw:           "[STDERR] 2024-01-15T05:30:45-05:00 failed",
+			expectedLevel: "stderr",
+			expectedMsg:   "failed",
+			expectedTS:    "2024-01-15T10:30:45Z",
+		},
+		{
+			name:          "timestamp-only blank log line",
+			raw:           "2024-01-15T10:30:45Z\n",
+			expectedLevel: "stdout",
+			expectedMsg:   "",
+			expectedTS:    "2024-01-15T10:30:45Z",
+		},
+		{
+			name:          "timestamp immediately followed by non-space stays content",
+			raw:           "2024-01-15T10:30:45Zfoo",
+			expectedLevel: "stdout",
+			expectedMsg:   "2024-01-15T10:30:45Zfoo",
+			expectedTS:    "",
 		},
 		{
 			name:          "empty line",

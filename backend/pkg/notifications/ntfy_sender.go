@@ -13,12 +13,14 @@ import (
 	kit "kit.getarcane.app"
 )
 
+const DefaultNtfyHost = "ntfy.sh"
+
 func BuildNtfyURL(config NtfyConfig) (string, error) {
 	if config.Topic == "" {
 		return "", errors.New("ntfy topic is required")
 	}
 
-	host := cmp.Or(config.Host, "ntfy.sh")
+	host := cmp.Or(config.Host, DefaultNtfyHost)
 	if config.Port > 0 {
 		host = fmt.Sprintf("%s:%d", host, config.Port)
 	}

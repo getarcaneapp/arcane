@@ -15,13 +15,15 @@ import (
 
 func (q *Coordinator) SetObserver(observer types.RunObserver) { q.observer = observer }
 
-func (q *Coordinator) associateActivity(run *types.SchedulerRun) {
+func (q *Coordinator) associateActivity(run *types.SchedulerRun) bool {
+	activityID, environmentID := run.ActivityID, run.ActivityEnvironmentID
 	if q.observer != nil && run.ActivityID == "" {
 		run.ActivityID = q.observer.ActivityID(*run)
 	}
 	if run.ActivityID != "" {
 		run.ActivityEnvironmentID = run.EnvironmentID
 	}
+	return run.ActivityID != activityID || run.ActivityEnvironmentID != environmentID
 }
 
 func (q *Coordinator) observeRun(ctx context.Context, run types.SchedulerRun) bool {

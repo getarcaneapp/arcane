@@ -21,6 +21,7 @@ export type AgentHostInfo = {
 };
 
 export type AgentTunnelStats = {
+	dedicatedListenerPort?: string;
 	roundTripMinMs?: number;
 	roundTripAvgMs?: number;
 	roundTripMaxMs?: number;

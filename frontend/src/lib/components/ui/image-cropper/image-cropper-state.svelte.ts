@@ -81,10 +81,6 @@ class ImageCropperTriggerState {
 	constructor(readonly rootState: ImageCropperRootState) {}
 }
 
-class ImageCropperPreviewState {
-	constructor(readonly rootState: ImageCropperRootState) {}
-}
-
 class ImageCropperDialogState {
 	constructor(readonly rootState: ImageCropperRootState) {}
 }
@@ -128,11 +124,6 @@ export const useImageCropperRoot = (props: ImageCropperRootStateProps) => {
 export const useImageCropperTrigger = () => {
 	const rootState = ImageCropperRootContext.get();
 	return new ImageCropperTriggerState(rootState);
-};
-
-export const useImageCropperPreview = () => {
-	const rootState = ImageCropperRootContext.get();
-	return new ImageCropperPreviewState(rootState);
 };
 
 export const useImageCropperDialog = () => {

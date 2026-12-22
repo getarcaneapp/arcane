@@ -13,17 +13,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/samber/mo"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -206,12 +206,12 @@ func TestDownloadTemplate_PreservesIconURL(t *testing.T) {
 		Description: "Remote template",
 		IsRemote:    true,
 		IsCustom:    false,
-		RegistryID:  mo.EmptyableToOption(strings.TrimSpace("reg-1")).ToPointer(),
+		RegistryID:  kit.NonZeroPtr(strings.TrimSpace("reg-1")),
 		Metadata: &ComposeTemplateMetadata{
-			RemoteURL:       mo.EmptyableToOption(strings.TrimSpace(baseURL + "/compose.yaml")).ToPointer(),
-			EnvURL:          mo.EmptyableToOption(strings.TrimSpace(baseURL + "/template.env")).ToPointer(),
-			IconURL:         mo.EmptyableToOption(strings.TrimSpace("https://cdn.example/download.png")).ToPointer(),
-			RegistryIconURL: mo.EmptyableToOption(strings.TrimSpace("https://cdn.example/download.png")).ToPointer(),
+			RemoteURL:       kit.NonZeroPtr(strings.TrimSpace(baseURL + "/compose.yaml")),
+			EnvURL:          kit.NonZeroPtr(strings.TrimSpace(baseURL + "/template.env")),
+			IconURL:         kit.NonZeroPtr(strings.TrimSpace("https://cdn.example/download.png")),
+			RegistryIconURL: kit.NonZeroPtr(strings.TrimSpace("https://cdn.example/download.png")),
 		},
 	}
 
@@ -326,7 +326,7 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, downloaded.ID, movedDownload.ID)
 	require.Equal(t, "nginx-3", movedDownload.Name)
-	require.NoDirExists(t, filepath.Join(templatesDir, "nginx-2"))
+	require.DirNotExists(t, filepath.Join(templatesDir, "nginx-2"))
 	require.FileExists(t, filepath.Join(movedDir, "compose.yaml"))
 }
 
@@ -366,7 +366,7 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 				Description: "Remote template",
 				Content:     "services: {}",
 				IsRemote:    true,
-				RegistryID:  mo.EmptyableToOption(strings.TrimSpace("registry-one")).ToPointer(),
+				RegistryID:  kit.NonZeroPtr(strings.TrimSpace("registry-one")),
 			},
 		},
 	})
@@ -442,6 +442,14 @@ services:
 	require.NotNil(t, stored.Metadata)
 	require.NotNil(t, stored.Metadata.IconURL)
 	require.Equal(t, "https://cdn.example/local.png", *stored.Metadata.IconURL)
+
+	var queries, updates int
+	require.NoError(t, service.db.Callback().Query().After("gorm:query").Register("count_queries", func(*gorm.DB) { queries++ }))
+	require.NoError(t, service.db.Callback().Update().After("gorm:update").Register("count_updates", func(*gorm.DB) { updates++ }))
+	service.lastFsSync = time.Time{}
+	require.NoError(t, service.SyncLocalTemplatesFromFilesystem(t.Context()))
+	require.Equal(t, 1, queries, "unchanged templates only need the catalog query")
+	require.Zero(t, updates)
 }
 
 func TestGetTemplate_ForceRefreshesRemoteCacheOnMiss(t *testing.T) {
@@ -509,23 +517,23 @@ func TestGetTemplate_ForceRefreshesRemoteCacheOnMiss(t *testing.T) {
 	require.Contains(t, err.Error(), "not found")
 }
 
-func minimalSettingsServiceForTest(t *testing.T) *settings.SettingsService {
+func minimalSettingsServiceForTest(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	svc, err := newSettingsServiceForTest(t, t.Context(), &database.DB{DB: db})
 	require.NoError(t, err)
 	return svc
 }
 
-func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })

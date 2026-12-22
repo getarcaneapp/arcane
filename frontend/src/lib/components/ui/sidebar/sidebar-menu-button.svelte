@@ -34,6 +34,8 @@
 
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 
+	import SidebarButtonSlot from './sidebar-button-slot.svelte';
+
 	let {
 		ref = $bindable(null),
 		class: className,
@@ -70,14 +72,8 @@
 </script>
 
 {#snippet Button({ props }: { props?: Record<string, unknown> })}
-	{@const mergedProps = mergeProps(buttonProps, props)}
-	{#if child}
-		{@render child({ props: mergedProps })}
-	{:else}
-		<button bind:this={ref} {...mergedProps}>
-			{@render children?.()}
-		</button>
-	{/if}
+	{const mergedProps = $derived(mergeProps(buttonProps, props))}
+	<SidebarButtonSlot bind:ref props={mergedProps} {child} {children} />
 {/snippet}
 
 {#if !tooltipContent}

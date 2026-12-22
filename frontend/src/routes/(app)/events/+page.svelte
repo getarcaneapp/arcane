@@ -1,36 +1,70 @@
 <script lang="ts">
-	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+	import { createQuery, type QueryKey } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	import { AlertIcon, CheckIcon, CloseIcon, EventsIcon, InfoIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { eventListQuery, eventStatsQuery } from '#lib/query/events.js';
 	import { eventService } from '#lib/services/event-service.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { Paginated } from '#lib/types/base.js';
+	import type { Event, EventSeverityCounts } from '#lib/types/event.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
 	import EventTable from './components/event-table.svelte';
 
 	let { data } = $props();
 
-	let selectedIds = $state<string[]>([]);
-	let requestOptions = $state(untrack(() => data.eventRequestOptions));
 	let isDeleting = $state(false);
 
-	// The load already cached the first page under its key; seeding every key with it would hide other pages and filters.
+	// The global environment filter; empty means every environment.
+	const environmentIds = $derived(environmentStore.filter);
+	const environmentKey = $derived(environmentIds.join(','));
+
+	// The page and the selection only hold under the environment filter they were made in:
+	// an old page can lie past the end of the new filter, and old selected rows are not shown.
+	let request = $state(untrack(() => ({ environmentKey, options: data.eventRequestOptions })));
+	let selection = $state<{ environmentKey: string; ids: string[] }>({ environmentKey: '', ids: [] });
+
+	const requestOptions = $derived.by(() => {
+		if (request.environmentKey === environmentKey) return request.options;
+		return { ...request.options, pagination: { page: 1, limit: request.options.pagination?.limit ?? 20 } };
+	});
+	const selectedIds = $derived(selection.environmentKey === environmentKey ? selection.ids : []);
+
+	function setRequestOptions(options: SearchPaginationSortRequest) {
+		request = { environmentKey, options };
+	}
+
+	function setSelectedIds(ids: string[]) {
+		selection = { environmentKey, ids };
+	}
+
+	// The load already cached the first page and the stats under their keys. The last page stays while the next loads,
+	// but never another environment filter's rows: they could be deleted by mistake.
 	const eventsQuery = createQuery(() => ({
-		...eventListQuery(requestOptions),
-		placeholderData: keepPreviousData
+		...eventListQuery(requestOptions, environmentIds),
+		placeholderData: (previous: Paginated<Event> | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+			previousQuery?.queryKey[3] === environmentKey ? previous : undefined
 	}));
 
 	const statsQuery = createQuery(() => ({
-		...eventStatsQuery(),
-		initialData: data.eventStats
+		...eventStatsQuery(environmentIds),
+		placeholderData: (previous: EventSeverityCounts | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+			previousQuery?.queryKey[3] === environmentKey ? previous : undefined
 	}));
 
-	const events = $derived(eventsQuery.data ?? data.events);
+	const events = $derived(
+		eventsQuery.data ?? {
+			data: [],
+			pagination: { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: requestOptions.pagination?.limit ?? 20 }
+		}
+	);
 	const counts = $derived(statsQuery.data);
 	const isRefreshing = $derived(eventsQuery.isFetching && !eventsQuery.isPending);
 
@@ -57,11 +91,11 @@
 		} else {
 			delete filters['severity'];
 		}
-		requestOptions = {
+		setRequestOptions({
 			...requestOptions,
 			filters: Object.keys(filters).length ? filters : undefined,
 			pagination: { page: 1, limit: requestOptions.pagination?.limit ?? 20 }
-		};
+		});
 	}
 
 	function handleDeleteSelected() {
@@ -84,8 +118,27 @@
 			onComplete: async ({ success }) => {
 				if (success > 0) await refresh();
 			},
-			clearSelection: () => (selectedIds = []),
+			clearSelection: () => setSelectedIds([]),
 			sequential: true
+		});
+	}
+
+	function handleClearAll() {
+		// Captured now: the filter can change while the dialog is open, and an empty one deletes everything.
+		const ids = [...environmentIds];
+		confirmAndRun({
+			title: m.clear_all_events(),
+			message: m.clear_all_events_confirm({ count: counts?.total ?? 0 }),
+			confirmLabel: m.clear_all(),
+			destructive: true,
+			setLoading: (loading) => (isDeleting = loading),
+			run: () => eventService.deleteAll(ids),
+			failureMessage: m.clear_all_events_failed(),
+			onSuccess: async () => {
+				toast.success(m.clear_all_events_success());
+				setSelectedIds([]);
+				await refresh();
+			}
 		});
 	}
 
@@ -101,6 +154,18 @@
 				destructive: true,
 				label: m.common_remove_selected(),
 				onclick: handleDeleteSelected,
+				loading: isDeleting,
+				disabled: isDeleting
+			});
+		}
+		if (canManageEvents && counts && counts.total > 0) {
+			buttons.push({
+				id: 'clear-all',
+				action: 'remove',
+				group: 'danger',
+				destructive: true,
+				label: m.clear_all(),
+				onclick: handleClearAll,
 				loading: isDeleting,
 				disabled: isDeleting
 			});
@@ -161,6 +226,13 @@
 
 <ResourcePageLayout title={m.events_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
-		<EventTable {events} bind:selectedIds bind:requestOptions />
+		<EventTable
+			{events}
+			loading={eventsQuery.isPending}
+			error={eventsQuery.data ? null : eventsQuery.error}
+			onRetry={() => eventsQuery.refetch()}
+			bind:selectedIds={() => selectedIds, setSelectedIds}
+			bind:requestOptions={() => requestOptions, setRequestOptions}
+		/>
 	{/snippet}
 </ResourcePageLayout>

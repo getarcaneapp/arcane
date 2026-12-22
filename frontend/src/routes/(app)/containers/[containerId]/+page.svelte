@@ -15,9 +15,13 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import { LabelsList } from '#lib/components/labels/index.js';
+	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
+	import { runPluginAction } from '#lib/components/plugins/actions.js';
+	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		VolumesIcon,
@@ -295,7 +299,7 @@
 		});
 	}
 	const showStats = $derived(!!container?.state?.running);
-	const showShell = $derived(!!container?.state?.running && canExecShell);
+	const showShell = $derived(containerStatus === 'running' && canExecShell);
 	const hasHealthcheck = $derived(
 		!!(container?.config?.healthcheck?.test && container.config.healthcheck.test.length > 0) || !!container?.state?.health
 	);
@@ -396,11 +400,13 @@
 
 	const showComposeTab = $derived(!!composeInfo && !!project);
 
+	const hooks = usePluginHooks(() => currentEnvId);
+	const pluginTabs = $derived(hooks.at('container.tab'));
 	const urlTab = useUrlTab({
-		ready: () => !projectPending,
+		ready: () => !projectPending && !hooks.pending,
 		tabs: () => [
 			{ value: 'overview', label: m.common_overview(), icon: ContainersIcon },
-			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon, visible: showStats },
+			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon },
 			{ value: 'processes', label: m.containers_processes_title(), icon: LayoutListIcon },
 			{ value: 'logs', label: m.common_logs(), icon: FileTextIcon, visible: canViewLogs },
 			{ value: 'shell', label: m.common_shell(), icon: TerminalIcon, visible: showShell },
@@ -410,13 +416,31 @@
 			{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, visible: showNetworkTab },
 			{ value: 'storage', label: m.storage(), icon: VolumesIcon, visible: hasMounts },
 			{ value: 'compose', label: m.compose(), icon: CodeIcon, visible: showComposeTab },
-			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon }
+			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
+			...pluginTabs.map(({ plugin, title }) => ({ value: `plugin-${plugin.id}`, label: title, icon: CodeIcon }))
 		],
 		defaultTab: () => 'overview'
 	});
 	const activeTab = $derived(urlTab.value);
 
+	// Once opened, the shell stays mounted (hidden by Tabs.Content) so the session survives tab switches.
+	// Resets when the container changes or its shell becomes unavailable, so a stopped session never restarts hidden.
+	// Derived id so a refetch that replaces `container` with the same id does not reset it.
+	const shellContainerId = $derived(container?.id);
+	let shellOpened = $derived.by(() => {
+		void [currentEnvId, shellContainerId, showShell];
+		return false;
+	});
+	// Same for logs, so the search term and buffer survive tab switches.
+	let logsOpened = $derived.by(() => {
+		void [currentEnvId, shellContainerId];
+		return false;
+	});
+
 	function onTabChange(value: string) {
+		// Leaving also counts, which covers direct links to the Shell or Logs tab.
+		if (value === 'shell' || activeTab === 'shell') shellOpened = true;
+		if (value === 'logs' || activeTab === 'logs') logsOpened = true;
 		urlTab.select(value);
 	}
 
@@ -445,6 +469,37 @@
 	const containerExtraActions = $derived.by((): ActionButton[] => {
 		if (!container) return [];
 		const list: ActionButton[] = [];
+		const containerId = container.id;
+		for (const { title, action, plugin } of hooks.at('container.actions')) {
+			const id = `plugin-${plugin.id}-${action ?? 'page'}`;
+			if (!action) {
+				list.push({
+					id,
+					action: 'base',
+					group: 'manage',
+					label: title,
+					icon: CodeIcon,
+					href: resolve(
+						`/(app)/plugins/[id]?env=${encodeURIComponent(currentEnvId)}&container=${encodeURIComponent(containerId)}`,
+						{ id: plugin.id }
+					)
+				});
+				continue;
+			}
+
+			list.push({
+				id,
+				action: 'base',
+				group: 'manage',
+				label: title,
+				icon: CodeIcon,
+				onclick: () =>
+					runPluginAction(
+						{ title, envId: currentEnvId, pluginId: plugin.id, action, resource: 'container', id: containerId },
+						refreshContainerDetails
+					)
+			});
+		}
 		if (canEditContainer) {
 			list.push({
 				id: 'edit',
@@ -555,9 +610,9 @@
 			</h1>
 		</div>
 		{#if container?.state}
-			<Badge variant={getStateBadgeVariant(container.state.status)} minWidth="20"
-				>{getContainerStatusLabel(container.state.status)}</Badge
-			>
+			<Badge variant={getStateBadgeVariant(container.state.status)} minWidth="20">
+				{getContainerStatusLabel(container.state.status)}
+			</Badge>
 		{/if}
 		{#if blockedTitle}
 			<Badge variant="amber" minWidth="20" title={blockedTitle}>{m.blocked()}</Badge>
@@ -619,23 +674,27 @@
 		/>
 	</Tabs.Content>
 
-	{#if showStats}
-		<Tabs.Content value="stats" class="h-full">
-			{#if activeTab === 'stats'}
-				<ContainerStats
-					{container}
-					{stats}
-					{cpuUsagePercent}
-					{cpuLimit}
-					{memoryUsageFormatted}
-					{memoryLimitFormatted}
-					{memoryUsagePercent}
-					loading={!hasInitialStatsLoaded}
-					streamError={statsError}
-				/>
-			{/if}
-		</Tabs.Content>
-	{/if}
+	<!-- History outlives the container's run, so the tab stays available while it is stopped. -->
+	<Tabs.Content value="stats" class="h-full">
+		{#if activeTab === 'stats'}
+			<div class="space-y-8">
+				{#if showStats}
+					<ContainerStats
+						{container}
+						{stats}
+						{cpuUsagePercent}
+						{cpuLimit}
+						{memoryUsageFormatted}
+						{memoryLimitFormatted}
+						{memoryUsagePercent}
+						loading={!hasInitialStatsLoaded}
+						streamError={statsError}
+					/>
+				{/if}
+				<MetricsHistoryPanel environmentId={currentEnvId} target={{ kind: 'container', containerId: container.id }} />
+			</div>
+		{/if}
+	</Tabs.Content>
 
 	<Tabs.Content value="processes" class="h-full">
 		{#if activeTab === 'processes'}
@@ -644,7 +703,7 @@
 	</Tabs.Content>
 
 	<Tabs.Content value="logs" class="h-full">
-		{#if activeTab === 'logs'}
+		{#if activeTab === 'logs' || logsOpened}
 			{#key `${currentEnvId}:${container?.id}`}
 				<ContainerLogsPanel
 					containerId={container?.id}
@@ -661,14 +720,17 @@
 
 	{#if showShell}
 		<Tabs.Content value="shell" class="h-full">
-			{#if activeTab === 'shell'}
+			{#if activeTab === 'shell' || shellOpened}
 				{#await import('../components/container-shell.svelte') then { default: ContainerShell }}
-					<ContainerShell
-						containerId={container?.id}
-						environmentId={currentEnvId}
-						labels={container?.labels}
-						name={container?.name}
-					/>
+					{#key `${currentEnvId}:${container.id}`}
+						<ContainerShell
+							containerId={container.id}
+							environmentId={currentEnvId}
+							config={container.config}
+							labels={container.labels}
+							name={container.name}
+						/>
+					{/key}
 				{/await}
 			{/if}
 		</Tabs.Content>
@@ -706,6 +768,13 @@
 
 	{@render containerComposeTab()}
 
+	{#each pluginTabs as { plugin, target, environments } (plugin.id)}
+		<Tabs.Content value={`plugin-${plugin.id}`} class="h-full">
+			{#if activeTab === `plugin-${plugin.id}`}
+				<PluginFrame {plugin} {target} {environments} containerId={container.id} />
+			{/if}
+		</Tabs.Content>
+	{/each}
 	<Tabs.Content value="inspect" class="h-full">
 		<ContainerInspect {container} />
 	</Tabs.Content>

@@ -1,12 +1,11 @@
 <script lang="ts">
+	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { DetailMetaStrip, DetailSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ContainerDetails, ContainerStats as ContainerStatsType } from '#lib/types/container.js';
 	import { bytes } from '#lib/utils/formatting.js';
-
-	import { getUsageTone } from '../container-table.helpers';
 
 	interface Props {
 		container: ContainerDetails;
@@ -167,10 +166,10 @@
 				{#if stats.cpu_stats}
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
 						{#if cpuLimit > 0}
-							<span
-								>{m.containers_stats_cpu_limit()}: {cpuLimit}
-								{cpuLimit === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}</span
-							>
+							<span>
+								{m.containers_stats_cpu_limit()}: {cpuLimit}
+								{cpuLimit === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}
+							</span>
 						{:else}
 							<span>{m.containers_stats_online_cpus()}: {stats.cpu_stats.online_cpus}</span>
 						{/if}

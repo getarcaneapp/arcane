@@ -10,13 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -24,9 +25,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/types/v3"
 )
@@ -228,12 +229,12 @@ func TestCheckScheduledRemoteCountsEveryTableOfTheRepository(t *testing.T) {
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-scheduled-remote-32", Environment: "test"})
 	secret, err := crypto.Encrypt("secret-key")
 	require.NoError(t, err)
-	destination := &s3.S3Destination{
+	destination := &s3Internal.S3Destination{
 		Name: "Offsite", Endpoint: strings.TrimPrefix(storage.URL, "http://"), Bucket: "backups", Region: "us-east-1",
 		AccessKeyID: "access-key", SecretAccessKey: secret, ForcePathStyle: true,
 	}
 	require.NoError(t, db.Create(destination).Error)
-	destinations := s3.NewS3DestinationService(db, func(context.Context, string) error { return nil })
+	destinations := s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }})
 	check := func(root string, tables []string) error {
 		return CheckScheduledRemote(t.Context(), db, destinations, ScheduledRemoteRequest{DestinationID: destination.ID, Root: root, Tables: tables})
 	}
@@ -252,7 +253,7 @@ func TestAwaitRunWaitsForConflictingRun(t *testing.T) {
 	gate := runs.NewAdmission(runtime.Service(), t.Name())
 	require.NoError(t, gate.Register(runtime))
 	francistest.Start(t, runtime)
-	engine := NewEngine(gate, nil, nil)
+	engine := NewEngine(gate, nil, nil, nil)
 	ctx := t.Context()
 
 	held, admitted, err := engine.TryAcquireRun(ctx, SystemAdmissionScope, SystemAdmissionID)
@@ -400,7 +401,16 @@ func TestContainersStopsAndRestartsOnlyRunningContainersUsingVolume(t *testing.T
 			assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
 				{ID: "uses-volume", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
 				{ID: "other-volume", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "other-data"}}},
-				{ID: "arcane", Labels: map[string]string{"com.getarcaneapp.arcane": "true"}, Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
+				{
+					ID:     "arcane",
+					Labels: map[string]string{"com.getarcaneapp.arcane": "yes "},
+					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
+				},
+				{
+					ID:     "legacy-server",
+					Labels: map[string]string{"com.getarcaneapp.arcane.server": "true"},
+					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
+				},
 			}))
 		case strings.HasSuffix(r.URL.Path, "/containers/uses-volume/stop"):
 			mu.Lock()
@@ -419,6 +429,9 @@ func TestContainersStopsAndRestartsOnlyRunningContainersUsingVolume(t *testing.T
 
 	containers := setupContainersTest(t, serverHandler)
 	actor := types.Actor{ID: "user-1", Username: "tester"}
+	_, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}, RefuseArcaneWriters: true}, actor)
+	require.ErrorContains(t, err, "volume app-data is mounted by a running Arcane-managed container")
+
 	stopped, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}}, actor)
 	require.NoError(t, err)
 	require.Len(t, stopped, 1)
@@ -539,13 +552,13 @@ func newTestDockerService(t *testing.T, dockerClient *mobyClient.Client) *docker
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })

@@ -18,11 +18,11 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	updaterlabels "kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -101,7 +101,7 @@ func resolveComposeEnvFiles(workdir string, env EnvMap) []string {
 	entries := ComposeEnvFileEntriesFromEnv(env)
 	resolved := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if path, err := ResolvePathWithinDir(workdir, entry); err == nil {
+		if path, err := paths.ResolvePathWithinDir(workdir, entry); err == nil {
 			resolved = append(resolved, path)
 		}
 	}
@@ -363,7 +363,7 @@ func loadComposeEnvironment(ctx context.Context, workdir string) map[string]stri
 	}
 
 	envPath := filepath.Join(workdir, ".env")
-	info, err := acfs.Host{}.Stat(ctx, envPath, acfstypes.StatOptions{FollowFinal: true})
+	info, err := acfs.Host{}.Stat(ctx, envPath, acfs.StatOptions{FollowFinal: true})
 	if err != nil || info.IsDirectory {
 		return envMap
 	}
@@ -396,7 +396,7 @@ func mergeEnvFromDotEnv(ctx context.Context, envMap map[string]string, workdir s
 	}
 
 	envPath := filepath.Join(workdir, ".env")
-	info, err := acfs.Host{}.Stat(ctx, envPath, acfstypes.StatOptions{FollowFinal: true})
+	info, err := acfs.Host{}.Stat(ctx, envPath, acfs.StatOptions{FollowFinal: true})
 	if err != nil || info.IsDirectory {
 		return merged, nil
 	}

@@ -20,6 +20,7 @@ Thanks for helping make Arcane better! We've built a modern, streamlined develop
 - **Docker & Docker Compose**
 - **VS Code** based IDE (recommended for the best developer experience)
 - **[Vite+](https://viteplus.dev)** (`curl -fsSL https://vite.plus | bash`).
+- **[Rust and Cargo](https://rustup.rs/)** — run `just deps install oxvelte` to install the pinned Svelte linter. Ensure `~/.cargo/bin` is on your `PATH`.
 - **[golangci-lint](https://golangci-lint.run/docs/welcome/install/) v2** — runs Go linting and formatting.
 
 > **💡 Working Directory**: Unless otherwise specified, all commands in this guide should be run from the project root directory (`arcane/`).
@@ -196,7 +197,7 @@ just deps install all
 
 Both services include development-time linting and formatting:
 
-- **Frontend / TypeScript**: [Vite+](https://viteplus.dev) (`vp fmt`, `vp check`) + Svelte/TypeScript checks — formatting and lint rules live in the root `vite.config.ts`
+- **Frontend / TypeScript**: `just lint frontend` runs Svelte type checks, Vite+ lint (`vite.config.ts` and `frontend/vite.config.ts`), Oxvelte's recommended rules, and ESLint only for shadcn checks in Svelte components. Run `vp -C frontend run lint:fix` to apply available fixes. Workspace checks and formatting use [Vite+](https://viteplus.dev) (`vite.config.ts`).
 - **Backend**: Go fmt + Go vet (built into Air hot reload)
 
 ### Pre-commit Hooks

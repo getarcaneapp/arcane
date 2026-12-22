@@ -90,15 +90,9 @@
 		return value === GLOBAL_ENVIRONMENT_OPTION_ID ? undefined : value;
 	}
 
-	function isEnvTaken(envValue: string, roleId: string, currentIndex: number): boolean {
-		const current = currentIndex >= 0 ? assignments[currentIndex] : undefined;
-		if (current?.resourceType) return false;
-		return assignments.some((a, i) => {
-			if (i === currentIndex) return false;
-			if (a.roleId !== roleId || a.resourceType) return false;
-			return envIdToSelectValue(a.environmentId) === envValue;
-		});
-	}
+	const takenRoleEnvs = $derived(
+		new Set(assignments.filter((a) => !a.resourceType).map((a) => `${a.roleId}:${envIdToSelectValue(a.environmentId)}`))
+	);
 
 	function updateAssignment(index: number, patch: Partial<Assignment>) {
 		const row = assignments[index];
@@ -110,7 +104,7 @@
 	function addAssignment() {
 		if (disabled) return;
 		const defaultRoleId = roles[0]?.id ?? '';
-		const freeEnv = envOptions.find((option) => !isEnvTaken(option.id, defaultRoleId, -1));
+		const freeEnv = envOptions.find((option) => !takenRoleEnvs.has(`${defaultRoleId}:${option.id}`));
 		const envValue = freeEnv?.id ?? GLOBAL_ENVIRONMENT_OPTION_ID;
 		assignments = [...assignments, { roleId: defaultRoleId, environmentId: selectValueToEnvId(envValue) }];
 	}
@@ -173,8 +167,8 @@
 	{/if}
 
 	{#each assignments as assignment, index (assignment)}
-		{@const envValue = envIdToSelectValue(assignment.environmentId)}
-		{@const resourceTypeValue = assignment.resourceType ?? ALL_RESOURCES_OPTION}
+		{const envValue = $derived(envIdToSelectValue(assignment.environmentId))}
+		{const resourceTypeValue = $derived(assignment.resourceType ?? ALL_RESOURCES_OPTION)}
 		<div class="space-y-2 rounded-xl bg-card/10 p-3">
 			<div class="grid grid-cols-1 gap-2 sm:grid-cols-halves-action sm:items-center">
 				<Select.Root
@@ -199,7 +193,9 @@
 							<Select.Item
 								value={option.id}
 								label={option.name}
-								disabled={option.id !== envValue && isEnvTaken(option.id, assignment.roleId, index)}
+								disabled={option.id !== envValue &&
+									!assignment.resourceType &&
+									takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)}
 							>
 								{option.name}
 							</Select.Item>

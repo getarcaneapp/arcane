@@ -3,7 +3,7 @@
 
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Skeleton from '#lib/components/ui/skeleton/skeleton.svelte';
-	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
+	import { createEntryVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { ArrowDownIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -17,7 +17,6 @@
 
 	let {
 		table,
-		rowIndex,
 		mobileCard,
 		mobileFieldVisibility,
 		groupedRows = null,
@@ -35,7 +34,6 @@
 		empty
 	}: {
 		table: ArcaneSvelteTable<TData>;
-		rowIndex: ReadonlyMap<string, { row: ArcaneRow<TData>; index: number }>;
 		mobileCard: Snippet<
 			[{ row: ArcaneRow<TData>; item: TData; mobileFieldVisibility: Record<string, boolean>; expander?: Snippet }]
 		>;
@@ -74,20 +72,17 @@
 		}
 		return collapsed;
 	});
-	const entries = $derived(getTableDisplayEntries(table.getRowModel().rows, rowIndex, groupedRows, collapsedGroups));
-	const getItemKey = $derived.by(() => {
-		const displayed = entries;
-		return (index: number) => displayed[index]?.key ?? index;
-	});
-	const rowVirtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
-		count: entries.length,
-		getScrollElement: () => scrollElement ?? null,
-		estimateSize: (index) => (entries[index]?.kind === 'group' ? 90 : 160),
-		overscan: 10,
-		getItemKey,
-		initialOffset: initialScrollTop,
-		enabled: virtualize && !!scrollElement
-	}));
+	const entries = $derived(getTableDisplayEntries(table.getRowModel(), groupedRows, collapsedGroups));
+	const rowVirtualizer = createEntryVirtualizer(
+		() => entries,
+		() => ({
+			getScrollElement: () => scrollElement ?? null,
+			estimateSize: (index) => (entries[index]?.kind === 'group' ? 90 : 160),
+			overscan: 10,
+			initialOffset: initialScrollTop,
+			enabled: virtualize && !!scrollElement
+		})
+	);
 
 	function toggleGroup(groupName: string) {
 		groupExpansion.current = {
@@ -147,8 +142,8 @@
 {/snippet}
 
 {#snippet mobileRow(row: ArcaneRow<TData>)}
-	{@const rowId = row.id}
-	{@const isExpanded = expandedRows?.has(rowId) ?? false}
+	{const rowId = $derived(row.id)}
+	{const isExpanded = $derived(expandedRows?.has(rowId) ?? false)}
 	{#snippet expander()}
 		<button
 			type="button"
@@ -180,8 +175,8 @@
 
 {#snippet displayEntry(entry: TableDisplayEntry<TData>)}
 	{#if entry.kind === 'group'}
-		{@const group = entry.group}
-		{@const expanded = !collapsedGroups[group.groupName]}
+		{const group = $derived(entry.group)}
+		{const expanded = $derived(!collapsedGroups[group.groupName])}
 		<Card.Root>
 			<Card.Header
 				icon={groupIcon?.(group.groupName)}
@@ -199,7 +194,7 @@
 				}}
 			>
 				<div>
-					<Card.Title>{group.groupName}</Card.Title>
+					<Card.Title>{group.label ?? group.groupName}</Card.Title>
 					<Card.Description class="mt-1">{m.table_group_items({ count: group.items.length })}</Card.Description>
 				</div>
 				<Card.Action class="ml-auto">

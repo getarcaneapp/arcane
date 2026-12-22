@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { z } from 'zod/v4';
 
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
-	import EnvironmentMultiSelect from '#lib/components/sheets/environment-multi-select.svelte';
+	import EnvironmentScopeSelect from '#lib/components/sheets/environment-scope-select.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -30,6 +30,7 @@
 		variableToEdit = $bindable(null),
 		environments,
 		existingVariables = [],
+		defaultSecret = false,
 		isLoading = false,
 		onSubmit
 	}: {
@@ -37,11 +38,13 @@
 		variableToEdit: GlobalVariable | null;
 		environments: Environment[];
 		existingVariables?: GlobalVariable[];
+		defaultSecret?: boolean;
 		isLoading?: boolean;
 		onSubmit: (payload: VariableFormPayload) => Promise<Error | null>;
 	} = $props();
 
 	const isEditMode = $derived(!!variableToEdit);
+	const isSecretForm = $derived(variableToEdit ? variableToEdit.isSecret : defaultSecret);
 
 	let entryMode = $state<'single' | 'bulk'>('single');
 	let scope = $state<'all' | 'specific'>(
@@ -53,24 +56,26 @@
 	let selectedEnvIds = $state<string[]>(untrack(() => [...(variableToEdit?.environmentIds ?? [])]));
 	let scopeError = $state<string | null>(null);
 	let bulkText = $state('');
-	let bulkSecret = $state(false);
+	let bulkSecret = $state(untrack(() => defaultSecret));
 	let bulkInject = $state(false);
 	let bulkError = $state<string | null>(null);
 
 	// Mirrors the backend conflict rule: a key may exist once per overlapping
 	// scope. The same key as both an all-environments variable and an
 	// env-scoped variable is the override mechanism and is allowed.
-	function scopeConflicts(candidateKey: string): boolean {
-		const normalized = candidateKey.trim().toUpperCase();
+	const conflictingKeys = $derived.by(() => {
+		const keys = new SvelteSet<string>();
 		const candidateAll = scope === 'all';
-		return existingVariables.some((existing) => {
-			if (variableToEdit && existing.id === variableToEdit.id) return false;
-			if (existing.key.toUpperCase() !== normalized) return false;
-			if (candidateAll !== existing.allEnvironments) return false;
-			if (candidateAll) return true;
-			return existing.environmentIds.some((id) => selectedEnvIds.includes(id));
-		});
-	}
+		const selected = new Set(selectedEnvIds);
+		for (const existing of existingVariables) {
+			if (variableToEdit && existing.id === variableToEdit.id) continue;
+			if (candidateAll !== existing.allEnvironments) continue;
+			if (candidateAll || existing.environmentIds.some((id) => selected.has(id))) {
+				keys.add(existing.key.toUpperCase());
+			}
+		}
+		return keys;
+	});
 
 	const formSchema = untrack(() => {
 		const wasSecret = variableToEdit?.isSecret ?? false;
@@ -80,7 +85,7 @@
 				key: z
 					.string()
 					.min(1, m.common_field_required({ field: m.key() }))
-					.refine((key) => !scopeConflicts(key), m.variables_duplicate_keys_error()),
+					.refine((key) => !conflictingKeys.has(key.trim().toUpperCase()), m.variables_duplicate_keys_error()),
 				value: z.string(),
 				isSecret: z.boolean(),
 				injectIntoContainers: z.boolean()
@@ -100,7 +105,7 @@
 		return {
 			key: variableToEdit?.key ?? '',
 			value,
-			isSecret: variableToEdit?.isSecret ?? false,
+			isSecret: variableToEdit?.isSecret ?? defaultSecret,
 			injectIntoContainers: variableToEdit?.injectIntoContainers ?? false
 		};
 	});
@@ -111,10 +116,13 @@
 	const parsed = $derived(parseEnvText(bulkText));
 
 	const bulkDuplicateKeys = $derived.by(() => {
-		// Entries in one paste share a single scope, so repeats within the batch
-		// always conflict; against existing variables the check is scope-aware.
-		const keys = parsed.entries.map((entry) => entry.key);
-		return [...new Set(keys.filter((key, index) => keys.indexOf(key) < index || scopeConflicts(key)))];
+		const seen = new SvelteSet<string>();
+		const duplicates = new SvelteSet<string>();
+		for (const { key } of parsed.entries) {
+			if (seen.has(key) || conflictingKeys.has(key)) duplicates.add(key);
+			seen.add(key);
+		}
+		return [...duplicates];
 	});
 
 	function validateScope(): boolean {
@@ -172,12 +180,25 @@
 		}
 		applyApiFieldError(inputs, await onSubmit({ mode: 'create', variable }));
 	}
+	const dialogTitle = $derived.by(() => {
+		if (isEditMode) {
+			return isSecretForm ? m.edit_secret() : m.edit_variable();
+		}
+		return isSecretForm ? m.create_secret() : m.create_variable();
+	});
+
+	const submitLabel = $derived.by(() => {
+		if (isEditMode) {
+			return m.common_save_changes();
+		}
+		return m.common_add_button({ resource: isSecretForm ? m.secret() : m.variable() });
+	});
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={isEditMode ? m.edit_variable() : m.create_variable()}
+	title={dialogTitle}
 	description={isEditMode ? (variableToEdit?.key ?? '') : m.common_add_description()}
 	contentClass="sm:max-w-135"
 >
@@ -264,7 +285,7 @@
 				bind:checked={bulkInject}
 			/>
 
-			{@render scopeSelector()}
+			<EnvironmentScopeSelect {environments} bind:scope bind:selected={selectedEnvIds} bind:error={scopeError} />
 		{:else}
 			<div>
 				<Label for="variable-key">{m.key()}</Label>
@@ -311,7 +332,7 @@
 				bind:checked={inputs.injectIntoContainers.value}
 			/>
 
-			{@render scopeSelector()}
+			<EnvironmentScopeSelect {environments} bind:scope bind:selected={selectedEnvIds} bind:error={scopeError} />
 		{/if}
 	</form>
 
@@ -319,50 +340,11 @@
 		<SheetFooterActions
 			bind:open
 			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.variable() })}
+			{submitLabel}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>
-
-{#snippet scopeSelector()}
-	<div>
-		<Label class="mb-0">{m.common_scope()}</Label>
-		<RadioGroup.Root
-			class="mt-2"
-			value={scope}
-			onValueChange={(value) => {
-				scope = value as 'all' | 'specific';
-				scopeError = null;
-			}}
-		>
-			<div class="grid gap-2">
-				<label class="flex cursor-pointer items-start gap-3 rounded-md border border-border/50 p-3 hover:bg-accent/40">
-					<RadioGroup.Item value="all" class="mt-0.5" />
-					<div class="grid gap-1 leading-none">
-						<span class="text-sm font-medium">{m.all_environments()}</span>
-						<span class="text-xs text-muted-foreground">{m.all_environments_description()}</span>
-					</div>
-				</label>
-				<label class="flex cursor-pointer items-start gap-3 rounded-md border border-border/50 p-3 hover:bg-accent/40">
-					<RadioGroup.Item value="specific" class="mt-0.5" />
-					<div class="grid gap-1 leading-none">
-						<span class="text-sm font-medium">{m.specific_environments()}</span>
-						<span class="text-xs text-muted-foreground">{m.specific_environments_description()}</span>
-					</div>
-				</label>
-			</div>
-		</RadioGroup.Root>
-		{#if scope === 'specific'}
-			<div class="mt-2">
-				<EnvironmentMultiSelect {environments} bind:selected={selectedEnvIds} />
-			</div>
-		{/if}
-		{#if scopeError}
-			<p class="mt-1 text-sm text-destructive">{scopeError}</p>
-		{/if}
-	</div>
-{/snippet}

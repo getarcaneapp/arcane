@@ -5,13 +5,14 @@
 	import { cn } from '#lib/utils.js';
 
 	interface Props {
+		ref?: HTMLDivElement;
 		itemCount: number;
 		threshold?: number;
 		class?: string;
 		children: Snippet;
 	}
 
-	let { itemCount, threshold = 24, class: className, children }: Props = $props();
+	let { ref = $bindable(), itemCount, threshold = 24, class: className, children }: Props = $props();
 	let pinnedToBottom = $state(true);
 
 	const pinToBottom: Attachment<HTMLElement> = (node) => {
@@ -32,6 +33,6 @@
 	};
 </script>
 
-<div class={cn(className)} {@attach pinToBottom}>
+<div bind:this={ref} class={cn(className)} {@attach pinToBottom}>
 	{@render children()}
 </div>

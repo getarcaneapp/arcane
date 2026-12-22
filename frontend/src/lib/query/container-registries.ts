@@ -11,6 +11,15 @@ export function containerRegistryListQuery(requestOptions: SearchPaginationSortR
 	});
 }
 
+export function toolsImageVersionsQuery(environmentId: string, registry: string) {
+	return queryOptions({
+		queryKey: queryKeys.containerRegistries.toolsVersions(environmentId, registry),
+		queryFn: () => containerRegistryService.getToolsImageVersions(environmentId, registry),
+		staleTime: 300_000,
+		retry: false
+	});
+}
+
 export function containerRegistryPullUsageQuery() {
 	return queryOptions({
 		queryKey: queryKeys.containerRegistries.pullUsage(),

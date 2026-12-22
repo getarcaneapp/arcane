@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -133,7 +135,10 @@ func (c Configuration) EndpointURL() string {
 	if endpoint == "" {
 		return ""
 	}
-	endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
+	if rawScheme, rest, hasScheme := strings.Cut(endpoint, "://"); hasScheme &&
+		(strings.EqualFold(rawScheme, "http") || strings.EqualFold(rawScheme, "https")) {
+		endpoint = rest
+	}
 	scheme := kit.Ternary(c.UseSSL, "https://", "http://")
 	return scheme + strings.TrimRight(endpoint, "/")
 }
@@ -149,6 +154,8 @@ func (c Configuration) RusticEnvironment(rootParts ...string) []string {
 		"AWS_ACCESS_KEY_ID=" + c.AccessKeyID,
 		"AWS_SECRET_ACCESS_KEY=" + c.SecretAccessKey,
 		"AWS_EC2_METADATA_DISABLED=true",
+		// Object Lock requires a checksum; Content-MD5 also works on stores without flexible checksums.
+		"OPENDAL_CHECKSUM_ALGORITHM=md5",
 	}
 	if endpoint := c.EndpointURL(); endpoint != "" {
 		environment = append(environment, "RUSTIC_REPO_OPT_ENDPOINT="+endpoint)
@@ -316,7 +323,9 @@ func newClient(ctx context.Context, configuration Configuration) (*awss3.Client,
 }
 
 func putObject(ctx context.Context, client *awss3.Client, bucket, key string, payload []byte) error {
+	checksum := md5.Sum(payload)
 	_, err := client.PutObject(ctx, &awss3.PutObjectInput{
+		ContentMD5:    aws.String(base64.StdEncoding.EncodeToString(checksum[:])),
 		Bucket:        aws.String(bucket),
 		Key:           aws.String(key),
 		Body:          bytes.NewReader(payload),

@@ -33,15 +33,13 @@
 
 	async function runJob(job: ProjectJob) {
 		runningJob = job.name;
-		operationWatchStore.start(`${m.run()} — ${job.name}`);
-		const result = await tryCatch(
-			projectService.runProjectJob(projectId, job.name, (frame) => operationWatchStore.onLine(frame), environmentId)
-		);
+		const session = operationWatchStore.start(`${m.run()} — ${job.name}`);
+		const result = await tryCatch(projectService.runProjectJob(projectId, job.name, session.onLine, environmentId));
 		runningJob = '';
 		if (result.error === null) return;
 		const message = result.error.message || m.job_run_failed();
-		if (operationWatchStore.open) {
-			operationWatchStore.fail(message);
+		if (session.active) {
+			session.fail(message);
 		} else {
 			toast.error(m.job_run_failed(), { description: message });
 		}
@@ -55,7 +53,7 @@
 	</div>
 	<div class="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
 		{#each jobs as job (job.name)}
-			{@const reason = runDisabledReason(job)}
+			{const reason = $derived(runDisabledReason(job))}
 			<div class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7">
 				<div class="flex items-center gap-2">
 					<JobsIcon class="size-4 shrink-0 text-muted-foreground" />

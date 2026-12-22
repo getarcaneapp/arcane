@@ -3,6 +3,7 @@ package podman
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -25,8 +26,10 @@ type (
 		Start(ctx context.Context, unit string) error
 		Stop(ctx context.Context, unit string) error
 		Restart(ctx context.Context, unit string) error
+		Reload(ctx context.Context) error
 		UnitStatus(ctx context.Context, unit string) (types.PodmanUnitStatus, error)
 		UnitByPID(ctx context.Context, pid uint32) (string, error)
+		QuadletInvocation(ctx context.Context, entry types.Quadlet) (string, error)
 	}
 
 	SystemdConfig struct {
@@ -120,6 +123,19 @@ func (s *dbusSystemd) Restart(ctx context.Context, unit string) error {
 	})
 }
 
+func (s *dbusSystemd) Reload(ctx context.Context) error {
+	conn, err := s.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if reloadErr := conn.ReloadContext(ctx); reloadErr != nil {
+		return fmt.Errorf("reload systemd %s manager: %w", s.scope, reloadErr)
+	}
+	return nil
+}
+
 func (s *dbusSystemd) UnitStatus(ctx context.Context, unit string) (types.PodmanUnitStatus, error) {
 	conn, err := s.connect(ctx)
 	if err != nil {
@@ -142,6 +158,27 @@ func (s *dbusSystemd) UnitStatus(ctx context.Context, unit string) (types.Podman
 		ActiveState: units[0].ActiveState,
 		SubState:    units[0].SubState,
 	}, nil
+}
+
+// A unit name can be reused. Only expose entries from the invocation generated for this exact file.
+func (s *dbusSystemd) QuadletInvocation(ctx context.Context, entry types.Quadlet) (string, error) {
+	conn, err := s.connect(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	props, err := conn.GetUnitPropertiesContext(ctx, entry.UnitName)
+	if err != nil {
+		return "", fmt.Errorf("read Quadlet unit properties: %w", err)
+	}
+	if props["Id"] != entry.UnitName || props["LoadState"] != "loaded" || props["UnitFileState"] != "generated" || props["SourcePath"] != entry.Path || !filepath.IsAbs(entry.Path) {
+		return "", common.ErrNotFound
+	}
+	id, ok := props["InvocationID"].([]byte)
+	if !ok || len(id) != 16 || [16]byte(id) == [16]byte{} {
+		return "", common.ErrNotFound
+	}
+	return hex.EncodeToString(id), nil
 }
 
 func (s *dbusSystemd) UnitByPID(ctx context.Context, pid uint32) (string, error) {

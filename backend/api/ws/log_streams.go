@@ -16,13 +16,13 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	wsLogStream struct {
-		hub             *wshub.Hub
+		hub             *ws.Hub
 		cancel          context.CancelFunc
 		firstSubscriber chan struct{}
 		format          string
@@ -114,6 +114,7 @@ func (h *WebSocketHandler) serveLogStream(
 		strconv.FormatBool(params.stream.Follow),
 		params.stream.Tail,
 		params.stream.Since,
+		c.QueryParam("resume"),
 		strconv.FormatBool(params.stream.Timestamps),
 	}, "|")
 	stream := h.getOrCreateLogStream(streamKey, func(onEmpty func(*wsLogStream)) *wsLogStream {
@@ -124,7 +125,7 @@ func (h *WebSocketHandler) serveLogStream(
 		h.releaseLogStream(streamKey, stream, false)
 	}
 	// The hub owns connection cleanup, so it outlives the request and ends with the app.
-	if !wshub.ServeClientWithOnRemove(h.ctx, stream.hub, conn, release) {
+	if !ws.ServeClientWithOnRemove(h.ctx, stream.hub, conn, release) {
 		slog.DebugContext(c.Request().Context(), "log stream hub stopped before client registration", "streamKey", streamKey)
 		_ = conn.CloseNow()
 		release()
@@ -136,7 +137,7 @@ func broadcastLogStreamError(ctx context.Context, label, resourceID, format stri
 	errorPrefix := "Failed to stream " + label + " logs: "
 
 	if format == "json" {
-		msg := wshub.LogMessage{
+		msg := ws.LogMessage{
 			Seq:       ls.seq.Add(1),
 			Level:     "error",
 			Message:   errorPrefix + err.Error(),
@@ -167,6 +168,16 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 	}
 
 	params := parseLogStreamParams(c)
+	if resume := c.QueryParam("resume"); resume != "" {
+		if decodeErr := json.Unmarshal([]byte(resume), &params.stream.SinceBySource); decodeErr != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "Invalid project log cursors")
+		}
+		for _, since := range params.stream.SinceBySource {
+			if _, parseErr := time.Parse(time.RFC3339Nano, since); parseErr != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "Invalid project log timestamp")
+			}
+		}
+	}
 	h.serveLogStream(c, types.WSKindProjectLogs, projectID, params, func(streamKey string, onEmpty func(*wsLogStream)) *wsLogStream {
 		return h.startLogHub(
 			streamKey,
@@ -174,9 +185,9 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 			"project",
 			params,
 			streamLogs,
-			func(line string) wshub.LogMessage {
-				level, service, message, timestamp := wshub.NormalizeProjectLine(line)
-				return wshub.LogMessage{
+			func(line string) ws.LogMessage {
+				level, service, message, timestamp := ws.NormalizeProjectLine(line)
+				return ws.LogMessage{
 					Level:     level,
 					Message:   message,
 					Service:   service,
@@ -184,7 +195,7 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 				}
 			},
 			func(line string) string {
-				_, _, message, _ := wshub.NormalizeProjectLine(line)
+				_, _, message, _ := ws.NormalizeProjectLine(line)
 				return message
 			},
 			onEmpty,
@@ -193,9 +204,9 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 	return nil
 }
 
-func normalizeContainerLogMessage(line string) wshub.LogMessage {
-	level, message, timestamp := wshub.NormalizeContainerLine(line)
-	return wshub.LogMessage{
+func normalizeContainerLogMessage(line string) ws.LogMessage {
+	level, message, timestamp := ws.NormalizeContainerLine(line)
+	return ws.LogMessage{
 		Level:     level,
 		Message:   message,
 		Timestamp: timestamp,
@@ -206,13 +217,13 @@ func (h *WebSocketHandler) startLogHub(
 	key, resourceID, label string,
 	params logStreamParams,
 	stream func(context.Context, string, chan<- string, types.LogStreamOptions) error,
-	normalizeJSON func(string) wshub.LogMessage,
+	normalizeJSON func(string) ws.LogMessage,
 	normalizeText func(string) string,
 	onEmptyHook func(*wsLogStream),
 ) *wsLogStream {
 	ctx, cancel := context.WithCancel(h.ctx) //nolint:gosec // Cancel is stored on the stream and runs on idle teardown.
 	ls := &wsLogStream{
-		hub:             wshub.NewHub(1024),
+		hub:             ws.NewHub(1024),
 		firstSubscriber: make(chan struct{}),
 		format:          params.format,
 		key:             key,
@@ -279,13 +290,13 @@ func startLogForwarders(
 	ls *wsLogStream,
 	lines <-chan string,
 	params logStreamParams,
-	normalizeJSON func(string) wshub.LogMessage,
+	normalizeJSON func(string) ws.LogMessage,
 	normalizeText func(string) string,
 ) {
 	if params.format == "json" {
-		messages := mapLogLines(ctx, lines, func(line string) wshub.LogMessage {
+		messages := mapLogLines(ctx, lines, func(line string) ws.LogMessage {
 			message := normalizeJSON(line)
-			return wshub.LogMessage{
+			return ws.LogMessage{
 				Seq:         ls.seq.Add(1),
 				Level:       message.Level,
 				Message:     message.Message,
@@ -296,9 +307,9 @@ func startLogForwarders(
 		})
 
 		if params.batched {
-			go wshub.ForwardLogJSONBatched(ctx, ls.hub, messages, 50, 400*time.Millisecond)
+			go ws.ForwardLogJSONBatched(ctx, ls.hub, messages, 50, 400*time.Millisecond)
 		} else {
-			go wshub.ForwardLogJSON(ctx, ls.hub, messages)
+			go ws.ForwardLogJSON(ctx, ls.hub, messages)
 		}
 
 		return
@@ -308,7 +319,7 @@ func startLogForwarders(
 	if normalizeText != nil {
 		textLines = mapLogLines(ctx, lines, normalizeText)
 	}
-	go wshub.ForwardLines(ctx, ls.hub, textLines)
+	go ws.ForwardLines(ctx, ls.hub, textLines)
 }
 
 func mapLogLines[T any](ctx context.Context, lines <-chan string, transform func(string) T) <-chan T {

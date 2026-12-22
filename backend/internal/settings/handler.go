@@ -14,8 +14,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/search"
-	"getarcane.dev/arcane/v3/internal/telemetry"
+	searchInternal "getarcane.dev/arcane/v3/internal/search"
+	telemetryInternal "getarcane.dev/arcane/v3/internal/telemetry"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -60,9 +60,9 @@ type (
 
 func (h *SettingsHandler) runtimeSettings(ctx context.Context, authenticated bool) types.SettingsRuntime {
 	telemetryRuntime := types.SettingsRuntime{
-		FrontendTracingEnabled: !h.cfg.AgentEnabled && telemetry.Endpoint("traces") != "",
-		FrontendMetricsEnabled: !h.cfg.AgentEnabled && telemetry.Endpoint("metrics") != "",
-		FrontendLogsEnabled:    !h.cfg.AgentEnabled && telemetry.Endpoint("logs") != "",
+		FrontendTracingEnabled: !h.cfg.AgentEnabled && telemetryInternal.Endpoint("traces") != "",
+		FrontendMetricsEnabled: !h.cfg.AgentEnabled && telemetryInternal.Endpoint("metrics") != "",
+		FrontendLogsEnabled:    !h.cfg.AgentEnabled && telemetryInternal.Endpoint("logs") != "",
 	}
 	if !authenticated {
 		return telemetryRuntime
@@ -191,7 +191,7 @@ func (h *SettingsHandler) Search(ctx context.Context, input *SearchSettingsInput
 	if err != nil {
 		return nil, err
 	}
-	results := search.Search(categories.Body, input.Body.Query)
+	results := searchInternal.Search(categories.Body, input.Body.Query)
 	return &SearchSettingsOutput{Body: results}, nil
 }
 

@@ -17,21 +17,22 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
-	acfstypes "kit.getarcane.app/acfs/types"
+	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -428,7 +429,7 @@ func TestVolumeWorkspaceWritesUseRuntimeIdentity(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	dockerClient := newVolumeWorkspaceTestDockerClient(t, server)
-	applyResponse, err := json.Marshal(acfstypes.ApplyResponse{Version: acfstypes.ProtocolVersion, Applied: 1})
+	applyResponse, err := json.Marshal(acfs.ApplyResponse{Version: acfs.ProtocolVersion, Applied: 1})
 	require.NoError(t, err)
 	service := NewService(Dependencies{
 		Docker: newVolumeTestDockerService(t, dockerClient),
@@ -492,7 +493,7 @@ func TestCreateVolumeWorkspaceMutationContainerUsesDedicatedBackupHelper(t *test
 			return "cached-helper", func() {}, nil
 		},
 		HelperImage: func(context.Context) (string, error) {
-			return volumes.ToolsImage(""), nil
+			return volumes.ToolsImage{}.Reference(), nil
 		},
 		BackupStorageMount: func(_ context.Context, _ *mobyClient.Client, target string, readOnly bool) (mobyMount.Mount, error) {
 			return mobyMount.Mount{Type: mobyMount.TypeVolume, Source: "arcane-backups", Target: target, ReadOnly: readOnly}, nil
@@ -532,7 +533,7 @@ func TestVolumeWorkspaceScriptsAgainstToolsImage(t *testing.T) {
 	}
 	runInVolume := func(volumeName, outerScript string, args ...string) string {
 		t.Helper()
-		dockerArgs := []string{"run", "--rm", "-v", volumeName + ":/volume", volumes.ToolsImage(""), "sh", "-c", outerScript, "sh"}
+		dockerArgs := []string{"run", "--rm", "-v", volumeName + ":/volume", volumes.ToolsImage{}.Reference(), "sh", "-c", outerScript, "sh"}
 		dockerArgs = append(dockerArgs, args...)
 		return runDocker(dockerArgs...)
 	}
@@ -604,13 +605,13 @@ func newVolumeTestDockerService(t *testing.T, dockerClient *mobyClient.Client) *
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })

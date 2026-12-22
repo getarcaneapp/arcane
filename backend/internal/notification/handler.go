@@ -1,7 +1,6 @@
 package notification
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/notification/children/templates"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
@@ -57,7 +57,21 @@ type (
 		Body   types.NotificationDispatchRequest
 		APIKey string `header:"X-API-Key" doc:"Remote environment access token"`
 	}
+
+	PreviewEmailTemplateInput struct {
+		Body types.EmailTemplatePreviewRequest
+	}
 )
+
+func toNotificationSettingsDTO(setting NotificationSettings) types.NotificationSettings {
+	//exhaustruct:enforce
+	return types.NotificationSettings{
+		ID:       setting.ID,
+		Provider: types.NotificationProvider(setting.Provider),
+		Enabled:  setting.Enabled,
+		Config:   types.JsonObject(RedactNotificationConfigCredentials(setting.Provider, setting.Config)),
+	}
+}
 
 func (h *NotificationHandler) rejectOnAgent() error {
 	if h.config.AgentEnabled {
@@ -77,12 +91,7 @@ func (h *NotificationHandler) GetAllNotificationSettings(ctx context.Context, _ 
 
 	responses := make([]types.NotificationSettings, len(settings))
 	for i, setting := range settings {
-		responses[i] = types.NotificationSettings{
-			ID:       setting.ID,
-			Provider: types.NotificationProvider(setting.Provider),
-			Enabled:  setting.Enabled,
-			Config:   types.JsonObject(RedactNotificationConfigCredentials(setting.Provider, setting.Config)),
-		}
+		responses[i] = toNotificationSettingsDTO(setting)
 	}
 
 	return &GetAllNotificationSettingsOutput{Body: responses}, nil
@@ -99,14 +108,7 @@ func (h *NotificationHandler) GetNotificationSettings(ctx context.Context, input
 		return nil, huma.Error404NotFound("Settings not found")
 	}
 
-	response := types.NotificationSettings{
-		ID:       settings.ID,
-		Provider: types.NotificationProvider(settings.Provider),
-		Enabled:  settings.Enabled,
-		Config:   types.JsonObject(RedactNotificationConfigCredentials(settings.Provider, settings.Config)),
-	}
-
-	return &GetNotificationSettingsOutput{Body: response}, nil
+	return &GetNotificationSettingsOutput{Body: toNotificationSettingsDTO(*settings)}, nil
 }
 
 func (h *NotificationHandler) CreateOrUpdateNotificationSettings(ctx context.Context, input *CreateOrUpdateNotificationSettingsInput) (*CreateOrUpdateNotificationSettingsOutput, error) {
@@ -132,14 +134,7 @@ func (h *NotificationHandler) CreateOrUpdateNotificationSettings(ctx context.Con
 		return nil, handlerutil.APIError(err)
 	}
 
-	response := types.NotificationSettings{
-		ID:       settings.ID,
-		Provider: types.NotificationProvider(settings.Provider),
-		Enabled:  settings.Enabled,
-		Config:   types.JsonObject(RedactNotificationConfigCredentials(settings.Provider, settings.Config)),
-	}
-
-	return &CreateOrUpdateNotificationSettingsOutput{Body: response}, nil
+	return &CreateOrUpdateNotificationSettingsOutput{Body: toNotificationSettingsDTO(*settings)}, nil
 }
 
 func (h *NotificationHandler) DeleteNotificationSettings(ctx context.Context, input *DeleteNotificationSettingsInput) (*handlerutil.Out[types.MessageResponse], error) {
@@ -160,26 +155,37 @@ func (h *NotificationHandler) TestNotification(ctx context.Context, input *Notif
 		return nil, err
 	}
 	provider := notifications.NotificationProvider(input.Provider)
-	testType := cmp.Or(strings.TrimSpace(input.Type), notificationTestTypeSimple)
-	if _, ok := notificationTestEventTypes[testType]; !ok {
-		return nil, huma.Error400BadRequest("invalid notification test type")
-	}
 
-	warning, err := h.notificationService.TestNotification(ctx, provider, testType)
+	warning, err := h.notificationService.TestNotification(ctx, provider, input.Type)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to send test notification: "+apiErr.Message)
 	}
 
-	return &handlerutil.Out[types.NotificationTestResponse]{
-		Body: types.ApiResponse[types.NotificationTestResponse]{
-			Success: true,
-			Data: types.NotificationTestResponse{
-				Message: "Test notification sent successfully",
-				Warning: warning,
-			},
-		},
-	}, nil
+	//exhaustruct:enforce
+	return handlerutil.OK(types.NotificationTestResponse{
+		Message: "Test notification sent successfully",
+		Warning: warning,
+	}), nil
+}
+
+func (h *NotificationHandler) GetDefaultEmailTemplate(_ context.Context, _ *struct{}) (*handlerutil.Out[types.EmailTemplate], error) {
+	if err := h.rejectOnAgent(); err != nil {
+		return nil, err
+	}
+	return handlerutil.OK(templates.DefaultEmailTemplate()), nil
+}
+
+func (h *NotificationHandler) PreviewEmailTemplate(ctx context.Context, input *PreviewEmailTemplateInput) (*handlerutil.Out[types.EmailTemplatePreview], error) {
+	if err := h.rejectOnAgent(); err != nil {
+		return nil, err
+	}
+	subject, html, err := h.notificationService.PreviewEmailTemplate(ctx, input.Body.EmailTemplate, input.Body.Type)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	//exhaustruct:enforce
+	return handlerutil.OK(types.EmailTemplatePreview{Subject: subject, HTML: html}), nil
 }
 
 func (h *NotificationHandler) DispatchNotification(ctx context.Context, input *DispatchNotificationInput) (*handlerutil.Out[types.NotificationDispatchResponse], error) {
@@ -203,10 +209,5 @@ func (h *NotificationHandler) DispatchNotification(ctx context.Context, input *D
 		return nil, huma.Error500InternalServerError("dispatch failed")
 	}
 
-	return &handlerutil.Out[types.NotificationDispatchResponse]{
-		Body: types.ApiResponse[types.NotificationDispatchResponse]{
-			Success: true,
-			Data:    dispatchResponse,
-		},
-	}, nil
+	return handlerutil.OK(dispatchResponse), nil
 }

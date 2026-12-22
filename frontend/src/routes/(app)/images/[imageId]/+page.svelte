@@ -46,6 +46,7 @@
 	import { isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
 	import { parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort, nowInstantString } from '#lib/utils/formatting.js';
+	import { isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { toastVulnerabilityScanStatus } from '#lib/utils/vulnerability.js';
 
@@ -53,6 +54,7 @@
 	import HardenedImagePanel from './components/hardened-image-panel.svelte';
 	import ImageAttestationsPanel from './components/image-attestations-panel.svelte';
 	import ImageHistoryPanel from './components/image-history-panel.svelte';
+	import ImageUsagePanel from './components/image-usage-panel.svelte';
 
 	let { data } = $props();
 
@@ -77,7 +79,6 @@
 	});
 	const activeTab = $derived(urlTab.value);
 
-	// fallow-ignore-next-line code-duplication -- permission $derived declarations; script-level, no shared render surface
 	const canDeleteImage = $derived(hasPermission('images:delete', currentEnvId));
 	const canScanImage = $derived(vulnerabilityManagementEnabled && hasPermission('vulnerabilities:scan', currentEnvId));
 	const canPatchImage = $derived(hasPermission('images:patch', currentEnvId));
@@ -390,7 +391,7 @@
 									environmentId={currentEnvId}
 									repo={image.repo}
 									tag={image.tag}
-									isLocal={(image.repoDigests?.length ?? 0) === 0}
+									isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
 									onUpdated={() =>
 										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })}
 								/>
@@ -442,12 +443,16 @@
 							{/if}
 						</div>
 
+						{#if hasPermission('containers:list', currentEnvId)}
+							<ImageUsagePanel imageId={image.id} environmentId={currentEnvId} />
+						{/if}
+
 						{#if hasEnv}
 							<DetailSection title={m.common_environment_variables()}>
 								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 									{#each envVars as env (env)}
 										{#if env.includes('=')}
-											{@const [key, ...valueParts] = env.split('=')}
+											{const [key, ...valueParts] = $derived(env.split('='))}
 											{@render kvTile(key ?? '', valueParts.join('='))}
 										{:else}
 											{@render kvTile('ENV_VAR', env)}

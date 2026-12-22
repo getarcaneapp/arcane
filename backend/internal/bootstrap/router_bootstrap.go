@@ -19,9 +19,9 @@ import (
 	"getarcane.dev/arcane/v3/api"
 	"getarcane.dev/arcane/v3/api/ws"
 	"getarcane.dev/arcane/v3/frontend"
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -36,7 +36,7 @@ type AgentRouterParams struct {
 	Lifecycle      fx.Lifecycle
 	Config         *config.Config
 	HandlerDeps    api.HandlerDeps
-	AuthMiddleware *auth.AuthMiddleware
+	AuthMiddleware *authInternal.AuthMiddleware
 	TunnelRegistry *agent.TunnelRegistry
 }
 
@@ -45,6 +45,7 @@ var loggerSkipPatterns = []string{
 	"GET /api/agents/*/ws/containers/*/logs",
 	"GET /api/agents/*/ws/containers/*/stats",
 	"GET /api/agents/*/ws/containers/*/terminal",
+	"GET /api/agents/*/ws/containers/*/attach",
 	"GET /api/agents/*/ws/projects/*/logs",
 	"GET /api/agents/*/ws/system/stats",
 	"GET /api/stream",
@@ -115,7 +116,7 @@ func newBaseRouter(ctx context.Context, cfg *config.Config, deps api.HandlerDeps
 			strings.HasPrefix(p, "/api/telemetry/") || strings.HasPrefix(p, "/api/tunnel/") ||
 			httpx.IsWebSocketUpgradeRequest(req) || strings.Contains(req.Header.Get("Accept"), "text/event-stream")
 	}}))
-	e.Use(middleware.SpanEnvironment(deps.EnvironmentService.ResolveEnvironmentName, environment.DisplayName))
+	e.Use(middleware.SpanEnvironment(deps.EnvironmentService.ResolveEnvironmentName, environmentInternal.DisplayName))
 	requestLogger := slogecho.NewWithConfig(slog.Default(), slogecho.Config{
 		DefaultLevel:     slog.LevelInfo,
 		ClientErrorLevel: slog.LevelWarn,

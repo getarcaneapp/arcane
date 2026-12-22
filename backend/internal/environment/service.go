@@ -20,18 +20,17 @@ import (
 	"time"
 	"uuid"
 
-	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
+
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
-	"kit.getarcane.app/mapping"
 	"kit.getarcane.app/normalization"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -41,12 +40,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment/children/proxy"
 	"getarcane.dev/arcane/v3/internal/environment/children/snippets"
 	"getarcane.dev/arcane/v3/internal/environment/children/swarm"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -58,14 +58,15 @@ type (
 		*Lister
 		RemoteTransport
 
+		extraSyncs  []resourceSync
 		remoteSyncs remoteSyncQueue
 
 		variableSyncer   VariableSyncer
 		db               *database.DB
 		dockerService    *dockerInternal.DockerClientService
 		tunnels          *agent.TunnelRegistry
-		eventService     *event.EventService
-		settingsService  *settings.SettingsService
+		eventService     *eventInternal.EventService
+		settingsService  *settingsInternal.SettingsService
 		agentTokens      *agentTokenCache
 		remoteEnvs       *remoteEnvSnapshotCache
 		environmentCache *cache.Cache[environmentCacheKey, Environment]
@@ -118,9 +119,17 @@ type (
 
 	SwarmNodeAgentEnvironmentParams struct {
 		EnrollmentRequestHash *string
+		SwarmManagerNodeID    *string
 		ParentEnvironmentID   string
 		NodeID                string
 		Hostname              string
+		UserID                string
+		Username              string
+	}
+
+	AgentKeyParams struct {
+		EnrollmentRequestHash *string
+		PairedSwarmManagerID  *string
 		UserID                string
 		Username              string
 	}
@@ -160,9 +169,9 @@ type (
 
 		DB              *database.DB
 		DockerService   *dockerInternal.DockerClientService
-		EventService    *event.EventService
-		SettingsService *settings.SettingsService
-		APIKeyService   *apikey.ApiKeyService
+		EventService    *eventInternal.EventService
+		SettingsService *settingsInternal.SettingsService
+		APIKeyService   *apikeyInternal.ApiKeyService
 		Lister          *Lister
 		RemoteTransport RemoteTransport
 		VariableSyncer  VariableSyncer
@@ -209,7 +218,7 @@ func (s *EnvironmentService) ForgetSyncState(environmentID string) {
 	s.variableSyncer.ForgetSyncState(environmentID)
 }
 
-func NewRemoteTransport(db *database.DB, settingsService *settings.SettingsService, tunnels *agent.TunnelRegistry) RemoteTransport {
+func NewRemoteTransport(db *database.DB, settingsService *settingsInternal.SettingsService, tunnels *agent.TunnelRegistry) RemoteTransport {
 	return remoteTransport{Service: proxy.New(proxy.Config{
 		DB:              db,
 		Tunnels:         tunnels,
@@ -370,11 +379,8 @@ func (s *EnvironmentService) ResolveEnvironmentName(ctx context.Context, environ
 
 func (s *EnvironmentService) EnsureLocalEnvironment(ctx context.Context, appUrl string) error {
 	hostName := func() string {
-		info, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
-			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
-		})
 		osHostName, _ := os.Hostname()
-		return cmp.Or(strings.TrimSpace(info.Info.Name), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
+		return cmp.Or(s.dockerService.Hostname(ctx), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
 	}
 
 	var existingEnv Environment
@@ -450,6 +456,8 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 		ApiKeyID:              env.ApiKeyID,
 		ParentEnvironmentID:   env.ParentEnvironmentID,
 		SwarmNodeID:           env.SwarmNodeID,
+		PairedSwarmManagerID:  nil,
+		SwarmManagerNodeID:    env.SwarmManagerNodeID,
 		EnrollmentRequestHash: env.EnrollmentRequestHash,
 	}
 
@@ -457,8 +465,8 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 		return nil, fmt.Errorf("failed to create environment: %w", err)
 	}
 
-	s.createEnvironmentEvent(ctx, env.ID, env.Name, event.EventTypeEnvironmentCreate,
-		"Environment Created", fmt.Sprintf("Environment '%s' was created", env.Name), event.EventSeveritySuccess, userID, username)
+	s.createEnvironmentEvent(ctx, env.ID, env.Name, eventInternal.EventTypeEnvironmentCreate,
+		"Environment Created", fmt.Sprintf("Environment '%s' was created", env.Name), eventInternal.EventSeveritySuccess, userID, username)
 
 	if env.Enabled {
 		s.registerHealthJob(ctx, env.ID)
@@ -486,7 +494,8 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, id string, u
 	if name, ok := updates["name"].(string); ok {
 		updates["name"] = normalization.Text(name, normalization.TextOptions{Trim: true, NFC: true})
 	}
-	if _, err := s.GetEnvironmentByID(ctx, id); err != nil {
+	current, err := s.GetEnvironmentByID(ctx, id)
+	if err != nil {
 		return nil, err
 	}
 
@@ -495,6 +504,19 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, id string, u
 	if updateEnvironmentErr := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", id).Updates(updates).Error; updateEnvironmentErr != nil {
 		return nil, fmt.Errorf("failed to update environment: %w", updateEnvironmentErr)
 	}
+	updated, err := s.afterEnvironmentUpdate(ctx, id, updates, userID, username)
+	if err != nil {
+		return nil, err
+	}
+	if updated.Enabled && current.Name != updated.Name && !s.config.AgentEnabled {
+		if syncErr := s.variableSyncer.SyncEnvironment(ctx, id); syncErr != nil {
+			slog.WarnContext(ctx, "Failed to sync variables after environment rename", "environmentId", id, "error", syncErr)
+		}
+	}
+	return updated, nil
+}
+
+func (s *EnvironmentService) afterEnvironmentUpdate(ctx context.Context, id string, updates map[string]any, userID, username *string) (*Environment, error) {
 	s.invalidateEnvironmentCache(id)
 	s.NotifyRuntimeStateChanged()
 
@@ -522,8 +544,8 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, id string, u
 	}
 
 	if id != LocalEnvironmentID {
-		s.createEnvironmentEvent(ctx, id, updated.Name, event.EventTypeEnvironmentUpdate,
-			"Environment Updated", fmt.Sprintf("Environment '%s' was updated", updated.Name), event.EventSeverityInfo, userID, username)
+		s.createEnvironmentEvent(ctx, id, updated.Name, eventInternal.EventTypeEnvironmentUpdate,
+			"Environment Updated", fmt.Sprintf("Environment '%s' was updated", updated.Name), eventInternal.EventSeverityInfo, userID, username)
 	}
 
 	return updated, nil
@@ -583,6 +605,13 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 		if deleteVariableScopesErr := tx.Exec("DELETE FROM global_variable_environments WHERE environment_id = ?", id).Error; deleteVariableScopesErr != nil {
 			return fmt.Errorf("failed to delete environment global variable scopes: %w", deleteVariableScopesErr)
 		}
+		if deleteProvidersErr := tx.Exec(`DELETE FROM providers
+			WHERE all_environments = ?
+			AND id IN (SELECT provider_id FROM provider_environments WHERE environment_id = ?)
+			AND id NOT IN (SELECT provider_id FROM provider_environments WHERE environment_id <> ?)`,
+			false, id, id).Error; deleteProvidersErr != nil {
+			return fmt.Errorf("failed to delete environment-scoped providers: %w", deleteProvidersErr)
+		}
 		if deleteTokensErr := tx.Exec("DELETE FROM enrollment_tokens WHERE environment_id = ?", id).Error; deleteTokensErr != nil {
 			return fmt.Errorf("failed to delete environment enrollment tokens: %w", deleteTokensErr)
 		}
@@ -608,17 +637,17 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 
 	s.agentTokens.sync(id, "")
 	s.accessTokenIndex.sync(id, "")
-	s.tunnels.Unregister(id)
+	s.invalidateEnvironmentCache(id)
+	s.tunnels.Forget(ctx, id)
 	s.ForgetSyncState(id)
 	s.remoteEnvs.mu.Lock()
 	delete(s.remoteEnvs.envs, id)
 	s.remoteEnvs.revision++
 	s.remoteEnvs.mu.Unlock()
-	s.invalidateEnvironmentCache(id)
 	s.NotifyRuntimeStateChanged()
 
-	s.createEnvironmentEvent(ctx, id, env.Name, event.EventTypeEnvironmentDelete,
-		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), event.EventSeverityWarning, userID, username)
+	s.createEnvironmentEvent(ctx, id, env.Name, eventInternal.EventTypeEnvironmentDelete,
+		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), eventInternal.EventSeverityWarning, userID, username)
 
 	return nil
 }
@@ -648,14 +677,14 @@ func listEnvScopedRoleUsers(tx *gorm.DB, envID string) ([]string, error) {
 func (s *EnvironmentService) createEnvironmentEvent(
 	ctx context.Context,
 	envID, envName string,
-	eventType event.EventType,
+	eventType eventInternal.EventType,
 	title, description string,
-	severity event.EventSeverity,
+	severity eventInternal.EventSeverity,
 	userID, username *string,
 ) {
 	eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if _, err := s.eventService.CreateEvent(eventCtx, event.CreateEventRequest{
+	if _, err := s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
 		Type:          eventType,
 		Severity:      severity,
 		Title:         title,
@@ -671,22 +700,24 @@ func (s *EnvironmentService) createEnvironmentEvent(
 	}
 }
 
-func (s *EnvironmentService) RegenerateEnvironmentApiKey(ctx context.Context, env *Environment, userID, username string) (string, error) {
+func (s *EnvironmentService) RegenerateEnvironmentApiKey(ctx context.Context, env *Environment, p AgentKeyParams) (string, error) {
 	return s.swarm.RotateApiKey(ctx, env.ID, env.ApiKeyID,
 		func(linkCtx context.Context, apiKeyID, apiKey string) error {
-			return s.linkEnvironmentApiKey(linkCtx, env.ID, apiKeyID, apiKey, userID, username, env.Name)
+			return s.linkEnvironmentApiKey(linkCtx, env.ID, apiKeyID, apiKey, env.Name, p)
 		})
 }
 
-func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, newApiKeyID, apiKey, userID, username, envName string) error {
+func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, newApiKeyID, apiKey, envName string, p AgentKeyParams) error {
 	// Persisted, cached, and returned keys must stay byte-identical: token lookup is direct equality.
 	apiKey = strings.TrimSpace(apiKey)
 
 	result := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Updates(map[string]any{
-		"api_key_id":   newApiKeyID,
-		"access_token": apiKey,
-		"status":       string(EnvironmentStatusPending),
-		"last_seen":    nil,
+		"paired_swarm_manager_id": p.PairedSwarmManagerID,
+		"enrollment_request_hash": p.EnrollmentRequestHash,
+		"api_key_id":              newApiKeyID,
+		"access_token":            apiKey,
+		"status":                  string(EnvironmentStatusPending),
+		"last_seen":               nil,
 	})
 	if result.Error != nil {
 		return fmt.Errorf("failed to update environment with new API key: %w", result.Error)
@@ -720,14 +751,16 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 			ApiKeyID:              &newApiKeyID,
 			ParentEnvironmentID:   envRecord.ParentEnvironmentID,
 			SwarmNodeID:           envRecord.SwarmNodeID,
-			EnrollmentRequestHash: envRecord.EnrollmentRequestHash,
+			SwarmManagerNodeID:    envRecord.SwarmManagerNodeID,
+			PairedSwarmManagerID:  p.PairedSwarmManagerID,
+			EnrollmentRequestHash: p.EnrollmentRequestHash,
 		}
 	}
 	s.remoteEnvs.mu.Unlock()
 	s.tunnels.Unregister(envID)
 
-	s.createEnvironmentEvent(ctx, envID, envName, event.EventTypeEnvironmentApiKeyRegenerated,
-		"API Key Regenerated", "Environment API key was regenerated and status set to pending", event.EventSeverityInfo, new(userID), new(username))
+	s.createEnvironmentEvent(ctx, envID, envName, eventInternal.EventTypeEnvironmentApiKeyRegenerated,
+		"API Key Regenerated", "Environment API key was regenerated and status set to pending", eventInternal.EventSeverityInfo, new(p.UserID), new(p.Username))
 
 	return nil
 }
@@ -814,15 +847,22 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 		Metadata:       database.JSON{"action": "sync_environment"},
 	}, func(ctx context.Context) error {
 		var failedGroups []string
+		var unreachable []error
 
-		s.ForgetSyncState(environmentID)
+		s.RemoteTransport.ForgetSyncState(environmentID)
 		for _, resource := range s.resourceSyncs() {
 			if err := resource.sync(ctx, environmentID); err != nil {
 				slog.WarnContext(ctx, "Failed to sync resources", "kind", resource.kind, "environmentId", environmentID, "error", err.Error())
 				failedGroups = append(failedGroups, resource.kind)
+				if transportErr, _ := errors.AsType[*agent.TransportError](err); transportErr.Unavailable() {
+					unreachable = append(unreachable, transportErr)
+				}
 			}
 		}
 
+		if len(failedGroups) > 0 && len(unreachable) == len(failedGroups) {
+			return common.Classify(common.ErrUnavailable, fmt.Errorf("failed to sync %s: %w", strings.Join(failedGroups, ", "), unreachable[0]))
+		}
 		if len(failedGroups) > 0 {
 			return errors.New("Failed to sync " + strings.Join(failedGroups, ", ") + ". Other resource groups may have synced successfully. Check the manager logs, correct the failed sync, and retry.")
 		}
@@ -831,12 +871,17 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 	})
 }
 
+// RegisterResourceSync adds a manager resource during application setup.
+func (s *EnvironmentService) RegisterResourceSync(kind string, syncEnvironment func(context.Context, string) error) {
+	s.extraSyncs = append(s.extraSyncs, resourceSync{kind: kind, sync: syncEnvironment})
+}
+
 func (s *EnvironmentService) resourceSyncs() []resourceSync {
-	return []resourceSync{
+	return append([]resourceSync{
 		{kind: "container registries", sync: s.SyncRegistriesToEnvironment},
 		{kind: "S3 destinations", sync: s.SyncS3DestinationsToEnvironment},
 		{kind: "git repositories", sync: s.SyncRepositoriesToEnvironment},
-	}
+	}, s.extraSyncs...)
 }
 
 func DisplayName(environmentID, storedName string) string {
@@ -847,14 +892,14 @@ func DisplayName(environmentID, storedName string) string {
 	return kit.Ternary(id == "" || id == LocalEnvironmentID, localEnvironmentFallbackName, id)
 }
 
-func (s *EnvironmentService) GetActiveRemoteEnvironmentSnapshot(environmentID string) mo.Option[Environment] {
+func (s *EnvironmentService) GetActiveRemoteEnvironmentSnapshot(environmentID string) kit.Option[Environment] {
 	s.remoteEnvs.mu.RLock()
 	envRecord, ok := s.remoteEnvs.envs[environmentID]
 	s.remoteEnvs.mu.RUnlock()
 	if !ok || envRecord.ID == "" || envRecord.ID == "0" || !envRecord.Enabled || envRecord.Hidden {
-		return mo.None[Environment]()
+		return kit.None[Environment]()
 	}
-	return mo.Some(envRecord)
+	return kit.Some(envRecord)
 }
 
 func (s *EnvironmentService) ListActiveRemoteEnvironments(ctx context.Context) ([]Environment, error) {
@@ -914,11 +959,10 @@ func (s *EnvironmentService) ListVisibleEnvironments(ctx context.Context) ([]typ
 		return nil, fmt.Errorf("failed to list visible environments: %w", err)
 	}
 
-	out, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
-	if mapErr != nil {
-		return nil, fmt.Errorf("failed to map environments: %w", mapErr)
+	out := make([]types.Environment, len(envs))
+	for i := range envs {
+		out[i] = envs[i].toDTO()
 	}
-
 	return out, nil
 }
 
@@ -1029,19 +1073,24 @@ func (s *EnvironmentService) RunHealthChecksNow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	parent, hasParent := jobcontext.Run(ctx)
 	for _, id := range ids {
-		if _, submitErr := s.jobs.Scheduler().Submit(ctx, types.SchedulerRequest{
-			JobID:            s.jobs.JobName(id),
-			EnvironmentID:    LocalEnvironmentID,
-			Trigger:          kit.Ternary(hasParent, parent.Trigger, "internal"),
-			RequestedBy:      parent.RequestedBy,
-			RequestedWithKey: parent.RequestedWithKey,
-		}); submitErr != nil {
+		if submitErr := s.submitHealthCheck(ctx, id); submitErr != nil {
 			return submitErr
 		}
 	}
 	return nil
+}
+
+func (s *EnvironmentService) submitHealthCheck(ctx context.Context, id string) error {
+	parent, hasParent := jobcontext.Run(ctx)
+	_, err := s.jobs.Scheduler().Submit(ctx, types.SchedulerRequest{
+		JobID:            s.jobs.JobName(id),
+		EnvironmentID:    LocalEnvironmentID,
+		Trigger:          kit.Ternary(hasParent, parent.Trigger, "internal"),
+		RequestedBy:      parent.RequestedBy,
+		RequestedWithKey: parent.RequestedWithKey,
+	})
+	return err
 }
 
 func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (types.SchedulerOutcome, error) {
@@ -1062,24 +1111,26 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 		return types.SchedulerOutcome{Status: types.RunStatusRetrying, Message: "Environment is offline"}, errors.New("environment is offline")
 	}
 
-	if envID == LocalEnvironmentID {
-		return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
+	if retireErr := s.retireDepartedSwarmAgents(ctx, localEnvironment); retireErr != nil {
+		slog.WarnContext(ctx, "Failed to reconcile departed swarm agents", "environmentId", envID, "error", retireErr)
 	}
-
-	// An agent that just came back may have restarted with different state, so resend everything.
-	if !wasOnline {
-		s.ForgetSyncState(envID)
-	}
-
 	var syncErrors []error
 	syncCtx, cancel := context.WithTimeout(ctx, environmentHealthCheckTimeout)
 	defer cancel()
-	for _, resource := range s.resourceSyncs() {
-		if syncErr := resource.sync(syncCtx, envID); syncErr != nil {
-			slog.WarnContext(syncCtx, "failed to sync resources during health check", "kind", resource.kind, "environmentId", envID, "error", syncErr)
-			syncErrors = append(syncErrors, syncErr)
+	if envID != LocalEnvironmentID {
+		// An agent that just came back may have restarted with different state, so resend everything.
+		// A new tunnel session catches a restart that finished between two health checks.
+		if reconnected := s.tunnels.MarkSessionSynced(envID); !wasOnline || reconnected {
+			s.ForgetSyncState(envID)
+		}
+		for _, resource := range s.resourceSyncs() {
+			if syncErr := resource.sync(syncCtx, envID); syncErr != nil {
+				slog.WarnContext(syncCtx, "failed to sync resources during health check", "kind", resource.kind, "environmentId", envID, "error", syncErr)
+				syncErrors = append(syncErrors, syncErr)
+			}
 		}
 	}
+	// Local syncs too, so secret provider values missed at startup are retried.
 	if syncErr := s.variableSyncer.SyncEnvironment(syncCtx, envID); syncErr != nil {
 		slog.WarnContext(syncCtx, "failed to sync global variables during health check", "environmentId", envID, "error", syncErr)
 		syncErrors = append(syncErrors, syncErr)
@@ -1129,8 +1180,8 @@ func (s *EnvironmentService) RestartTunnel(ctx context.Context, id string, userI
 		slog.WarnContext(ctx, "Failed to close agent tunnel", "environmentId", id, "error", closeErr)
 	}
 
-	s.createEnvironmentEvent(ctx, id, envRecord.Name, event.EventTypeEnvironmentTunnelRestarted,
-		"Agent Tunnel Restarted", fmt.Sprintf("Agent tunnel for environment '%s' was restarted", envRecord.Name), event.EventSeverityInfo, userID, username)
+	s.createEnvironmentEvent(ctx, id, envRecord.Name, eventInternal.EventTypeEnvironmentTunnelRestarted,
+		"Agent Tunnel Restarted", fmt.Sprintf("Agent tunnel for environment '%s' was restarted", envRecord.Name), eventInternal.EventSeverityInfo, userID, username)
 
 	replacement, reconnected := s.tunnels.WaitForActive(ctx, id, agent.WaitForActiveOptions{Timeout: tunnelReconnectTimeout}).Get()
 	return types.EnvironmentTunnelRestart{
@@ -1196,6 +1247,8 @@ func (s *EnvironmentService) UpdateEnvironmentConnectionState(ctx context.Contex
 		"updated_at": &now,
 	}
 	if status == EnvironmentStatusOnline {
+		// A new tunnel can replace a restarted agent between health checks.
+		s.variableSyncer.ForgetSyncState(id)
 		updates["last_seen"] = &now
 		// Remember the transport so the UI can show it after the tunnel drops.
 		if state, ok := s.tunnels.RuntimeState(id).Get(); ok && state.Transport != "" {
@@ -1211,6 +1264,20 @@ func (s *EnvironmentService) UpdateEnvironmentConnectionState(ctx context.Contex
 		return fmt.Errorf("failed to update environment connection state: %w", err)
 	}
 
+	if status == EnvironmentStatusOnline {
+		// A restarted agent lost its in-memory secrets, and the health check may still be backing off from the outage.
+		if s.tunnels.Readiness(id).State == agent.ReadinessReady {
+			syncCtx := context.WithoutCancel(ctx)
+			go func() {
+				if err := s.variableSyncer.SyncEnvironment(syncCtx, id); err != nil {
+					slog.WarnContext(syncCtx, "Failed to sync global variables to reconnected agent", "environmentId", id, "error", err)
+				}
+			}()
+		}
+		if err := s.submitHealthCheck(ctx, id); err != nil {
+			slog.WarnContext(ctx, "Agent variable sync deferred to next health check", "environmentId", id, "error", err)
+		}
+	}
 	s.NotifyRuntimeStateChanged()
 
 	return nil
@@ -1234,12 +1301,13 @@ func agentHostInfo(runtimeState *agent.TunnelRuntimeState) *types.AgentHostInfo 
 	}
 }
 
-func agentTunnelStats(runtimeState *agent.TunnelRuntimeState, history mo.Option[agent.TunnelHistory]) *types.AgentTunnelStats {
+func agentTunnelStats(runtimeState *agent.TunnelRuntimeState, history kit.Option[agent.TunnelHistory]) *types.AgentTunnelStats {
 	record, hasHistory := history.Get()
 	if runtimeState == nil && !hasHistory {
 		return nil
 	}
-	return &types.AgentTunnelStats{
+	return &types.AgentTunnelStats{ //exhaustruct:enforce
+		DedicatedListenerPort: kit.FromPtr(runtimeState).DedicatedListenerPort,
 		RoundTripMinMs: kit.Ternary(kit.FromPtr(runtimeState).RTTMin != nil,
 			new(float64(kit.FromPtr(kit.FromPtr(runtimeState).RTTMin).Microseconds())/1000), nil),
 		RoundTripAvgMs: kit.Ternary(kit.FromPtr(runtimeState).RTTAvg != nil,
@@ -1356,22 +1424,66 @@ func (s *EnvironmentService) SyncToRemoteEnvironments(ctx context.Context, kind 
 	return nil
 }
 
-func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
+func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource string, inUse func(Environment) (bool, error)) error {
 	envs, err := s.ListRemoteEnvironments(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to list remote environments for S3 destination reference check: %w", err)
+		return fmt.Errorf("failed to list remote environments for %s reference check: %w", resource, err)
+	}
+	for _, env := range envs {
+		// Environments without an access token never receive synced manager resources.
+		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
+			continue
+		}
+		used, checkErr := inUse(env)
+		if checkErr != nil {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on environment %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
+		}
+		if used {
+			return common.Classify(common.ErrConflict, fmt.Errorf("still referenced by environment %s", env.Name))
+		}
+	}
+	return nil
+}
+
+func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
+	path := "/api/backups/s3/" + url.PathEscape(destinationID) + "/usage"
+	return s.checkRemoteReferences(ctx, "S3 destination", func(env Environment) (bool, error) {
+		var result types.S3DestinationUsage
+		if err := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, path, nil, &result); err != nil {
+			return false, err
+		}
+		return result.InUse, nil
+	})
+}
+
+func (s *EnvironmentService) CheckGitRepositoryReferences(ctx context.Context, repositoryID string) error {
+	path := "/api/agents/0/gitops/syncs?limit=1&repositoryId=" + url.QueryEscape(repositoryID)
+	return s.checkRemoteReferences(ctx, "git repository", func(env Environment) (bool, error) {
+		var result types.Paginated[types.GitOpsSync]
+		if err := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, path, nil, &result); err != nil {
+			return false, err
+		}
+		return result.Pagination.TotalItems > 0 || len(result.Data) > 0, nil
+	})
+}
+
+func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, destinationID string) error {
+	envs, err := s.ListRemoteEnvironments(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list remote environments for S3 destination removal: %w", err)
 	}
 	for _, env := range envs {
 		// Environments without an access token never receive destination syncs.
 		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
 			continue
 		}
-		var result types.S3DestinationUsage
-		if proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, "/api/backups/s3/"+url.PathEscape(destinationID)+"/usage", nil, &result); proxyErr != nil {
-			return fmt.Errorf("cannot verify S3 destination references on environment %s; restore connectivity before deleting: %w", env.Name, proxyErr)
+		proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
+		// An environment that never received the destination has nothing to forget.
+		if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
+			continue
 		}
-		if result.InUse {
-			return fmt.Errorf("still referenced by environment %s", env.Name)
+		if proxyErr != nil {
+			return fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
 		}
 	}
 	return nil
@@ -1422,6 +1534,95 @@ func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context
 			HostDirHint:   strings.TrimSpace(generatedAssets.HostDirHint),
 		},
 	}, nil
+}
+
+// RecordSwarmRole updates the pairing only after an authorized Swarm lifecycle action.
+func (s *EnvironmentService) RecordSwarmRole(ctx context.Context, env *Environment, managerNodeID string) error {
+	if managerNodeID != "" && managerNodeID != kit.FromPtr(env.PairedSwarmManagerID) {
+		permissions, ok := middleware.PermissionsFromContext(ctx)
+		if !ok || !permissions.Allows(authz.PermEnvironmentsPair, env.ID) {
+			managerNodeID = ""
+		}
+	}
+	if managerNodeID == kit.FromPtr(env.PairedSwarmManagerID) {
+		return nil
+	}
+	// A concurrent re-pair must not inherit the previous agent's manager role.
+	result := s.db.WithContext(ctx).Model(&Environment{}).
+		Where("id = ? AND api_key_id = ? AND enabled = ?", env.ID, env.ApiKeyID, true).
+		Update("paired_swarm_manager_id", kit.Ternary(managerNodeID != "", new(managerNodeID), nil))
+	if result.Error != nil {
+		return fmt.Errorf("save swarm manager identity: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return common.Classify(common.ErrConflict, errors.New("environment changed during swarm action"))
+	}
+	s.invalidateEnvironmentCache(env.ID)
+	updated, err := s.GetEnvironmentByID(ctx, env.ID)
+	if err != nil {
+		return err
+	}
+	s.remoteEnvs.put(*updated)
+	return nil
+}
+
+func (s *EnvironmentService) retireDepartedSwarmAgents(ctx context.Context, parent *Environment) error {
+	parentID := parent.ID
+	if parentID != LocalEnvironmentID && kit.FromPtr(parent.PairedSwarmManagerID) == "" {
+		return nil
+	}
+	var candidates []Environment
+	query := s.db.WithContext(ctx).Model(&Environment{}).
+		Where("parent_environment_id = ? AND swarm_manager_node_id IS NOT NULL AND swarm_node_id IS NOT NULL", parentID).
+		Where("enabled = ? AND hidden = ? AND status = ?", true, false, EnvironmentStatusOffline)
+	if parentID != LocalEnvironmentID {
+		query = query.Where("swarm_manager_node_id = ?", parent.PairedSwarmManagerID)
+	}
+	if err := query.Session(&gorm.Session{}).Find(&candidates).Error; err != nil || len(candidates) == 0 {
+		return err
+	}
+
+	members := make(map[string]bool)
+	if parentID == LocalEnvironmentID {
+		nodes, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NodeListResult, error) {
+			return cli.NodeList(ctx, mobyClient.NodeListOptions{})
+		})
+		if err != nil {
+			return fmt.Errorf("list swarm members: %w", err)
+		}
+		for _, node := range nodes.Items {
+			members[node.ID] = true
+		}
+	} else {
+		var nodes types.Paginated[types.SwarmNode]
+		if err := s.ProxyJSONRequest(ctx, parentID, http.MethodGet, "/api/agents/0/swarm/nodes?limit=-1", nil, &nodes); err != nil {
+			return fmt.Errorf("list remote swarm members: %w", err)
+		}
+		if !nodes.Success || nodes.Pagination.HasNextPage || nodes.Pagination.TotalItems != int64(len(nodes.Data)) || nodes.Pagination.GrandTotalItems > int64(len(nodes.Data)) {
+			return errors.New("incomplete swarm node list")
+		}
+		for _, node := range nodes.Data {
+			members[node.ID] = true
+		}
+	}
+
+	// Require the original manager in the same snapshot. A drain or disconnect is not a departure.
+	for _, env := range candidates {
+		if !members[kit.FromPtr(env.SwarmManagerNodeID)] || members[kit.FromPtr(env.SwarmNodeID)] || s.tunnels.Active(env.ID).IsPresent() {
+			continue
+		}
+		updates := map[string]any{"enabled": false, "hidden": true, "parent_environment_id": nil, "swarm_node_id": nil, "swarm_manager_node_id": nil, "updated_at": time.Now()}
+		result := query.Session(&gorm.Session{}).Where("id = ? AND swarm_node_id = ? AND swarm_manager_node_id = ?", env.ID, env.SwarmNodeID, env.SwarmManagerNodeID).Updates(updates)
+		if result.Error != nil {
+			return fmt.Errorf("retire departed swarm agent: %w", result.Error)
+		}
+		if result.RowsAffected > 0 {
+			if _, err := s.afterEnvironmentUpdate(ctx, env.ID, updates, new(types.SystemUser.ID), new(types.SystemUser.Username)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *EnvironmentService) ListSwarmNodeAgentEnvironments(ctx context.Context, parentEnvironmentID string) ([]Environment, error) {
@@ -1484,7 +1685,7 @@ func (s *EnvironmentService) BindSwarmNodeEnvironment(
 		if rebind {
 			if err := tx.Model(&Environment{}).
 				Where("hidden = ? AND parent_environment_id = ? AND swarm_node_id = ? AND id <> ?", false, parentEnvironmentID, nodeID, environmentID).
-				Updates(map[string]any{"parent_environment_id": nil, "swarm_node_id": nil, "updated_at": new(time.Now())}).Error; err != nil {
+				Updates(map[string]any{"parent_environment_id": nil, "swarm_node_id": nil, "swarm_manager_node_id": nil, "updated_at": new(time.Now())}).Error; err != nil {
 				return fmt.Errorf("failed to clear previous swarm node binding: %w", err)
 			}
 		}
@@ -1492,6 +1693,7 @@ func (s *EnvironmentService) BindSwarmNodeEnvironment(
 		if err := tx.Model(&Environment{}).Where("id = ?", environmentID).Updates(map[string]any{
 			"parent_environment_id": parentEnvironmentID,
 			"swarm_node_id":         nodeID,
+			"swarm_manager_node_id": nil,
 			"updated_at":            new(time.Now()),
 		}).Error; err != nil {
 			return fmt.Errorf("failed to bind environment to swarm node: %w", err)
@@ -1521,7 +1723,7 @@ func (s *EnvironmentService) DetachSwarmNodeEnvironment(ctx context.Context, par
 	now := time.Now()
 	if err := s.db.WithContext(ctx).Model(&Environment{}).
 		Where("hidden = ? AND parent_environment_id = ? AND swarm_node_id = ?", false, parentEnvironmentID, nodeID).
-		Updates(map[string]any{"parent_environment_id": nil, "swarm_node_id": nil, "updated_at": &now}).Error; err != nil {
+		Updates(map[string]any{"parent_environment_id": nil, "swarm_node_id": nil, "swarm_manager_node_id": nil, "updated_at": &now}).Error; err != nil {
 		return fmt.Errorf("failed to detach swarm node environment: %w", err)
 	}
 	// The detached environment's ID is unknown, so invalidate every stripe.
@@ -1574,6 +1776,7 @@ func (s *EnvironmentService) EnsureSwarmNodeAgentEnvironment(ctx context.Context
 		Enabled:               true,
 		ParentEnvironmentID:   new(params.ParentEnvironmentID),
 		SwarmNodeID:           new(params.NodeID),
+		SwarmManagerNodeID:    params.SwarmManagerNodeID,
 		EnrollmentRequestHash: params.EnrollmentRequestHash,
 	}, new(params.UserID), new(params.Username))
 	if err != nil {
@@ -1593,8 +1796,10 @@ func (s *EnvironmentService) EnrollAgentEnvironment(ctx context.Context, p Enrol
 		return nil, fmt.Errorf("failed to create enrolled agent environment: %w", err)
 	}
 
-	apiKey, err := s.swarm.RotateApiKey(ctx, env.ID, nil, func(ctx context.Context, apiKeyID, apiKey string) error {
-		return s.linkEnvironmentApiKey(ctx, env.ID, apiKeyID, apiKey, types.SystemUser.ID, types.SystemUser.Username, env.Name)
+	apiKey, err := s.RegenerateEnvironmentApiKey(ctx, env, AgentKeyParams{
+		EnrollmentRequestHash: p.EnrollmentRequestHash,
+		UserID:                types.SystemUser.ID,
+		Username:              types.SystemUser.Username,
 	})
 	if err != nil {
 		if deleteErr := s.DeleteEnvironment(ctx, env.ID, new(types.SystemUser.ID), new(types.SystemUser.Username)); deleteErr != nil {
@@ -1609,21 +1814,21 @@ func (s *EnvironmentService) EnrollAgentEnvironment(ctx context.Context, p Enrol
 	}, nil
 }
 
-func (s *EnvironmentService) FindEnrollmentRequestEnvironment(ctx context.Context, requestHash string) (mo.Option[Environment], error) {
+func (s *EnvironmentService) FindEnrollmentRequestEnvironment(ctx context.Context, requestHash string) (kit.Option[Environment], error) {
 	var env Environment
 	err := s.db.WithContext(ctx).Where("enrollment_request_hash = ?", requestHash).First(&env).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		return mo.None[Environment](), nil
+		return kit.None[Environment](), nil
 	case err != nil:
-		return mo.None[Environment](), fmt.Errorf("failed to find the environment of an enrollment request: %w", err)
+		return kit.None[Environment](), fmt.Errorf("failed to find the environment of an enrollment request: %w", err)
 	}
-	return mo.Some(env), nil
+	return kit.Some(env), nil
 }
 
-func (s *EnvironmentService) SetEnrollmentRequestHash(ctx context.Context, envID string, requestHash *string) error {
-	if err := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Update("enrollment_request_hash", requestHash).Error; err != nil {
-		return fmt.Errorf("failed to record the enrollment request of an environment: %w", err)
+func (s *EnvironmentService) ClearEnrollmentRequestHash(ctx context.Context, envID string) error {
+	if err := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Update("enrollment_request_hash", nil).Error; err != nil {
+		return fmt.Errorf("failed to clear the enrollment request of an environment: %w", err)
 	}
 	s.invalidateEnvironmentCache(envID)
 	return nil
@@ -1637,14 +1842,14 @@ func (s *EnvironmentService) CreateEnrollmentToken(ctx context.Context, p Create
 	created, err := s.enrollment.Create(ctx, enrollment.CreateParams{
 		MaxUses:    p.Request.MaxUses,
 		Name:       p.Request.Name,
-		ManagerURL: s.config.AppUrl,
+		ManagerURL: cmp.Or(s.config.AgentURL, s.config.AppUrl),
 	})
 	if err != nil {
 		return nil, err
 	}
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:         event.EventTypeEnrollmentTokenCreate,
-		Severity:     event.EventSeveritySuccess,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:         eventInternal.EventTypeEnrollmentTokenCreate,
+		Severity:     eventInternal.EventSeveritySuccess,
 		Title:        "Enrollment token created",
 		Description:  fmt.Sprintf("Created enrollment token '%s'", created.Name),
 		ResourceType: new("enrollment_token"),
@@ -1663,9 +1868,9 @@ func (s *EnvironmentService) DeleteEnrollmentToken(ctx context.Context, id strin
 	if err != nil {
 		return err
 	}
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeEnrollmentTokenDelete,
-		Severity:      event.EventSeverityWarning,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeEnrollmentTokenDelete,
+		Severity:      eventInternal.EventSeverityWarning,
 		Title:         "Enrollment token revoked",
 		Description:   fmt.Sprintf("Revoked enrollment token '%s'", deleted.Name),
 		ResourceType:  new("enrollment_token"),
@@ -1688,9 +1893,9 @@ func (s *EnvironmentService) RevealEnrollmentToken(ctx context.Context, p Reveal
 	if token.EnvironmentID != nil && !p.Permissions.Allows(authz.PermEnvironmentsPair, *token.EnvironmentID) {
 		return nil, ErrEnrollmentTokenRevealForbidden
 	}
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeEnrollmentTokenReveal,
-		Severity:      event.EventSeverityInfo,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeEnrollmentTokenReveal,
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Enrollment token revealed",
 		Description:   fmt.Sprintf("Revealed enrollment token '%s'", token.Name),
 		ResourceType:  new("enrollment_token"),
@@ -1718,7 +1923,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 		EnvironmentID: &env.ID,
 		MaxUses:       new(1),
 		Name:          env.Name,
-		ManagerURL:    s.config.AppUrl,
+		ManagerURL:    cmp.Or(s.config.AgentURL, s.config.AppUrl),
 	})
 	if err != nil {
 		return nil, err
@@ -1726,7 +1931,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 
 	generated, err := s.GenerateAgentDeploymentSnippets(ctx, AgentDeploymentSnippetsParams{
 		EnvironmentID: env.ID,
-		ManagerURL:    agentMTLS.AppURL,
+		ManagerURL:    cmp.Or(s.config.AgentURL, agentMTLS.AppURL),
 		Token:         created.Token,
 		MTLS:          agentMTLS,
 	})

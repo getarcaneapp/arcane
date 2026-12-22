@@ -5,7 +5,7 @@ package auth
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/buildables"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -29,7 +29,7 @@ func TestGetAutoLoginConfig_Enabled(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "authLocalEnabled", true))
 
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.config = &config.Config{
 		BuildablesConfig: config.BuildablesConfig{
 			AutoLoginUsername: "autologinuser",
@@ -54,7 +54,7 @@ func TestGetAutoLoginConfig_DisabledWhenLocalAuthDisabled(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "authLocalEnabled", false))
 
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.config = &config.Config{
 		BuildablesConfig: config.BuildablesConfig{
 			AutoLoginUsername: "autologinuser",

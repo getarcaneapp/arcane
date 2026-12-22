@@ -3,6 +3,7 @@ package user
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -18,20 +19,24 @@ import (
 )
 
 const (
-	maxCustomThemes          = 20
-	maxTerminalChoices       = 1000
-	maxTablePreferences      = 200
-	maxBoolPreferenceEntries = 1000
-	maxSplitPaneSizes        = 100
-	maxSplitPaneWidth        = 10000
-	dashboardColumns         = 12
-	maxDashboardWidgets      = 50
-	maxDashboardWidgetTitle  = 80
-	maxDashboardWidgetText   = 256
-	maxDashboardWidgetLimit  = 50
-	maxDashboardEnvironments = 50
-	maxDashboardFilters      = 20
-	maxDashboardFilterKey    = 64
+	maxCustomThemes                     = 20
+	maxTerminalChoices                  = 1000
+	maxTablePreferences                 = 200
+	maxTablePreferenceKeyLen            = 128
+	maxUserPreferencesBytes             = 256 << 10
+	maxBoolPreferenceEntries            = 1000
+	maxSplitPaneSizes                   = 100
+	maxSplitPaneWidth                   = 10000
+	dashboardColumns                    = 12
+	maxDashboardWidgets                 = 50
+	maxDashboardWidgetTitle             = 80
+	maxDashboardWidgetText              = 256
+	maxDashboardWidgetLimit             = 50
+	maxDashboardEnvironments            = 50
+	maxDashboardFilters                 = 20
+	maxDashboardFilterKey               = 64
+	legacySwarmStackServicesTablePrefix = "arcane-swarm-stack-services-table-"
+	legacySwarmStackTasksTablePrefix    = "arcane-swarm-stack-tasks-table-"
 )
 
 var (
@@ -50,6 +55,7 @@ var (
 		"jobs":             {minW: 3, minH: 3, maxH: 12},
 		"reclaimable":      {minW: 3, minH: 3, maxH: 12},
 		"memory":           {minW: 3, minH: 3, maxH: 12},
+		"network":          {minW: 3, minH: 3, maxH: 12},
 		"resourceQuery":    {minW: 2, minH: 2, maxH: 12, multi: true},
 		"resource":         {minW: 3, minH: 2, maxH: 6, multi: true},
 		"containerStats":   {minW: 4, minH: 5, maxH: 12, multi: true},
@@ -90,7 +96,7 @@ func validateTablePreferences(tables map[string]types.TablePreferences) error {
 		})
 	}
 	for key, pref := range tables {
-		if key == "" || len(key) > 128 {
+		if key == "" || len(key) > maxTablePreferenceKeyLen {
 			return common.Classify(common.ErrValidation, &types.FieldError{
 				Field: "tablePreferences",
 				Err:   fmt.Errorf("invalid table preference key %q", key),
@@ -110,6 +116,33 @@ func validateTablePreferences(tables map[string]types.TablePreferences) error {
 		}
 	}
 	return nil
+}
+
+func isLegacySwarmStackTableKey(key string) bool {
+	return strings.HasPrefix(key, legacySwarmStackServicesTablePrefix) ||
+		strings.HasPrefix(key, legacySwarmStackTasksTablePrefix)
+}
+
+//nolint:gocritic // pointer distinguishes omitted patch field from empty map
+func mergeTablePreferences(base, patch *map[string]types.TablePreferences) *map[string]types.TablePreferences {
+	if patch == nil {
+		hasLegacy := false
+		for key := range kit.FromPtr(base) {
+			if isLegacySwarmStackTableKey(key) {
+				hasLegacy = true
+				break
+			}
+		}
+		if !hasLegacy {
+			return base
+		}
+		patch = new(map[string]types.TablePreferences{})
+	}
+	merged := mergeMapPtr(base, patch)
+	maps.DeleteFunc(*merged, func(key string, _ types.TablePreferences) bool {
+		return isLegacySwarmStackTableKey(key)
+	})
+	return merged
 }
 
 //nolint:gocritic // pointer distinguishes omitted patch field from empty map
@@ -151,7 +184,7 @@ func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferenc
 		Backdrop:                    cmp.Or(patch.Backdrop, base.Backdrop),
 		BackdropDim:                 cmp.Or(patch.BackdropDim, base.BackdropDim),
 		BackdropBlur:                cmp.Or(patch.BackdropBlur, base.BackdropBlur),
-		TablePreferences:            mergeMapPtr(base.TablePreferences, patch.TablePreferences),
+		TablePreferences:            mergeTablePreferences(base.TablePreferences, patch.TablePreferences),
 		TableWrapText:               cmp.Or(patch.TableWrapText, base.TableWrapText),
 		ContainerGroupsCollapsed:    cmp.Or(patch.ContainerGroupsCollapsed, base.ContainerGroupsCollapsed),
 		MobileGroupsExpanded:        cmp.Or(patch.MobileGroupsExpanded, base.MobileGroupsExpanded),
@@ -164,6 +197,7 @@ func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferenc
 		ActivityCenterLayout:        cmp.Or(patch.ActivityCenterLayout, base.ActivityCenterLayout),
 		TopologyDefaultNetworks:     cmp.Or(patch.TopologyDefaultNetworks, base.TopologyDefaultNetworks),
 		SplitPaneSizes:              mergeMapPtr(base.SplitPaneSizes, patch.SplitPaneSizes),
+		SidebarLayout:               cmp.Or(patch.SidebarLayout, base.SidebarLayout),
 	}
 }
 
@@ -195,6 +229,19 @@ func validateUserPreferences(prefs *types.UserPreferences) error {
 	if layout := prefs.DashboardLayout; layout != nil {
 		prefs.DashboardLayout = new(normalizeDashboardLayout(*layout))
 	}
+	encoded, err := json.Marshal(prefs)
+	if err != nil {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "preferences",
+			Err:   fmt.Errorf("invalid preferences payload: %w", err),
+		})
+	}
+	if len(encoded) > maxUserPreferencesBytes {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "preferences",
+			Err:   fmt.Errorf("preferences must be %d bytes or smaller", maxUserPreferencesBytes),
+		})
+	}
 	return nil
 }
 
@@ -213,6 +260,10 @@ func cloneUser(u User) User {
 		OidcAccessTokenExpiresAt: u.OidcAccessTokenExpiresAt,
 		BackdropHash:             u.BackdropHash,
 		LdapID:                   u.LdapID,
+		ScimExternalID:           u.ScimExternalID,
+		ScimEmailType:            u.ScimEmailType,
+		ScimGivenName:            u.ScimGivenName,
+		ScimFamilyName:           u.ScimFamilyName,
 		Username:                 u.Username,
 		PasswordHash:             u.PasswordHash,
 		TimeFormat:               u.TimeFormat,

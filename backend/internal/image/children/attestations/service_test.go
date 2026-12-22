@@ -5,9 +5,9 @@ import (
 	"compress/gzip"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/klauspost/compress/zstd"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/internal/common"
 )

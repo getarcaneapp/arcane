@@ -3,9 +3,9 @@ package volumes
 import (
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
-	"github.com/stretchr/testify/require"
 )
 
 func TestPreserveMountsWindows(t *testing.T) {

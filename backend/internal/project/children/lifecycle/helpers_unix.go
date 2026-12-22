@@ -10,9 +10,8 @@ import (
 	"strings"
 
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 func describeLifecyclePathAccess(ctx context.Context, projectPath, resolvedScriptPath string) string {
@@ -31,18 +30,18 @@ func describeLifecyclePathAccess(ctx context.Context, projectPath, resolvedScrip
 			return []string{projectPath, resolvedScriptPath}
 		case scriptErr != nil:
 			return []string{absProject, resolvedScriptPath}
-		case relErr != nil || !projects.IsSafeSubdirectory(absProject, absScript):
+		case relErr != nil || !paths.IsSafeSubdirectory(absProject, absScript):
 			return []string{absProject, absScript}
 		}
-		paths := []string{absProject}
+		ancestors := []string{absProject}
 		for component := range strings.SplitSeq(relative, string(filepath.Separator)) {
 			if component != "" && component != "." {
-				paths = append(paths, filepath.Join(paths[len(paths)-1], component))
+				ancestors = append(ancestors, filepath.Join(ancestors[len(ancestors)-1], component))
 			}
 		}
-		return paths
+		return ancestors
 	}() {
-		entry, err := acfs.Host{}.Stat(ctx, candidate, types.StatOptions{})
+		entry, err := acfs.Host{}.Stat(ctx, candidate, acfs.StatOptions{})
 		if err != nil {
 			lines = append(lines, fmt.Sprintf("  %q: %v", candidate, err))
 			break

@@ -19,6 +19,7 @@
 	}: {
 		label: string;
 		items: {
+			exact?: boolean;
 			title: string;
 			url: ResolvedPathname;
 			icon?: typeof ArrowRightIcon;
@@ -34,12 +35,16 @@
 
 	const sidebar = useSidebar();
 
-	function isActiveItem(url: string): boolean {
-		return page.url.pathname === url || (page.url.pathname.startsWith(url) && url !== '/');
+	function isCurrentPage(url: string): boolean {
+		return page.url.pathname === url;
 	}
 
-	function hasActiveChild(items?: { url: string }[]): boolean {
-		return items?.some((child) => isActiveItem(child.url)) ?? false;
+	function isActiveItem({ url, exact }: { url: string; exact?: boolean }): boolean {
+		return isCurrentPage(url) || (!exact && page.url.pathname.startsWith(url) && url !== '/');
+	}
+
+	function hasActiveChild(items?: { url: string; exact?: boolean }[]): boolean {
+		return items?.some((child) => isActiveItem(child)) ?? false;
 	}
 
 	const openStates = $state<Record<string, boolean>>({});
@@ -47,7 +52,7 @@
 
 	const enhancedItems = $derived(
 		items.map((item) => {
-			const isItemActive = isActiveItem(item.url);
+			const isItemActive = isActiveItem(item);
 			const hasActiveSubItem = hasActiveChild(item.items);
 			const isActive = isItemActive || hasActiveSubItem;
 
@@ -56,7 +61,7 @@
 				isActive,
 				items: item.items?.map((subItem) => ({
 					...subItem,
-					isActive: isActiveItem(subItem.url)
+					isActive: isActiveItem(subItem)
 				}))
 			};
 		})
@@ -77,8 +82,8 @@
 	entry: { title: string; url: ResolvedPathname; icon?: typeof ArrowRightIcon },
 	props: Record<string, unknown>
 )}
-	{@const Icon = entry.icon}
-	<a href={entry.url} {...props} aria-current={page.url.pathname === entry.url ? 'page' : undefined}>
+	{const Icon = $derived(entry.icon)}
+	<a href={entry.url} {...props} aria-current={isCurrentPage(entry.url) ? 'page' : undefined}>
 		{#if entry.icon}
 			<Icon />
 		{/if}
@@ -108,7 +113,7 @@
 					{#snippet tooltipContent()}
 						<SidebarItemTooltipContent title={item.title} shortcut={item.shortcut} includeTitle={true} />
 					{/snippet}
-					{@const groupExpanded = hoveredGroup === item.url}
+					{const groupExpanded = $derived(hoveredGroup === item.url)}
 					<Sidebar.MenuItem onmouseenter={() => (hoveredGroup = item.url)} onmouseleave={() => (hoveredGroup = null)}>
 						<div class={['rounded-lg transition-colors duration-150', groupExpanded && 'bg-sidebar-accent/40 py-0.5']}>
 							<Sidebar.Menu>

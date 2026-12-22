@@ -67,7 +67,7 @@ async function waitForProfileUpdate(page: Page, action: () => Promise<void>) {
 	return responsePromise;
 }
 
-test(
+test.concurrent(
 	'manages an isolated account, preferences, credentials, and sessions',
 	{ timeout: 180_000 },
 	async ({ browser, page }) => {
@@ -102,6 +102,7 @@ test(
 
 			accountContext = await browser.newContext({
 				baseURL: baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});
@@ -204,6 +205,8 @@ test(
 					'Get account preferences'
 				);
 
+				const preferences = accountPage.getByRole('navigation', { name: 'Settings', exact: true });
+				await preferences.getByRole('button', { name: 'Language & Region' }).click();
 				const timeFormat = original.timeFormat === '24h' ? '12h' : '24h';
 				const timeFormatLabel = timeFormat === '24h' ? '24-hour' : '12-hour';
 				const timeFormatResponse = await waitForProfileUpdate(accountPage, async () => {
@@ -212,6 +215,7 @@ test(
 				});
 				expect(timeFormatResponse.request().postDataJSON()).toEqual({ timeFormat });
 
+				await preferences.getByRole('button', { name: 'Theme', exact: true }).click();
 				const themeMode = original.preferences?.themeMode === 'dark' ? 'light' : 'dark';
 				const themeLabel = themeMode === 'dark' ? 'Dark' : 'Light';
 				const themeResponse = await waitForProfileUpdate(accountPage, () =>
@@ -219,6 +223,8 @@ test(
 				);
 				expect(themeResponse.request().postDataJSON()).toEqual({ preferences: { themeMode } });
 
+				const navigation = preferences.getByRole('button', { name: 'Layout & Navigation' });
+				await navigation.click();
 				const landingPage =
 					original.preferences?.defaultLandingPage === '/containers' ? '/dashboard' : '/containers';
 				const landingLabel = landingPage === '/containers' ? 'Containers' : 'Dashboard';
@@ -230,6 +236,7 @@ test(
 					preferences: { defaultLandingPage: landingPage }
 				});
 
+				await preferences.getByRole('button', { name: 'Editor', exact: true }).click();
 				const projectEditorLayout =
 					original.preferences?.defaultProjectEditorLayout === 'classic' ? 'tree' : 'classic';
 				const projectEditorLayoutResponse = await waitForProfileUpdate(accountPage, async () => {
@@ -244,6 +251,7 @@ test(
 					preferences: { defaultProjectEditorLayout: projectEditorLayout }
 				});
 
+				await navigation.click();
 				const keyboardShortcutsEnabled = !(original.preferences?.keyboardShortcutsEnabled ?? true);
 				const keyboardResponse = await waitForProfileUpdate(accountPage, () =>
 					accountPage.locator('#account-keyboard-shortcuts').click()
@@ -252,6 +260,8 @@ test(
 					preferences: { keyboardShortcutsEnabled }
 				});
 
+				const fonts = preferences.getByRole('button', { name: 'Text & Fonts' });
+				await fonts.click();
 				const interfaceFontTrigger = accountPage.getByLabel('Interface font', { exact: true });
 				await interfaceFontTrigger.click();
 				await accountPage.getByRole('option', { name: 'Custom', exact: true }).click();
@@ -283,10 +293,12 @@ test(
 				});
 
 				await accountPage.reload();
+				await navigation.click();
 				await expect(accountPage.locator('#account-keyboard-shortcuts')).toHaveAttribute(
 					'data-state',
 					keyboardShortcutsEnabled ? 'checked' : 'unchecked'
 				);
+				await fonts.click();
 				await expect(customFontInput).toHaveValue('0xProto');
 				await expect
 					.poll(() => readRootFontVariable(accountPage, '--font-sans-user'))
@@ -346,7 +358,7 @@ test(
 	}
 );
 
-test(
+test.concurrent(
 	'registers, renames, authenticates with, and removes a passkey with MFA',
 	{ timeout: 180_000 },
 	async ({ browser, page }) => {
@@ -380,6 +392,7 @@ test(
 			webAuthnURL.hostname = 'localhost';
 			passkeyContext = await browser.newContext({
 				baseURL: webAuthnURL.origin,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});

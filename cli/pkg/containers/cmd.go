@@ -22,6 +22,7 @@ import (
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/cli/v3/pkg/updater"
 	"getarcane.dev/types/v3"
 )
 
@@ -357,10 +358,23 @@ func newUpdateCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.ContainerUpdate(c.EnvID(), resolved.ID),
 				FailureMessage: "failed to update container",
-				Render: func(types.UpdaterResult) error {
-					output.Success("Container %s updated successfully", containerDisplayName(resolved))
+				Render: func(data types.UpdaterResult) error {
+					switch {
+					case data.Failed > 0:
+						return nil
+					case data.Updated > 0:
+						output.Success("Container %s updated successfully", containerDisplayName(resolved))
+						return nil
+					}
+					output.Info("Container %s was not updated", containerDisplayName(resolved))
+					for _, item := range data.Items {
+						if item.Error != "" {
+							output.KeyValue("Reason", item.Error)
+						}
+					}
 					return nil
 				},
+				Check:   updater.CheckResult,
 				Timeout: 30 * time.Minute,
 			})
 		},

@@ -2,6 +2,7 @@ export type VersionInfo = {
 	currentVersion: string;
 	currentTag?: string;
 	currentDigest?: string;
+	digestPinned?: boolean;
 	displayVersion: string;
 	revision: string;
 	shortRevision: string;
@@ -9,6 +10,8 @@ export type VersionInfo = {
 	nodeVersion: string;
 	svelteKitVersion: string;
 	enabledFeatures?: string[];
+	buildables?: string[];
+	signInProvider?: string;
 	buildTime?: string;
 	isSemverVersion: boolean;
 	isStableVersion: boolean;

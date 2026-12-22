@@ -12,8 +12,8 @@ import (
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/user"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
 func (s *FederatedCredentialService) CreatePlaywrightCredential(ctx context.Context, issuerURL string, audiences []string, subject, roleID string, tokenTTLSeconds int) (string, error) {
@@ -26,7 +26,7 @@ func (s *FederatedCredentialService) CreatePlaywrightCredential(ctx context.Cont
 
 	var credentialID string
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		serviceUser := user.User{
+		serviceUser := userInternal.User{
 			Username:         "svc_federated_e2e_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
 			IsServiceAccount: true,
 		}
@@ -50,10 +50,10 @@ func (s *FederatedCredentialService) CreatePlaywrightCredential(ctx context.Cont
 			return fmt.Errorf("failed to create federated e2e credential: %w", err)
 		}
 
-		assignment := role.UserRoleAssignment{
+		assignment := roleInternal.UserRoleAssignment{
 			UserID: serviceUser.ID,
 			RoleID: credential.RoleID,
-			Source: role.RoleAssignmentSourceManual,
+			Source: roleInternal.RoleAssignmentSourceManual,
 		}
 		if err := tx.Create(&assignment).Error; err != nil {
 			return fmt.Errorf("failed to create federated e2e role assignment: %w", err)

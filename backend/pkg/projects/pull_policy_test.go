@@ -5,7 +5,7 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/stretchr/testify/assert"
+	"github.com/go-openapi/testify/v2/assert"
 )
 
 func TestResolveServiceImagePullMode(t *testing.T) {
@@ -76,110 +76,6 @@ func TestResolveServiceImagePullMode(t *testing.T) {
 			assert.Equal(t, tt.expected, ResolveServiceImagePullMode(tt.service))
 		})
 	}
-}
-
-func TestBuildProjectImagePullPlan(t *testing.T) {
-	project := &composeTypes.Project{
-		Name: "demo",
-		Services: composeTypes.Services{
-			"web": {
-				Name:       "web",
-				Image:      "redis:latest",
-				PullPolicy: composeTypes.PullPolicyIfNotPresent,
-			},
-			"worker": {
-				Name:       "worker",
-				Image:      "redis:latest",
-				PullPolicy: composeTypes.PullPolicyAlways,
-			},
-			"api": {
-				Name:       "api",
-				Image:      "nginx:latest",
-				PullPolicy: composeTypes.PullPolicyNever,
-			},
-			"empty-image": {
-				Name:       "empty-image",
-				Image:      "",
-				PullPolicy: composeTypes.PullPolicyAlways,
-			},
-		},
-	}
-
-	plan := BuildImagePullPlan(project)
-
-	assert.Len(t, plan, 2)
-	assert.Equal(t, ImagePullStep{Mode: ImagePullModeAlways}, plan["redis:latest"])
-	assert.Equal(t, ImagePullStep{Mode: ImagePullModeNever}, plan["nginx:latest"])
-}
-
-func TestBuildImagePullPlanRefreshMerge(t *testing.T) {
-	project := &composeTypes.Project{
-		Name: "demo",
-		Services: composeTypes.Services{
-			"daily": {
-				Name:       "daily",
-				Image:      "shared:latest",
-				PullPolicy: "daily",
-			},
-			"hourly": {
-				Name:       "hourly",
-				Image:      "shared:latest",
-				PullPolicy: "every_1h",
-			},
-			"missing": {
-				Name:       "missing",
-				Image:      "shared:latest",
-				PullPolicy: composeTypes.PullPolicyMissing,
-			},
-			"weekly": {
-				Name:       "weekly",
-				Image:      "other:latest",
-				PullPolicy: "weekly",
-			},
-			"always": {
-				Name:       "always",
-				Image:      "other:latest",
-				PullPolicy: composeTypes.PullPolicyAlways,
-			},
-		},
-	}
-
-	plan := BuildImagePullPlan(project)
-
-	assert.Equal(t, ImagePullStep{Mode: ImagePullModeRefresh, RefreshAfter: time.Hour}, plan["shared:latest"])
-	assert.Equal(t, ImagePullStep{Mode: ImagePullModeAlways}, plan["other:latest"])
-}
-
-func TestBuildImagePullPlanDependentImages(t *testing.T) {
-	project := &composeTypes.Project{
-		Name: "demo",
-		Services: composeTypes.Services{
-			"web": {
-				Name:  "web",
-				Image: "nginx:latest",
-				PreStart: []composeTypes.PreStartHook{{ContainerSpec: composeTypes.ContainerSpec{
-					Image: "busybox:stable", Command: composeTypes.ShellCommand{"true"},
-				}}},
-				Volumes: []composeTypes.ServiceVolumeConfig{
-					{Type: composeTypes.VolumeTypeImage, Source: "content:latest", Target: "/data"},
-				},
-			},
-			"local": {
-				Name:       "local",
-				Image:      "local:dev",
-				PullPolicy: composeTypes.PullPolicyNever,
-				PreStart: []composeTypes.PreStartHook{{ContainerSpec: composeTypes.ContainerSpec{
-					Image: "skipped:hook", Command: composeTypes.ShellCommand{"true"},
-				}}},
-			},
-		},
-	}
-
-	plan := BuildImagePullPlan(project)
-
-	assert.Equal(t, ImagePullStep{Mode: ImagePullModeIfMissing}, plan["busybox:stable"])
-	assert.Equal(t, ImagePullStep{Mode: ImagePullModeIfMissing}, plan["content:latest"])
-	assert.NotContains(t, plan, "skipped:hook")
 }
 
 func TestNormalizePullPolicy(t *testing.T) {

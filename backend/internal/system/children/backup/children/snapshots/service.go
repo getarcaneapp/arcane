@@ -16,53 +16,56 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
-	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/database"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/backupbrowser"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/rustic"
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
-		engine              *backup.Engine
+		engine              *backupInternal.Engine
 		sqlDB               func() (*sql.DB, error)
 		actorStore          func() (*gorm.DB, error)
-		localRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backup.Repository, error)
-		remoteRepository    func(ctx context.Context, destinationID string) (backup.Repository, error)
-		databaseFile        func() (string, error)
+		localRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backupInternal.Repository, error)
+		remoteRepository    func(ctx context.Context, destinationID string) (backupInternal.Repository, error)
 		projectRoots        func(ctx context.Context) ([]string, error)
 		recoveryEnvironment func(ctx context.Context) map[string]string
+		databaseURL         string
 		gitWorkDirectory    string
 	}
 
 	ServiceParams struct {
-		Engine              *backup.Engine
+		Engine              *backupInternal.Engine
 		SqlDB               func() (*sql.DB, error)
 		ActorStore          func() (*gorm.DB, error)
-		LocalRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backup.Repository, error)
-		RemoteRepository    func(ctx context.Context, destinationID string) (backup.Repository, error)
-		DatabaseFile        func() (string, error)
+		LocalRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backupInternal.Repository, error)
+		RemoteRepository    func(ctx context.Context, destinationID string) (backupInternal.Repository, error)
 		ProjectRoots        func(ctx context.Context) ([]string, error)
 		RecoveryEnvironment func(ctx context.Context) map[string]string
+		DatabaseURL         string
 		GitWorkDirectory    string
 	}
 
@@ -77,7 +80,7 @@ type (
 		destination     types.SystemBackupDestination
 		s3DestinationID string
 		snapshotID      string
-		repository      backup.Repository
+		repository      backupInternal.Repository
 	}
 
 	systemBackupSnapshot struct {
@@ -102,6 +105,7 @@ type (
 
 	RestorePlan struct {
 		SnapshotID       string
+		DatabaseURL      string
 		Stages           []types.RecoveryRestoreStage
 		ProjectsIncluded bool
 	}
@@ -115,18 +119,21 @@ type (
 		dataDirectory     string
 		projectsDirectory string
 		databaseName      string
+		databaseURL       string
 		projectsPath      string
 		nestedDataPath    string // data directory inside /projects when the projects bind contains it on the host
 		mounts            []mobyMount.Mount
 		sources           []string
 		excludes          []string
 		excludedRoots     []string // data-relative project roots a backup without projects leaves out
+		isPostgres        bool
 	}
 
 	snapshotLayout struct {
 		dataPath      string // "/" or "/app/data" for version 1, "/data" for version 2
 		projectsPath  string // absolute snapshot path; empty when the backup omitted projects
 		databaseName  string
+		databaseURL   string
 		excludedRoots []string // data-relative project roots the backup left out
 	}
 
@@ -164,11 +171,46 @@ func NewService(p ServiceParams) *Service {
 		actorStore:          p.ActorStore,
 		localRepository:     p.LocalRepository,
 		remoteRepository:    p.RemoteRepository,
-		databaseFile:        p.DatabaseFile,
 		projectRoots:        p.ProjectRoots,
 		recoveryEnvironment: p.RecoveryEnvironment,
+		databaseURL:         p.DatabaseURL,
 		gitWorkDirectory:    p.GitWorkDirectory,
 	}
+}
+
+func (s *Service) DatabaseSource() (types.RecoveryDatabaseSource, error) {
+	if strings.HasPrefix(s.databaseURL, "postgres") {
+		dataDirectory, err := filepath.Abs(kit.Ternary(selfcontainer.RunningInContainer(), "/app/data", "data"))
+		if err != nil {
+			return types.RecoveryDatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
+		}
+		return types.RecoveryDatabaseSource{ //exhaustruct:enforce
+			DataDirectory: dataDirectory,
+			DatabaseName:  types.RecoveryPostgresDumpName,
+			DatabaseURL:   s.databaseURL,
+			IsPostgres:    true,
+		}, nil
+	}
+	if !strings.HasPrefix(s.databaseURL, "file:") {
+		return types.RecoveryDatabaseSource{}, errors.New("arcane system recovery requires the SQLite or PostgreSQL database provider")
+	}
+	databasePath, err := kit.SQLitePathFromDSN(s.databaseURL)
+	if err != nil {
+		return types.RecoveryDatabaseSource{}, fmt.Errorf("failed to parse database URL: %w", err)
+	}
+	if strings.TrimSpace(databasePath) == "" {
+		return types.RecoveryDatabaseSource{}, errors.New("cannot resolve the Arcane data directory from the database URL")
+	}
+	absolute, err := filepath.Abs(databasePath)
+	if err != nil {
+		return types.RecoveryDatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
+	}
+	return types.RecoveryDatabaseSource{ //exhaustruct:enforce
+		DataDirectory: filepath.Dir(absolute),
+		DatabaseName:  filepath.Base(absolute),
+		DatabaseURL:   s.databaseURL,
+		IsPostgres:    false,
+	}, nil
 }
 
 func (s *Service) backupSnapshotLocations(ctx context.Context, dockerClient *mobyClient.Client, run types.SystemBackupRun) ([]systemBackupSnapshotLocation, error) {
@@ -405,14 +447,14 @@ func (session systemBackupSnapshotSession) openSafetySnapshot(
 	if err != nil {
 		return systemBackupSafetySnapshot{}, fmt.Errorf("open pre-restore system backup: %w", err)
 	}
-	paths := make(map[string]struct{}, len(snapshot.entries))
+	snapshotPaths := make(map[string]struct{}, len(snapshot.entries))
 	for _, entry := range snapshot.entries {
-		paths[entry.Path] = struct{}{}
+		snapshotPaths[entry.Path] = struct{}{}
 	}
 	return systemBackupSafetySnapshot{
 		systemBackupSnapshotLocation: location,
 		layout:                       snapshot.layout,
-		paths:                        paths,
+		paths:                        snapshotPaths,
 	}, nil
 }
 
@@ -434,7 +476,7 @@ func (session systemBackupSnapshotSession) restoreEntry(
 		if selected.IsDirectory {
 			sourcePath += "/"
 		}
-		err := session.service.engine.RestoreSnapshot(ctx, session.dockerClient, snapshot.repository, session.recoveryKey, snapshot.snapshotID, destination.target.Mounts[0], backup.RestoreOptions{
+		err := session.service.engine.RestoreSnapshot(ctx, session.dockerClient, snapshot.repository, session.recoveryKey, snapshot.snapshotID, destination.target.Mounts[0], backupInternal.RestoreOptions{
 			DeleteExtra:     selected.IsDirectory,
 			SourcePath:      sourcePath,
 			DestinationPath: path.Join(destination.target.Path, selected.Path),
@@ -489,7 +531,7 @@ func (session systemBackupSnapshotSession) rollback(
 		if selectedEntry.IsDirectory {
 			sourcePath += "/"
 		}
-		if err := session.service.engine.RestoreSnapshot(ctx, session.dockerClient, safety.repository, session.recoveryKey, safety.snapshotID, destination.target.Mounts[0], backup.RestoreOptions{
+		if err := session.service.engine.RestoreSnapshot(ctx, session.dockerClient, safety.repository, session.recoveryKey, safety.snapshotID, destination.target.Mounts[0], backupInternal.RestoreOptions{
 			DeleteExtra:     selectedEntry.IsDirectory,
 			SourcePath:      sourcePath,
 			DestinationPath: path.Join(destination.target.Path, selectedEntry.Path),
@@ -607,7 +649,7 @@ func (s *Service) PlanRestore(
 			return RestorePlan{}, fmt.Errorf("plan system restore: %w", err)
 		}
 	}
-	return RestorePlan{SnapshotID: snapshot.snapshotID, ProjectsIncluded: (snapshot.layout.projectsPath != ""), Stages: stages}, nil
+	return RestorePlan{SnapshotID: snapshot.snapshotID, DatabaseURL: snapshot.layout.databaseURL, ProjectsIncluded: (snapshot.layout.projectsPath != ""), Stages: stages}, nil
 }
 
 func (s *Service) PlanRollback(
@@ -802,6 +844,7 @@ func withoutProjects(layout backupSourceLayout, mounts []mobyContainer.MountPoin
 	return backupSourceLayout{
 		dataDirectory: layout.dataDirectory,
 		databaseName:  layout.databaseName,
+		databaseURL:   layout.databaseURL,
 		mounts: slices.DeleteFunc(slices.Clone(layout.mounts), func(source mobyMount.Mount) bool {
 			return slices.ContainsFunc(excluded, func(relative string) bool {
 				return kit.FilePathMatches(source.Target, path.Join(snapshotDataPath, relative))
@@ -810,6 +853,7 @@ func withoutProjects(layout backupSourceLayout, mounts []mobyContainer.MountPoin
 		sources:       layout.sources,
 		excludes:      excludes,
 		excludedRoots: excluded,
+		isPostgres:    layout.isPostgres,
 	}, nil
 }
 
@@ -834,7 +878,7 @@ func dataMountsOutsideProjects(mounts []mobyContainer.MountPoint, dataDirectory 
 }
 
 func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClient.Client, opts CreateOptions) (backupSourceLayout, error) {
-	databaseFile, err := s.databaseFile()
+	source, err := s.DatabaseSource()
 	if err != nil {
 		return backupSourceLayout{}, err
 	}
@@ -842,11 +886,13 @@ func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClie
 	if err != nil {
 		return backupSourceLayout{}, err
 	}
-	dataDirectory, projectsDirectory, databaseName := filepath.Dir(databaseFile), roots[0], filepath.Base(databaseFile)
+	dataDirectory, projectsDirectory, databaseName := source.DataDirectory, roots[0], source.DatabaseName
 	excludes := []string{".arcane-snapshot-*", RecoveryRequestName, rustic.TrustBundleName}
-	for _, name := range []string{databaseName, francis.StorePath(databaseName)} {
-		for _, sidecar := range sqliteSidecars {
-			excludes = append(excludes, name+sidecar)
+	if !source.IsPostgres {
+		for _, name := range []string{databaseName, francis.StorePath(databaseName)} {
+			for _, sidecar := range sqliteSidecars {
+				excludes = append(excludes, name+sidecar)
+			}
 		}
 	}
 	gitWorkDirectory, err := filepath.Abs(s.gitWorkDirectory)
@@ -856,11 +902,11 @@ func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClie
 	if relative, relErr := filepath.Rel(dataDirectory, gitWorkDirectory); relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		excludes = append(excludes, path.Join(globEscaper.Replace(filepath.ToSlash(relative)), git.CloneScratchPrefix+"*"))
 	}
-	mounts, inContainer, err := backup.CurrentMounts(ctx, dockerClient)
+	mounts, inContainer, err := backupInternal.CurrentMounts(ctx, dockerClient)
 	if err != nil {
 		return backupSourceLayout{}, err
 	}
-	dataMounts, err := backup.SourceMounts(backup.SourceMountOptions{Mounts: mounts, ContainerPath: dataDirectory, Target: snapshotDataPath, InContainer: inContainer})
+	dataMounts, err := backupInternal.SourceMounts(backupInternal.SourceMountOptions{Mounts: mounts, ContainerPath: dataDirectory, Target: snapshotDataPath, InContainer: inContainer})
 	if err != nil {
 		return backupSourceLayout{}, fmt.Errorf("resolve Arcane data source: %w", err)
 	}
@@ -868,9 +914,11 @@ func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClie
 		return withoutProjects(backupSourceLayout{
 			dataDirectory: dataDirectory,
 			databaseName:  databaseName,
+			databaseURL:   source.DatabaseURL,
 			mounts:        dataMounts,
 			sources:       []string{snapshotDataPath},
 			excludes:      excludes,
+			isPostgres:    source.IsPostgres,
 		}, mounts, roots)
 	}
 	projectsPath, external, err := projectsSnapshotPath(dataDirectory, projectsDirectory)
@@ -882,13 +930,15 @@ func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClie
 			dataDirectory:     dataDirectory,
 			projectsDirectory: projectsDirectory,
 			databaseName:      databaseName,
+			databaseURL:       source.DatabaseURL,
 			projectsPath:      projectsPath,
 			mounts:            dataMounts,
 			sources:           []string{snapshotDataPath},
 			excludes:          excludes,
+			isPostgres:        source.IsPostgres,
 		}, nil
 	}
-	projectMounts, err := backup.SourceMounts(backup.SourceMountOptions{Mounts: mounts, ContainerPath: projectsDirectory, Target: snapshotProjectsPath, InContainer: inContainer})
+	projectMounts, err := backupInternal.SourceMounts(backupInternal.SourceMountOptions{Mounts: mounts, ContainerPath: projectsDirectory, Target: snapshotProjectsPath, InContainer: inContainer})
 	if err != nil {
 		return backupSourceLayout{}, fmt.Errorf("resolve projects source: %w", err)
 	}
@@ -900,11 +950,13 @@ func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClie
 		dataDirectory:     dataDirectory,
 		projectsDirectory: projectsDirectory,
 		databaseName:      databaseName,
+		databaseURL:       source.DatabaseURL,
 		projectsPath:      projectsPath,
 		nestedDataPath:    kit.Ternary(nested, path.Join(snapshotProjectsPath, relative), ""),
 		mounts:            append(dataMounts, projectMounts...),
 		sources:           []string{snapshotDataPath, snapshotProjectsPath},
 		excludes:          excludes,
+		isPostgres:        source.IsPostgres,
 	}, nil
 }
 
@@ -971,6 +1023,7 @@ func (session systemBackupSnapshotSession) readSnapshotLayout(ctx context.Contex
 
 func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot string) (snapshotLayout, error) {
 	manifest.Environment = schema.ManifestEnvironment(manifest)
+	databaseURL := strings.TrimSpace(manifest.Environment["ARCANE_DATABASE_URL"])
 	switch manifest.FormatVersion {
 	case 1:
 		// Version 1 derives the layout from the manifest environment; projects
@@ -981,7 +1034,7 @@ func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot st
 		}
 		relative, err := projectsRelativePathFromManifest(manifest)
 		if errors.Is(err, errProjectsOutsideData) {
-			return snapshotLayout{dataPath: manifestRoot, databaseName: path.Base(databasePath)}, nil
+			return snapshotLayout{dataPath: manifestRoot, databaseName: path.Base(databasePath), databaseURL: databaseURL}, nil
 		}
 		if err != nil {
 			return snapshotLayout{}, fmt.Errorf("resolve projects directory: %w", err)
@@ -990,6 +1043,7 @@ func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot st
 			dataPath:     manifestRoot,
 			projectsPath: path.Join(manifestRoot, relative),
 			databaseName: path.Base(databasePath),
+			databaseURL:  databaseURL,
 		}, nil
 	case 2, types.RecoveryManifestProjectsFormatVersion, types.RecoveryManifestFormatVersion:
 		dataPath, err := kit.NormalizeRelativePath(strings.TrimPrefix(manifest.DataPath, "/"))
@@ -1010,13 +1064,13 @@ func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot st
 					return snapshotLayout{}, fmt.Errorf("invalid excluded projects folder %q", root)
 				}
 			}
-			return snapshotLayout{dataPath: dataPath, databaseName: databaseName, excludedRoots: manifest.ExcludedProjectRoots}, nil
+			return snapshotLayout{dataPath: dataPath, databaseName: databaseName, databaseURL: databaseURL, excludedRoots: manifest.ExcludedProjectRoots}, nil
 		}
 		projectsPath, err := kit.NormalizeRelativePath(strings.TrimPrefix(manifest.ProjectsPath, "/"))
 		if err != nil {
 			return snapshotLayout{}, fmt.Errorf("invalid projects path: %w", err)
 		}
-		return snapshotLayout{dataPath: dataPath, projectsPath: "/" + projectsPath, databaseName: databaseName}, nil
+		return snapshotLayout{dataPath: dataPath, projectsPath: "/" + projectsPath, databaseName: databaseName, databaseURL: databaseURL}, nil
 	default:
 		return snapshotLayout{}, fmt.Errorf("uses unsupported format %d", manifest.FormatVersion)
 	}
@@ -1039,7 +1093,7 @@ func recoveryManifestDatabasePath(manifest types.RecoveryManifest) (string, erro
 }
 
 func projectsRelativePathFromManifest(manifest types.RecoveryManifest) (string, error) {
-	configured := strings.TrimSpace(manifest.Environment[settings.EnvName("projectsDirectory", "")])
+	configured := strings.TrimSpace(manifest.Environment[settingsInternal.EnvName("projectsDirectory", "")])
 	if configured == "" {
 		return "", errors.New("system recovery manifest does not record the projects directory")
 	}
@@ -1109,7 +1163,7 @@ func (s *Service) projectsRestoreDestination(ctx context.Context, dockerClient *
 		return projectsRestoreDestination{}, err
 	}
 	directory := roots[0]
-	mounts, inContainer, err := backup.CurrentMounts(ctx, dockerClient)
+	mounts, inContainer, err := backupInternal.CurrentMounts(ctx, dockerClient)
 	if err != nil {
 		return projectsRestoreDestination{}, err
 	}
@@ -1130,11 +1184,11 @@ func (s *Service) projectsRestoreDestination(ctx context.Context, dockerClient *
 	if err != nil {
 		return projectsRestoreDestination{}, fmt.Errorf("resolve projects directory for restore: %w", err)
 	}
-	databaseFile, err := s.databaseFile()
+	source, err := s.DatabaseSource()
 	if err != nil {
 		return projectsRestoreDestination{}, err
 	}
-	dataPath, _, err := nestedDataPath(mounts, filepath.Dir(databaseFile), directory)
+	dataPath, _, err := nestedDataPath(mounts, source.DataDirectory, directory)
 	if err != nil {
 		return projectsRestoreDestination{}, err
 	}
@@ -1246,7 +1300,7 @@ func stagedRestoreStages(
 	}
 	stages := []types.RecoveryRestoreStage{{
 		Swap:       &types.RecoveryRestoreSwap{Directory: target.DataDirectory, ID: snapshotID, Preserve: preserve},
-		Target:     types.RecoveryRestoreTarget{Mounts: dataTarget.Mounts[:1], Path: path.Join(dataTarget.Path, backup.SwapStagingPrefix+snapshotID)},
+		Target:     types.RecoveryRestoreTarget{Mounts: dataTarget.Mounts[:1], Path: path.Join(dataTarget.Path, backupInternal.SwapStagingPrefix+snapshotID)},
 		SnapshotID: snapshotID,
 		SourcePath: layout.dataPath,
 		Globs:      globs,
@@ -1303,37 +1357,40 @@ func withoutMissingMountStages(stages []types.RecoveryRestoreStage, list func(fo
 func (s *Service) Create(
 	ctx context.Context,
 	dockerClient *mobyClient.Client,
-	repository backup.Repository,
+	repository backupInternal.Repository,
 	opts CreateOptions,
 ) (
-	backup.Snapshot,
+	backupInternal.Snapshot,
 	error,
 ) {
 	recoveryKey, backupID := opts.RecoveryKey, opts.BackupID
 	layout, err := s.backupSourceLayout(ctx, dockerClient, opts)
 	if err != nil {
-		return backup.Snapshot{}, err
+		return backupInternal.Snapshot{}, err
 	}
 	stage, err := acfs.Host{}.MkdirTemp(ctx, layout.dataDirectory, ".arcane-snapshot-")
 	if err != nil {
-		return backup.Snapshot{}, fmt.Errorf("create system backup staging directory: %w", err)
+		return backupInternal.Snapshot{}, fmt.Errorf("create system backup staging directory: %w", err)
 	}
 	defer func() {
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), stage)
 	}()
-	sqlDB, err := s.sqlDB()
-	if err != nil {
-		return backup.Snapshot{}, err
+	var databases map[string]*sql.DB
+	if !layout.isPostgres {
+		sqlDB, dbErr := s.sqlDB()
+		if dbErr != nil {
+			return backupInternal.Snapshot{}, dbErr
+		}
+		actorStore, storeErr := s.actorStore()
+		if storeErr != nil {
+			return backupInternal.Snapshot{}, storeErr
+		}
+		actorSQLDB, actorDBErr := actorStore.DB()
+		if actorDBErr != nil {
+			return backupInternal.Snapshot{}, actorDBErr
+		}
+		databases = map[string]*sql.DB{layout.databaseName: sqlDB, francis.StorePath(layout.databaseName): actorSQLDB}
 	}
-	actorStore, err := s.actorStore()
-	if err != nil {
-		return backup.Snapshot{}, err
-	}
-	actorSQLDB, err := actorStore.DB()
-	if err != nil {
-		return backup.Snapshot{}, err
-	}
-	databases := map[string]*sql.DB{layout.databaseName: sqlDB, francis.StorePath(layout.databaseName): actorSQLDB}
 	manifest := types.RecoveryManifest{
 		FormatVersion: kit.Ternary(layout.projectsPath == "", types.RecoveryManifestFormatVersion, types.RecoveryManifestProjectsFormatVersion),
 		ArcaneVersion: config.Version, BackupID: backupID, ActivityID: activity.IDFromContext(ctx), CreatedAt: time.Now().UTC(),
@@ -1342,31 +1399,44 @@ func (s *Service) Create(
 	}
 	manifestData, err := json.Marshal(manifest, jsontext.WithIndent("  "))
 	if err != nil {
-		return backup.Snapshot{}, fmt.Errorf("failed to encode recovery manifest: %w", err)
+		return backupInternal.Snapshot{}, fmt.Errorf("failed to encode recovery manifest: %w", err)
 	}
 	if err = (acfs.Root{Path: layout.dataDirectory}).Write(ctx, "/"+RecoveryManifestName, manifestData, acfs.WriteOptions{Mode: 0o600}); err != nil {
-		return backup.Snapshot{}, fmt.Errorf("failed to write recovery manifest: %w", err)
+		return backupInternal.Snapshot{}, fmt.Errorf("failed to write recovery manifest: %w", err)
 	}
 	defer func() {
 		_ = acfs.Root{Path: layout.dataDirectory}.Remove(context.WithoutCancel(ctx), "/"+RecoveryManifestName)
 	}()
-	mounts, inContainer, err := backup.CurrentMounts(ctx, dockerClient)
+	if layout.isPostgres {
+		stagedDump := filepath.Join(stage, layout.databaseName)
+		if err = database.DumpPostgres(ctx, layout.databaseURL, stagedDump); err != nil {
+			return backupInternal.Snapshot{}, fmt.Errorf("dump PostgreSQL database: %w", err)
+		}
+		liveDump := filepath.Join(layout.dataDirectory, layout.databaseName)
+		if err = os.Rename(stagedDump, liveDump); err != nil {
+			return backupInternal.Snapshot{}, fmt.Errorf("stage PostgreSQL dump: %w", err)
+		}
+		defer func() {
+			_ = acfs.Root{Path: layout.dataDirectory}.Remove(context.WithoutCancel(ctx), "/"+layout.databaseName)
+		}()
+	}
+	mounts, inContainer, err := backupInternal.CurrentMounts(ctx, dockerClient)
 	if err != nil {
-		return backup.Snapshot{}, err
+		return backupInternal.Snapshot{}, err
 	}
 	snapshotMounts := slices.Clone(layout.mounts)
 	for name := range databases {
-		stagedMounts, mountErr := backup.SourceMounts(backup.SourceMountOptions{
+		stagedMounts, mountErr := backupInternal.SourceMounts(backupInternal.SourceMountOptions{
 			Mounts: mounts, ContainerPath: filepath.Join(stage, name), Target: filepath.Join(snapshotDataPath, name), InContainer: inContainer,
 		})
 		if mountErr != nil {
-			return backup.Snapshot{}, mountErr
+			return backupInternal.Snapshot{}, mountErr
 		}
 		snapshotMounts = append(snapshotMounts, stagedMounts...)
 	}
 	snapshotMounts, err = volumes.BindSubpaths(ctx, dockerClient, snapshotMounts)
 	if err != nil {
-		return backup.Snapshot{}, fmt.Errorf("system backup mounts: %w", err)
+		return backupInternal.Snapshot{}, fmt.Errorf("system backup mounts: %w", err)
 	}
 	globs := make([]string, 0, len(layout.excludes)+1)
 	for _, excluded := range layout.excludes {
@@ -1375,7 +1445,7 @@ func (s *Service) Create(
 	if layout.nestedDataPath != "" {
 		globs = append(globs, "!"+layout.nestedDataPath)
 	}
-	var snapshot backup.Snapshot
+	var snapshot backupInternal.Snapshot
 	forget := func(ctx context.Context) error {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
@@ -1384,15 +1454,19 @@ func (s *Service) Create(
 		}
 		return nil
 	}
-	capture := backup.CapturePlan{
-		Stop: func(ctx context.Context) (func(context.Context) error, error) {
+	var stopCapture func(context.Context) (func(context.Context) error, error)
+	if !layout.isPostgres {
+		stopCapture = func(ctx context.Context) (func(context.Context) error, error) {
 			for name, db := range databases {
 				if stageErr := stageDatabase(ctx, db, filepath.Join(layout.dataDirectory, name), filepath.Join(stage, name)); stageErr != nil {
 					return nil, stageErr
 				}
 			}
 			return nil, nil
-		},
+		}
+	}
+	capture := backupInternal.CapturePlan{
+		Stop: stopCapture,
 		Watch: func(ctx context.Context) (func(context.Context) error, error) {
 			files, filesErr := snapshotSourceFiles(ctx, layout)
 			if filesErr != nil {
@@ -1403,25 +1477,25 @@ func (s *Service) Create(
 		Rejected: func(ctx context.Context, _ error) error { return forget(ctx) },
 		Mounts:   snapshotMounts,
 	}
-	if captureErr := backup.Capture(ctx, capture, func(ctx context.Context, mounts []mobyMount.Mount) error {
+	if captureErr := backupInternal.Capture(ctx, capture, func(ctx context.Context, mounts []mobyMount.Mount) error {
 		var createErr error
-		snapshot, createErr = s.engine.CreateSnapshot(ctx, dockerClient, repository, recoveryKey, "arcane-system-recovery", backup.CreateSnapshotInput{
+		snapshot, createErr = s.engine.CreateSnapshot(ctx, dockerClient, repository, recoveryKey, "arcane-system-recovery", backupInternal.CreateSnapshotInput{
 			Mounts:  mounts,
 			Sources: layout.sources,
 			Globs:   globs,
 		})
 		return createErr
 	}); captureErr != nil {
-		return backup.Snapshot{}, captureErr
+		return backupInternal.Snapshot{}, captureErr
 	}
 	confirmed, err := s.engine.ConfirmRunSnapshot(ctx, dockerClient, repository, recoveryKey, backupID, snapshot.ID)
 	if err != nil {
-		return backup.Snapshot{}, errors.Join(err, forget(ctx))
+		return backupInternal.Snapshot{}, errors.Join(err, forget(ctx))
 	}
 	return confirmed, nil
 }
 
-func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files map[string]acfstypes.Entry) error {
+func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files map[string]acfs.Entry) error {
 	after, err := snapshotSourceFiles(ctx, layout)
 	if err != nil {
 		return err
@@ -1444,23 +1518,23 @@ func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files 
 	return nil
 }
 
-func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[string]acfstypes.Entry, error) {
-	var projectRoots []acfstypes.Entry
+func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[string]acfs.Entry, error) {
+	var projectRoots []acfs.Entry
 	for _, root := range append([]string{layout.projectsDirectory}, layout.excludedRoots...) {
 		if root == "" {
 			continue
 		}
-		if entry, statErr := (acfs.Host{}).Stat(ctx, kit.Ternary(filepath.IsAbs(root), root, filepath.Join(layout.dataDirectory, root)), acfstypes.StatOptions{FollowFinal: true}); statErr == nil {
+		if entry, statErr := (acfs.Host{}).Stat(ctx, paths.ResolveRelative(layout.dataDirectory, root), acfs.StatOptions{FollowFinal: true}); statErr == nil {
 			projectRoots = append(projectRoots, entry)
 		}
 	}
-	dataEntry, err := acfs.Host{}.Stat(ctx, layout.dataDirectory, acfstypes.StatOptions{})
+	dataEntry, err := acfs.Host{}.Stat(ctx, layout.dataDirectory, acfs.StatOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect system backup sources: %w", err)
 	}
 	actorDatabase := francis.StorePath(layout.databaseName)
-	files := map[string]acfstypes.Entry{layout.dataDirectory: dataEntry}
-	visit := func(entry acfstypes.Entry) error {
+	files := map[string]acfs.Entry{layout.dataDirectory: dataEntry}
+	visit := func(entry acfs.Entry) error {
 		relative := strings.TrimPrefix(entry.Path, "/")
 		if relative == layout.databaseName || relative == actorDatabase {
 			return nil
@@ -1478,7 +1552,7 @@ func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[st
 			}
 			return nil
 		}
-		if entry.IsDirectory && slices.ContainsFunc(projectRoots, func(root acfstypes.Entry) bool {
+		if entry.IsDirectory && slices.ContainsFunc(projectRoots, func(root acfs.Entry) bool {
 			return entry.Device == root.Device && entry.Inode == root.Inode
 		}) {
 			return fs.SkipDir
@@ -1486,14 +1560,14 @@ func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[st
 		files[filepath.Join(layout.dataDirectory, entry.Path)] = entry
 		return nil
 	}
-	if _, err = (acfs.Root{Path: layout.dataDirectory}).Walk(ctx, "/", acfstypes.WalkOptions{}, visit); err != nil {
+	if _, err = (acfs.Root{Path: layout.dataDirectory}).Walk(ctx, "/", acfs.WalkOptions{}, visit); err != nil {
 		return nil, fmt.Errorf("inspect system backup sources: %w", err)
 	}
 	return files, nil
 }
 
 func stageDatabase(ctx context.Context, db *sql.DB, databasePath, stagedDatabase string) error {
-	entry, err := acfs.Host{}.Stat(ctx, databasePath, acfstypes.StatOptions{FollowFinal: true})
+	entry, err := acfs.Host{}.Stat(ctx, databasePath, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return err
 	}

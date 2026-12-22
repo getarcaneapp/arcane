@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
-	acfstypes "kit.getarcane.app/acfs/types"
+	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/types/v3"
 )
@@ -88,23 +88,23 @@ func TestValidateUpdateManifest(t *testing.T) {
 }
 
 func TestEntryFromACFS(t *testing.T) {
-	directory := EntryFromACFS(acfstypes.Entry{Name: "config", Path: "/config", Mode: "drwxr-xr-x", Size: 4096, IsDirectory: true}, 4)
+	directory := EntryFromACFS(acfs.Entry{Name: "config", Path: "/config", Mode: "drwxr-xr-x", Size: 4096, IsDirectory: true}, 4)
 	require.Equal(t, "config", directory.RelativePath)
 	require.Zero(t, directory.Size)
 	require.True(t, directory.Editable)
 
-	text := EntryFromACFS(acfstypes.Entry{Name: "a.txt", Path: "/config/a.txt", Mode: "-rw-r--r--", Size: 4}, 4)
+	text := EntryFromACFS(acfs.Entry{Name: "a.txt", Path: "/config/a.txt", Mode: "-rw-r--r--", Size: 4}, 4)
 	require.Equal(t, "config/a.txt", text.RelativePath)
 	require.True(t, text.Editable)
 
-	large := EntryFromACFS(acfstypes.Entry{Name: "b.bin", Path: "/b.bin", Mode: "-rw-r--r--", Size: 5}, 4)
+	large := EntryFromACFS(acfs.Entry{Name: "b.bin", Path: "/b.bin", Mode: "-rw-r--r--", Size: 5}, 4)
 	require.False(t, large.Editable)
 	require.Equal(t, types.FileReadOnlyTooLarge, large.ReadOnlyReason)
 
-	link := EntryFromACFS(acfstypes.Entry{Name: "link", Path: "/link", Mode: "Lrwxrwxrwx", IsSymlink: true}, 4)
+	link := EntryFromACFS(acfs.Entry{Name: "link", Path: "/link", Mode: "Lrwxrwxrwx", IsSymlink: true}, 4)
 	require.Equal(t, types.FileReadOnlySymlink, link.ReadOnlyReason)
 
-	pipe := EntryFromACFS(acfstypes.Entry{Name: "pipe", Path: "/pipe", Mode: "prw-r--r--"}, 4)
+	pipe := EntryFromACFS(acfs.Entry{Name: "pipe", Path: "/pipe", Mode: "prw-r--r--"}, 4)
 	require.Equal(t, types.FileReadOnlySpecial, pipe.ReadOnlyReason)
 }
 

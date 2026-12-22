@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	"kit.getarcane.app/tripwire"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/template"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
 )
 
 func TestFilesystemWatcherJob_ConcurrentProjectRestartsAreSerialized(t *testing.T) {
@@ -77,19 +77,19 @@ func newFilesystemWatcherTestJob(t *testing.T) *FilesystemWatcherJob {
 	t.Helper()
 
 	db, settingsService, kvService := setupAnalyticsStateServices(t)
-	require.NoError(t, db.AutoMigrate(&project.Project{}, &project.ProjectTag{}, &template.TemplateRegistry{}, &template.ComposeTemplate{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectTag{}, &templateInternal.TemplateRegistry{}, &templateInternal.ComposeTemplate{}))
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "projectsDirectory", t.TempDir()))
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "templatesDirectory", t.TempDir()))
 
 	job, err := NewFilesystemWatcherJob(
 		t.Context(),
-		project.NewProjectService(project.ProjectServiceParams{
+		projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 			Config:          &config.Config{},
 			KVService:       kvService,
 		}),
-		template.NewTemplateService(t.Context(), db, nil, settingsService),
+		templateInternal.NewTemplateService(t.Context(), db, nil, settingsService),
 		settingsService,
 	)
 	require.NoError(t, err)
@@ -107,7 +107,7 @@ func TestFilesystemWatcherJob_SkipsUnavailableProjectsDirectory(t *testing.T) {
 	watcher := job.projectsWatcher
 	job.mu.Unlock()
 	require.NotNil(t, watcher)
-	require.NoDirExists(t, missing)
+	require.DirNotExists(t, missing)
 
 	stopCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()

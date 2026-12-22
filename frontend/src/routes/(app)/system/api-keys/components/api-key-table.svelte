@@ -68,14 +68,15 @@
 		return null;
 	}
 
+	const selectedIdSet = $derived(new Set(selectedIds));
 	const selectedStaticApiKeyCount = $derived.by(
 		() =>
-			apiKeys.data.filter((apiKey) => selectedIds.includes(apiKey.id) && (isStaticApiKey(apiKey) || isBootstrapApiKey(apiKey)))
+			apiKeys.data.filter((apiKey) => selectedIdSet.has(apiKey.id) && (isStaticApiKey(apiKey) || isBootstrapApiKey(apiKey)))
 				.length
 	);
 	const selectedDeletableApiKeyIds = $derived.by(() =>
 		apiKeys.data
-			.filter((apiKey) => selectedIds.includes(apiKey.id) && !isStaticApiKey(apiKey) && !isBootstrapApiKey(apiKey))
+			.filter((apiKey) => selectedIdSet.has(apiKey.id) && !isStaticApiKey(apiKey) && !isBootstrapApiKey(apiKey))
 			.map((apiKey) => apiKey.id)
 	);
 
@@ -239,7 +240,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ApiKey })}
-	{@const lockedReason = getLockedReason(item)}
+	{const lockedReason = $derived(getLockedReason(item))}
 	<RowActionsMenu name={item.name}>
 		<IfPermitted perm="apikeys:update">
 			{#if lockedReason}

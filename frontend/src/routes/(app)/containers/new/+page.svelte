@@ -6,12 +6,12 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import {
-		containerFormSchema,
 		emptyContainerFormRows,
 		emptyContainerFormValues,
 		toCreateRequest
 	} from '#lib/components/containers/container-form/container-form-state.js';
 	import ContainerForm from '#lib/components/containers/container-form/container-form.svelte';
+	import { useContainerForm } from '#lib/components/containers/container-form/use-container-form.svelte.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -19,11 +19,10 @@
 	import { containerService } from '#lib/services/container-service.js';
 	import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
-	import { createForm } from '#lib/utils/settings.svelte.js';
 
 	const queryClient = useQueryClient();
-	const form = createForm<typeof containerFormSchema>(containerFormSchema, emptyContainerFormValues());
-	let rows = $state(emptyContainerFormRows());
+	const containerForm = useContainerForm(emptyContainerFormValues(), emptyContainerFormRows());
+	const { form, leaveGuard } = containerForm;
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'containers:create'));
 
@@ -34,7 +33,9 @@
 		onSuccess: async (created, { destination }) => {
 			toast.success(m.common_create_success({ resource: m.resource_container() }));
 			await queryClient.invalidateQueries({ queryKey: queryKeys.containers.all });
-			goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(destination)}`, { containerId: created.id }));
+			if (leaveGuard.allowLeave()) {
+				goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(destination)}`, { containerId: created.id }));
+			}
 		},
 		onError: (error) => {
 			applyApiFieldError(form.inputs, error);
@@ -45,7 +46,7 @@
 	function handleSubmit() {
 		const values = form.validate();
 		if (!values) return;
-		createContainerMutation.mutate({ request: toCreateRequest(values, rows), destination: environmentId });
+		createContainerMutation.mutate({ request: toCreateRequest(values, containerForm.rows), destination: environmentId });
 	}
 </script>
 
@@ -74,7 +75,7 @@
 			mode="create"
 			{form}
 			{environmentId}
-			bind:rows
+			bind:rows={containerForm.rows}
 			submitting={createContainerMutation.isPending}
 			onSubmit={handleSubmit}
 		/>

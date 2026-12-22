@@ -10,40 +10,43 @@ import (
 	"time"
 	"uuid"
 
+	"go.uber.org/fx"
+
 	mobyEvents "github.com/moby/moby/api/types/events"
 	mobyClient "github.com/moby/moby/client"
-	"go.uber.org/fx"
 
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/apikey"
-	"getarcane.dev/arcane/v3/internal/auth"
-	"getarcane.dev/arcane/v3/internal/backup"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/kv"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/network"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/s3"
+	networkInternal "getarcane.dev/arcane/v3/internal/network"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/template"
-	"getarcane.dev/arcane/v3/internal/updater"
-	"getarcane.dev/arcane/v3/internal/volume"
-	"getarcane.dev/arcane/v3/internal/webhook"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
+	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/francis"
@@ -56,8 +59,8 @@ type (
 
 		Lifecycle    fx.Lifecycle
 		Admission    *runs.Admission
-		ImageService *image.ImageService
-		Roles        *role.RoleService
+		ImageService *imageInternal.ImageService
+		Roles        *roleInternal.RoleService
 		Config       *config.Config
 		Docker       *dockerInternal.DockerClientService
 		DB           *database.DB
@@ -68,10 +71,10 @@ type (
 
 		Config         *config.Config
 		Docker         *dockerInternal.DockerClientService
-		Engine         *backup.Engine
-		Settings       *settings.SettingsService
-		S3Destinations *s3.S3DestinationService
-		RecoveryKeys   *backup.RecoveryKeyStore
+		Engine         *backupInternal.Engine
+		Settings       *settingsInternal.SettingsService
+		S3Destinations *s3Internal.S3DestinationService
+		RecoveryKeys   *backupInternal.RecoveryKeyStore
 	}
 
 	actorRuntimeParams struct {
@@ -79,7 +82,7 @@ type (
 
 		AppCtx          context.Context
 		Config          *config.Config
-		SettingsService *settings.SettingsService
+		SettingsService *settingsInternal.SettingsService
 		Lifecycle       fx.Lifecycle
 		CancelApp       context.CancelCauseFunc
 		EncryptionKey   string `name:"encryptionKey"`
@@ -91,7 +94,7 @@ type (
 		AppCtx      context.Context
 		Runtime     *francis.Runtime
 		Coordinator *runs.Coordinator
-		Activities  *activity.ActivityService
+		Activities  *activityInternal.ActivityService
 		Lifecycle   fx.Lifecycle
 	}
 
@@ -101,18 +104,18 @@ type (
 		Ctx           context.Context
 		Lifecycle     fx.Lifecycle
 		DB            *database.DB
-		LocalSettings *settings.SettingsService
-		EventService  *event.EventService
+		LocalSettings *settingsInternal.SettingsService
+		EventService  *eventInternal.EventService
 		Config        *config.Config
 	}
 
 	authMiddlewareParams struct {
 		fx.In
 
-		AuthService *auth.AuthService
-		APIKey      *apikey.ApiKeyService
-		Env         *environment.EnvironmentService
-		LocalRole   *role.RoleService
+		AuthService *authInternal.AuthService
+		APIKey      *apikeyInternal.ApiKeyService
+		Env         *environmentInternal.EnvironmentService
+		LocalRole   *roleInternal.RoleService
 		Config      *config.Config
 	}
 
@@ -122,21 +125,21 @@ type (
 		Ctx          context.Context
 		Scheduler    types.DynamicScheduler
 		Admission    *runs.Admission
-		Service      *project.ProjectService
-		Activity     *activity.ActivityService
+		Service      *projectInternal.ProjectService
+		Activity     *activityInternal.ActivityService
 		Engine       *flow.Engine
-		Environments *environment.EnvironmentService
-		Transport    environment.RemoteTransport
+		Environments *environmentInternal.EnvironmentService
+		Transport    environmentInternal.RemoteTransport
 		Tunnels      *agent.TunnelRegistry
-		Backups      *backup.Engine
-		Webhooks     *webhook.WebhookService
-		Volumes      *volume.VolumeService
-		Networks     *network.NetworkService
+		Backups      *backupInternal.Engine
+		Webhooks     *webhookInternal.WebhookService
+		Volumes      *volumeInternal.VolumeService
+		Networks     *networkInternal.NetworkService
 
-		Repository     *backup.VolumeRepository
-		Policies       *backup.Policies
-		Containers     *backup.Containers
-		S3Destinations *s3.S3DestinationService
+		Repository     *backupInternal.VolumeRepository
+		Policies       *backupInternal.Policies
+		Containers     *backupInternal.Containers
+		S3Destinations *s3Internal.S3DestinationService
 	}
 
 	filesystemWatcherJobParams struct {
@@ -144,9 +147,28 @@ type (
 
 		Ctx           context.Context
 		Lifecycle     fx.Lifecycle
-		LocalProject  *project.ProjectService
-		LocalTemplate *template.TemplateService
-		LocalSettings *settings.SettingsService
+		LocalProject  *projectInternal.ProjectService
+		LocalTemplate *templateInternal.TemplateService
+		LocalSettings *settingsInternal.SettingsService
+	}
+
+	gitRepositoryServiceParams struct {
+		fx.In
+
+		DB               *database.DB
+		Config           *config.Config
+		EventService     *eventInternal.EventService
+		SettingsService  *settingsInternal.SettingsService
+		LocalEnvironment *environmentInternal.EnvironmentService
+	}
+
+	autoPatchJobParams struct {
+		fx.In
+		Engine   *flow.Engine
+		Images   *imageInternal.ImageService
+		Updater  *updaterInternal.UpdaterService
+		Settings *settingsInternal.SettingsService
+		Docker   *dockerInternal.DockerClientService
 	}
 
 	workflowRegistrar interface {
@@ -154,8 +176,8 @@ type (
 	}
 )
 
-func provideBackupEngine(p backupEngineParams) *backup.Engine {
-	engine := backup.NewEngine(p.Admission, p.ImageService, func(ctx context.Context, requester types.BackupRequester) error {
+func provideBackupEngine(p backupEngineParams) *backupInternal.Engine {
+	engine := backupInternal.NewEngine(p.Admission, p.ImageService, p.DB, func(ctx context.Context, requester types.BackupRequester) error {
 		if p.Config.AgentEnabled && requester.UserID == "agent" && requester.APIKeyID == "" {
 			return nil
 		}
@@ -203,8 +225,8 @@ func projectGrantsVolume(ctx context.Context, p backupEngineParams, permissions 
 	}) == nil
 }
 
-func provideVolumeRepository(p volumeRepositoryParams) *backup.VolumeRepository {
-	return backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{
+func provideVolumeRepository(p volumeRepositoryParams) *backupInternal.VolumeRepository {
+	return backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{
 		Docker:           p.Docker,
 		Engine:           p.Engine,
 		Settings:         p.Settings,
@@ -215,15 +237,28 @@ func provideVolumeRepository(p volumeRepositoryParams) *backup.VolumeRepository 
 	})
 }
 
-func provideBackupContainers(dockerService *dockerInternal.DockerClientService, containers *container.ContainerService) *backup.Containers {
-	return &backup.Containers{Docker: dockerService, Stop: containers.StopContainer, Start: containers.StartContainer}
+func provideBackupContainers(dockerService *dockerInternal.DockerClientService, containers *containerInternal.ContainerService) *backupInternal.Containers {
+	return &backupInternal.Containers{Docker: dockerService, Stop: containers.StopContainer, Start: containers.StartContainer}
 }
 
-func provideProjectModule(p projectModuleParams) (*project.Module, error) {
-	module := project.New(project.ModuleParams{
+func provideGitRepositoryService(p gitRepositoryServiceParams) *gitrepoInternal.GitRepositoryService {
+	return gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
+		DB:                    p.DB,
+		WorkDir:               p.Config.GitWorkDir,
+		EventService:          p.EventService,
+		SettingsService:       p.SettingsService,
+		CheckRemoteReferences: p.LocalEnvironment.CheckGitRepositoryReferences,
+		QueueSync: func(ctx context.Context) {
+			p.LocalEnvironment.QueueRemoteSync(ctx, "git repositories", p.LocalEnvironment.SyncRepositoriesToEnvironment)
+		},
+	})
+}
+
+func provideProjectModule(p projectModuleParams) (*projectInternal.Module, error) {
+	module := projectInternal.New(projectInternal.ModuleParams{
 		Service:  p.Service,
 		Activity: p.Activity,
-		Transfer: project.TransferDependencies{
+		Transfer: projectInternal.TransferDependencies{
 			Transport:        p.Transport,
 			Tunnels:          p.Tunnels,
 			Backups:          p.Backups,
@@ -236,7 +271,7 @@ func provideProjectModule(p projectModuleParams) (*project.Module, error) {
 			CreateVolume:     p.Volumes.CreateVolume,
 			CreateNetwork:    p.Networks.CreateNetwork,
 		},
-		Backups: project.BackupDependencies{
+		Backups: projectInternal.BackupDependencies{
 			Ctx:            p.Ctx,
 			Scheduler:      p.Scheduler,
 			Admission:      p.Admission,
@@ -248,6 +283,7 @@ func provideProjectModule(p projectModuleParams) (*project.Module, error) {
 			S3Destinations: p.S3Destinations,
 			LockVolumes:    p.Volumes.LockVolumes,
 		},
+		StopVolumeHelper: p.Volumes.StopHelper,
 	})
 	if err := module.RegisterWorkflows(p.Engine); err != nil {
 		return nil, err
@@ -275,7 +311,7 @@ func provideActorRuntime(p actorRuntimeParams) (*francis.Runtime, error) {
 	return runtime, nil
 }
 
-func provideRunCoordinator(runtime *francis.Runtime, store *kv.KVService, cfg *config.Config) (*runs.Coordinator, error) {
+func provideRunCoordinator(runtime *francis.Runtime, store *kvInternal.KVService, cfg *config.Config) (*runs.Coordinator, error) {
 	coordinator := runs.New(store, runtime.Service(), cfg.GetLocation())
 	if err := coordinator.Register(runtime); err != nil {
 		return nil, err
@@ -375,8 +411,22 @@ func provideWithWorkflows[P any, S workflowRegistrar](ctor func(P) S) func(P, *f
 	}
 }
 
-func provideUpdaterService(p updater.UpdaterServiceParams, engine *flow.Engine) (*updater.UpdaterService, error) {
-	service, err := updater.NewUpdaterService(p)
+func provideAutoPatchJob(p autoPatchJobParams) (*flow.Job, error) {
+	if err := p.Images.RegisterWorkflows(p.Engine, p.Updater.DeployPatches); err != nil {
+		return nil, err
+	}
+	return scheduler.NewAutoPatchJob(p.Engine, p.Images, p.Settings, p.Docker), nil
+}
+
+func provideProviderRefreshJob(engine *flow.Engine, variables *variableInternal.VariableService, settings *settingsInternal.SettingsService) (*flow.Job, error) {
+	if err := variables.RegisterWorkflows(engine); err != nil {
+		return nil, err
+	}
+	return scheduler.NewProviderRefreshJob(engine, variables, settings), nil
+}
+
+func provideUpdaterService(p updaterInternal.UpdaterServiceParams, engine *flow.Engine) (*updaterInternal.UpdaterService, error) {
+	service, err := updaterInternal.NewUpdaterService(p)
 	if err != nil {
 		return nil, err
 	}
@@ -386,8 +436,8 @@ func provideUpdaterService(p updater.UpdaterServiceParams, engine *flow.Engine) 
 	return service, nil
 }
 
-func provideAuthMiddleware(p authMiddlewareParams) *auth.AuthMiddleware {
-	return auth.NewAuthMiddleware(p.AuthService, p.Config).
+func provideAuthMiddleware(p authMiddlewareParams) *authInternal.AuthMiddleware {
+	return authInternal.NewAuthMiddleware(p.AuthService, p.Config).
 		WithApiKeyValidator(p.APIKey).
 		WithEnvironmentAccessTokenResolver(p.Env).
 		WithPermissionResolver(p.LocalRole)
@@ -422,8 +472,8 @@ func provideFilesystemWatcherJob(p filesystemWatcherJobParams) (
 	return job, nil
 }
 
-func provideImageUpdateService(lc fx.Lifecycle, p imageupdate.ImageUpdateServiceParams, engine *flow.Engine) (*imageupdate.ImageUpdateService, error) {
-	service := imageupdate.NewImageUpdateService(p)
+func provideImageUpdateService(lc fx.Lifecycle, p imageupdateInternal.ImageUpdateServiceParams, engine *flow.Engine) (*imageupdateInternal.ImageUpdateService, error) {
+	service := imageupdateInternal.NewImageUpdateService(p)
 	if err := service.RegisterWorkflows(engine); err != nil {
 		return nil, err
 	}
@@ -431,8 +481,8 @@ func provideImageUpdateService(lc fx.Lifecycle, p imageupdate.ImageUpdateService
 	return service, nil
 }
 
-func provideVolumeService(lc fx.Lifecycle, p volume.VolumeServiceParams, engine *flow.Engine) (*volume.VolumeService, error) {
-	service := volume.NewVolumeService(p)
+func provideVolumeService(lc fx.Lifecycle, p volumeInternal.VolumeServiceParams, engine *flow.Engine) (*volumeInternal.VolumeService, error) {
+	service := volumeInternal.NewVolumeService(p)
 	if err := service.RegisterWorkflows(engine); err != nil {
 		return nil, err
 	}
@@ -446,12 +496,12 @@ func provideVolumeService(lc fx.Lifecycle, p volume.VolumeServiceParams, engine 
 }
 
 func provideSystemService(
-	p system.SystemServiceParams,
-	environments *environment.EnvironmentService,
+	p systemInternal.SystemServiceParams,
+	environments *environmentInternal.EnvironmentService,
 	engine *flow.Engine,
-	roles *role.RoleService,
-) (*system.SystemService, error) {
-	service := system.NewSystemService(p)
+	roles *roleInternal.RoleService,
+) (*systemInternal.SystemService, error) {
+	service := systemInternal.NewSystemService(p)
 	if err := service.RegisterWorkflows(engine, environments, roles); err != nil {
 		return nil, err
 	}

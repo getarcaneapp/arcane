@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/types/v3"
 )
@@ -290,6 +290,26 @@ func TestNtfyNotificationMessagesVisualLayout(t *testing.T) {
 			},
 			notContains: []string{
 				"Container Auto-Healed",
+				"Status:",
+			},
+		},
+		{
+			name: "container event",
+			build: func() string {
+				return BuildContainerEventNotificationMessage(
+					MessageFormatNtfyMarkdown,
+					"Local Docker",
+					"jellyfin",
+					"Container Out of Memory",
+					"Killed after reaching its memory limit.",
+				)
+			},
+			contains: []string{
+				"🐳 **jellyfin**",
+				"⚠️ Killed after reaching its memory limit.",
+			},
+			notContains: []string{
+				"Container Out of Memory",
 				"Status:",
 			},
 		},

@@ -21,6 +21,11 @@ type (
 		appCtx  context.Context
 	}
 
+	OptionsInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		ProjectID     string `path:"projectId" doc:"Project ID"`
+	}
+
 	ListInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`
@@ -55,6 +60,14 @@ type (
 
 func NewHandler(service *Service, appCtx context.Context) *Handler {
 	return &Handler{service: service, appCtx: appCtx}
+}
+
+func (h *Handler) Options(ctx context.Context, input *OptionsInput) (*handlerutil.Out[types.ProjectExportOptions], error) {
+	options, err := h.service.Options(ctx, input.ProjectID)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
+	}
+	return &handlerutil.Out[types.ProjectExportOptions]{Body: types.ApiResponse[types.ProjectExportOptions]{Success: true, Data: options}}, nil
 }
 
 func (h *Handler) List(ctx context.Context, input *ListInput) (*handlerutil.Page[types.ProjectBackup], error) {

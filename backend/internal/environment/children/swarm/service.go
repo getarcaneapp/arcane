@@ -8,19 +8,19 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/samber/mo"
+	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
-		apiKeys *apikey.ApiKeyService
+		apiKeys *apikeyInternal.ApiKeyService
 	}
 )
 
-func New(apiKeys *apikey.ApiKeyService) *Service {
+func New(apiKeys *apikeyInternal.ApiKeyService) *Service {
 	return &Service{apiKeys: apiKeys}
 }
 
@@ -76,14 +76,14 @@ func (s *Service) RotateApiKey(
 	if linkErr := link(ctx, apiKeyDto.ID, apiKeyDto.Key); linkErr != nil {
 		// The new key was never linked; remove it so a failed rotation does
 		// not leave an orphaned valid credential behind.
-		if delErr := s.apiKeys.DeleteApiKey(ctx, apiKeyDto.ID); delErr != nil && !errors.Is(delErr, apikey.ErrApiKeyNotFound) {
+		if delErr := s.apiKeys.DeleteApiKey(ctx, apiKeyDto.ID); delErr != nil && !errors.Is(delErr, apikeyInternal.ErrApiKeyNotFound) {
 			slog.ErrorContext(ctx, "Failed to clean up unlinked environment API key", "environmentId", environmentID, "error", delErr.Error())
 		}
 		return "", linkErr
 	}
 
-	if mo.PointerToOption(previousApiKeyID).OrElse(apiKeyDto.ID) != apiKeyDto.ID {
-		if deleteApiKeyErr := s.apiKeys.DeleteApiKey(ctx, *previousApiKeyID); deleteApiKeyErr != nil && !errors.Is(deleteApiKeyErr, apikey.ErrApiKeyNotFound) {
+	if kit.PointerToOption(previousApiKeyID).OrElse(apiKeyDto.ID) != apiKeyDto.ID {
+		if deleteApiKeyErr := s.apiKeys.DeleteApiKey(ctx, *previousApiKeyID); deleteApiKeyErr != nil && !errors.Is(deleteApiKeyErr, apikeyInternal.ErrApiKeyNotFound) {
 			slog.ErrorContext(ctx, "Failed to delete previous environment API key; the old key remains valid until deleted manually", "environmentId", environmentID, "error", deleteApiKeyErr.Error())
 		}
 	}

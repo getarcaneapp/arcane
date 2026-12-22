@@ -5,7 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/podman/children/kube"
 	"getarcane.dev/arcane/v3/internal/podman/children/pods"
 	"getarcane.dev/arcane/v3/internal/podman/children/quadlets"
@@ -17,7 +17,7 @@ import (
 type (
 	Module struct {
 		service *Service
-		event   *event.EventService
+		event   *eventInternal.EventService
 	}
 )
 
@@ -26,7 +26,7 @@ const (
 	podmanTag  = "Podman"
 )
 
-func New(service *Service, eventService *event.EventService) *Module {
+func New(service *Service, eventService *eventInternal.EventService) *Module {
 	return &Module{service: service, event: eventService}
 }
 

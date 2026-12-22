@@ -1,9 +1,11 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -16,13 +18,14 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/consts"
 	"github.com/compose-spec/compose-go/v2/dotenv"
+	"github.com/docker/cli/pkg/kvfile"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -91,6 +94,8 @@ const (
 )
 
 var (
+	ErrValidationEnvRestore = errors.New("restore env file after compose validation")
+
 	// ReservedRootEnvFiles are the project-root env files the override merge owns; git never writes them raw.
 	ReservedRootEnvFiles = []string{EffectiveEnvFileName, GitSourceEnvFileName, OverrideEnvFileName, GlobalEnvFileName}
 
@@ -103,7 +108,26 @@ var (
 	processEnvAllowlist = []string{"TZ", "LANG", "LANGUAGE", "LC_ALL"}
 
 	envKeyLineRegex = regexp.MustCompile(`^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_.-]*)(\s*=)(.*)$`)
+	EnvKeyPattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
+
+// Compose CLI registers env_file `format: raw` in its cmd package, which Arcane doesn't import.
+func init() {
+	dotenv.RegisterFormat("raw", parseRawEnvFile)
+}
+
+// parseRawEnvFile mirrors docker compose's rawEnv: docker run --env-file parsing, no interpolation.
+func parseRawEnvFile(r io.Reader, filename string, vars map[string]string, lookup func(key string) (string, bool)) error {
+	lines, err := kvfile.ParseFromReader(r, lookup)
+	if err != nil {
+		return fmt.Errorf("failed to parse env_file %s: %w", filename, err)
+	}
+	for _, line := range lines {
+		key, value, _ := strings.Cut(line, "=")
+		vars[key] = value
+	}
+	return nil
+}
 
 func NewEnvLoader(projectsDir, workdir string, autoInjectEnv bool) *EnvLoader {
 	return &EnvLoader{
@@ -127,12 +151,9 @@ func (l *EnvLoader) LoadEnvironment(ctx context.Context) (envMap, injectionVars 
 	envMap = allowedProcessEnv()
 	injectionVars = make(EnvMap)
 
-	if strings.TrimSpace(l.projectsDir) != "" {
-		globalEnvPath := filepath.Join(l.projectsDir, GlobalEnvFileName)
-		if loadAndMergeGlobalEnvErr := l.loadAndMergeGlobalEnv(ctx, globalEnvPath, envMap, injectionVars); loadAndMergeGlobalEnvErr != nil && !errors.Is(loadAndMergeGlobalEnvErr, os.ErrNotExist) {
-			slog.WarnContext(ctx, "Failed to load global env", "path", globalEnvPath, "error", loadAndMergeGlobalEnvErr)
-		}
-	}
+	// mergeGlobalEnv adds the global variables of projectsDir and in-memory provider secrets to envMap,
+	// and to injectionVars except the arcane:noinject ones.
+	mergeGlobalEnv(ctx, l.projectsDir, envMap, injectionVars)
 
 	// COMPOSE_DISABLE_ENV_FILE skips the project .env entirely, as `docker
 	// compose` does. It is read from the sources merged so far — in practice
@@ -185,24 +206,32 @@ func (l *EnvLoader) mergeComposeEnvFiles(ctx context.Context, envMap, injectionV
 	mergeComposeEnvFiles(ctx, l.workdir, envMap, parse, onMerged)
 }
 
-func (l *EnvLoader) loadAndMergeGlobalEnv(ctx context.Context, path string, envMap, injectionVars EnvMap) error {
-	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, path, path, envMap)
+// mergeGlobalEnv adds the global variables of projectsDir and in-memory runtime variables to envMap,
+// and to injectionVars except the arcane:noinject ones.
+func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVars EnvMap) {
+	mergeRuntimeGlobalEnv(envMap, injectionVars)
+	if strings.TrimSpace(projectsDir) == "" {
+		return
+	}
+	path := filepath.Join(projectsDir, GlobalEnvFileName)
+	key := path + "\x00" + strconv.FormatUint(kit.Fingerprint(envMap), 16)
+	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, key, path, envMap)
 	if err != nil {
-		return err
+		slog.WarnContext(ctx, "Failed to load global env", "path", path, "error", err)
+		return
 	}
 	if !entry.exists {
-		return os.ErrNotExist
+		return
 	}
 
 	for k, v := range entry.values {
 		envMap[k] = v
-		if !entry.noInjectKeys[k] {
+		if injectionVars != nil && !entry.noInjectKeys[k] {
 			injectionVars[k] = v
 		}
 	}
 
 	slog.DebugContext(ctx, "Merged global env into environment map", "totalEnvCount", len(envMap))
-	return nil
 }
 
 func (l *EnvLoader) loadAndMergeProjectEnv(ctx context.Context, path string, envMap, injectionVars EnvMap) error {
@@ -235,7 +264,7 @@ func loadCachedEnvFile(ctx context.Context, envCache *cache.Cache[string, envFil
 	}
 
 	entry, found, err := envCache.GetOrLoad(key, func(string) (envFileCacheEntry, bool, error) {
-		info, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		info, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return envFileCacheEntry{path: path}, true, nil
@@ -273,7 +302,7 @@ func loadCachedEnvFile(ctx context.Context, envCache *cache.Cache[string, envFil
 }
 
 func validEnvFileCacheEntry(ctx context.Context, entry envFileCacheEntry) bool {
-	info, err := acfs.Host{}.Stat(ctx, entry.path, acfstypes.StatOptions{FollowFinal: true})
+	info, err := acfs.Host{}.Stat(ctx, entry.path, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return !entry.exists && errors.Is(err, os.ErrNotExist)
 	}
@@ -322,7 +351,7 @@ func ParseNoInjectDirectives(content string) map[string]bool {
 }
 
 func ParseProjectEnvFile(ctx context.Context, path string, contextEnv EnvMap) (EnvMap, error) {
-	info, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+	info, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 	if err != nil || info.IsDirectory {
 		return nil, nil //nolint:nilerr // missing .env is not an error
 	}
@@ -368,12 +397,8 @@ func WithTransientValidationEnvFile(ctx context.Context, projectPath string, eff
 		if effectiveEnvContent != nil {
 			content = *effectiveEnvContent
 		}
-		if writeErr := WriteProjectFile(ctx, projectPath, projectPath, ".env", content); writeErr != nil {
-			return fmt.Errorf("prepare env file for compose validation: %w", writeErr)
-		}
-
+		// An in-place write can truncate .env even when it returns an error.
 		defer func() {
-			// The restore must survive a cancelled request, or the unsaved .env stays on disk.
 			restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
 			var restoreErr error
@@ -381,13 +406,22 @@ func WithTransientValidationEnvFile(ctx context.Context, projectPath string, eff
 			case originalExists:
 				restoreErr = WriteProjectFile(restoreCtx, projectPath, projectPath, ".env", string(originalContent))
 			default:
-				restoreErr = acfs.Root{Path: projectPath}.Remove(restoreCtx, "/.env")
+				// A dangling symlink also reads as missing; never remove it on write failure.
+				root := acfs.Root{Path: projectPath}
+				entry, statErr := root.Stat(restoreCtx, "/.env", acfs.StatOptions{})
+				restoreErr = statErr
+				if statErr == nil && os.FileMode(entry.UnixMode).IsRegular() {
+					restoreErr = root.Remove(restoreCtx, "/.env")
+				}
 			}
 
-			if restoreErr != nil && !errors.Is(restoreErr, os.ErrNotExist) {
-				err = errors.Join(err, fmt.Errorf("restore env file after compose validation: %w", restoreErr))
+			if restoreErr != nil && (originalExists || !errors.Is(restoreErr, os.ErrNotExist)) {
+				err = errors.Join(err, fmt.Errorf("%w: %w", ErrValidationEnvRestore, restoreErr))
 			}
 		}()
+		if writeErr := WriteProjectFile(ctx, projectPath, projectPath, ".env", content); writeErr != nil {
+			return fmt.Errorf("prepare env file for compose validation: %w", writeErr)
+		}
 	}
 
 	if run == nil {
@@ -679,7 +713,7 @@ func WriteManagedEnvFile(ctx context.Context, projectsDirectory, projectPath, fi
 
 	switch fileName {
 	case EffectiveEnvFileName:
-		entry, statErr := acfs.Host{}.Stat(ctx, filepath.Join(projectPath, EffectiveEnvFileName), acfstypes.StatOptions{})
+		entry, statErr := acfs.Host{}.Stat(ctx, filepath.Join(projectPath, EffectiveEnvFileName), acfs.StatOptions{})
 		if strings.TrimSpace(content) == "" && (statErr != nil || !entry.IsSymlink) {
 			return RemoveProjectFile(ctx, projectsDirectory, projectPath, EffectiveEnvFileName)
 		}
@@ -766,7 +800,7 @@ func ParseComposeEnvOptions(ctx context.Context, workdir string, env EnvMap) (Co
 	}
 
 	for _, entry := range ComposeEnvFileEntriesFromEnv(env) {
-		resolved, resErr := ResolvePathWithinDir(workdir, entry)
+		resolved, resErr := paths.ResolvePathWithinDir(workdir, entry)
 		if resErr != nil {
 			return ComposeEnvOptions{}, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_ENV_FILES entry %q: %w", entry, resErr))
 		}
@@ -789,9 +823,11 @@ func ParseComposeEnvOptions(ctx context.Context, workdir string, env EnvMap) (Co
 
 func ComposeFileEnvSelection(ctx context.Context, projectsDir, dir string) ([]string, error) {
 	envMap := make(EnvMap)
+	mergeRuntimeGlobalEnv(envMap, nil)
 	if strings.TrimSpace(projectsDir) != "" {
 		globalEnvPath := filepath.Join(projectsDir, GlobalEnvFileName)
-		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, globalEnvPath+"\x00compose-file-selection", globalEnvPath, envMap)
+		key := strings.Join([]string{globalEnvPath, "compose-file-selection", strconv.FormatUint(kit.Fingerprint(envMap), 16)}, "\x00")
+		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, key, globalEnvPath, envMap)
 		if err != nil {
 			return nil, err
 		}
@@ -830,12 +866,41 @@ func ComposeFileEntriesFromEnv(env EnvMap) []string {
 		return nil
 	}
 
-	separator := defaultComposePathSeparator
-	if custom := strings.TrimSpace(env[consts.ComposePathSeparator]); custom != "" {
-		separator = custom
-	}
-
+	separator := cmp.Or(strings.TrimSpace(env[consts.ComposePathSeparator]), defaultComposePathSeparator)
 	return kit.TrimNonEmpty(strings.Split(raw, separator))
+}
+
+// SelectSyncOverride keeps explicit COMPOSE_FILE layers and excludes competing auto-discovered files.
+func SelectSyncOverride(content *string, base, override string) (*string, []string, error) {
+	env, err := ParseProjectEnvContent(kit.FromPtr(content), nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := ComposeFileEntriesFromEnv(env)
+	listed := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		listed[filepath.Clean(entry)] = true
+	}
+	// The selected file is added separately, even when it lives outside the walked directory.
+	excluded := slices.DeleteFunc(slices.Clone(ComposeOverrideFileCandidates), func(name string) bool {
+		return name != override && listed[name]
+	})
+	if len(entries) == 0 {
+		if slices.Contains(ComposeFileCandidates, base) {
+			return content, excluded, nil
+		}
+		entries = []string{base}
+	}
+	if listed[override] {
+		return content, excluded, nil
+	}
+	separator := cmp.Or(strings.TrimSpace(env[consts.ComposePathSeparator]), defaultComposePathSeparator)
+	selection := formatEnvMap(EnvMap{consts.ComposeFilePath: strings.Join(append(entries, override), separator)})
+	merged, err := BuildEffectiveEnvContent(kit.FromPtr(content), selection, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &merged, excluded, nil
 }
 
 func ComposeEnvFileEntriesFromEnv(env EnvMap) []string {
@@ -859,25 +924,18 @@ func resolveComposeFileSelection(ctx context.Context, workdir string, env EnvMap
 
 	files := make([]string, 0, len(entries))
 	for i, entry := range entries {
-		if filepath.IsAbs(entry) {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
+		var resolved string
+		var resErr error
+		if i == 0 {
+			resolved, resErr = resolveFirstComposeFilePath(absWorkdir, entry)
+		} else {
+			resolved, resErr = resolveComposeFilePath(absWorkdir, entry)
 		}
-
-		resolved, resErr := ResolvePathWithinDir(absWorkdir, entry)
 		if resErr != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, resErr))
+			return nil, resErr
 		}
-
-		if i == 0 && filepath.Dir(resolved) != absWorkdir {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("the first COMPOSE_FILE entry %q must be in the project directory", entry))
-		}
-
-		info, statErr := acfs.Host{}.Stat(ctx, resolved, acfstypes.StatOptions{FollowFinal: true})
-		if statErr != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, statErr))
-		}
-		if info.IsDirectory {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q is a directory", entry))
+		if statErr := statComposeFileEntry(ctx, resolved, entry); statErr != nil {
+			return nil, statErr
 		}
 
 		files = append(files, resolved)
@@ -886,14 +944,48 @@ func resolveComposeFileSelection(ctx context.Context, workdir string, env EnvMap
 	return files, nil
 }
 
+func resolveComposeFilePath(absWorkdir, entry string) (string, error) {
+	if filepath.IsAbs(entry) {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
+	}
+
+	resolved, err := paths.ResolvePathWithinDir(absWorkdir, entry)
+	if err != nil {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
+	}
+	return resolved, nil
+}
+
+func resolveFirstComposeFilePath(absWorkdir, entry string) (string, error) {
+	resolved, err := resolveComposeFilePath(absWorkdir, entry)
+	if err != nil {
+		return "", err
+	}
+	if resolved == absWorkdir || filepath.Dir(resolved) != absWorkdir {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("the first COMPOSE_FILE entry %q must be in the project directory", entry))
+	}
+	return resolved, nil
+}
+
+func statComposeFileEntry(ctx context.Context, resolved, entry string) error {
+	info, err := acfs.Host{}.Stat(ctx, resolved, acfs.StatOptions{FollowFinal: true})
+	if err != nil {
+		return common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
+	}
+	if info.IsDirectory {
+		return common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q is a directory", entry))
+	}
+	return nil
+}
+
 func mergeComposeEnvFiles(ctx context.Context, workdir string, envMap EnvMap, parse func(ctx context.Context, path string, contextEnv EnvMap) (EnvMap, error), onMerged func(values EnvMap)) {
 	for _, entry := range ComposeEnvFileEntriesFromEnv(envMap) {
-		resolved, err := ResolvePathWithinDir(workdir, entry)
+		resolved, err := paths.ResolvePathWithinDir(workdir, entry)
 		if err != nil {
 			slog.WarnContext(ctx, "skipping COMPOSE_ENV_FILES entry outside project directory", "entry", entry, "error", err)
 			continue
 		}
-		if _, statErr := (acfs.Host{}).Stat(ctx, resolved, acfstypes.StatOptions{FollowFinal: true}); statErr != nil {
+		if _, statErr := (acfs.Host{}).Stat(ctx, resolved, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 			slog.WarnContext(ctx, "COMPOSE_ENV_FILES entry not found", "path", resolved, "error", statErr)
 			continue
 		}

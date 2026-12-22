@@ -9,22 +9,22 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/resources"
 	"getarcane.dev/types/v3"
 )
 
 const testSVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`
 
-func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesService, *settings.SettingsService) {
+func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesService, *settingsInternal.SettingsService) {
 	t.Helper()
 	original := config.Version
 	config.Version = version
@@ -32,13 +32,14 @@ func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesServi
 
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}, &CustomImage{}))
+	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}, &CustomImage{}))
 	db := &database.DB{DB: gdb}
-	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
@@ -56,12 +57,16 @@ func readEmbedded(t *testing.T, name string) []byte {
 func encodePNG(t *testing.T, width, height int) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	require.NoError(t, png.Encode(&out, image.NewNRGBA(image.Rect(0, 0, width, height))))
+	// A zero stride reuses one transparent row for every scanline.
+	require.NoError(t, png.Encode(&out, &image.NRGBA{
+		Pix:  make([]byte, 4*width),
+		Rect: image.Rect(0, 0, width, height),
+	}))
 	return out.Bytes()
 }
 
-func publicSettingValue(settingsSvc *settings.SettingsService, key string) (string, bool) {
-	snapshot := settingsSvc.SettingsSnapshot(settings.SettingVisibilityPublic)
+func publicSettingValue(settingsSvc *settingsInternal.SettingsService, key string) (string, bool) {
+	snapshot := settingsSvc.SettingsSnapshot(settingsInternal.SettingVisibilityPublic)
 	idx := slices.IndexFunc(snapshot.Settings, func(state types.SettingState) bool {
 		return state.Key == key
 	})

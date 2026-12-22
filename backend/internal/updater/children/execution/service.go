@@ -16,10 +16,10 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/role"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -28,13 +28,14 @@ import (
 type (
 	Dependencies struct {
 		Config           *config.Config
-		Roles            *role.RoleService
+		Roles            *roleInternal.RoleService
 		AcquireUpdate    func(ctx context.Context, ids []string) (context.Context, func(), error)
 		UpdateBusy       error
 		RunUpdate        func(ctx context.Context, containerID, activityID string) (*types.UpdaterResult, error)
 		RecordUpdate     func(ctx context.Context, activityID string, result *types.UpdaterResult, runErr error) types.SchedulerOutcome
 		FreezeContainer  func(ctx context.Context, containerID string) (*types.FrozenUpdateTarget, error)
 		ConfirmTarget    func(ctx context.Context, target types.FrozenUpdateTarget) (bool, bool, error)
+		SelfUpdating     func(ctx context.Context) bool
 		ResumeTarget     func(ctx context.Context, target types.FrozenUpdateTarget) (types.FrozenUpdateTarget, bool, error)
 		WithFrozenTarget func(ctx context.Context, target *types.FrozenUpdateTarget, persist func() error) context.Context
 	}
@@ -46,9 +47,10 @@ type (
 	}
 
 	updateInput struct {
-		ContainerID string `json:"containerId"`
-		UserID      string `json:"userId,omitempty"`
-		KeyID       string `json:"keyId,omitempty"`
+		AgentPermissions *authz.ForwardedPermissions `json:"agentPermissions,omitempty"`
+		ContainerID      string                      `json:"containerId"`
+		UserID           string                      `json:"userId,omitempty"`
+		KeyID            string                      `json:"keyId,omitempty"`
 	}
 )
 
@@ -63,7 +65,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 		Fingerprint: "1b1bad80429a7061e5541b6fa57eb43b187046c3987bec83ea39f0496589ccf8",
 		Concurrency: 4,
 		Timeout:     2 * time.Hour,
-		Activity: activitylib.StartRequest{
+		Activity: activity.StartRequest{
 			Type:          types.ActivityTypeAutoUpdate,
 			EnvironmentID: "0",
 			Queue:         true,
@@ -83,13 +85,23 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 	return err
 }
 
-func (s *Service) Submit(ctx context.Context, containerID string, activity activitylib.StartRequest) (string, error) {
+func (s *Service) Submit(ctx context.Context, containerID string, start activity.StartRequest) (string, error) {
 	user, _ := handlerutil.CurrentUserFromContext(ctx)
+	var forwarded *authz.ForwardedPermissions
+	if kit.FromPtr(user).ID == "agent" && s.deps.Config.AgentEnabled {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if permissions.IsGlobalAdmin() {
+			forwarded = &authz.ForwardedPermissions{GlobalAdmin: true}
+		} else {
+			forwarded = new(permissions.ForwardedPermissions(types.LocalDockerEnvironmentID))
+		}
+	}
 	return s.flow.Submit(ctx, s.workflow, updateInput{
-		ContainerID: containerID,
-		UserID:      kit.FromPtr(user).ID,
-		KeyID:       kit.As(ctx.Value(middleware.ContextKeyApiKeyID), ""),
-	}, activity)
+		AgentPermissions: forwarded,
+		ContainerID:      containerID,
+		UserID:           kit.FromPtr(user).ID,
+		KeyID:            kit.As(ctx.Value(middleware.ContextKeyApiKeyID), ""),
+	}, start)
 }
 
 func (s *Service) update(ctx context.Context, t flow.Task) (any, error) {
@@ -109,11 +121,15 @@ func (s *Service) update(ctx context.Context, t flow.Task) (any, error) {
 	failed := func(reason string) types.SchedulerOutcome {
 		return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: reason}
 	}
-	if input.UserID != "" && (!s.deps.Config.AgentEnabled || input.UserID != "agent" || input.KeyID != "") {
+	if input.UserID == "agent" && s.deps.Config.AgentEnabled && input.KeyID == "" {
+		permissions := kit.FromPtr(input.AgentPermissions).PermissionSet(types.LocalDockerEnvironmentID)
+		ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions)
+	} else if input.UserID != "" {
 		permissions, permissionsErr := s.deps.Roles.ResolveExecutionPermissions(ctx, input.UserID, input.KeyID)
 		if permissionsErr != nil || !permissions.Allows(authz.PermImageUpdatesApply, "0") {
 			return failed("requesting user no longer has permission to update containers"), nil
 		}
+		ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions)
 	}
 
 	var target types.FrozenUpdateTarget
@@ -185,7 +201,8 @@ func (s *Service) update(ctx context.Context, t flow.Task) (any, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if runErr == nil && target.DesiredImageRef != "" && result != nil && result.Updated > 0 {
+	// A self-update only starts the upgrader, which replaces the container after this run returns.
+	if runErr == nil && target.DesiredImageRef != "" && result != nil && result.Updated > 0 && !s.deps.SelfUpdating(ctx) {
 		confirmed, _, confirmErr := s.deps.ConfirmTarget(ctx, target)
 		if confirmErr != nil {
 			return nil, confirmErr

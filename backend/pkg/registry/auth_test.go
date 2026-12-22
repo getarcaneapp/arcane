@@ -3,9 +3,10 @@ package registry
 import (
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSplitRegistryURL(t *testing.T) {

@@ -8,6 +8,7 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { CalendarIcon, ContainersIcon, InspectIcon, TrashIcon } from '#lib/icons/index.js';
@@ -70,8 +71,9 @@
 	<a
 		class="font-medium hover:underline"
 		href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
-		>{item.name}</a
 	>
+		{item.name}
+	</a>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: PodRow })}
@@ -132,7 +134,9 @@
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>
-		{@const allowedActions = lifecycleActions.filter((action) => hasPermission(podActionPermissions[action], item.environmentId))}
+		{const allowedActions = $derived(
+			lifecycleActions.filter((action) => hasPermission(podActionPermissions[action], item.environmentId))
+		)}
 		{#if allowedActions.length > 0}
 			<DropdownMenu.Separator />
 			{#each allowedActions as action (action)}
@@ -162,4 +166,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={PodMobileCard}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={ContainersIcon} title={m.no_pods_yet()} description={m.podman_pods_subtitle()} />
+	{/snippet}
+</ArcaneTable>

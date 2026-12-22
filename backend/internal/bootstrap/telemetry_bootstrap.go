@@ -24,7 +24,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/telemetry"
+	telemetryInternal "getarcane.dev/arcane/v3/internal/telemetry"
 )
 
 type (
@@ -50,7 +50,7 @@ var (
 
 func setupTelemetry(ctx context.Context, cfg *config.Config, errorLogger *slog.Logger, instanceID string) (*telemetryProviders, error) {
 	tel := &telemetryProviders{}
-	if telemetry.SDKDisabled() {
+	if telemetryInternal.SDKDisabled() {
 		return tel, nil
 	}
 	fail := func(err error) (*telemetryProviders, error) {

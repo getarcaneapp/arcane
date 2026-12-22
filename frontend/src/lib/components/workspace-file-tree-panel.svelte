@@ -4,17 +4,15 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import FileTreeRow from '#lib/components/file-tree-row.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import * as TreeView from '#lib/components/ui/tree-view/index.js';
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import {
-		AlertIcon,
 		ArrowDownIcon,
 		ArrowRightIcon,
 		CreateFileIcon,
@@ -33,20 +31,19 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import {
-		compareWorkspaceFileEntries,
+		compareWorkspaceNames,
+		flattenWorkspaceRows,
+		groupWorkspaceFileEntries,
 		joinWorkspaceFilePath,
 		workspaceFileBasename,
 		workspaceFileParentPath,
 		workspaceFilePathMatches,
 		validateWorkspaceFileName,
-		type WorkspaceDisplayEntry
+		type WorkspaceDisplayEntry,
+		type WorkspaceTreeRow as TreeRow
 	} from '#lib/utils/workspace-files.js';
 
 	type DialogMode = 'create_file' | 'create_folder' | 'rename' | 'move' | 'upload';
-	type TreeRow = WorkspaceDisplayEntry & {
-		depth: number;
-		hasChildren: boolean;
-	};
 	type WorkspaceTreeMenuItem = {
 		id: string;
 		label: string;
@@ -167,7 +164,8 @@
 		if (selectedWorkspaceEntry?.isDirectory) return selectedWorkspaceEntry.relativePath;
 		return workspaceFileParentPath(selectedWorkspacePath);
 	});
-	const rows = $derived.by(() => flattenRows(entries, openFolders));
+	const entriesByParent = $derived(groupWorkspaceFileEntries(entries));
+	const rows = $derived(flattenWorkspaceRows(entriesByParent, openFolders));
 	const hasDirectories = $derived(entries.some((entry) => entry.isDirectory));
 	const canCreateFile = $derived(!!onCreateFile);
 	const canCreateFolder = $derived(!!onCreateFolder);
@@ -218,27 +216,6 @@
 		};
 	}
 
-	function flattenRows(files: WorkspaceDisplayEntry[], folderStates: Record<string, boolean>): TreeRow[] {
-		const byParent = Map.groupBy(files, (entry) => workspaceFileParentPath(entry.relativePath));
-		for (const siblings of byParent.values()) {
-			siblings.sort(compareWorkspaceFileEntries);
-		}
-
-		const result: TreeRow[] = [];
-		const appendRows = (parentPath: string, depth: number) => {
-			for (const entry of byParent.get(parentPath) ?? []) {
-				const hasChildren = (byParent.get(entry.relativePath) ?? []).length > 0;
-				result.push({ ...entry, depth, hasChildren });
-				if (entry.isDirectory && folderStates[entry.relativePath] === true) {
-					appendRows(entry.relativePath, depth + 1);
-				}
-			}
-		};
-
-		appendRows('', 0);
-		return result;
-	}
-
 	function openCreateDialog(mode: Extract<DialogMode, 'create_file' | 'create_folder'>, parentPath = selectedParentPath) {
 		if (disabled) return;
 		dialogMode = mode;
@@ -272,13 +249,8 @@
 		const length = Math.min(aSegments.length, bSegments.length);
 
 		for (let index = 0; index < length; index += 1) {
-			const aSegment = aSegments[index] ?? '';
-			const bSegment = bSegments[index] ?? '';
-			const baseComparison = aSegment.localeCompare(bSegment, undefined, { sensitivity: 'base' });
-			if (baseComparison !== 0) return baseComparison;
-
-			const exactComparison = aSegment.localeCompare(bSegment);
-			if (exactComparison !== 0) return exactComparison;
+			const comparison = compareWorkspaceNames(aSegments[index] ?? '', bSegments[index] ?? '');
+			if (comparison !== 0) return comparison;
 		}
 
 		return aSegments.length - bSegments.length;
@@ -467,7 +439,7 @@
 			return;
 		}
 
-		onRename?.(dialogTargetPath, name);
+		if (joinWorkspaceFilePath(dialogParentPath, name) !== dialogTargetPath) onRename?.(dialogTargetPath, name);
 		dialogOpen = false;
 		return;
 	}
@@ -667,58 +639,43 @@
 		{#if hasHeaderActions}
 			<div class="ml-auto flex items-center gap-0.5">
 				{#if canCreateFile}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<ArcaneButton
-								action="create"
-								size="icon"
-								tone="ghost"
-								class="size-6"
-								icon={CreateFileIcon}
-								showLabel={false}
-								{disabled}
-								customLabel={m.workspace_new_file()}
-								onclick={() => openCreateDialog('create_file')}
-							/>
-						</Tooltip.Trigger>
-						<Tooltip.Content>{m.workspace_new_file()}</Tooltip.Content>
-					</Tooltip.Root>
+					<ArcaneButton
+						action="create"
+						size="icon"
+						tone="ghost"
+						class="size-6"
+						icon={CreateFileIcon}
+						showLabel={false}
+						{disabled}
+						customLabel={m.workspace_new_file()}
+						onclick={() => openCreateDialog('create_file')}
+					/>
 				{/if}
 				{#if canCreateFolder}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<ArcaneButton
-								action="create"
-								size="icon"
-								tone="ghost"
-								class="size-6"
-								icon={CreateFolderIcon}
-								showLabel={false}
-								{disabled}
-								customLabel={m.new_folder()}
-								onclick={() => openCreateDialog('create_folder')}
-							/>
-						</Tooltip.Trigger>
-						<Tooltip.Content>{m.new_folder()}</Tooltip.Content>
-					</Tooltip.Root>
+					<ArcaneButton
+						action="create"
+						size="icon"
+						tone="ghost"
+						class="size-6"
+						icon={CreateFolderIcon}
+						showLabel={false}
+						{disabled}
+						customLabel={m.new_folder()}
+						onclick={() => openCreateDialog('create_folder')}
+					/>
 				{/if}
 				{#if canUpload}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<ArcaneButton
-								action="base"
-								size="icon"
-								tone="ghost"
-								class="size-6"
-								icon={UploadIcon}
-								showLabel={false}
-								{disabled}
-								customLabel={m.upload_file()}
-								onclick={() => openUploadDialog()}
-							/>
-						</Tooltip.Trigger>
-						<Tooltip.Content>{m.upload_file()}</Tooltip.Content>
-					</Tooltip.Root>
+					<ArcaneButton
+						action="base"
+						size="icon"
+						tone="ghost"
+						class="size-6"
+						icon={UploadIcon}
+						showLabel={false}
+						{disabled}
+						customLabel={m.upload_file()}
+						onclick={() => openUploadDialog()}
+					/>
 				{/if}
 			</div>
 		{/if}
@@ -746,7 +703,7 @@
 {/snippet}
 
 {#snippet workspaceRow(row: TreeRow)}
-	{@const menuGroups = workspaceRowMenuGroups(row)}
+	{const menuGroups = $derived(workspaceRowMenuGroups(row))}
 	{#if menuGroups.length > 0}
 		<ContextMenu.Root>
 			<ContextMenu.Trigger class="block select-auto">
@@ -772,7 +729,6 @@
 		checked={selectable && !!isChecked?.(row)}
 		disabled={selectable && !!isSelectionLocked?.(row)}
 		pending={row.pending}
-		pendingLabel={m.common_unsaved_changes()}
 		expandLabel={m.workspace_file_expand_folder({ name: row.name })}
 		collapseLabel={m.workspace_file_collapse_folder({ name: row.name })}
 		onToggle={() => toggleFolder(row.relativePath)}
@@ -790,26 +746,21 @@
 					class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
 				>
 					{#each workspaceRowActions(row).filter((action) => action.id === 'delete') as action (action.id)}
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								<button
-									type="button"
-									class={action.destructive
-										? 'inline-flex size-6 items-center justify-center rounded-md text-destructive hover:bg-destructive/10'
-										: 'inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}
-									aria-label={action.label}
-									disabled={action.disabled}
-									onclick={action.onclick}
-								>
-									<action.icon class="size-3.5" />
-								</button>
-							</Tooltip.Trigger>
-							<Tooltip.Content>{action.tooltip}</Tooltip.Content>
-						</Tooltip.Root>
+						<ArcaneButton
+							action="base"
+							tone="ghost"
+							size="icon"
+							class="size-6 text-destructive! hover:bg-destructive/10"
+							icon={action.icon}
+							customLabel={action.label}
+							title={action.tooltip}
+							disabled={action.disabled}
+							onclick={action.onclick}
+						/>
 					{/each}
 				</div>
 				{#if row.locked || row.isSymlink}
-					<LockIcon class="mx-1 size-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />
+					<LockIcon class="mx-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={lockedLabel} />
 				{/if}
 			{/if}
 		{/snippet}
@@ -843,7 +794,7 @@
 		<span class="min-w-0 flex-1 truncate">{leadingRow.label}</span>
 		{#if leadingRow.locked}
 			<span class="inline-flex size-6 shrink-0 items-center justify-center">
-				<LockIcon class="size-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />
+				<LockIcon class="size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={lockedLabel} />
 			</span>
 		{/if}
 	</button>
@@ -864,7 +815,7 @@
 {/snippet}
 
 {#snippet workspaceTree()}
-	{@const rootGroups = [createMenuItems(''), rootMenuItems].filter((group) => group.length > 0)}
+	{const rootGroups = $derived([createMenuItems(''), rootMenuItems].filter((group) => group.length > 0))}
 	{#if rootGroups.length > 0}
 		<ContextMenu.Root>
 			<ContextMenu.Trigger class="block min-h-0 flex-1 overflow-auto select-auto" bind:ref={treeScrollElement}>
@@ -1022,19 +973,9 @@
 	{#if readOnlyMessage}
 		<div class="px-2 pb-2 text-xs text-muted-foreground">{readOnlyMessage}</div>
 	{/if}
-	<svelte:boundary>
+	<RetryBoundary fallbackClass="p-2">
 		{@render workspaceTree()}
-
-		{#snippet failed(_renderError: unknown, reset: () => void)}
-			<div class="p-2">
-				<Alert.Root variant="destructive" icon={AlertIcon} heading={m.error_generic()}>
-					<div class="mt-3">
-						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={reset} />
-					</div>
-				</Alert.Root>
-			</div>
-		{/snippet}
-	</svelte:boundary>
+	</RetryBoundary>
 </div>
 
 {@render workspaceDialog()}

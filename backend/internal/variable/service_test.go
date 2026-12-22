@@ -10,21 +10,27 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/crypto"
 
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/variable/children/provider"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -33,6 +39,7 @@ import (
 type (
 	variableTestRemoteProxy struct {
 		proxyJSON func(ctx context.Context, envID, method, path string, body []byte, out any) error
+		ids       []string
 	}
 
 	capturedVariableSyncRequest struct {
@@ -43,13 +50,13 @@ type (
 	}
 )
 
-func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
@@ -57,7 +64,7 @@ func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *da
 	return svc, err
 }
 
-func setupVariableServiceTest(t *testing.T, environments environment.RemoteProxy) (*VariableService, *database.DB, string) {
+func setupVariableServiceTest(t *testing.T, environments environmentInternal.RemoteProxy) (*VariableService, *database.DB, string) {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
@@ -65,9 +72,10 @@ func setupVariableServiceTest(t *testing.T, environments environment.RemoteProxy
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&GlobalVariable{},
-		&environment.Environment{},
-		&kv.KVEntry{},
-		&settings.SettingVariable{},
+		&provider.Provider{},
+		&environmentInternal.Environment{},
+		&kvInternal.KVEntry{},
+		&settingsInternal.SettingVariable{},
 	))
 
 	sqlDB, err := db.DB()
@@ -86,19 +94,22 @@ func setupVariableServiceTest(t *testing.T, environments environment.RemoteProxy
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.UpdateSetting(t.Context(), "projectsDirectory", projectsDir))
 
+	createVariableTestEnvironment(t, dbWrap, "0")
+	t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
 	service := NewVariableService(VariableServiceParams{
 		DB:              dbWrap,
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), dbWrap, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
 		Environments:    environments,
 		Tunnels:         agent.NewTunnelRegistry(),
 		SettingsService: settingsSvc,
-		KVService:       kv.NewKVService(dbWrap),
+		KVService:       kvInternal.NewKVService(dbWrap),
 	})
 	return service, dbWrap, projectsDir
 }
 
 func createVariableTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:      id,
 		Name:    "env-" + id,
 		ApiUrl:  "http://env-" + id,
@@ -207,13 +218,20 @@ func TestResolveEffectiveVariables_EnvScopedOverridesAllEnv(t *testing.T) {
 	})
 	require.ErrorIs(t, err, common.ErrGlobalVariableScopeRequired, "expected GlobalVariableScopeRequiredError, got %v", err)
 
-	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
+	load := service.batchLoader()
+	forA, err := service.resolveEffectiveVariables(ctx, "env-a", load)
 	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "eu-west", NoInject: true}}, forA)
+	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "REGION", Value: "eu-west", NoInject: true},
+	}, forA.Variables)
 
-	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
+	forB, err := service.resolveEffectiveVariables(ctx, "env-b", load)
 	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "default", NoInject: true}}, forB)
+	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "REGION", Value: "default", NoInject: true},
+	}, forB.Variables)
 }
 
 func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T) {
@@ -239,19 +257,22 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
+	load := service.batchLoader()
+	forA, err := service.resolveEffectiveVariables(ctx, "env-a", load)
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "Europe/Paris", NoInject: true},
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
-	}, forA)
+		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true, InMemory: true},
+	}, forA.Variables)
 
-	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
+	forB, err := service.resolveEffectiveVariables(ctx, "env-b", load)
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "UTC"},
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
-	}, forB)
+		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true, InMemory: true},
+	}, forB.Variables)
 }
 
 func TestUpdateVariable_InjectIntoContainersKeptUnlessSubmitted(t *testing.T) {
@@ -302,7 +323,7 @@ func TestReadLocalEnvFile_ReportsNoInjectMarks(t *testing.T) {
 		{Key: "TZ", Value: "UTC"},
 	}
 
-	require.NoError(t, service.WriteLocalEnvFile(ctx, vars))
+	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: vars}))
 
 	read, err := service.ReadLocalEnvFile(ctx)
 	require.NoError(t, err)
@@ -312,9 +333,9 @@ func TestReadLocalEnvFile_ReportsNoInjectMarks(t *testing.T) {
 func TestWriteLocalEnvFile_RejectsNewlineInjectionKey(t *testing.T) {
 	service, _, projectsDir := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 
-	err := service.WriteLocalEnvFile(t.Context(), []types.EnvVariable{
+	err := service.WriteLocalEnvFile(t.Context(), types.EnvSummary{Variables: []types.EnvVariable{
 		{Key: "BENIGN\nINJECTED", Value: "x"},
-	})
+	}})
 	require.ErrorIs(t, err, common.ErrInvalidEnvKey, "expected InvalidEnvKeyError, got %v", err)
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, ".env.global"))
@@ -329,13 +350,13 @@ func TestWriteLocalEnvFile_PreservesExistingFileMode(t *testing.T) {
 	ctx := t.Context()
 	envPath := filepath.Join(projectsDir, ".env.global")
 
-	require.NoError(t, service.WriteLocalEnvFile(ctx, []types.EnvVariable{{Key: "A", Value: "1"}}))
+	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: []types.EnvVariable{{Key: "A", Value: "1"}}}))
 	info, err := os.Stat(envPath)
 	require.NoError(t, err)
 	require.Equal(t, fs.FilePerm, info.Mode().Perm(), "new file must use the configured default mode")
 
 	require.NoError(t, os.Chmod(envPath, 0o600))
-	require.NoError(t, service.WriteLocalEnvFile(ctx, []types.EnvVariable{{Key: "A", Value: "2"}}))
+	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: []types.EnvVariable{{Key: "A", Value: "2"}}}))
 	info, err = os.Stat(envPath)
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "rewrite must keep the existing mode")
@@ -344,20 +365,22 @@ func TestWriteLocalEnvFile_PreservesExistingFileMode(t *testing.T) {
 	require.Contains(t, string(content), "A=2")
 }
 
-func TestSyncEnvironment_LocalWritesEnvGlobalFile(t *testing.T) {
+func TestSyncEnvironment_LocalKeepsSecretsInMemory(t *testing.T) {
 	service, _, projectsDir := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 	ctx := t.Context()
 
 	_, err := service.CreateVariable(ctx, types.GlobalVariable{
-		Key: "DB_PASSWORD", Value: "hunter2", IsSecret: true, AllEnvironments: true,
+		Key: "DB_PASSWORD", Value: "hunter2", IsSecret: true, AllEnvironments: true, InjectIntoContainers: true,
 	})
 	require.NoError(t, err)
 
 	require.NoError(t, service.SyncEnvironment(ctx, "0"))
+	_, statErr := os.Stat(filepath.Join(projectsDir, ".env.global"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	content, err := os.ReadFile(filepath.Join(projectsDir, ".env.global"))
+	_, injectionVars, err := projects.NewEnvLoader(projectsDir, filepath.Join(projectsDir, "app"), false).LoadEnvironment(ctx)
 	require.NoError(t, err)
-	require.Contains(t, string(content), "DB_PASSWORD=hunter2", "materialized file must contain the decrypted secret")
+	require.Equal(t, "hunter2", injectionVars["DB_PASSWORD"])
 
 	statuses := service.SyncStatuses()
 	require.Len(t, statuses, 1)
@@ -377,17 +400,40 @@ func TestSyncEnvironment_LocalSkipsInjectionForInterpolationOnlyVariables(t *tes
 	})
 	require.NoError(t, err)
 
+	envPath := filepath.Join(projectsDir, ".env.global")
+	require.NoError(t, os.WriteFile(envPath, []byte("DB_PASSWORD=hunter2\n"), 0o600))
 	require.NoError(t, service.SyncEnvironment(ctx, "0"))
+
+	content, err := os.ReadFile(envPath)
+	require.NoError(t, err)
+	require.Contains(t, string(content), "TZ=UTC")
+	require.NotContains(t, string(content), "DB_PASSWORD")
+	require.NotContains(t, string(content), "hunter2")
 
 	workdir := filepath.Join(projectsDir, "app")
 	require.NoError(t, os.MkdirAll(workdir, fs.DirPerm))
 	envMap, injectionVars, err := projects.NewEnvLoader(projectsDir, workdir, false).LoadEnvironment(ctx)
 	require.NoError(t, err)
+	require.Equal(t, "env-0", envMap["ARCANE_AGENT_NAME"])
+	require.NotContains(t, envMap, "ARCANE_AGENT_IP")
 	require.Equal(t, "hunter2", envMap["DB_PASSWORD"], "interpolation-only variables stay available for ${VAR}")
+	require.Equal(t, projects.EnvMap{"TZ": "UTC"}, injectionVars)
+
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "HOST_IP", Value: "$ARCANE_AGENT_IP", AllEnvironments: true})
+	require.NoError(t, err)
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "LAN_IP", Value: "10.11.12.10", AllEnvironments: true})
+	require.NoError(t, err)
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "ARCANE_AGENT_IP", Value: "$LAN_IP", EnvironmentIDs: []string{"0"}})
+	require.NoError(t, err)
+	require.NoError(t, service.SyncEnvironment(ctx, "0"))
+	envMap, injectionVars, err = projects.NewEnvLoader(projectsDir, workdir, false).LoadEnvironment(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "10.11.12.10", envMap["ARCANE_AGENT_IP"])
+	require.Equal(t, "10.11.12.10", envMap["HOST_IP"])
 	require.Equal(t, projects.EnvMap{"TZ": "UTC"}, injectionVars)
 }
 
-func TestSyncEnvironment_AgentPayloadOmitsNoInjectWhenAllInjected(t *testing.T) {
+func TestSyncEnvironment_LegacyAgentOmitsBuiltinsAndDefaultFlags(t *testing.T) {
 	var putBodies [][]byte
 	service, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{
 		proxyJSON: func(_ context.Context, _, method, _ string, body []byte, response any) error {
@@ -400,16 +446,25 @@ func TestSyncEnvironment_AgentPayloadOmitsNoInjectWhenAllInjected(t *testing.T) 
 	})
 	ctx := t.Context()
 	token := "agent-token"
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:          "env-agent",
 		Name:        "Agent",
 		ApiUrl:      "agent://env-agent",
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
 	}).Error)
 
-	_, err := service.CreateVariable(ctx, types.GlobalVariable{
+	registered, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
+		Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		EnvironmentID: "env-agent",
+		RemoteAddr:    "10.11.12.13",
+	}))
+	require.NoError(t, err)
+	require.True(t, registered.Accepted)
+	t.Cleanup(func() { service.tunnels.Unregister("env-agent") })
+
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{
 		Key: "TZ", Value: "UTC", AllEnvironments: true, InjectIntoContainers: true,
 	})
 	require.NoError(t, err)
@@ -422,7 +477,7 @@ func TestSyncEnvironment_AgentPayloadOmitsNoInjectWhenAllInjected(t *testing.T) 
 	require.NoError(t, service.SyncEnvironment(ctx, "env-agent"))
 
 	require.Len(t, putBodies, 2)
-	require.NotContains(t, string(putBodies[0]), "noInject")
+	require.JSONEq(t, `{"variables":[{"key":"TZ","value":"UTC"}]}`, string(putBodies[0]))
 	var materialized types.EnvSummary
 	require.NoError(t, json.Unmarshal(putBodies[1], &materialized))
 	require.Equal(t, []types.EnvVariable{
@@ -455,14 +510,23 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 			return json.Unmarshal([]byte(`{"success":true,"data":{"message":"updated"}}`), response)
 		},
 	})
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:          "env-agent",
 		Name:        "Agent",
 		ApiUrl:      "agent://env-agent",
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
 	}).Error)
+	registered, err := service.tunnels.RegisterSession(t.Context(), agent.NewAgentTunnel(agent.AgentTunnelConfig{
+		Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		EnvironmentID: "env-agent",
+		RemoteAddr:    "10.11.12.13",
+		Capabilities:  []string{agent.TunnelCapabilityBuiltinVariables},
+	}))
+	require.NoError(t, err)
+	require.True(t, registered.Accepted)
+	t.Cleanup(func() { service.tunnels.Unregister("env-agent") })
 	createMaterializedSecretVariable(t, service)
 
 	require.NoError(t, service.SyncEnvironment(t.Context(), "env-agent"))
@@ -500,13 +564,66 @@ func requireMaterializationRequests(t *testing.T, requests []capturedVariableSyn
 	require.Equal(t, token, requests[1].Headers[agent.HeaderAgentToken])
 	var materialized types.EnvSummary
 	require.NoError(t, json.Unmarshal(requests[1].Body, &materialized))
-	require.Equal(t, []types.EnvVariable{{Key: "API_TOKEN", Value: "super-secret", NoInject: true}}, materialized.Variables)
+	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "Agent", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "ARCANE_AGENT_IP", Value: "10.11.12.13", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "API_TOKEN", Value: "super-secret", NoInject: true, InMemory: true},
+	}, materialized.Variables)
 }
 
 func (p *variableTestRemoteProxy) ProxyJSONRequest(ctx context.Context, envID, method, path string, body []byte, out any) error {
 	return p.proxyJSON(ctx, envID, method, path, body, out)
 }
 
-func (*variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Context) ([]string, error) {
-	return nil, nil
+func (p *variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Context) ([]string, error) {
+	return p.ids, nil
+}
+
+func TestSyncAllSharesExplicitVariables(t *testing.T) {
+	ctx := t.Context()
+	var puts, reads atomic.Int32
+	proxy := &variableTestRemoteProxy{
+		ids: []string{"env-a", "env-b"},
+		proxyJSON: func(_ context.Context, _, method, _ string, _ []byte, _ any) error {
+			if method == http.MethodPut {
+				puts.Add(1)
+			}
+			return nil
+		},
+	}
+	service, db, _ := setupVariableServiceTest(t, proxy)
+	for _, id := range proxy.ids {
+		createVariableTestEnvironment(t, db, id)
+		_, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
+			EnvironmentID: id,
+			Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		}))
+		require.NoError(t, err)
+		t.Cleanup(func() { service.tunnels.Unregister(id) })
+	}
+	createMaterializedSecretVariable(t, service)
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_variables", func(tx *gorm.DB) {
+		if tx.Statement.Table == "global_variables" {
+			reads.Add(1)
+		}
+	}))
+
+	for _, status := range service.SyncAll(ctx) {
+		require.Equal(t, "synced", status.Status, status.Error)
+	}
+	require.Equal(t, int32(2), puts.Load())
+	require.Equal(t, int32(1), reads.Load())
+}
+
+func TestRefreshWorkflowDefinition(t *testing.T) {
+	svc, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
+	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
+	harness.Start(t)
+	flowtest.AssertDefinitions(t, harness)
+
+	outcome, err := harness.Engine.Run(t.Context(), svc.RefreshWorkflow(), nil, activity.StartRequest{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, types.RunStatusSucceeded, outcome.Status)
 }

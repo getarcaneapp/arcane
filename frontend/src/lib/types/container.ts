@@ -183,6 +183,9 @@ export interface ContainerHealthcheck {
 }
 
 export interface ContainerConfig {
+	tty?: boolean;
+	openStdin?: boolean;
+	stdinOnce?: boolean;
 	env?: string[];
 	cmd?: string[];
 	entrypoint?: string[];
@@ -202,7 +205,7 @@ export interface ContainerHostConfig {
 }
 
 export interface ContainerResourceSample {
-	cpuPercent: number;
+	cpuPercent?: number;
 	memoryUsageBytes: number;
 	memoryLimitBytes: number;
 	sampleTime: string;
@@ -210,6 +213,9 @@ export interface ContainerResourceSample {
 	blockWriteBytes: number;
 	networkRxBytes: number;
 	networkTxBytes: number;
+	/** Bytes per second since the previous sample; absent until one exists or after a counter reset. */
+	networkRxBytesPerSecond?: number;
+	networkTxBytesPerSecond?: number;
 	pids: number;
 }
 
@@ -283,6 +289,8 @@ export interface ContainerDetails {
 	updateInfo?: ImageUpdateInfo;
 	/** Docker Hardened Image metadata from the image labels; absent on older agents. */
 	hardened?: HardenedImageInfo;
+	/** Environment variables whose values come from a secret provider; absent on older agents. */
+	secretEnvKeys?: string[];
 }
 
 export interface ContainerCreated {

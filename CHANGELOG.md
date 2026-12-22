@@ -1,3 +1,337 @@
+## v3.4.2
+
+### Bug fixes
+
+- forget tunnel state when environment is deleted ([\#5543](https://github.com/getarcaneapp/arcane/pull/5543) by @kmendell)
+- name the manager user when an agent activity is cancelled ([\#5553](https://github.com/getarcaneapp/arcane/pull/5553) by @jmrplens)
+- refuse an invalid swarm stack name before saving its source ([\#5547](https://github.com/getarcaneapp/arcane/pull/5547) by @jmrplens)
+- name swarm tasks and report only their real errors ([\#5549](https://github.com/getarcaneapp/arcane/pull/5549) by @jmrplens)
+- send Live Activities for all environments ([\#5542](https://github.com/getarcaneapp/arcane/pull/5542) by @kmendell)
+- validate user form password against configured min length ([\#5559](https://github.com/getarcaneapp/arcane/pull/5559) by @kmendell)
+- skip client cert request for browser TLS handshakes ([\#5572](https://github.com/getarcaneapp/arcane/pull/5572) by @kmendell)
+- answer 503 with the reason when a tested environment is unreachable ([\#5555](https://github.com/getarcaneapp/arcane/pull/5555) by @jmrplens)
+- ignore idle browse helpers when reporting a volume in use ([\#5551](https://github.com/getarcaneapp/arcane/pull/5551) by @jmrplens)
+- keep secret variables in memory only ([\#5573](https://github.com/getarcaneapp/arcane/pull/5573) by @kmendell)
+- read the agent's deploy stream in remote project webhooks ([\#5578](https://github.com/getarcaneapp/arcane/pull/5578) by @jmrplens)
+- keep the reason when swarm init or leave fails ([\#5576](https://github.com/getarcaneapp/arcane/pull/5576) by @jmrplens)
+- answer 409 when a group IdP mapping already exists ([\#5584](https://github.com/getarcaneapp/arcane/pull/5584) by @jmrplens)
+- upload empty files to the build workspace ([\#5582](https://github.com/getarcaneapp/arcane/pull/5582) by @jmrplens)
+- answer 404 for a backup of a volume that does not exist ([\#5580](https://github.com/getarcaneapp/arcane/pull/5580) by @jmrplens)
+
+### CLI - Bug fixes
+
+- resolve projects by name before fetching details ([\#5509](https://github.com/getarcaneapp/arcane/pull/5509) by @kmendell)
+
+### Performance improvements
+
+- memoize container table selection lookups ([\#5496](https://github.com/getarcaneapp/arcane/pull/5496) by @kmendell)
+- prune activity store state for removed activities ([\#5497](https://github.com/getarcaneapp/arcane/pull/5497) by @kmendell)
+- compare root revalidation against cached query data ([\#5498](https://github.com/getarcaneapp/arcane/pull/5498) by @kmendell)
+- batch project ID lookups when sampling container metrics ([\#5499](https://github.com/getarcaneapp/arcane/pull/5499) by @kmendell)
+- preallocate merged environment page slice ([\#5500](https://github.com/getarcaneapp/arcane/pull/5500) by @kmendell)
+- apply saved container prefs on first list request ([\#5501](https://github.com/getarcaneapp/arcane/pull/5501) by @kmendell)
+- share workspace tree grouping and sorting ([\#5502](https://github.com/getarcaneapp/arcane/pull/5502) by @kmendell)
+- add lower(email) index on users ([\#5503](https://github.com/getarcaneapp/arcane/pull/5503) by @kmendell)
+- load global admins once per LDAP sync ([\#5504](https://github.com/getarcaneapp/arcane/pull/5504) by @kmendell)
+- batch diagnostic log updates per animation frame ([\#5505](https://github.com/getarcaneapp/arcane/pull/5505) by @kmendell)
+- skip unchanged local template syncs ([\#5506](https://github.com/getarcaneapp/arcane/pull/5506) by @kmendell)
+- cache source build lookups per container inventory ([\#5507](https://github.com/getarcaneapp/arcane/pull/5507) by @kmendell)
+- reuse snapshot listing from repository open ([\#5510](https://github.com/getarcaneapp/arcane/pull/5510) by @kmendell)
+- check swarm hostname access once per batch ([\#5508](https://github.com/getarcaneapp/arcane/pull/5508) by @kmendell)
+- add events environment/severity index ([\#5511](https://github.com/getarcaneapp/arcane/pull/5511) by @kmendell)
+- read workspace files into a presized buffer ([\#5512](https://github.com/getarcaneapp/arcane/pull/5512) by @kmendell)
+- track container stats history only when needed ([\#5515](https://github.com/getarcaneapp/arcane/pull/5515) by @kmendell)
+- batch unavailable feature marking across environments ([\#5514](https://github.com/getarcaneapp/arcane/pull/5514) by @kmendell)
+- reuse status query for environments selection ([\#5513](https://github.com/getarcaneapp/arcane/pull/5513) by @kmendell)
+- sweep stale virtualizer item size cache entries ([\#5517](https://github.com/getarcaneapp/arcane/pull/5517) by @kmendell)
+- rebuild activities once per snapshot refresh ([\#5519](https://github.com/getarcaneapp/arcane/pull/5519) by @kmendell)
+- filter protected builds in memory when pruning history ([\#5520](https://github.com/getarcaneapp/arcane/pull/5520) by @kmendell)
+- drop feature state for removed environments ([\#5518](https://github.com/getarcaneapp/arcane/pull/5518) by @kmendell)
+- add index and union query for recent events by type ([\#5522](https://github.com/getarcaneapp/arcane/pull/5522) by @kmendell)
+- filter already-patched scans in a single query ([\#5523](https://github.com/getarcaneapp/arcane/pull/5523) by @kmendell)
+- cache effective permissions per user snapshot ([\#5525](https://github.com/getarcaneapp/arcane/pull/5525) by @kmendell)
+- avoid duplicate row copies in grouped container lists ([\#5527](https://github.com/getarcaneapp/arcane/pull/5527) by @kmendell)
+- cache image platform inspections per scan ([\#5526](https://github.com/getarcaneapp/arcane/pull/5526) by @kmendell)
+- share image inspects and skip redundant compose pulls ([\#5524](https://github.com/getarcaneapp/arcane/pull/5524) by @kmendell)
+- cache parsed compose YAML per editor document ([\#5528](https://github.com/getarcaneapp/arcane/pull/5528) by @kmendell)
+- use static SQL for container and project history ([\#5529](https://github.com/getarcaneapp/arcane/pull/5529) by @kmendell)
+- map event records inline when paginating ([\#5530](https://github.com/getarcaneapp/arcane/pull/5530) by @kmendell)
+- reuse shared podman status query on dashboard ([\#5531](https://github.com/getarcaneapp/arcane/pull/5531) by @kmendell)
+- use set lookup when discovering known snapshots ([\#5532](https://github.com/getarcaneapp/arcane/pull/5532) by @kmendell)
+- coalesce concurrent runtime detection probes ([\#5533](https://github.com/getarcaneapp/arcane/pull/5533) by @kmendell)
+- reuse planned checkout for bidirectional push ([\#5535](https://github.com/getarcaneapp/arcane/pull/5535) by @kmendell)
+- share one variable load across sync batches ([\#5537](https://github.com/getarcaneapp/arcane/pull/5537) by @kmendell)
+- use TanStack rowsById for table display entries ([\#5538](https://github.com/getarcaneapp/arcane/pull/5538) by @kmendell)
+- render log HTML lazily per row ([\#5536](https://github.com/getarcaneapp/arcane/pull/5536) by @kmendell)
+- prioritize unchecked CVEs in EPSS sync query ([\#5539](https://github.com/getarcaneapp/arcane/pull/5539) by @kmendell)
+- reuse image inventory for environment summary ([\#5541](https://github.com/getarcaneapp/arcane/pull/5541) by @kmendell)
+- invalidate only affected container update queries ([\#5544](https://github.com/getarcaneapp/arcane/pull/5544) by @kmendell)
+- index activities by id during snapshot reconcile ([\#5545](https://github.com/getarcaneapp/arcane/pull/5545) by @kmendell)
+- match project query events without scanning cache ([\#5556](https://github.com/getarcaneapp/arcane/pull/5556) by @kmendell)
+- parse SSE stream chunks by line instead of by character ([\#5557](https://github.com/getarcaneapp/arcane/pull/5557) by @kmendell)
+- batch feature store updates across environments ([\#5558](https://github.com/getarcaneapp/arcane/pull/5558) by @kmendell)
+- invalidate change queries in a single pass ([\#5560](https://github.com/getarcaneapp/arcane/pull/5560) by @kmendell)
+- dedupe podman kube sources with a Set ([\#5562](https://github.com/getarcaneapp/arcane/pull/5562) by @kmendell)
+- invalidate environment settings queries in one pass ([\#5561](https://github.com/getarcaneapp/arcane/pull/5561) by @kmendell)
+- skip relaying unchanged environment change cursors ([\#5563](https://github.com/getarcaneapp/arcane/pull/5563) by @kmendell)
+- index vulnerability ignore match columns ([\#5564](https://github.com/getarcaneapp/arcane/pull/5564) by @kmendell)
+- re-query oldest metric sample each prune pass ([\#5565](https://github.com/getarcaneapp/arcane/pull/5565) by @kmendell)
+- batch insert events in one query ([\#5566](https://github.com/getarcaneapp/arcane/pull/5566) by @kmendell)
+- use map lookups when finding orphaned backups ([\#5567](https://github.com/getarcaneapp/arcane/pull/5567) by @kmendell)
+- skip total recount for unfiltered vulnerability list ([\#5568](https://github.com/getarcaneapp/arcane/pull/5568) by @kmendell)
+- fetch nodes, networks, and tasks concurrently ([\#5571](https://github.com/getarcaneapp/arcane/pull/5571) by @kmendell)
+- coalesce concurrent network list calls ([\#5569](https://github.com/getarcaneapp/arcane/pull/5569) by @kmendell)
+- batch scan live activities and delay short ones ([\#5570](https://github.com/getarcaneapp/arcane/pull/5570) by @kmendell)
+
+### Other
+
+- share status and count persistence ([\#5540](https://github.com/getarcaneapp/arcane/pull/5540) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.4.1...v3.4.2
+
+## v3.4.1
+
+### Bug fixes
+
+- apply configured sync limits to existing syncs ([\#5458](https://github.com/getarcaneapp/arcane/pull/5458) by @kmendell)
+- reclaim leftover actor host registration on startup ([\#5459](https://github.com/getarcaneapp/arcane/pull/5459) by @kmendell)
+- refresh secret providers on a schedule ([5eee503](https://github.com/getarcaneapp/arcane/commit/5eee503442df537c2954254739d0a5e7011acd70) by @kmendell)
+- copy scanned map when replacing compose name cache ([\#5463](https://github.com/getarcaneapp/arcane/pull/5463) by @kmendell)
+- disable disk usage and stats by default on QNAP Docker ([\#5466](https://github.com/getarcaneapp/arcane/pull/5466) by @kmendell)
+- hide recovered repeated failures from attention list ([\#5464](https://github.com/getarcaneapp/arcane/pull/5464) by @kmendell)
+- resync agent variables immediately on tunnel reconnect ([\#5467](https://github.com/getarcaneapp/arcane/pull/5467) by @kmendell)
+- add refresh all providers button to secrets page ([a7d2901](https://github.com/getarcaneapp/arcane/commit/a7d290103afc1587b71a01a72bf4f1e7ac037572) by @kmendell)
+- send MD5 checksums for S3 uploads to support Object Lock ([\#5470](https://github.com/getarcaneapp/arcane/pull/5470) by @kmendell)
+- allow selecting tools image version ([\#5471](https://github.com/getarcaneapp/arcane/pull/5471) by @kmendell)
+- report volume workspace ACFS check failures as 503 ([\#5472](https://github.com/getarcaneapp/arcane/pull/5472) by @kmendell)
+- check every local image tag alias for updates ([\#5473](https://github.com/getarcaneapp/arcane/pull/5473) by @kmendell)
+- virtualize operation watch log lines to cap memory ([\#5476](https://github.com/getarcaneapp/arcane/pull/5476) by @kmendell)
+- resume project watch logs after reconnect ([\#5477](https://github.com/getarcaneapp/arcane/pull/5477) by @kmendell)
+
+### Performance improvements
+
+- build log viewer display entries incrementally ([\#5479](https://github.com/getarcaneapp/arcane/pull/5479) by @kmendell)
+- add activity list order index ([\#5480](https://github.com/getarcaneapp/arcane/pull/5480) by @kmendell)
+- stream vulnerability risk rows instead of loading all ([\#5478](https://github.com/getarcaneapp/arcane/pull/5478) by @kmendell)
+- cache slim inspect metrics for container resources ([\#5481](https://github.com/getarcaneapp/arcane/pull/5481) by @kmendell)
+- bound project runtime image inspections across projects ([\#5483](https://github.com/getarcaneapp/arcane/pull/5483) by @kmendell)
+- batch user list role, group, and permission queries ([\#5482](https://github.com/getarcaneapp/arcane/pull/5482) by @kmendell)
+- load image update records for the current page only ([\#5484](https://github.com/getarcaneapp/arcane/pull/5484) by @kmendell)
+- decode Rustic snapshot listings in a single pass ([\#5485](https://github.com/getarcaneapp/arcane/pull/5485) by @kmendell)
+- return volume container names in detail response ([\#5486](https://github.com/getarcaneapp/arcane/pull/5486) by @kmendell)
+- derive environment store values once ([\#5487](https://github.com/getarcaneapp/arcane/pull/5487) by @kmendell)
+- batch role and group count queries in list endpoints ([\#5488](https://github.com/getarcaneapp/arcane/pull/5488) by @kmendell)
+- batch image update notified writes ([\#5489](https://github.com/getarcaneapp/arcane/pull/5489) by @kmendell)
+- reuse known total when paginating gitops syncs ([\#5490](https://github.com/getarcaneapp/arcane/pull/5490) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.4.0...v3.4.1
+
+## v3.4.0
+
+### New features
+
+- link event log resources to their detail pages ([\#5325](https://github.com/getarcaneapp/arcane/pull/5325) by @Mczubi)
+- add metrics history, host usage in the agents list, and threshold alerts ([\#5254](https://github.com/getarcaneapp/arcane/pull/5254) by @cristhianwon)
+- add dedicated agent listener and agent URL settings ([\#5353](https://github.com/getarcaneapp/arcane/pull/5353) by @kmendell)
+- add attach to container main process terminal ([\#5355](https://github.com/getarcaneapp/arcane/pull/5355) by @kmendell)
+- track swarm manager for worker agents and retire departed ones ([\#5358](https://github.com/getarcaneapp/arcane/pull/5358) by @kmendell)
+- add host CPU, memory, and disk temperature monitoring ([\#5354](https://github.com/getarcaneapp/arcane/pull/5354) by @thiagoalcav)
+- notify on container OOM kills, crashes and failing health checks ([\#5326](https://github.com/getarcaneapp/arcane/pull/5326) by @Mczubi)
+- add external secret sources for variables ([\#4861](https://github.com/getarcaneapp/arcane/pull/4861) by @kmendell)
+- add automated image patch refresh and deploy ([\#5366](https://github.com/getarcaneapp/arcane/pull/5366) by @kmendell)
+- add column visibility to dashboard environments table ([\#5384](https://github.com/getarcaneapp/arcane/pull/5384) by @kmendell)
+- add compose revision history with restore ([\#5382](https://github.com/getarcaneapp/arcane/pull/5382) by @kmendell)
+- back up external bind mounts in project backups ([\#5385](https://github.com/getarcaneapp/arcane/pull/5385) by @kmendell)
+- add gitops drift checks, git credentials, and webhook targets ([\#5389](https://github.com/getarcaneapp/arcane/pull/5389) by @kmendell)
+- add Quadlet preview, journal, and editor checks ([\#5390](https://github.com/getarcaneapp/arcane/pull/5390) by @kmendell)
+- prune old image after successful update ([\#5393](https://github.com/getarcaneapp/arcane/pull/5393) by @kmendell)
+- revamp automations settings into per-job panels ([\#5398](https://github.com/getarcaneapp/arcane/pull/5398) by @kmendell)
+- add build defaults and panel layout to environment settings ([\#5399](https://github.com/getarcaneapp/arcane/pull/5399) by @kmendell)
+- add dashboard network widget and disk thresholds ([\#5410](https://github.com/getarcaneapp/arcane/pull/5410) by @kmendell)
+- add custom HTML templates for notification emails ([\#5397](https://github.com/getarcaneapp/arcane/pull/5397) by @cristhianwon)
+- add custom commit message and default backup folder for GitOps syncs ([\#5444](https://github.com/getarcaneapp/arcane/pull/5444) by @kmendell)
+- redesign updates overview with activity chart and failures ([\#5446](https://github.com/getarcaneapp/arcane/pull/5446) by @kmendell)
+
+### Bug fixes
+
+- link the image on the container detail overview ([\#5339](https://github.com/getarcaneapp/arcane/pull/5339) by @MaxWang007)
+- require project export permission to read upload chunks ([\#5341](https://github.com/getarcaneapp/arcane/pull/5341) by @kmendell)
+- cap generic webhook response body reads ([\#5343](https://github.com/getarcaneapp/arcane/pull/5343) by @kmendell)
+- invalidate token cache when passkey MFA changes ([\#5345](https://github.com/getarcaneapp/arcane/pull/5345) by @kmendell)
+- validate websocket origin scheme and host ([\#5342](https://github.com/getarcaneapp/arcane/pull/5342) by @kmendell)
+- push new branch when backup commit is empty ([\#5344](https://github.com/getarcaneapp/arcane/pull/5344) by @kmendell)
+- block service accounts from interactive-only auth features ([\#5347](https://github.com/getarcaneapp/arcane/pull/5347) by @kmendell)
+- keep local image when service pull fails ([\#5349](https://github.com/getarcaneapp/arcane/pull/5349) by @kmendell)
+- honor compose override in directory git syncs ([\#5350](https://github.com/getarcaneapp/arcane/pull/5350) by @kmendell)
+- copy rustic secrets into the secrets volume on podman ([\#5351](https://github.com/getarcaneapp/arcane/pull/5351) by @kmendell)
+- bind environment API keys to their own environment ([\#5359](https://github.com/getarcaneapp/arcane/pull/5359) by @kmendell)
+- let agents table name column size to content ([\#5361](https://github.com/getarcaneapp/arcane/pull/5361) by @kmendell)
+- show live host stats in agents table ([\#5363](https://github.com/getarcaneapp/arcane/pull/5363) by @kmendell)
+- skip registry fallback on daemon DNS lookup errors ([\#5364](https://github.com/getarcaneapp/arcane/pull/5364) by @kmendell)
+- move generated TLS certs and push signing to ML-DSA-87 ([\#5365](https://github.com/getarcaneapp/arcane/pull/5365) by @kmendell)
+- create the default builds directory at startup ([\#5368](https://github.com/getarcaneapp/arcane/pull/5368) by @jmrplens)
+- return 400 when an API key, template or webhook name is missing ([\#5374](https://github.com/getarcaneapp/arcane/pull/5374) by @jmrplens)
+- report the live swarm state in the swarm status ([\#5372](https://github.com/getarcaneapp/arcane/pull/5372) by @jmrplens)
+- stop volume helpers before removing project volumes ([\#5378](https://github.com/getarcaneapp/arcane/pull/5378) by @jmrplens)
+- keep early cancels of handler activities from being lost ([\#5371](https://github.com/getarcaneapp/arcane/pull/5371) by @jmrplens)
+- take the sort column from the model field ([\#5376](https://github.com/getarcaneapp/arcane/pull/5376) by @jmrplens)
+- bump builds module to v0.6.5 ([\#5386](https://github.com/getarcaneapp/arcane/pull/5386) by @kmendell)
+- prevent project compose editor collapse at high zoom ([\#5392](https://github.com/getarcaneapp/arcane/pull/5392) by @ptyork)
+- give icon-only buttons accessible names and tooltips by default ([\#5401](https://github.com/getarcaneapp/arcane/pull/5401) by @ptyork)
+- attribute proxied agent actions to the manager user ([\#5408](https://github.com/getarcaneapp/arcane/pull/5408) by @kmendell)
+- use exponential backoff for short registry retry-after ([\#5409](https://github.com/getarcaneapp/arcane/pull/5409) by @kmendell)
+- reject quadlet edits outside the Podman install directory ([\#5411](https://github.com/getarcaneapp/arcane/pull/5411) by @kmendell)
+- retry image pulls on registry rate limits ([\#5412](https://github.com/getarcaneapp/arcane/pull/5412) by @kmendell)
+- relax scheme checks in WebSocket origin validation ([\#5416](https://github.com/getarcaneapp/arcane/pull/5416) by @kmendell)
+- handle legacy mobile push keys and surface repair warning ([\#5417](https://github.com/getarcaneapp/arcane/pull/5417) by @kmendell)
+- prevent failed patch deployments from auto-redeploying ([\#5418](https://github.com/getarcaneapp/arcane/pull/5418) by @kmendell)
+- translate group_add keep-groups for podman compose ([\#5431](https://github.com/getarcaneapp/arcane/pull/5431) by @kmendell)
+- reload systemd when quadlet unit is not loaded ([\#5432](https://github.com/getarcaneapp/arcane/pull/5432) by @kmendell)
+- use pod network mode for backup containers on Podman ([\#5433](https://github.com/getarcaneapp/arcane/pull/5433) by @kmendell)
+- prevent update status popover clipping on narrow screens ([\#5436](https://github.com/getarcaneapp/arcane/pull/5436) by @kmendell)
+- support raw env_file format in compose projects ([\#5443](https://github.com/getarcaneapp/arcane/pull/5443) by @kmendell)
+- match exact bind mount options and dotdot-prefixed child paths ([\#5439](https://github.com/getarcaneapp/arcane/pull/5439) by @751836594)
+- prevent whitespace bypass of Trivy token re-entry ([\#5445](https://github.com/getarcaneapp/arcane/pull/5445) by @kmendell)
+- strip endpoint URL schemes case-insensitively ([\#5449](https://github.com/getarcaneapp/arcane/pull/5449) by @751836594)
+- prepend default scheme before parsing schemeless webhook URLs ([\#5448](https://github.com/getarcaneapp/arcane/pull/5448) by @751836594)
+- parse RFC3339 offset timestamps and empty timestamped log lines ([\#5450](https://github.com/getarcaneapp/arcane/pull/5450) by @751836594)
+
+### Performance improvements
+
+- reduce backend test memory by releasing services and DBs ([\#5360](https://github.com/getarcaneapp/arcane/pull/5360) by @kmendell)
+
+### Other
+
+- migrate git operations to go-git v6 ([\#5362](https://github.com/getarcaneapp/arcane/pull/5362) by @kmendell)
+- reorder project tabs and improve workspace layout on smaller screens ([\#5383](https://github.com/getarcaneapp/arcane/pull/5383) by @kmendell)
+- alias internal domain imports as <domain>Internal ([\#5387](https://github.com/getarcaneapp/arcane/pull/5387) by @kmendell)
+- replace stretchr testify with go-openapi testify ([\#5388](https://github.com/getarcaneapp/arcane/pull/5388) by @kmendell)
+- bump kit modules and use their consolidated types ([\#5394](https://github.com/getarcaneapp/arcane/pull/5394) by @kmendell)
+- migrate cenkalti/backoff from v5 to v7 ([23edf7d](https://github.com/getarcaneapp/arcane/commit/23edf7d02223b19be1514f9d9e97d316b6ebc3d6) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.3.1...v3.4.0
+
+## v3.3.1
+
+### Bug fixes
+
+- keep disk usage fresh and speed up container list paging ([\#5320](https://github.com/getarcaneapp/arcane/pull/5320) by @kmendell)
+- remove backup progress banners and simplify storage stats ([\#5321](https://github.com/getarcaneapp/arcane/pull/5321) by @kmendell)
+- show GitHub release notes link when no release is found ([\#5329](https://github.com/getarcaneapp/arcane/pull/5329) by @kmendell)
+- replace stale trivy containers that block slot names ([\#5328](https://github.com/getarcaneapp/arcane/pull/5328) by @kmendell)
+- copy project volumes before moving project directory ([\#5330](https://github.com/getarcaneapp/arcane/pull/5330) by @kmendell)
+- honor build directive when deploying projects ([\#5336](https://github.com/getarcaneapp/arcane/pull/5336) by @kmendell)
+- make page header padding and titles consistent ([\#5337](https://github.com/getarcaneapp/arcane/pull/5337) by @kmendell)
+
+### Other
+
+- use Mona Sans Display and Mona Sans Mono fonts ([\#5327](https://github.com/getarcaneapp/arcane/pull/5327) by @kmendell)
+- use Solar icon set across frontend icons ([\#5332](https://github.com/getarcaneapp/arcane/pull/5332) by @kmendell)
+- update Docker brand icon to simple-icons logo ([\#5335](https://github.com/getarcaneapp/arcane/pull/5335) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.3.0...v3.3.1
+
+## v3.3.0
+
+### New features
+
+- add redeploy policy with never option ([\#5202](https://github.com/getarcaneapp/arcane/pull/5202) by @kmendell)
+- rebuild Git-built images when their upstream changes ([\#5218](https://github.com/getarcaneapp/arcane/pull/5218) by @EthanC)
+- add overview tab summarizing container update history ([\#5227](https://github.com/getarcaneapp/arcane/pull/5227) by @kmendell)
+- sign agent mTLS and TLS certs with ML-DSA-87 ([\#5229](https://github.com/getarcaneapp/arcane/pull/5229) by @kmendell)
+- add hover tooltips to updates trend chart ([\#5233](https://github.com/getarcaneapp/arcane/pull/5233) by @kmendell)
+- load global variables and COMPOSE_FILE into stacks as projects do ([\#5215](https://github.com/getarcaneapp/arcane/pull/5215) by @Laval13)
+- show affected stacks and containers ([\#5122](https://github.com/getarcaneapp/arcane/pull/5122) by @ahlner)
+- add global agent filter to sidebar ([\#5282](https://github.com/getarcaneapp/arcane/pull/5282) by @kmendell)
+- filter containers by status from stat cards ([\#5286](https://github.com/getarcaneapp/arcane/pull/5286) by @kmendell)
+- move agent filter beside sidebar logo as icon button ([4467bc5](https://github.com/getarcaneapp/arcane/commit/4467bc598fb530c9dfa3a7ae385ba833f2111f03) by @kmendell)
+- pause log autoscroll when scrolled up ([\#5285](https://github.com/getarcaneapp/arcane/pull/5285) by @kmendell)
+- toggle agents in filter, hide agent column when alone ([022e7cf](https://github.com/getarcaneapp/arcane/commit/022e7cff6a3a0d5a4a922a4dc4aa2ef6d7e48a25) by @kmendell)
+- add global quick search palette ([\#5291](https://github.com/getarcaneapp/arcane/pull/5291) by @kmendell)
+- add quick search button to sidebar ([\#5295](https://github.com/getarcaneapp/arcane/pull/5295) by @kmendell)
+- add group by environment to containers table ([\#5296](https://github.com/getarcaneapp/arcane/pull/5296) by @kmendell)
+- colorize agent update log viewer ([\#5297](https://github.com/getarcaneapp/arcane/pull/5297) by @kmendell)
+- search all resources in quick search ([\#5298](https://github.com/getarcaneapp/arcane/pull/5298) by @kmendell)
+- show backup storage statistics on the backups page ([\#5065](https://github.com/getarcaneapp/arcane/pull/5065) by @neurekadev)
+- verify a recovery key against every backup repository ([\#5112](https://github.com/getarcaneapp/arcane/pull/5112) by @neurekadev)
+- add force update for swarm services and stacks ([\#5314](https://github.com/getarcaneapp/arcane/pull/5314) by @kmendell)
+- back up and restore PostgreSQL system databases ([\#5316](https://github.com/getarcaneapp/arcane/pull/5316) by @kmendell)
+
+### Bug fixes
+
+- adjust shell background and glass tint ([\#5181](https://github.com/getarcaneapp/arcane/pull/5181) by @kmendell)
+- freeze newest digest and skip opted-out containers in auto-update ([\#5182](https://github.com/getarcaneapp/arcane/pull/5182) by @kmendell)
+- drop runtime identity in-process instead of re-exec ([\#5187](https://github.com/getarcaneapp/arcane/pull/5187) by @kmendell)
+- add system font fallbacks before CJK in font stacks ([\#5188](https://github.com/getarcaneapp/arcane/pull/5188) by @kmendell)
+- seed project editor from cached project detail ([\#5189](https://github.com/getarcaneapp/arcane/pull/5189) by @kmendell)
+- fetch disk usage on Podman without the dead state filter ([\#5198](https://github.com/getarcaneapp/arcane/pull/5198) by @kmendell)
+- copy Rustic secrets through a holder volume ([\#5201](https://github.com/getarcaneapp/arcane/pull/5201) by @kmendell)
+- keep the image platforms when a stack update reuses its digest ([\#5214](https://github.com/getarcaneapp/arcane/pull/5214) by @Laval13)
+- drop deleted containers from Needs attention ([\#5221](https://github.com/getarcaneapp/arcane/pull/5221) by @MaxWang007)
+- accept host:port in ARCANE_LISTEN ([\#5226](https://github.com/getarcaneapp/arcane/pull/5226) by @kmendell)
+- decode swarm service update specs with duration nanoseconds ([\#5228](https://github.com/getarcaneapp/arcane/pull/5228) by @kmendell)
+- skip up-to-date environments in update all ([\#5205](https://github.com/getarcaneapp/arcane/pull/5205) by @kmendell)
+- normalize Podman disk usage image rows ([\#5231](https://github.com/getarcaneapp/arcane/pull/5231) by @kmendell)
+- pull latest image tags during redeploy under missing policy ([\#5230](https://github.com/getarcaneapp/arcane/pull/5230) by @kmendell)
+- keep sync baseline when switching to a descendant branch ([\#5232](https://github.com/getarcaneapp/arcane/pull/5232) by @kmendell)
+- name unwritable projects directory in gitops sync errors ([\#5234](https://github.com/getarcaneapp/arcane/pull/5234) by @kmendell)
+- pass image check results into auto-update apply step ([\#5235](https://github.com/getarcaneapp/arcane/pull/5235) by @kmendell)
+- invalidate user cache after passkey MFA changes ([\#5241](https://github.com/getarcaneapp/arcane/pull/5241) by @kmendell)
+- keep auto-update busy when source updates are pending ([\#5245](https://github.com/getarcaneapp/arcane/pull/5245) by @kmendell)
+- honor COMPOSE_FILE and env files in swarm stack deploys ([\#5240](https://github.com/getarcaneapp/arcane/pull/5240) by @kmendell)
+- lock legacy agent CA retirement and end trust on restart ([\#5253](https://github.com/getarcaneapp/arcane/pull/5253) by @kmendell)
+- flag release-tag agents behind manager as updatable ([\#5252](https://github.com/getarcaneapp/arcane/pull/5252) by @kmendell)
+- cap swarm stack table preference keys and payload size ([\#5255](https://github.com/getarcaneapp/arcane/pull/5255) by @kmendell)
+- keep the server logs stream open past entries it cannot encode ([\#5251](https://github.com/getarcaneapp/arcane/pull/5251) by @jmrplens)
+- sync OIDC name and email on every login ([\#5256](https://github.com/getarcaneapp/arcane/pull/5256) by @kmendell)
+- keep gitops sync baseline when branch switch check fails ([\#5257](https://github.com/getarcaneapp/arcane/pull/5257) by @kmendell)
+- sanitize agent cert DNS names to a single label ([\#5267](https://github.com/getarcaneapp/arcane/pull/5267) by @kmendell)
+- detect Podman containers and prefer agent labels for self lookup ([\#5268](https://github.com/getarcaneapp/arcane/pull/5268) by @kmendell)
+- keep Windows bind mount paths intact in compose loading ([\#5270](https://github.com/getarcaneapp/arcane/pull/5270) by @kmendell)
+- reject unknown system prune modes ([\#5261](https://github.com/getarcaneapp/arcane/pull/5261) by @jmrplens)
+- cache volume sizes and measure them in the background ([\#5147](https://github.com/getarcaneapp/arcane/pull/5147) by @neurekadev)
+- warn before leaving pages with unsaved edits ([\#5266](https://github.com/getarcaneapp/arcane/pull/5266) by @kmendell)
+- wrap long log lines instead of overflowing ([\#5271](https://github.com/getarcaneapp/arcane/pull/5271) by @kmendell)
+- reject unknown git repository auth settings ([\#5263](https://github.com/getarcaneapp/arcane/pull/5263) by @jmrplens)
+- raise log line cap to match tail setting ([\#5272](https://github.com/getarcaneapp/arcane/pull/5272) by @kmendell)
+- confirm before removing mobile notification devices ([\#5273](https://github.com/getarcaneapp/arcane/pull/5273) by @kmendell)
+- use Docker daemon registry mirrors for image lookups ([\#5269](https://github.com/getarcaneapp/arcane/pull/5269) by @kmendell)
+- keep Arcane's internal volumes when deleting a container with its volumes ([\#5250](https://github.com/getarcaneapp/arcane/pull/5250) by @jmrplens)
+- resolve stale network mode when recreating containers ([\#5274](https://github.com/getarcaneapp/arcane/pull/5274) by @kmendell)
+- keep container shell session across tab switches ([\#5275](https://github.com/getarcaneapp/arcane/pull/5275) by @kmendell)
+- keep other instances' volume helpers in the startup cleanup ([\#5262](https://github.com/getarcaneapp/arcane/pull/5262) by @jmrplens)
+- allow tag updates for bidirectional GitOps projects ([\#5276](https://github.com/getarcaneapp/arcane/pull/5276) by @kmendell)
+- enable template registries created without the enabled field ([\#5279](https://github.com/getarcaneapp/arcane/pull/5279) by @jmrplens)
+- keep git repositories that gitops syncs use when syncing from the manager ([\#5249](https://github.com/getarcaneapp/arcane/pull/5249) by @jmrplens)
+- allow removing S3 destinations whose bucket is gone ([\#5281](https://github.com/getarcaneapp/arcane/pull/5281) by @kmendell)
+- refuse disabled users before passkey, recovery and OIDC logins ([\#5280](https://github.com/getarcaneapp/arcane/pull/5280) by @jmrplens)
+- disable editor popups on touch devices ([\#5288](https://github.com/getarcaneapp/arcane/pull/5288) by @kmendell)
+- show log search on mobile in logs panels ([\#5287](https://github.com/getarcaneapp/arcane/pull/5287) by @kmendell)
+- keep container logs state across tab switches ([\#5289](https://github.com/getarcaneapp/arcane/pull/5289) by @kmendell)
+- show pull policy in project redeploy confirm ([\#5290](https://github.com/getarcaneapp/arcane/pull/5290) by @kmendell)
+- remove another instance's abandoned Rustic secrets volumes ([\#5284](https://github.com/getarcaneapp/arcane/pull/5284) by @jmrplens)
+- confirm before leaving swarm or rotating join tokens ([\#5302](https://github.com/getarcaneapp/arcane/pull/5302) by @kmendell)
+- prevent double save and warn on unsaved role edits ([\#5305](https://github.com/getarcaneapp/arcane/pull/5305) by @kmendell)
+- confirm before removing template registries ([\#5304](https://github.com/getarcaneapp/arcane/pull/5304) by @kmendell)
+- remove summary stat cards from updates page ([\#5306](https://github.com/getarcaneapp/arcane/pull/5306) by @kmendell)
+- confirm destructive swarm node actions and show errors ([\#5303](https://github.com/getarcaneapp/arcane/pull/5303) by @kmendell)
+- confirm before leaving volume page with unsaved edits ([\#5307](https://github.com/getarcaneapp/arcane/pull/5307) by @kmendell)
+- return to login when cancelling OIDC MFA challenge ([\#5308](https://github.com/getarcaneapp/arcane/pull/5308) by @kmendell)
+- confirm IdP mapping deletes and guard unsaved group edits ([\#5309](https://github.com/getarcaneapp/arcane/pull/5309) by @kmendell)
+- always name environments in containerd store warning ([\#5310](https://github.com/getarcaneapp/arcane/pull/5310) by @kmendell)
+- guard unsaved Podman kube and quadlet edits ([\#5311](https://github.com/getarcaneapp/arcane/pull/5311) by @kmendell)
+- keep swarm and quadlet logs mounted across tab switches ([\#5312](https://github.com/getarcaneapp/arcane/pull/5312) by @kmendell)
+- show role and environment names on account page ([\#5315](https://github.com/getarcaneapp/arcane/pull/5315) by @kmendell)
+- apply environment filter to events and add clear all ([\#5313](https://github.com/getarcaneapp/arcane/pull/5313) by @kmendell)
+
+### Other
+
+- store UI preferences on the user account in database ([\#5193](https://github.com/getarcaneapp/arcane/pull/5193) by @kmendell)
+- show updates row actions as inline icon buttons ([\#5200](https://github.com/getarcaneapp/arcane/pull/5200) by @kmendell)
+- move group by options into own menu ([\#5301](https://github.com/getarcaneapp/arcane/pull/5301) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.2.1...v3.3.0
+
 ## v3.2.1
 
 ### Bug fixes

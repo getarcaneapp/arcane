@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -15,6 +16,8 @@ type (
 		AccessToken           *string    `json:"-" gorm:"column:access_token"`
 		ApiKeyID              *string    `json:"-" gorm:"column:api_key_id"`
 		ParentEnvironmentID   *string    `json:"-" gorm:"column:parent_environment_id"`
+		PairedSwarmManagerID  *string    `json:"-" gorm:"column:paired_swarm_manager_id"`
+		SwarmManagerNodeID    *string    `json:"-" gorm:"column:swarm_manager_node_id"`
 		SwarmNodeID           *string    `json:"-" gorm:"column:swarm_node_id"`
 		EnrollmentRequestHash *string    `json:"-" gorm:"column:enrollment_request_hash"`
 
@@ -36,3 +39,29 @@ const (
 )
 
 func (Environment) TableName() string { return "environments" }
+
+func (e *Environment) toDTO() types.Environment {
+	return types.Environment{ //exhaustruct:enforce
+		ID:                   e.ID,
+		Name:                 e.Name,
+		ApiUrl:               e.ApiUrl,
+		Status:               e.Status,
+		Enabled:              e.Enabled,
+		LastSeen:             e.LastSeen,
+		LastAgentTransport:   e.LastAgentTransport,
+		AgentTransport:       nil,
+		AgentSecurityMode:    nil,
+		AgentSessionID:       nil,
+		AgentInstance:        nil,
+		AgentCapabilities:    nil,
+		AgentRoundTripMs:     nil,
+		AgentOpenStreams:     nil,
+		Connected:            nil,
+		ConnectedAt:          nil,
+		LastHeartbeat:        nil,
+		AgentMTLSCertificate: nil,
+		AgentHost:            nil,
+		AgentTunnelStats:     nil,
+		LocalDockerEnabled:   nil,
+	}
+}

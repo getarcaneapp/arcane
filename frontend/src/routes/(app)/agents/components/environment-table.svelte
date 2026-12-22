@@ -2,15 +2,17 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
+	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { FilterOption } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
+	import type { FilterOption, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
+	import { formatTemperature } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
@@ -22,6 +24,7 @@
 		StatsIcon,
 		EyeOffIcon,
 		TestIcon,
+		ThermometerIcon,
 		ConnectionIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -36,11 +39,20 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
-	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
+	import { bytes, capitalizeFirstLetter } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import { DashboardLiveStats } from '../../dashboard/live-stats.svelte';
+	import {
+		getCpuMetric,
+		getDiskMetric,
+		getMemoryMetric,
+		getTemperatureDetails,
+		getTemperatureMetric
+	} from '../../dashboard/overview.helpers';
 	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import EnvironmentUpgradeMenuItem from './environment-upgrade-menu-item.svelte';
+	import EnvironmentUsageCell from './environment-usage-cell.svelte';
 	import EnvironmentVersionCell from './environment-version-cell.svelte';
 
 	let {
@@ -68,6 +80,14 @@
 	let easyJoinSession = $state(0);
 	let easyJoinTarget = $state<Environment | null>(null);
 	const easyJoinCandidates = useEasyJoinCandidates();
+
+	// Same live stats stream and states as the dashboard environments table.
+	const liveStats = new DashboardLiveStats();
+	$effect(() => {
+		const rows = environments.data;
+		untrack(() => liveStats.sync(rows));
+	});
+	onDestroy(() => liveStats.destroy());
 
 	const canInstallUpdates = $derived(hasPermission('environments:update', GLOBAL_SCOPE));
 
@@ -190,6 +210,18 @@
 			accessorFn: (row) => row.name,
 			cell: EnvironmentCell
 		},
+		// Usage sits next to the name so it stays visible when narrow screens scroll the table.
+		{
+			id: 'temperature',
+			title: m.temperature(),
+			accessorFn: (row) => row,
+			align: 'center',
+			card: 'meter',
+			cell: TemperatureCell
+		},
+		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: CPUCell },
+		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: MemoryCell },
+		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: DiskCell },
 		{
 			accessorKey: 'status',
 			title: m.common_status(),
@@ -214,7 +246,9 @@
 			title: m.common_version(),
 			accessorFn: (row) => row,
 			cell: VersionCell
-		}
+		},
+		{ id: 'load', title: m.load_average(), accessorFn: (row) => row, cell: LoadCell, hidden: true },
+		{ id: 'network', title: m.resource_network_cap(), accessorFn: (row) => row, cell: NetworkCell, hidden: true }
 	] satisfies ColumnSpec<Environment>[];
 
 	const mobileFields = [
@@ -222,8 +256,17 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'type', label: m.common_type(), defaultVisible: true },
 		{ id: 'enabled', label: m.common_enabled(), defaultVisible: true },
-		{ id: 'apiUrl', label: m.environments_api_url(), defaultVisible: true }
+		{ id: 'apiUrl', label: m.environments_api_url(), defaultVisible: true },
+		{ id: 'hostStats', label: m.host_usage(), defaultVisible: true }
 	];
+
+	function formatPercent(value: number | null): string {
+		return value === null ? '—' : `${value.toFixed(1)}%`;
+	}
+
+	function formatRate(value: number): string {
+		return m.bytes_per_second({ value: bytes.format(value, { decimalPlaces: 1 }) ?? '' });
+	}
 
 	const bulkActions = $derived.by<BulkAction[]>(() => [
 		{
@@ -246,7 +289,7 @@
 </script>
 
 {#snippet EnvironmentCell({ item }: { item: Environment })}
-	{@const statusValue = resolveEnvironmentStatus(item)}
+	{const statusValue = $derived(resolveEnvironmentStatus(item))}
 	<div class="flex items-center gap-3">
 		<div class="relative">
 			<div class="flex size-8 items-center justify-center rounded-lg bg-muted">
@@ -267,24 +310,117 @@
 			>
 				{item.name}
 			</button>
-			<span class="font-mono text-xs leading-tight text-muted-foreground">{item.apiUrl}</span>
+			<!-- Long manager URLs truncate so they do not widen every row. -->
+			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
+				{item.apiUrl}
+			</span>
 		</div>
 	</div>
 {/snippet}
 
 {#snippet StatusCell({ value }: { value: unknown })}
-	{@const statusValue = String(value)}
-	{@const variant = getEnvironmentStatusVariant(statusValue as Environment['status'])}
+	{const statusValue = $derived(String(value))}
+	{const variant = $derived(getEnvironmentStatusVariant(statusValue as Environment['status']))}
 	<Badge {variant} minWidth="20">{capitalizeFirstLetter(statusValue) || m.common_unknown()}</Badge>
 {/snippet}
 
 {#snippet TypeCell({ value }: { value: unknown })}
-	{@const env = value as Environment}
+	{const env = $derived(value as Environment)}
 	<Badge variant={getEnvironmentTypeVariant(env)} minWidth="20">{getEnvironmentTypeLabel(env)}</Badge>
 {/snippet}
 
 {#snippet VersionCell({ item }: { item: Environment })}
 	<EnvironmentVersionCell environment={item} isOnline={isEnvironmentOnline(item)} />
+{/snippet}
+
+{#snippet TemperatureCell({ item, view }: { item: Environment; view: TableViewMode })}
+	{const stats = $derived(liveStats.get(item.id)?.stats ?? null)}
+	<EnvironmentUsageCell
+		percent={getTemperatureMetric(stats)}
+		status={liveStats.status(item)}
+		variant="temperature"
+		title={m.temperature()}
+		{view}
+		details={getTemperatureDetails(stats)?.split('\n')}
+	/>
+{/snippet}
+
+{#snippet CPUCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell
+		percent={getCpuMetric(liveStats.get(item.id)?.stats ?? null)}
+		status={liveStats.status(item)}
+		variant="cpu"
+		title={m.cpu_usage()}
+		{view}
+	/>
+{/snippet}
+
+{#snippet MemoryCell({ item, view }: { item: Environment; view: TableViewMode })}
+	{const stats = $derived(liveStats.get(item.id)?.stats ?? null)}
+	<EnvironmentUsageCell
+		percent={getMemoryMetric(stats)}
+		status={liveStats.status(item)}
+		variant="memory"
+		title={m.memory_usage()}
+		{view}
+		usedBytes={stats?.memoryUsage}
+		totalBytes={stats?.memoryTotal}
+	/>
+{/snippet}
+
+{#snippet DiskCell({ item, view }: { item: Environment; view: TableViewMode })}
+	{const stats = $derived(liveStats.get(item.id)?.stats ?? null)}
+	<EnvironmentUsageCell
+		percent={getDiskMetric(stats)}
+		status={liveStats.status(item)}
+		variant="disk"
+		title={m.dashboard_meter_disk()}
+		{view}
+		usedBytes={stats?.diskUsage}
+		totalBytes={stats?.diskTotal}
+		disks={stats?.disks}
+	/>
+{/snippet}
+
+{#snippet NoHostStats()}
+	<span class="text-sm text-muted-foreground" title={m.host_stats_unavailable()}>—</span>
+	<span class="sr-only">{m.host_stats_unavailable()}</span>
+{/snippet}
+
+{#snippet LoadCell({ item }: { item: Environment })}
+	{const stats = $derived(liveStats.get(item.id)?.stats)}
+	{const stale = $derived(liveStats.status(item) === 'stale')}
+	{const load1 = $derived(stats?.loadAverage1)}
+	{const load5 = $derived(stats?.loadAverage5)}
+	{const load15 = $derived(stats?.loadAverage15)}
+	{#if load1 !== undefined && load5 !== undefined && load15 !== undefined}
+		<span class={['text-sm whitespace-nowrap tabular-nums', stale && 'opacity-60']} title={stale ? m.stats_stale() : undefined}>
+			<span class="text-muted-foreground">{m.load_average_1m()}</span>
+			{load1.toFixed(2)}
+			<span class="ml-1.5 text-muted-foreground">{m.load_average_5m()}</span>
+			{load5.toFixed(2)}
+			<span class="ml-1.5 text-muted-foreground">{m.load_average_15m()}</span>
+			{load15.toFixed(2)}
+		</span>
+	{:else}
+		{@render NoHostStats()}
+	{/if}
+{/snippet}
+
+{#snippet NetworkCell({ item }: { item: Environment })}
+	{const rate = $derived(liveStats.get(item.id)?.networkRate)}
+	{const stale = $derived(liveStats.status(item) === 'stale')}
+	{#if rate}
+		<span
+			class={['flex flex-col text-xs whitespace-nowrap tabular-nums', stale && 'opacity-60']}
+			title={stale ? m.stats_stale() : undefined}
+		>
+			<span><span class="text-muted-foreground">↓</span> {formatRate(rate.rx)}</span>
+			<span><span class="text-muted-foreground">↑</span> {formatRate(rate.tx)}</span>
+		</span>
+	{:else}
+		{@render NoHostStats()}
+	{/if}
 {/snippet}
 
 {#snippet EnabledCell({ value }: { value: unknown })}
@@ -325,6 +461,31 @@
 				icon: StatsIcon,
 				iconVariant: 'gray' as const,
 				show: (mobileFieldVisibility['apiUrl'] ?? true) && !!item.apiUrl
+			},
+			{
+				label: m.temperature(),
+				getValue: (item: Environment) => {
+					const temp = getTemperatureMetric(liveStats.get(item.id)?.stats ?? null);
+					return temp !== null ? formatTemperature(temp) : '—';
+				},
+				icon: ThermometerIcon,
+				iconVariant: 'emerald' as const,
+				show: (mobileFieldVisibility['hostStats'] ?? true) && getTemperatureMetric(liveStats.get(item.id)?.stats ?? null) !== null
+			},
+			{
+				// A dropped stream keeps its last readings, so the label says they stopped updating.
+				label: liveStats.status(item) === 'stale' ? m.stats_stale() : m.host_usage(),
+				getValue: (item: Environment) => {
+					const stats = liveStats.get(item.id)?.stats ?? null;
+					return m.host_usage_summary({
+						cpu: formatPercent(getCpuMetric(stats)),
+						memory: formatPercent(getMemoryMetric(stats)),
+						disk: formatPercent(getDiskMetric(stats))
+					});
+				},
+				icon: StatsIcon,
+				iconVariant: 'gray' as const,
+				show: (mobileFieldVisibility['hostStats'] ?? true) && !!liveStats.get(item.id)?.stats
 			}
 		]}
 		rowActions={RowActions}

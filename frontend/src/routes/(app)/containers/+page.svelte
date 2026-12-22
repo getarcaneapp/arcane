@@ -23,7 +23,6 @@
 
 	const pageState = new ResourceListPageState(untrack(() => data.containerRequestOptions));
 	let containerTable: { retryHostnames(): Promise<void> } | undefined = $state();
-	let groupByProject = $state(false);
 	let hasSeenEnvironmentSync = $state(false);
 	let isApplyingUpdates = $state(false);
 
@@ -37,7 +36,7 @@
 
 	const containersQuery = createQuery(() => {
 		const scope = pageState.scope;
-		const options = { ...pageState.requestOptions, groupByProject };
+		const options = pageState.requestOptions;
 		return {
 			...containerListQuery(scope, readableEnvironments('containers:list'), options),
 			placeholderData: (previous, query) => {
@@ -118,6 +117,25 @@
 		return buttons;
 	});
 
+	function statusFilterCard(status: string): Pick<StatCardConfig, 'onclick' | 'active'> {
+		const active = [pageState.requestOptions.filters?.['status']].flat().join() === status;
+		return {
+			active,
+			onclick: () => {
+				const { status: _, ...filters } = pageState.requestOptions.filters ?? {};
+				pageState.selectedIds = [];
+				pageState.requestOptions = {
+					...pageState.requestOptions,
+					filters: active ? filters : { ...filters, status: [status] },
+					pagination: {
+						page: 1,
+						limit: pageState.requestOptions.pagination?.limit ?? containers.pagination?.itemsPerPage ?? 20
+					}
+				};
+			}
+		};
+	}
+
 	const statCards: StatCardConfig[] = $derived([
 		{
 			title: m.common_total(),
@@ -129,13 +147,15 @@
 			title: m.common_running(),
 			value: containerStatusCounts.runningContainers,
 			icon: ContainersIcon,
-			iconColor: 'text-success'
+			iconColor: 'text-success',
+			...statusFilterCard('running')
 		},
 		{
 			title: m.common_stopped(),
 			value: containerStatusCounts.stoppedContainers,
 			icon: ContainersIcon,
-			iconColor: 'text-destructive'
+			iconColor: 'text-destructive',
+			...statusFilterCard('stopped')
 		}
 	]);
 </script>
@@ -153,7 +173,6 @@
 				{containers}
 				bind:selectedIds={pageState.selectedIds}
 				bind:requestOptions={pageState.requestOptions}
-				bind:groupByProject
 				loading={containersQuery.isPlaceholderData}
 				onRetry={refreshContainers}
 				refreshError={containersQuery.error}

@@ -1,4 +1,21 @@
+export interface GitCredential {
+	id: string;
+	name: string;
+	host: string;
+	authType: 'http' | 'ssh';
+	repositoryCount: number;
+	updatedAt: string;
+}
+
+export type GitCredentialInput = Pick<GitCredential, 'name' | 'host' | 'authType'> & {
+	username?: string;
+	token?: string;
+	sshKey?: string;
+	sshKeyPassphrase?: string;
+};
+
 export interface GitRepository {
+	credentialId?: string;
 	id: string;
 	name: string;
 	url: string;
@@ -38,7 +55,15 @@ export type GitOpsBackupFailureReason =
 	| 'destination_occupied'
 	| 'push_rejected';
 
+export interface GitOpsDrift {
+	status: 'unknown' | 'in_sync' | 'configuration' | 'runtime' | 'both';
+	configuration: string[];
+	runtime: string[];
+	checkedAt: string;
+}
+
 export interface GitOpsSync {
+	drift?: GitOpsDrift;
 	id: string;
 	name: string;
 	environmentId: string;
@@ -52,6 +77,7 @@ export interface GitOpsSync {
 	targetType: string;
 	mode: GitOpsSyncMode;
 	backupDirectory?: string;
+	commitMessage?: string;
 	backupPaths?: string[];
 	backupOnSave: boolean;
 	backupPending: boolean;

@@ -6,6 +6,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
@@ -13,6 +15,15 @@ import (
 type (
 	GitRepositoryHandler struct {
 		repoService *GitRepositoryService
+	}
+
+	CredentialInput struct {
+		ID string `path:"id"`
+	}
+	CreateCredentialInput struct{ Body types.GitCredentialInput }
+	UpdateCredentialInput struct {
+		ID string `path:"id"`
+		types.Update[types.GitCredentialInput]
 	}
 
 	ListGitRepositoriesInput struct {
@@ -61,6 +72,50 @@ type (
 	}
 )
 
+func (h *GitRepositoryHandler) ListCredentials(ctx context.Context, _ *struct{}) (*handlerutil.Out[[]types.GitCredential], error) {
+	data, err := h.repoService.ListCredentials(ctx)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(data), nil
+}
+
+func (h *GitRepositoryHandler) CredentialPublicKey(ctx context.Context, input *CredentialInput) (*handlerutil.Out[string], error) {
+	key, err := h.repoService.CredentialPublicKey(ctx, input.ID)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(key), nil
+}
+
+func (h *GitRepositoryHandler) CreateCredential(ctx context.Context, input *CreateCredentialInput) (*handlerutil.Out[types.GitCredential], error) {
+	data, err := h.repoService.SaveCredential(ctx, "", input.Body, nil)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(*data), nil
+}
+
+func (h *GitRepositoryHandler) UpdateCredential(ctx context.Context, input *UpdateCredentialInput) (*handlerutil.Out[types.GitCredential], error) {
+	fields, err := input.SubmittedFields()
+	if err != nil {
+		return nil, huma.Error400BadRequest("invalid request body", err)
+	}
+	data, err := h.repoService.SaveCredential(ctx, input.ID, input.Body, fields)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	h.repoService.queueSync(ctx)
+	return handlerutil.OK(*data), nil
+}
+
+func (h *GitRepositoryHandler) DeleteCredential(ctx context.Context, input *CredentialInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.repoService.DeleteCredential(ctx, input.ID); err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.MessageOutput("Credential deleted", ""), nil
+}
+
 func (h *GitRepositoryHandler) ListRepositories(ctx context.Context, input *ListGitRepositoriesInput) (*handlerutil.Page[types.GitRepository], error) {
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
 
@@ -84,6 +139,11 @@ func (h *GitRepositoryHandler) CreateRepository(ctx context.Context, input *Crea
 		return nil, huma.Error400BadRequest("invalid request body", err)
 	}
 
+	if input.Body.CredentialID != nil {
+		if permErr := middleware.RequirePermissions(ctx, "", []string{authz.PermGitReposRead}); permErr != nil {
+			return nil, permErr
+		}
+	}
 	repo, err := h.repoService.CreateRepository(ctx, input.Body, submitted, handlerutil.CurrentActor(ctx))
 	if err != nil {
 		apiErr := common.ToAPIError(err)
@@ -100,9 +160,8 @@ func (h *GitRepositoryHandler) CreateRepository(ctx context.Context, input *Crea
 		return nil, mapErr
 	}
 
-	return &handlerutil.Out[types.GitRepository]{
-		Body: body,
-	}, nil
+	h.repoService.queueSync(ctx)
+	return &handlerutil.Out[types.GitRepository]{Body: body}, nil
 }
 
 func (h *GitRepositoryHandler) GetRepository(ctx context.Context, input *GetGitRepositoryInput) (*handlerutil.Out[types.GitRepository], error) {
@@ -130,6 +189,11 @@ func (h *GitRepositoryHandler) UpdateRepository(ctx context.Context, input *Upda
 		return nil, huma.Error400BadRequest("invalid request body", err)
 	}
 
+	if input.Body.CredentialID != nil {
+		if permErr := middleware.RequirePermissions(ctx, "", []string{authz.PermGitReposRead}); permErr != nil {
+			return nil, permErr
+		}
+	}
 	repo, err := h.repoService.UpdateRepository(ctx, input.ID, RepositoryUpdate{
 		Request:   input.Body,
 		Submitted: submitted,
@@ -150,9 +214,8 @@ func (h *GitRepositoryHandler) UpdateRepository(ctx context.Context, input *Upda
 		return nil, mapErr
 	}
 
-	return &handlerutil.Out[types.GitRepository]{
-		Body: body,
-	}, nil
+	h.repoService.queueSync(ctx)
+	return &handlerutil.Out[types.GitRepository]{Body: body}, nil
 }
 
 func (h *GitRepositoryHandler) DeleteRepository(ctx context.Context, input *DeleteGitRepositoryInput) (*handlerutil.Out[types.MessageResponse], error) {
@@ -160,9 +223,13 @@ func (h *GitRepositoryHandler) DeleteRepository(ctx context.Context, input *Dele
 
 	if err := h.repoService.DeleteRepository(ctx, input.ID, actor); err != nil {
 		apiErr := common.ToAPIError(err)
+		if apiErr.Code == common.APIErrorCodeConflict {
+			return nil, handlerutil.APIError(err)
+		}
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete git repository")
 	}
 
+	h.repoService.queueSync(ctx)
 	return handlerutil.MessageOutput("Repository deleted successfully", ""), nil
 }
 
@@ -211,7 +278,7 @@ func (h *GitRepositoryHandler) BrowseFiles(ctx context.Context, input *BrowseFil
 }
 
 func (h *GitRepositoryHandler) SyncRepositories(ctx context.Context, input *SyncGitRepositoriesInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.repoService.SyncRepositories(ctx, input.Body.Repositories); err != nil {
+	if err := h.repoService.SyncRepositories(ctx, input.Body); err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to sync git repositories: "+err.Error())
 	}

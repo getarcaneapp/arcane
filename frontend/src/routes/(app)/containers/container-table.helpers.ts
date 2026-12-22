@@ -109,9 +109,3 @@ export function formatUsagePercent(percent: number | undefined, stopped: boolean
 	if (stopped) return m.common_na();
 	return percent === undefined ? '--' : `${percent.toFixed(1)}%`;
 }
-
-export function getUsageTone(percent: number): 'destructive' | 'warning' | 'default' {
-	if (percent > 80) return 'destructive';
-	if (percent > 60) return 'warning';
-	return 'default';
-}

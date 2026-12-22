@@ -10,7 +10,11 @@ list:
 all: frontend go
 
 frontend:
-    vp update
+    vp -C frontend update -L
+    vp -C tests update -L
+    vpx corepack up
+    vp update -L
+    vp migrate
 
 # Direct Go dependencies in every module, then sync the workspace (requires jq)
 [arg('patch', long, value='true')]

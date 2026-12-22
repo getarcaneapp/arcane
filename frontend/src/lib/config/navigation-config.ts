@@ -29,6 +29,7 @@ import {
 	UpdateIcon,
 	VariableIcon,
 	ActivityIcon,
+	StatsIcon,
 	BackupIcon,
 	FileTextIcon,
 	DockerBrandIcon,
@@ -44,6 +45,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { FeatureID } from '#lib/types/features.js';
+import type { PluginInfo } from '#lib/types/plugin.js';
 import type { PodmanStatus } from '#lib/types/podman.js';
 import type { PermissionsManifest } from '#lib/types/role.js';
 import type { User } from '#lib/types/user.js';
@@ -58,6 +60,8 @@ export type NavigationItem = {
 	items?: NavigationItem[];
 	accessSurfaceId?: string;
 	requiredFeature?: FeatureID;
+	/** Highlight only on this exact page, not on pages below it. */
+	exact?: boolean;
 };
 
 export type NavigationSections = {
@@ -112,12 +116,6 @@ export const navigationItems: NavigationSections = {
 					url: resolve('/(app)/projects/templates'),
 					icon: TemplateIcon,
 					accessSurfaceId: 'route.projects.templates'
-				},
-				{
-					title: m.variables_title(),
-					url: resolve('/(app)/projects/variables'),
-					icon: VariableIcon,
-					accessSurfaceId: 'route.projects.variables'
 				}
 			]
 		},
@@ -133,6 +131,20 @@ export const navigationItems: NavigationSections = {
 					url: resolve('/(app)/gitops/repositories'),
 					icon: GitBranchIcon,
 					accessSurfaceId: 'route.gitops.repositories'
+				}
+			]
+		},
+		{
+			title: m.variables_and_secrets(),
+			url: resolve('/(app)/variables'),
+			icon: VariableIcon,
+			accessSurfaceId: 'route.variables',
+			items: [
+				{
+					title: m.providers(),
+					url: resolve('/(app)/variables/providers'),
+					icon: ApiKeyIcon,
+					accessSurfaceId: 'route.variables.providers'
 				}
 			]
 		}
@@ -218,6 +230,13 @@ export const navigationItems: NavigationSections = {
 	],
 	adminItems: [
 		{
+			title: m.plugins_preview(),
+			url: resolve('/(app)/plugins'),
+			icon: LayersIcon,
+			accessSurfaceId: 'route.plugins',
+			exact: true
+		},
+		{
 			title: m.environments_title(),
 			url: resolve('/(app)/agents'),
 			icon: EnvironmentsIcon,
@@ -266,6 +285,12 @@ export const navigationItems: NavigationSections = {
 					url: resolve('/(app)/settings/activity'),
 					icon: ActivityIcon,
 					accessSurfaceId: 'settings.category.activity'
+				},
+				{
+					title: m.containers_nav_metrics(),
+					url: resolve('/(app)/settings/metrics'),
+					icon: StatsIcon,
+					accessSurfaceId: 'settings.category.metrics'
 				},
 				{
 					title: m.builds(),
@@ -424,6 +449,17 @@ export function getNavigationTitleForPath(pathname: string): string | undefined 
 	return title;
 }
 
+const pluginIcons = new Map([
+	['hard-drive', VolumesIcon],
+	['code', CodeIcon],
+	['chart', StatsIcon]
+]);
+
+export function pluginIcon(plugin: PluginInfo) {
+	if (plugin.hooks?.['auth.signIn']) return LockIcon;
+	return pluginIcons.get(plugin.icon ?? '') ?? LayersIcon;
+}
+
 export function getSettingsSubpageUrlsInNavOrder(): string[] {
 	const entry = navigationItems.adminItems.find((item) => item.url === resolve('/(app)/settings'));
 	return entry?.items?.map((item) => item.url) ?? [];
@@ -477,12 +513,15 @@ export type MobileNavigationSettings = {
 	showLabels: boolean;
 };
 
-export function getAvailableMobileNavItems(options?: {
+export type NavigationAccess = {
 	swarmEnabled?: boolean;
 	podmanStatuses?: Record<string, PodmanStatus>;
+	pluginItems?: NavigationItem[];
 	user?: User | null;
 	accessManifest?: PermissionsManifest | null;
-}): NavigationItem[] {
+};
+
+export function getAvailableMobileNavItems(options?: NavigationAccess): NavigationItem[] {
 	const flatItems: NavigationItem[] = [];
 	flatItems.push(...navigationItems.overviewItems, ...navigationItems.deployItems, ...navigationItems.resourceItems);
 

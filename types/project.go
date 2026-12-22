@@ -13,10 +13,9 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/go-units"
+
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-
-	buildtypes "kit.getarcane.app/builds/types"
 )
 
 type (
@@ -60,7 +59,7 @@ type (
 		DockerLabels map[string]string `json:"dockerLabels,omitempty" doc:"Docker labels of an included external volume, which an import recreates it with"`
 		Key          string            `json:"key" doc:"Volume key in the compose file"`
 		Name         string            `json:"name" doc:"Docker volume name"`
-		Kind         ProjectVolumeKind `json:"kind" enum:"named,external,driverOpts" doc:"named and local external volumes hold Docker-managed data; driverOpts and other external volumes do not"`
+		Kind         ProjectVolumeKind `json:"kind" enum:"named,external,driverOpts,bind" doc:"Bind mounts are opt-in host directories; named and local external volumes hold Docker-managed data"`
 		Driver       string            `json:"driver,omitempty" doc:"Compose volume driver"`
 		Archive      string            `json:"archive,omitempty" doc:"Path of the volume's data archive inside a project bundle; volumes naming one Docker volume share it"`
 		Included     bool              `json:"included" doc:"Whether the volume's data is included; by default named and local external volumes that exist are"`
@@ -97,7 +96,7 @@ type (
 	ProjectBackupVolume struct {
 		Key      string            `json:"key" doc:"Volume key in the compose file"`
 		Name     string            `json:"name" doc:"Docker volume name"`
-		Kind     ProjectVolumeKind `json:"kind,omitempty" enum:"named,external,driverOpts" doc:"How the compose file declares the volume; an external one keeps its name in a project restored as new"`
+		Kind     ProjectVolumeKind `json:"kind,omitempty" enum:"named,external,driverOpts,bind" doc:"How the compose file declares the volume; an external one keeps its name in a project restored as new"`
 		Included bool              `json:"included" doc:"Whether the volume's data is in the backup"`
 	}
 
@@ -211,7 +210,7 @@ type (
 	RestoreProjectBackupRequest struct {
 		Files    *bool    `json:"files,omitempty" doc:"Restore the project files; defaults to whether the backup includes them"`
 		Redeploy *bool    `json:"redeploy,omitempty" doc:"Deploy the project after the restore, which requires projects:deploy; defaults to true when it runs"`
-		Volumes  []string `json:"volumes,omitzero" doc:"Compose keys of the backup's volumes to restore; omitted means every volume the backup includes, empty means none"`
+		Volumes  []string `json:"volumes,omitzero" doc:"Volume keys or bind paths to restore; omitted restores Docker volumes only, empty restores none"`
 	}
 
 	RestoreProjectBackupAsNewRequest struct {
@@ -433,6 +432,37 @@ type (
 		IsArchived      bool         `json:"isArchived"`
 	}
 
+	ProjectEdit struct {
+		Name                *string `json:"name,omitempty"`
+		ComposeContent      *string `json:"composeContent,omitempty"`
+		EnvContent          *string `json:"envContent,omitempty"`
+		OverrideContent     *string `json:"overrideContent,omitempty"`
+		ExpectedComposeHash string  `json:"expectedComposeHash,omitempty"`
+		RestoreRevisionID   string  `json:"restoreRevisionId,omitempty"`
+		RemoveOverride      bool    `json:"removeOverride,omitempty"`
+	}
+
+	ProjectRevision struct {
+		ID        string    `json:"id"`
+		CreatedAt time.Time `json:"createdAt"`
+		CreatedBy string    `json:"createdBy"`
+		Source    string    `json:"source"`
+	}
+
+	ComposeSnapshot struct {
+		OverrideFileName *string `json:"overrideFileName" nullable:"true"`
+		OverrideContent  *string `json:"overrideContent" nullable:"true"`
+		ComposeFileName  string  `json:"composeFileName"`
+		ComposeContent   string  `json:"composeContent"`
+		MultiFile        bool    `json:"multiFile,omitempty"`
+	}
+
+	ProjectRevisionDetail struct {
+		ProjectRevision
+		ComposeSnapshot
+		RestoreSupported bool `json:"restoreSupported"`
+	}
+
 	ProjectConfigurationError struct {
 		Code             string `json:"code"`
 		Path             string `json:"path"`
@@ -454,6 +484,7 @@ type (
 		DirName               string       `json:"dirName,omitempty" readOnly:"true"`
 		ComposeContent        string       `json:"composeContent,omitempty"`
 		ComposeFileName       string       `json:"composeFileName,omitempty" readOnly:"true"`
+		ComposeHash           string       `json:"composeHash,omitempty" readOnly:"true"`
 		EnvContent            string       `json:"envContent,omitempty"`
 		OverrideContent       string       `json:"overrideContent,omitempty"`
 		OverrideFileName      string       `json:"overrideFileName,omitempty" readOnly:"true"`
@@ -471,17 +502,18 @@ type (
 		CreatedAt             string       `json:"createdAt" readOnly:"true"`
 		Tags                  []ProjectTag `json:"tags" readOnly:"true"`
 
-		ComposeFiles    []string                     `json:"composeFiles,omitempty" readOnly:"true"`
-		RuntimeServices []ProjectRuntimeService      `json:"runtimeServices,omitempty" readOnly:"true"`
-		Services        []composeTypes.ServiceConfig `json:"services,omitempty" readOnly:"true"`
-		Jobs            []ProjectJob                 `json:"jobs,omitempty" readOnly:"true"`
-		ComposeName     string                       `json:"composeName,omitempty" readOnly:"true"`
-		Volumes         composeTypes.Volumes         `json:"volumes,omitempty" readOnly:"true"`
-		Networks        composeTypes.Networks        `json:"networks,omitempty" readOnly:"true"`
-		URLs            []ProjectURL                 `json:"urls,omitempty" readOnly:"true"`
-		IncludeFiles    []ProjectIncludeFile         `json:"includeFiles,omitempty" readOnly:"true"`
-		RunningCount    int                          `json:"runningCount" readOnly:"true"`
-		ServiceCount    int                          `json:"serviceCount" readOnly:"true"`
+		ComposeFiles        []string                     `json:"composeFiles,omitempty" readOnly:"true"`
+		RuntimeServices     []ProjectRuntimeService      `json:"runtimeServices,omitempty" readOnly:"true"`
+		Services            []composeTypes.ServiceConfig `json:"services,omitempty" readOnly:"true"`
+		Jobs                []ProjectJob                 `json:"jobs,omitempty" readOnly:"true"`
+		ComposeName         string                       `json:"composeName,omitempty" readOnly:"true"`
+		Volumes             composeTypes.Volumes         `json:"volumes,omitempty" readOnly:"true"`
+		Networks            composeTypes.Networks        `json:"networks,omitempty" readOnly:"true"`
+		URLs                []ProjectURL                 `json:"urls,omitempty" readOnly:"true"`
+		IncludeFiles        []ProjectIncludeFile         `json:"includeFiles,omitempty" readOnly:"true"`
+		ComposeHistoryLimit int                          `json:"composeHistoryLimit" readOnly:"true"`
+		RunningCount        int                          `json:"runningCount" readOnly:"true"`
+		ServiceCount        int                          `json:"serviceCount" readOnly:"true"`
 
 		IsDiscovered      bool `json:"isDiscovered,omitzero" readOnly:"true"`
 		IsArchived        bool `json:"isArchived" readOnly:"true"`
@@ -491,9 +523,10 @@ type (
 	}
 
 	ProjectDestroyOptions struct {
-		RemoveFiles    bool
-		RemoveVolumes  bool
-		KeepContainers bool
+		PrepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
+		RemoveFiles          bool
+		RemoveVolumes        bool
+		KeepContainers       bool
 	}
 
 	ProjectDestroy struct {
@@ -532,6 +565,8 @@ type (
 		OverrideContent string
 		EnvContent      string
 		WorkingDir      string
+		// ProjectsDirectory, when set, loads its global variables under EnvContent and injects them into services, as for projects.
+		ProjectsDirectory string
 	}
 
 	ProjectBuildOptions struct {
@@ -542,10 +577,9 @@ type (
 	}
 
 	ComposeImageOperations struct {
-		Exists        func(context.Context, string) (bool, error)
-		LastTagged    func(context.Context, string) (time.Time, error)
+		Inspect       func(context.Context, string) (exists bool, lastTagged time.Time, err error)
 		Pull          func(context.Context, string, io.Writer) error
-		Build         func(context.Context, buildtypes.BuildRequest, io.Writer, string) error
+		Build         func(context.Context, BuildRequest, io.Writer, string) error
 		BuildProvider string
 	}
 
@@ -578,6 +612,8 @@ type (
 		Dependents        []string
 		StoppedDependents []string
 		WaitTimeout       time.Duration
+		// KeepLocalImages continues with the local image when a pull fails.
+		KeepLocalImages bool
 	}
 
 	ComposeTarget struct {
@@ -590,6 +626,7 @@ type (
 		AuthConfigs map[string]mobyRegistry.AuthConfig
 		ComposeTarget
 		WaitTimeout     time.Duration
+		ImagesPrepared  bool
 		RemoveOrphans   bool
 		ForceRecreate   bool
 		RecreateVolumes bool
@@ -627,8 +664,6 @@ type (
 	ComposeCoordinator interface {
 		Deploy(ctx context.Context, request ComposeDeployment) (*composeTypes.Project, error)
 		UpdateServices(ctx context.Context, request ComposeServiceUpdate) error
-		PullServices(ctx context.Context, model *composeTypes.Project, services []string, operations ComposeImageOperations, progress io.Writer) error
-		EnsureImagesPresent(ctx context.Context, model *composeTypes.Project, progress io.Writer, operations ComposeImageOperations) error
 		BuildServices(ctx context.Context, projectID string, model *composeTypes.Project, options ProjectBuildOptions, progress io.Writer, operations ComposeImageOperations) error
 	}
 
@@ -768,6 +803,7 @@ const (
 	ProjectTransferTargetSpace                                    = "target_space"
 	ProjectTransferVolumeBackupStore                              = "volume_backup_store"
 
+	ProjectVolumeBind       ProjectVolumeKind = "bind"
 	ProjectVolumeNamed      ProjectVolumeKind = "named"
 	ProjectVolumeExternal   ProjectVolumeKind = "external"
 	ProjectVolumeDriverOpts ProjectVolumeKind = "driverOpts"

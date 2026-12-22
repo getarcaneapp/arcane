@@ -14,12 +14,21 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/types/v3"
 )
 
 type (
+	ProjectRevision struct {
+		database.BaseModel
+		ProjectID   string
+		Content     string `json:"-"`
+		ContentHash string
+		CreatedBy   string
+		Source      string
+	}
+
 	ProjectStatus string
 
 	Project struct {
@@ -48,18 +57,35 @@ type (
 		Color     string `json:"color" gorm:"column:color;not null;default:gray"`
 	}
 
+	GitOpsDeployment struct {
+		Name     string
+		Services map[string]GitOpsService
+		Disabled []string
+	}
+
+	GitOpsService struct {
+		Image    string
+		Mode     string `json:",omitempty"`
+		Replicas int
+		Job      bool
+	}
+
 	GitOpsSync struct {
+		Deployment       *types.NotificationDispatchDeployment `json:"-" gorm:"-"`
+		ManagedHashes    map[string]string                     `json:"-" gorm:"serializer:json;type:text"`
+		DeployedServices *GitOpsDeployment                     `json:"-" gorm:"serializer:json;type:text"`
+		Drift            *types.GitOpsDrift                    `json:"drift,omitempty" gorm:"serializer:json;type:text"`
 		database.BaseModel
 
-		Environment    *environment.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
-		Repository     *gitrepo.GitRepository   `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
-		ProjectID      *string                  `json:"projectId,omitempty" sortable:"true"`
-		Project        *Project                 `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
-		SyncedFiles    *string                  `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
-		LastSyncAt     *time.Time               `json:"lastSyncAt,omitempty" sortable:"true"`
-		LastSyncStatus *string                  `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
-		LastSyncError  *string                  `json:"lastSyncError,omitempty"`
-		LastSyncCommit *string                  `json:"lastSyncCommit,omitempty" search:"commit,hash,sha,revision"`
+		Environment    *environmentInternal.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
+		Repository     *gitrepoInternal.GitRepository   `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
+		ProjectID      *string                          `json:"projectId,omitempty" sortable:"true"`
+		Project        *Project                         `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
+		SyncedFiles    *string                          `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
+		LastSyncAt     *time.Time                       `json:"lastSyncAt,omitempty" sortable:"true"`
+		LastSyncStatus *string                          `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
+		LastSyncError  *string                          `json:"lastSyncError,omitempty"`
+		LastSyncCommit *string                          `json:"lastSyncCommit,omitempty" search:"commit,hash,sha,revision"`
 
 		PreDeployScriptPath    *string    `json:"preDeployScriptPath,omitempty" gorm:"column:pre_deploy_script_path" search:"lifecycle,hook,pre-deploy,script,path"`
 		PreDeployRunnerImage   *string    `json:"preDeployRunnerImage,omitempty" gorm:"column:pre_deploy_runner_image"`
@@ -88,6 +114,7 @@ type (
 		// "deploy" is the original pull direction).
 		Mode                string               `json:"mode" gorm:"column:mode;default:'deploy'" sortable:"true" search:"mode,backup,deploy,direction"`
 		BackupDirectory     string               `json:"backupDirectory" gorm:"column:backup_directory" sortable:"true" search:"backup,directory,destination,folder"`
+		CommitMessage       string               `json:"commitMessage" gorm:"column:commit_message;not null;default:''"`
 		RedeployPolicy      string               `json:"redeployPolicy" gorm:"column:redeploy_policy;not null;default:'running'"`
 		BackupPaths         database.StringSlice `json:"backupPaths" gorm:"column:backup_paths;type:text"`
 		SyncInterval        int                  `json:"syncInterval" sortable:"true" search:"interval,frequency,schedule,cron,minutes"` // in minutes
@@ -95,6 +122,7 @@ type (
 		MaxSyncTotalSize    int64                `json:"maxSyncTotalSize" gorm:"column:max_sync_total_size"`                             // bytes; 0 = unlimited; env var overrides take precedence
 		MaxSyncBinarySize   int64                `json:"maxSyncBinarySize" gorm:"column:max_sync_binary_size"`                           // bytes; 0 = unlimited; env var overrides take precedence
 		PreDeployTimeoutSec int                  `json:"preDeployTimeoutSec" gorm:"column:pre_deploy_timeout_sec;default:60"`
+		ChangedFilesOnly    bool                 `json:"-" gorm:"-"`
 		AutoSync            bool                 `json:"autoSync" sortable:"true" search:"auto,automatic,sync,continuous,scheduled"`
 		SyncDirectory       bool                 `json:"syncDirectory" gorm:"column:sync_directory"`
 		PullImageAfterSync  bool                 `json:"pullImageAfterSync" gorm:"column:pull_image_after_sync;default:false"`

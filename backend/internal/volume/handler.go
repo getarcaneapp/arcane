@@ -10,16 +10,18 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	mobyClient "github.com/moby/moby/client"
+
+	kit "kit.getarcane.app"
+
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -31,8 +33,8 @@ type (
 	VolumeHandler struct {
 		volumeService      *VolumeService
 		dockerService      *dockerInternal.DockerClientService
-		activityService    *activity.ActivityService
-		environmentService *environment.EnvironmentService
+		activityService    *activityInternal.ActivityService
+		environmentService *environmentInternal.EnvironmentService
 		appCtx             context.Context
 	}
 
@@ -152,7 +154,7 @@ func (h *VolumeHandler) GetVolume(ctx context.Context, input *GetVolumeInput) (*
 	if err := h.volumeService.CheckVolumeAccess(ctx, input.EnvironmentID, authz.PermVolumesRead, input.VolumeName); err != nil {
 		return nil, err
 	}
-	vol, err := h.volumeService.GetVolumeByName(ctx, input.VolumeName)
+	vol, err := h.volumeService.GetVolumeByName(ctx, input.EnvironmentID, input.VolumeName)
 	if err != nil {
 		return nil, huma.Error404NotFound("Volume not found: " + err.Error())
 	}
@@ -179,8 +181,8 @@ func (h *VolumeHandler) CreateVolume(ctx context.Context, input *CreateVolumeInp
 	}
 
 	var response *types.Volume
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",
@@ -208,7 +210,7 @@ func (h *VolumeHandler) CreateVolume(ctx context.Context, input *CreateVolumeInp
 		apiErr := common.ToAPIError(common.ClassifyDockerError(err))
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
-	response.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer()
+	response.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID))
 
 	return &handlerutil.Out[*types.Volume]{
 		Body: types.ApiResponse[*types.Volume]{
@@ -239,8 +241,8 @@ func (h *VolumeHandler) RenameVolume(ctx context.Context, input *RenameVolumeInp
 	}
 
 	var response *types.Volume
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",
@@ -277,7 +279,7 @@ func (h *VolumeHandler) RenameVolume(ctx context.Context, input *RenameVolumeInp
 			return nil, huma.Error500InternalServerError("Failed to rename volume: " + err.Error())
 		}
 	}
-	response.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer()
+	response.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID))
 
 	return &handlerutil.Out[*types.Volume]{Body: types.ApiResponse[*types.Volume]{Success: true, Data: response}}, nil
 }
@@ -291,8 +293,8 @@ func (h *VolumeHandler) RemoveVolume(ctx context.Context, input *RemoveVolumeInp
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",
@@ -323,8 +325,8 @@ func (h *VolumeHandler) RemoveVolume(ctx context.Context, input *RemoveVolumeInp
 
 func (h *VolumeHandler) PruneVolumes(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[VolumePruneReportData], error) {
 	var report *types.VolumePruneReport
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "volume",
@@ -347,7 +349,7 @@ func (h *VolumeHandler) PruneVolumes(ctx context.Context, input *types.Environme
 			Data: VolumePruneReportData{
 				VolumesDeleted: report.VolumesDeleted,
 				SpaceReclaimed: report.SpaceReclaimed,
-				ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 			},
 		},
 	}, nil

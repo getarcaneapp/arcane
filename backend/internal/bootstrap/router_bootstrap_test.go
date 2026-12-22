@@ -12,20 +12,20 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humaecho"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"go.uber.org/fx/fxtest"
 
 	"getarcane.dev/arcane/v3/api"
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
-	"getarcane.dev/arcane/v3/internal/health"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
+	healthInternal "getarcane.dev/arcane/v3/internal/health"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/system"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/cookie"
@@ -41,14 +41,14 @@ func TestNewRouter_DecodesPathParams(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
-			Container: container.New(&container.ContainerService{}, nil, nil),
-			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
-			System:    system.New(&system.SystemService{}, nil, nil),
-			Health:    health.New(&health.Service{}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
+			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
+			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
+			Health:    healthInternal.New(&healthInternal.Service{}),
 			Settings:  newTestSettingsModule(t, cfg),
 		},
-		AuthMiddleware: auth.NewAuthMiddleware(nil, cfg),
+		AuthMiddleware: authInternal.NewAuthMiddleware(nil, cfg),
 		TunnelRegistry: agent.NewTunnelRegistry(),
 	})
 	humaAPI := humaecho.NewWithGroup(router, router.Group("/api"), huma.DefaultConfig("test", "1.0.0"))
@@ -144,14 +144,14 @@ func TestNewRouter_StrictTransportSecurity(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
-			Container: container.New(&container.ContainerService{}, nil, nil),
-			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
-			System:    system.New(&system.SystemService{}, nil, nil),
-			Health:    health.New(&health.Service{}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
+			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
+			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
+			Health:    healthInternal.New(&healthInternal.Service{}),
 			Settings:  settingsModule,
 		},
-		AuthMiddleware: auth.NewAuthMiddleware(nil, cfg),
+		AuthMiddleware: authInternal.NewAuthMiddleware(nil, cfg),
 		TunnelRegistry: agent.NewTunnelRegistry(),
 		TunnelServer:   agent.NewTunnelServer(agent.TunnelServerOptions{Registry: agent.NewTunnelRegistry(), MTLS: agent.NewMTLS(agent.MTLSConfig{})}),
 	})
@@ -214,14 +214,14 @@ func TestProxiedEnvironmentRoutesAreAgentRoutable(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
-			Container: container.New(&container.ContainerService{}, nil, nil),
-			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
-			System:    system.New(&system.SystemService{}, nil, nil),
-			Health:    health.New(&health.Service{}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
+			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
+			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
+			Health:    healthInternal.New(&healthInternal.Service{}),
 			Settings:  newTestSettingsModule(t, cfg),
 		},
-		AuthMiddleware: auth.NewAuthMiddleware(nil, cfg),
+		AuthMiddleware: authInternal.NewAuthMiddleware(nil, cfg),
 		TunnelRegistry: agent.NewTunnelRegistry(),
 	})
 	for _, route := range router.Router().Routes() {
@@ -257,14 +257,14 @@ func TestEveryAPIRouteIsInPermissionExport(t *testing.T) {
 		Lifecycle: fxtest.NewLifecycle(t),
 		Config:    cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
-			Container: container.New(&container.ContainerService{}, nil, nil),
-			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
-			System:    system.New(&system.SystemService{}, nil, nil),
-			Health:    health.New(&health.Service{}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
+			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
+			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
+			Health:    healthInternal.New(&healthInternal.Service{}),
 			Settings:  newTestSettingsModule(t, cfg),
 		},
-		AuthMiddleware: auth.NewAuthMiddleware(nil, cfg),
+		AuthMiddleware: authInternal.NewAuthMiddleware(nil, cfg),
 		TunnelRegistry: agent.NewTunnelRegistry(),
 		TunnelServer:   agent.NewTunnelServer(agent.TunnelServerOptions{Registry: agent.NewTunnelRegistry(), MTLS: agent.NewMTLS(agent.MTLSConfig{})}),
 	})

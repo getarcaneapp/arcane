@@ -15,27 +15,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/kv"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -63,10 +65,10 @@ func setupImageProjectTestDB(t *testing.T) *database.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&testProjectRow{},
-		&settings.SettingVariable{},
-		&imageupdate.ImageUpdateRecord{},
-		&event.Event{},
-		&kv.KVEntry{},
+		&settingsInternal.SettingVariable{},
+		&imageupdateInternal.ImageUpdateRecord{},
+		&eventInternal.Event{},
+		&kvInternal.KVEntry{},
 	))
 	return &database.DB{DB: db}
 }
@@ -227,7 +229,7 @@ func TestImageService_GetImageDetail_EnrichesPinnedReferences(t *testing.T) {
 	imageSvc := NewImageService(ImageServiceParams{
 		DB:            db,
 		DockerService: newImageTestDockerService(t, server),
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 
 	detail, err := imageSvc.GetImageDetail(t.Context(), pinnedID)
@@ -264,7 +266,7 @@ func TestImageService_GetImageDetail_IncludesUpdateInfo(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	require.NoError(t, db.Create(&[]imageupdate.ImageUpdateRecord{
+	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
 		{
 			ID:             testID,
 			Repository:     "docker.io/library/nginx",
@@ -289,7 +291,7 @@ func TestImageService_GetImageDetail_IncludesUpdateInfo(t *testing.T) {
 	imageSvc := NewImageService(ImageServiceParams{
 		DB:            db,
 		DockerService: newImageTestDockerService(t, server),
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 
 	detail, err := imageSvc.GetImageDetail(t.Context(), testID)
@@ -325,7 +327,7 @@ func TestImageService_GetImageDetail_ContainerFailureDoesNotBreakInspection(t *t
 	imageSvc := NewImageService(ImageServiceParams{
 		DB:            db,
 		DockerService: newImageTestDockerService(t, server),
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 
 	detail, err := imageSvc.GetImageDetail(t.Context(), testID)
@@ -333,6 +335,88 @@ func TestImageService_GetImageDetail_ContainerFailureDoesNotBreakInspection(t *t
 	require.NotNil(t, detail)
 	assert.Equal(t, testID, detail.ID)
 	assert.Nil(t, detail.PinnedReferences)
+}
+
+func TestListImagesPaginatedScopesUpdateLookup(t *testing.T) {
+	db := setupImageProjectTestDB(t)
+	require.NoError(t, db.AutoMigrate(&vulnerabilityInternal.VulnerabilityScanRecord{}))
+	require.NoError(t, db.Create(&vulnerabilityInternal.VulnerabilityScanRecord{
+		ID:         "b",
+		Status:     vulnerabilityInternal.ScanStatusCompleted,
+		TotalCount: 3,
+	}).Error)
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+		ID:          "container:c",
+		ContainerID: "c",
+		ImageID:     "b",
+		UpdateType:  "tag",
+		HasUpdate:   true,
+	}).Error)
+	settings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     db,
+		Config: &config.Config{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settings.Stop(context.WithoutCancel(t.Context()))) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch imageDockerTestPath(r.URL.Path) {
+		case "/images/json":
+			_ = json.MarshalWrite(w, []mobyImage.Summary{{ID: "a"}, {ID: "b"}})
+		case "/containers/json":
+			_ = json.MarshalWrite(w, []mobyContainer.Summary{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	svc := NewImageService(ImageServiceParams{
+		DB:            db,
+		DockerService: newImageTestDockerService(t, server),
+		VulnerabilityService: vulnerabilityInternal.NewVulnerabilityService(vulnerabilityInternal.VulnerabilityServiceParams{
+			DB: db, SettingsService: settings,
+		}),
+	})
+	var updateQueries [][]any
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:image_updates", func(tx *gorm.DB) {
+		if tx.Statement.Table == "image_updates" {
+			updateQueries = append(updateQueries, slices.Clone(tx.Statement.Vars))
+		}
+	}))
+
+	items, page, err := svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
+		Params:     pagination.Params{Limit: 1},
+		SortParams: pagination.SortParams{Sort: "vulnerabilities", Order: pagination.SortDesc},
+	})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "b", items[0].ID)
+	require.NotNil(t, items[0].UpdateInfo)
+	assert.True(t, items[0].UpdateInfo.HasUpdate)
+	assert.Equal(t, int64(2), page.TotalItems)
+	require.Len(t, updateQueries, 1)
+	assert.Equal(t, []any{"b", "b"}, updateQueries[0])
+
+	updateQueries = nil
+	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
+		Params: pagination.Params{Start: 3, Limit: 1},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, items)
+	assert.Equal(t, int64(2), page.TotalItems)
+	assert.Equal(t, int64(2), page.GrandTotalItems)
+	assert.Empty(t, updateQueries)
+
+	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
+		Params:  pagination.Params{Limit: 1},
+		Filters: map[string]string{"updates": "has_update"},
+	})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, "b", items[0].ID)
+	assert.Equal(t, int64(1), page.TotalItems)
+	assert.Equal(t, int64(2), page.GrandTotalItems)
 }
 
 func TestImagePaginationConfig_SearchesPinnedReferences(t *testing.T) {
@@ -361,14 +445,14 @@ func TestImagePaginationConfig_SearchesPinnedReferences(t *testing.T) {
 func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}))
 
 	svc := NewImageService(ImageServiceParams{
 		DB: &database.DB{DB: db},
 	})
 	now := time.Now().UTC()
 
-	records := []imageupdate.ImageUpdateRecord{
+	records := []imageupdateInternal.ImageUpdateRecord{
 		{
 			ID:             "sha256:nginx-latest",
 			Repository:     "docker.io/library/nginx",
@@ -413,7 +497,7 @@ func setupImageServiceAuthTest(t *testing.T) (*ImageService, *database.DB) {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kv.KVEntry{}, &testProjectRow{}))
+	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}, &testProjectRow{}))
 
 	crypto.InitEncryption(crypto.Config{
 		Environment:   string(config.AppEnvironmentTest),
@@ -424,7 +508,7 @@ func setupImageServiceAuthTest(t *testing.T) (*ImageService, *database.DB) {
 	return NewImageService(ImageServiceParams{
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB:        dbWrap,
-			KVService: kv.NewKVService(dbWrap),
+			KVService: kvInternal.NewKVService(dbWrap),
 		}),
 	}), dbWrap
 }
@@ -496,7 +580,7 @@ func TestGetPullOptionsWithAuth_ExternalCredentialsOverrideDBRegistry(t *testing
 
 func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) {
 	db := setupImageProjectTestDB(t)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	var authHeaders []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/images/create") {
@@ -519,7 +603,7 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 		DockerService: newImageTestDockerService(t, server),
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 			DB:        db,
-			KVService: kv.NewKVService(db),
+			KVService: kvInternal.NewKVService(db),
 		}),
 		EventService: eventService,
 	})
@@ -538,9 +622,46 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 	assert.Empty(t, authHeaders[1])
 }
 
+func TestImageServicePullImageRetriesAfterRateLimit(t *testing.T) {
+	db := setupImageProjectTestDB(t)
+	const rateLimited = "toomanyrequests: retry-after: 351.548µs, allowed: 44000/minute"
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/images/create") {
+			http.NotFound(w, r)
+			return
+		}
+		requests++
+		switch requests {
+		case 1:
+			http.Error(w, rateLimited, http.StatusTooManyRequests)
+		case 2:
+			// Docker can also report the rate limit inside a 200 progress stream.
+			_, _ = w.Write([]byte(`{"errorDetail":{"message":"` + rateLimited + `"},"error":"` + rateLimited + `"}` + "\n"))
+		default:
+			_, _ = w.Write([]byte("{\"status\":\"Pulled\"}\n"))
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	imageSvc := NewImageService(ImageServiceParams{
+		DB:            db,
+		DockerService: newImageTestDockerService(t, server),
+		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+			DB:        db,
+			KVService: kvInternal.NewKVService(db),
+		}),
+		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
+	})
+
+	err := imageSvc.PullImage(t.Context(), "lscr.io/linuxserver/sonarr:latest", io.Discard, types.SystemUser, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 3, requests)
+}
+
 func TestImageServiceTagImageCallsDockerAPI(t *testing.T) {
 	db := setupImageProjectTestDB(t)
-	eventService := event.NewEventService(db, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	var gotRepo, gotTag string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || imageDockerTestPath(r.URL.Path) != "/images/source:latest/tag" {
@@ -587,7 +708,7 @@ func TestImageServiceGetImageHistoryCallsDockerAPI(t *testing.T) {
 	imageSvc := NewImageService(ImageServiceParams{
 		DB:            db,
 		DockerService: newImageTestDockerService(t, server),
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 
 	history, err := imageSvc.GetImageHistory(t.Context(), "source:latest")
@@ -630,7 +751,7 @@ func TestImageServiceSearchImagesCallsDockerAPI(t *testing.T) {
 	imageSvc := NewImageService(ImageServiceParams{
 		DB:            db,
 		DockerService: newImageTestDockerService(t, server),
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 
 	results, err := imageSvc.SearchImages(t.Context(), "nginx")
@@ -670,12 +791,12 @@ func newImageTestDockerService(t *testing.T, server *httptest.Server) *dockerInt
 	sqlDB, err := gdb.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}))
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     &database.DB{DB: gdb},
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -705,7 +826,7 @@ func (testProjectRow) TableName() string { return "projects" }
 func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}))
 	svc := NewImageService(ImageServiceParams{
 		DB: &database.DB{DB: db},
 	})
@@ -719,7 +840,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		"com.getarcaneapp.arcane.updater.constraint": "4.x",
 	}
 	firstTarget, secondTarget := "3.2.0", "4.0.0"
-	records := []imageupdate.ImageUpdateRecord{
+	records := []imageupdateInternal.ImageUpdateRecord{
 		{
 			ID:             "shared-image",
 			Repository:     "docker.io/library/example",
@@ -790,7 +911,15 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, byRef["example:3.1.0"].HasUpdate)
 	require.Empty(t, byRef["example:3.1.0"].LatestVersion)
-	for _, ordered := range [][]imageupdate.ImageUpdateRecord{records, {records[2], records[1], records[0]}} {
+	require.Equal(t, firstTarget, buildUpdateMap(records[:2])["shared-image"].UpdateInfo().LatestVersion)
+	failed := imageupdateInternal.ImageUpdateRecord{
+		ImageID:     "shared-image",
+		ContainerID: "first",
+		UpdateType:  imageupdateInternal.UpdateTypeTag,
+		LastError:   new("tag listing failed"),
+	}
+	require.Equal(t, "tag listing failed", buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{records[0], failed})["shared-image"].UpdateInfo().Error)
+	for _, ordered := range [][]imageupdateInternal.ImageUpdateRecord{records, {records[2], records[1], records[0]}} {
 		aggregate := buildUpdateMap(ordered)["shared-image"]
 		require.True(t, aggregate.HasUpdate)
 		require.Empty(t, aggregate.CurrentVersion)
@@ -801,7 +930,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name        string
-		imageLevel  imageupdate.ImageUpdateRecord
+		imageLevel  imageupdateInternal.ImageUpdateRecord
 		wantBlocked bool
 	}{
 		{
@@ -811,7 +940,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 		{
 			name: "unblocked when the image-level update is pending",
-			imageLevel: imageupdate.ImageUpdateRecord{
+			imageLevel: imageupdateInternal.ImageUpdateRecord{
 				ID:         "shared-image",
 				HasUpdate:  true,
 				UpdateType: "digest",
@@ -820,7 +949,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			aggregate := buildUpdateMap([]imageupdate.ImageUpdateRecord{
+			aggregate := buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{
 				tt.imageLevel,
 				{
 					ID:            "container::first",
@@ -893,7 +1022,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	// applies to every digest-policy container using that image ID.
 	require.NoError(
 		t,
-		db.Create(&imageupdate.ImageUpdateRecord{
+		db.Create(&imageupdateInternal.ImageUpdateRecord{
 			ID:             "moving-image",
 			Repository:     "docker.io/library/app",
 			Tag:            "stable",
@@ -941,7 +1070,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 
 func TestPatchWorkflowDefinitions(t *testing.T) {
 	harness := flowtest.New(t, nil)
-	require.NoError(t, NewImageService(ImageServiceParams{}).RegisterWorkflows(harness.Engine))
+	require.NoError(t, NewImageService(ImageServiceParams{}).RegisterWorkflows(harness.Engine, nil))
 	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
 }

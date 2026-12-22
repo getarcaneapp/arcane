@@ -4,10 +4,10 @@ import (
 	"context"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -16,7 +16,7 @@ const (
 	autoPatchDefaultCron = "0 3 * * *"
 )
 
-func NewAutoPatchJob(engine *flow.Engine, imageService *image.ImageService, settingsService *settings.SettingsService, dockerService *dockerInternal.DockerClientService) *flow.Job {
+func NewAutoPatchJob(engine *flow.Engine, imageService *imageInternal.ImageService, settingsService *settingsInternal.SettingsService, dockerService *dockerInternal.DockerClientService) *flow.Job {
 	return &flow.Job{
 		Engine:   engine,
 		Workflow: imageService.PatchWorkflow(),

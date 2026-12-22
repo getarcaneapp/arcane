@@ -1,9 +1,8 @@
 import { expect, type APIRequestContext, type Page } from 'playwright/test';
 import { expect as vitestExpect } from 'vite-plus/test';
-import { ContainerSummary } from 'types/containers.type';
 import { ImageSummary, ImageUsageCounts } from 'types/image.type';
-import { NetworkSummary, NetworkUsageCounts } from 'types/networks.type';
-import { Project, ProjectStatusCounts } from 'types/project.type';
+import { NetworkUsageCounts } from 'types/networks.type';
+import { Project } from 'types/project.type';
 import { VolumeUsageCounts } from 'types/volumes.type';
 import { ApiKey } from 'types/api-key.type';
 import { Activity } from 'types/activity.type';
@@ -98,43 +97,11 @@ async function retry<T>(fn: () => Promise<T>, maxRetries: number, delayMs = 1000
 	}
 }
 
-export async function fetchVolumesWithRetry(
-	page: Page,
-	maxRetries = 1
-): Promise<Record<string, unknown>[]> {
-	return retry(
-		async () =>
-			(
-				await readList<Record<string, unknown>>(
-					await page.request.get('/api/agents/0/volumes'),
-					'List volumes'
-				)
-			).data,
-		maxRetries
-	);
-}
-
 export async function fetchProjectsWithRetry(page: Page, maxRetries = 3): Promise<Project[]> {
 	return retry(
 		async () =>
 			(await readList<Project>(await page.request.get('/api/agents/0/projects'), 'List projects'))
 				.data,
-		maxRetries
-	);
-}
-
-export async function fetchNetworksWithRetry(
-	page: Page,
-	maxRetries = 3
-): Promise<NetworkSummary[]> {
-	return retry(
-		async () =>
-			(
-				await readList<NetworkSummary>(
-					await page.request.get('/api/agents/0/networks'),
-					'List networks'
-				)
-			).data,
 		maxRetries
 	);
 }
@@ -158,22 +125,6 @@ export async function fetchVolumeCountsWithRetry(
 				await page.request.get('/api/agents/0/volumes/counts'),
 				'Get volumes counts',
 				['inuse', 'unused', 'total']
-			),
-		maxRetries,
-		800
-	);
-}
-
-export async function fetchProjectCountsWithRetry(
-	page: Page,
-	maxRetries = 3
-): Promise<ProjectStatusCounts> {
-	return retry(
-		async () =>
-			readCounts<ProjectStatusCounts>(
-				await page.request.get('/api/agents/0/projects/counts'),
-				'Get projects counts',
-				['runningProjects', 'stoppedProjects', 'totalProjects', 'archivedProjects']
 			),
 		maxRetries,
 		800
@@ -209,20 +160,6 @@ export async function fetchImageCountsWithRetry(
 			),
 		maxRetries,
 		800
-	);
-}
-
-export async function fetchContainersWithRetry(
-	page: Page,
-	maxRetries = 3
-): Promise<Paginated<ContainerSummary>> {
-	return retry(
-		async () =>
-			readList<ContainerSummary>(
-				await page.request.get('/api/agents/0/containers'),
-				'List containers'
-			),
-		maxRetries
 	);
 }
 

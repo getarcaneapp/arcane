@@ -59,7 +59,8 @@ export function jobNameLabel(job: Pick<JobStatus, 'id' | 'name'>): string {
 		'upgrade-log-cleanup': m.upgrade_log_cleanup,
 		'expired-sessions-cleanup': m.expired_sessions_cleanup,
 		'filesystem-watcher': m.filesystem_watcher,
-		'ldap-sync': m.ldap_sync
+		'ldap-sync': m.ldap_sync,
+		'provider-refresh': m.secret_provider_refresh
 	};
 	if (group === 'environment-health' && target.length) return m.jobs_health_check();
 	const label = labels[group]?.();

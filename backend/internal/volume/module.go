@@ -6,11 +6,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.uber.org/fx"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup"
 	"getarcane.dev/arcane/v3/internal/volume/children/workspace"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -21,9 +21,9 @@ type (
 	Module struct {
 		service            *VolumeService
 		dockerService      *dockerInternal.DockerClientService
-		activityService    *activity.ActivityService
-		environmentService *environment.EnvironmentService
-		uploadService      *upload.UploadService
+		activityService    *activityInternal.ActivityService
+		environmentService *environmentInternal.EnvironmentService
+		uploadService      *uploadInternal.UploadService
 	}
 
 	Params struct {
@@ -31,9 +31,9 @@ type (
 
 		Service            *VolumeService
 		DockerService      *dockerInternal.DockerClientService
-		ActivityService    *activity.ActivityService
-		EnvironmentService *environment.EnvironmentService
-		UploadService      *upload.UploadService
+		ActivityService    *activityInternal.ActivityService
+		EnvironmentService *environmentInternal.EnvironmentService
+		UploadService      *uploadInternal.UploadService
 	}
 )
 
@@ -73,8 +73,8 @@ func RegisterVolumes(
 	api huma.API,
 	dockerService *dockerInternal.DockerClientService,
 	volumeService *VolumeService,
-	activityService *activity.ActivityService,
-	environmentService *environment.EnvironmentService,
+	activityService *activityInternal.ActivityService,
+	environmentService *environmentInternal.EnvironmentService,
 	appCtx handlerutil.ActivityAppContext,
 ) {
 	h := &VolumeHandler{

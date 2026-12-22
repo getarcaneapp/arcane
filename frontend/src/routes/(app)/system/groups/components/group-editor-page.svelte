@@ -6,12 +6,14 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RoleAssignmentsEditor from '#lib/components/forms/role-assignments-editor.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { CloseIcon } from '#lib/icons/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -22,14 +24,10 @@
 	import type { Role, UserRoleAssignmentInput } from '#lib/types/role.js';
 	import type { User } from '#lib/types/user.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { changedFields } from '#lib/utils/payload.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	type SubmitPayload = {
-		name: string;
-		description: string | null;
-		memberUserIds: string[];
-		roleAssignments: UserRoleAssignmentInput[];
-	};
+	import { invalidateGroupQueries } from '../group-data.js';
 
 	type Props = {
 		title: string;
@@ -40,22 +38,9 @@
 		users: User[];
 		roles: Role[];
 		environments: Environment[];
-		isLoading?: boolean;
-		onSubmit: (payload: SubmitPayload) => void | Promise<void>;
 	};
 
-	let {
-		title,
-		group,
-		members = [],
-		roleAssignments = [],
-		idpMappings = [],
-		users,
-		roles,
-		environments,
-		isLoading = false,
-		onSubmit
-	}: Props = $props();
+	let { title, group, members = [], roleAssignments = [], idpMappings = [], users, roles, environments }: Props = $props();
 
 	const queryClient = useQueryClient();
 
@@ -65,6 +50,7 @@
 	let mappings = $state<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
 	let newClaimValue = $state('');
 	let isUpdatingMappings = $state(false);
+	let isLoading = $state(false);
 
 	async function handleAddIdpMapping() {
 		const claim = newClaimValue.trim();
@@ -84,18 +70,29 @@
 		});
 	}
 
-	async function handleDeleteIdpMapping(mapping: GroupIdpMapping) {
+	function handleDeleteIdpMapping(mapping: GroupIdpMapping) {
 		if (!group || isUpdatingMappings) return;
 		const groupId = group.id;
-		isUpdatingMappings = true;
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(groupService.deleteIdpMapping(mapping.id)),
-			message: m.common_delete_failed({ resource: mapping.claimValue }),
-			setLoadingState: (value) => (isUpdatingMappings = value),
-			onSuccess: async () => {
-				mappings = mappings.filter((item) => item.id !== mapping.id);
-				await queryClient.invalidateQueries({ queryKey: queryKeys.groups.idpMappings(groupId) });
-				toast.success(m.common_delete_success({ resource: mapping.claimValue }));
+		const resource = `"${mapping.claimValue}"`;
+		openConfirmDialog({
+			title: m.common_remove_title({ resource }),
+			message: m.common_remove_confirm({ resource }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: async () => {
+					isUpdatingMappings = true;
+					await handleApiResultWithCallbacks({
+						result: await tryCatch(groupService.deleteIdpMapping(mapping.id)),
+						message: m.common_delete_failed({ resource: mapping.claimValue }),
+						setLoadingState: (value) => (isUpdatingMappings = value),
+						onSuccess: async () => {
+							mappings = mappings.filter((item) => item.id !== mapping.id);
+							await queryClient.invalidateQueries({ queryKey: queryKeys.groups.idpMappings(groupId) });
+							toast.success(m.common_delete_success({ resource: mapping.claimValue }));
+						}
+					});
+				}
 			}
 		});
 	}
@@ -117,6 +114,13 @@
 		)
 	);
 
+	// Mappings save on their own, so they are not part of the unsaved form state.
+	const formSnapshot = () =>
+		JSON.stringify([name.trim(), description.trim(), [...selectedUserIds].sort(), manualRoleAssignments]);
+	const initialSnapshot = untrack(formSnapshot);
+	const leaveGuard = useUnsavedChangesGuard(() => formSnapshot() !== initialSnapshot);
+
+	const manualMemberIds = $derived(new Set(selectedUserIds));
 	const syncedMemberIds = $derived(
 		new Set(members.filter((member) => member.source !== 'manual').map((member) => member.userId))
 	);
@@ -132,13 +136,9 @@
 		);
 	});
 
-	function isUserSelected(userId: string): boolean {
-		return selectedUserIds.includes(userId);
-	}
-
 	function toggleUser(userId: string, checked: boolean) {
 		if (checked) {
-			if (!selectedUserIds.includes(userId)) {
+			if (!manualMemberIds.has(userId)) {
 				selectedUserIds = [...selectedUserIds, userId];
 			}
 		} else {
@@ -151,12 +151,26 @@
 		const trimmedName = name.trim();
 		if (!trimmedName) return;
 		const trimmedDesc = description.trim();
-		await onSubmit({
-			name: trimmedName,
-			description: trimmedDesc ? trimmedDesc : null,
-			memberUserIds: selectedUserIds,
-			roleAssignments: manualRoleAssignments
+		const fields = { name: trimmedName, description: trimmedDesc ? trimmedDesc : null };
+		const resource = `${m.group()} "${trimmedName}"`;
+		isLoading = true;
+		await handleApiResultWithCallbacks({
+			result: await tryCatch(saveGroup(fields)),
+			message: group ? m.common_update_failed({ resource }) : m.common_create_failed({ resource }),
+			setLoadingState: (value) => (isLoading = value),
+			onSuccess: async () => {
+				await invalidateGroupQueries(queryClient);
+				toast.success(group ? m.common_update_success({ resource }) : m.common_create_success({ resource }));
+				if (leaveGuard.allowLeave()) await goto(resolve('/(app)/system/groups'));
+			}
 		});
+	}
+
+	function saveGroup(fields: { name: string; description: string | null }) {
+		const assignments = { memberUserIds: selectedUserIds, roleAssignments: manualRoleAssignments };
+		if (!group) return groupService.create({ ...fields, ...assignments });
+		const original = { name: group.name, description: group.description ?? null };
+		return groupService.update(group.id, { ...changedFields(original, fields), ...assignments });
 	}
 </script>
 
@@ -198,11 +212,11 @@
 					{:else}
 						<div class="max-h-64 space-y-1 overflow-y-auto">
 							{#each filteredUsers as user (user.id)}
-								{@const synced = syncedMemberIds.has(user.id)}
+								{const synced = $derived(syncedMemberIds.has(user.id))}
 								<label class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40">
 									<div class="flex min-w-0 items-center gap-3">
 										<Checkbox
-											checked={isUserSelected(user.id)}
+											checked={manualMemberIds.has(user.id)}
 											disabled={isLoading}
 											onCheckedChange={(checked) => toggleUser(user.id, checked === true)}
 										/>

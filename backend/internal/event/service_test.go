@@ -15,11 +15,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyEvents "github.com/moby/moby/api/types/events"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	mobyEvents "github.com/moby/moby/api/types/events"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/streams/bus"
@@ -28,6 +29,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -259,6 +261,18 @@ func TestEventService_CreateEvent_NormalizesActor(t *testing.T) {
 		require.Equal(t, "kmendell", *evt.UserID)
 		require.Equal(t, "kmendell", *evt.Username)
 	})
+
+	t.Run("records the manager user behind a proxied request", func(t *testing.T) {
+		proxiedCtx := activity.WithProxyInitiator(ctx, "agent", types.Actor{ID: "manager-user", Username: "kmendell"})
+		evt, err := svc.CreateEvent(proxiedCtx, CreateEventRequest{Type: EventTypeProjectDeploy, Title: "Deploy", UserID: new("agent"), Username: new("agent")})
+		require.NoError(t, err)
+		require.Equal(t, "manager-user", *evt.UserID)
+		require.Equal(t, "kmendell", *evt.Username)
+
+		evt, err = svc.CreateEvent(proxiedCtx, CreateEventRequest{Type: EventTypeProjectDeploy, Title: "Deploy", UserID: new("u-123"), Username: new("other")})
+		require.NoError(t, err)
+		require.Equal(t, "u-123", *evt.UserID)
+	})
 }
 
 func TestEventService_GetEventSeverityCounts(t *testing.T) {
@@ -281,9 +295,34 @@ func TestEventService_GetEventSeverityCounts(t *testing.T) {
 		require.NoError(t, err, "seed event %d", i)
 	}
 
-	counts, err := svc.GetEventSeverityCounts(ctx)
+	counts, err := svc.GetEventSeverityCounts(ctx, "")
 	require.NoError(t, err)
 	require.Equal(t, types.EventSeverityCounts{Total: 4, Info: 2, Success: 1, Warning: 0, Error: 1}, counts)
+}
+
+func TestEventService_DeleteEvents_OnlyGivenEnvironments(t *testing.T) {
+	ctx := t.Context()
+	db := setupEventServiceTestDB(t)
+	svc := NewEventService(db, &config.Config{}, nil)
+
+	for _, environmentID := range []string{"0", "env-a", "env-b"} {
+		_, err := svc.CreateEvent(ctx, CreateEventRequest{Type: EventTypeContainerStart, Title: "event", EnvironmentID: new(environmentID)})
+		require.NoError(t, err)
+	}
+
+	before := svc.EnvironmentChanges("env-a").Kinds
+	untouched := svc.EnvironmentChanges("env-b").Kinds
+	require.NoError(t, svc.DeleteEvents(ctx, "0,env-a"))
+	require.NotEqual(t, before, svc.EnvironmentChanges("env-a").Kinds)
+	require.Equal(t, untouched, svc.EnvironmentChanges("env-b").Kinds)
+	counts, err := svc.GetEventSeverityCounts(ctx, "")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), counts.Total)
+
+	require.NoError(t, svc.DeleteEvents(ctx, ""))
+	counts, err = svc.GetEventSeverityCounts(ctx, "")
+	require.NoError(t, err)
+	require.Zero(t, counts.Total)
 }
 
 func TestEventService_ListEventsPaginated_TypeCategoryFilter(t *testing.T) {
@@ -316,6 +355,21 @@ func TestEventService_ListEventsPaginated_TypeCategoryFilter(t *testing.T) {
 	require.ElementsMatch(t, []string{"container.start", "container.stop"}, listWithTypeFilter("container"))
 	require.ElementsMatch(t, []string{"image.pull"}, listWithTypeFilter("image.pull"))
 	require.ElementsMatch(t, []string{"container.start", "container.stop", "image.pull"}, listWithTypeFilter("container,image.pull"))
+
+	tied := time.Unix(1700000000, 0).UTC()
+	require.NoError(t, db.Create(&[]Event{
+		{ID: "a", Timestamp: tied.Add(-time.Second), EnvironmentID: new("env-a"), Type: EventTypeContainerDie},
+		{ID: "c", Timestamp: tied, EnvironmentID: new("env-a"), Type: EventTypeContainerOOM},
+		{ID: "b", Timestamp: tied, EnvironmentID: new("env-a"), Type: EventTypeContainerDie},
+		{ID: "d", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-b"), Type: EventTypeContainerOOM},
+		{ID: "e", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-a"), Type: EventTypeContainerStart},
+	}).Error)
+
+	recent, err := svc.ListRecentEnvironmentEvents(ctx, "env-a", []string{"container.oom,container.die,container.die"}, 2)
+	require.NoError(t, err)
+	require.Len(t, recent, 2)
+	require.Equal(t, "b", recent[0].ID)
+	require.Equal(t, "c", recent[1].ID)
 }
 
 func TestIngestAgentEventAuthenticatedEnvironment(t *testing.T) {

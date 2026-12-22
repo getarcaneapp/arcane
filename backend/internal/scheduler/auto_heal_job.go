@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -10,10 +11,11 @@ import (
 	"time"
 
 	"github.com/docker/compose/v5/pkg/api"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -21,15 +23,17 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/sys/cgroup"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/notification"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/updater"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -53,20 +57,21 @@ type (
 
 	AutoHealJob struct {
 		dockerService       *dockerInternal.DockerClientService
-		settingsService     *settings.SettingsService
-		eventService        *event.EventService
-		notificationService *notification.NotificationService
+		settingsService     *settingsInternal.SettingsService
+		eventService        *eventInternal.EventService
+		notificationService *notificationInternal.NotificationService
 		admissionGate       *runs.Admission
 
 		restarts map[string]*restartRecord
 
-		getDockerClientFn  func(ctx context.Context) (*mobyClient.Client, error)
-		listContainers     func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error)
-		inspectContainerFn func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error)
-		restartContainerFn func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error
-		getSelfContainerID func() (string, error)
-		updaterStatus      func() types.UpdaterStatus
-		selfID             string
+		guardQuadletManaged func(context.Context, map[string]string) error
+		getDockerClientFn   func(ctx context.Context) (*mobyClient.Client, error)
+		listContainers      func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error)
+		inspectContainerFn  func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error)
+		restartContainerFn  func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error
+		getSelfContainerID  func() (string, error)
+		updaterStatus       func() types.UpdaterStatus
+		selfID              string
 
 		selfIDOnce sync.Once
 
@@ -76,12 +81,13 @@ type (
 	AutoHealJobParams struct {
 		fx.In
 
+		PodmanService       *podmanInternal.Service
 		DockerClientService *dockerInternal.DockerClientService
-		SettingsService     *settings.SettingsService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
+		SettingsService     *settingsInternal.SettingsService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
 		AdmissionGate       *runs.Admission
-		UpdaterService      *updater.UpdaterService
+		UpdaterService      *updaterInternal.UpdaterService
 	}
 )
 
@@ -100,6 +106,7 @@ func NewAutoHealJob(p AutoHealJobParams) (*AutoHealJob, error) {
 		notificationService: p.NotificationService,
 		admissionGate:       p.AdmissionGate,
 		restarts:            make(map[string]*restartRecord),
+		guardQuadletManaged: p.PodmanService.GuardQuadletManaged,
 		getDockerClientFn:   p.DockerClientService.GetClient,
 		listContainers:      listUnhealthyContainers,
 		inspectContainerFn:  inspectAutoHealContainer,
@@ -153,6 +160,12 @@ func (j *AutoHealJob) Run(ctx context.Context) (types.SchedulerOutcome, error) {
 	maxRestarts := j.settingsService.GetIntSetting(ctx, "autoHealMaxRestarts")
 	restartWindowMinutes := j.settingsService.GetIntSetting(ctx, "autoHealRestartWindow")
 	restartWindow := time.Duration(restartWindowMinutes) * time.Minute
+
+	j.mu.Lock()
+	for containerID := range j.restarts {
+		j.pruneRecordLocked(containerID, time.Now().Add(-restartWindow))
+	}
+	j.mu.Unlock()
 
 	selfID := j.selfContainerID(ctx)
 	candidates := j.filterCandidates(containers, j.settingsService.AutoHealPolicy(ctx), selfID)
@@ -209,7 +222,7 @@ func (j *AutoHealJob) selfContainerID(ctx context.Context) string {
 }
 
 // filterCandidates keeps the containers auto-heal may restart under policy.
-func (j *AutoHealJob) filterCandidates(containers []mobyContainer.Summary, policy settings.ContainerSelection, selfID string) []mobyContainer.Summary {
+func (j *AutoHealJob) filterCandidates(containers []mobyContainer.Summary, policy settingsInternal.ContainerSelection, selfID string) []mobyContainer.Summary {
 	candidates := make([]mobyContainer.Summary, 0, len(containers))
 	for _, c := range containers {
 		if selfID != "" && strings.HasPrefix(strings.ToLower(c.ID), selfID) {
@@ -252,7 +265,11 @@ func (j *AutoHealJob) processCandidate(
 		}
 	}
 	containerName := docker.ContainerNameFromNames(candidate.Names)
-	if unit := types.QuadletUnit(candidate.Labels); unit != "" {
+	if guardErr := j.guardQuadletManaged(ctx, candidate.Labels); guardErr != nil {
+		if !errors.Is(guardErr, common.ErrContainerQuadletManaged) {
+			return types.TargetOutcome{ResourceType: "container", ID: containerID, Status: types.RunStatusFailed, Message: guardErr.Error()}, guardErr
+		}
+		unit := types.QuadletUnit(candidate.Labels)
 		slog.DebugContext(ctx, "auto-heal skipping quadlet-managed container", "container", containerName, "unit", unit)
 		return types.TargetOutcome{
 			ResourceType: "container",
@@ -321,8 +338,8 @@ func (j *AutoHealJob) processCandidate(
 }
 
 func (j *AutoHealJob) postRestartActions(ctx context.Context, containerID, containerName string) {
-	if err := j.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:         event.EventTypeContainerRestart,
+	if err := j.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:         eventInternal.EventTypeContainerRestart,
 		ResourceType: "container",
 		ResourceID:   containerID,
 		ResourceName: containerName,

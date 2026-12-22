@@ -189,6 +189,7 @@ test.describe('Environment settings pages', () => {
 		for (const [slug, name] of [
 			['timeouts', 'Timeouts'],
 			['activity', 'Activity'],
+			['metrics', 'Metrics'],
 			['builds', 'Builds'],
 			['automations', 'Automations']
 		]) {
@@ -229,18 +230,24 @@ test.describe('Notifications', () => {
 			await expect(providerPanel(page)).toBeVisible();
 		};
 
+		// The email provider also has a template preview menu, so pick the test menu by its label.
+		const testMenuTrigger = (page: Page) =>
+			providerPanel(page)
+				.locator('[data-dropdown-menu-trigger]')
+				.filter({ hasText: 'Test Provider' });
+
 		const enableCurrentProvider = async (page: Page) => {
 			const panel = providerPanel(page);
 			const toggle = panel.getByRole('switch').first();
 			await expect(toggle).toBeVisible();
 			await toggle.click();
-			await expect(panel.locator('[data-dropdown-menu-trigger]')).toBeVisible({
+			await expect(testMenuTrigger(page)).toBeVisible({
 				timeout: 10000
 			});
 		};
 
 		const openTestMenu = async (page: Page) => {
-			const trigger = providerPanel(page).locator('[data-dropdown-menu-trigger]');
+			const trigger = testMenuTrigger(page);
 			await expect(trigger).toBeVisible({ timeout: 10000 });
 			await trigger.click();
 		};

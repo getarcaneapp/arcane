@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"kit.getarcane.app/sys/crypto"
 
@@ -42,9 +42,9 @@ func newEnrollmentTestStore(t *testing.T) memoryTokenStore {
 
 func describeSwarmHost(context.Context) (types.AgentEnrollRequest, error) {
 	return types.AgentEnrollRequest{
-		Hostname:       "host-1",
-		SwarmNodeID:    "node1",
-		SwarmClusterID: "cluster1",
+		Hostname:        "host-1",
+		SwarmNodeID:     "node1",
+		SwarmManagerIDs: []string{"manager1"},
 	}, nil
 }
 
@@ -64,10 +64,10 @@ func TestEnrollAgent_RetriesUntilEnrolledAndStoresEncryptedToken(t *testing.T) {
 			!assert.NoError(t, json.UnmarshalRead(r.Body, &request)) ||
 			!assert.NotEmpty(t, request.RequestID) ||
 			!assert.Equal(t, types.AgentEnrollRequest{
-				Hostname:       "host-1",
-				SwarmNodeID:    "node1",
-				SwarmClusterID: "cluster1",
-				RequestID:      request.RequestID,
+				Hostname:        "host-1",
+				SwarmNodeID:     "node1",
+				SwarmManagerIDs: []string{"manager1"},
+				RequestID:       request.RequestID,
 			}, request) {
 			http.Error(w, "unexpected enrollment request", http.StatusBadRequest)
 			return
@@ -99,8 +99,8 @@ func TestEnrollAgent_RetriesUntilEnrolledAndStoresEncryptedToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "node-token", token)
 	assert.Equal(t, int32(2), calls.Load())
-	assert.NoFileExists(t, filepath.Join(assetsDir, "agent.crt"), "a certificate naming the previous environment is discarded")
-	assert.NoFileExists(t, filepath.Join(assetsDir, "agent.key"))
+	assert.FileNotExists(t, filepath.Join(assetsDir, "agent.crt"), "a certificate naming the previous environment is discarded")
+	assert.FileNotExists(t, filepath.Join(assetsDir, "agent.key"))
 	assert.FileExists(t, filepath.Join(assetsDir, "ca.crt"))
 
 	stored, found, err := kvService.Get(t.Context(), enrolledAgentTokenKey)
@@ -164,6 +164,39 @@ func TestEnrollAgent_ReusesStoredRequestIDAcrossRetriesAndRestarts(t *testing.T)
 	assert.Equal(t, []string{storedID, storedID, storedID}, requestIDs, "every attempt and restart resends the stored request ID")
 }
 
+func TestEnrollAgent_RejoinedWorkerWaitsForManagersWithStoredKey(t *testing.T) {
+	store := newEnrollmentTestStore(t)
+	encrypted, err := crypto.Encrypt("old-node-key")
+	require.NoError(t, err)
+	require.NoError(t, store.Set(t.Context(), enrolledAgentTokenKey, encrypted))
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			http.Error(w, "manager not ready", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"environmentId":"new-node","token":"new-node-key"}}`))
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	attempts := 0
+	token, err := EnrollAgent(ctx, EnrollAgentOptions{
+		Config: &agent.Config{MTLS: agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}), AgentToken: "arc_etkn_workers"},
+		Store:  store,
+		DescribeHost: func(ctx context.Context) (types.AgentEnrollRequest, error) {
+			attempts++
+			if attempts == 1 {
+				return types.AgentEnrollRequest{}, ErrAwaitingSwarmManagers
+			}
+			return describeSwarmHost(ctx)
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "new-node-key", token)
+	assert.Equal(t, 3, attempts)
+}
+
 func TestEnrollAgent_SendsStoredTokenAndKeepsItWhenEnrollmentFails(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -193,8 +226,10 @@ func TestEnrollAgent_SendsStoredTokenAndKeepsItWhenEnrollmentFails(t *testing.T)
 					MTLS:       agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}),
 					AgentToken: "arc_etkn_revoked-secret",
 				},
-				Store:        kvService,
-				DescribeHost: describeSwarmHost,
+				Store: kvService,
+				DescribeHost: func(context.Context) (types.AgentEnrollRequest, error) {
+					return types.AgentEnrollRequest{Hostname: "standalone"}, nil
+				},
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "stored-token", token)
