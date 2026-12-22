@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -29,6 +30,8 @@ type (
 		SHA256                string    `json:"sha256,omitempty"`
 		Permissions           []string  `json:"permissions"`
 		AllowRoles            bool      `json:"allowRoles"`
+		Disabled              bool      `json:"disabled,omitzero"`
+		Sync                  bool      `json:"sync,omitzero"`
 	}
 	delivery struct {
 		ID      string         `json:"id"`
@@ -49,13 +52,19 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 	switch {
 	case !plugin.ValidID.MatchString(id):
 		return errUnavailable
+	case !s.manager && opts.Disabled:
+		return s.disableAgentCopy(ctx, id, opts)
 	case !s.manager:
 		b, err = s.stage(pkg.Archive, id, nil)
+	case opts.Sync && prior.delivery == nil:
+		return errUnavailable
+	case opts.Sync && !prior.info.Enabled:
+		return nil
 	case opts.SHA256 != "" && prior.info.ID != "":
 		return common.Classify(common.ErrConflict, errors.New("plugin ID already in use, refresh the store"))
 	case opts.SHA256 != "":
 		b, err = s.download(ctx, id, opts)
-	case prior.delivery != nil && prior.liveInfo().Available:
+	case prior.info.Enabled && prior.delivery != nil:
 		return s.reload(ctx, id)
 	case prior.info.Available:
 		b, err = localBundle(id)
@@ -68,21 +77,118 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 	return s.activate(ctx, b, opts)
 }
 
-// reload applies edits to the settings file without a restart. Callers hold installMu.
+// reload applies the settings file without a restart and retries stopped workers. Callers hold installMu.
+// It never writes the file, which an admin may be editing.
 func (s *Service) reload(ctx context.Context, id string) error {
 	_, doc, err := readConfig[pluginSettings]()
 	if err != nil {
 		return err
 	}
-	settings, item := doc.Plugins[id], s.lookup(id)
-	if item.delivery == nil || !settings.Enabled || item.runsWith(settings) {
+	settings, found := doc.Plugins[id]
+	item := s.lookup(id)
+	if !found || item.delivery == nil || (item.runsWith(settings) && item.liveInfo().Available) {
 		return nil
+	}
+	if !settings.Enabled {
+		s.stopPlugin(ctx, item)
+		return s.replaceStopped(id, settings)
 	}
 	b, err := localBundle(id)
 	if err != nil {
 		return err
 	}
-	return s.activate(ctx, b, installOptions{})
+	if b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions) {
+		return errPackageChanged
+	}
+	return s.start(ctx, b, settings, false)
+}
+
+func (s *Service) reloadAll(ctx context.Context) error {
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	s.mu.RLock()
+	ids := slices.Collect(maps.Keys(s.plugins))
+	s.mu.RUnlock()
+	var failures []error
+	for _, id := range ids {
+		if err := s.reload(ctx, id); err != nil {
+			failures = append(failures, fmt.Errorf("reload %s: %w", id, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *Service) replaceStopped(id string, settings pluginSettings) error {
+	prior := s.lookup(id)
+	b, err := localBundle(id)
+	if err != nil {
+		return err
+	}
+	item, err := s.load(b, settings)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.plugins[id] = item
+	s.mu.Unlock()
+	if s.manager && len(prior.rbac.Permissions) > 0 {
+		s.deps.Roles.UnregisterPluginPermissions(id)
+	}
+	return s.refreshSignInProvider(id)
+}
+
+// refreshSignInProvider advertises the selected plugin only while it is enabled. The file keeps the selection.
+func (s *Service) refreshSignInProvider(id string) error {
+	if !s.manager {
+		return nil
+	}
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		return err
+	}
+	active := &s.deps.Config.SignInProvider
+	enabled := s.lookup(id).hook(signInHook) != ""
+	switch {
+	case enabled && doc.SignInProvider == id:
+		active.Store(&id)
+	case !enabled && kit.FromPtr(active.Load()) == id:
+		active.Store(nil)
+	}
+	return nil
+}
+
+func (s *Service) disableAgentCopy(ctx context.Context, id string, opts installOptions) error {
+	prior := s.lookup(id)
+	if !prior.info.Enabled {
+		return nil
+	}
+	if prior.info.Version != opts.Version || !slices.Equal(prior.info.Permissions, opts.Permissions) {
+		return common.Classify(common.ErrConflict, errors.New("agent has a different package with this ID"))
+	}
+	// Stop before anything that can fail. The manager retries until the change is saved.
+	s.stopPlugin(ctx, prior)
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		return err
+	}
+	existing := doc.Plugins[id]
+	//exhaustruct:enforce
+	settings := pluginSettings{
+		BackgroundPermissions: existing.BackgroundPermissions,
+		Config:                existing.Config,
+		Permissions:           existing.Permissions,
+		Distribute:            existing.Distribute,
+		AllowRoles:            existing.AllowRoles,
+		Enabled:               false,
+	}
+	var node yaml.Node
+	if encodeErr := node.Dump(settings); encodeErr != nil {
+		return encodeErr
+	}
+	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
+		return fmt.Errorf("save plugin settings: %w", saveErr)
+	}
+	return s.replaceStopped(id, settings)
 }
 
 func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) error {
@@ -95,7 +201,7 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		}
 	}
 	if !prior.info.Available || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
-		return common.Classify(common.ErrConflict, errors.New("plugin changed, review the package again"))
+		return errPackageChanged
 	}
 	if prior.info.Enabled && !s.manager && prior.liveInfo().Available && prior.hasGrants(opts.BackgroundPermissions) {
 		return nil
@@ -117,6 +223,12 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		Enabled:               true,
 		BackgroundPermissions: background,
 	}
+	return s.start(ctx, b, settings, true)
+}
+
+func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, save bool) error {
+	id := b.ID
+	prior := s.lookup(id)
 	item, err := s.load(b, settings)
 	if err != nil {
 		return common.Classify(common.ErrValidation, err)
@@ -125,27 +237,36 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	if encodeErr := node.Dump(settings); encodeErr != nil {
 		return encodeErr
 	}
+	apply := func() {
+		s.mu.Lock()
+		s.plugins[id] = item
+		s.mu.Unlock()
+	}
 	if item.worker != prior.worker {
-		// Stop first so revoked grants end even if the replacement cannot start.
+		// Revoked grants must end here and on agents even if the replacement cannot start.
 		s.stopPlugin(ctx, prior)
+		if prior.info.Enabled {
+			apply()
+		}
 		if launchErr := s.launch(ctx, item); launchErr != nil {
 			return fmt.Errorf("launch plugin: %w", launchErr)
 		}
 	}
-	if saveErr := updateConfig(func(doc *document[yaml.Node]) {
-		doc.Plugins[id] = node
-	}); saveErr != nil {
-		if item.worker != prior.worker {
-			item.worker.stop()
+	if save {
+		if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
+			if item.worker != prior.worker {
+				item.worker.stop()
+			}
+			return fmt.Errorf("save plugin settings: %w", saveErr)
 		}
-		return fmt.Errorf("save plugin settings: %w", saveErr)
 	}
-	s.mu.Lock()
-	s.plugins[id] = item
-	s.mu.Unlock()
+	apply()
 	if item.worker != prior.worker {
 		if prior.worker == nil {
 			s.registerRoles(item, settings)
+		}
+		if signInErr := s.refreshSignInProvider(id); signInErr != nil {
+			return signInErr
 		}
 		return s.startHooks(ctx, item)
 	}
@@ -196,7 +317,7 @@ func (s *Service) syncAgents(ctx context.Context, ids []string, apply func(strin
 }
 
 // Reconnects must receive the same code and grants that the manager activated.
-func (b bundle) delivery(background *[]string) ([]byte, error) {
+func (b bundle) delivery(settings pluginSettings) ([]byte, error) {
 	data, err := b.files.Archive()
 	if err != nil {
 		return nil, err
@@ -206,7 +327,8 @@ func (b bundle) delivery(background *[]string) ([]byte, error) {
 		Options: installOptions{
 			Version:               b.Version,
 			Permissions:           b.Permissions,
-			BackgroundPermissions: background,
+			BackgroundPermissions: settings.BackgroundPermissions,
+			Disabled:              !settings.Enabled,
 		},
 		Archive: data,
 	})
@@ -218,12 +340,15 @@ func (s *Service) send(ctx context.Context, envID string, item installed) error 
 		return err
 	}
 	if !item.matches(out.Data) {
-		return errors.New("agent did not activate the requested plugin")
+		return errors.New("agent did not apply the requested plugin state")
 	}
 	return nil
 }
 
 func (p installed) matches(remote types.PluginInfo) bool {
+	if !p.info.Enabled {
+		return !remote.Enabled
+	}
 	return remote.Enabled && remote.Available && remote.ID == p.info.ID &&
 		remote.Version == p.info.Version && slices.Equal(remote.Permissions, p.info.Permissions) &&
 		p.hasGrants(remote.BackgroundPermissions)
@@ -236,6 +361,9 @@ func (p installed) hasGrants(background *[]string) bool {
 }
 
 func (p installed) runsWith(settings pluginSettings) bool {
+	if !p.info.Enabled || !settings.Enabled {
+		return p.info.Enabled == settings.Enabled
+	}
 	return p.hasGrants(settings.BackgroundPermissions) && reflect.DeepEqual(p.config, settings.Config)
 }
 
@@ -262,13 +390,9 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 		}
 		delete(doc.PendingRemovals, id)
 	}
-	s.installMu.Lock()
-	for id := range doc.Plugins {
-		if err := s.reload(ctx, id); err != nil {
-			failures = append(failures, fmt.Errorf("reload %s: %w", id, err))
-		}
+	if err := s.reloadAll(ctx); err != nil {
+		failures = append(failures, err)
 	}
-	s.installMu.Unlock()
 	s.mu.RLock()
 	var items []installed
 	for _, item := range s.plugins {
@@ -285,7 +409,11 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 		return err
 	}
 	for _, item := range items {
-		if slices.ContainsFunc(remote.Data, item.matches) {
+		var current types.PluginInfo
+		if index := slices.IndexFunc(remote.Data, func(p types.PluginInfo) bool { return p.ID == item.info.ID }); index >= 0 {
+			current = remote.Data[index]
+		}
+		if item.matches(current) {
 			continue
 		}
 		if err := s.send(ctx, envID, item); err != nil {

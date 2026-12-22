@@ -30,6 +30,7 @@ class PluginService extends BaseAPIService {
 				sha256: plugin.sha256,
 				registryUrl: plugin.registryUrl,
 				allowRoles,
+				sync: plugin.distributed && plugin.enabled,
 				backgroundPermissions
 			})
 		);

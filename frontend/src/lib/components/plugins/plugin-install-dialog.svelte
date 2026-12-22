@@ -167,7 +167,7 @@
 				<Button variant="outline" onclick={onClose} disabled={saving}>{m.common_cancel()}</Button>
 				<Button onclick={install} disabled={!trustPlugin || saving}>
 					{#if saving}<Spinner class="size-4" />{/if}
-					{plugin.distributed ? m.sync_to_all_agents() : m.install_everywhere()}
+					{plugin.distributed && plugin.enabled ? m.sync_to_all_agents() : m.install_everywhere()}
 				</Button>
 			</div>
 		{/if}

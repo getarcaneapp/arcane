@@ -114,7 +114,9 @@ func (m manifest) validateHooks() error {
 	}
 	for _, role := range m.RBAC.Roles {
 		for _, permission := range role.Permissions {
-			if !slices.Contains(m.RBAC.Permissions, permission) && (!authz.IsKnownPermission(permission) || !slices.Contains(m.Permissions, permission)) {
+			// The wildcard covers Arcane's own permissions, not those of other plugins.
+			wildcard := slices.Contains(m.Permissions, "*") && slices.Contains(authz.AllPermissions(), permission)
+			if !wildcard && !slices.Contains(m.RBAC.Permissions, permission) && (!authz.IsKnownPermission(permission) || !slices.Contains(m.Permissions, permission)) {
 				return fmt.Errorf("undeclared role permission %q", permission)
 			}
 		}
@@ -178,6 +180,9 @@ func (s *Service) registerHooks() {
 					slog.ErrorContext(ctx, "Cannot start plugin", "pluginId", p.info.ID, "error", err)
 				}
 			}
+			if s.manager {
+				go s.watchSettings()
+			}
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
@@ -189,6 +194,23 @@ func (s *Service) registerHooks() {
 			return nil
 		},
 	})
+}
+
+// Edits must apply even when no agent is online to trigger a sync.
+func (s *Service) watchSettings() {
+	ctx := s.deps.Context
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := s.reloadAll(ctx); err != nil {
+				slog.WarnContext(ctx, "Cannot apply plugin settings", "error", err)
+			}
+		}
+	}
 }
 
 func (s *Service) stopPlugin(ctx context.Context, p installed) {

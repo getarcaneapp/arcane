@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"go/build"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,9 +45,9 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 		return "", err
 	}
 	defer func() { _ = root.Close() }()
-	cwd, entry := src, "."
+	cwd := src
 	if _, statErr := root.Stat("go.mod"); errors.Is(statErr, os.ErrNotExist) {
-		cwd, entry = work, filepath.Join(src, "main.go")
+		cwd = work
 		if copyErr := os.CopyFS(work, plugin.Source); copyErr != nil {
 			return "", copyErr
 		}
@@ -69,8 +70,22 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 		if !valid || !plugin.ValidID.MatchString(platform) {
 			return "", fmt.Errorf("invalid target %q, use os-arch", platform)
 		}
+		entries := []string{"."}
+		if cwd == work {
+			// Go ignores build constraints on files named explicitly, so select them for the target first.
+			target := build.Default
+			target.GOOS, target.GOARCH, target.CgoEnabled = system, arch, false
+			pkg, importErr := target.ImportDir(src, 0)
+			if importErr != nil {
+				return "", fmt.Errorf("read plugin source for %s: %w", platform, importErr)
+			}
+			entries = nil
+			for _, name := range pkg.GoFiles {
+				entries = append(entries, filepath.Join(src, name))
+			}
+		}
 		path := filepath.Join(work, "bin", platform)
-		cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", path, entry)
+		cmd := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", path}, entries...)...)
 		cmd.Dir = cwd
 		cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off", "GOTMPDIR="+work)
 		if platform == "linux-arm" {

@@ -187,6 +187,7 @@
 			{#if rows.length}
 				<ul class="divide-y border-y">
 					{#each rows as plugin (plugin.id)}
+						{@const active = plugin.distributed && plugin.enabled}
 						<li class="flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
 							<div class="min-w-0 flex-1 basis-64 space-y-1">
 								<div class="flex flex-wrap items-center gap-2">
@@ -194,7 +195,7 @@
 									<span class="text-xs text-muted-foreground">{plugin.version}</span>
 									{#if !plugin.available}
 										<Badge variant="destructive">{m.common_unavailable()}</Badge>
-									{:else if plugin.distributed}
+									{:else if active}
 										<Badge variant="secondary">{m.installed()}</Badge>
 									{/if}
 								</div>
@@ -211,12 +212,12 @@
 								<p class="text-sm text-warning">{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}</p>
 							{:else}
 								<ArcaneButton
-									action={plugin.distributed ? 'sync' : 'base'}
-									tone={plugin.distributed ? 'outline-info' : 'outline-primary'}
-									icon={plugin.distributed ? RefreshIcon : DownloadIcon}
+									action={active ? 'sync' : 'base'}
+									tone={active ? 'outline-info' : 'outline-primary'}
+									icon={active ? RefreshIcon : DownloadIcon}
 									size="sm"
 									class="min-w-40"
-									customLabel={plugin.distributed ? m.sync_to_all_agents() : m.review_install()}
+									customLabel={active ? m.sync_to_all_agents() : m.review_install()}
 									onclick={() => (reviewing = plugin)}
 								/>
 							{/if}

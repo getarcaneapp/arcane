@@ -83,6 +83,7 @@ const (
 var (
 	errUnsupportedPlatform = errors.New("plugin does not include " + currentPlatform)
 	validHook              = regexp.MustCompile(`^(auth\.signIn|lifecycle\.(start|stop)|event\.(\*|[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*)|action\.(before|after)\.(\*|[a-zA-Z0-9_-]+))$`)
+	errPackageChanged      = common.Classify(common.ErrConflict, errors.New("plugin changed, review the package again"))
 	errUnavailable         = common.Classify(common.ErrNotFound, errors.New("plugin is unavailable"))
 )
 
@@ -163,22 +164,22 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	m := b.manifest
 	info := m.info(settings, "", "")
+	var body []byte
+	if s.manager && settings.Distribute {
+		var err error
+		body, err = b.delivery(settings)
+		if err != nil {
+			return installed{}, err
+		}
+	}
 	if !settings.Enabled {
-		return installed{info: info}, nil
+		return installed{info: info, delivery: body}, nil
 	}
 	if info.UnsupportedPlatform != "" {
 		return installed{}, errUnsupportedPlatform
 	}
 	if err := m.checkGrants(settings); err != nil {
 		return installed{}, err
-	}
-	var body []byte
-	if s.manager && settings.Distribute {
-		var err error
-		body, err = b.delivery(settings.BackgroundPermissions)
-		if err != nil {
-			return installed{}, err
-		}
 	}
 	prior := s.lookup(m.ID)
 	worker := prior.worker
@@ -280,7 +281,7 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 		SHA256:                checksum,
 		Available:             true,
 		Frontend:              m.Frontend.Entry != "" || m.Frontend.Form != nil,
-		Distributed:           settings.Enabled && settings.Distribute,
+		Distributed:           settings.Distribute,
 		RoleNames:             roleNames,
 		BackgroundChoices:     choices,
 	}
