@@ -359,7 +359,7 @@ func ParseComposeServices(ctx context.Context, composeContent string) []string {
 }
 
 func ResolveTemplateIconURL(ctx context.Context, composeContent, envContent string) *string {
-	if strings.TrimSpace(composeContent) == "" {
+	if !strings.Contains(composeContent, arcaneBlockKey) {
 		return nil
 	}
 
