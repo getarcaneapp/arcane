@@ -6,6 +6,7 @@
 	import { PersistedState, watch } from 'runed';
 	import { onMount, tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { z } from 'zod/v4';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
@@ -32,6 +33,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
+	import { useBackupActivity } from '#lib/hooks/use-backup-activity.svelte.js';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
@@ -71,6 +73,7 @@
 		type ProjectTagOptions
 	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { activityService } from '#lib/services/activity-service.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
@@ -455,6 +458,7 @@
 
 	type ProjectTab = 'services' | 'metrics' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
+	const openedTabs = new SvelteSet<ProjectTab>();
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
 	let composeDiffOpen = $state(false);
@@ -652,6 +656,7 @@
 	function selectProjectTab(value: string) {
 		if (!project) return;
 		userSelectedTabProjectId = project.id;
+		openedTabs.add(selectedTab);
 		selectedTab = value as ProjectTab;
 		urlTab.select(value);
 		persistPrefs();
@@ -1692,6 +1697,42 @@
 		});
 	}
 
+	let restoringFiles = false;
+	let restoreActivityId: string | undefined;
+	const restoreActivity = useBackupActivity(
+		() => envId,
+		(activity) => activity.metadata?.['action'] === 'restore_project_backup' && activity.resourceId === projectId,
+		handleRestoreActivity,
+		() => `project-restore:${projectId}`
+	);
+	const restoreRunning = $derived(restoreActivity.activeIds.length > 0);
+
+	function handleRestoreActivity(activeIds: string[]) {
+		if (restoreActivityId && activeIds.length === 0) {
+			void finishRestore(restoreActivityId, restoringFiles);
+			restoringFiles = false;
+		}
+		restoreActivityId = activeIds[0];
+		return Promise.all([
+			queryClient.invalidateQueries({ queryKey: queryKeys.projects.backupListPrefix(envId, projectId) }),
+			queryClient.invalidateQueries({ queryKey: queryKeys.projects.backupPolicies(envId, projectId) })
+		]);
+	}
+
+	async function finishRestore(activityId: string, files: boolean) {
+		const result = hasPermission('activities:read', envId)
+			? await tryCatch(activityService.getActivity(activityId, envId, 1))
+			: undefined;
+		if (!files || result?.data?.activity.status !== 'success') {
+			await refreshProjectDetails();
+			return;
+		}
+		await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
+		await queryClient.invalidateQueries({
+			queryKey: queryKeys.projects.workspace(envId, projectId)
+		});
+	}
+
 	async function handleSyncFromGit() {
 		if (!envId || !project?.gitOpsManagedBy) return;
 		isLoading.syncing = true;
@@ -2191,19 +2232,21 @@
 
 {#snippet projectGitBackupTab(project: Project)}
 	<Tabs.Content value="backup" class="h-full min-h-0 overflow-y-auto">
-		<ProjectGitBackupSummary
-			environmentId={envId}
-			projectId={project.id}
-			projectName={project.name}
-			hasUnsavedChanges={hasChanges}
-			onSynced={() =>
-				refreshProjectDetails({
-					forceRebaseDraft: true,
-					preserveEditableDrafts: true,
-					clearLoadedFileCache: true
-				})}
-			onDisconnected={() => refreshProjectDetails()}
-		/>
+		{#if selectedTab === 'backup' || openedTabs.has('backup')}
+			<ProjectGitBackupSummary
+				environmentId={envId}
+				projectId={project.id}
+				projectName={project.name}
+				hasUnsavedChanges={hasChanges}
+				onSynced={() =>
+					refreshProjectDetails({
+						forceRebaseDraft: true,
+						preserveEditableDrafts: true,
+						clearLoadedFileCache: true
+					})}
+				onDisconnected={() => refreshProjectDetails()}
+			/>
+		{/if}
 	</Tabs.Content>
 {/snippet}
 
@@ -2228,43 +2271,45 @@
 
 {#snippet projectServicesTab(project: Project)}
 	<Tabs.Content value="services" class="h-full min-h-0">
-		<div class="flex h-full min-h-0 flex-col">
-			{@render configurationErrorNotice()}
-			{#if canViewProjectLogs}
-				<div class="flex min-h-0 flex-1 flex-col">
-					<ResizableSplit
-						class="h-full min-h-0 flex-1"
-						variant="gap"
-						handleSize={12}
-						firstClass="flex min-h-0 flex-col"
-						secondClass="flex min-h-0 flex-col"
-						minSize={200}
-						maxSize={480}
-						minSecondSize={360}
-						defaultRatio={0.22}
-						stackBelow={1024}
-						ariaLabel={m.common_logs()}
-						persistKey="arcane.project.services-split"
-						persistStorage="local"
-					>
-						{#snippet first()}
-							{@render projectServiceAndJobPanels(project)}
-						{/snippet}
-						{#snippet second()}
-							<div class="flex h-full min-h-0 flex-col overflow-hidden">
-								{#key project.id}
-									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
-								{/key}
-							</div>
-						{/snippet}
-					</ResizableSplit>
-				</div>
-			{:else}
-				<div class="flex min-h-0 flex-1 flex-col">
-					{@render projectServiceAndJobPanels(project)}
-				</div>
-			{/if}
-		</div>
+		{#if selectedTab === 'services' || openedTabs.has('services')}
+			<div class="flex h-full min-h-0 flex-col">
+				{@render configurationErrorNotice()}
+				{#if canViewProjectLogs}
+					<div class="flex min-h-0 flex-1 flex-col">
+						<ResizableSplit
+							class="h-full min-h-0 flex-1"
+							variant="gap"
+							handleSize={12}
+							firstClass="flex min-h-0 flex-col"
+							secondClass="flex min-h-0 flex-col"
+							minSize={200}
+							maxSize={480}
+							minSecondSize={360}
+							defaultRatio={0.22}
+							stackBelow={1024}
+							ariaLabel={m.common_logs()}
+							persistKey="arcane.project.services-split"
+							persistStorage="local"
+						>
+							{#snippet first()}
+								{@render projectServiceAndJobPanels(project)}
+							{/snippet}
+							{#snippet second()}
+								<div class="flex h-full min-h-0 flex-col overflow-hidden">
+									{#key project.id}
+										<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
+									{/key}
+								</div>
+							{/snippet}
+						</ResizableSplit>
+					</div>
+				{:else}
+					<div class="flex min-h-0 flex-1 flex-col">
+						{@render projectServiceAndJobPanels(project)}
+					</div>
+				{/if}
+			</div>
+		{/if}
 	</Tabs.Content>
 {/snippet}
 
@@ -2738,21 +2783,18 @@
 			{/if}
 
 			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
-				<ProjectBackupsPanel
-					projectId={project.id}
-					environmentId={envId}
-					running={projectRunning}
-					onRestored={async ({ files, succeeded }) => {
-						if (!files || !succeeded) {
-							await refreshProjectDetails();
-							return;
-						}
-						await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
-						await queryClient.invalidateQueries({
-							queryKey: queryKeys.projects.workspace(envId, projectId)
-						});
-					}}
-				/>
+				{#if selectedTab === 'backups' || openedTabs.has('backups')}
+					<ProjectBackupsPanel
+						projectId={project.id}
+						environmentId={envId}
+						running={projectRunning}
+						{restoreRunning}
+						onRestoreStarted={(activityId, files) => {
+							restoringFiles = files;
+							restoreActivity.accepted(activityId);
+						}}
+					/>
+				{/if}
 			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>

@@ -12,7 +12,7 @@ import { refreshBackupHistory } from '#lib/utils/backups.js';
 export function useBackupActivity(
 	getEnvironmentId: () => string,
 	matches: (activity: Activity) => boolean,
-	onChange: () => Promise<unknown>,
+	onChange: (activeIds: string[]) => Promise<unknown>,
 	getResourceKey: () => string = () => '',
 	getDiscovery: () => ((environmentId: string) => Promise<string[]>) | undefined = () => undefined
 ) {
@@ -27,7 +27,7 @@ export function useBackupActivity(
 	const activeIds = $derived(activeQuery.data ?? []);
 
 	function refreshHistory() {
-		refreshBackupHistory(onChange());
+		refreshBackupHistory(onChange(queryClient.getQueryData<string[]>(queryKey) ?? []));
 	}
 
 	onMount(() => {
