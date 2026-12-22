@@ -79,6 +79,7 @@
 
 	let requestOptions = $state<SearchPaginationSortRequest>(untrack(() => data.vulnerabilityRequestOptions));
 	let selectedVulnerabilityIds = $state<string[]>([]);
+	let vulnerabilitySession = $state(0);
 	let showIgnored = $state(false);
 	let fixAvailable = $state(false);
 	const ignoreUnfixed = createQueries(() => ({
@@ -191,6 +192,7 @@
 	}
 
 	function showVulnerability(vulnerabilityId: string) {
+		vulnerabilitySession += 1;
 		selectedVulnerabilityIds = [];
 		showIgnored = false;
 		fixAvailable = false;
@@ -498,17 +500,19 @@
 							{/each}
 						</div>
 					{/if}
-					<SecurityVulnerabilityTable
-						emptyState={vulnerabilitiesEmptyState}
-						{vulnerabilities}
-						bind:requestOptions
-						bind:selectedIds={selectedVulnerabilityIds}
-						{showIgnored}
-						onToggleIgnored={toggleIgnored}
-						{fixAvailable}
-						onToggleFixAvailable={ignoreUnfixed.everywhere ? undefined : toggleFixAvailable}
-						onRetry={() => vulnerabilitiesQuery.refetch()}
-					/>
+					{#key vulnerabilitySession}
+						<SecurityVulnerabilityTable
+							emptyState={vulnerabilitiesEmptyState}
+							{vulnerabilities}
+							bind:requestOptions
+							bind:selectedIds={selectedVulnerabilityIds}
+							{showIgnored}
+							onToggleIgnored={toggleIgnored}
+							{fixAvailable}
+							onToggleFixAvailable={ignoreUnfixed.everywhere ? undefined : toggleFixAvailable}
+							onRetry={() => vulnerabilitiesQuery.refetch()}
+						/>
+					{/key}
 				</Tabs.Content>
 				<Tabs.Content value="patches" class="mt-4">
 					{#if containerdStoreCheck.missingEnvironments.length > 0}
