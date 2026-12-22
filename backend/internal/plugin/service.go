@@ -182,8 +182,8 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	}
 	prior := s.lookup(m.ID)
 	worker := prior.worker
-	// Running workers, jobs and event subscriptions keep the grants they started with.
-	if worker == nil || worker.current.Load() == nil || !prior.hasGrants(settings.BackgroundPermissions) {
+	// Running workers, jobs and event subscriptions keep the settings they started with.
+	if worker == nil || worker.current.Load() == nil || !prior.runsWith(settings) {
 		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{

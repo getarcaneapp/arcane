@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -55,7 +56,7 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 	case opts.SHA256 != "":
 		b, err = s.download(ctx, id, opts)
 	case prior.delivery != nil && prior.liveInfo().Available:
-		return nil
+		return s.reload(ctx, id)
 	case prior.info.Available:
 		b, err = localBundle(id)
 	default:
@@ -65,6 +66,23 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 		return err
 	}
 	return s.activate(ctx, b, opts)
+}
+
+// reload applies edits to the settings file without a restart. Callers hold installMu.
+func (s *Service) reload(ctx context.Context, id string) error {
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		return err
+	}
+	settings, item := doc.Plugins[id], s.lookup(id)
+	if item.delivery == nil || !settings.Enabled || item.runsWith(settings) {
+		return nil
+	}
+	b, err := localBundle(id)
+	if err != nil {
+		return err
+	}
+	return s.activate(ctx, b, installOptions{})
 }
 
 func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) error {
@@ -217,6 +235,10 @@ func (p installed) hasGrants(background *[]string) bool {
 	return (active == nil) == (background == nil) && slices.Equal(kit.FromPtr(active), kit.FromPtr(background))
 }
 
+func (p installed) runsWith(settings pluginSettings) bool {
+	return p.hasGrants(settings.BackgroundPermissions) && reflect.DeepEqual(p.config, settings.Config)
+}
+
 func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 	// A second sync must not replay a removal after the replacement is installed.
 	unlock, lockErr := s.syncLocks.LockContext(ctx, envID)
@@ -240,6 +262,13 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 		}
 		delete(doc.PendingRemovals, id)
 	}
+	s.installMu.Lock()
+	for id := range doc.Plugins {
+		if err := s.reload(ctx, id); err != nil {
+			failures = append(failures, fmt.Errorf("reload %s: %w", id, err))
+		}
+	}
+	s.installMu.Unlock()
 	s.mu.RLock()
 	var items []installed
 	for _, item := range s.plugins {
