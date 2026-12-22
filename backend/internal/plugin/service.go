@@ -185,8 +185,12 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 						slog.WarnContext(ctx, "Cannot remove plugin files for other platforms", "pluginId", id, "error", trimErr)
 					}
 				}
-				b.fullDigest = digest
-				s.plugins[id], loadErr = s.load(b, settings)
+				//exhaustruct:enforce
+				s.plugins[id], loadErr = s.load(bundle{
+					files:      b.files,
+					fullDigest: digest,
+					manifest:   b.manifest,
+				}, settings)
 			}
 			if loadErr == nil {
 				if _, ok := configured[id]; ok {
