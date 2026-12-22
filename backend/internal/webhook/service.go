@@ -557,19 +557,12 @@ func (s *WebhookService) webhookTargetNames(ctx context.Context, environmentID s
 func (s *WebhookService) resolveWebhookTargetName(ctx context.Context, wh *Webhook) string {
 	switch wh.TargetType {
 	case WebhookTargetTypeContainer:
+		if strings.TrimSpace(wh.TargetRef) != "" {
+			return wh.TargetRef
+		}
 		// Remote containers cannot be resolved against the local Docker daemon.
 		if wh.EnvironmentID != "" && wh.EnvironmentID != types.LocalDockerEnvironmentID {
-			if strings.TrimSpace(wh.TargetRef) != "" {
-				return wh.TargetRef
-			}
 			return wh.TargetID
-		}
-		if strings.TrimSpace(wh.TargetRef) != "" {
-			name, err := s.containerService.GetContainerNameByReference(ctx, wh.TargetRef)
-			if err == nil {
-				return name
-			}
-			return wh.TargetRef
 		}
 		name, err := s.containerService.GetContainerNameByReference(ctx, wh.TargetID)
 		return kit.Ternary(err != nil, "", name)
