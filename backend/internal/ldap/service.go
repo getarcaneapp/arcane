@@ -391,6 +391,7 @@ func fetchMemberships(ctx context.Context, conn directory, cfg *settingsInternal
 		dnsByUsername[d.username] = append(dnsByUsername[d.username], d.dn)
 	}
 
+	matchedMembers := make(map[string][]string, len(desired))
 	memberships := make(map[string][]string, len(desired))
 	for _, entry := range result.Entries {
 		name := strings.TrimSpace(entry.GetAttributeValue(nameAttr))
@@ -399,9 +400,13 @@ func fetchMemberships(ctx context.Context, conn directory, cfg *settingsInternal
 			continue
 		}
 		for _, member := range entry.GetAttributeValues(memberAttr) {
-			matches := dnsByUsername[strings.TrimSpace(member)]
-			if _, parseErr := ldap.ParseDN(member); parseErr == nil {
-				matches = []string{normalizeDN(member)}
+			matches, matched := matchedMembers[member]
+			if !matched {
+				matches = dnsByUsername[strings.TrimSpace(member)]
+				if _, parseErr := ldap.ParseDN(member); parseErr == nil {
+					matches = []string{normalizeDN(member)}
+				}
+				matchedMembers[member] = matches
 			}
 			if len(matches) != 1 {
 				slog.DebugContext(ctx, "Skipping LDAP group member that does not match exactly one synced user", "group", name, "member", member)
