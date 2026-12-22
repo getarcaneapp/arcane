@@ -845,7 +845,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 		Distinct().
 		Select("original_image_id").
 		Where("environment_id = ?", envID)
-	q := s.currentSourceScans(ctx).Omit("vulnerabilities").
+	q := s.currentSourceScans(ctx).Select("id", "image_name", "fixable_count", "total_count", "scan_time").
 		Where("(fixable_count > 0 OR id IN (?))", patchedImageIDs)
 	if len(excludedNames) > 0 {
 		q = q.Where("image_name NOT IN ?", excludedNames)
