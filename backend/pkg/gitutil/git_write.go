@@ -523,40 +523,71 @@ func (c *Client) DirectoryHistory(ctx context.Context, repoPath, directory strin
 		return nil, fmt.Errorf("failed to resolve head: %w", err)
 	}
 	prefix := directoryPrefix(directory)
-	iter, err := repo.Log(&git.LogOptions{From: head.Hash(), PathFilter: func(p string) bool { return strings.HasPrefix(p, prefix) }})
+	iter, err := repo.Log(&git.LogOptions{From: head.Hash()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to read history: %w", err)
 	}
 	defer iter.Close()
 
 	entries := make([]HistoryEntry, 0, max(limit, 0))
+	var commit *object.Commit
+	var directoryHash plumbing.Hash
 	for {
 		if errErr := ctx.Err(); errErr != nil {
 			return nil, errErr
 		}
-		commit, nextErr := iter.Next()
-		if nextErr != nil {
-			if errors.Is(nextErr, io.EOF) {
-				break
-			}
+		older, nextErr := iter.Next()
+		if nextErr != nil && !errors.Is(nextErr, io.EOF) {
 			return nil, fmt.Errorf("failed to iterate history: %w", nextErr)
 		}
-		changes, nextErr := commitChanges(ctx, commit, object.DefaultDiffTreeOptions)
-		if nextErr != nil {
-			return nil, nextErr
-		}
-		var files []string
-		for _, change := range changes {
-			if _, relative, ok := changePathInDirectory(change, prefix); ok {
-				files = append(files, relative)
+		var olderHash plumbing.Hash
+		if nextErr == nil {
+			var hashErr error
+			olderHash, hashErr = directoryTreeHash(older, prefix)
+			if hashErr != nil {
+				return nil, hashErr
 			}
 		}
-		entries = append(entries, historyEntry(commit, files))
-		if limit > 0 && len(entries) >= limit {
+		if commit != nil && directoryHash != olderHash {
+			changes, changesErr := commitChanges(ctx, commit, object.DefaultDiffTreeOptions)
+			if changesErr != nil {
+				return nil, changesErr
+			}
+			var files []string
+			for _, change := range changes {
+				if _, relative, ok := changePathInDirectory(change, prefix); ok {
+					files = append(files, relative)
+				}
+			}
+			entries = append(entries, historyEntry(commit, files))
+			if limit > 0 && len(entries) >= limit {
+				break
+			}
+		}
+		if nextErr != nil {
 			break
 		}
+		commit, directoryHash = older, olderHash
 	}
 	return entries, nil
+}
+
+func directoryTreeHash(commit *object.Commit, prefix string) (plumbing.Hash, error) {
+	tree, err := commit.Tree()
+	if err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("failed to load commit tree: %w", err)
+	}
+	if prefix == "" {
+		return tree.Hash, nil
+	}
+	entry, err := tree.FindEntry(strings.TrimSuffix(prefix, "/"))
+	if errors.Is(err, object.ErrEntryNotFound) || errors.Is(err, object.ErrDirectoryNotFound) {
+		return plumbing.ZeroHash, nil
+	}
+	if err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("failed to find directory in commit tree: %w", err)
+	}
+	return kit.Ternary(entry.Mode == filemode.Dir, entry.Hash, plumbing.ZeroHash), nil
 }
 
 func (c *Client) CommitDiff(ctx context.Context, repoPath, commitHash, directory string) (HistoryEntry, []FileDiff, error) {
