@@ -2104,6 +2104,22 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	return strings.Join(steps, "\n")
 }
 
+func TestMigration00150_VulnerabilityScansPatchListUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-vulnerability-scans.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 150))
+
+	const list = `SELECT id, image_name, fixable_count, total_count, scan_time FROM vulnerability_scans
+		WHERE status = ? AND fixable_count > 0`
+	plan := sqliteQueryPlan(t, rawDB, list, "completed")
+	assert.Contains(t, plan, "USING COVERING INDEX idx_vulnerability_scans_status_total_count (status=?)")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 149))
+	plan = sqliteQueryPlan(t, rawDB, list, "completed")
+	assert.Contains(t, plan, "USING INDEX idx_vulnerability_scans_status_total_count (status=?)")
+}
+
 func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-plugin-permissions.db")
