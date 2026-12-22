@@ -6,12 +6,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"go/build"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,15 +45,13 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 		return "", err
 	}
 	defer func() { _ = root.Close() }()
-	cwd := src
+	args := []string{"build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w"}
 	if _, statErr := root.Stat("go.mod"); errors.Is(statErr, os.ErrNotExist) {
-		cwd = work
-		if copyErr := os.CopyFS(work, plugin.Source); copyErr != nil {
-			return "", copyErr
+		overlay, overlayErr := writeModule(work, src)
+		if overlayErr != nil {
+			return "", overlayErr
 		}
-		if writeErr := os.WriteFile(filepath.Join(work, "go.mod"), []byte("module getarcane.dev/types/v3/plugin\n\ngo 1.27\n"), 0o600); writeErr != nil {
-			return "", writeErr
-		}
+		args = append(args, "-overlay", overlay)
 	}
 	host := runtime.GOOS + "-" + runtime.GOARCH
 	if len(targets) == 0 {
@@ -70,24 +68,10 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 		if !valid || !plugin.ValidID.MatchString(platform) {
 			return "", fmt.Errorf("invalid target %q, use os-arch", platform)
 		}
-		entries := []string{"."}
-		if cwd == work {
-			// Go ignores build constraints on files named explicitly, so select them for the target first.
-			target := build.Default
-			target.GOOS, target.GOARCH, target.CgoEnabled = system, arch, false
-			pkg, importErr := target.ImportDir(src, 0)
-			if importErr != nil {
-				return "", fmt.Errorf("read plugin source for %s: %w", platform, importErr)
-			}
-			entries = nil
-			for _, name := range pkg.GoFiles {
-				entries = append(entries, filepath.Join(src, name))
-			}
-		}
 		path := filepath.Join(work, "bin", platform)
-		cmd := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", path}, entries...)...)
-		cmd.Dir = cwd
-		cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off", "GOTMPDIR="+work)
+		cmd := exec.CommandContext(ctx, "go", append(slices.Clip(args), "-o", path, ".")...)
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off", "GOTMPDIR="+work, "PWD="+src)
 		if platform == "linux-arm" {
 			cmd.Env = append(cmd.Env, "GOARM=7")
 		}
@@ -127,4 +111,30 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 	}
 	path := cmp.Or(dest, spec.ID+".zip")
 	return path, atomic.WriteFile(path, archive, 0o644)
+}
+
+// writeModule gives a source directory without go.mod a temporary one through a build overlay.
+func writeModule(work, src string) (string, error) {
+	sdk := filepath.Join(work, "sdk")
+	if err := os.CopyFS(sdk, plugin.Source); err != nil {
+		return "", err
+	}
+	const path = "getarcane.dev/types/v3/plugin"
+	module := filepath.Join(work, "plugin.mod")
+	overlay := filepath.Join(work, "overlay.json")
+	replace, err := json.Marshal(map[string]map[string]string{"Replace": {filepath.Join(src, "go.mod"): module}})
+	if err != nil {
+		return "", err
+	}
+	for name, data := range map[string]string{
+		filepath.Join(sdk, "go.mod"): "module " + path + "\n\ngo 1.27\n",
+		module: "module arcane.local/plugin\n\ngo 1.27\n\nrequire " + path + " v0.0.0\n\nreplace " + path + " => " +
+			strconv.Quote(filepath.ToSlash(sdk)) + "\n",
+		overlay: string(replace),
+	} {
+		if writeErr := os.WriteFile(name, []byte(data), 0o600); writeErr != nil {
+			return "", writeErr
+		}
+	}
+	return overlay, nil
 }

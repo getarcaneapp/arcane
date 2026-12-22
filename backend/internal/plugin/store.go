@@ -53,7 +53,7 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 	case !plugin.ValidID.MatchString(id):
 		return errUnavailable
 	case !s.manager && opts.Disabled:
-		return s.disableAgentCopy(ctx, id, opts)
+		return s.disableAgentCopy(ctx, pkg)
 	case !s.manager:
 		b, err = s.stage(pkg.Archive, id, nil)
 	case opts.Sync && prior.delivery == nil:
@@ -91,7 +91,9 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	}
 	if !settings.Enabled {
 		s.stopPlugin(ctx, item)
-		return s.replaceStopped(id, settings)
+		replaceErr := s.replaceStopped(id, settings)
+		s.refreshSignInProvider(id, doc.SignInProvider)
+		return replaceErr
 	}
 	b, err := localBundle(id)
 	if err != nil {
@@ -100,7 +102,9 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	if b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions) {
 		return errPackageChanged
 	}
-	return s.start(ctx, b, settings, false)
+	startErr := s.start(ctx, b, settings, false)
+	s.refreshSignInProvider(id, doc.SignInProvider)
+	return startErr
 }
 
 func (s *Service) reloadAll(ctx context.Context) error {
@@ -134,36 +138,33 @@ func (s *Service) replaceStopped(id string, settings pluginSettings) error {
 	if s.manager && len(prior.rbac.Permissions) > 0 {
 		s.deps.Roles.UnregisterPluginPermissions(id)
 	}
-	return s.refreshSignInProvider(id)
+	return nil
 }
 
 // refreshSignInProvider advertises the selected plugin only while it is enabled. The file keeps the selection.
-func (s *Service) refreshSignInProvider(id string) error {
+func (s *Service) refreshSignInProvider(id, selected string) {
 	if !s.manager {
-		return nil
-	}
-	_, doc, err := readConfig[pluginSettings]()
-	if err != nil {
-		return err
+		return
 	}
 	active := &s.deps.Config.SignInProvider
 	enabled := s.lookup(id).hook(signInHook) != ""
 	switch {
-	case enabled && doc.SignInProvider == id:
+	case enabled && selected == id:
 		active.Store(&id)
 	case !enabled && kit.FromPtr(active.Load()) == id:
 		active.Store(nil)
 	}
-	return nil
 }
 
-func (s *Service) disableAgentCopy(ctx context.Context, id string, opts installOptions) error {
+func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
+	id := pkg.ID
 	prior := s.lookup(id)
 	if !prior.info.Enabled {
 		return nil
 	}
-	if prior.info.Version != opts.Version || !slices.Equal(prior.info.Permissions, opts.Permissions) {
-		return common.Classify(common.ErrConflict, errors.New("agent has a different package with this ID"))
+	// A different package installed locally under the same ID must keep running.
+	if _, err := s.stage(pkg.Archive, id, nil); err != nil {
+		return err
 	}
 	// Stop before anything that can fail. The manager retries until the change is saved.
 	s.stopPlugin(ctx, prior)
@@ -223,7 +224,9 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		Enabled:               true,
 		BackgroundPermissions: background,
 	}
-	return s.start(ctx, b, settings, true)
+	startErr := s.start(ctx, b, settings, true)
+	s.refreshSignInProvider(id, doc.SignInProvider)
+	return startErr
 }
 
 func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, save bool) error {
@@ -264,9 +267,6 @@ func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, 
 	if item.worker != prior.worker {
 		if prior.worker == nil {
 			s.registerRoles(item, settings)
-		}
-		if signInErr := s.refreshSignInProvider(id); signInErr != nil {
-			return signInErr
 		}
 		return s.startHooks(ctx, item)
 	}
