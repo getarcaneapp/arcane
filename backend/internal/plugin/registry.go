@@ -107,7 +107,11 @@ func (s *Service) readRegistry(ctx context.Context, location string) (registry, 
 func (s *Service) changeRegistry(ctx context.Context, change registryChange) error {
 	s.installMu.Lock()
 	defer s.installMu.Unlock()
-	sources := slices.Clone(s.registries)
+	_, doc, configErr := readConfig[yaml.Node]()
+	if configErr != nil {
+		return configErr
+	}
+	sources := doc.registries()
 	location := strings.TrimSpace(change.URL)
 	idx := slices.IndexFunc(sources, func(r types.PluginRegistry) bool { return r.URL == location })
 	if change.Action == "add" {

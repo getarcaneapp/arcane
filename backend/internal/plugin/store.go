@@ -171,6 +171,26 @@ func (s *Service) reload(ctx context.Context, id string) error {
 			Enabled:               item.info.Enabled,
 		}
 	}
+	if s.manager && item.allowRoles && !settings.AllowRoles {
+		if syncErr := s.syncRoles(ctx, id, nil, false); syncErr != nil {
+			slog.WarnContext(ctx, "Cannot remove plugin roles", "pluginId", id, "error", syncErr)
+		} else {
+			//exhaustruct:enforce
+			item = installed{
+				rbac:       item.rbac,
+				delivery:   item.delivery,
+				config:     item.config,
+				html:       item.html,
+				digest:     item.digest,
+				worker:     item.worker,
+				info:       item.info,
+				allowRoles: false,
+			}
+			s.mu.Lock()
+			s.plugins[id] = item
+			s.mu.Unlock()
+		}
+	}
 	var rejected error
 	if settings.Enabled && item.info.Available {
 		if grantErr := (manifest{Permissions: item.info.Permissions}).checkGrants(settings); grantErr != nil {
@@ -383,7 +403,7 @@ func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, 
 			if s.manager {
 				s.deps.Roles.UnregisterPluginPermissions(id)
 			}
-			s.registerRoles(item, settings)
+			s.registerRoles(item, settings, save && prior.worker == nil)
 		}
 		return s.startHooks(ctx, item)
 	}
