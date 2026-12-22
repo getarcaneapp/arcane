@@ -32,7 +32,7 @@
 
 	const versionInformation = $derived(versionStore.current ?? data.versionInformation);
 	const user = $derived(data.user);
-	const plugins = usePluginHooks(() => '0');
+	const plugins = usePluginHooks();
 	const permissionsManifest = $derived(data.permissionsManifest);
 	const swarmEnabled = $derived(data.swarmEnabled);
 	const podmanStatuses = $derived(data.podmanStatuses);
@@ -165,8 +165,8 @@
 	{/if}
 </Sidebar.Provider>
 
-{#each plugins.at('app') as { plugin, environment } (plugin.id)}
-	<PluginFrame envId={environment.id} {plugin} target="app" />
+{#each plugins.at('app') as { plugin, environments } (plugin.id)}
+	<PluginFrame {environments} {plugin} target="app" />
 {/each}
 {#if canReadActivities}
 	<ActivityCenter />

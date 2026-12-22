@@ -470,7 +470,7 @@
 		if (!container) return [];
 		const list: ActionButton[] = [];
 		const containerId = container.id;
-		for (const { title, action, plugin, environment } of hooks.at('container.actions')) {
+		for (const { title, action, plugin } of hooks.at('container.actions')) {
 			const id = `plugin-${plugin.id}-${action ?? 'page'}`;
 			if (!action) {
 				list.push({
@@ -480,7 +480,7 @@
 					label: title,
 					icon: CodeIcon,
 					href: resolve(
-						`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}&container=${encodeURIComponent(containerId)}`,
+						`/(app)/plugins/[id]?env=${encodeURIComponent(currentEnvId)}&container=${encodeURIComponent(containerId)}`,
 						{ id: plugin.id }
 					)
 				});
@@ -495,7 +495,7 @@
 				icon: CodeIcon,
 				onclick: () =>
 					runPluginAction(
-						{ title, envId: environment.id, pluginId: plugin.id, action, resource: 'container', id: containerId },
+						{ title, envId: currentEnvId, pluginId: plugin.id, action, resource: 'container', id: containerId },
 						refreshContainerDetails
 					)
 			});
@@ -768,10 +768,10 @@
 
 	{@render containerComposeTab()}
 
-	{#each pluginTabs as { plugin, target } (plugin.id)}
+	{#each pluginTabs as { plugin, target, environments } (plugin.id)}
 		<Tabs.Content value={`plugin-${plugin.id}`} class="h-full">
 			{#if activeTab === `plugin-${plugin.id}`}
-				<PluginFrame {plugin} {target} envId={currentEnvId} containerId={container.id} />
+				<PluginFrame {plugin} {target} {environments} containerId={container.id} />
 			{/if}
 		</Tabs.Content>
 	{/each}

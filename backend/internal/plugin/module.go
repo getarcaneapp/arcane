@@ -25,6 +25,7 @@ func (s *Service) RegisterRoutes(api *authz.OperationRecorder, cfg *config.Confi
 		Path:        "/agents/{id}/plugins",
 		Summary:     "List installed plugins",
 		Tags:        []string{"Plugins"},
+		Metadata:    map[string]any{authz.MetaEnvironmentAggregate: true},
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermPluginsList, h.list)
 	middleware.RegisterWithPermission(api, huma.Operation{
@@ -42,6 +43,7 @@ func (s *Service) RegisterRoutes(api *authz.OperationRecorder, cfg *config.Confi
 		Summary:      "Run a plugin command",
 		MaxBodyBytes: 1 << 20,
 		Tags:         []string{"Plugins"},
+		Metadata:     map[string]any{authz.MetaEnvironmentAggregate: true},
 		Security:     handlerutil.DefaultOperationSecurity(),
 	}, authz.PermPluginsExecute, h.call)
 

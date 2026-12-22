@@ -5457,5 +5457,7 @@
   "customize_sidebar": "Customize sidebar",
   "show_name": "Show {name}",
   "review_update": "Review update",
-  "update_everywhere": "Update everywhere"
+  "update_everywhere": "Update everywhere",
+  "installed_on": "Installed on",
+  "plugin_run_not_permitted": "You do not have permission to run this plugin."
 }
