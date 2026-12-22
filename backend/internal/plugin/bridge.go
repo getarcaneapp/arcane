@@ -108,6 +108,11 @@ func (s *Service) storage(ctx context.Context, id string, input plugin.Request) 
 	if !plugin.ValidID.MatchString(name) {
 		return failure(400, "invalid storage key")
 	}
+	s.storageMu.RLock()
+	defer s.storageMu.RUnlock()
+	if s.lookup(id).info.ID == "" {
+		return failure(403, "plugin is uninstalled")
+	}
 	key := "plugin:" + id + ":" + name
 	var value any
 	var err error

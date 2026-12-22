@@ -17,6 +17,8 @@ import (
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/sync/errgroup"
 
+	"kit.getarcane.app/semver"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -197,11 +199,23 @@ func (s *Service) Store(ctx context.Context) types.PluginStore {
 	seen := map[string]bool{}
 	for i, entries := range listings {
 		for _, entry := range entries {
-			if seen[entry.ID] || s.lookup(entry.ID).info.ID != "" {
+			current := s.lookup(entry.ID).info
+			update := semver.Compare(entry.Version, current.Version) > 0 && slices.Contains(entry.Targets, currentPlatform)
+			if seen[entry.ID] || (current.ID != "" && (current.Version == "" || !update)) {
 				continue
 			}
 			seen[entry.ID] = true
-			plugins = append(plugins, entry.info(pluginSettings{}, entry.SHA256, sources[i].URL))
+			listing := entry.info(pluginSettings{
+				BackgroundPermissions: current.BackgroundPermissions,
+				Distribute:            current.Distributed,
+				Enabled:               current.Enabled,
+			}, entry.SHA256, sources[i].URL)
+			index := slices.IndexFunc(plugins, func(item types.PluginInfo) bool { return item.ID == entry.ID })
+			if index < 0 {
+				plugins = append(plugins, listing)
+			} else {
+				plugins[index] = listing
+			}
 		}
 	}
 	//exhaustruct:enforce

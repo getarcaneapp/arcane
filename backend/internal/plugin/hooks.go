@@ -297,7 +297,7 @@ func (s *Service) syncRoles(ctx context.Context, id string, declared map[string]
 		case roleErr == nil:
 			role, roleErr = s.deps.Roles.UpdateRole(ctx, role.ID, role.Name, role.Description, grants)
 		case !errors.Is(roleErr, common.ErrRoleNotFound):
-		case install:
+		case install, owned.ID == "":
 			role, roleErr = s.deps.Roles.CreateRole(ctx, id+" / "+name, nil, grants)
 		default:
 			continue

@@ -33,6 +33,7 @@ type (
 		BackgroundPermissions *[]string      `yaml:"backgroundPermissions,omitempty"`
 		Config                map[string]any `yaml:"config,omitempty"`
 		Permissions           []string       `yaml:"permissions,omitempty"`
+		Replaces              []string       `yaml:"replaces,omitempty"`
 		Distribute            bool           `yaml:"distribute,omitempty"`
 		AllowRoles            bool           `yaml:"allowRoles,omitempty"`
 		Enabled               bool           `yaml:"enabled"`
