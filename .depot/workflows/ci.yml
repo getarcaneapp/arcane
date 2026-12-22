@@ -45,11 +45,12 @@ jobs:
           go-version-file: ${{ matrix.module }}/go.mod
           cache: false
 
-      - name: Mount Go module cache
-        uses: depot/cache-mount@6e6bb5ffc3bcd12e286be023988e465996853071 # v1.2.3
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: arcane-go-modules-${{ matrix.module }}-${{ matrix.shard }}
-          path: /home/runner/go/pkg/mod
+          path: ~/go/pkg/mod
+          key: arcane-go-${{ runner.os }}-${{ github.job }}-${{ matrix.module }}-${{ hashFiles('go.work.sum', '*/go.sum') }}
+          restore-keys: arcane-go-${{ runner.os }}-${{ github.job }}-${{ matrix.module }}-
 
       - name: Download modules
         run: just deps install go
