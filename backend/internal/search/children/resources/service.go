@@ -368,7 +368,7 @@ func Search(ctx context.Context, req Request) ([]types.ResourceSearchResult, []t
 
 	pages := make([]page, len(kinds))
 	var group errgroup.Group
-	group.SetLimit(httpx.EnvironmentConcurrency)
+	group.SetLimit(8)
 	for i, k := range kinds {
 		if len(req.Types) > 0 && !slices.Contains(req.Types, k.name) {
 			continue
