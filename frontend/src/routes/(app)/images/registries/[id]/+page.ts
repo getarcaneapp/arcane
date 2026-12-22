@@ -18,10 +18,9 @@ const tagsPageSize = 50;
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const { queryClient } = await parent();
 
-	const registryResult = await tryCatch(queryClient.query(containerRegistryDetailQuery(params.id)));
-	if (registryResult.error !== null) {
-		throwPageLoadError(registryResult.error, m.common_load_failed({ resource: m.resource_registry() }));
-	}
+	const registryRequest = queryClient
+		.query(containerRegistryDetailQuery(params.id))
+		.catch((err) => throwPageLoadError(err, m.common_load_failed({ resource: m.resource_registry() })));
 
 	const repository = url.searchParams.get('repository')?.trim() ?? '';
 	const search = url.searchParams.get('search')?.trim() ?? '';
@@ -37,9 +36,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 			pagination: { page: 1, limit: catalogPageSize },
 			sort: { column: 'name', direction: 'asc' }
 		};
-		const catalogResult = await tryCatch(
-			queryClient.query({ ...containerRegistryRepositoriesQuery(params.id, catalogRequest), staleTime: 30_000 })
-		);
+		const [, catalogResult] = await Promise.all([
+			registryRequest,
+			tryCatch(queryClient.query({ ...containerRegistryRepositoriesQuery(params.id, catalogRequest), staleTime: 30_000 }))
+		]);
 		if (catalogResult.error === null) {
 			catalog = catalogResult.data;
 		} else {
@@ -58,7 +58,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	};
 	let tagsError: string | null = null;
 	if (repository) {
-		const tagsResult = await tryCatch(queryClient.query(containerRegistryTagsQuery(params.id, repository, tagsRequest)));
+		const [, tagsResult] = await Promise.all([
+			registryRequest,
+			tryCatch(queryClient.query(containerRegistryTagsQuery(params.id, repository, tagsRequest)))
+		]);
 		if (tagsResult.error === null) {
 			tags = tagsResult.data;
 		} else {
@@ -67,7 +70,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	}
 
 	return {
-		registry: registryResult.data,
+		registry: await registryRequest,
 		catalog,
 		catalogError,
 		repository,
