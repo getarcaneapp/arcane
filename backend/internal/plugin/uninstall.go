@@ -51,6 +51,10 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 	if listErr != nil {
 		return nil, listErr
 	}
+	environments, listErr := s.deps.Environments.ListVisibleEnvironments(ctx)
+	if listErr != nil {
+		return nil, listErr
+	}
 	_, doc, err := readConfig[pluginSettings]()
 	if err != nil {
 		return nil, err
@@ -64,8 +68,13 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 	}
 	previous := make(map[string]string)
 	pendingAgents := slices.Clone(agents)
+	for _, env := range environments {
+		if env.ID != types.LocalDockerEnvironmentID && !slices.Contains(agents, env.ID) {
+			pendingAgents = append(pendingAgents, env.ID)
+		}
+	}
 	for _, agent := range prior.Agents {
-		if !slices.Contains(agents, agent) {
+		if !slices.Contains(pendingAgents, agent) {
 			pendingAgents = append(pendingAgents, agent)
 		}
 		if old := prior.digestFor(agent); old != digest {
