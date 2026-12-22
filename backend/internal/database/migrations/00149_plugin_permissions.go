@@ -13,6 +13,7 @@ const (
         substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`
 	// Grant only Plugin User to split-role admins. Changing a shared partial role would affect other users.
 	// Role names are unique, so a custom role already using the name moves aside with its grants and members.
+	// It keeps the new name on rollback, because a name alone cannot show which roles this migration changed.
 	v149GlobalRoles = `
 UPDATE roles SET name = 'Plugin User (' || id || ')' WHERE name = 'Plugin User' AND id <> 'role_plugin_user';
 
@@ -30,7 +31,6 @@ WITH global_roles AS (
 	v149RemovePluginRole = `
 DELETE FROM user_role_assignments WHERE role_id = 'role_plugin_user';
 DELETE FROM roles WHERE id = 'role_plugin_user' AND built_in;
-UPDATE roles SET name = 'Plugin User' WHERE name = 'Plugin User (' || id || ')';
 `
 
 	v149SQLiteUp = `

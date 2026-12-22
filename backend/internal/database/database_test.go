@@ -2125,7 +2125,7 @@ func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO roles (id, name, permissions) VALUES
 		('full', 'Full', ?1),
 		('first', 'Plugin User', json_array(json_extract(?1, '$[0]'))),
-		('rest', 'Rest', json_remove(?1, '$[0]'))`, string(permissions))
+		('rest', 'Plugin User (rest)', json_remove(?1, '$[0]'))`, string(permissions))
 	require.NoError(t, err)
 	_, err = rawDB.ExecContext(ctx, `
 		INSERT INTO users (id, username, password_hash) VALUES
@@ -2155,8 +2155,9 @@ func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_role_assignments`).Scan(&count))
 	assert.Equal(t, 5, count)
-	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT name FROM roles WHERE id = 'first'`).Scan(&name))
-	assert.Equal(t, "Plugin User", name)
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(name ORDER BY name) FROM roles WHERE id IN ('first','rest')`).Scan(&name))
+	assert.Equal(t, "Plugin User (first),Plugin User (rest)", name)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))
 }
 
 func TestMigration00148_ScimGroupsUpDown(t *testing.T) {
