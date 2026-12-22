@@ -683,9 +683,31 @@ func authorizeContainerKind(kind string, permissions *authz.PermissionSet) error
 	return nil
 }
 
+func withIcons(definition, icons types.ProviderDefinition) types.ProviderDefinition {
+	return types.ProviderDefinition{ //exhaustruct:enforce
+		ID:           definition.ID,
+		Name:         definition.Name,
+		Description:  definition.Description,
+		Icon:         icons.Icon,
+		IconLight:    icons.IconLight,
+		IconDark:     icons.IconDark,
+		Kind:         definition.Kind,
+		Inputs:       definition.Inputs,
+		Credentials:  definition.Credentials,
+		Login:        definition.Login,
+		Fetch:        definition.Fetch,
+		Image:        definition.Image,
+		Env:          definition.Env,
+		Args:         definition.Args,
+		Format:       definition.Format,
+		Extract:      definition.Extract,
+		Version:      definition.Version,
+		PathRequired: definition.PathRequired,
+	}
+}
+
 func sameDefinition(a, b types.ProviderDefinition) bool {
-	a.Icon, a.IconLight, a.IconDark = b.Icon, b.IconLight, b.IconDark
-	encodedA, errA := json.Marshal(a, json.Deterministic(true))
+	encodedA, errA := json.Marshal(withIcons(a, b), json.Deterministic(true))
 	encodedB, errB := json.Marshal(b, json.Deterministic(true))
 	return errA == nil && errB == nil && bytes.Equal(encodedA, encodedB)
 }
@@ -717,8 +739,7 @@ func toDTO(record Provider, presets []types.ProviderPreset) (types.Provider, err
 		return preset.Definition.ID == record.PresetID
 	})
 	if index >= 0 && cmp.Or(definition.Icon, definition.IconLight, definition.IconDark) == "" {
-		preset := presets[index].Definition
-		definition.Icon, definition.IconLight, definition.IconDark = preset.Icon, preset.IconLight, preset.IconDark
+		definition = withIcons(definition, presets[index].Definition)
 	}
 	return types.Provider{ //exhaustruct:enforce
 		CreatedAt:            record.CreatedAt,
