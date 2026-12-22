@@ -16,6 +16,18 @@ interface ResourceAction {
 	id: string;
 }
 
+export function showPluginReply(response: Record<string, unknown>, errorTitle: string, envId: string): boolean {
+	if (typeof response['error'] === 'string') {
+		toast.error(errorTitle, { description: response['error'] });
+		return true;
+	}
+	if (typeof response['activityId'] === 'string') {
+		toast.info(m.activity_started(), activityToastOptions(response['activityId'], false, envId));
+		return true;
+	}
+	return false;
+}
+
 export async function runPluginAction(
 	{ title, action, envId, pluginId, resource, id }: ResourceAction,
 	refresh?: () => Promise<void>
@@ -25,14 +37,7 @@ export async function runPluginAction(
 		result,
 		message: m.common_action_failed(),
 		onSuccess: async (response) => {
-			if (typeof response['error'] === 'string') {
-				toast.error(title, { description: response['error'] });
-				return;
-			}
-			if (typeof response['activityId'] === 'string') {
-				toast.info(m.activity_started(), activityToastOptions(response['activityId'], false, envId));
-				return;
-			}
+			if (showPluginReply(response, title, envId)) return;
 			toast.success(title);
 			await refresh?.();
 		}
