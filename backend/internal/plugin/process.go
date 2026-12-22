@@ -46,6 +46,8 @@ func (c *connection) send(ctx context.Context, msg plugin.Message) error {
 	if err := writeCtx.Err(); err != nil {
 		return err
 	}
+	writeCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	// A partial JSON frame cannot be resumed safely. Stop the stalled reader.
 	stop := context.AfterFunc(writeCtx, func() {
 		_ = c.command.Process.Kill()
