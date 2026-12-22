@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Page } from 'playwright/test';
 import { expect as vitestExpect } from 'vite-plus/test';
 import { ImageSummary, ImageUsageCounts } from 'types/image.type';
 import { NetworkUsageCounts } from 'types/networks.type';
-import { Project, ProjectStatusCounts } from 'types/project.type';
+import { Project } from 'types/project.type';
 import { VolumeUsageCounts } from 'types/volumes.type';
 import { ApiKey } from 'types/api-key.type';
 import { Activity } from 'types/activity.type';
@@ -125,22 +125,6 @@ export async function fetchVolumeCountsWithRetry(
 				await page.request.get('/api/agents/0/volumes/counts'),
 				'Get volumes counts',
 				['inuse', 'unused', 'total']
-			),
-		maxRetries,
-		800
-	);
-}
-
-export async function fetchProjectCountsWithRetry(
-	page: Page,
-	maxRetries = 3
-): Promise<ProjectStatusCounts> {
-	return retry(
-		async () =>
-			readCounts<ProjectStatusCounts>(
-				await page.request.get('/api/agents/0/projects/counts'),
-				'Get projects counts',
-				['runningProjects', 'stoppedProjects', 'totalProjects', 'archivedProjects']
 			),
 		maxRetries,
 		800

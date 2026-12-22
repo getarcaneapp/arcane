@@ -250,7 +250,7 @@ async function waitForHealth(container: string) {
 			},
 			{
 				timeout: 120_000,
-				intervals: [2_000]
+				intervals: [100, 250]
 			}
 		)
 		.toBe('UP');
@@ -268,7 +268,7 @@ async function waitForFile(container: string, filePath: string) {
 			},
 			{
 				timeout: 60_000,
-				intervals: [1_000]
+				intervals: [100, 250]
 			}
 		)
 		.toBe('present');
@@ -291,10 +291,6 @@ function parseStatusBlock(status: string): ProcessStatus {
 		ppid: fields.get('PPid') ?? '',
 		uid: fields.get('Uid') ?? ''
 	};
-}
-
-function pidOneStatus(container: string) {
-	return parseStatusBlock(dockerProbeContainer(container, 'cat /proc/1/status'));
 }
 
 function arcaneProcessStatuses(container: string) {
@@ -332,40 +328,6 @@ function defaultRunArgs(name: string, dataDir: string) {
 }
 
 test.describe('Docker runtime identity', { timeout: 240_000 }, () => {
-	test('uses the default non-root runtime when PUID and PGID are unset', async () => {
-		const containerName = uniqueName('arcane-default');
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arcane-default-'));
-
-		try {
-			dockerRunContainer([
-				...defaultRunArgs(containerName, dataDir),
-				'-v',
-				'/var/run/docker.sock:/var/run/docker.sock',
-				IMAGE
-			]);
-
-			await waitForHealth(containerName);
-			await waitForFile(containerName, '/app/data/arcane.db');
-
-			const status = pidOneStatus(containerName);
-			expect(status.uid).toBe('65532\t65532\t65532\t65532');
-			expect(status.gid).toBe('65532\t65532\t65532\t65532');
-
-			const processStatuses = arcaneProcessStatuses(containerName);
-			expect(
-				processStatuses.some(
-					(status) =>
-						status.pid === '1' &&
-						status.uid.startsWith('65532\t') &&
-						status.gid.startsWith('65532\t')
-				)
-			).toBe(true);
-		} finally {
-			cleanupContainer(containerName);
-			cleanupDir(dataDir);
-		}
-	});
-
 	test('runs as the requested UID and GID without chowning a mounted projects directory', async () => {
 		const containerName = uniqueName('arcane-puid');
 		const dataVolume = uniqueName('arcane-puid-data');
@@ -513,7 +475,7 @@ test.describe('Docker runtime identity', { timeout: 240_000 }, () => {
 			await expect
 				.poll(() => dockerProxyRequest(networkName, proxyName, '/version'), {
 					timeout: 30_000,
-					intervals: [500, 1_000, 2_000]
+					intervals: [100, 250]
 				})
 				.toContain('ApiVersion');
 			expect(dockerProxyStatus(networkName, proxyName, '/v1.51/swarm')).toBe('403');

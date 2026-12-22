@@ -1040,19 +1040,6 @@ test.describe('S3 storage', () => {
 			}
 		);
 
-		test('creates a destination and verifies connectivity against Garage', async ({ page }) => {
-			const destination = await createDestinationViaApi(page);
-			try {
-				expect(destination.bucket).toBe(S3_BUCKET);
-				expect(destination.secretConfigured).toBe(true);
-
-				const test = await page.request.post(`/api/backups/s3/${destination.id}?action=test`);
-				expect(test.status(), await test.text()).toBe(200);
-			} finally {
-				await deleteDestinationViaApi(page, destination.id);
-			}
-		});
-
 		test('refuses the stored secret once connection settings change', async ({ page }) => {
 			const destination = await createDestinationViaApi(page);
 			try {

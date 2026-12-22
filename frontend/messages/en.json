@@ -5454,5 +5454,7 @@
   "uninstall_sign_in_provider": "Automatic sign-in will stop. Make sure you can sign in another way.",
   "agents_still_need_to_sync": "Removed from the manager. Some agents still need to sync.",
   "unsupported_plugin_platform": "This plugin does not support {platform}.",
-  "clear_stored_password": "Clear stored password"
+  "clear_stored_password": "Clear stored password",
+  "customize_sidebar": "Customize sidebar",
+  "show_name": "Show {name}"
 }

@@ -2,11 +2,7 @@
 	import { page } from '$app/state';
 	import { onDestroy } from 'svelte';
 
-	import {
-		getAvailableMobileNavItems,
-		getPodmanNavigationItems,
-		getSwarmNavigationItems
-	} from '#lib/config/navigation-config.js';
+	import { getAvailableMobileNavItems } from '#lib/config/navigation-config.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PodmanStatus } from '#lib/types/podman.js';
 	import type { PermissionsManifest } from '#lib/types/role.js';
@@ -38,8 +34,6 @@
 
 	const navigation = getMobileNavigation();
 	const navigationSettings = $derived(navigation.settings);
-	const swarmItems = $derived(getSwarmNavigationItems(swarmEnabled));
-	const podmanItems = $derived(getPodmanNavigationItems(podmanStatuses));
 
 	const pinnedItems = $derived.by(() => {
 		if (!navigationSettings?.pinnedItems) return [];
@@ -166,7 +160,7 @@
 	bind:open={() => menuOpen, setMenuOpen}
 	{user}
 	{versionInformation}
-	{swarmItems}
-	{podmanItems}
+	{swarmEnabled}
+	{podmanStatuses}
 	{permissionsManifest}
 />

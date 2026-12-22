@@ -16,12 +16,11 @@
 
 	let {
 		items,
-		label,
-		exact = false
+		label
 	}: {
 		label: string;
-		exact?: boolean;
 		items: {
+			exact?: boolean;
 			title: string;
 			url: ResolvedPathname;
 			icon?: typeof ArrowRightIcon;
@@ -46,12 +45,12 @@
 		);
 	}
 
-	function isActiveItem(url: string): boolean {
+	function isActiveItem({ url, exact }: { url: string; exact?: boolean }): boolean {
 		return isCurrentPage(url) || (!exact && page.url.pathname.startsWith(url) && url !== '/');
 	}
 
-	function hasActiveChild(items?: { url: string }[]): boolean {
-		return items?.some((child) => isActiveItem(child.url)) ?? false;
+	function hasActiveChild(items?: { url: string; exact?: boolean }[]): boolean {
+		return items?.some((child) => isActiveItem(child)) ?? false;
 	}
 
 	const openStates = $state<Record<string, boolean>>({});
@@ -59,7 +58,7 @@
 
 	const enhancedItems = $derived(
 		items.map((item) => {
-			const isItemActive = isActiveItem(item.url);
+			const isItemActive = isActiveItem(item);
 			const hasActiveSubItem = hasActiveChild(item.items);
 			const isActive = isItemActive || hasActiveSubItem;
 
@@ -68,7 +67,7 @@
 				isActive,
 				items: item.items?.map((subItem) => ({
 					...subItem,
-					isActive: isActiveItem(subItem.url)
+					isActive: isActiveItem(subItem)
 				}))
 			};
 		})

@@ -33,6 +33,9 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          github-server-url: https://g7r5wqb57k.code.depot.dev
+          token: ${{ env.DEPOT_TOKEN }}
 
       - name: Setup ORAS
         uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5

@@ -187,7 +187,7 @@
 			{#if rows.length}
 				<ul class="divide-y border-y">
 					{#each rows as plugin (plugin.id)}
-						{@const active = plugin.distributed && plugin.enabled}
+						{const active = $derived(plugin.distributed && plugin.enabled)}
 						<li class="flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
 							<div class="min-w-0 flex-1 basis-64 space-y-1">
 								<div class="flex flex-wrap items-center gap-2">

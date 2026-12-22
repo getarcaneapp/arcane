@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { createQuery } from '@tanstack/svelte-query';
+	import { createQuery, hashKey } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -112,10 +112,17 @@
 		return (inputValues[key] ?? '').trim() !== (providerToEdit?.inputs?.[key] ?? '');
 	}
 
+	function definitionHash(definition: ProviderDefinition): string {
+		return hashKey([{ ...definition, icon: undefined, iconLight: undefined, iconDark: undefined }]);
+	}
+
 	const dropsSavedCredentials = $derived.by(() => {
 		if (!providerToEdit) return false;
 		if (choice !== (providerToEdit.presetId || CUSTOM)) return true;
-		if (choice === CUSTOM && customYaml.trim() !== '') return true;
+		if (choice === CUSTOM && customYaml.trim() !== '') {
+			if (!customDefinition) return true;
+			if (definitionHash(customDefinition) !== definitionHash(providerToEdit.definition)) return true;
+		}
 		if (inputChanged('baseUrl')) return true;
 		return activeDefinition?.kind === 'container' && activeDefinition.inputs.some((field) => inputChanged(field.key));
 	});

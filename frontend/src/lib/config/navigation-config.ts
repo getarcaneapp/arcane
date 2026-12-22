@@ -60,6 +60,8 @@ export type NavigationItem = {
 	items?: NavigationItem[];
 	accessSurfaceId?: string;
 	requiredFeature?: FeatureID;
+	/** Highlight only on this exact page, not on pages below it. */
+	exact?: boolean;
 };
 
 export type NavigationSections = {
@@ -231,7 +233,8 @@ export const navigationItems: NavigationSections = {
 			title: m.plugins_preview(),
 			url: resolve('/(app)/plugins'),
 			icon: LayersIcon,
-			accessSurfaceId: 'route.plugins'
+			accessSurfaceId: 'route.plugins',
+			exact: true
 		},
 		{
 			title: m.environments_title(),
@@ -510,12 +513,15 @@ export type MobileNavigationSettings = {
 	showLabels: boolean;
 };
 
-export function getAvailableMobileNavItems(options?: {
+export type NavigationAccess = {
 	swarmEnabled?: boolean;
 	podmanStatuses?: Record<string, PodmanStatus>;
+	pluginItems?: NavigationItem[];
 	user?: User | null;
 	accessManifest?: PermissionsManifest | null;
-}): NavigationItem[] {
+};
+
+export function getAvailableMobileNavItems(options?: NavigationAccess): NavigationItem[] {
 	const flatItems: NavigationItem[] = [];
 	flatItems.push(...navigationItems.overviewItems, ...navigationItems.deployItems, ...navigationItems.resourceItems);
 
