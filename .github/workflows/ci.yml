@@ -209,7 +209,7 @@ jobs:
       - name: Install E2E test dependencies
         run: vp -C tests install
 
-      - name: Pull and save test images
+      - name: Pull test images
         run: |
           version="$(vp -C tests exec node -p 'require("playwright/package.json").version')"
           docker pull "$PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY:v$version-noble"
@@ -218,7 +218,6 @@ jobs:
           docker pull getarcaneapp/tools:latest
           # The app under test asks for the ghcr.io name; tagging the Docker Hub pull keeps it off GHCR.
           docker tag getarcaneapp/tools:latest ghcr.io/getarcaneapp/tools:latest
-          docker save public.ecr.aws/nginx/nginx:stable-alpine public.ecr.aws/docker/library/busybox:1.37 > /tmp/test-images.tar
 
       - name: Run Playwright E2E tests
         timeout-minutes: 35

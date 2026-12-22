@@ -81,6 +81,8 @@ test.describe('Docker Run to Compose Converter', () => {
 
 		await expect(page.getByRole('button', { name: 'nginx', exact: true })).toBeVisible();
 
+		await expect(page.getByRole('dialog')).toBeHidden();
+		await openConvertFromDockerRun(page);
 		await expect(page.getByPlaceholder(SELECTORS.textareaPlaceholder)).toHaveValue('');
 	});
 
