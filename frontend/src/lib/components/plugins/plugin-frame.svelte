@@ -34,7 +34,7 @@
 	);
 
 	function attach(frame: HTMLIFrameElement) {
-		const id = plugin.id;
+		const id = untrack(() => plugin.id);
 		const available = untrack(() => environments);
 		return connect(frame, source, async (method, params = {}, environmentIds) => {
 			const selected = available.filter((environment) => !environmentIds || environmentIds.includes(environment.id));
