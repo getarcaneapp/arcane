@@ -2,7 +2,7 @@
 function createOperationWatchStore() {
 	let session = $state.raw<symbol>();
 	let title = $state('');
-	let lines = $state<string[]>([]);
+	let log = $state.raw<{ lines: string[] }>({ lines: [] });
 	let error = $state('');
 	let onClose: (() => void) | undefined;
 	let requestClose: ((confirm: () => void) => void) | undefined;
@@ -11,7 +11,7 @@ function createOperationWatchStore() {
 		const hook = onClose;
 		onClose = undefined;
 		session = undefined;
-		lines = [];
+		log = { lines: [] };
 		error = '';
 		hook?.();
 	}
@@ -39,7 +39,7 @@ function createOperationWatchStore() {
 			return title;
 		},
 		get lines() {
-			return lines;
+			return log.lines;
 		},
 		get error() {
 			return error;
@@ -52,7 +52,9 @@ function createOperationWatchStore() {
 			title = name;
 
 			function append(line: string) {
-				if (session === current) lines.push(line);
+				if (session !== current) return;
+				log.lines.push(line);
+				log = { lines: log.lines };
 			}
 
 			return {
