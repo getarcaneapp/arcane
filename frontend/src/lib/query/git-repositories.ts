@@ -5,7 +5,7 @@ import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 export const gitCredentialsQuery = queryOptions({
-	queryKey: ['git-credentials'],
+	queryKey: queryKeys.gitRepositories.credentials,
 	queryFn: () => gitRepositoryService.credentials()
 });
 
