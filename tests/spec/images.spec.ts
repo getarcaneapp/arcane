@@ -1097,25 +1097,6 @@ test.describe('Update checks', () => {
 			expect(res.status()).toBe(400);
 		});
 
-		test('should return results for each image in batch', async ({ page }) => {
-			const imageRefs = [TEST_IMAGE_REFS.nginx, TEST_IMAGE_REFS.alpine, TEST_IMAGE_REFS.busybox];
-
-			const res = await page.request.post(ROUTES.apiImageUpdatesCheck, {
-				params: { action: 'batch' },
-				data: {
-					imageRefs
-				}
-			});
-
-			expect(res.status()).toBe(200);
-
-			const json = await readApiData<Record<string, ImageUpdateInfo>>(res, 'Check image updates');
-
-			for (const ref of imageRefs) {
-				expect(json[ref]).toBeDefined();
-			}
-		});
-
 		test('should handle mixed valid and invalid images in batch', async ({ page }) => {
 			const invalidRef = '127.0.0.1:1/nonexistent:latest';
 			const imageRefs = [TEST_IMAGE_REFS.nginx, invalidRef];

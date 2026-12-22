@@ -67,7 +67,7 @@ async function waitForProfileUpdate(page: Page, action: () => Promise<void>) {
 	return responsePromise;
 }
 
-test(
+test.concurrent(
 	'manages an isolated account, preferences, credentials, and sessions',
 	{ timeout: 180_000 },
 	async ({ browser, page }) => {
@@ -102,6 +102,7 @@ test(
 
 			accountContext = await browser.newContext({
 				baseURL: baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});
@@ -357,7 +358,7 @@ test(
 	}
 );
 
-test(
+test.concurrent(
 	'registers, renames, authenticates with, and removes a passkey with MFA',
 	{ timeout: 180_000 },
 	async ({ browser, page }) => {
@@ -391,6 +392,7 @@ test(
 			webAuthnURL.hostname = 'localhost';
 			passkeyContext = await browser.newContext({
 				baseURL: webAuthnURL.origin,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});

@@ -9,11 +9,7 @@ import {
 	type Paginated
 } from '../utils/fetch.util';
 import { ContainerSummary } from '../types/containers.type';
-import {
-	openRowActionsMenu,
-	ROW_ACTIONS_TRIGGER_NAME,
-	sortByColumn
-} from '../utils/table-actions.util';
+import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
 import {
 	getUserPreferences,
 	patchUserPreferences,
@@ -131,16 +127,17 @@ test.describe('Management', () => {
 
 		test('should navigate to container details on Inspect', async ({ page }) => {
 			expect(containersData.data.length, 'No containers available').toBeGreaterThan(0);
+			const container = containersData.data[0];
 			await navigateToContainers(page);
 
-			const firstRow = page
+			const containerName = container.names?.[0] ?? container.id;
+			const row = page
 				.getByRole('row')
-				.filter({ has: page.getByRole('button', { name: ROW_ACTIONS_TRIGGER_NAME }) })
-				.first();
-			const menu = await openRowActionsMenu(page, firstRow);
+				.filter({ has: page.getByRole('link', { name: containerName, exact: true }) });
+			const menu = await openRowActionsMenu(page, row);
 			await menu.getByRole('menuitem', { name: 'Inspect', exact: true }).click();
 
-			await expect(page).toHaveURL(/\/containers\/.+/);
+			await expect(page).toHaveURL((url) => url.pathname === `/containers/${container.id}`);
 			await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toBeVisible();
 			await expect(page.getByRole('heading', { name: 'Runtime', exact: true })).toBeVisible();
 		});
@@ -1529,6 +1526,9 @@ test.describe('Resource sorting', () => {
 		{ timeout: 60000 },
 		async ({ page }) => {
 			await page.clock.install();
+			const refreshError = page
+				.getByRole('heading', { name: 'Automatic refresh failed: ' })
+				.filter({ hasText: 'daemon exploded' });
 			const scenario: Scenario = { supported: true, fixtures: basicFixtures, requests: [] };
 			await installContainersMock(page, scenario);
 			await openContainers(page);
@@ -1539,12 +1539,12 @@ test.describe('Resource sorting', () => {
 				.toEqual(['high-percent', 'big-bytes', 'small', 'broken']);
 
 			const initialRequests = scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length;
-			await page.clock.runFor(6500);
-			await expect
-				.poll(() => scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length, {
-					timeout: 15000
-				})
-				.toBeGreaterThan(initialRequests);
+			await expect(async () => {
+				await page.clock.runFor(6500);
+				expect(scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length).toBeGreaterThan(
+					initialRequests
+				);
+			}).toPass({ timeout: 15000 });
 
 			await page.evaluate(() => {
 				Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -1561,20 +1561,16 @@ test.describe('Resource sorting', () => {
 			await expect.poll(() => scenario.requests.length, { timeout: 10000 }).toBeGreaterThan(frozen);
 
 			scenario.failList = true;
-			await page.clock.runFor(6500);
-			await expect(
-				page.getByRole('heading', { name: /^Automatic refresh failed: .*daemon exploded$/ })
-			).toBeVisible({
-				timeout: 15000
-			});
+			await expect(async () => {
+				await page.clock.runFor(6500);
+				await expect(refreshError).toBeVisible({ timeout: 1000 });
+			}).toPass({ timeout: 15000 });
 
 			scenario.failList = false;
-			await page.clock.runFor(6500);
-			await expect(
-				page.getByRole('heading', { name: /^Automatic refresh failed: .*daemon exploded$/ })
-			).toBeHidden({
-				timeout: 15000
-			});
+			await expect(async () => {
+				await page.clock.runFor(6500);
+				await expect(refreshError).toBeHidden({ timeout: 1000 });
+			}).toPass({ timeout: 15000 });
 		}
 	);
 

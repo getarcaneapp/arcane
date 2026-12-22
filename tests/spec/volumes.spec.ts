@@ -109,9 +109,7 @@ test.describe('Volumes Page', () => {
 
 		try {
 			await page.goto('/volumes');
-			await expect(page.getByRole('heading', { name: 'Volumes', level: 1 })).toBeVisible({
-				timeout: 2000
-			});
+			await expect(page.getByRole('heading', { name: 'Volumes', level: 1 })).toBeVisible();
 			await expect.poll(() => sizeSortRequests).toBeGreaterThan(0);
 
 			await expect

@@ -453,7 +453,7 @@ async function deleteRoleThroughUI(page: Page, role: TestRole) {
 	await expect(row).toHaveCount(0);
 }
 
-test(
+test.concurrent(
 	'administers scoped identities and enforces their browser access immediately',
 	{ timeout: 180_000 },
 	async ({ browser, page }) => {
@@ -466,8 +466,6 @@ test(
 		const remoteEnvironmentName = `E2E Scoped Remote ${suffix}`;
 		const username = `e2e-scoped-${suffix}`;
 		const noAccessUsername = `e2e-no-access-${suffix}`;
-		const environmentAdminUsername = `e2e-env-admin-${suffix}`;
-		const environmentAdminVolumeName = `e2e-env-admin-volume-${suffix}`;
 		const password = 'E2e-RBAC-user-123!';
 
 		let localRole: TestRole | null = null;
@@ -476,11 +474,8 @@ test(
 		let remoteEnvironment: TestEnvironment | null = null;
 		let restrictedUser: TestUser | null = null;
 		let noAccessUser: TestUser | null = null;
-		let environmentAdminUser: TestUser | null = null;
-		let environmentAdminVolumeCreated = false;
 		let restrictedContext: BrowserContext | null = null;
 		let noAccessContext: BrowserContext | null = null;
-		let environmentAdminContext: BrowserContext | null = null;
 
 		try {
 			const localEnvironment = await readApiData<TestEnvironment>(
@@ -553,6 +548,7 @@ test(
 
 			restrictedContext = await browser.newContext({
 				baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
 			const remoteID = remoteEnvironment.id;
@@ -665,6 +661,7 @@ test(
 
 			noAccessContext = await browser.newContext({
 				baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
 			const noAccessPage = await noAccessContext.newPage();
@@ -683,6 +680,62 @@ test(
 					`No-access user page errors:\n${formatPageErrors(noAccessErrors.errors)}`
 				).toEqual([]);
 			}
+
+			await restrictedContext.close();
+			restrictedContext = null;
+			await noAccessContext.close();
+			noAccessContext = null;
+
+			await deleteUserThroughUI(page, restrictedUser);
+			restrictedUser = null;
+			await deleteRoleThroughUI(page, clonedRole);
+			clonedRole = null;
+			await deleteRoleThroughUI(page, localRole);
+			localRole = null;
+		} finally {
+			await restrictedContext?.close();
+			await noAccessContext?.close();
+
+			if (restrictedUser) {
+				await removeApiResource(page, `/api/users/${restrictedUser.id}`);
+			}
+			if (noAccessUser) {
+				await removeApiResource(page, `/api/users/${noAccessUser.id}`);
+			}
+			for (const role of [clonedRole, localRole, remoteRole]) {
+				if (role) {
+					await removeApiResource(page, `/api/roles/${role.id}`);
+				}
+			}
+			if (remoteEnvironment) {
+				await removeApiResource(page, `/api/agents/${remoteEnvironment.id}`);
+			}
+		}
+	}
+);
+
+test.concurrent(
+	'lets an environment admin manage only their environment without forbidden requests',
+	{ timeout: 180_000 },
+	async ({ browser, page }) => {
+		const suffix = Date.now().toString(36);
+		const environmentAdminUsername = `e2e-env-admin-${suffix}`;
+		const environmentAdminVolumeName = `e2e-env-admin-volume-${suffix}`;
+		const password = 'E2e-RBAC-user-123!';
+		let remoteID: string | null = null;
+		let environmentAdminUser: TestUser | null = null;
+		let environmentAdminVolumeCreated = false;
+		let environmentAdminContext: BrowserContext | null = null;
+
+		try {
+			remoteID = (
+				await readApiData<TestEnvironment>(
+					await page.request.post('/api/agents', {
+						data: { name: `E2E Admin Remote ${suffix}`, enabled: true }
+					}),
+					'Create remote environment'
+				)
+			).id;
 
 			environmentAdminUser = await createEnvironmentAdminViaApi(
 				page,
@@ -706,6 +759,7 @@ test(
 
 			environmentAdminContext = await browser.newContext({
 				baseURL,
+				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
 			const environmentAdminPage = await environmentAdminContext.newPage();
@@ -850,31 +904,8 @@ test(
 					`Environment admin page errors:\n${formatPageErrors(environmentAdminErrors.errors)}`
 				).toEqual([]);
 			}
-
-			await environmentAdminContext.close();
-			environmentAdminContext = null;
-			await restrictedContext.close();
-			restrictedContext = null;
-			await noAccessContext.close();
-			noAccessContext = null;
-
-			await deleteUserThroughUI(page, restrictedUser);
-			restrictedUser = null;
-			await deleteRoleThroughUI(page, clonedRole);
-			clonedRole = null;
-			await deleteRoleThroughUI(page, localRole);
-			localRole = null;
 		} finally {
-			await restrictedContext?.close();
-			await noAccessContext?.close();
 			await environmentAdminContext?.close();
-
-			if (restrictedUser) {
-				await removeApiResource(page, `/api/users/${restrictedUser.id}`);
-			}
-			if (noAccessUser) {
-				await removeApiResource(page, `/api/users/${noAccessUser.id}`);
-			}
 			if (environmentAdminUser) {
 				await page.request.delete(`/api/users/${environmentAdminUser.id}`).catch(() => undefined);
 			}
@@ -885,14 +916,7 @@ test(
 					)
 					.catch(() => undefined);
 			}
-			for (const role of [clonedRole, localRole, remoteRole]) {
-				if (role) {
-					await removeApiResource(page, `/api/roles/${role.id}`);
-				}
-			}
-			if (remoteEnvironment) {
-				await removeApiResource(page, `/api/agents/${remoteEnvironment.id}`);
-			}
+			if (remoteID) await removeApiResource(page, `/api/agents/${remoteID}`);
 		}
 	}
 );
