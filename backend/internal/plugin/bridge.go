@@ -49,7 +49,7 @@ func (s *Service) request(ctx context.Context, id string, input plugin.Request, 
 		}
 	}
 	op := s.api.ByID[input.Operation]
-	if perm, actions := ActionPermissions(op); perm == "" && len(actions) == 0 {
+	if perm, actions := ActionPermissions(op); input.Operation == "syncEnvironment" || (perm == "" && len(actions) == 0) {
 		return failure(403, "operation unavailable to plugins")
 	}
 	for code, res := range op.Responses {
