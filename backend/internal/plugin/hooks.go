@@ -180,9 +180,7 @@ func (s *Service) registerHooks() {
 					slog.ErrorContext(ctx, "Cannot start plugin", "pluginId", p.info.ID, "error", err)
 				}
 			}
-			if s.manager {
-				go s.watchSettings()
-			}
+			go s.watchSettings()
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
@@ -285,6 +283,8 @@ func (s *Service) startHooks(ctx context.Context, p installed) error {
 				return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
 			},
 		}); err != nil {
+			// A stopped worker is retried. A running one without its hooks would look healthy.
+			s.stopPlugin(ctx, p)
 			return err
 		}
 	}

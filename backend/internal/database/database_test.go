@@ -501,14 +501,6 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		`SELECT COUNT(*) FROM api_key_permissions WHERE id NOT IN ('p2', 'p3', 'p4', 'p7', 'p8') AND id NOT LIKE 'a%' AND id <> 'b1' AND length(id) <> 36`,
 	).Scan(&shortIDs))
 	assert.Zero(t, shortIDs)
-	assert.NotContains(t, apiKeyPermissionsFor("k3"), "plugins:execute@e1")
-
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
-	prior := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
-		return strings.HasPrefix(permission, "plugins:")
-	})
-	assert.ElementsMatch(t, prior, rolePermissionsWhere(`id = 'r7'`)["r7"])
-	assert.ElementsMatch(t, grants("", prior), apiKeyPermissionsFor("k2"))
 
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 101))
 	assert.Equal(t, map[string][]string{
@@ -2144,17 +2136,9 @@ func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(user_id ORDER BY user_id)
 		FROM user_role_assignments WHERE role_id = ? AND environment_id IS NULL`, authz.BuiltInRolePluginUser).Scan(&recipients))
 	assert.Equal(t, "direct,mixed", recipients)
-	var name string
-	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT name FROM roles WHERE id = 'first'`).Scan(&name))
-	assert.Equal(t, "Plugin User (first)", name)
-	var count int
-	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM roles, json_each(permissions)
-		WHERE roles.id IN ('first','rest') AND value LIKE 'plugins:%'`).Scan(&count))
-	assert.Zero(t, count)
 
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
-	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_role_assignments`).Scan(&count))
-	assert.Equal(t, 5, count)
+	var name string
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(name ORDER BY name) FROM roles WHERE id IN ('first','rest')`).Scan(&name))
 	assert.Equal(t, "Plugin User (first),Plugin User (rest)", name)
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))

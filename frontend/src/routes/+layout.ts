@@ -174,6 +174,12 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	}
 	seededBootstrap = bootstrap ?? undefined;
 
+	// Only the auto-login account may keep its default password. The backend applies the same rule.
+	const usesAutoLogin =
+		autoLoginConfig?.enabled === true && user?.username.toLowerCase() === autoLoginConfig.username.toLowerCase();
+	const passwordChangePending = user?.requiresPasswordChange === true && !usesAutoLogin;
+	settingsStore.passwordChangePending.set(passwordChangePending);
+
 	let settings = null;
 	let swarmEnabled: boolean | undefined;
 	let podmanStatuses: Record<string, PodmanStatus> = {};
@@ -199,7 +205,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			await environmentStore.initialize(environmentStore.available);
 		}
 
-		const passwordChangePending = user.requiresPasswordChange && !settingsStore.autoLoginEnabled.current;
 		if (!passwordChangePending) {
 			featureStore.connect(queryClient);
 			clientStream.connect(queryClient);

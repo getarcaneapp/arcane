@@ -1,7 +1,8 @@
 package plugin
 
 import (
-	"cmp"
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -87,21 +88,58 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	defer s.refreshSignInProvider(doc.SignInProvider)
 	settings, found := doc.Plugins[id]
 	item := s.lookup(id)
-	if !found || item.delivery == nil || (item.runsWith(settings) && item.liveInfo().Available) {
+	if !found || !item.info.Available {
+		return nil
+	}
+	available := item.liveInfo().Available
+	if !s.manager {
+		// The manager controls state and grants, and restarts stopped agent copies.
+		if !available {
+			return nil
+		}
+		//exhaustruct:enforce
+		settings = pluginSettings{
+			BackgroundPermissions: item.info.BackgroundPermissions,
+			Config:                settings.Config,
+			Permissions:           settings.Permissions,
+			Distribute:            settings.Distribute,
+			AllowRoles:            settings.AllowRoles,
+			Enabled:               item.info.Enabled,
+		}
+	}
+	if available && item.runsWith(settings) {
 		return nil
 	}
 	if !settings.Enabled {
 		s.stopPlugin(ctx, item)
-		return s.replaceStopped(id, settings)
 	}
-	b, err := localBundle(id)
+	b, err := item.bundle()
 	if err != nil {
 		return err
+	}
+	if !settings.Enabled {
+		return s.replaceStopped(b, settings)
 	}
 	if b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions) {
 		return errPackageChanged
 	}
 	return s.start(ctx, b, settings, false)
+}
+
+// bundle prefers the distributed package, so unreadable local files cannot keep stale grants or state on agents.
+func (p installed) bundle() (bundle, error) {
+	if p.delivery == nil {
+		return localBundle(p.info.ID)
+	}
+	var pkg delivery
+	if err := json.Unmarshal(p.delivery, &pkg); err != nil {
+		return bundle{}, err
+	}
+	reader, err := zip.NewReader(bytes.NewReader(pkg.Archive), int64(len(pkg.Archive)))
+	if err != nil {
+		return bundle{}, err
+	}
+	return readBundle(reader, p.info.ID)
 }
 
 func (s *Service) reloadAll(ctx context.Context) error {
@@ -119,12 +157,9 @@ func (s *Service) reloadAll(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (s *Service) replaceStopped(id string, settings pluginSettings) error {
+func (s *Service) replaceStopped(b bundle, settings pluginSettings) error {
+	id := b.ID
 	prior := s.lookup(id)
-	b, err := localBundle(id)
-	if err != nil {
-		return err
-	}
 	item, err := s.load(b, settings)
 	if err != nil {
 		return err
@@ -158,7 +193,8 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 		return nil
 	}
 	// A different package installed locally under the same ID must keep running.
-	if _, err := s.stage(pkg.Archive, id, nil); err != nil {
+	b, err := s.stage(pkg.Archive, id, nil)
+	if err != nil {
 		return err
 	}
 	// Stop before anything that can fail. The manager retries until the change is saved.
@@ -184,7 +220,7 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
 		return fmt.Errorf("save plugin settings: %w", saveErr)
 	}
-	return s.replaceStopped(id, settings)
+	return s.replaceStopped(b, settings)
 }
 
 func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) error {
@@ -207,14 +243,15 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		return err
 	}
 	existing := doc.Plugins[id]
-	background := opts.BackgroundPermissions
-	if s.manager {
-		background = cmp.Or(background, existing.BackgroundPermissions)
+	background, allowRoles := opts.BackgroundPermissions, opts.AllowRoles
+	if s.manager && prior.info.Enabled {
+		// Only an install of a disabled plugin asks the admin to choose these again.
+		background, allowRoles = existing.BackgroundPermissions, existing.AllowRoles
 	}
 	settings := pluginSettings{
 		Config:                existing.Config,
 		Permissions:           opts.Permissions,
-		AllowRoles:            s.manager && (opts.AllowRoles || existing.AllowRoles),
+		AllowRoles:            s.manager && allowRoles,
 		Distribute:            s.manager,
 		Enabled:               true,
 		BackgroundPermissions: background,

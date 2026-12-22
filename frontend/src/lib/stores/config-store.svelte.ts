@@ -26,6 +26,7 @@ const lock = (key: SettingKey) => {
 };
 
 let autoLoginEnabled = $state(false);
+let passwordChangePending = $state(false);
 
 export default {
 	get current() {
@@ -47,6 +48,14 @@ export default {
 	reload,
 	set,
 	save,
+	passwordChangePending: {
+		get current() {
+			return passwordChangePending;
+		},
+		set: (pending: boolean) => {
+			passwordChangePending = pending;
+		}
+	},
 	autoLoginEnabled: {
 		get current() {
 			return autoLoginEnabled;
