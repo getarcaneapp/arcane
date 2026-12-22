@@ -439,7 +439,7 @@
 			return;
 		}
 
-		onRename?.(dialogTargetPath, name);
+		if (joinWorkspaceFilePath(dialogParentPath, name) !== dialogTargetPath) onRename?.(dialogTargetPath, name);
 		dialogOpen = false;
 		return;
 	}
