@@ -58,8 +58,10 @@ function effectiveColors(saved: Record<string, string>): Map<string, string> {
 	return colors;
 }
 
+const colors = $derived(effectiveColors(savedColors()));
+
 export function environmentColor(environmentId: string): string | undefined {
-	return effectiveColors(savedColors()).get(environmentId);
+	return colors.get(environmentId);
 }
 
 /**
