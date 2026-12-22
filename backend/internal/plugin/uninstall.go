@@ -122,16 +122,18 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 	// A delayed fleet removal must never delete a different package installed under the same ID.
 	if digest != localRemoval {
 		_, statErr := os.Lstat(filepath.Join(directory, id))
+		missing := errors.Is(statErr, fs.ErrNotExist)
 		b, err := localBundle(id)
 		switch {
-		case errors.Is(statErr, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
+		case missing, errors.Is(err, fs.ErrPermission):
 			// Missing or unreadable files must not keep the loaded package running.
 		case err != nil:
 			return err
 		case b.digest() != digest:
 			return errDifferentPackage
 		}
-		if item.digest != digest {
+		// Without a directory or a loaded package, only settings are left to remove.
+		if item.digest != digest && (!missing || item.digest != "") {
 			return errDifferentPackage
 		}
 	}

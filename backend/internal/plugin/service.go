@@ -142,9 +142,11 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 			continue
 		}
 		settings := configured[id]
+		var digest string
 		if found[id] {
 			b, loadErr := localBundle(id)
 			if loadErr == nil {
+				digest = b.digest()
 				s.plugins[id], loadErr = s.load(b, settings)
 			}
 			if loadErr == nil {
@@ -160,7 +162,7 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 			Name:        id,
 			Enabled:     settings.Enabled,
 			Distributed: settings.Distribute,
-		}}
+		}, digest: digest}
 	}
 }
 
