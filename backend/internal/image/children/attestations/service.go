@@ -383,6 +383,10 @@ func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, r
 					ref = insecureRef
 				}
 			}
+			mirrorPuller, err := remote.NewPuller()
+			if err != nil {
+				return remoteSource{}, fmt.Errorf("configure registry client: %w", err)
+			}
 			for i, mirror := range endpoints[:len(endpoints)-1] {
 				if ctx.Err() != nil {
 					break
@@ -393,13 +397,13 @@ func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, r
 				}
 				// Reserve budget for subsequent mirrors, upstream fallback, and follow-up reads.
 				mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, len(endpoints)-i+1))
-				desc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx))
+				desc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx), remote.Reuse(mirrorPuller))
 				cancel()
 				if getErr == nil {
 					return remoteSource{ //exhaustruct:enforce
 						descriptor:   desc,
 						repo:         mirrorRef.Context(),
-						options:      []remote.Option{remote.WithContext(ctx)},
+						options:      []remote.Option{remote.WithContext(ctx), remote.Reuse(mirrorPuller)},
 						usedMirror:   true,
 						upstreamRepo: ref.Context(),
 					}, nil
@@ -439,7 +443,7 @@ func (s *Service) readReferrerAttestationsWithFallback(
 	}
 
 	mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, remainingReads+1))
-	mirrorItems, mirrorErr := s.readReferrerAttestations(mirrorCtx, source.repo, target, []remote.Option{remote.WithContext(mirrorCtx)}, query)
+	mirrorItems, mirrorErr := s.readReferrerAttestations(mirrorCtx, source.repo, target, append(slices.Clone(source.options), remote.WithContext(mirrorCtx)), query)
 	cancel()
 	if errors.Is(mirrorErr, errAttestationLayerTooLarge) {
 		return nil, mirrorErr
@@ -519,7 +523,7 @@ func (s *Service) readInlineAttestations(
 		}
 
 		mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, 2))
-		items, readErr := readDescriptor(mirrorCtx, source.repo, []remote.Option{remote.WithContext(mirrorCtx)}, descriptor, targetPlatform)
+		items, readErr := readDescriptor(mirrorCtx, source.repo, append(slices.Clone(source.options), remote.WithContext(mirrorCtx)), descriptor, targetPlatform)
 		cancel()
 		if errors.Is(readErr, errAttestationLayerTooLarge) {
 			return nil, readErr
@@ -551,25 +555,26 @@ func (s *Service) remoteOptionsForImageRef(ctx context.Context, resolution refer
 	encodedAuth, err := s.registryAuth(ctx, imageRef)
 	if err != nil {
 		slog.DebugContext(ctx, "registry auth lookup failed for attestation request", "image", imageRef, "error", err)
-		return options, nil
-	}
-	if strings.TrimSpace(encodedAuth) == "" {
-		return options, nil
+	} else if strings.TrimSpace(encodedAuth) != "" {
+		dockerAuth, decodeErr := registry.DecodeAuthHeader(encodedAuth)
+		if decodeErr != nil {
+			slog.DebugContext(ctx, "registry auth decode failed for attestation request", "image", imageRef, "error", decodeErr)
+		} else {
+			options = append(options, remote.WithAuth(authn.FromConfig(authn.AuthConfig{
+				Username:      dockerAuth.Username,
+				Password:      dockerAuth.Password,
+				Auth:          dockerAuth.Auth,
+				IdentityToken: dockerAuth.IdentityToken,
+				RegistryToken: dockerAuth.RegistryToken,
+			})))
+		}
 	}
 
-	dockerAuth, err := registry.DecodeAuthHeader(encodedAuth)
+	puller, err := remote.NewPuller(options...)
 	if err != nil {
-		slog.DebugContext(ctx, "registry auth decode failed for attestation request", "image", imageRef, "error", err)
-		return options, nil
+		return nil, fmt.Errorf("configure registry client: %w", err)
 	}
-
-	return append(options, remote.WithAuth(authn.FromConfig(authn.AuthConfig{
-		Username:      dockerAuth.Username,
-		Password:      dockerAuth.Password,
-		Auth:          dockerAuth.Auth,
-		IdentityToken: dockerAuth.IdentityToken,
-		RegistryToken: dockerAuth.RegistryToken,
-	}))), nil
+	return append(options, remote.Reuse(puller)), nil
 }
 
 func classifyRegistryError(ctx context.Context, err error) error {
