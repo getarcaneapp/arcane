@@ -2124,7 +2124,7 @@ func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	require.NoError(t, err)
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO roles (id, name, permissions) VALUES
 		('full', 'Full', ?1),
-		('first', 'First', json_array(json_extract(?1, '$[0]'))),
+		('first', 'Plugin User', json_array(json_extract(?1, '$[0]'))),
 		('rest', 'Rest', json_remove(?1, '$[0]'))`, string(permissions))
 	require.NoError(t, err)
 	_, err = rawDB.ExecContext(ctx, `
@@ -2144,6 +2144,9 @@ func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(user_id ORDER BY user_id)
 		FROM user_role_assignments WHERE role_id = ? AND environment_id IS NULL`, authz.BuiltInRolePluginUser).Scan(&recipients))
 	assert.Equal(t, "direct,mixed", recipients)
+	var name string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT name FROM roles WHERE id = 'first'`).Scan(&name))
+	assert.Equal(t, "Plugin User (first)", name)
 	var count int
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM roles, json_each(permissions)
 		WHERE roles.id IN ('first','rest') AND value LIKE 'plugins:%'`).Scan(&count))
@@ -2152,6 +2155,8 @@ func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_role_assignments`).Scan(&count))
 	assert.Equal(t, 5, count)
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT name FROM roles WHERE id = 'first'`).Scan(&name))
+	assert.Equal(t, "Plugin User", name)
 }
 
 func TestMigration00148_ScimGroupsUpDown(t *testing.T) {

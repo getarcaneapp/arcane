@@ -12,7 +12,10 @@ const (
 	v149SQLiteUUID = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
         substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`
 	// Grant only Plugin User to split-role admins. Changing a shared partial role would affect other users.
+	// Role names are unique, so a custom role already using the name moves aside with its grants and members.
 	v149GlobalRoles = `
+UPDATE roles SET name = 'Plugin User (' || id || ')' WHERE name = 'Plugin User' AND id <> 'role_plugin_user';
+
 INSERT INTO roles (id, name, description, permissions, built_in)
 VALUES ('role_plugin_user', 'Plugin User', 'List, open and run environment plugins', '` + v149Permissions + `', TRUE)
 ON CONFLICT (id) DO NOTHING;
@@ -27,6 +30,7 @@ WITH global_roles AS (
 	v149RemovePluginRole = `
 DELETE FROM user_role_assignments WHERE role_id = 'role_plugin_user';
 DELETE FROM roles WHERE id = 'role_plugin_user' AND built_in;
+UPDATE roles SET name = 'Plugin User' WHERE name = 'Plugin User (' || id || ')';
 `
 
 	v149SQLiteUp = `

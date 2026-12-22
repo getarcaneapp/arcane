@@ -79,8 +79,8 @@ func (h *handler) call(ctx context.Context, input *callInput) (*handlerutil.Out[
 	return handlerutil.OK(result), nil
 }
 
-func (h *handler) setSignInProvider(ctx context.Context, in *providerInput) (*struct{}, error) {
-	if err := h.service.setSignInProvider(ctx, in.Body.ID); err != nil {
+func (h *handler) setSignInProvider(_ context.Context, in *providerInput) (*struct{}, error) {
+	if err := h.service.setSignInProvider(in.Body.ID); err != nil {
 		return nil, handlerutil.APIError(err)
 	}
 	return nil, nil

@@ -67,19 +67,18 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 	if modeErr := os.Chmod(path, 0o700); modeErr != nil {
 		return fmt.Errorf("prepare plugin: %w", modeErr)
 	}
+	output, sink := io.Pipe()
 	cmd := &exec.Cmd{
 		Path:   path,
 		Args:   []string{path},
 		Dir:    w.dir,
+		Stdout: sink,
 		Stderr: os.Stderr,
+		// A child of the plugin can keep stdout open after the plugin exits.
+		WaitDelay: time.Second,
 	}
 	input, err := cmd.StdinPipe()
 	if err != nil {
-		return err
-	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = input.Close()
 		return err
 	}
 	if startErr := cmd.Start(); startErr != nil {
@@ -88,6 +87,12 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 	ready := make(chan struct{}, 1)
 	conn := &connection{command: cmd, input: input, stream: &plugin.Stream{Writer: input}, writing: make(chan struct{}, 1)}
 	w.current.Store(conn)
+	exited := make(chan error, 1)
+	go func() {
+		waitErr := cmd.Wait()
+		_ = sink.Close()
+		exited <- waitErr
+	}()
 	go func() {
 		defer close(w.done)
 		defer w.current.Store(nil)
@@ -116,7 +121,8 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		if readErr != nil {
 			_ = cmd.Process.Kill()
 		}
-		if waitErr := cmd.Wait(); waitErr != nil || readErr != nil {
+		_ = output.Close()
+		if waitErr := <-exited; waitErr != nil || readErr != nil {
 			slog.ErrorContext(s.deps.Context, "Plugin stopped", "pluginId", p.info.ID, "error", errors.Join(readErr, waitErr))
 		}
 	}()

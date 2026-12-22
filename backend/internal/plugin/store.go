@@ -84,6 +84,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	defer s.refreshSignInProvider(doc.SignInProvider)
 	settings, found := doc.Plugins[id]
 	item := s.lookup(id)
 	if !found || item.delivery == nil || (item.runsWith(settings) && item.liveInfo().Available) {
@@ -91,9 +92,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	}
 	if !settings.Enabled {
 		s.stopPlugin(ctx, item)
-		replaceErr := s.replaceStopped(id, settings)
-		s.refreshSignInProvider(id, doc.SignInProvider)
-		return replaceErr
+		return s.replaceStopped(id, settings)
 	}
 	b, err := localBundle(id)
 	if err != nil {
@@ -102,9 +101,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	if b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions) {
 		return errPackageChanged
 	}
-	startErr := s.start(ctx, b, settings, false)
-	s.refreshSignInProvider(id, doc.SignInProvider)
-	return startErr
+	return s.start(ctx, b, settings, false)
 }
 
 func (s *Service) reloadAll(ctx context.Context) error {
@@ -141,18 +138,16 @@ func (s *Service) replaceStopped(id string, settings pluginSettings) error {
 	return nil
 }
 
-// refreshSignInProvider advertises the selected plugin only while it is enabled. The file keeps the selection.
-func (s *Service) refreshSignInProvider(id, selected string) {
+// refreshSignInProvider applies the file's selection while that plugin is enabled. The file keeps it otherwise.
+func (s *Service) refreshSignInProvider(selected string) {
 	if !s.manager {
 		return
 	}
-	active := &s.deps.Config.SignInProvider
-	enabled := s.lookup(id).hook(signInHook) != ""
-	switch {
-	case enabled && selected == id:
-		active.Store(&id)
-	case !enabled && kit.FromPtr(active.Load()) == id:
-		active.Store(nil)
+	if s.lookup(selected).hook(signInHook) == "" {
+		selected = ""
+	}
+	if previous := kit.FromPtr(s.deps.Config.SignInProvider.Swap(&selected)); previous != selected {
+		slog.WarnContext(s.deps.Context, "Plugin sign-in provider changed", "previous", previous, "pluginId", selected)
 	}
 }
 
@@ -224,9 +219,8 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		Enabled:               true,
 		BackgroundPermissions: background,
 	}
-	startErr := s.start(ctx, b, settings, true)
-	s.refreshSignInProvider(id, doc.SignInProvider)
-	return startErr
+	defer s.refreshSignInProvider(doc.SignInProvider)
+	return s.start(ctx, b, settings, true)
 }
 
 func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, save bool) error {
@@ -423,7 +417,7 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 	return errors.Join(failures...)
 }
 
-func (s *Service) setSignInProvider(ctx context.Context, id string) error {
+func (s *Service) setSignInProvider(id string) error {
 	s.installMu.Lock()
 	defer s.installMu.Unlock()
 	if id != "" && s.lookup(id).hook(signInHook) == "" {
@@ -432,7 +426,6 @@ func (s *Service) setSignInProvider(ctx context.Context, id string) error {
 	if err := updateConfig(func(doc *document[yaml.Node]) { doc.SignInProvider = id }); err != nil {
 		return fmt.Errorf("save sign-in provider: %w", err)
 	}
-	s.deps.Config.SignInProvider.Store(&id)
-	slog.WarnContext(ctx, "Plugin sign-in provider changed", "pluginId", id)
+	s.refreshSignInProvider(id)
 	return nil
 }
