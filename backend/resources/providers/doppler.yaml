@@ -2,6 +2,7 @@ version: 1
 id: doppler
 name: Doppler
 description: Doppler config secrets through a service token.
+icon: doppler
 kind: http
 inputs:
   baseUrl:

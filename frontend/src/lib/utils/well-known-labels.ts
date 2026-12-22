@@ -151,7 +151,7 @@ function parseSafeHttpUrl(raw: string): string | null {
 	}
 }
 
-function resolveIconPreviewUrl(raw: string, variant: '' | 'light' | 'dark', catalog: IconCatalog): string | null {
+export function resolveIconPreviewUrl(raw: string, variant: '' | 'light' | 'dark', catalog: IconCatalog): string | null {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.toLowerCase().startsWith('data:')) return null;
 	const direct = parseSafeHttpUrl(trimmed);

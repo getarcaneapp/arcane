@@ -46,6 +46,9 @@ export interface ProviderDefinition {
 	id: string;
 	name: string;
 	description?: string;
+	icon?: string;
+	iconLight?: string;
+	iconDark?: string;
 	kind: ProviderKind;
 	pathRequired?: boolean;
 	inputs: ProviderField[];

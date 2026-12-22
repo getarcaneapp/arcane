@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -115,9 +116,13 @@ func (s *Service) List(ctx context.Context) ([]types.Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to list providers: %w", err)
 	}
+	presets, err := s.Presets()
+	if err != nil {
+		return nil, err
+	}
 	result := make([]types.Provider, 0, len(records))
 	for _, record := range records {
-		dto, dtoErr := toDTO(record)
+		dto, dtoErr := toDTO(record, presets)
 		if dtoErr != nil {
 			return nil, dtoErr
 		}
@@ -131,7 +136,11 @@ func (s *Service) Get(ctx context.Context, id string) (types.Provider, error) {
 	if err != nil {
 		return types.Provider{}, err
 	}
-	return toDTO(record)
+	presets, err := s.Presets()
+	if err != nil {
+		return types.Provider{}, err
+	}
+	return toDTO(record, presets)
 }
 
 func (s *Service) Create(ctx context.Context, req WriteRequest) (types.Provider, error) {
@@ -675,6 +684,7 @@ func authorizeContainerKind(kind string, permissions *authz.PermissionSet) error
 }
 
 func sameDefinition(a, b types.ProviderDefinition) bool {
+	a.Icon, a.IconLight, a.IconDark = b.Icon, b.IconLight, b.IconDark
 	encodedA, errA := json.Marshal(a, json.Deterministic(true))
 	encodedB, errB := json.Marshal(b, json.Deterministic(true))
 	return errA == nil && errB == nil && bytes.Equal(encodedA, encodedB)
@@ -697,10 +707,18 @@ func entryKeys(entries []types.EnvVariable) []string {
 	return keys
 }
 
-func toDTO(record Provider) (types.Provider, error) {
+func toDTO(record Provider, presets []types.ProviderPreset) (types.Provider, error) {
 	config, err := configOf(record)
 	if err != nil {
 		return types.Provider{}, err
+	}
+	definition := config.definition
+	index := slices.IndexFunc(presets, func(preset types.ProviderPreset) bool {
+		return preset.Definition.ID == record.PresetID
+	})
+	if index >= 0 && cmp.Or(definition.Icon, definition.IconLight, definition.IconDark) == "" {
+		preset := presets[index].Definition
+		definition.Icon, definition.IconLight, definition.IconDark = preset.Icon, preset.IconLight, preset.IconDark
 	}
 	return types.Provider{ //exhaustruct:enforce
 		CreatedAt:            record.CreatedAt,
@@ -710,7 +728,7 @@ func toDTO(record Provider) (types.Provider, error) {
 		Name:                 record.Name,
 		Kind:                 record.Kind,
 		PresetID:             record.PresetID,
-		Definition:           config.definition,
+		Definition:           definition,
 		Inputs:               record.Inputs,
 		CredentialKeys:       slices.Sorted(maps.Keys(config.credentials)),
 		Path:                 record.Path,

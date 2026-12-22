@@ -48,6 +48,9 @@ type (
 		ID           string            `json:"id" yaml:"id" doc:"Definition identifier"`
 		Name         string            `json:"name" yaml:"name" doc:"Display name"`
 		Description  string            `json:"description,omitempty" yaml:"description" doc:"Short description"`
+		Icon         string            `json:"icon,omitempty" yaml:"icon" doc:"Icon URL or catalog slug, used when iconLight and iconDark are not set"`
+		IconLight    string            `json:"iconLight,omitempty" yaml:"iconLight" doc:"Light icon URL or catalog slug, used in dark theme"`
+		IconDark     string            `json:"iconDark,omitempty" yaml:"iconDark" doc:"Dark icon URL or catalog slug, used in light theme"`
 		Kind         string            `json:"kind" yaml:"kind" enum:"http,container" doc:"Engine that runs the definition"`
 		Inputs       []ProviderField   `json:"inputs" yaml:"inputs" doc:"Non-secret fields, in form order"`
 		Credentials  []ProviderField   `json:"credentials" yaml:"credentials" doc:"Secret fields, in form order"`

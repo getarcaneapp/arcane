@@ -2,6 +2,8 @@ version: 1
 id: infisical
 name: Infisical
 description: Infisical secrets through a machine identity with Universal Auth.
+iconLight: infisical
+iconDark: infisical
 kind: http
 inputs:
   baseUrl:

@@ -20,7 +20,8 @@
 	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
-	import { byTimestamp, environmentNameMap, singlePageTableData, sortRows } from './table-helpers.js';
+	import ProviderIcon from './provider-icon.svelte';
+	import { byTimestamp, environmentNameMap, providerIconUrl, singlePageTableData, sortRows } from './table-helpers.js';
 
 	let {
 		providers,
@@ -126,7 +127,11 @@
 
 {#snippet PresetCell({ item }: { item: Provider })}
 	<div class="flex items-center gap-2">
-		<span class="text-sm">{presetLabel(item)}</span>
+		<ProviderIcon definition={item.definition} label={presetLabel(item)}>
+			{#snippet fallback()}
+				<span class="text-sm">{presetLabel(item)}</span>
+			{/snippet}
+		</ProviderIcon>
 		<Badge variant="gray" size="sm">{item.kind}</Badge>
 	</div>
 {/snippet}
@@ -161,7 +166,12 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: ApiKeyIcon, variant: 'blue' }}
+		icon={(item: Provider) => ({
+			component: ApiKeyIcon,
+			variant: 'blue',
+			imageUrl: providerIconUrl(item.definition) ?? undefined,
+			alt: presetLabel(item)
+		})}
 		title={(item: Provider) => item.name}
 		subtitle={(item: Provider) => item.lastError ?? null}
 		badges={[
