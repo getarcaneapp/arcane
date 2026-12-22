@@ -3,12 +3,15 @@ package plugin
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"go.yaml.in/yaml/v4"
 
@@ -72,12 +75,26 @@ func readBundle(source fs.FS, expectedID string) (bundle, error) {
 	return bundle{manifest: m, files: files}, nil
 }
 
-func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bundle, error) {
+// digest covers file contents, because Arcane versions can compress the same package differently.
+func (b bundle) digest() string {
+	hash := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(b.files)) {
+		_, _ = fmt.Fprintf(hash, "%s\x00%d\x00", name, len(b.files[name]))
+		_, _ = hash.Write(b.files[name])
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func readArchive(data []byte, expectedID string) (bundle, error) {
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return bundle{}, common.Classify(common.ErrValidation, err)
+		return bundle{}, err
 	}
-	b, err := readBundle(reader, expectedID)
+	return readBundle(reader, expectedID)
+}
+
+func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bundle, error) {
+	b, err := readArchive(data, expectedID)
 	if err != nil {
 		return bundle{}, common.Classify(common.ErrValidation, err)
 	}
@@ -103,7 +120,7 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	if !s.manager && prior.ID != "" {
 		local, readErr := localBundle(b.ID)
 		if readErr != nil || !maps.EqualFunc(local.files, b.files, bytes.Equal) {
-			return bundle{}, common.Classify(common.ErrConflict, errors.New("agent has a different package with this ID"))
+			return bundle{}, errDifferentPackage
 		}
 		return b, nil
 	}
@@ -114,7 +131,7 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 		return bundle{}, writeErr
 	}
 	s.mu.Lock()
-	s.plugins[b.ID] = installed{info: info}
+	s.plugins[b.ID] = installed{info: info, digest: b.digest()}
 	s.mu.Unlock()
 	return b, nil
 }

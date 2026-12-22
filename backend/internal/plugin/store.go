@@ -1,8 +1,6 @@
 package plugin
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -135,11 +133,7 @@ func (p installed) bundle() (bundle, error) {
 	if err := json.Unmarshal(p.delivery, &pkg); err != nil {
 		return bundle{}, err
 	}
-	reader, err := zip.NewReader(bytes.NewReader(pkg.Archive), int64(len(pkg.Archive)))
-	if err != nil {
-		return bundle{}, err
-	}
-	return readBundle(reader, p.info.ID)
+	return readArchive(pkg.Archive, p.info.ID)
 }
 
 func (s *Service) reloadAll(ctx context.Context) error {
@@ -193,9 +187,12 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 		return nil
 	}
 	// A different package installed locally under the same ID must keep running.
-	b, err := s.stage(pkg.Archive, id, nil)
+	b, err := readArchive(pkg.Archive, id)
 	if err != nil {
-		return err
+		return common.Classify(common.ErrValidation, err)
+	}
+	if b.digest() != prior.digest {
+		return errDifferentPackage
 	}
 	// Stop before anything that can fail. The manager retries until the change is saved.
 	s.stopPlugin(ctx, prior)
@@ -314,7 +311,6 @@ func (s *Service) distribute(ctx context.Context, id string, opts installOptions
 	if installErr := s.install(ctx, delivery{ID: id, Options: opts}); installErr != nil {
 		return nil, installErr
 	}
-	item := s.lookup(id)
 	_, doc, err := readConfig[pluginSettings]()
 	if err != nil {
 		return nil, err
@@ -325,7 +321,7 @@ func (s *Service) distribute(ctx context.Context, id string, opts installOptions
 				return removeErr
 			}
 		}
-		return s.send(ctx, envID, item)
+		return s.deliver(ctx, envID, id)
 	}), nil
 }
 
@@ -365,15 +361,24 @@ func (b bundle) delivery(settings pluginSettings) ([]byte, error) {
 	})
 }
 
-func (s *Service) send(ctx context.Context, envID string, item installed) error {
-	var out types.ApiResponse[types.PluginInfo]
-	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodPut, agentPlugins, item.delivery, &out); err != nil {
-		return err
+// deliver repeats when settings change during a transfer, so an agent never keeps an outdated state.
+func (s *Service) deliver(ctx context.Context, envID, id string) error {
+	for {
+		item := s.lookup(id)
+		if item.delivery == nil {
+			return nil
+		}
+		var out types.ApiResponse[types.PluginInfo]
+		if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodPut, agentPlugins, item.delivery, &out); err != nil {
+			return err
+		}
+		if !item.matches(out.Data) {
+			return errors.New("agent did not apply the requested plugin state")
+		}
+		if s.lookup(id).matches(out.Data) {
+			return nil
+		}
 	}
-	if !item.matches(out.Data) {
-		return errors.New("agent did not apply the requested plugin state")
-	}
-	return nil
 }
 
 func (p installed) matches(remote types.PluginInfo) bool {
@@ -425,30 +430,30 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 		failures = append(failures, err)
 	}
 	s.mu.RLock()
-	var items []installed
-	for _, item := range s.plugins {
-		if _, blocked := doc.PendingRemovals[item.info.ID]; !blocked && item.delivery != nil {
-			items = append(items, item)
+	var ids []string
+	for id, item := range s.plugins {
+		if _, blocked := doc.PendingRemovals[id]; !blocked && item.delivery != nil {
+			ids = append(ids, id)
 		}
 	}
 	s.mu.RUnlock()
-	if len(items) == 0 {
+	if len(ids) == 0 {
 		return errors.Join(failures...)
 	}
 	var remote types.ApiResponse[[]types.PluginInfo]
 	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodGet, agentPlugins, nil, &remote); err != nil {
 		return err
 	}
-	for _, item := range items {
+	for _, id := range ids {
 		var current types.PluginInfo
-		if index := slices.IndexFunc(remote.Data, func(p types.PluginInfo) bool { return p.ID == item.info.ID }); index >= 0 {
+		if index := slices.IndexFunc(remote.Data, func(p types.PluginInfo) bool { return p.ID == id }); index >= 0 {
 			current = remote.Data[index]
 		}
-		if item.matches(current) {
+		if s.lookup(id).matches(current) {
 			continue
 		}
-		if err := s.send(ctx, envID, item); err != nil {
-			failures = append(failures, fmt.Errorf("sync %s: %w", item.info.ID, err))
+		if err := s.deliver(ctx, envID, id); err != nil {
+			failures = append(failures, fmt.Errorf("sync %s: %w", id, err))
 		}
 	}
 	return errors.Join(failures...)

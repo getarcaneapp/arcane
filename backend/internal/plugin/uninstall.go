@@ -2,8 +2,6 @@ package plugin
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -51,17 +49,13 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 	if listErr != nil {
 		return nil, listErr
 	}
-	var pkg delivery
-	if err := json.Unmarshal(item.delivery, &pkg); err != nil {
-		return nil, err
-	}
 	_, doc, err := readConfig[pluginSettings]()
 	if err != nil {
 		return nil, err
 	}
 	// An offline agent may still have an earlier release of this plugin.
 	prior := doc.PendingRemovals[id]
-	digest := fmt.Sprintf("%x", sha256.Sum256(pkg.Archive))
+	digest := item.digest
 	previous := make(map[string]string)
 	pendingAgents := slices.Clone(agents)
 	for _, agent := range prior.Agents {
@@ -120,18 +114,8 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 		return nil
 	}
 	// A delayed fleet removal must never delete a different package installed under the same ID.
-	if digest != localRemoval {
-		b, err := localBundle(id)
-		if err != nil {
-			return err
-		}
-		archive, err := b.files.Archive()
-		if err != nil {
-			return err
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(archive)) != digest {
-			return common.Classify(common.ErrConflict, errors.New("agent has a different package with this ID"))
-		}
+	if digest != localRemoval && digest != item.digest {
+		return errDifferentPackage
 	}
 	if err := updateConfig(func(doc *document[yaml.Node]) {
 		delete(doc.Plugins, id)

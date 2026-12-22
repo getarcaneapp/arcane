@@ -68,6 +68,7 @@ type (
 		delivery []byte
 		config   map[string]any
 		html     string
+		digest   string // Identifies the loaded package, even if its files change.
 		worker   *process
 		info     types.PluginInfo
 	}
@@ -83,6 +84,7 @@ const (
 var (
 	errUnsupportedPlatform = errors.New("plugin does not include " + currentPlatform)
 	validHook              = regexp.MustCompile(`^(auth\.signIn|lifecycle\.(start|stop)|event\.(\*|[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*)|action\.(before|after)\.(\*|[a-zA-Z0-9_-]+))$`)
+	errDifferentPackage    = common.Classify(common.ErrConflict, errors.New("agent has a different package with this ID"))
 	errPackageChanged      = common.Classify(common.ErrConflict, errors.New("plugin changed, review the package again"))
 	errUnavailable         = common.Classify(common.ErrNotFound, errors.New("plugin is unavailable"))
 )
@@ -173,7 +175,7 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 		}
 	}
 	if !settings.Enabled {
-		return installed{info: info, delivery: body}, nil
+		return installed{info: info, delivery: body, digest: b.digest()}, nil
 	}
 	if info.UnsupportedPlatform != "" {
 		return installed{}, errUnsupportedPlatform
@@ -191,6 +193,7 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 		//exhaustruct:enforce
 		info:     info,
 		html:     string(b.files[m.Frontend.Entry]),
+		digest:   b.digest(),
 		worker:   worker,
 		config:   settings.Config,
 		rbac:     m.RBAC,
