@@ -60,7 +60,8 @@ func (s *Service) registerActionHooks(_ *huma.OpenAPI, op *huma.Operation) {
 		}
 		params := map[string]any{"operation": op.OperationID, "method": op.Method, "permission": permission, "action": action, "path": path}
 		// Never forward the requesting user's session or credentials into background work.
-		run, cancel := context.WithCancel(context.WithValue(s.deps.Context, actionHookKey{}, true))
+		background := context.WithValue(s.deps.Context, actionHookKey{}, true)
+		run, cancel := context.WithCancel(background)
 		defer cancel()
 		defer context.AfterFunc(ctx.Context(), cancel)()
 		for _, plugin := range plugins {
@@ -76,9 +77,11 @@ func (s *Service) registerActionHooks(_ *huma.OpenAPI, op *huma.Operation) {
 		}
 		next(ctx)
 		params["status"] = ctx.Status()
-		for _, plugin := range plugins {
-			_, _ = s.runHook(run, plugin, after, params)
-		}
+		go func() {
+			for _, plugin := range plugins {
+				_, _ = s.runHook(background, plugin, after, params)
+			}
+		}()
 	})
 }
 
