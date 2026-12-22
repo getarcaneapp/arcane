@@ -534,7 +534,7 @@
 	{const configurationBlocked = $derived(!!item.configurationError?.blocksOperations)}
 	{const lifecycleDisabled = $derived(item.isArchived || isBulkActionRunning || !!status || configurationBlocked)}
 	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
-	<RowActionsMenu name={item.name}>
+	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() => goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))}
 			disabled={isBulkActionRunning || !!status}

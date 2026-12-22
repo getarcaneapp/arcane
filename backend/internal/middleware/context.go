@@ -25,6 +25,7 @@ const (
 	HeaderIconCatalog                           = "X-Arcane-Icon-Catalog"
 	ContextKeyEnvironmentTokenHash   ContextKey = "environmentTokenHash"
 	ContextKeyApiKeyID               ContextKey = "apiKeyID"
+	ContextKeyPluginOperation        ContextKey = "pluginOperation"
 	ContextKeyUserID                 ContextKey = "userID"
 	ContextKeyCurrentSessionID       ContextKey = "currentSessionID"
 	ContextKeyCurrentSessionSource   ContextKey = "currentSessionSource"

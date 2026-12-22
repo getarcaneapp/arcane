@@ -985,6 +985,34 @@ var permissionCatalog = []PermissionCatalogResource{
 		},
 	},
 	{
+		Key:         "plugins",
+		Label:       "Plugins",
+		Description: "Installed environment plugins",
+		Scope:       PermissionScopeEnv,
+		Actions: []PermissionCatalogAction{
+			{
+				Key:         "list",
+				Permission:  PermPluginsList,
+				Label:       "List",
+				Description: "List installed plugins and their status",
+			},
+			{
+				Key:         "read",
+				Permission:  PermPluginsRead,
+				Label:       "Read",
+				Description: "Open plugin pages",
+				Requires:    []string{PermPluginsList},
+			},
+			{
+				Key:         "execute",
+				Permission:  PermPluginsExecute,
+				Label:       "Execute",
+				Description: "Run plugin backend commands",
+				Requires:    []string{PermPluginsRead},
+			},
+		},
+	},
+	{
 		Key:         "volumes",
 		Label:       "Volumes",
 		Description: "Docker volumes and their backups",

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { tick, type ComponentProps } from 'svelte';
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
@@ -7,6 +8,8 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { pluginIcon } from '#lib/config/navigation-config.js';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -54,7 +57,23 @@
 	const effectiveUser = $derived(storeUser.current ?? user);
 
 	const isCollapsed = $derived(sidebar.state === 'collapsed');
-	const access = $derived({ swarmEnabled, podmanStatuses, user: effectiveUser, accessManifest: permissionsManifest });
+	const hooks = usePluginHooks();
+	const pluginItems = $derived.by(() => {
+		const entries = hooks.at('sidebar');
+		const multipleEnvironments = entries.some((entry) => entry.environment.id !== entries[0]?.environment.id);
+		return entries.map(({ environment, plugin, title }) => ({
+			title: multipleEnvironments ? `${title} · ${environment.name}` : title,
+			url: resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id }),
+			icon: pluginIcon(plugin)
+		}));
+	});
+	const access = $derived({
+		swarmEnabled,
+		podmanStatuses,
+		pluginItems,
+		user: effectiveUser,
+		accessManifest: permissionsManifest
+	});
 	const sections = $derived(getShownSidebarSections(access));
 	let footer = $state<HTMLElement | null>(null);
 

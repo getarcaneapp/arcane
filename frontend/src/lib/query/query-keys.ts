@@ -15,6 +15,11 @@ function stableSerialize(value: unknown): string {
 }
 
 export const queryKeys = {
+	plugins: {
+		store: () => ['plugins', 'store'] as const,
+		list: (envId: string) => ['plugins', envId, 'list'] as const,
+		page: (envId: string, id: string) => ['plugins', envId, 'page', id] as const
+	},
 	swarm: {
 		info: (environmentId: string) => ['swarm', environmentId, 'info'] as const,
 		status: (environmentId: string) => ['swarm', environmentId, 'status'] as const,

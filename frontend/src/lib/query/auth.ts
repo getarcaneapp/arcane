@@ -25,7 +25,7 @@ export function autoLoginConfigQuery() {
 export function autoLoginAttemptQuery() {
 	return queryOptions({
 		queryKey: queryKeys.auth.autoLoginAttempt(),
-		queryFn: () => authService.attemptAutoLogin()
+		queryFn: () => authService.attemptSignIn('autologin')
 	});
 }
 

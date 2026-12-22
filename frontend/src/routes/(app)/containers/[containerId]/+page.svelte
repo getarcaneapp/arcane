@@ -16,9 +16,12 @@
 	import IconImage from '#lib/components/icon-image.svelte';
 	import { LabelsList } from '#lib/components/labels/index.js';
 	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
+	import { runPluginAction } from '#lib/components/plugins/actions.js';
+	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		VolumesIcon,
@@ -397,8 +400,10 @@
 
 	const showComposeTab = $derived(!!composeInfo && !!project);
 
+	const hooks = usePluginHooks(() => currentEnvId);
+	const pluginTabs = $derived(hooks.at('container.tab'));
 	const urlTab = useUrlTab({
-		ready: () => !projectPending,
+		ready: () => !projectPending && !hooks.pending,
 		tabs: () => [
 			{ value: 'overview', label: m.common_overview(), icon: ContainersIcon },
 			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon },
@@ -411,7 +416,8 @@
 			{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, visible: showNetworkTab },
 			{ value: 'storage', label: m.storage(), icon: VolumesIcon, visible: hasMounts },
 			{ value: 'compose', label: m.compose(), icon: CodeIcon, visible: showComposeTab },
-			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon }
+			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
+			...pluginTabs.map(({ plugin, title }) => ({ value: `plugin-${plugin.id}`, label: title, icon: CodeIcon }))
 		],
 		defaultTab: () => 'overview'
 	});
@@ -463,6 +469,37 @@
 	const containerExtraActions = $derived.by((): ActionButton[] => {
 		if (!container) return [];
 		const list: ActionButton[] = [];
+		const containerId = container.id;
+		for (const { title, action, plugin, environment } of hooks.at('container.actions')) {
+			const id = `plugin-${plugin.id}-${action ?? 'page'}`;
+			if (!action) {
+				list.push({
+					id,
+					action: 'base',
+					group: 'manage',
+					label: title,
+					icon: CodeIcon,
+					href: resolve(
+						`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}&container=${encodeURIComponent(containerId)}`,
+						{ id: plugin.id }
+					)
+				});
+				continue;
+			}
+
+			list.push({
+				id,
+				action: 'base',
+				group: 'manage',
+				label: title,
+				icon: CodeIcon,
+				onclick: () =>
+					runPluginAction(
+						{ title, envId: environment.id, pluginId: plugin.id, action, resource: 'container', id: containerId },
+						refreshContainerDetails
+					)
+			});
+		}
 		if (canEditContainer) {
 			list.push({
 				id: 'edit',
@@ -731,6 +768,13 @@
 
 	{@render containerComposeTab()}
 
+	{#each pluginTabs as { plugin, target } (plugin.id)}
+		<Tabs.Content value={`plugin-${plugin.id}`} class="h-full">
+			{#if activeTab === `plugin-${plugin.id}`}
+				<PluginFrame {plugin} {target} envId={currentEnvId} containerId={container.id} />
+			{/if}
+		</Tabs.Content>
+	{/each}
 	<Tabs.Content value="inspect" class="h-full">
 		<ContainerInspect {container} />
 	</Tabs.Content>

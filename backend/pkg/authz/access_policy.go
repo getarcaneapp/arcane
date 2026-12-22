@@ -79,6 +79,8 @@ var (
 		routeSurface("route.networks.detail", "/networks/{networkId}", "Network", AccessScopeModeEnvPlusGlobal, []string{PermNetworksList, PermNetworksRead}, 0),
 		routeSurface("route.ports", "/networks/ports", "Ports", AccessScopeModeEnvPlusGlobal, []string{PermContainersList}, 0),
 		routeSurface("route.networks.topology", "/networks/topology", "Network Topology", AccessScopeModeEnvPlusGlobal, []string{PermNetworksRead}, 0),
+		routeSurface("route.plugins", "/plugins", "Plugins", AccessScopeModeEnvPlusGlobal, []string{PermPluginsList}, 150),
+		routeSurface("route.plugins.detail", "/plugins/{id}", "Plugin", AccessScopeModeEnvPlusGlobal, []string{PermPluginsRead}, 0),
 		routeSurface("route.volumes", "/volumes", "Volumes", AccessScopeModeEnvPlusGlobal, []string{PermVolumesList, PermVolumesRead}, 60),
 		routeSurface("route.volumes.detail", "/volumes/{volumeName}", "Volume", AccessScopeModeEnvPlusGlobal, []string{PermVolumesList, PermVolumesRead}, 0),
 		routeSurface("route.swarm", "/swarm", "Swarm", AccessScopeModeEnvPlusGlobal, []string{PermSwarmRead}, 0),

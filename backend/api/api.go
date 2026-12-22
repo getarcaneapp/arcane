@@ -32,6 +32,7 @@ import (
 	metricsInternal "getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	networkInternal "getarcane.dev/arcane/v3/internal/network"
+	pluginInternal "getarcane.dev/arcane/v3/internal/plugin"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	portInternal "getarcane.dev/arcane/v3/internal/port"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
@@ -69,6 +70,7 @@ type (
 		Network            *networkInternal.NetworkService
 		Port               *portInternal.PortService
 		Swarm              *swarmInternal.Module
+		Plugin             *pluginInternal.Service
 		Podman             *podmanInternal.Module
 		ImageUpdate        *imageupdateInternal.Module
 		AuthService        *authInternal.AuthService
@@ -149,7 +151,10 @@ func SetupAPI(p SetupParams) *authz.OperationRecorder {
 		humaConfig.Components.Schemas.RegisterTypeAlias(t, alias)
 	}
 
-	api := &authz.OperationRecorder{API: humaecho.NewWithGroup(p.Echo, p.Group, humaConfig)}
+	api := &authz.OperationRecorder{
+		API:  humaecho.NewWithGroup(p.Echo, p.Group, humaConfig),
+		ByID: make(map[string]*huma.Operation),
+	}
 
 	api.UseMiddleware(authInternal.NewHumaMiddleware(authInternal.HumaMiddlewareParams{
 		API:              api,
@@ -167,6 +172,7 @@ func SetupAPI(p SetupParams) *authz.OperationRecorder {
 	})
 	api.UseMiddleware(middleware.NewActivityBatchID())
 	registerNormalization(api)
+	p.Deps.Plugin.RegisterRoutes(api, p.Config)
 
 	p.Deps.Health.RegisterRoutes(api)
 	p.Deps.Project.RegisterRoutes(api, p.AppContext)

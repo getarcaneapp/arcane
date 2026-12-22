@@ -25,6 +25,7 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/sys/crypto"
 
+	"getarcane.dev/arcane/v3/buildables"
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
@@ -123,6 +124,9 @@ func Bootstrap(ctx context.Context) error {
 	defer FlushLogs()
 	database.SetGormLogger(BuildGormLogger(cfg))
 	slog.InfoContext(ctx, "Arcane is starting...", "version", config.Version)
+	if strings.TrimSpace(buildables.EnabledFeatures) != "" {
+		slog.WarnContext(ctx, "Buildables are deprecated. Configure plugins in data/plugins.yaml and rebuild without ENABLED_FEATURES.", "buildables", buildables.EnabledFeatures)
+	}
 	startup.ApplyMemoryLimit(ctx)
 	slog.InfoContext(ctx, "Arcane Identity Configuration", "puid", os.Getuid(), "pgid", os.Getgid())
 

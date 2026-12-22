@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
+	import { SvelteURL } from 'svelte/reactivity';
 
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
@@ -19,6 +20,7 @@
 	}: {
 		label: string;
 		items: {
+			exact?: boolean;
 			title: string;
 			url: ResolvedPathname;
 			icon?: typeof ArrowRightIcon;
@@ -34,12 +36,21 @@
 
 	const sidebar = useSidebar();
 
-	function isActiveItem(url: string): boolean {
-		return page.url.pathname === url || (page.url.pathname.startsWith(url) && url !== '/');
+	function isCurrentPage(url: string): boolean {
+		if (!url.includes('?')) return page.url.pathname === url;
+		const link = new SvelteURL(url, page.url.href);
+		return (
+			page.url.pathname === link.pathname &&
+			[...link.searchParams].every(([key, value]) => page.url.searchParams.get(key) === value)
+		);
 	}
 
-	function hasActiveChild(items?: { url: string }[]): boolean {
-		return items?.some((child) => isActiveItem(child.url)) ?? false;
+	function isActiveItem({ url, exact }: { url: string; exact?: boolean }): boolean {
+		return isCurrentPage(url) || (!exact && page.url.pathname.startsWith(url) && url !== '/');
+	}
+
+	function hasActiveChild(items?: { url: string; exact?: boolean }[]): boolean {
+		return items?.some((child) => isActiveItem(child)) ?? false;
 	}
 
 	const openStates = $state<Record<string, boolean>>({});
@@ -47,7 +58,7 @@
 
 	const enhancedItems = $derived(
 		items.map((item) => {
-			const isItemActive = isActiveItem(item.url);
+			const isItemActive = isActiveItem(item);
 			const hasActiveSubItem = hasActiveChild(item.items);
 			const isActive = isItemActive || hasActiveSubItem;
 
@@ -56,7 +67,7 @@
 				isActive,
 				items: item.items?.map((subItem) => ({
 					...subItem,
-					isActive: isActiveItem(subItem.url)
+					isActive: isActiveItem(subItem)
 				}))
 			};
 		})
@@ -78,7 +89,7 @@
 	props: Record<string, unknown>
 )}
 	{const Icon = $derived(entry.icon)}
-	<a href={entry.url} {...props} aria-current={page.url.pathname === entry.url ? 'page' : undefined}>
+	<a href={entry.url} {...props} aria-current={isCurrentPage(entry.url) ? 'page' : undefined}>
 		{#if entry.icon}
 			<Icon />
 		{/if}

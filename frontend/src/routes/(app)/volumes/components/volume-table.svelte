@@ -363,7 +363,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: VolumeRow })}
-	<RowActionsMenu name={item.name}>
+	<RowActionsMenu resource={{ type: 'volume', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
 				goto(resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id }))}

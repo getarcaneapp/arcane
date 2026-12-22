@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata"
 
@@ -31,6 +32,7 @@ type (
 	// Fields with `options:"file"` support Docker secrets via the _FILE suffix.
 	Config struct {
 		BuildablesConfig
+		SignInProvider atomic.Pointer[string] `json:"-"`
 
 		AppUrl      string `env:"ARCANE_APP_URL" default:""`
 		DatabaseURL string `env:"ARCANE_DATABASE_URL" default:"file:data/arcane.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_txlock=immediate" options:"file"`
@@ -70,13 +72,14 @@ type (
 		AgentMTLSServerName string `env:"ARCANE_AGENT_MTLS_SERVER_NAME" default:""`
 		AgentMTLSAssetsDir  string `env:"ARCANE_AGENT_MTLS_ASSETS_DIR" default:""`
 
-		TrustedProxies          string        `env:"ARCANE_TRUSTED_PROXIES" default:""`
-		GitWorkDir              string        `env:"ARCANE_GIT_WORK_DIR" default:"data/git"`
-		BackupVolumeName        string        `env:"ARCANE_BACKUP_VOLUME_NAME" default:"arcane-backups"`
-		HTTPProxy               string        `env:"HTTP_PROXY" default:""`
-		HTTPSProxy              string        `env:"HTTPS_PROXY" default:""`
-		NoProxy                 string        `env:"NO_PROXY" default:""`
-		Timezone                string        `env:"TZ" default:"Local"`
+		TrustedProxies   string `env:"ARCANE_TRUSTED_PROXIES" default:""`
+		GitWorkDir       string `env:"ARCANE_GIT_WORK_DIR" default:"data/git"`
+		BackupVolumeName string `env:"ARCANE_BACKUP_VOLUME_NAME" default:"arcane-backups"`
+		HTTPProxy        string `env:"HTTP_PROXY" default:""`
+		HTTPSProxy       string `env:"HTTPS_PROXY" default:""`
+		NoProxy          string `env:"NO_PROXY" default:""`
+		Timezone         string `env:"TZ" default:"Local"`
+
 		JWTRefreshExpiry        time.Duration `env:"ARCANE_JWT_REFRESH_EXPIRY" default:"168h"`
 		AgentReconnectInterval  int           `env:"ARCANE_AGENT_RECONNECT_INTERVAL" default:"5"` // seconds
 		FilePerm                os.FileMode   `env:"ARCANE_FILE_PERM" default:"0644"`

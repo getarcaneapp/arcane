@@ -149,7 +149,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	}
 
 	settingsStore.autoLoginEnabled.set(autoLoginConfig?.enabled === true);
-	if (autoLoginConfig?.enabled && !user) {
+	if (browser && !user && versionInformation.signInProvider) {
+		user = await authService.attemptSignIn('plugins');
+	} else if (autoLoginConfig?.enabled && !user) {
 		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));
 	}
 
@@ -171,6 +173,12 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		queryClient.setQueryData(queryKeys.environments.list(ENVIRONMENT_LIST_OPTIONS), bootstrap.environments);
 	}
 	seededBootstrap = bootstrap ?? undefined;
+
+	// Only the auto-login account may keep its default password. The backend applies the same rule.
+	const usesAutoLogin =
+		autoLoginConfig?.enabled === true && user?.username.toLowerCase() === autoLoginConfig.username.toLowerCase();
+	const passwordChangePending = user?.requiresPasswordChange === true && !usesAutoLogin;
+	settingsStore.passwordChangePending.set(passwordChangePending);
 
 	let settings = null;
 	let swarmEnabled: boolean | undefined;
@@ -197,7 +205,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			await environmentStore.initialize(environmentStore.available);
 		}
 
-		const passwordChangePending = user.requiresPasswordChange && !settingsStore.autoLoginEnabled.current;
 		if (!passwordChangePending) {
 			featureStore.connect(queryClient);
 			clientStream.connect(queryClient);

@@ -13,6 +13,7 @@ type (
 	OperationRecorder struct {
 		huma.API
 
+		ByID   map[string]*huma.Operation
 		hidden []*huma.Operation
 	}
 
@@ -95,6 +96,7 @@ func (r *OperationRecorder) DocumentOperation(op *huma.Operation) {
 		r.hidden = append(r.hidden, op)
 		return
 	}
+	r.ByID[op.OperationID] = op
 	r.OpenAPI().AddOperation(op)
 }
 

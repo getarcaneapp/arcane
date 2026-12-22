@@ -38,6 +38,9 @@ type (
 		db             *database.DB
 		userCache      *cache.Cache[string, *authz.PermissionSet]
 		apiKeyCache    *cache.Cache[string, *authz.PermissionSet]
+		manifestETag   string
+		manifest       types.PermissionsManifest
+		manifestMu     sync.RWMutex
 		cacheFillMu    sync.Mutex
 		userCacheGen   atomic.Uint64
 		apiKeyCacheGen atomic.Uint64
@@ -50,18 +53,21 @@ const (
 	globalAdminGuardLockKey        int64 = 0x617263616e65
 )
 
-var PermissionsManifestETag = sync.OnceValue(func() string {
-	encoded, err := json.Marshal(BuildPermissionsManifest())
+func manifestETag(manifest types.PermissionsManifest) string {
+	encoded, err := json.Marshal(manifest)
 	if err != nil {
 		return ""
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:8])
-})
+}
 
 func NewRoleService(db *database.DB) *RoleService {
+	manifest := BuildPermissionsManifest()
 	return &RoleService{
-		db: db,
+		db:           db,
+		manifest:     manifest,
+		manifestETag: manifestETag(manifest),
 		userCache: &cache.Cache[string, *authz.PermissionSet]{
 			Capacity:        2048,
 			TTL:             permissionCacheTTL,
@@ -86,6 +92,7 @@ func (s *RoleService) EnsureBuiltInRoles(ctx context.Context) error {
 		authz.BuiltInRoleNoShellEditor: {name: "No-Shell Editor", desc: "Editor without interactive container shell access", perm: authz.BuiltInNoShellEditorPermissions()},
 		authz.BuiltInRoleDeployer:      {name: "Deployer", desc: "Deploy and lifecycle containers and projects", perm: authz.BuiltInDeployerPermissions()},
 		authz.BuiltInRoleMonitor:       {name: "Monitor", desc: "Observability-only access: logs, dashboards, events", perm: authz.BuiltInMonitorPermissions()},
+		authz.BuiltInRolePluginUser:    {name: "Plugin User", desc: "List, open and run environment plugins", perm: []string{authz.PermPluginsList, authz.PermPluginsRead, authz.PermPluginsExecute}},
 		authz.BuiltInRoleViewer:        {name: "Viewer", desc: "Read-only access to all resources", perm: authz.BuiltInViewerPermissions()},
 	}
 
@@ -1130,6 +1137,48 @@ func validatePermissionSetAgainstCaller(caller *authz.PermissionSet, desired []s
 		}
 	}
 	return nil
+}
+
+func (s *RoleService) RegisterPluginPermissions(id, name string, methods []string) {
+	key := "plugin:" + id
+	requires := authz.ExpandPermissions([]string{authz.PermPluginsExecute})
+	actions := make([]types.PermissionAction, len(methods))
+	for i, method := range methods {
+		//exhaustruct:enforce
+		actions[i] = types.PermissionAction{
+			Key:         method,
+			Label:       method,
+			Description: "",
+			Permission:  key + ":" + method,
+			Requires:    requires,
+		}
+	}
+	s.manifestMu.Lock()
+	defer s.manifestMu.Unlock()
+	//exhaustruct:enforce
+	s.manifest.Resources = append(s.manifest.Resources, types.PermissionResource{
+		Key:         key,
+		Label:       name,
+		Description: "",
+		Scope:       authz.PermissionScopeEnv,
+		Actions:     actions,
+	})
+	s.manifestETag = manifestETag(s.manifest)
+}
+
+func (s *RoleService) UnregisterPluginPermissions(id string) {
+	s.manifestMu.Lock()
+	defer s.manifestMu.Unlock()
+	s.manifest.Resources = slices.DeleteFunc(slices.Clone(s.manifest.Resources), func(resource types.PermissionResource) bool {
+		return resource.Key == "plugin:"+id
+	})
+	s.manifestETag = manifestETag(s.manifest)
+}
+
+func (s *RoleService) PermissionsManifest() (types.PermissionsManifest, string) {
+	s.manifestMu.RLock()
+	defer s.manifestMu.RUnlock()
+	return s.manifest, s.manifestETag
 }
 
 func BuildPermissionsManifest() types.PermissionsManifest {

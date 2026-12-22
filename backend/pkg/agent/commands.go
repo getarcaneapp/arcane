@@ -43,6 +43,12 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers/{containerId}/commit", CommandName: "container.commit"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers/compose", CommandName: "container.generate_compose"},
 
+		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/plugins/{pluginId}", CommandName: "plugin.uninstall"},
+		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/plugins", CommandName: "plugin.install"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/plugins", CommandName: "plugin.list"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/plugins/{pluginId}/page", CommandName: "plugin.page"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/plugins/{pluginId}/api/{method}", CommandName: "plugin.call"},
+
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/ports", CommandName: "port.list"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images", CommandName: "image.list"},

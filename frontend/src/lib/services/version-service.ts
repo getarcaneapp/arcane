@@ -22,6 +22,8 @@ export function toAppVersionInformation(data: Partial<VersionInfo>): VersionInfo
 		nodeVersion: data.nodeVersion || 'unknown',
 		svelteKitVersion: data.svelteKitVersion || 'unknown',
 		enabledFeatures: data.enabledFeatures ?? [],
+		buildables: data.buildables ?? [],
+		signInProvider: data.signInProvider,
 		buildTime: data.buildTime,
 		isSemverVersion: data.isSemverVersion || false,
 		isStableVersion: data.isStableVersion || false,

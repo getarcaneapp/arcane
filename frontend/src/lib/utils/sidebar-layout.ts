@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 
 import {
@@ -25,13 +26,24 @@ export type SidebarSection = {
 	entries: SidebarEntry[];
 };
 
+const PLUGINS_URL = resolve('/(app)/plugins');
+
 const SECTIONS = [
 	{ id: 'overview', label: m.sidebar_overview, items: navigationItems.overviewItems },
 	{ id: 'deploy', label: m.deploy, items: navigationItems.deployItems },
 	{ id: 'resources', label: m.resources, items: navigationItems.resourceItems },
 	{ id: 'swarm', label: m.swarm, items: navigationItems.swarmItems },
 	{ id: 'podman', label: m.podman, items: navigationItems.podmanItems },
-	{ id: 'administration', label: m.sidebar_administration, items: navigationItems.adminItems }
+	{
+		id: 'plugins',
+		label: m.plugins_preview,
+		items: navigationItems.adminItems.filter((item) => item.url === PLUGINS_URL).map((item) => ({ ...item, title: m.manage() }))
+	},
+	{
+		id: 'administration',
+		label: m.sidebar_administration,
+		items: navigationItems.adminItems.filter((item) => item.url !== PLUGINS_URL)
+	}
 ];
 
 const RUNTIME_ITEMS = new Set([...navigationItems.swarmItems, ...navigationItems.podmanItems]);
@@ -45,8 +57,18 @@ export function getSidebarSections(access: NavigationAccess): SidebarSection[] {
 		...getPodmanNavigationItems(access.podmanStatuses ?? {})
 	]);
 
+	const available = SECTIONS.map((section) =>
+		section.id === 'plugins' ? { ...section, items: [...section.items, ...(access.pluginItems ?? [])] } : section
+	);
+
 	const entries = new Map<string, SidebarEntry>();
-	for (const item of SECTIONS.flatMap((section) => section.items)) {
+	// Keep the saved place of plugin pages that are loading, filtered out or unavailable.
+	for (const url of [...saved.values()].flat()) {
+		if (url.startsWith(`${PLUGINS_URL}/`)) {
+			entries.set(url, { url: url as ResolvedPathname, hidden: hidden.has(url), shown: [] });
+		}
+	}
+	for (const item of available.flatMap((section) => section.items)) {
 		const active = !RUNTIME_ITEMS.has(item) || activeRuntimeItems.has(item);
 		entries.set(item.url, {
 			url: item.url,
@@ -55,14 +77,14 @@ export function getSidebarSections(access: NavigationAccess): SidebarSection[] {
 		});
 	}
 
-	const sectionByUrl = new Map(SECTIONS.flatMap((section) => section.items.map((item) => [item.url as string, section.id])));
+	const sectionByUrl = new Map(available.flatMap((section) => section.items.map((item) => [item.url as string, section.id])));
 	for (const { id } of SECTIONS) {
 		for (const url of saved.get(id) ?? []) sectionByUrl.set(url, id);
 	}
 
 	const order = new Set([...saved.keys(), ...SECTIONS.map((section) => section.id)]);
 	return [...order].flatMap((id) => {
-		const section = SECTIONS.find((candidate) => candidate.id === id);
+		const section = available.find((candidate) => candidate.id === id);
 		if (!section) return [];
 		const urls = new Set([...(saved.get(id) ?? []), ...section.items.map((item) => item.url)]);
 		return {

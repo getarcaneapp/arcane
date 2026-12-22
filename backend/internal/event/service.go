@@ -48,6 +48,7 @@ import (
 
 type (
 	EventService struct {
+		Created        *concurrency.Signal[*Event]
 		Changes        *concurrency.Signal[types.EnvironmentChanges]
 		changeKinds    map[string]map[string]uint64
 		correlation    *correlation.Service
@@ -241,6 +242,7 @@ func NewEventService(db *database.DB, cfg *config.Config, httpClient *http.Clien
 		}
 	}
 	return &EventService{
+		Created:     concurrency.NewSignal[*Event](),
 		Changes:     concurrency.NewSignal[types.EnvironmentChanges](),
 		changeEpoch: uuid.New().String(),
 		changeKinds: map[string]map[string]uint64{},
@@ -324,6 +326,9 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 	for index, req := range reqs {
 		if inserted != nil && !inserted[records[index].ID] {
 			continue
+		}
+		if kit.FromPtr(req.EnvironmentID) == "" || kit.FromPtr(req.EnvironmentID) == types.LocalDockerEnvironmentID {
+			s.Created.Publish(records[index])
 		}
 		s.correlateCreatedEvent(req)
 		s.PublishChange(kit.FromPtr(req.EnvironmentID), string(req.Type))

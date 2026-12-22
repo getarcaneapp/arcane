@@ -36,6 +36,7 @@ import (
 	metricsInternal "getarcane.dev/arcane/v3/internal/metrics"
 	networkInternal "getarcane.dev/arcane/v3/internal/network"
 	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	pluginInternal "getarcane.dev/arcane/v3/internal/plugin"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	portInternal "getarcane.dev/arcane/v3/internal/port"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
@@ -132,6 +133,7 @@ var (
 			healthInternal.NewService,
 			fx.Annotate(authInternal.NewTokenCache, fx.OnStop((*authInternal.TokenCache).Stop)),
 			authInternal.NewAuthService,
+			pluginInternal.NewService,
 			ldapInternal.NewLdapService,
 			settingsInternal.NewSettingsSearchService,
 			fx.Annotate(settingsInternal.NewSettingsService, fx.OnStop(func(ctx context.Context, service *settingsInternal.SettingsService) error { return service.Stop(ctx) })),
@@ -184,6 +186,7 @@ var (
 				settingsService *settingsInternal.SettingsService,
 			) *versionInternal.VersionService {
 				return versionInternal.NewVersionService(versionInternal.VersionServiceParams{
+					SignInProvider:           &cfg.SignInProvider,
 					HTTPClient:               httpClient,
 					AppVersion:               config.Version,
 					Revision:                 config.Revision,

@@ -1,6 +1,9 @@
 package authz
 
-import "slices"
+import (
+	"regexp"
+	"slices"
+)
 
 const (
 	BuiltInRoleAdmin         = "role_admin"
@@ -9,6 +12,7 @@ const (
 	BuiltInRoleDeployer      = "role_deployer"
 	BuiltInRoleMonitor       = "role_monitor"
 	BuiltInRoleViewer        = "role_viewer"
+	BuiltInRolePluginUser    = "role_plugin_user"
 	// Org-level permissions (require a global-scope role assignment).
 
 	PermUsersList                 = "users:list"
@@ -98,6 +102,9 @@ const (
 	PermDiagnosticsProfile        = "diagnostics:profile"
 	// Env-scoped permissions (resolved against the {id} env ID in the path).
 
+	PermPluginsList               = "plugins:list"
+	PermPluginsRead               = "plugins:read"
+	PermPluginsExecute            = "plugins:execute"
 	PermContainersList            = "containers:list"
 	PermContainersRead            = "containers:read"
 	PermContainersLogs            = "containers:logs"
@@ -258,6 +265,7 @@ const (
 )
 
 var (
+	pluginPermission    = regexp.MustCompile(`^plugin:[a-z0-9][a-z0-9_-]{0,63}:[a-z0-9][a-z0-9_-]{0,63}$`)
 	orgLevelPermissions = buildOrgLevelPermissions()
 
 	allPermissionsSet = func() map[string]int {
@@ -301,7 +309,7 @@ func IsOrgLevel(perm string) bool {
 }
 
 func IsEnvScoped(perm string) bool {
-	if _, ok := allPermissionsSet[perm]; !ok {
+	if !IsKnownPermission(perm) {
 		return false
 	}
 	return !IsOrgLevel(perm)
@@ -323,7 +331,7 @@ func AllPermissions() []string {
 
 func IsKnownPermission(perm string) bool {
 	_, ok := allPermissionsSet[perm]
-	return ok
+	return ok || pluginPermission.MatchString(perm)
 }
 
 func ExpandPermissions(perms []string) []string {
@@ -336,6 +344,9 @@ func ExpandPermissions(perms []string) []string {
 			continue
 		}
 		selected[perm] = struct{}{}
+		if pluginPermission.MatchString(perm) {
+			pending = append(pending, PermPluginsExecute)
+		}
 		pending = append(pending, permissionRequires[perm]...)
 	}
 	out := make([]string, 0, len(selected))
@@ -345,7 +356,10 @@ func ExpandPermissions(perms []string) []string {
 		}
 	}
 	for _, perm := range perms {
-		if _, ok := selected[perm]; ok && !IsKnownPermission(perm) {
+		if _, core := allPermissionsSet[perm]; core {
+			continue
+		}
+		if _, ok := selected[perm]; ok {
 			out = append(out, perm)
 			delete(selected, perm)
 		}

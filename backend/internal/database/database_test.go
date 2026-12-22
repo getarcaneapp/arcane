@@ -358,6 +358,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 	for i, permission := range authz.AllPermissions() {
 		if slices.Contains([]string{
 			authz.PermGitOpsBidirectional, authz.PermProjectsJobsRun, authz.PermProjectsExport, authz.PermProjectsBackup, authz.PermProjectsRestore,
+			authz.PermPluginsList, authz.PermPluginsRead, authz.PermPluginsExecute,
 		}, permission) || strings.HasPrefix(permission, "variables:providers:") {
 			continue
 		}
@@ -443,7 +444,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 135))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -1971,7 +1972,7 @@ func TestMigration135_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 		return !strings.HasPrefix(permission, "variables:providers:")
 	})
 	priorPermissions := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
-		return strings.HasPrefix(permission, "variables:providers:")
+		return strings.HasPrefix(permission, "variables:providers:") || strings.HasPrefix(permission, "plugins:")
 	})
 	require.Len(t, providerPermissions, 6)
 
@@ -2015,7 +2016,7 @@ func TestMigration135_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 135))
 	assert.Equal(t, 4, schemaObjects())
 	admin, editor, adminKeyGrants, variablesKeyGrants := state()
-	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
+	assert.ElementsMatch(t, slices.Concat(priorPermissions, providerPermissions), admin, "full admins keep global admin status")
 	assert.NotContains(t, editor, "variables:providers:list")
 	assert.Equal(t, 6, adminKeyGrants)
 	assert.Zero(t, variablesKeyGrants)
@@ -2101,6 +2102,46 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	}
 	require.NoError(t, rows.Err())
 	return strings.Join(steps, "\n")
+}
+
+func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-plugin-permissions.db")
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 148))
+
+	prior := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
+		return strings.HasPrefix(permission, "plugins:")
+	})
+	permissions, err := json.Marshal(prior)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO roles (id, name, permissions) VALUES
+		('full', 'Full', ?1),
+		('first', 'Plugin User', json_array(json_extract(?1, '$[0]'))),
+		('rest', 'Plugin User (rest)', json_remove(?1, '$[0]'))`, string(permissions))
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO users (id, username, password_hash) VALUES
+			('direct','direct',''), ('mixed','mixed',''), ('scoped','scoped',''), ('full','full','');
+		INSERT INTO environments (id, name, api_url) VALUES ('e1','Remote','edge://remote');
+		INSERT INTO groups (id, name) VALUES ('g','Shared');
+		INSERT INTO group_members (id, group_id, user_id) VALUES ('m1','g','mixed'), ('m2','g','scoped');
+		INSERT INTO group_role_assignments (id, group_id, role_id) VALUES ('g1','g','rest');
+		INSERT INTO user_role_assignments (id, user_id, role_id, environment_id) VALUES
+			('a','direct','first',NULL), ('b','direct','rest',NULL), ('c','mixed','first',NULL),
+			('d','scoped','first','e1'), ('e','full','full',NULL);`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))
+	var recipients string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(user_id ORDER BY user_id)
+		FROM user_role_assignments WHERE role_id = ? AND environment_id IS NULL`, authz.BuiltInRolePluginUser).Scan(&recipients))
+	assert.Equal(t, "direct,mixed", recipients)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
+	var name string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(name ORDER BY name) FROM roles WHERE id IN ('first','rest')`).Scan(&name))
+	assert.Equal(t, "Plugin User (first),Plugin User (rest)", name)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))
 }
 
 func TestMigration00148_ScimGroupsUpDown(t *testing.T) {
