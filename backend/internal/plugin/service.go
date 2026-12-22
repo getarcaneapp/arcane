@@ -179,15 +179,14 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 			b, loadErr := s.localBundle(id)
 			digest = b.fullDigest
 			if loadErr == nil {
+				digest = b.digest()
 				if !s.manager {
 					if trimErr := b.trim(filepath.Join(directory, id)); trimErr != nil {
 						slog.WarnContext(ctx, "Cannot remove plugin files for other platforms", "pluginId", id, "error", trimErr)
 					}
 				}
+				b.fullDigest = digest
 				s.plugins[id], loadErr = s.load(b, settings)
-				if loadErr != nil {
-					digest = b.digest()
-				}
 			}
 			if loadErr == nil {
 				if _, ok := configured[id]; ok {
