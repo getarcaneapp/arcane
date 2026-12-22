@@ -6,15 +6,16 @@
 	import EnvironmentFilter from '#lib/components/environment-filter.svelte';
 	import UpdateAvailableBanner from '#lib/components/sidebar/update-available-banner.svelte';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
-	import { navigationItems, filterByPermissions } from '#lib/config/navigation-config.js';
 	import type { NavigationItem } from '#lib/config/navigation-config.js';
 	import { useUpgradeCheck } from '#lib/hooks/use-upgrade-check.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
+	import type { PodmanStatus } from '#lib/types/podman.js';
 	import type { PermissionsManifest } from '#lib/types/role.js';
 	import type { User } from '#lib/types/user.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
+	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
 
 	import MobileUserCard from './mobile-user-card.svelte';
 
@@ -22,27 +23,25 @@
 		open = $bindable(false),
 		user = null,
 		versionInformation,
-		swarmItems = [],
-		podmanItems = [],
+		swarmEnabled,
+		podmanStatuses = {},
 		permissionsManifest = null,
 		debug = false
 	}: {
 		open: boolean;
 		user?: User | null;
 		versionInformation?: VersionInfo;
-		swarmItems?: NavigationItem[];
-		podmanItems?: NavigationItem[];
+		swarmEnabled?: boolean;
+		podmanStatuses?: Record<string, PodmanStatus>;
 		permissionsManifest?: PermissionsManifest | null;
 		debug?: boolean;
 	} = $props();
 
 	const currentPath = $derived(page.url.pathname);
 	const memoizedUser = $derived(user ?? userStore.current);
-	const overviewItems = $derived(filterByPermissions(navigationItems.overviewItems, memoizedUser ?? null, permissionsManifest));
-	const deployItems = $derived(filterByPermissions(navigationItems.deployItems, memoizedUser ?? null, permissionsManifest));
-	const resourceItems = $derived(filterByPermissions(navigationItems.resourceItems, memoizedUser ?? null, permissionsManifest));
-	const permittedPodmanItems = $derived(filterByPermissions(podmanItems, memoizedUser ?? null, permissionsManifest));
-	const adminItems = $derived(filterByPermissions(navigationItems.adminItems, memoizedUser ?? null, permissionsManifest));
+	const sections = $derived(
+		getShownSidebarSections({ swarmEnabled, podmanStatuses, user: memoizedUser, accessManifest: permissionsManifest })
+	);
 
 	const upgradeCheck = useUpgradeCheck({
 		getVersionInformation: () => versionInformation,
@@ -58,18 +57,17 @@
 	}
 </script>
 
-{#snippet navLink(item: NavigationItem, focusStyles: boolean)}
+{#snippet navLink(item: NavigationItem)}
 	{const IconComponent = $derived(item.icon)}
 	<a
 		href={item.url}
 		onclick={handleItemClick}
 		class={cn(
 			'flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition-all duration-200 ease-out',
-			focusStyles &&
-				'hover:scale-101 focus-visible:ring-1 focus-visible:ring-muted-foreground/50 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent',
+			'hover:scale-101 focus-visible:ring-1 focus-visible:ring-muted-foreground/50 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent',
 			isActiveItem(item) ? 'bg-muted text-foreground shadow-sm hover:bg-muted/70' : 'text-foreground hover:bg-muted/50'
 		)}
-		aria-current={focusStyles && isActiveItem(item) ? 'page' : undefined}
+		aria-current={isActiveItem(item) ? 'page' : undefined}
 	>
 		<IconComponent size={20} />
 		<span>{item.title}</span>
@@ -99,16 +97,16 @@
 	</div>
 {/snippet}
 
-{#snippet navItems(sectionItems: NavigationItem[], focusStyles: boolean)}
+{#snippet navItems(sectionItems: NavigationItem[])}
 	<div class="space-y-2">
 		{#each sectionItems as item (item.url)}
 			{#if item.items}
 				<div class="space-y-2">
-					{@render navLink(item, focusStyles)}
+					{@render navLink(item)}
 					{@render subLinks(item.items)}
 				</div>
 			{:else}
-				{@render navLink(item, focusStyles)}
+				{@render navLink(item)}
 			{/if}
 		{/each}
 	</div>
@@ -129,61 +127,14 @@
 
 		<div class="scrollbar-hide flex-1 overflow-y-auto px-6">
 			<div class="space-y-8">
-				<section>
-					<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-						{m.sidebar_overview()}
-					</h4>
-					{@render navItems(overviewItems, true)}
-				</section>
-
-				<section>
-					<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-						{m.deploy()}
-					</h4>
-					{@render navItems(deployItems, true)}
-				</section>
-
-				<section>
-					<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-						{m.resources()}
-					</h4>
-					{@render navItems(resourceItems, true)}
-				</section>
-
-				{#if swarmItems.length > 0}
+				{#each sections as section (section.id)}
 					<section>
 						<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-							{m.swarm()}
+							{section.label}
 						</h4>
-						<div class="space-y-2">
-							{#each swarmItems as item (item.url)}
-								{@render navLink(item, true)}
-							{/each}
-						</div>
+						{@render navItems(section.items)}
 					</section>
-				{/if}
-
-				{#if permittedPodmanItems.length > 0}
-					<section>
-						<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-							{m.podman()}
-						</h4>
-						<div class="space-y-2">
-							{#each permittedPodmanItems as item (item.url)}
-								{@render navLink(item, true)}
-							{/each}
-						</div>
-					</section>
-				{/if}
-
-				{#if adminItems.length > 0}
-					<section>
-						<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-							{m.sidebar_administration()}
-						</h4>
-						{@render navItems(adminItems, false)}
-					</section>
-				{/if}
+				{/each}
 			</div>
 		</div>
 

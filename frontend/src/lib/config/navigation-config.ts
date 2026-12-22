@@ -492,12 +492,14 @@ export type MobileNavigationSettings = {
 	showLabels: boolean;
 };
 
-export function getAvailableMobileNavItems(options?: {
+export type NavigationAccess = {
 	swarmEnabled?: boolean;
 	podmanStatuses?: Record<string, PodmanStatus>;
 	user?: User | null;
 	accessManifest?: PermissionsManifest | null;
-}): NavigationItem[] {
+};
+
+export function getAvailableMobileNavItems(options?: NavigationAccess): NavigationItem[] {
 	const flatItems: NavigationItem[] = [];
 	flatItems.push(...navigationItems.overviewItems, ...navigationItems.deployItems, ...navigationItems.resourceItems);
 

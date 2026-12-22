@@ -123,6 +123,11 @@ export type DashboardWidgetLayout = {
 	config?: DashboardWidgetConfig;
 };
 
+export type SidebarLayout = {
+	sections: { id: string; items: string[] }[];
+	hidden: string[];
+};
+
 export type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';
 	applicationTheme?: ApplicationTheme;
@@ -163,6 +168,7 @@ export type UserPreferences = {
 	activityCenterLayout?: ActivityCenterLayout;
 	topologyDefaultNetworks?: Record<string, boolean>;
 	splitPaneSizes?: Record<string, number>;
+	sidebarLayout?: SidebarLayout;
 };
 
 export type RoleAssignmentSource = 'manual' | 'oidc' | 'ldap';
