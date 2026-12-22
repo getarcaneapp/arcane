@@ -26,6 +26,7 @@ export function bootstrap(context: { pluginId: string; environments: Environment
  ${styles}</style>
  <script>
  const arcaneHost = window.frameElement.arcaneHost;
+ arcaneHost.syncTheme();
  window.arcane = Object.freeze({
     document: parent.document,
     signal: arcaneHost.signal,
@@ -43,7 +44,7 @@ export function connect(
 	call: (method: string, params?: Record<string, unknown>, environmentIds?: string[]) => Promise<unknown>
 ) {
 	const controller = new AbortController();
-	Object.assign(frame, { arcaneHost: { signal: controller.signal, call } });
+	Object.assign(frame, { arcaneHost: { signal: controller.signal, call, syncTheme } });
 	const root = document.documentElement;
 	function syncTheme() {
 		const target = frame.contentDocument?.documentElement;
@@ -63,13 +64,13 @@ export function connect(
 	frame.addEventListener(
 		'load',
 		() => {
-			syncTheme();
 			resize.disconnect();
 			const body = frame.contentDocument?.body;
 			if (body && !frame.hidden) resize.observe(body, { box: 'border-box' });
 		},
 		{ signal: controller.signal }
 	);
+	frame.height = '0';
 	frame.srcdoc = source;
 	return () => {
 		controller.abort();
