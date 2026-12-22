@@ -32,7 +32,6 @@ import (
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/fs"
-	"kit.getarcane.app/mapping"
 	"kit.getarcane.app/normalization"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -184,14 +183,9 @@ func (s *TemplateService) GetAllTemplatesPaginated(ctx context.Context, params p
 		return nil, pagination.Response{}, err
 	}
 
-	items := make([]types.Template, 0, len(templates))
-	for _, t := range templates {
-		var dtoItem types.Template
-		if mapStructErr := mapping.MapStruct(&t, &dtoItem); mapStructErr != nil {
-			slog.WarnContext(ctx, "failed to map template to DTO", "error", mapStructErr, "templateId", t.ID)
-			continue
-		}
-		items = append(items, dtoItem)
+	items := make([]types.Template, len(templates))
+	for i := range templates {
+		items[i] = templates[i].toDTO()
 	}
 
 	config := pagination.Config[types.Template]{
@@ -1276,11 +1270,6 @@ func (s *TemplateService) GetTemplateContentWithParsedData(ctx context.Context, 
 		setTemplateIconURL(composeTemplate, projects.ResolveTemplateIconURL(ctx, composeContent, envContent))
 	}
 
-	var outTemplate types.Template
-	if mapErr := mapping.MapStruct(composeTemplate, &outTemplate); mapErr != nil {
-		return nil, fmt.Errorf("failed to map template: %w", mapErr)
-	}
-
 	services := projects.ParseComposeServices(ctx, composeContent)
 
 	parsedEnvVars := projects.ParseEnvContent(envContent)
@@ -1290,7 +1279,7 @@ func (s *TemplateService) GetTemplateContentWithParsedData(ctx context.Context, 
 	}
 
 	return &types.TemplateContent{
-		Template:         outTemplate,
+		Template:         composeTemplate.toDTO(),
 		Content:          composeContent,
 		EnvContent:       envContent,
 		Services:         services,
