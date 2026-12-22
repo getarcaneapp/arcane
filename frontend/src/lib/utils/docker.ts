@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { ContainerDetails, ContainerStats, ContainerSummary } from '#lib/types/container.js';
+import type { ContainerDetails, ContainerPort, ContainerStats, ContainerSummary } from '#lib/types/container.js';
 import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
 import type { ProjectUpdateInfo } from '#lib/types/project.js';
 import type { SwarmServiceModeName, SwarmServiceModeSpec } from '#lib/types/swarm.js';
@@ -60,6 +60,18 @@ export function getContainerIpAddresses(container: ContainerSummary): string[] {
 	}
 
 	return ipAddresses;
+}
+
+// Runtime ports arrive as "8081:80/tcp" (or "80/tcp" when unpublished).
+export function parseRuntimePorts(ports: string[]): ContainerPort[] {
+	return ports.map((port) => {
+		const [numsPart, proto] = port.split('/');
+		const nums = (numsPart ?? '').split(':');
+		if (nums.length === 2) {
+			return { publicPort: parseInt(nums[0] ?? ''), privatePort: parseInt(nums[1] ?? ''), type: proto || 'tcp' };
+		}
+		return { privatePort: parseInt(nums[0] ?? ''), type: proto || 'tcp' };
+	});
 }
 
 // Docker falls back to the container's short ID, so only a hostname that was asked for is worth showing.

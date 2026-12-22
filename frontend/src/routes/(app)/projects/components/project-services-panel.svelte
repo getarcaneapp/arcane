@@ -29,7 +29,7 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRemoveContainer, runContainerLifecycleAction } from '#lib/utils/container-actions.js';
-	import { getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
+	import { getThemedIconUrl, parseImageRef, parseRuntimePorts } from '#lib/utils/docker.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	interface Props {
@@ -82,18 +82,6 @@
 		if (normalized === 'healthy') return 'text-success';
 		if (normalized === 'unhealthy') return 'text-destructive';
 		return 'text-warning';
-	}
-
-	// Runtime ports arrive as "8081:80/tcp" (or "80/tcp" when unpublished).
-	function parseRuntimePorts(ports: string[]) {
-		return ports.map((port) => {
-			const [numsPart, proto] = port.split('/');
-			const nums = (numsPart ?? '').split(':');
-			if (nums.length === 2) {
-				return { publicPort: parseInt(nums[0] ?? ''), privatePort: parseInt(nums[1] ?? ''), type: proto || 'tcp' };
-			}
-			return { privatePort: parseInt(nums[0] ?? ''), type: proto || 'tcp' };
-		});
 	}
 
 	const containerQuery = $derived.by(() => {
