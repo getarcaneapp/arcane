@@ -153,6 +153,7 @@ const (
 	// Safety net for writes that bypass the runtime-change signal.
 	environmentStreamReloadInterval = 60 * time.Second
 	environmentStreamRefreshFloor   = 30 * time.Second
+	environmentStreamChangeWindow   = 500 * time.Millisecond
 	environmentStreamHubKey         = "environments"
 	remoteChangeReconcileInterval   = 30 * time.Second
 	remoteChangeMinBackoff          = time.Second
@@ -243,12 +244,17 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 		reloadTicker := time.NewTicker(environmentStreamReloadInterval)
 		defer reloadTicker.Stop()
 
+		ready := changes
+		var window <-chan time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-changes:
+			case <-ready:
+				ready, window = nil, time.After(environmentStreamChangeWindow)
 				reload()
+			case <-window:
+				ready = changes
 			case <-reloadTicker.C:
 				reload()
 			case <-runtimeTicker.C:
