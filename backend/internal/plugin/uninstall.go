@@ -136,11 +136,11 @@ func (s *Service) removeLocal(ctx context.Context, id string, digests []string, 
 	if !slices.Contains(digests, localRemoval) {
 		_, statErr := os.Lstat(filepath.Join(directory, id))
 		missing := errors.Is(statErr, fs.ErrNotExist)
-		b, err := localBundle(id)
+		b, err := s.localBundle(id)
 		switch {
 		case missing, errors.Is(err, fs.ErrPermission):
 			// Missing or unreadable files must not keep the loaded package running.
-		case err != nil:
+		case err != nil && b.fullDigest == "":
 			return err
 		case !slices.Contains(digests, b.digest()):
 			return errDifferentPackage
