@@ -56,6 +56,19 @@ func TranslateRemoteProxyError(err error) error {
 		if statusErr.StatusCode == http.StatusUnauthorized {
 			return huma.Error502BadGateway("Remote environment rejected the manager's credentials")
 		}
+		var problem ProblemError
+		if json.Unmarshal(statusErr.Body, &problem) == nil && problem.ErrorModel != nil && problem.Detail != "" {
+			return &ProblemError{
+				ErrorModel: &huma.ErrorModel{
+					Type:   problem.Type,
+					Title:  http.StatusText(statusErr.StatusCode),
+					Status: statusErr.StatusCode,
+					Detail: problem.Detail,
+					Errors: problem.Errors,
+				},
+				Details: problem.Details,
+			}
+		}
 		return huma.NewError(statusErr.StatusCode, "environment returned error: "+string(statusErr.Body), nil)
 	}
 
