@@ -22,6 +22,7 @@ export type EnvironmentLiveStatsState = {
 };
 
 const LIVE_STATS_DEADLINE_MS = 10_000;
+const pressureByStats = new WeakMap<SystemStats, DiskPressure | null>();
 
 export function canLoadLiveStats(environment: Environment): boolean {
 	return shouldLoadEnvironment(environment) && hasPermission('system:read', environment.id);
@@ -70,7 +71,13 @@ export class DashboardLiveStats {
 		const previous = this.#diskPressure;
 		const next = new SvelteMap(
 			Object.entries(this.#byEnvironmentId).flatMap(([environmentId, state]) => {
-				const pressure = diskPressure(state.stats);
+				const stats = state.stats;
+				if (!stats) return [];
+				let pressure = pressureByStats.get(stats);
+				if (pressure === undefined) {
+					pressure = diskPressure(stats);
+					pressureByStats.set(stats, pressure);
+				}
 				return pressure ? [[environmentId, pressure] as const] : [];
 			})
 		);
