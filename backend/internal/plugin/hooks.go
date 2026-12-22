@@ -35,7 +35,7 @@ func reserved(hooks map[string]string, method string) bool {
 }
 
 func (p installed) hook(name string) string {
-	if p.worker == nil || (name != signInHook && p.background == nil) {
+	if p.worker == nil || (name != signInHook && p.info.BackgroundPermissions == nil) {
 		return ""
 	}
 	hooks := p.info.Hooks
@@ -200,7 +200,7 @@ func (s *Service) stopPlugin(ctx context.Context, p installed) {
 		stop()
 		delete(s.stops, id)
 	}
-	if p.background != nil {
+	if p.info.BackgroundPermissions != nil {
 		for name := range p.info.Hooks {
 			if method, ok := strings.CutPrefix(name, "schedule."); ok {
 				s.deps.Scheduler.RemoveJob(ctx, "plugin-"+id+"."+method)
@@ -238,7 +238,7 @@ func (s *Service) registerRoles(p installed, settings pluginSettings) {
 }
 
 func (s *Service) startHooks(ctx context.Context, p installed) error {
-	if p.background == nil {
+	if p.info.BackgroundPermissions == nil {
 		return nil
 	}
 	id := p.info.ID
@@ -324,7 +324,7 @@ func (s *Service) runHook(ctx context.Context, p installed, name string, params 
 func (s *Service) backgroundContext(ctx context.Context, p installed) context.Context {
 	id := p.info.ID
 	ps := authz.NewPermissionSet()
-	for _, permission := range kit.FromPtr(p.background) {
+	for _, permission := range kit.FromPtr(p.info.BackgroundPermissions) {
 		if authz.IsOrgLevel(permission) {
 			if s.manager {
 				ps.AddGlobal(permission)

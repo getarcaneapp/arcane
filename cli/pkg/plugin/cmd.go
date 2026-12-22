@@ -30,7 +30,7 @@ func Command() *cobra.Command {
 		},
 	}
 	build.Flags().StringSliceVar(&targets, "target", nil, "Target os-arch (repeatable, defaults to all Arcane release platforms and this machine)")
-	build.Flags().StringVarP(&dest, "output", "o", "", "ZIP path (default <plugin-id>.zip)")
+	build.Flags().StringVarP(&dest, "archive", "o", "", "ZIP path (default <plugin-id>.zip)")
 	cmd.AddCommand(build)
 	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd

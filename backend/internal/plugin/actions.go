@@ -13,6 +13,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 )
 
 type actionHookKey struct{}
@@ -36,7 +37,9 @@ func (s *Service) registerActionHooks(_ *huma.OpenAPI, op *huma.Operation) {
 	}
 	before, after := "action.before."+op.OperationID, "action.after."+op.OperationID
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
-		if ctx.Context().Value(actionHookKey{}) != nil {
+		// Aggregate requests dispatch one request per environment, and each host runs its own hooks.
+		_, aggregate := httpx.EnvironmentScopeFromContext(ctx.Context())
+		if aggregate || ctx.Context().Value(actionHookKey{}) != nil {
 			next(ctx)
 			return
 		}
@@ -87,7 +90,7 @@ func (s *Service) actionPlugins(permission, before, after string) []installed {
 	defer s.mu.RUnlock()
 	var matches []installed
 	for _, plugin := range s.plugins {
-		if slices.Contains(kit.FromPtr(plugin.background), permission) && (plugin.hook(before) != "" || plugin.hook(after) != "") {
+		if slices.Contains(kit.FromPtr(plugin.info.BackgroundPermissions), permission) && (plugin.hook(before) != "" || plugin.hook(after) != "") {
 			matches = append(matches, plugin)
 		}
 	}

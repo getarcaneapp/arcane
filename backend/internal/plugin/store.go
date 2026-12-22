@@ -13,6 +13,8 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
 	"getarcane.dev/types/v3/plugin"
@@ -70,15 +72,14 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	prior := s.lookup(id)
 	if prior.info.Enabled && s.manager {
 		opts = installOptions{
-			Version:               prior.info.Version,
-			Permissions:           prior.info.Permissions,
-			BackgroundPermissions: prior.background,
+			Version:     prior.info.Version,
+			Permissions: prior.info.Permissions,
 		}
 	}
 	if !prior.info.Available || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
 		return common.Classify(common.ErrConflict, errors.New("plugin changed, review the package again"))
 	}
-	if prior.info.Enabled && !s.manager && prior.liveInfo().Available {
+	if prior.info.Enabled && !s.manager && prior.liveInfo().Available && prior.hasGrants(opts.BackgroundPermissions) {
 		return nil
 	}
 	_, doc, err := readConfig[pluginSettings]()
@@ -86,13 +87,17 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		return err
 	}
 	existing := doc.Plugins[id]
+	background := opts.BackgroundPermissions
+	if s.manager {
+		background = cmp.Or(background, existing.BackgroundPermissions)
+	}
 	settings := pluginSettings{
 		Config:                existing.Config,
 		Permissions:           opts.Permissions,
 		AllowRoles:            s.manager && (opts.AllowRoles || existing.AllowRoles),
 		Distribute:            s.manager,
 		Enabled:               true,
-		BackgroundPermissions: cmp.Or(opts.BackgroundPermissions, existing.BackgroundPermissions),
+		BackgroundPermissions: background,
 	}
 	item, err := s.load(b, settings)
 	if err != nil {
@@ -103,6 +108,8 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		return encodeErr
 	}
 	if item.worker != prior.worker {
+		// Stop first so revoked grants end even if the replacement cannot start.
+		s.stopPlugin(ctx, prior)
 		if launchErr := s.launch(ctx, item); launchErr != nil {
 			return fmt.Errorf("launch plugin: %w", launchErr)
 		}
@@ -119,9 +126,7 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	s.plugins[id] = item
 	s.mu.Unlock()
 	if item.worker != prior.worker {
-		if prior.worker != nil {
-			s.stopPlugin(ctx, prior)
-		} else {
+		if prior.worker == nil {
 			s.registerRoles(item, settings)
 		}
 		return s.startHooks(ctx, item)
@@ -202,7 +207,14 @@ func (s *Service) send(ctx context.Context, envID string, item installed) error 
 
 func (p installed) matches(remote types.PluginInfo) bool {
 	return remote.Enabled && remote.Available && remote.ID == p.info.ID &&
-		remote.Version == p.info.Version && slices.Equal(remote.Permissions, p.info.Permissions)
+		remote.Version == p.info.Version && slices.Equal(remote.Permissions, p.info.Permissions) &&
+		p.hasGrants(remote.BackgroundPermissions)
+}
+
+// An empty grant list still enables hooks, so it differs from no background access.
+func (p installed) hasGrants(background *[]string) bool {
+	active := p.info.BackgroundPermissions
+	return (active == nil) == (background == nil) && slices.Equal(kit.FromPtr(active), kit.FromPtr(background))
 }
 
 func (s *Service) syncEnvironment(ctx context.Context, envID string) error {

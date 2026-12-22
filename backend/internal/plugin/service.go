@@ -64,13 +64,12 @@ type (
 	}
 
 	installed struct {
-		rbac       plugin.RBAC
-		background *[]string
-		delivery   []byte
-		config     map[string]any
-		html       string
-		worker     *process
-		info       types.PluginInfo
+		rbac     plugin.RBAC
+		delivery []byte
+		config   map[string]any
+		html     string
+		worker   *process
+		info     types.PluginInfo
 	}
 
 	manifest plugin.Package
@@ -181,19 +180,20 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 			return installed{}, err
 		}
 	}
-	worker := s.lookup(m.ID).worker
-	if worker == nil || worker.current.Load() == nil {
+	prior := s.lookup(m.ID)
+	worker := prior.worker
+	// Running workers, jobs and event subscriptions keep the grants they started with.
+	if worker == nil || worker.current.Load() == nil || !prior.hasGrants(settings.BackgroundPermissions) {
 		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{
 		//exhaustruct:enforce
-		info:       info,
-		html:       string(b.files[m.Frontend.Entry]),
-		worker:     worker,
-		config:     settings.Config,
-		rbac:       m.RBAC,
-		background: settings.BackgroundPermissions,
-		delivery:   body,
+		info:     info,
+		html:     string(b.files[m.Frontend.Entry]),
+		worker:   worker,
+		config:   settings.Config,
+		rbac:     m.RBAC,
+		delivery: body,
 	}, nil
 }
 
@@ -206,27 +206,28 @@ func (s *Service) lookup(id string) installed {
 func (p installed) liveInfo() types.PluginInfo {
 	//exhaustruct:enforce
 	return types.PluginInfo{
-		UnsupportedPlatform: p.info.UnsupportedPlatform,
-		RegistryURL:         p.info.RegistryURL,
-		Activities:          p.info.Activities,
-		Hooks:               p.info.Hooks,
-		Form:                p.info.Form,
-		SHA256:              p.info.SHA256,
-		RoleNames:           p.info.RoleNames,
-		BackgroundChoices:   p.info.BackgroundChoices,
-		ID:                  p.info.ID,
-		Name:                p.info.Name,
-		Version:             p.info.Version,
-		Description:         p.info.Description,
-		Author:              p.info.Author,
-		Title:               p.info.Title,
-		Icon:                p.info.Icon,
-		Permissions:         p.info.Permissions,
-		Enabled:             p.info.Enabled,
-		Available:           p.info.Available && (p.worker == nil || p.worker.current.Load() != nil),
-		Worker:              p.info.Worker,
-		Frontend:            p.info.Frontend,
-		Distributed:         p.info.Distributed,
+		BackgroundPermissions: p.info.BackgroundPermissions,
+		UnsupportedPlatform:   p.info.UnsupportedPlatform,
+		RegistryURL:           p.info.RegistryURL,
+		Activities:            p.info.Activities,
+		Hooks:                 p.info.Hooks,
+		Form:                  p.info.Form,
+		SHA256:                p.info.SHA256,
+		RoleNames:             p.info.RoleNames,
+		BackgroundChoices:     p.info.BackgroundChoices,
+		ID:                    p.info.ID,
+		Name:                  p.info.Name,
+		Version:               p.info.Version,
+		Description:           p.info.Description,
+		Author:                p.info.Author,
+		Title:                 p.info.Title,
+		Icon:                  p.info.Icon,
+		Permissions:           p.info.Permissions,
+		Enabled:               p.info.Enabled,
+		Available:             p.info.Available && (p.worker == nil || p.worker.current.Load() != nil),
+		Worker:                p.info.Worker,
+		Frontend:              p.info.Frontend,
+		Distributed:           p.info.Distributed,
 	}
 }
 
@@ -260,26 +261,27 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 	}
 	//exhaustruct:enforce
 	return types.PluginInfo{
-		UnsupportedPlatform: unsupportedPlatform,
-		Hooks:               m.Hooks,
-		Activities:          m.Activities,
-		Worker:              m.Worker,
-		RegistryURL:         registryURL,
-		Form:                m.Frontend.Form,
-		ID:                  m.ID,
-		Name:                m.Name,
-		Version:             m.Version,
-		Description:         m.Description,
-		Author:              m.Author,
-		Title:               cmp.Or(m.Frontend.Navigation.Title, m.Name),
-		Icon:                m.Frontend.Navigation.Icon,
-		Permissions:         m.Permissions,
-		Enabled:             settings.Enabled,
-		SHA256:              checksum,
-		Available:           true,
-		Frontend:            m.Frontend.Entry != "" || m.Frontend.Form != nil,
-		Distributed:         settings.Enabled && settings.Distribute,
-		RoleNames:           roleNames,
-		BackgroundChoices:   choices,
+		BackgroundPermissions: settings.BackgroundPermissions,
+		UnsupportedPlatform:   unsupportedPlatform,
+		Hooks:                 m.Hooks,
+		Activities:            m.Activities,
+		Worker:                m.Worker,
+		RegistryURL:           registryURL,
+		Form:                  m.Frontend.Form,
+		ID:                    m.ID,
+		Name:                  m.Name,
+		Version:               m.Version,
+		Description:           m.Description,
+		Author:                m.Author,
+		Title:                 cmp.Or(m.Frontend.Navigation.Title, m.Name),
+		Icon:                  m.Frontend.Navigation.Icon,
+		Permissions:           m.Permissions,
+		Enabled:               settings.Enabled,
+		SHA256:                checksum,
+		Available:             true,
+		Frontend:              m.Frontend.Entry != "" || m.Frontend.Form != nil,
+		Distributed:           settings.Enabled && settings.Distribute,
+		RoleNames:             roleNames,
+		BackgroundChoices:     choices,
 	}
 }
