@@ -28,6 +28,7 @@ export interface PluginInfo {
 	sha256?: string;
 	roleNames: string[];
 	backgroundChoices: string[];
+	backgroundPermissions?: string[];
 	name: string;
 	version?: string;
 	author?: string;

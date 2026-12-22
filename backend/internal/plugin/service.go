@@ -55,10 +55,12 @@ type (
 		api     *authz.OperationRecorder
 
 		stops      map[string]func()
+		uploads    map[string]bundle
 		syncLocks  concurrency.KeyedMutex
 		registries []types.PluginRegistry
 		fleetMu    sync.RWMutex
 		mu         sync.RWMutex
+		storageMu  sync.RWMutex
 		installMu  sync.Mutex
 		manager    bool
 	}
@@ -78,6 +80,7 @@ type (
 
 const (
 	directory       = "data/plugins"
+	replacedPrefix  = ".replaced-"
 	currentPlatform = runtime.GOOS + "-" + runtime.GOARCH
 )
 
@@ -103,6 +106,7 @@ func NewService(p Params) (*Service, error) {
 		client:     client,
 		plugins:    make(map[string]installed),
 		stops:      make(map[string]func()),
+		uploads:    make(map[string]bundle),
 		manager:    !p.Config.AgentEnabled,
 		registries: doc.registries(),
 	}
@@ -124,6 +128,14 @@ func NewService(p Params) (*Service, error) {
 
 func (s *Service) discover(configured map[string]pluginSettings) {
 	ctx := s.deps.Context
+	for id := range configured {
+		target := filepath.Join(directory, id)
+		if _, statErr := os.Lstat(target); plugin.ValidID.MatchString(id) && errors.Is(statErr, os.ErrNotExist) {
+			if err := os.Rename(filepath.Join(directory, replacedPrefix+id), target); err == nil {
+				slog.WarnContext(ctx, "Restored plugin after an interrupted update", "pluginId", id)
+			}
+		}
+	}
 	entries, err := os.ReadDir(directory)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.ErrorContext(ctx, "Cannot read plugins directory", "error", err)
@@ -189,7 +201,7 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	prior := s.lookup(m.ID)
 	worker := prior.worker
 	// Running workers, jobs and event subscriptions keep the settings they started with.
-	if worker == nil || worker.current.Load() == nil || !prior.runsWith(settings) {
+	if worker == nil || worker.current.Load() == nil || prior.digest != b.digest() || !prior.runsWith(settings) {
 		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{

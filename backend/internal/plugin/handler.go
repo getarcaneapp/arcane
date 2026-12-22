@@ -29,7 +29,7 @@ type (
 	}
 	removeAgentInput struct {
 		PageInput
-		Digest string `query:"digest" required:"true"`
+		Digest []string `query:"digest" required:"true"`
 	}
 	deliveryInput struct {
 		ListInput

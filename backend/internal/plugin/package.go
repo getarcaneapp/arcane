@@ -116,18 +116,10 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	if info.UnsupportedPlatform != "" {
 		return bundle{}, common.Classify(common.ErrValidation, errUnsupportedPlatform)
 	}
-	prior := s.lookup(b.ID).info
-	if !s.manager && prior.ID != "" {
-		local, readErr := localBundle(b.ID)
-		if readErr != nil || !maps.EqualFunc(local.files, b.files, bytes.Equal) {
-			return bundle{}, errDifferentPackage
-		}
+	if s.lookup(b.ID).info.ID != "" {
 		return b, nil
 	}
-	if prior.Enabled {
-		return bundle{}, common.Classify(common.ErrConflict, errors.New("plugin ID already in use"))
-	}
-	if writeErr := b.write(); writeErr != nil {
+	if writeErr := b.write(false); writeErr != nil {
 		return bundle{}, writeErr
 	}
 	s.mu.Lock()
@@ -136,12 +128,12 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	return b, nil
 }
 
-func (b bundle) write() error {
+func (b bundle) write(replace bool) error {
 	if dirErr := os.MkdirAll(directory, 0o750); dirErr != nil {
 		return dirErr
 	}
 	target := filepath.Join(directory, b.ID)
-	if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(target); !replace && !errors.Is(err, fs.ErrNotExist) {
 		return common.Classify(common.ErrConflict, errors.New("plugin directory already exists"))
 	}
 	stage, err := os.MkdirTemp(directory, ".import-*")
@@ -162,7 +154,21 @@ func (b bundle) write() error {
 			return writeErr
 		}
 	}
-	return os.Rename(stage, target)
+	if !replace {
+		return os.Rename(stage, target)
+	}
+	old := filepath.Join(directory, replacedPrefix+b.ID)
+	if removeErr := os.RemoveAll(old); removeErr != nil {
+		return removeErr
+	}
+	if moveErr := os.Rename(target, old); moveErr != nil && !errors.Is(moveErr, fs.ErrNotExist) {
+		return moveErr
+	}
+	if moveErr := os.Rename(stage, target); moveErr != nil {
+		return errors.Join(moveErr, os.Rename(old, target))
+	}
+	_ = os.RemoveAll(old)
+	return nil
 }
 
 func (s *Service) Import(data []byte) (types.PluginInfo, error) {
@@ -172,5 +178,17 @@ func (s *Service) Import(data []byte) (types.PluginInfo, error) {
 	if err != nil {
 		return types.PluginInfo{}, err
 	}
-	return s.lookup(b.ID).info, nil
+	item := s.lookup(b.ID)
+	if item.info.Version != "" && item.digest == b.digest() {
+		return item.info, nil
+	}
+	if item.info.Version == "" || item.info.Version == b.Version {
+		return types.PluginInfo{}, common.Classify(common.ErrConflict, errors.New("plugin ID already in use"))
+	}
+	s.uploads[b.ID] = b
+	return b.info(pluginSettings{
+		BackgroundPermissions: item.info.BackgroundPermissions,
+		Distribute:            item.info.Distributed,
+		Enabled:               item.info.Enabled,
+	}, b.digest(), ""), nil
 }
