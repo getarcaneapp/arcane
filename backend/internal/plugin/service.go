@@ -156,9 +156,10 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 			slog.WarnContext(ctx, "Plugin directory missing", "pluginId", id)
 		}
 		s.plugins[id] = installed{info: types.PluginInfo{
-			ID:      id,
-			Name:    id,
-			Enabled: settings.Enabled,
+			ID:          id,
+			Name:        id,
+			Enabled:     settings.Enabled,
+			Distributed: settings.Distribute,
 		}}
 	}
 }

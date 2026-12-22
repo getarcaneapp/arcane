@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -56,6 +58,10 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 	// An offline agent may still have an earlier release of this plugin.
 	prior := doc.PendingRemovals[id]
 	digest := item.digest
+	if digest == "" {
+		// Agents need the digest to recognize their copies.
+		return nil, common.Classify(common.ErrConflict, errors.New("cannot read the plugin files on the manager, restore them and restart Arcane before uninstalling"))
+	}
 	previous := make(map[string]string)
 	pendingAgents := slices.Clone(agents)
 	for _, agent := range prior.Agents {
@@ -114,8 +120,20 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 		return nil
 	}
 	// A delayed fleet removal must never delete a different package installed under the same ID.
-	if digest != localRemoval && digest != item.digest {
-		return errDifferentPackage
+	if digest != localRemoval {
+		_, statErr := os.Lstat(filepath.Join(directory, id))
+		b, err := localBundle(id)
+		switch {
+		case errors.Is(statErr, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
+			// Missing or unreadable files must not keep the loaded package running.
+		case err != nil:
+			return err
+		case b.digest() != digest:
+			return errDifferentPackage
+		}
+		if item.digest != digest {
+			return errDifferentPackage
+		}
 	}
 	if err := updateConfig(func(doc *document[yaml.Node]) {
 		delete(doc.Plugins, id)
@@ -141,11 +159,30 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 	if s.manager && len(item.rbac.Permissions) > 0 {
 		s.deps.Roles.UnregisterPluginPermissions(id)
 	}
-	if err := os.RemoveAll(filepath.Join(directory, id)); err != nil {
+	if err := removeFiles(ctx, id); err != nil {
 		s.mu.Lock()
-		s.plugins[id] = installed{info: types.PluginInfo{ID: id, Name: id}}
+		s.plugins[id] = installed{info: types.PluginInfo{ID: id, Name: id}, digest: item.digest}
 		s.mu.Unlock()
 		return fmt.Errorf("remove plugin files: %w", err)
+	}
+	return nil
+}
+
+// removeFiles moves the directory aside first, so a partial deletion cannot block a retry or a new install.
+func removeFiles(ctx context.Context, id string) error {
+	trash, err := os.MkdirTemp(directory, ".removed-*")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if renameErr := os.Rename(filepath.Join(directory, id), filepath.Join(trash, id)); renameErr != nil && !errors.Is(renameErr, fs.ErrNotExist) {
+		_ = os.Remove(trash)
+		return renameErr
+	}
+	if removeErr := os.RemoveAll(trash); removeErr != nil {
+		slog.WarnContext(ctx, "Plugin files left behind after uninstall", "pluginId", id, "path", trash, "error", removeErr)
 	}
 	return nil
 }
