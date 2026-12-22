@@ -996,8 +996,7 @@
 								{#each activeOutlineItems as item (item.id)}
 									<button
 										type="button"
-										class="w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18"
-										class:pl-4={item.level === 1}
+										class={['w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18', item.level === 1 && 'pl-4']}
 										onclick={() => jumpToOutlineItem(item)}
 									>
 										{item.label}
