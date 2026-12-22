@@ -40,6 +40,15 @@ type (
 		QuadletAppsSupported bool
 	}
 
+	ContainerInspectResponse struct {
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"Config"`
+		State struct {
+			ConmonPid uint32 `json:"ConmonPid"`
+		} `json:"State"`
+	}
+
 	request struct {
 		method      string
 		path        string
@@ -57,12 +66,6 @@ type (
 	containerResponse struct {
 		Ports []PodPortMapping `json:"Ports"`
 		types.PodmanContainer
-	}
-
-	containerInspectResponse struct {
-		State struct {
-			ConmonPid uint32 `json:"ConmonPid"`
-		} `json:"State"`
 	}
 )
 
@@ -173,9 +176,8 @@ func (c *Client) ContainerList(ctx context.Context, labels, pods []string) ([]ty
 	return containers, nil
 }
 
-func (c *Client) ContainerConmonPID(ctx context.Context, nameOrID string) (uint32, error) {
-	inspect, err := c.doJSON[containerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
-	return inspect.State.ConmonPid, err
+func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (ContainerInspectResponse, error) {
+	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
 }
 
 func (c *Client) ContainerTop(ctx context.Context, nameOrID string) (types.ContainerProcesses, error) {
