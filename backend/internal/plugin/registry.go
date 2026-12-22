@@ -237,7 +237,7 @@ func (s *Service) download(ctx context.Context, id string, opts installOptions) 
 		return bundle{}, common.Classify(common.ErrUnavailable, err)
 	}
 	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != entry.SHA256 {
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), entry.SHA256) {
 		return bundle{}, common.Classify(common.ErrValidation, errors.New("plugin download failed SHA-256 verification"))
 	}
 	return s.stage(data, id, &entry.manifest)
