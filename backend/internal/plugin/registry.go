@@ -145,7 +145,6 @@ func (s *Service) changeRegistry(ctx context.Context, change registryChange) err
 		}
 	}
 	if err := updateConfig(func(doc *document[yaml.Node]) {
-		doc.Registry = ""
 		doc.Registries = sources
 	}); err != nil {
 		return fmt.Errorf("save registries: %w", err)

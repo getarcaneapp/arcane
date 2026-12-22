@@ -20,7 +20,6 @@ type (
 		PendingRemovals map[string]pendingRemoval `yaml:"pendingRemovals,omitempty"`
 		SignInProvider  string                    `yaml:"signInProvider,omitempty"`
 		Plugins         map[string]T              `yaml:"plugins"`
-		Registry        string                    `yaml:"registry,omitempty"`
 		Registries      []types.PluginRegistry    `yaml:"registries,omitempty"`
 	}
 
@@ -70,13 +69,9 @@ func readConfig[T any]() (string, document[T], error) {
 }
 
 func (doc document[T]) registries() []types.PluginRegistry {
-	sources := doc.Registries
-	if doc.Registry != "" {
-		sources = append([]types.PluginRegistry{{URL: doc.Registry, Enabled: true}}, sources...)
-	}
-	seen := make(map[string]bool, len(sources))
-	registries := make([]types.PluginRegistry, 0, len(sources))
-	for _, source := range sources {
+	seen := make(map[string]bool, len(doc.Registries))
+	registries := make([]types.PluginRegistry, 0, len(doc.Registries))
+	for _, source := range doc.Registries {
 		location := strings.TrimSpace(source.URL)
 		if location == "" || seen[location] {
 			continue
