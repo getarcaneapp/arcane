@@ -9,11 +9,7 @@ import {
 	type Paginated
 } from '../utils/fetch.util';
 import { ContainerSummary } from '../types/containers.type';
-import {
-	openRowActionsMenu,
-	ROW_ACTIONS_TRIGGER_NAME,
-	sortByColumn
-} from '../utils/table-actions.util';
+import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
 import {
 	getUserPreferences,
 	patchUserPreferences,
@@ -131,16 +127,17 @@ test.describe('Management', () => {
 
 		test('should navigate to container details on Inspect', async ({ page }) => {
 			expect(containersData.data.length, 'No containers available').toBeGreaterThan(0);
+			const container = containersData.data[0];
 			await navigateToContainers(page);
 
-			const firstRow = page
+			const containerName = container.names?.[0] ?? container.id;
+			const row = page
 				.getByRole('row')
-				.filter({ has: page.getByRole('button', { name: ROW_ACTIONS_TRIGGER_NAME }) })
-				.first();
-			const menu = await openRowActionsMenu(page, firstRow);
+				.filter({ has: page.getByRole('link', { name: containerName, exact: true }) });
+			const menu = await openRowActionsMenu(page, row);
 			await menu.getByRole('menuitem', { name: 'Inspect', exact: true }).click();
 
-			await expect(page).toHaveURL(/\/containers\/.+/);
+			await expect(page).toHaveURL((url) => url.pathname === `/containers/${container.id}`);
 			await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toBeVisible();
 			await expect(page.getByRole('heading', { name: 'Runtime', exact: true })).toBeVisible();
 		});
