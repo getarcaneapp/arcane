@@ -146,6 +146,14 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 			return errDifferentPackage
 		}
 	}
+	if s.manager {
+		if _, _, err := readConfig[yaml.Node](); err != nil {
+			return err
+		}
+		if err := s.syncRoles(ctx, id, map[string][]string{}, false); err != nil {
+			return fmt.Errorf("remove plugin roles: %w", err)
+		}
+	}
 	if err := updateConfig(func(doc *document[yaml.Node]) {
 		delete(doc.Plugins, id)
 		if doc.SignInProvider == id {
@@ -159,6 +167,11 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 		}
 	}); err != nil {
 		return fmt.Errorf("save plugin settings: %w", err)
+	}
+	if s.manager {
+		if err := s.deps.KV.Delete(ctx, rolesPrefix+id); err != nil {
+			return fmt.Errorf("remove plugin role records: %w", err)
+		}
 	}
 	if active := s.deps.Config.SignInProvider.Load(); active != nil && *active == id {
 		s.deps.Config.SignInProvider.Store(nil)
