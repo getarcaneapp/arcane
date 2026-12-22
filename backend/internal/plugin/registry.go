@@ -44,8 +44,8 @@ type (
 
 const maxRegistry = 2 << 20
 
-func (s *Service) fetch(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+func (s *Service) fetch(ctx context.Context, rawURL string, limit int64, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	target, err := httpx.ValidateSafeRemoteURL(ctx, rawURL, nil)
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *Service) fetch(ctx context.Context, rawURL string, limit int64) ([]byte
 }
 
 func (s *Service) readRegistry(ctx context.Context, location string) (registry, error) {
-	data, err := s.fetch(ctx, location, maxRegistry)
+	data, err := s.fetch(ctx, location, maxRegistry, 15*time.Second)
 	if err != nil {
 		return registry{}, err
 	}
@@ -232,7 +232,7 @@ func (s *Service) download(ctx context.Context, id string, opts installOptions) 
 	if err != nil {
 		return bundle{}, common.Classify(common.ErrValidation, err)
 	}
-	data, err := s.fetch(ctx, target.String(), plugin.MaxArchive)
+	data, err := s.fetch(ctx, target.String(), plugin.MaxArchive, 5*time.Minute)
 	if err != nil {
 		return bundle{}, common.Classify(common.ErrUnavailable, err)
 	}
