@@ -349,6 +349,8 @@
 		};
 	}
 
+	let measuredSizes = $state.raw(new Map<string, Node['measured']>());
+
 	const diagramNodes = $derived.by<Node<DiagramNodeData>[]>(() => {
 		const networksById = Object.fromEntries(networkNodes.map((node) => [node.id, node]));
 		const sourceOrder = Object.fromEntries(networkNodes.map((node, index) => [node.id, index]));
@@ -361,6 +363,7 @@
 			const palette = networkPalette(node.metadata.driver, isDarkMode);
 			graphNodes.push({
 				id: node.id,
+				measured: measuredSizes.get(node.id),
 				position: layout.networkPositions[node.id] ?? { x: 40, y: 0 },
 				sourcePosition: Position.Right,
 				targetPosition: Position.Left,
@@ -394,6 +397,7 @@
 			const palette = containerPalette(node.metadata.status, isDarkMode);
 			graphNodes.push({
 				id: node.id,
+				measured: measuredSizes.get(node.id),
 				position: layout.containerPositions[node.id] ?? { x: 440, y: 0 },
 				data: {
 					resourceId: nodeResourceId(node),
@@ -422,6 +426,11 @@
 					title: nodeTitle(node)
 				}
 			});
+		}
+
+		const shownIds = new Set(graphNodes.map((node) => node.id));
+		for (const id of measuredSizes.keys()) {
+			if (!shownIds.has(id)) measuredSizes.delete(id);
 		}
 
 		return graphNodes;
@@ -507,9 +516,19 @@
 		</div>
 	{:else if browser && isReady}
 		<RetryBoundary>
-			<div class="network-diagram-shell overflow-hidden rounded-3xl border">
+			<div
+				class="network-diagram-shell overflow-hidden rounded-3xl border"
+				{@attach () => () => {
+					measuredSizes = new Map();
+				}}
+			>
 				<SvelteFlow
 					nodes={diagramNodes}
+					onnodeschange={(changes) => {
+						for (const { id, dimensions } of changes.getByType('dimensions')) {
+							measuredSizes.set(id, dimensions);
+						}
+					}}
 					edges={diagramEdges}
 					forceColorMode={isDarkMode ? 'dark' : 'light'}
 					fitView
