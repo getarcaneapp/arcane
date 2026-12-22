@@ -2,6 +2,8 @@ version: 1
 id: vault-kv2
 name: Vault / OpenBao KV v2
 description: Read one KV v2 secret from HashiCorp Vault or OpenBao using a token or AppRole login. Set the provider path to the secret path.
+iconLight: hashicorp-vault
+iconDark: hashicorp-vault
 kind: http
 pathRequired: true
 inputs:

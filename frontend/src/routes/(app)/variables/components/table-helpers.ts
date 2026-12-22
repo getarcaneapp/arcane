@@ -1,14 +1,26 @@
+import { mode } from 'mode-watcher';
+
+import userStore from '#lib/stores/user-store.svelte.js';
 import type { Paginated } from '#lib/types/base.js';
 import type { Environment } from '#lib/types/environment.js';
+import type { ProviderDefinition } from '#lib/types/provider.js';
 import { GLOBAL_SCOPE } from '#lib/types/role.js';
 import type { SortRequest } from '#lib/types/ui/pagination.js';
 import { hasAnyPermission } from '#lib/utils/auth.js';
 import { instantEpochMilliseconds } from '#lib/utils/formatting.js';
+import { resolveIconPreviewUrl } from '#lib/utils/well-known-labels.js';
 
 type Comparator<T> = (a: T, b: T) => number;
 
 export function hasVariableMutatePermission(): boolean {
 	return hasAnyPermission(['variables:update', 'variables:delete'], GLOBAL_SCOPE);
+}
+
+export function providerIconUrl({ icon = '', iconLight = '', iconDark = '' }: ProviderDefinition): string | null {
+	const catalog = userStore.current?.preferences?.iconCatalog ?? 'selfhst';
+	if (!iconLight && !iconDark) return resolveIconPreviewUrl(icon, '', catalog);
+	if (mode.current === 'light') return resolveIconPreviewUrl(iconDark || icon || iconLight, 'dark', catalog);
+	return resolveIconPreviewUrl(iconLight || icon || iconDark, 'light', catalog);
 }
 
 export function environmentNameMap(environments: Environment[]): Map<string, string> {

@@ -22,6 +22,7 @@
 	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
+	import ProviderIcon from './provider-icon.svelte';
 	import {
 		byTimestamp,
 		environmentNameMap,
@@ -123,6 +124,11 @@
 		return list;
 	});
 
+	function providerLabel(row: SecretRow): string {
+		if (row.origin === 'manual' || row.providerName === row.presetLabel) return row.providerName;
+		return `${row.providerName} (${row.presetLabel})`;
+	}
+
 	const filteredRows = $derived.by(() => {
 		const query = (requestOptions.search ?? '').trim().toLowerCase();
 		let list = [...rows];
@@ -202,15 +208,19 @@
 			{m.manual()}
 		</Badge>
 	{:else}
-		<ArcaneTooltip.Root>
-			<ArcaneTooltip.Trigger>
-				<Badge variant="gray" size="sm">
-					<ApiKeyIcon class="size-3" />
-					{item.providerName}
-				</Badge>
-			</ArcaneTooltip.Trigger>
-			<ArcaneTooltip.Content>{item.presetLabel}</ArcaneTooltip.Content>
-		</ArcaneTooltip.Root>
+		<ProviderIcon definition={item.provider.definition} label={providerLabel(item)}>
+			{#snippet fallback()}
+				<ArcaneTooltip.Root>
+					<ArcaneTooltip.Trigger>
+						<Badge variant="gray" size="sm">
+							<ApiKeyIcon class="size-3" />
+							{item.providerName}
+						</Badge>
+					</ArcaneTooltip.Trigger>
+					<ArcaneTooltip.Content>{item.presetLabel}</ArcaneTooltip.Content>
+				</ArcaneTooltip.Root>
+			{/snippet}
+		</ProviderIcon>
 	{/if}
 {/snippet}
 
@@ -243,7 +253,7 @@
 		fields={[
 			{
 				label: m.provider(),
-				getValue: (row: SecretRow) => (row.origin === 'manual' ? m.manual() : `${row.providerName} (${row.presetLabel})`),
+				getValue: (row: SecretRow) => providerLabel(row),
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['providerName'] ?? true

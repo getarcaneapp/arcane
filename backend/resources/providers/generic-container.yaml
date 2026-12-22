@@ -2,6 +2,8 @@ version: 1
 id: generic-container
 name: Generic container command
 description: Run an image on the manager's Docker and read secrets from its stdout.
+iconLight: docker
+iconDark: docker
 kind: container
 inputs:
   image:
