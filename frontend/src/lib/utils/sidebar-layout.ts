@@ -48,10 +48,21 @@ const SECTIONS = [
 
 const RUNTIME_ITEMS = new Set([...navigationItems.swarmItems, ...navigationItems.podmanItems]);
 
+function withoutPluginEnvironment(url: string): string {
+	return url.startsWith(`${PLUGINS_URL}/`) ? url.split('?', 1)[0]! : url;
+}
+
 export function getSidebarSections(access: NavigationAccess): SidebarSection[] {
 	const layout = userStore.current?.preferences?.sidebarLayout;
-	const saved = new Map((layout?.sections ?? []).map((section) => [section.id, section.items]));
-	const hidden = new Set(layout?.hidden);
+	const savedHidden = new Set(layout?.hidden);
+	const saved = new Map((layout?.sections ?? []).map((section) => [section.id, section.items.map(withoutPluginEnvironment)]));
+	const visible = new Set(
+		(layout?.sections ?? [])
+			.flatMap((section) => section.items)
+			.filter((url) => !savedHidden.has(url))
+			.map(withoutPluginEnvironment)
+	);
+	const hidden = new Set([...savedHidden].map(withoutPluginEnvironment).filter((url) => !visible.has(url)));
 	const activeRuntimeItems = new Set([
 		...getSwarmNavigationItems(access.swarmEnabled),
 		...getPodmanNavigationItems(access.podmanStatuses ?? {})

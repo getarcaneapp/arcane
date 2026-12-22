@@ -11,10 +11,12 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
+		ArrowDownIcon,
 		ArrowRightIcon,
 		CloseIcon,
 		DownloadIcon,
@@ -50,6 +52,22 @@
 	});
 	let adding = $state(false);
 	let selectedPlugin = $state('');
+	const plugins = $derived.by(() => {
+		const installed = data.values.flatMap(({ environment, data: list }) => list.map((plugin) => ({ environment, plugin })));
+		return [...new Set(installed.map(({ plugin }) => plugin.id))].map((id) => {
+			const copies = installed.filter(({ plugin }) => plugin.id === id);
+			const manager = copies.find(({ environment }) => environment.id === '0')?.plugin;
+			return {
+				plugin: manager ?? copies[0]!.plugin,
+				manager,
+				copies,
+				page: copies.some(
+					({ environment, plugin }) =>
+						plugin.enabled && plugin.available && plugin.frontend && hasPermission('plugins:read', environment.id)
+				)
+			};
+		});
+	});
 	const managing = $derived(admin && tab.value === 'registries');
 	const actionButtons: ActionButton[] = $derived(
 		managing
@@ -183,105 +201,132 @@
 						{#each data.failures as failure (failure.environment.id)}
 							<p class="text-sm text-destructive">{failure.environment.name} · {failure.message}</p>
 						{/each}
-						{#each data.values as { environment, value: plugins } (environment.id)}
-							<section class="space-y-2">
-								<h2 class="text-base font-semibold">{environment.name}</h2>
-								<ul class="divide-y border-y">
-									{#each plugins as plugin (plugin.id)}
-										{const Icon = $derived(pluginIcon(plugin))}
-										<li class="flex flex-wrap items-center gap-4 py-4">
-											<Icon class="size-5 shrink-0 text-muted-foreground" />
-											<div class="min-w-0 flex-1 basis-64 space-y-1">
-												<div class="flex flex-wrap items-center gap-2">
-													<h3 class="font-medium wrap-anywhere">{plugin.name}</h3>
-													{#if environment.id === '0' && data.versionInformation.signInProvider === plugin.id}<Badge
-															variant="outline"
-														>
-															{m.sign_in_provider()}
-														</Badge>{/if}
-													{#if !plugin.available}
-														<Badge variant="destructive">{m.common_unavailable()}</Badge>
-													{:else if plugin.enabled}
-														<Badge>{m.common_enabled()}</Badge>
-													{:else}
-														<Badge variant="secondary">{m.common_disabled()}</Badge>
-													{/if}
-												</div>
-												{#if plugin.description}
-													<p class="text-sm break-words text-muted-foreground">{firstLine(plugin.description)}</p>
+						{#if plugins.length}
+							<ul class="divide-y border-y">
+								{#each plugins as { plugin, manager, copies, page } (plugin.id)}
+									{const Icon = $derived(pluginIcon(plugin))}
+									{const distributed = $derived(data.distributed.includes(plugin.id))}
+									<li class="flex flex-wrap items-center gap-4 py-4">
+										<Icon class="size-5 shrink-0 text-muted-foreground" />
+										<div class="min-w-0 flex-1 basis-64 space-y-1">
+											<div class="flex flex-wrap items-center gap-2">
+												<h3 class="font-medium wrap-anywhere">{plugin.name}</h3>
+												{#if manager && data.versionInformation.signInProvider === plugin.id}
+													<Badge variant="outline">{m.sign_in_provider()}</Badge>
 												{/if}
-												{#if plugin.unsupportedPlatform}
+											</div>
+											{#if plugin.description}
+												<p class="text-sm break-words text-muted-foreground">{firstLine(plugin.description)}</p>
+											{/if}
+											{#each copies as copy (copy.environment.id)}
+												{#if copy.plugin.unsupportedPlatform}
 													<p class="text-sm text-warning">
-														{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}
+														{copy.environment.name} · {m.unsupported_plugin_platform({
+															platform: copy.plugin.unsupportedPlatform
+														})}
 													</p>
-												{:else if !plugin.available}<p class="text-sm text-muted-foreground">
-														{m.check_plugin_files_and_permissions()}
-													</p>{/if}
-
-												<p class="text-xs break-words text-muted-foreground">
-													{[plugin.id, plugin.version, plugin.author, plugin.frontend && m.web_page()]
-														.filter(Boolean)
-														.join(' · ')}
+												{:else if !copy.plugin.available}
+													<p class="text-sm text-muted-foreground">
+														{copy.environment.name} · {m.check_plugin_files_and_permissions()}
+													</p>
+												{/if}
+											{/each}
+											<p class="text-xs break-words text-muted-foreground">
+												{[
+													plugin.id,
+													[...new Set(copies.map((copy) => copy.plugin.version).filter(Boolean))].join(', '),
+													plugin.author,
+													copies.some((copy) => copy.plugin.frontend) && m.web_page()
+												]
+													.filter(Boolean)
+													.join(' · ')}
+											</p>
+											{#if copies.some((copy) => copy.plugin.permissions.length)}
+												<p class="text-xs wrap-anywhere text-muted-foreground">
+													{m.permissions()} · {[...new Set(copies.flatMap((copy) => copy.plugin.permissions))].join(', ')}
 												</p>
-												{#if plugin.permissions.length}
-													<p class="text-xs wrap-anywhere text-muted-foreground">
-														{m.permissions()} · {plugin.permissions.join(', ')}
-													</p>
-												{/if}
+											{/if}
+											<div class="flex flex-wrap items-center gap-2 pt-1">
+												<span class="text-xs text-muted-foreground">{m.installed_on()}</span>
+												{#each copies as copy (copy.environment.id)}
+													{const version = $derived(
+														copies.some((other) => other.plugin.version !== copy.plugin.version) && copy.plugin.version
+													)}
+													{const label = $derived([copy.environment.name, version].filter(Boolean).join(' · '))}
+													{#if !copy.plugin.available}
+														<Badge variant="destructive">{label} · {m.common_unavailable()}</Badge>
+													{:else if copy.plugin.enabled}
+														<Badge>{label}</Badge>
+													{:else}
+														<Badge variant="secondary">{label} · {m.common_disabled()}</Badge>
+													{/if}
+												{/each}
 											</div>
-											<div class="flex flex-wrap items-center gap-2 empty:hidden">
-												{#if admin && environment.id === '0' && plugin.enabled && plugin.available && plugin.hooks?.['auth.signIn']}
-													{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
-													<Button
-														variant="outline"
-														size="sm"
-														disabled={saving}
-														onclick={() => changeProvider(plugin.id, plugin.name, !active)}
-													>
-														{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
-													</Button>
-												{:else if admin && environment.id === '0' && plugin.version && (!plugin.enabled || !plugin.available)}
-													<Button
-														variant="outline"
-														size="sm"
-														onclick={() => {
-															selectedPlugin = plugin.id;
-															tab.select('store');
-														}}
-													>
-														{m.view_in_store()}<ArrowRightIcon class="size-4" />
-													</Button>
-												{:else if plugin.enabled && plugin.available && plugin.frontend && hasPermission('plugins:read', environment.id)}
-													<Button
-														variant="outline"
-														size="sm"
-														href={resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id })}
-													>
-														{m.open()}<ArrowRightIcon class="size-4" />
-													</Button>
-												{/if}
-												{#if admin && (environment.id === '0' || !data.managerVisible || !data.distributed.includes(plugin.id))}
-													<Button
-														variant="destructive"
-														size="sm"
-														disabled={saving}
-														onclick={() => uninstall(plugin, environment)}
-													>
-														<TrashIcon class="size-4" />{data.distributed.includes(plugin.id)
-															? m.uninstall_everywhere()
-															: m.uninstall()}
-													</Button>
-												{/if}
-											</div>
-										</li>
-									{:else}
-										<li class="p-4 text-sm text-muted-foreground">{m.no_plugins_installed()}</li>
-									{/each}
-								</ul>
-							</section>
+										</div>
+										<div class="flex flex-wrap items-center gap-2 empty:hidden">
+											{#if admin && manager?.enabled && manager.available && manager.hooks?.['auth.signIn']}
+												{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
+												<Button
+													variant="outline"
+													size="sm"
+													disabled={saving}
+													onclick={() => changeProvider(plugin.id, plugin.name, !active)}
+												>
+													{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
+												</Button>
+											{:else if admin && manager?.version && (!manager.enabled || !manager.available)}
+												<Button
+													variant="outline"
+													size="sm"
+													onclick={() => {
+														selectedPlugin = plugin.id;
+														tab.select('store');
+													}}
+												>
+													{m.view_in_store()}<ArrowRightIcon class="size-4" />
+												</Button>
+											{/if}
+											{#if page}
+												<Button variant="outline" size="sm" href={resolve('/(app)/plugins/[id]', { id: plugin.id })}>
+													{m.open()}<ArrowRightIcon class="size-4" />
+												</Button>
+											{/if}
+											{#if admin && !distributed && copies.length > 1}
+												<DropdownMenu.Root>
+													<DropdownMenu.Trigger>
+														{#snippet child({ props })}
+															<Button {...props} variant="destructive" size="sm" disabled={saving}>
+																<TrashIcon class="size-4" />{m.uninstall()}<ArrowDownIcon class="size-4" />
+															</Button>
+														{/snippet}
+													</DropdownMenu.Trigger>
+													<DropdownMenu.Content align="end">
+														{#each copies as copy (copy.environment.id)}
+															<DropdownMenu.Item onclick={() => uninstall(copy.plugin, copy.environment)}>
+																{copy.environment.name}
+															</DropdownMenu.Item>
+														{/each}
+													</DropdownMenu.Content>
+												</DropdownMenu.Root>
+											{:else if admin}
+												<Button
+													variant="destructive"
+													size="sm"
+													disabled={saving}
+													onclick={() => uninstall(plugin, copies[0]!.environment)}
+												>
+													<TrashIcon class="size-4" />{distributed ? m.uninstall_everywhere() : m.uninstall()}
+												</Button>
+											{/if}
+										</div>
+									</li>
+								{/each}
+							</ul>
 						{:else}
-							<p class="text-sm text-muted-foreground">{m.common_no_results_found()}</p>
-						{/each}
+							<p class="text-sm text-muted-foreground">
+								{data.values.length ? m.no_plugins_installed() : m.common_no_results_found()}
+							</p>
+						{/if}
 					</div>
 				</Tabs.Content>
 			{:else if admin}

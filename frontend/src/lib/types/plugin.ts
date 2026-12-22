@@ -1,3 +1,5 @@
+import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+
 export interface PluginStore {
 	plugins: PluginInfo[];
 	registries: PluginRegistry[];
@@ -41,3 +43,5 @@ export interface PluginInfo {
 	frontend: boolean;
 	worker?: boolean;
 }
+
+export type PluginEnvironment = EnvironmentRef & { form: PluginForm | undefined };

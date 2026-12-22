@@ -58,15 +58,14 @@
 
 	const isCollapsed = $derived(sidebar.state === 'collapsed');
 	const hooks = usePluginHooks();
-	const pluginItems = $derived.by(() => {
-		const entries = hooks.at('sidebar');
-		const multipleEnvironments = entries.some((entry) => entry.environment.id !== entries[0]?.environment.id);
-		return entries.map(({ environment, plugin, title }) => ({
-			title: multipleEnvironments ? `${title} · ${environment.name}` : title,
-			url: resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id }),
-			icon: pluginIcon(plugin)
-		}));
-	});
+	const pluginItems = $derived(
+		hooks.at('sidebar').map(({ plugin, title }) => ({
+			title,
+			url: resolve('/(app)/plugins/[id]', { id: plugin.id }),
+			icon: pluginIcon(plugin),
+			exact: true
+		}))
+	);
 	const access = $derived({
 		swarmEnabled,
 		podmanStatuses,

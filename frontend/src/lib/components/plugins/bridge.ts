@@ -1,5 +1,6 @@
 import { asset } from '$app/paths';
 
+import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import { THEME_TOKENS } from '#lib/types/ui/theme.js';
 
 import styles from './plugin.css?inline';
@@ -17,7 +18,7 @@ const tokens = [
 	'font-code'
 ];
 
-export function bootstrap(context: { pluginId: string; environmentId: string; target: string; containerId?: string }) {
+export function bootstrap(context: { pluginId: string; environments: EnvironmentRef[]; target: string; containerId?: string }) {
 	return `<!doctype html><html${context.target === 'dashboard.widget' ? ' class="widget"' : ''}><meta charset="utf-8">
  <style>
  @font-face {font-family:"Mona Sans Display";src:url("${asset('fonts/MonaSansDisplay.woff2')}");font-weight:200 900}
@@ -29,12 +30,8 @@ export function bootstrap(context: { pluginId: string; environmentId: string; ta
     document: parent.document,
     signal: arcaneHost.signal,
     context: Object.freeze(${JSON.stringify(context).replaceAll('<', '\\u003c')}),
-    call: arcaneHost.call,
-    async api(operation, options = {}) {
-        const {status, body} = await arcaneHost.call('$api', {...options, operation});
-        if (status >= 400) throw new Error(body?.detail || body?.message || String(status));
-        return body;
-    }
+    call: (method, params, {environments} = {}) => arcaneHost.call(method, params, environments),
+    api: (operation, {environments, ...options} = {}) => arcaneHost.call('$api', {...options, operation}, environments)
  });
  </script>`;
 }
@@ -43,7 +40,7 @@ export function bootstrap(context: { pluginId: string; environmentId: string; ta
 export function connect(
 	frame: HTMLIFrameElement,
 	source: string,
-	call: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
+	call: (method: string, params?: Record<string, unknown>, environmentIds?: string[]) => Promise<unknown>
 ) {
 	const controller = new AbortController();
 	Object.assign(frame, { arcaneHost: { signal: controller.signal, call } });

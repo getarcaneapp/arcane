@@ -140,8 +140,10 @@ func (m *PermissionMatcher) best(method string, reqSegs []string) (permRoute, bo
 }
 
 func (m *PermissionMatcher) SupportsEnvironmentAggregation(method, suffix string) bool {
-	_, ok := m.aggregates[strings.ToUpper(method)+" "+suffix]
-	return ok
+	method = strings.ToUpper(method)
+	route, found := m.best(method, pathSegments(suffix))
+	_, ok := m.aggregates[method+" "+strings.Join(route.segments, "/")]
+	return found && ok
 }
 
 func pathSegments(p string) []string {

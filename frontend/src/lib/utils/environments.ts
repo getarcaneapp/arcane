@@ -124,7 +124,7 @@ export function throwIfAllFailed(failures: EnvironmentFailure[], total: number) 
 	}
 }
 
-export async function collectAcrossEnvironments<T>(
+async function collectAcrossEnvironments<T>(
 	environments: EnvironmentRef[],
 	run: (environmentId: string, config: APIRequestConfig) => Promise<T>,
 	reportInline = true
