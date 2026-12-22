@@ -922,6 +922,54 @@ input:autofill:active {
 	contain-intrinsic-size: auto 4rem;
 }
 
+@property --widget-x {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-y {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-w {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-h {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-dx {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --widget-dy {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --first-size {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --row-start {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
 @property --scroll-fade-b {
 	syntax: '<color>';
 	initial-value: #000;
