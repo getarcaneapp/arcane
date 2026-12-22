@@ -129,7 +129,10 @@ func (s *Service) replace(ctx context.Context, b bundle, opts installOptions) er
 	}
 	err = s.activate(ctx, b, opts)
 	if err == nil {
-		_ = os.RemoveAll(filepath.Join(directory, replacedPrefix+id))
+		replaced := filepath.Join(directory, replacedPrefix+id)
+		if removeErr := os.RemoveAll(replaced); removeErr != nil {
+			slog.WarnContext(ctx, "Old plugin files left behind after update", "pluginId", id, "path", replaced, "error", removeErr)
+		}
 		delete(s.uploads, id)
 		return nil
 	}

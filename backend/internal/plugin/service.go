@@ -145,7 +145,9 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 			_, err = s.load(b, settings)
 		}
 		if err == nil {
-			_ = os.RemoveAll(replaced)
+			if removeErr := os.RemoveAll(replaced); removeErr != nil {
+				slog.WarnContext(ctx, "Old plugin files left behind after update", "pluginId", id, "path", replaced, "error", removeErr)
+			}
 			continue
 		}
 		if restoreErr := restoreReplaced(id); restoreErr != nil {
