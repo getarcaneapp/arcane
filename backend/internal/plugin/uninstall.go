@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
 	"getarcane.dev/types/v3/plugin"
 )
@@ -96,7 +97,9 @@ func (s *Service) removeRemote(ctx context.Context, envID, id, digest string) er
 	}
 	path := agentPlugins + "/" + id + "?digest=" + url.QueryEscape(digest)
 	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodDelete, path, nil, nil); err != nil {
-		return err
+		if statusErr, ok := errors.AsType[*agent.StatusError](err); !ok || statusErr.StatusCode != http.StatusConflict {
+			return err
+		}
 	}
 	if digest == localRemoval {
 		return nil
