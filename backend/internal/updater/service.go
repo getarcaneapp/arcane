@@ -1373,8 +1373,25 @@ func (s *UpdaterService) PendingImageUpdates(ctx context.Context) ([]updater.Ima
 			configured[summary.ID] = refs.NormalizeImageUpdateRef(imageref.ConfiguredImage(ctx, dockerClient, summary))
 		}
 	}
+	inspected := make([]mobyClient.ImageInspectResult, len(records))
+	inspectErrs := make([]error, len(records))
+	var inspectGroup errgroup.Group
+	inspectGroup.SetLimit(8)
+	for i, record := range records {
+		if record.ContainerID != "" || record.ImageRef() == "" {
+			continue
+		}
+		inspectGroup.Go(func() (workerErr error) {
+			defer concurrency.RecoverToError(&workerErr, "pending image inspect worker")
+			inspected[i], inspectErrs[i] = dockerClient.ImageInspect(ctx, record.ImageRef())
+			return nil
+		})
+	}
+	if waitErr := inspectGroup.Wait(); waitErr != nil {
+		return nil, fmt.Errorf("inspect pending images: %w", waitErr)
+	}
 	admitted := make([]updater.ImageUpdateRecord, 0, len(records))
-	for _, record := range records {
+	for i, record := range records {
 		containerIDs, matchErr := func() ([]string, error) {
 			if record.ContainerID != "" {
 				return []string{record.ContainerID}, nil
@@ -1382,11 +1399,10 @@ func (s *UpdaterService) PendingImageUpdates(ctx context.Context) ([]updater.Ima
 			if record.ImageRef() == "" {
 				return nil, nil
 			}
-			inspected, inspectErr := dockerClient.ImageInspect(ctx, record.ImageRef())
-			if inspectErr != nil && !errdefs.IsNotFound(inspectErr) {
-				return nil, fmt.Errorf("inspect pending image %s: %w", record.ImageRef(), inspectErr)
+			if inspectErrs[i] != nil && !errdefs.IsNotFound(inspectErrs[i]) {
+				return nil, fmt.Errorf("inspect pending image %s: %w", record.ImageRef(), inspectErrs[i])
 			}
-			oldIDs := kit.TrimNonEmpty([]string{inspected.ID, record.ID})
+			oldIDs := kit.TrimNonEmpty([]string{inspected[i].ID, record.ID})
 			normalized := refs.NormalizeImageUpdateRef(record.ImageRef())
 			var matched []string
 			for _, summary := range containers {
