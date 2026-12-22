@@ -3,6 +3,7 @@ package plugin
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,7 +24,10 @@ import (
 	"getarcane.dev/types/v3/plugin"
 )
 
-const signInHook = "auth.signIn"
+const (
+	signInHook  = "auth.signIn"
+	rolesPrefix = "plugin-roles:"
+)
 
 func reserved(hooks map[string]string, method string) bool {
 	for name, value := range hooks {
@@ -231,30 +235,88 @@ func (s *Service) stopPlugin(ctx context.Context, p installed) {
 	p.worker.stop()
 }
 
-func (s *Service) registerRoles(p installed, settings pluginSettings) {
-	if !s.manager {
+func (s *Service) registerRoles(p installed, settings pluginSettings, install bool) {
+	if !s.manager || (p.worker == nil && settings.AllowRoles) {
 		return
 	}
 	id := p.info.ID
 	if len(p.rbac.Permissions) > 0 {
 		s.deps.Roles.RegisterPluginPermissions(id, p.info.Name, p.rbac.Permissions)
 	}
-	if !settings.AllowRoles {
-		return
-	}
-	for _, role := range p.rbac.Roles {
-		grants := []string{authz.PermPluginsExecute}
-		for _, permission := range role.Permissions {
-			if slices.Contains(p.rbac.Permissions, permission) {
-				permission = "plugin:" + id + ":" + permission
+	var declared map[string][]string
+	if settings.AllowRoles {
+		declared = make(map[string][]string, len(p.rbac.Roles))
+		for _, role := range p.rbac.Roles {
+			grants := []string{authz.PermPluginsExecute}
+			for _, permission := range role.Permissions {
+				if slices.Contains(p.rbac.Permissions, permission) {
+					permission = "plugin:" + id + ":" + permission
+				}
+				grants = append(grants, permission)
 			}
-			grants = append(grants, permission)
-		}
-		_, err := s.deps.Roles.CreateRole(s.deps.Context, id+" / "+role.Name, nil, grants)
-		if err != nil && !errors.Is(err, common.ErrRoleNameTaken) {
-			slog.WarnContext(s.deps.Context, "Cannot create plugin role", "pluginId", id, "error", err)
+			slices.Sort(grants)
+			declared[role.Name] = grants
 		}
 	}
+	if err := s.syncRoles(s.deps.Context, id, declared, install); err != nil {
+		slog.WarnContext(s.deps.Context, "Cannot sync plugin roles", "pluginId", id, "error", err)
+	}
+}
+
+func (s *Service) syncRoles(ctx context.Context, id string, declared map[string][]string, install bool) error {
+	key := rolesPrefix + id
+	roles, err := s.deps.KV.GetTyped(ctx, key, nil, func(raw string) (map[string]pluginRole, error) {
+		var saved map[string]pluginRole
+		parseErr := json.Unmarshal([]byte(raw), &saved)
+		return saved, parseErr
+	})
+	if err != nil {
+		return err
+	}
+	if roles == nil {
+		roles = make(map[string]pluginRole, len(declared))
+		install = true
+	}
+	var failures []error
+	for name, owned := range roles {
+		if _, ok := declared[name]; ok {
+			continue
+		}
+		if deleteErr := s.deps.Roles.DeleteRole(ctx, owned.ID); deleteErr != nil && !errors.Is(deleteErr, common.ErrRoleNotFound) {
+			failures = append(failures, fmt.Errorf("delete role %q: %w", name, deleteErr))
+			continue
+		}
+		delete(roles, name)
+	}
+	for name, grants := range declared {
+		owned := roles[name]
+		role, roleErr := s.deps.Roles.GetRole(ctx, owned.ID)
+		switch {
+		case roleErr == nil && slices.Equal(owned.Permissions, grants):
+			continue
+		case roleErr == nil:
+			role, roleErr = s.deps.Roles.UpdateRole(ctx, role.ID, role.Name, role.Description, grants)
+		case !errors.Is(roleErr, common.ErrRoleNotFound):
+		case install:
+			role, roleErr = s.deps.Roles.CreateRole(ctx, id+" / "+name, nil, grants)
+		default:
+			continue
+		}
+		if roleErr != nil {
+			failures = append(failures, fmt.Errorf("sync role %q: %w", name, roleErr))
+			continue
+		}
+		//exhaustruct:enforce
+		roles[name] = pluginRole{ID: role.ID, Permissions: grants}
+	}
+	if declared == nil && len(roles) == 0 {
+		return errors.Join(append(failures, s.deps.KV.Delete(ctx, key))...)
+	}
+	data, err := json.Marshal(roles)
+	if err != nil {
+		return err
+	}
+	return errors.Join(append(failures, s.deps.KV.Set(ctx, key, string(data)))...)
 }
 
 func (s *Service) startHooks(ctx context.Context, p installed) error {

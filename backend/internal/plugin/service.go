@@ -71,6 +71,13 @@ type (
 		digest   string // Identifies the loaded package, even if its files change.
 		worker   *process
 		info     types.PluginInfo
+
+		allowRoles bool
+	}
+
+	pluginRole struct {
+		ID          string   `json:"id"`
+		Permissions []string `json:"permissions"`
 	}
 
 	manifest plugin.Package
@@ -150,7 +157,9 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 				s.plugins[id], loadErr = s.load(b, settings)
 			}
 			if loadErr == nil {
-				s.registerRoles(s.plugins[id], settings)
+				if _, ok := configured[id]; ok {
+					s.registerRoles(s.plugins[id], settings, false)
+				}
 				continue
 			}
 			slog.WarnContext(ctx, "Plugin unavailable", "pluginId", id, "error", loadErr)
@@ -178,7 +187,7 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 		}
 	}
 	if !settings.Enabled {
-		return installed{info: info, delivery: body, digest: b.digest()}, nil
+		return installed{info: info, delivery: body, digest: b.digest(), allowRoles: settings.AllowRoles}, nil
 	}
 	if info.UnsupportedPlatform != "" {
 		return installed{}, errUnsupportedPlatform
@@ -194,13 +203,14 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	}
 	return installed{
 		//exhaustruct:enforce
-		info:     info,
-		html:     string(b.files[m.Frontend.Entry]),
-		digest:   b.digest(),
-		worker:   worker,
-		config:   settings.Config,
-		rbac:     m.RBAC,
-		delivery: body,
+		info:       info,
+		html:       string(b.files[m.Frontend.Entry]),
+		digest:     b.digest(),
+		worker:     worker,
+		config:     settings.Config,
+		rbac:       m.RBAC,
+		delivery:   body,
+		allowRoles: settings.AllowRoles,
 	}, nil
 }
 
