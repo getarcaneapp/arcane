@@ -49,7 +49,6 @@
 	import { s3DestinationAllQuery } from '#lib/query/backups.js';
 	import { projectBackupListQuery, projectBackupOptionsQuery, projectBackupPoliciesQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { activityService } from '#lib/services/activity-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import type { S3Destination, SystemBackupDestination } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
@@ -81,14 +80,15 @@
 		projectId,
 		environmentId,
 		running,
-		onRestored
+		restoreRunning,
+		onRestoreStarted
 	}: {
 		projectId: string;
 		environmentId: string;
 		// Whether the project runs decides if the restore stops it and offers to deploy it again.
 		running: boolean;
-		// Reload after a restore. The files flag indicates whether project files were restored.
-		onRestored?: (restored: { files: boolean; succeeded: boolean }) => Promise<unknown>;
+		restoreRunning: boolean;
+		onRestoreStarted: (activityId: string | undefined, files: boolean) => void;
 	} = $props();
 
 	const canBackup = $derived(hasPermission('projects:backup', environmentId));
@@ -194,34 +194,6 @@
 		invalidateBackups,
 		() => 'global-project-backups'
 	);
-
-	const restoreActivity = useBackupActivity(
-		() => environmentId,
-		(activity) => activity.metadata?.['action'] === 'restore_project_backup' && activity.resourceId === projectId,
-		invalidateBackups,
-		() => `project-restore:${projectId}`
-	);
-
-	// Plain variables, so the effect only reads state: it notices a restore that was running and no longer is. Only a
-	// restore started here is known to have restored the project files.
-	let restoreWasRunning = false;
-	let restoringFiles = false;
-	let restoreActivityId: string | undefined;
-	$effect(() => {
-		const restoring = restoreActivity.activeIds.length > 0;
-		if (restoreWasRunning && !restoring) {
-			void finishRestore(restoreActivityId, restoringFiles);
-			restoringFiles = false;
-		}
-		if (restoring) restoreActivityId = restoreActivity.activeIds[0];
-		restoreWasRunning = restoring;
-	});
-
-	async function finishRestore(activityId: string | undefined, files: boolean) {
-		const result =
-			activityId && canReadActivities ? await tryCatch(activityService.getActivity(activityId, environmentId, 1)) : undefined;
-		await onRestored?.({ files, succeeded: result?.data?.activity.status === 'success' });
-	}
 
 	const s3DestinationsQuery = createQuery(() => ({
 		...s3DestinationAllQuery(),
@@ -359,9 +331,8 @@
 			setLoadingState: (value) => (restoring = value),
 			onSuccess: (data) => {
 				restoreOpen = false;
-				restoringFiles = restoreFiles;
 				// Only activities say when a restore ends; without them the server still refuses a second one.
-				restoreActivity.accepted(canTrackActivities ? data.activityId : undefined);
+				onRestoreStarted(canTrackActivities ? data.activityId : undefined, restoreFiles);
 				toast.success(m.restore_started(), canReadActivities ? activityToastOptions(data.activityId, false) : undefined);
 			}
 		});
@@ -447,10 +418,7 @@
 	{#if canBackup || canRestore || canRestoreAsNew}
 		<RowActionsMenu openMenuLabel={m.actions_for_name({ name: formatDateTimeShort(item.createdAt) })}>
 			{#if canRestore}
-				<DropdownMenu.Item
-					disabled={item.status !== 'succeeded' || restoreActivity.activeIds.length > 0}
-					onclick={() => openRestore(item)}
-				>
+				<DropdownMenu.Item disabled={item.status !== 'succeeded' || restoreRunning} onclick={() => openRestore(item)}>
 					<RestartIcon class="size-4" />
 					{m.volumes_backups_restore()}
 				</DropdownMenu.Item>
