@@ -463,7 +463,7 @@ func replaceMembersInTx(tx *gorm.DB, groupID, source string, userIDs []string) (
 				Source:  source,
 			}
 		}
-		if insertErr := tx.Create(&rows).Error; insertErr != nil {
+		if insertErr := tx.CreateInBatches(&rows, 500).Error; insertErr != nil {
 			return nil, fmt.Errorf("failed to insert %s group members: %w", source, insertErr)
 		}
 	}
@@ -499,7 +499,7 @@ func replaceRoleAssignmentsInTx(tx *gorm.DB, groupID, source string, desired []G
 		return nil, fmt.Errorf("failed to clear %s group role assignments: %w", source, clearErr)
 	}
 	if len(rows) > 0 {
-		if insertErr := tx.Create(&rows).Error; insertErr != nil {
+		if insertErr := tx.CreateInBatches(&rows, 500).Error; insertErr != nil {
 			return nil, fmt.Errorf("failed to insert %s group role assignments: %w", source, insertErr)
 		}
 	}

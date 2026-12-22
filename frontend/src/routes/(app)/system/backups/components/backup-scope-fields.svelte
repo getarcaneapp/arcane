@@ -60,6 +60,7 @@
 	} = $props();
 
 	let search = $state('');
+	const selectedSet = $derived(new Set(selected));
 	const volumeText = {
 		mode: m.system_volume_backups_selection_mode(),
 		modeDescription: m.system_volume_backups_selection_description(),
@@ -233,7 +234,7 @@
 										{/if}
 										<label class="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/40">
 											<Checkbox.Root
-												checked={selected.includes(option.value)}
+												checked={selectedSet.has(option.value)}
 												onCheckedChange={(value) => toggle(option.value, value === true)}
 												aria-describedby={describedBy}
 											/>

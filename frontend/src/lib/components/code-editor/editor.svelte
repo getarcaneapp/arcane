@@ -82,11 +82,11 @@
 	import { analyzeEnvContent } from './analysis/env-analysis';
 	import { quadletCompletions, quadletHover } from './analysis/quadlet';
 	import type { DiagnosticSummary, EditorContext, OutlineItem } from './analysis/types';
-	import { createDefaultSummary, ENV_SNIPPETS, YAML_SNIPPETS } from './editor-constants';
+	import { ENV_SNIPPETS, YAML_SNIPPETS } from './editor-constants';
 	import { createEnterIndentKeymap } from './enter-indentation';
 	import { focusScrollGuard } from './focus-scroll-guard';
 	import { createMergeHostAttachment, type MergeAttachmentParams } from './merge-editor.svelte.js';
-	import { getEditorStatusHost, hasEditorStatusHost } from './status-context';
+	import { createDefaultSummary, getEditorStatusHost, hasEditorStatusHost } from './status-context';
 	import { createArcaneTheme } from './theme';
 
 	type ComposeAnalysisModule = typeof import('./analysis/compose-analysis');
@@ -996,8 +996,7 @@
 								{#each activeOutlineItems as item (item.id)}
 									<button
 										type="button"
-										class="w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18"
-										class:pl-4={item.level === 1}
+										class={['w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18', item.level === 1 && 'pl-4']}
 										onclick={() => jumpToOutlineItem(item)}
 									>
 										{item.label}

@@ -1,7 +1,5 @@
 import { type Completion, snippetCompletion } from '@codemirror/autocomplete';
 
-import type { DiagnosticSummary } from './analysis/types';
-
 export const YAML_SNIPPETS: Completion[] = [
 	snippetCompletion('services:\n  ${1:service}:\n    image: ${2:image:tag}', {
 		label: 'service',
@@ -30,17 +28,3 @@ export const ENV_SNIPPETS: Completion[] = [
 	snippetCompletion('${1:KEY}=${2:value}', { label: 'KEY=value', type: 'snippet' }),
 	snippetCompletion('# ${1:Comment}', { label: 'comment', type: 'snippet' })
 ];
-
-export function createDefaultSummary(): DiagnosticSummary {
-	return {
-		errors: 0,
-		warnings: 0,
-		infos: 0,
-		hints: 0,
-		schemaStatus: 'unavailable',
-		schemaMessage: undefined,
-		cursorLine: 1,
-		cursorCol: 1,
-		validationReady: false
-	};
-}

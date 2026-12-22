@@ -5453,5 +5453,6 @@
   "uninstall_plugin_everywhere": "This stops the plugin and deletes its directory and settings on the manager and all enabled agents. Offline agents will remove matching copies when they reconnect.",
   "uninstall_sign_in_provider": "Automatic sign-in will stop. Make sure you can sign in another way.",
   "agents_still_need_to_sync": "Removed from the manager. Some agents still need to sync.",
-  "unsupported_plugin_platform": "This plugin does not support {platform}."
+  "unsupported_plugin_platform": "This plugin does not support {platform}.",
+  "clear_stored_password": "Clear stored password"
 }

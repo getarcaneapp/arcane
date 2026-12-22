@@ -402,9 +402,21 @@ func applyDeployConfig(spec *mobySwarm.ServiceSpec, deploy *composeTypes.DeployC
 		}
 	}
 	if deploy.Resources.Reservations != nil {
-		spec.TaskTemplate.Resources.Reservations = &mobySwarm.Resources{
-			NanoCPUs:    int64(deploy.Resources.Reservations.NanoCPUs * 1e9),
-			MemoryBytes: int64(deploy.Resources.Reservations.MemoryBytes),
+		var genericResources []mobySwarm.GenericResource
+		for _, resource := range deploy.Resources.Reservations.GenericResources {
+			if resource.DiscreteResourceSpec != nil {
+				genericResources = append(genericResources, mobySwarm.GenericResource{
+					DiscreteResourceSpec: &mobySwarm.DiscreteGenericResource{ //exhaustruct:enforce
+						Kind:  resource.DiscreteResourceSpec.Kind,
+						Value: resource.DiscreteResourceSpec.Value,
+					},
+				})
+			}
+		}
+		spec.TaskTemplate.Resources.Reservations = &mobySwarm.Resources{ //exhaustruct:enforce
+			NanoCPUs:         int64(deploy.Resources.Reservations.NanoCPUs * 1e9),
+			MemoryBytes:      int64(deploy.Resources.Reservations.MemoryBytes),
+			GenericResources: genericResources,
 		}
 	}
 

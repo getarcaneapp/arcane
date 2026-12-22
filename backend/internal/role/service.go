@@ -487,16 +487,20 @@ func (s *RoleService) ReplaceUserAssignmentsInDB(ctx context.Context, tx *gorm.D
 	if len(desired) == 0 {
 		return nil
 	}
-	if err := tx.Create(&desired).Error; err != nil {
+	if err := tx.CreateInBatches(&desired, 500).Error; err != nil {
 		return fmt.Errorf("failed to insert %s assignments: %w", source, err)
 	}
 	return nil
 }
 
 func MappedAssignments(mappings []OidcRoleMapping, groups []string) []UserRoleAssignment {
-	desired := make([]UserRoleAssignment, 0, len(mappings))
+	members := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		members[g] = struct{}{}
+	}
+	var desired []UserRoleAssignment
 	for _, m := range mappings {
-		if !slices.Contains(groups, m.ClaimValue) {
+		if _, ok := members[m.ClaimValue]; !ok {
 			continue
 		}
 		desired = append(desired, UserRoleAssignment{
@@ -716,11 +720,16 @@ func ResolvePermissionsForUsersInDB(tx *gorm.DB, userIDs []string) (map[string]*
 	for _, id := range userIDs {
 		sets[id] = authz.NewPermissionSet()
 	}
+	decoded := make(map[string][]string)
 	for _, r := range rows {
 		ps := sets[r.UserID]
-		perms, err := decodePermissionsJSON(r.Permissions)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
+		perms, ok := decoded[r.Permissions]
+		if !ok {
+			var err error
+			if perms, err = decodePermissionsJSON(r.Permissions); err != nil {
+				return nil, fmt.Errorf("failed to decode role permissions: %w", err)
+			}
+			decoded[r.Permissions] = perms
 		}
 		switch {
 		case r.EnvironmentID != nil && r.ResourceType != nil && r.ResourceID != nil && *r.ResourceType != "" && *r.ResourceID != "":

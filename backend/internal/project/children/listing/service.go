@@ -432,7 +432,7 @@ func (s *Service) DiscoveredUpdateRows(
 	}
 
 	scoped := func() map[string]*types.ImageUpdateInfo {
-		info, err := s.imageService.GetUpdateInfoByContainers(ctx, composeContainers)
+		info, err := s.imageService.GetUpdateInfoByContainers(ctx, slices.Concat(slices.Collect(maps.Values(containersByProject))...))
 		if err != nil {
 			slog.WarnContext(ctx, "failed to fetch discovered project tag updates", "error", err)
 			return nil

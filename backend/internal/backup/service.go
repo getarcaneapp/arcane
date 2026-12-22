@@ -661,13 +661,15 @@ func RecordDiscovered[T any](ctx context.Context, records DiscoveredRecords[T]) 
 	for index, entry := range records.Entries {
 		ids[index] = records.ID(entry)
 	}
-	existing, err := records.Existing(ctx, ids)
-	if err != nil {
-		return 0, err
-	}
-	recorded := make(map[string]bool, len(existing))
-	for _, entry := range existing {
-		recorded[records.ID(entry)] = true
+	recorded := make(map[string]bool, len(ids))
+	for batch := range slices.Chunk(ids, DeletionBatchSize) {
+		existing, err := records.Existing(ctx, batch)
+		if err != nil {
+			return 0, err
+		}
+		for _, entry := range existing {
+			recorded[records.ID(entry)] = true
+		}
 	}
 	created := 0
 	for _, entry := range records.Entries {

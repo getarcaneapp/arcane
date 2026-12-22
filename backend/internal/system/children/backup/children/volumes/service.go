@@ -190,11 +190,15 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 		return nil, err
 	}
 	destinations := s.s3Destinations.DestinationsByID(ctx)
+	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
+	if s.db.Name() == "sqlite" {
+		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
+	}
 	policies := make([]types.SystemVolumeBackupPolicy, 0, len(stored))
 	for i := range stored {
 		var lastRun volumeInternal.VolumeBackup
 		runErr := s.db.WithContext(ctx).
-			Where("policy_id LIKE ?", types.SystemVolumePolicyPrefix+stored[i].ID+":%").
+			Where(latestRunQuery, types.SystemVolumePolicyPrefix+stored[i].ID+":"+wildcard).
 			Order("created_at DESC").First(&lastRun).Error
 		if runErr != nil && !errors.Is(runErr, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("load latest system-managed volume backup: %w", runErr)

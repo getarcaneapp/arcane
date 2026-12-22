@@ -110,9 +110,9 @@ func (h *TemplateHandler) GetAllTemplates(ctx context.Context, _ *GetAllTemplate
 		return nil, huma.Error500InternalServerError("Failed to get templates: " + err.Error())
 	}
 
-	out, mapErr := mapping.MapSlice[ComposeTemplate, types.Template](templates)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map templates: " + mapErr.Error())
+	out := make([]types.Template, len(templates))
+	for i := range templates {
+		out[i] = templates[i].toDTO()
 	}
 
 	return &handlerutil.Out[[]types.Template]{
@@ -134,15 +134,10 @@ func (h *TemplateHandler) GetTemplate(ctx context.Context, input *GetTemplateInp
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	var out types.Template
-	if mapErr := mapping.MapStruct(tmpl, &out); mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map templates: " + mapErr.Error())
-	}
-
 	return &handlerutil.Out[types.Template]{
 		Body: types.ApiResponse[types.Template]{
 			Success: true,
-			Data:    out,
+			Data:    tmpl.toDTO(),
 		},
 	}, nil
 }
@@ -180,15 +175,10 @@ func (h *TemplateHandler) CreateTemplate(ctx context.Context, input *CreateTempl
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	var out types.Template
-	if mapErr := mapping.MapStruct(tmpl, &out); mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map templates: " + mapErr.Error())
-	}
-
 	return &handlerutil.Out[types.Template]{
 		Body: types.ApiResponse[types.Template]{
 			Success: true,
-			Data:    out,
+			Data:    tmpl.toDTO(),
 		},
 	}, nil
 }
@@ -213,15 +203,10 @@ func (h *TemplateHandler) UpdateTemplate(ctx context.Context, input *UpdateTempl
 		return nil, huma.Error500InternalServerError("Failed to get template: " + err.Error())
 	}
 
-	var out types.Template
-	if mapErr := mapping.MapStruct(updated, &out); mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map templates: " + mapErr.Error())
-	}
-
 	return &handlerutil.Out[types.Template]{
 		Body: types.ApiResponse[types.Template]{
 			Success: true,
-			Data:    out,
+			Data:    updated.toDTO(),
 		},
 	}, nil
 }
@@ -258,15 +243,10 @@ func (h *TemplateHandler) DownloadTemplate(ctx context.Context, input *TemplateA
 		return nil, huma.Error500InternalServerError("Failed to download template: " + err.Error())
 	}
 
-	var out types.Template
-	if mapErr := mapping.MapStruct(localTemplate, &out); mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map templates: " + mapErr.Error())
-	}
-
 	return &handlerutil.Out[types.Template]{
 		Body: types.ApiResponse[types.Template]{
 			Success: true,
-			Data:    out,
+			Data:    localTemplate.toDTO(),
 		},
 	}, nil
 }

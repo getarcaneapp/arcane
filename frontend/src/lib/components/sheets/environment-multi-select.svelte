@@ -12,9 +12,11 @@
 		disabled?: boolean;
 	} = $props();
 
+	const selectedSet = $derived(new Set(selected));
+
 	function toggle(id: string, checked: boolean) {
 		if (checked) {
-			if (!selected.includes(id)) selected = [...selected, id];
+			if (!selectedSet.has(id)) selected = [...selected, id];
 		} else {
 			selected = selected.filter((envId) => envId !== id);
 		}
@@ -26,7 +28,7 @@
 		<label class="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/40">
 			<span class="min-w-0 flex-1 truncate text-sm">{environment.name}</span>
 			<Switch
-				checked={selected.includes(environment.id)}
+				checked={selectedSet.has(environment.id)}
 				{disabled}
 				onCheckedChange={(checked) => toggle(environment.id, checked === true)}
 			/>

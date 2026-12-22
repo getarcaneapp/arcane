@@ -234,6 +234,7 @@
 				topic: z.string(),
 				username: z.string(),
 				password: z.string(),
+				clearPassword: z.boolean(),
 				title: z.string(),
 				priority: z.string(),
 				tags: z.string(),
@@ -706,6 +707,12 @@
 				inputType: 'password'
 			},
 			{
+				kind: 'switch',
+				key: 'clearPassword',
+				id: 'ntfy-clear-password',
+				label: m.clear_stored_password()
+			},
+			{
 				kind: 'input',
 				key: 'title',
 				id: 'ntfy-title',
@@ -1070,7 +1077,11 @@
 	const fieldErrors = $derived.by(() =>
 		mapZodFieldErrors<AnyBuiltInValues>(validation as z.ZodSafeParseResult<AnyBuiltInValues>)
 	);
-	const selectedSchema = $derived(providerFormSchemas[provider] as ProviderFormSchema<AnyBuiltInValues>);
+	const selectedSchema = $derived(
+		(providerFormSchemas[provider] as ProviderFormSchema<ProviderFormValuesMap['ntfy']>).filter(
+			(node) => node.kind === 'row' || node.key !== 'clearPassword' || hasExistingPassword
+		) as ProviderFormSchema<AnyBuiltInValues>
+	);
 	const selectedMeta = $derived(getNotificationProviderDefinition(provider));
 
 	export function isValid(): boolean {

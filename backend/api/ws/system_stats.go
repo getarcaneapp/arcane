@@ -50,10 +50,14 @@ func (h *WebSocketHandler) acquireSystemStatsSampler(ctx context.Context, interv
 		closeReady := sync.OnceFunc(func() {
 			close(ready)
 		})
-		if val, ok := h.cpuUsageReader(0); ok {
+		val, ok := h.cpuUsageReader(0)
+		h.systemStatsSampler.lifecycleMu.Lock()
+		owned := h.systemStatsSampler.wake == wake
+		if owned && ok {
 			h.cpuCache.Store(val)
 		}
-		if samplerCtx.Err() != nil {
+		h.systemStatsSampler.lifecycleMu.Unlock()
+		if !owned || samplerCtx.Err() != nil {
 			closeReady()
 			return
 		}
@@ -162,8 +166,15 @@ func (h *WebSocketHandler) runSystemStatsSampler(ctx context.Context, wake <-cha
 		case <-wake:
 			rearm()
 		case <-ticker.C:
-			if val, ok := h.cpuUsageReader(0); ok {
+			val, ok := h.cpuUsageReader(0)
+			h.systemStatsSampler.lifecycleMu.Lock()
+			owned := h.systemStatsSampler.wake == wake
+			if owned && ok {
 				h.cpuCache.Store(val)
+			}
+			h.systemStatsSampler.lifecycleMu.Unlock()
+			if !owned {
+				return
 			}
 			stats := collect(ctx)
 			h.systemStatsSampler.lifecycleMu.Lock()

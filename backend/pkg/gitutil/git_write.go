@@ -421,7 +421,7 @@ func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *gi
 		if _, err := (acfs.Root{Path: checkout.RepoPath}).WriteFrom(ctx, logical, bytes.NewReader(file.Content), acfs.WriteFromOptions{Size: int64(len(file.Content)), Mode: mode}); err != nil {
 			return fmt.Errorf("failed to write %s: %w", file.Path, err)
 		}
-		if _, err := worktree.Add(file.Path); err != nil {
+		if err := worktree.AddWithOptions(&git.AddOptions{Path: file.Path, SkipStatus: true}); err != nil {
 			return fmt.Errorf("failed to stage %s: %w", file.Path, err)
 		}
 	}

@@ -160,7 +160,11 @@ func respond(ctx context.Context, v any, location string) (*ScimOutput, error) {
 }
 
 func respondResource(ctx context.Context, res any, attributes, excluded, location string) (*ScimOutput, error) {
-	projected, err := project(res, splitList(attributes), splitList(excluded))
+	attributeList, excludedList := splitList(attributes), splitList(excluded)
+	if len(attributeList) == 0 && len(excludedList) == 0 {
+		return respond(ctx, res, location)
+	}
+	projected, err := project(res, attributeList, excludedList)
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
@@ -168,6 +172,9 @@ func respondResource(ctx context.Context, res any, attributes, excluded, locatio
 }
 
 func respondList[T any](ctx context.Context, list types.ScimListResponse[T], attributes, excluded []string) (*ScimOutput, error) {
+	if len(attributes) == 0 && len(excluded) == 0 {
+		return respond(ctx, list, "")
+	}
 	resources := make([]map[string]any, len(list.Resources))
 	for i, res := range list.Resources {
 		projected, err := project(res, attributes, excluded)

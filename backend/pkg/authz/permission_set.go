@@ -275,16 +275,21 @@ func (ps *PermissionSet) ForwardedPermissions(envID string) ForwardedPermissions
 			return cmp.Compare(a.ID, b.ID)
 		})
 		for _, key := range keys {
-			granted := envResources[key]
-			perms := slices.DeleteFunc(slices.Clone(orderedPermissions), func(perm string) bool {
+			perms := make([]string, 0, len(envResources[key]))
+			for perm := range envResources[key] {
 				_, global := ps.Global[perm]
 				_, envWide := ps.PerEnv[envID][perm]
-				_, local := granted[perm]
-				return global || envWide || !local || !IsEnvScoped(perm)
-			})
+				_, core := allPermissionsSet[perm]
+				if core && !global && !envWide && !IsOrgLevel(perm) {
+					perms = append(perms, perm)
+				}
+			}
 			if len(perms) == 0 {
 				continue
 			}
+			slices.SortFunc(perms, func(a, b string) int {
+				return cmp.Compare(allPermissionsSet[a], allPermissionsSet[b])
+			})
 			resources = append(resources, ForwardedResourcePermissions{
 				Type:        key.Type,
 				ID:          key.ID,

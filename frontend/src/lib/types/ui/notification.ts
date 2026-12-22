@@ -101,6 +101,7 @@ export interface NtfyFormValues extends BaseProviderFormValues {
 	topic: string;
 	username: string;
 	password: string;
+	clearPassword: boolean;
 	title: string;
 	priority: string;
 	tags: string;
@@ -467,6 +468,7 @@ export function ntfySettingsToFormValues(settings?: NotificationSettings): NtfyF
 		topic: getString(cfg, 'topic'),
 		username: getString(cfg, 'username'),
 		password: getString(cfg, 'password'),
+		clearPassword: false,
 		title: getString(cfg, 'title'),
 		priority: getString(cfg, 'priority', 'default'),
 		tags: getStringArray(cfg, 'tags').join(', '),
@@ -568,7 +570,7 @@ export function ntfyFormValuesToSettings(values: NtfyFormValues): NotificationSe
 			port: values.port,
 			topic: values.topic,
 			username: values.username,
-			password: values.password,
+			password: values.clearPassword ? null : values.password,
 			title: values.title,
 			priority: values.priority,
 			tags: values.tags

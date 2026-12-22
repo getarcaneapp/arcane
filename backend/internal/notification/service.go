@@ -469,10 +469,21 @@ func encryptNotificationConfigCredentials(provider notifications.NotificationPro
 		if authMode, _ := localConfig["authMode"].(string); authMode == string(notifications.EmailAuthModeNone) {
 			delete(preserveConfig, "smtpPassword")
 		}
+	case notifications.NotificationProviderNtfy:
+		if password, ok := localConfig["password"]; ok && password == nil {
+			delete(preserveConfig, "password")
+			delete(encryptedConfig, "password")
+		}
+		if host, ok := localConfig["host"].(string); ok && strings.TrimSpace(host) == "" {
+			encryptedConfig["host"] = notifications.DefaultNtfyHost
+		}
 	}
 
 	if targetField := notificationTargetFieldByProvider[provider]; targetField != "" {
 		currentTarget, _ := existingConfig[targetField].(string)
+		if provider == notifications.NotificationProviderNtfy && strings.TrimSpace(currentTarget) == "" {
+			currentTarget = notifications.DefaultNtfyHost
+		}
 		nextTarget, _ := encryptedConfig[targetField].(string)
 		if strings.TrimSpace(nextTarget) == "" && strings.TrimSpace(currentTarget) != "" {
 			nextTarget = currentTarget

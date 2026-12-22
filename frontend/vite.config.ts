@@ -50,6 +50,11 @@ export default defineConfig(({ command }) => ({
 			}
 		})
 	]),
+	resolve: {
+		alias: {
+			entities: `${import.meta.dirname}/src/lib/utils/xml-entities.ts`
+		}
+	},
 	build: {
 		target: 'es2022',
 		rolldownOptions: {

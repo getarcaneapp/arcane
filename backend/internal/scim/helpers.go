@@ -287,8 +287,12 @@ func patchGroupAttribute(res *types.ScimGroup, kind, rawPath string, value jsont
 		case "replace":
 			res.Members = members
 		default:
+			removed := make(map[types.ScimGroupMember]bool, len(members))
+			for _, m := range members {
+				removed[m] = true
+			}
 			res.Members = slices.DeleteFunc(res.Members, func(m types.ScimGroupMember) bool {
-				return slices.Contains(members, m)
+				return removed[m]
 			})
 		}
 	default:
