@@ -1011,38 +1011,46 @@ input:autofill:active {
 	@apply edge-fade-mask;
 }
 
-@property --border-beam-angle {
-	syntax: '<angle>';
-	initial-value: -45deg;
-	inherits: false;
-}
-
 @keyframes border-beam-spin {
 	to {
-		--border-beam-angle: 315deg;
+		rotate: 360deg;
 	}
 }
 
 @utility border-beam {
 	padding: 1px;
-	background: conic-gradient(
-		from var(--border-beam-angle),
-		transparent 0deg,
-		var(--border-beam-color, var(--primary)) 50deg,
-		transparent 100deg,
-		transparent 180deg,
-		color-mix(in oklab, var(--border-beam-color, var(--primary)) 60%, transparent) 230deg,
-		transparent 280deg
-	);
+	overflow: hidden;
 	mask:
 		linear-gradient(#000 0 0) content-box exclude,
 		linear-gradient(#000 0 0);
+
+	&::before {
+		content: '';
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		min-width: 150%;
+		min-height: 150%;
+		aspect-ratio: 1;
+		translate: -50% -50%;
+		background: conic-gradient(
+			from -45deg,
+			transparent 0deg,
+			var(--border-beam-color, var(--primary)) 50deg,
+			transparent 100deg,
+			transparent 180deg,
+			color-mix(in oklab, var(--border-beam-color, var(--primary)) 60%, transparent) 230deg,
+			transparent 280deg
+		);
+	}
 }
 
 @utility animate-border-beam {
-	animation: border-beam-spin 6s linear infinite;
+	&::before {
+		animation: border-beam-spin 6s linear infinite;
 
-	@media (prefers-reduced-motion: reduce) {
-		animation: none;
+		@media (prefers-reduced-motion: reduce) {
+			animation: none;
+		}
 	}
 }

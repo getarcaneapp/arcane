@@ -180,7 +180,7 @@
 	<div class="w-full max-w-sm md:max-w-3xl">
 		<Card.Root variant="glass">
 			<div
-				class={cn('pointer-events-none absolute inset-0 z-1 rounded-xl border-beam', animationsEnabled && 'animate-border-beam')}
+				class={cn('pointer-events-none border-beam absolute inset-0 z-1 rounded-xl', animationsEnabled && 'animate-border-beam')}
 			></div>
 			<div class="grid md:grid-cols-2">
 				<div class="p-6 md:p-8">
