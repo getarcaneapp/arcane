@@ -174,17 +174,15 @@ func (s *Service) ContainerUnitAction(ctx context.Context, containerRef string, 
 		return false, nil
 	}
 
-	containers, err := rt.Client.ContainerList(ctx, nil, nil)
+	container, err := rt.Client.ContainerInspect(ctx, strings.TrimPrefix(containerRef, "/"))
+	if errors.Is(err, common.ErrNotFound) {
+		return false, nil
+	}
 	if err != nil {
 		return s.unverifiedUnitAction(ctx, containerRef, err)
 	}
 
-	match, found := resolveContainer(containers, containerRef)
-	if !found {
-		return false, nil
-	}
-
-	unit := types.QuadletUnit(match.Labels)
+	unit := types.QuadletUnit(container.Config.Labels)
 	if unit == "" {
 		return false, nil
 	}
@@ -200,11 +198,7 @@ func (s *Service) ContainerUnitAction(ctx context.Context, containerRef string, 
 		return true, common.Classify(common.ErrUnavailable, fmt.Errorf("container %s is managed by systemd unit %s, but Arcane cannot reach systemd: %s", containerRef, unit, availability.Reason))
 	}
 
-	conmonPID, err := rt.Client.ContainerConmonPID(ctx, match.ID)
-	if err != nil {
-		return true, fmt.Errorf("verify quadlet unit %s for container %s: %w", unit, containerRef, err)
-	}
-	owner, err := rt.Systemd.UnitByPID(ctx, conmonPID)
+	owner, err := rt.Systemd.UnitByPID(ctx, container.State.ConmonPid)
 	if errors.Is(err, common.ErrNotFound) || (err == nil && owner != unit) {
 		return false, nil
 	}
@@ -270,26 +264,6 @@ func (s *Service) quadletManaged(ctx context.Context, rt podman.Runtime, unit st
 	return slices.ContainsFunc(installed, func(quadlet types.QuadletDetail) bool {
 		return quadlet.UnitName == unit || (templated && quadlet.UnitName == name+"@"+path.Ext(instance))
 	}), nil
-}
-
-func resolveContainer(containers []types.PodmanContainer, ref string) (types.PodmanContainer, bool) {
-	if index := slices.IndexFunc(containers, func(c types.PodmanContainer) bool {
-		return c.ID == ref
-	}); index >= 0 {
-		return containers[index], true
-	}
-	if index := slices.IndexFunc(containers, func(c types.PodmanContainer) bool {
-		return slices.Contains(c.Names, strings.TrimPrefix(ref, "/"))
-	}); index >= 0 {
-		return containers[index], true
-	}
-	matches := slices.DeleteFunc(slices.Clone(containers), func(c types.PodmanContainer) bool {
-		return !strings.HasPrefix(c.ID, ref)
-	})
-	if len(matches) != 1 {
-		return types.PodmanContainer{}, false
-	}
-	return matches[0], true
 }
 
 func (s *Service) AutoUpdate(ctx context.Context, opts types.PodmanAutoUpdateOptions) (types.PodmanAutoUpdateResult, error) {
