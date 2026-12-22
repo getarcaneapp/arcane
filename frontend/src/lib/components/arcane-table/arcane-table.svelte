@@ -743,7 +743,7 @@
 		}
 
 		preferencesReady = true;
-		persistCustomSettings(customSettings);
+		lastPersistedSettings = JSON.stringify(customSettings);
 	}
 
 	untrack(restorePreferences);
