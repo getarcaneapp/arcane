@@ -1,6 +1,7 @@
 package ldap
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -244,6 +246,10 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 		}
 		data, mimeType, pictureErr := s.loadPicture(ctx, u.picture)
 		if pictureErr == nil {
+			stored, storedType, readErr := s.userService.GetAvatar(ctx, u.id)
+			if readErr == nil && storedType == mimeType && bytes.Equal(stored, data) {
+				continue
+			}
 			pictureErr = s.userService.UploadAvatar(ctx, u.id, data, mimeType)
 		}
 		if pictureErr != nil {
@@ -461,15 +467,18 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 		if err := normalization.Normalize(&values); err != nil {
 			return nil, fmt.Errorf("failed to normalize LDAP user %s: %w", d.username, err)
 		}
-		if current.ID == "" {
+		switch {
+		case current.ID == "":
 			if err := tx.Create(&values).Error; err != nil {
 				return nil, fmt.Errorf("failed to create LDAP user %s: %w", d.username, err)
 			}
-		} else if err := tx.Model(&userInternal.User{}).
-			Where("id = ?", values.ID).
-			Select("username", "email", "display_name", "disabled", "updated_at").
-			Updates(&values).Error; err != nil {
-			return nil, fmt.Errorf("failed to update LDAP user %s: %w", d.username, err)
+		case current.Disabled || current.Username != values.Username || kit.FromPtr(current.Email) != kit.FromPtr(values.Email) || kit.FromPtr(current.DisplayName) != kit.FromPtr(values.DisplayName):
+			if err := tx.Model(&userInternal.User{}).
+				Where("id = ?", values.ID).
+				Select("username", "email", "display_name", "disabled", "updated_at").
+				Updates(&values).Error; err != nil {
+				return nil, fmt.Errorf("failed to update LDAP user %s: %w", d.username, err)
+			}
 		}
 		if current.Disabled {
 			slog.InfoContext(ctx, "Re-enabled LDAP user found in the directory again", "username", d.username)
@@ -555,6 +564,29 @@ func (s *LdapService) assignRoles(
 	if loadErr != nil {
 		return loadErr
 	}
+	type grant struct {
+		UserID        string
+		RoleID        string
+		EnvironmentID string
+		ResourceID    string
+		GroupID       string
+	}
+	var grants []grant
+	if err := tx.Raw(`
+		SELECT user_id, role_id, COALESCE(environment_id, '') AS environment_id, COALESCE(resource_id, '') AS resource_id, '' AS group_id
+		FROM user_role_assignments WHERE source = ?
+		UNION ALL
+		SELECT user_id, '', '', '', group_id FROM group_members WHERE source = ?`,
+		roleInternal.RoleAssignmentSourceLdap, groupInternal.SourceLdap).Scan(&grants).Error; err != nil {
+		return fmt.Errorf("failed to load current LDAP roles and groups: %w", err)
+	}
+	current := make(map[string]map[grant]struct{}, len(synced))
+	for _, g := range grants {
+		if current[g.UserID] == nil {
+			current[g.UserID] = make(map[grant]struct{})
+		}
+		current[g.UserID][g] = struct{}{}
+	}
 	// Grant new global admins before revoking old ones so a handoff passes the last-admin guard.
 	assigned := make([][]roleInternal.UserRoleAssignment, len(synced))
 	admins := make([]int, 0, len(synced))
@@ -581,6 +613,18 @@ func (s *LdapService) assignRoles(
 
 	for _, i := range slices.Concat(admins, others) {
 		u := synced[i]
+		wanted := make(map[grant]struct{}, len(current[u.id]))
+		for _, a := range assigned[i] {
+			wanted[grant{UserID: u.id, RoleID: a.RoleID, EnvironmentID: kit.FromPtr(a.EnvironmentID)}] = struct{}{}
+		}
+		for _, claim := range u.groups {
+			for _, groupID := range claimGroups[strings.ToLower(strings.TrimSpace(claim))] {
+				wanted[grant{UserID: u.id, GroupID: groupID}] = struct{}{}
+			}
+		}
+		if maps.Equal(current[u.id], wanted) {
+			continue
+		}
 		if err := tx.SavePoint(syncSavepoint).Error; err != nil {
 			return fmt.Errorf("failed to create savepoint: %w", err)
 		}
