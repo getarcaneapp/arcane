@@ -7,10 +7,11 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
 	import type { PluginForm } from '#lib/types/plugin.js';
-	import { activityToastOptions } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+
+	import { showPluginReply } from './actions.js';
 
 	let { form, envId, pluginId, containerId }: { form: PluginForm; envId: string; pluginId: string; containerId?: string } =
 		$props();
@@ -36,14 +37,7 @@
 			message: m.common_action_failed(),
 			setLoadingState: (loading) => (busy = loading),
 			onSuccess: (response) => {
-				if (typeof response['error'] === 'string') {
-					toast.error(m.common_action_failed(), { description: response['error'] });
-					return;
-				}
-				if (typeof response['activityId'] === 'string') {
-					toast.info(m.activity_started(), activityToastOptions(response['activityId'], false, envId));
-					return;
-				}
+				if (showPluginReply(response, m.common_action_failed(), envId)) return;
 				output = response;
 				if (!Object.keys(form.results ?? {}).length) toast.success(m.common_success());
 			}
