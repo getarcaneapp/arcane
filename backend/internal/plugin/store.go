@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -122,16 +124,17 @@ func (s *Service) replace(ctx context.Context, b bundle, opts installOptions) er
 	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
 		return fmt.Errorf("save plugin settings: %w", saveErr)
 	}
-	err = b.write(true)
-	if err == nil {
-		err = s.activate(ctx, b, opts)
+	if writeErr := b.write(true); writeErr != nil {
+		return writeErr
 	}
+	err = s.activate(ctx, b, opts)
 	if err == nil {
+		_ = os.RemoveAll(filepath.Join(directory, replacedPrefix+id))
 		delete(s.uploads, id)
 		return nil
 	}
 	ctx = context.WithoutCancel(ctx)
-	err = errors.Join(err, old.write(true), updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }))
+	err = errors.Join(err, updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }), restoreReplaced(id))
 	if settings.Enabled {
 		err = errors.Join(err, s.start(ctx, old, settings, false))
 	} else {
@@ -399,13 +402,15 @@ func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, 
 	}
 	apply()
 	if item.worker != prior.worker {
-		if prior.worker == nil || prior.digest != item.digest {
+		updated := prior.digest != item.digest
+		hooksErr := s.startHooks(ctx, item)
+		if (updated && hooksErr == nil) || (!updated && prior.worker == nil) {
 			if s.manager {
 				s.deps.Roles.UnregisterPluginPermissions(id)
 			}
 			s.registerRoles(item, settings, save && prior.worker == nil)
 		}
-		return s.startHooks(ctx, item)
+		return hooksErr
 	}
 	return nil
 }

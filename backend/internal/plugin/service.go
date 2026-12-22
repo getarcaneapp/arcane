@@ -135,13 +135,24 @@ func NewService(p Params) (*Service, error) {
 
 func (s *Service) discover(configured map[string]pluginSettings) {
 	ctx := s.deps.Context
-	for id := range configured {
-		target := filepath.Join(directory, id)
-		if _, statErr := os.Lstat(target); plugin.ValidID.MatchString(id) && errors.Is(statErr, os.ErrNotExist) {
-			if err := os.Rename(filepath.Join(directory, replacedPrefix+id), target); err == nil {
-				slog.WarnContext(ctx, "Restored plugin after an interrupted update", "pluginId", id)
-			}
+	for id, settings := range configured {
+		replaced := filepath.Join(directory, replacedPrefix+id)
+		if _, statErr := os.Lstat(replaced); !plugin.ValidID.MatchString(id) || statErr != nil {
+			continue
 		}
+		b, err := localBundle(id)
+		if err == nil {
+			_, err = s.load(b, settings)
+		}
+		if err == nil {
+			_ = os.RemoveAll(replaced)
+			continue
+		}
+		if restoreErr := restoreReplaced(id); restoreErr != nil {
+			slog.ErrorContext(ctx, "Cannot restore plugin after an interrupted update", "pluginId", id, "error", restoreErr)
+			continue
+		}
+		slog.WarnContext(ctx, "Restored plugin after an interrupted update", "pluginId", id)
 	}
 	entries, err := os.ReadDir(directory)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

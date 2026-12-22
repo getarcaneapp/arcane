@@ -167,8 +167,15 @@ func (b bundle) write(replace bool) error {
 	if moveErr := os.Rename(stage, target); moveErr != nil {
 		return errors.Join(moveErr, os.Rename(old, target))
 	}
-	_ = os.RemoveAll(old)
 	return nil
+}
+
+func restoreReplaced(id string) error {
+	target := filepath.Join(directory, id)
+	if err := os.RemoveAll(target); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(directory, replacedPrefix+id), target)
 }
 
 func (s *Service) Import(data []byte) (types.PluginInfo, error) {
