@@ -35,7 +35,7 @@ var (
 	ErrRunConflict = errors.New("job run state changed")
 )
 
-func (q *Coordinator) mutate(ctx context.Context, environmentID, jobID string, change func(*types.SchedulerQueueRecord) error) error {
+func (q *Coordinator) mutate(ctx context.Context, environmentID, jobID string, change func(*types.SchedulerQueueRecord) error, runIDs ...string) error {
 	id := kit.SHA256Hex(environmentID + "\x00" + jobID)
 	q.runtime.NameActor(id, jobID+"@"+environmentID)
 	for attempt := range 20 {
@@ -58,7 +58,7 @@ func (q *Coordinator) mutate(ctx context.Context, environmentID, jobID string, c
 			if _, err := q.compactActivity(ctx, id, state.PendingActivitySync); err != nil {
 				return false, err
 			}
-			if prepareMutationErr := q.prepareMutation(&state, environmentID, jobID, change); prepareMutationErr != nil {
+			if prepareMutationErr := q.prepareMutation(&state, environmentID, jobID, change, runIDs...); prepareMutationErr != nil {
 				return false, prepareMutationErr
 			}
 			result, err := q.service.Invoke(ctx, coordinatorType, id, "replace", state)
@@ -76,11 +76,11 @@ func (q *Coordinator) mutate(ctx context.Context, environmentID, jobID string, c
 	return common.Classify(common.ErrUnavailable, errors.New("job coordinator state is busy; retry mutation"))
 }
 
-func (q *Coordinator) prepareMutation(state *types.SchedulerCoordinatorState, environmentID, jobID string, change func(*types.SchedulerQueueRecord) error) error {
+func (q *Coordinator) prepareMutation(state *types.SchedulerCoordinatorState, environmentID, jobID string, change func(*types.SchedulerQueueRecord) error, runIDs ...string) error {
 	normalizeRecordTimes(&state.Record)
 	previousRuns := slices.Clone(state.Record.Runs[:kit.Ternary(len(state.PendingActivitySync) > 0, len(state.Record.Runs), 0)])
 	var digest maphash.Hash
-	previous, versions, err := snapshotRuns(state.Record, &digest)
+	previous, versions, err := snapshotRuns(state.Record, &digest, runIDs...)
 	if err != nil {
 		return err
 	}
@@ -92,13 +92,17 @@ func (q *Coordinator) prepareMutation(state *types.SchedulerCoordinatorState, en
 	}
 	preserveUnsyncedRuns(state, previousRuns)
 	for i := range state.Record.Runs {
-		q.associateActivity(&state.Record.Runs[i])
+		if !q.associateActivity(&state.Record.Runs[i]) && len(runIDs) > 0 && !slices.Contains(runIDs, state.Record.Runs[i].ID) {
+			continue
+		}
 		if markChangedActivityErr := markChangedActivity(state, &state.Record.Runs[i], previous, versions, &digest); markChangedActivityErr != nil {
 			return markChangedActivityErr
 		}
 	}
 	for id, run := range state.Record.Receipts {
-		q.associateActivity(&run)
+		if !q.associateActivity(&run) && len(runIDs) > 0 && !slices.Contains(runIDs, id) {
+			continue
+		}
 		if markChangedActivityErr2 := markChangedActivity(state, &run, previous, versions, &digest); markChangedActivityErr2 != nil {
 			return markChangedActivityErr2
 		}
@@ -108,17 +112,20 @@ func (q *Coordinator) prepareMutation(state *types.SchedulerCoordinatorState, en
 	return nil
 }
 
-func snapshotRuns(record types.SchedulerQueueRecord, digest *maphash.Hash) (map[string]uint64, map[string]time.Time, error) {
+func snapshotRuns(record types.SchedulerQueueRecord, digest *maphash.Hash, runIDs ...string) (map[string]uint64, map[string]time.Time, error) {
 	digests := make(map[string]uint64, len(record.Runs)+len(record.Receipts))
 	versions := make(map[string]time.Time, len(record.Runs)+len(record.Receipts))
 	for _, runs := range [][]types.SchedulerRun{record.Runs, slices.Collect(maps.Values(record.Receipts))} {
 		for _, run := range runs {
+			versions[run.ID] = run.UpdatedAt
+			if len(runIDs) > 0 && !slices.Contains(runIDs, run.ID) {
+				continue
+			}
 			sum, err := activityDigest(digest, run)
 			if err != nil {
 				return nil, nil, err
 			}
 			digests[run.ID] = sum
-			versions[run.ID] = run.UpdatedAt
 		}
 	}
 	return digests, versions, nil
@@ -329,7 +336,7 @@ func (q *Coordinator) UpdateRun(ctx context.Context, run types.SchedulerRun, cha
 			return nil
 		}
 		return ErrRunNotFound
-	})
+	}, run.ID)
 	if err == nil && wake {
 		q.signal()
 	}
