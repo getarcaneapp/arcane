@@ -487,7 +487,7 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 			Limit:      params.Limit,
 			SkipCount:  params.SkipCount,
 		},
-	}, q.Preload("Repository").Preload("Project"), &syncs)
+	}, q.Omit("ManagedHashes", "DeployedServices", "LastBackupSnapshot").Preload("Repository"), &syncs)
 	if err != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to paginate gitops syncs: %w", err)
 	}
