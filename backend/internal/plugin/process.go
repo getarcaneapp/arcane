@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -67,10 +69,15 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 	if modeErr := os.Chmod(path, 0o700); modeErr != nil {
 		return fmt.Errorf("prepare plugin: %w", modeErr)
 	}
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return !slices.Contains([]string{"PATH", "HOME", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"}, strings.ToUpper(name))
+	})
 	output, sink := io.Pipe()
 	cmd := &exec.Cmd{
 		Path:   path,
 		Args:   []string{path},
+		Env:    env,
 		Dir:    w.dir,
 		Stdout: sink,
 		Stderr: os.Stderr,
