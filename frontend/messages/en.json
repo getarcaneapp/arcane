@@ -5401,7 +5401,6 @@
   "preserving_network": "Preserving network",
   "no_plugins_installed": "No plugins installed.",
   "failed_to_load_plugins": "Failed to load plugins",
-  "failed_to_load_plugin": "Failed to load plugin",
   "web_page": "Web page",
   "check_plugin_files_and_permissions": "Check the plugin files, permissions and logs on this environment.",
   "upload_zip": "Upload ZIP",
