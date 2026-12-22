@@ -3,6 +3,7 @@ package host
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"math"
 	"os"
 	"slices"
@@ -30,9 +31,14 @@ func (s *Service) Temperatures(ctx context.Context) types.HostTemperatures {
 		ctx = context.WithValue(ctx, common.EnvKey, common.EnvMap{common.HostSysEnvKey: hostSys})
 	}
 
+	// gopsutil returns the readings it could collect together with a warnings error when
+	// individual sensors fail, so only give up when nothing was read at all.
 	readings, err := sensors.TemperaturesWithContext(ctx)
-	if err != nil || len(readings) == 0 {
+	if len(readings) == 0 {
 		return types.HostTemperatures{}
+	}
+	if err != nil {
+		slog.DebugContext(ctx, "Some host temperature sensors could not be read", "error", err)
 	}
 
 	const (
