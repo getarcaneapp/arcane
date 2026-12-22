@@ -3,8 +3,8 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { createDefaultSummary } from './editor-constants';
 	import type CodeEditor from './editor.svelte';
+	import { createDefaultSummary } from './status-context';
 
 	type Props = ComponentProps<typeof CodeEditor>;
 
