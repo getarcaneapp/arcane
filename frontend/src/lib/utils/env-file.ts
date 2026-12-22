@@ -8,6 +8,8 @@ export interface ParsedEnvResult {
 	invalidLines: number[]; // 1-based line numbers that could not be parsed
 }
 
+const envKeyPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /**
  * Parses dotenv-style text: skips blanks and # comments, strips an optional
  * `export ` prefix, splits on the first `=`, unquotes single/double-quoted
@@ -31,7 +33,11 @@ export function parseEnvText(text: string): ParsedEnvResult {
 			continue;
 		}
 
-		const key = line.slice(0, eqIndex).trim();
+		const key = line.slice(0, eqIndex).trim().toUpperCase();
+		if (!envKeyPattern.test(key)) {
+			invalidLines.push(i + 1);
+			continue;
+		}
 
 		let value = line.slice(eqIndex + 1).trim();
 		if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
@@ -41,7 +47,7 @@ export function parseEnvText(text: string): ParsedEnvResult {
 			if (commentIndex >= 0) value = value.slice(0, commentIndex).trimEnd();
 		}
 
-		entries.push({ key: key.toUpperCase(), value });
+		entries.push({ key, value });
 	}
 
 	return { entries, invalidLines };
