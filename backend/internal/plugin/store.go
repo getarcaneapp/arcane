@@ -105,8 +105,23 @@ func (s *Service) reload(ctx context.Context, id string) error {
 			Enabled:               item.info.Enabled,
 		}
 	}
+	var rejected error
+	if settings.Enabled && item.info.Available {
+		if grantErr := (manifest{Permissions: item.info.Permissions}).checkGrants(settings); grantErr != nil {
+			rejected = common.Classify(common.ErrValidation, grantErr)
+			//exhaustruct:enforce
+			settings = pluginSettings{
+				BackgroundPermissions: settings.BackgroundPermissions,
+				Config:                settings.Config,
+				Permissions:           settings.Permissions,
+				Distribute:            settings.Distribute,
+				AllowRoles:            settings.AllowRoles,
+				Enabled:               false,
+			}
+		}
+	}
 	if available && item.runsWith(settings) {
-		return nil
+		return rejected
 	}
 	if !settings.Enabled {
 		s.stopPlugin(ctx, item)
@@ -116,7 +131,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 		return err
 	}
 	if !settings.Enabled {
-		return s.replaceStopped(b, settings)
+		return errors.Join(rejected, s.replaceStopped(b, settings))
 	}
 	if b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions) {
 		return errPackageChanged
