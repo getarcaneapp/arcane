@@ -197,6 +197,7 @@ func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferenc
 		ActivityCenterLayout:        cmp.Or(patch.ActivityCenterLayout, base.ActivityCenterLayout),
 		TopologyDefaultNetworks:     cmp.Or(patch.TopologyDefaultNetworks, base.TopologyDefaultNetworks),
 		SplitPaneSizes:              mergeMapPtr(base.SplitPaneSizes, patch.SplitPaneSizes),
+		SidebarLayout:               cmp.Or(patch.SidebarLayout, base.SidebarLayout),
 	}
 }
 

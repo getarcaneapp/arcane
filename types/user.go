@@ -46,6 +46,17 @@ type (
 		ActivityCenterLayout        *string                      `json:"activityCenterLayout,omitempty" enum:"tray,inspector" doc:"Display layout of the activity center"`
 		TopologyDefaultNetworks     *map[string]bool             `json:"topologyDefaultNetworks,omitempty" doc:"Visibility of default networks in the network topology diagram"`
 		SplitPaneSizes              *map[string]int              `json:"splitPaneSizes,omitempty" doc:"Saved pixel widths of resizable split panes"`
+		SidebarLayout               *SidebarLayout               `json:"sidebarLayout,omitempty" doc:"Order and visibility of navigation sidebar sections and items"`
+	}
+
+	SidebarLayout struct {
+		Sections []SidebarSectionLayout `json:"sections" maxItems:"20" doc:"Sidebar sections in display order"`
+		Hidden   []string               `json:"hidden" maxItems:"100" doc:"Routes hidden from the sidebar"`
+	}
+
+	SidebarSectionLayout struct {
+		ID    string   `json:"id" maxLength:"64" doc:"Sidebar section identifier"`
+		Items []string `json:"items" maxItems:"100" doc:"Routes in the section, in display order"`
 	}
 
 	TablePreferences struct {

@@ -1530,6 +1530,9 @@ test.describe('Resource sorting', () => {
 				.getByRole('heading', { name: 'Automatic refresh failed: ' })
 				.filter({ hasText: 'daemon exploded' });
 			const scenario: Scenario = { supported: true, fixtures: basicFixtures, requests: [] };
+			await page.route('**/api/stream?*', (route) =>
+				route.fulfill({ contentType: 'text/event-stream', body: ': keepalive\n\n' })
+			);
 			await installContainersMock(page, scenario);
 			await openContainers(page);
 
