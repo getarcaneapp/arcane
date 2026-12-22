@@ -90,16 +90,9 @@
 		return value === GLOBAL_ENVIRONMENT_OPTION_ID ? undefined : value;
 	}
 
-	const takenEnvsByRole = $derived.by(() => {
-		const taken = new Map<string, Set<string>>();
-		for (const a of assignments) {
-			if (a.resourceType) continue;
-			const envs = taken.get(a.roleId) ?? new Set<string>();
-			envs.add(envIdToSelectValue(a.environmentId));
-			taken.set(a.roleId, envs);
-		}
-		return taken;
-	});
+	const takenRoleEnvs = $derived(
+		new Set(assignments.filter((a) => !a.resourceType).map((a) => `${a.roleId}:${envIdToSelectValue(a.environmentId)}`))
+	);
 
 	function updateAssignment(index: number, patch: Partial<Assignment>) {
 		const row = assignments[index];
@@ -111,7 +104,7 @@
 	function addAssignment() {
 		if (disabled) return;
 		const defaultRoleId = roles[0]?.id ?? '';
-		const freeEnv = envOptions.find((option) => !takenEnvsByRole.get(defaultRoleId)?.has(option.id));
+		const freeEnv = envOptions.find((option) => !takenRoleEnvs.has(`${defaultRoleId}:${option.id}`));
 		const envValue = freeEnv?.id ?? GLOBAL_ENVIRONMENT_OPTION_ID;
 		assignments = [...assignments, { roleId: defaultRoleId, environmentId: selectValueToEnvId(envValue) }];
 	}
@@ -202,7 +195,7 @@
 								label={option.name}
 								disabled={option.id !== envValue &&
 									!assignment.resourceType &&
-									takenEnvsByRole.get(assignment.roleId)?.has(option.id)}
+									takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)}
 							>
 								{option.name}
 							</Select.Item>
