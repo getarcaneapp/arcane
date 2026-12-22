@@ -86,11 +86,11 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	defer s.refreshSignInProvider(doc.SignInProvider)
 	settings, found := doc.Plugins[id]
 	item := s.lookup(id)
-	if !found || !item.info.Available {
+	if !found || (!item.info.Available && !settings.Enabled) {
 		return nil
 	}
 	available := item.liveInfo().Available
-	if !s.manager {
+	if !s.manager && item.info.Available {
 		// The manager controls state and grants, and restarts stopped agent copies.
 		if !available {
 			return nil
@@ -133,7 +133,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	if !settings.Enabled {
 		return errors.Join(rejected, s.replaceStopped(b, settings))
 	}
-	if b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions) {
+	if item.info.Available && (b.Version != item.info.Version || !slices.Equal(b.Permissions, item.info.Permissions)) {
 		return errPackageChanged
 	}
 	return s.start(ctx, b, settings, false)
@@ -291,7 +291,7 @@ func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, 
 	if item.worker != prior.worker {
 		// Revoked grants must end here and on agents even if the replacement cannot start.
 		s.stopPlugin(ctx, prior)
-		if prior.info.Enabled {
+		if prior.worker != nil {
 			apply()
 		}
 		if launchErr := s.launch(ctx, item); launchErr != nil {
