@@ -39,4 +39,4 @@ types:
 
 # Agent tunnel protobuf definitions
 proto:
-    cd {{ tunnel_proto_dir }} && go run github.com/bufbuild/buf/cmd/buf@latest lint
+    cd {{ tunnel_proto_dir }} && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint

@@ -16,31 +16,25 @@ concurrency:
 
 jobs:
   go-tests:
-    name: Go Tests (${{ matrix.module.name }})
+    name: Go Tests (${{ matrix.module }}, ${{ matrix.shard }})
     runs-on:
-      size: 2x8
+      size: 4x16
       image: g7r5wqb57k.registry.depot.dev/ci:latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        module:
-          - name: backend
-            path: backend
-            timeout: 30
-            gcc: true
-            cgo_enabled: '1'
-          - name: cli
-            path: cli
-            timeout: 10
-            gcc: false
-            cgo_enabled: '1'
+        module: [backend, cli]
+        shard: [0, 1]
+        exclude:
+          - module: cli
+            shard: 1
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Depot CLI
-        if: matrix.module.gcc
+        if: matrix.module == 'backend'
         uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
         with:
           configure-docker: true
@@ -48,41 +42,42 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: ${{ matrix.module.path }}/go.mod
+          go-version-file: ${{ matrix.module }}/go.mod
           cache: false
 
-      - name: Cache Go modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Mount Go module cache
+        uses: depot/cache-mount@6e6bb5ffc3bcd12e286be023988e465996853071 # v1.2.3
         with:
-          path: ~/go/pkg/mod
-          key: arcane-go-${{ runner.os }}-${{ github.job }}-${{ matrix.module.name }}-${{ hashFiles('go.work.sum', '*/go.sum') }}
-          restore-keys: arcane-go-${{ runner.os }}-${{ github.job }}-${{ matrix.module.name }}-
+          name: arcane-go-modules-${{ matrix.module }}-${{ matrix.shard }}
+          path: /home/runner/go/pkg/mod
 
       - name: Download modules
         run: just deps install go
 
       - name: Run unit tests
+        uses: depot/tests-run-action@b4e1f0643e9f2f2f2c7173864f787163ae36e81e # v1.0.1
         env:
-          CGO_ENABLED: ${{ matrix.module.cgo_enabled }}
+          CGO_ENABLED: '1'
           GO_JUNIT_REPORT_FILE: test-results/junit.xml
-        run: just test ${{ matrix.module.name }}
-
-      - name: Report Go test results to Depot
-        if: ${{ !cancelled() }}
-        uses: depot/test-report-action@2ad5779840a9c63e884fa26f11d019768a27a941 # v1.0.1
         with:
-          path: ${{ matrix.module.path }}/test-results/
+          candidates-command: cd ${{ matrix.module }} && go list -tags=exclude_frontend,buildables ./...
+          candidate-type: classname
+          index: ${{ matrix.shard }}
+          total: ${{ matrix.module == 'backend' && 2 || 1 }}
+          split-key: ${{ matrix.module }}
+          command: GO_TEST_PACKAGES="$(cat)" just test ${{ matrix.module }}
+          report-path: ${{ matrix.module }}/test-results/junit.xml
 
       - name: Lint protobuf definitions
-        if: matrix.module.name == 'backend'
+        if: matrix.module == 'backend' && matrix.shard == 0
         run: just lint proto
 
       - name: Upload coverage artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.module.name }}-coverage
-          path: ${{ matrix.module.path }}/coverage.txt
+          name: ${{ matrix.module }}-coverage-${{ matrix.shard }}
+          path: ${{ matrix.module }}/coverage.txt
 
   go-linter:
     name: Go Linter (${{ matrix.module.name }})
