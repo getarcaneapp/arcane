@@ -457,7 +457,7 @@
 {#snippet PortsCell({ item }: { item: ProjectRow })}
 	<div class="flex flex-col gap-1.5">
 		{#each getPublishedServices(item) as service (service.id)}
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<span class="max-w-32 shrink-0 truncate text-xs text-muted-foreground" title={service.containerName || service.name}>
 					{service.name}
 				</span>
@@ -546,6 +546,7 @@
 				type: 'component',
 				getValue: (item: ProjectRow) => ({ item }),
 				component: PortsCell,
+				layout: 'stacked' as const,
 				show: mobileFieldVisibility['ports'] ?? true
 			},
 			{
