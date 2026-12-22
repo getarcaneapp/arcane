@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,16 +16,27 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"kit.getarcane.app/fs/atomic"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 	"getarcane.dev/types/v3/plugin"
 )
 
-type bundle struct {
-	files plugin.Files
-	manifest
-}
+type (
+	bundle struct {
+		files      plugin.Files
+		fullDigest string
+		manifest
+	}
+	receipt struct {
+		Files  map[string]string `json:"files"`
+		Digest string            `json:"digest"`
+	}
+)
+
+const receiptFile = "bin/.arcane.json"
 
 func (m manifest) validate() error {
 	if !plugin.ValidID.MatchString(m.ID) || m.APIVersion != 1 || m.Version == "" || m.Name == "" || m.Backend != "native" || len(m.Targets) == 0 {
@@ -43,13 +55,83 @@ func (m manifest) validate() error {
 	return m.validateHooks()
 }
 
-func localBundle(id string) (bundle, error) {
+func (s *Service) localBundle(id string) (bundle, error) {
 	root, err := os.OpenRoot(filepath.Join(directory, id))
 	if err != nil {
 		return bundle{}, err
 	}
 	defer func() { _ = root.Close() }()
-	return readBundle(root.FS(), id)
+	b, err := readBundle(root.FS(), id)
+	if s.manager || !errors.Is(err, fs.ErrNotExist) || !slices.Contains(b.Targets, currentPlatform) {
+		return b, err
+	}
+	return b.readTrimmed(root.FS())
+}
+
+func (b bundle) readTrimmed(source fs.FS) (bundle, error) {
+	data, err := plugin.ReadAsset(source, receiptFile, 64<<10)
+	if err != nil {
+		return bundle{}, fmt.Errorf("read plugin receipt: %w", err)
+	}
+	var saved receipt
+	if parseErr := json.Unmarshal(data, &saved); parseErr != nil {
+		return bundle{}, fmt.Errorf("parse plugin receipt: %w", parseErr)
+	}
+	targets := []string{currentPlatform}
+	_, missing := fs.Stat(source, "bin/"+currentPlatform)
+	if errors.Is(missing, fs.ErrNotExist) {
+		targets = nil
+	}
+	//exhaustruct:enforce
+	local := plugin.Package{Targets: targets, Manifest: b.Manifest}
+	files, err := local.Read(source, source, b.files["plugin.yaml"])
+	if err != nil {
+		return bundle{}, err
+	}
+	for name, content := range files {
+		sum := sha256.Sum256(content)
+		if saved.Files[name] != hex.EncodeToString(sum[:]) {
+			return bundle{}, errDifferentPackage
+		}
+	}
+	if saved.Digest == "" {
+		return bundle{}, errDifferentPackage
+	}
+	//exhaustruct:enforce
+	return bundle{
+		files:      files,
+		fullDigest: saved.Digest,
+		manifest:   b.manifest,
+	}, missing
+}
+
+func (b bundle) trim(dir string) error {
+	foreign := slices.DeleteFunc(slices.Clone(b.Targets), func(target string) bool { return target == currentPlatform })
+	if len(foreign) == 0 || len(foreign) == len(b.Targets) {
+		return nil
+	}
+	if b.fullDigest == "" {
+		sums := make(map[string]string, len(b.files))
+		for name, content := range b.files {
+			sum := sha256.Sum256(content)
+			sums[name] = hex.EncodeToString(sum[:])
+		}
+		//exhaustruct:enforce
+		saved := receipt{Files: sums, Digest: b.digest()}
+		data, err := json.Marshal(saved)
+		if err != nil {
+			return err
+		}
+		if writeErr := atomic.WriteFile(filepath.Join(dir, receiptFile), data, 0o600); writeErr != nil {
+			return writeErr
+		}
+	}
+	for _, target := range foreign {
+		if err := os.Remove(filepath.Join(dir, "bin", target)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Only the manifest and its declared assets cross the manager-agent boundary.
@@ -70,13 +152,16 @@ func readBundle(source fs.FS, expectedID string) (bundle, error) {
 	}
 	files, err := plugin.Package(m).Read(source, source, data)
 	if err != nil {
-		return bundle{}, err
+		return bundle{manifest: m, files: plugin.Files{"plugin.yaml": data}}, err
 	}
 	return bundle{manifest: m, files: files}, nil
 }
 
 // digest covers file contents, because Arcane versions can compress the same package differently.
 func (b bundle) digest() string {
+	if b.fullDigest != "" {
+		return b.fullDigest
+	}
 	hash := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(b.files)) {
 		_, _ = fmt.Fprintf(hash, "%s\x00%d\x00", name, len(b.files[name]))
@@ -119,7 +204,7 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	if s.lookup(b.ID).info.ID != "" {
 		return b, nil
 	}
-	if writeErr := b.write(false); writeErr != nil {
+	if writeErr := s.write(b, false); writeErr != nil {
 		return bundle{}, writeErr
 	}
 	s.mu.Lock()
@@ -128,7 +213,7 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	return b, nil
 }
 
-func (b bundle) write(replace bool) error {
+func (s *Service) write(b bundle, replace bool) error {
 	if dirErr := os.MkdirAll(directory, 0o750); dirErr != nil {
 		return dirErr
 	}
@@ -152,6 +237,11 @@ func (b bundle) write(replace bool) error {
 		}
 		if writeErr := os.WriteFile(file, data, 0o600); writeErr != nil {
 			return writeErr
+		}
+	}
+	if !s.manager {
+		if trimErr := b.trim(stage); trimErr != nil {
+			return trimErr
 		}
 	}
 	if !replace {

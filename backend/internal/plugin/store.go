@@ -74,7 +74,7 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 	case prior.info.Enabled && prior.delivery != nil:
 		return s.reload(ctx, id)
 	case prior.info.Available:
-		b, err = localBundle(id)
+		b, err = s.localBundle(id)
 	default:
 		return errUnavailable
 	}
@@ -89,13 +89,15 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 
 func (s *Service) replace(ctx context.Context, b bundle, opts installOptions) error {
 	id := b.ID
-	old, err := localBundle(id)
+	old, err := s.localBundle(id)
 	switch {
 	case !s.manager && err == nil && old.digest() == b.digest():
 		return s.activate(ctx, b, opts)
-	case !s.manager && (err != nil || !slices.Contains(opts.Replaces, old.digest())):
+	case !s.manager && old.digest() != b.digest() && !slices.Contains(opts.Replaces, old.digest()):
 		return errDifferentPackage
-	case err != nil:
+	case !s.manager && err != nil && old.fullDigest == "":
+		return errDifferentPackage
+	case s.manager && err != nil:
 		return err
 	}
 	_, doc, err := readConfig[pluginSettings]()
@@ -124,7 +126,7 @@ func (s *Service) replace(ctx context.Context, b bundle, opts installOptions) er
 	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
 		return fmt.Errorf("save plugin settings: %w", saveErr)
 	}
-	if writeErr := b.write(true); writeErr != nil {
+	if writeErr := s.write(b, true); writeErr != nil {
 		return writeErr
 	}
 	err = s.activate(ctx, b, opts)
@@ -219,7 +221,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	if !settings.Enabled {
 		s.stopPlugin(ctx, item)
 	}
-	b, err := item.bundle()
+	b, err := s.bundle(item)
 	if err != nil {
 		return err
 	}
@@ -233,9 +235,9 @@ func (s *Service) reload(ctx context.Context, id string) error {
 }
 
 // bundle prefers the distributed package, so unreadable local files cannot keep stale grants or state on agents.
-func (p installed) bundle() (bundle, error) {
+func (s *Service) bundle(p installed) (bundle, error) {
 	if p.delivery == nil {
-		return localBundle(p.info.ID)
+		return s.localBundle(p.info.ID)
 	}
 	var pkg delivery
 	if err := json.Unmarshal(p.delivery, &pkg); err != nil {
@@ -338,7 +340,7 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 			Permissions: prior.info.Permissions,
 		}
 	}
-	if !prior.info.Available || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
+	if (s.manager && !prior.info.Available) || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
 		return errPackageChanged
 	}
 	if prior.info.Enabled && !s.manager && prior.digest == b.digest() && prior.liveInfo().Available && prior.hasGrants(opts.BackgroundPermissions) {
