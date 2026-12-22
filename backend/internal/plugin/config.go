@@ -61,10 +61,14 @@ func readConfig[T any]() (string, document[T], error) {
 		if name != "" {
 			return "", document[T]{}, errors.New("use only one of plugins.yaml and plugins.yml")
 		}
+		name = path
+		var root yaml.Node
+		if yaml.Unmarshal(data, &root) == nil && root.IsZero() {
+			continue
+		}
 		if parseErr := yaml.Load(data, &doc, yaml.WithKnownFields()); parseErr != nil {
 			return "", document[T]{}, fmt.Errorf("parse plugin settings: %w", parseErr)
 		}
-		name = path
 	}
 	return cmp.Or(name, "data/plugins.yaml"), doc, nil
 }
