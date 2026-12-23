@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
+	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 func TestSendGotifyDelivery(t *testing.T) {
@@ -24,7 +25,7 @@ func TestSendGotifyDelivery(t *testing.T) {
 			defer server.Close()
 			endpoint, err := url.Parse(server.URL)
 			require.NoError(t, err)
-			err = SendGotify(t.Context(), GotifyConfig{Host: endpoint.Host, Token: "A12345678901234", DisableTLS: true}, "consolidated delivery")
+			err = SendGotify(t.Context(), GotifyConfig{Host: endpoint.Host, Token: "A12345678901234", DisableTLS: true}, "consolidated delivery", shoutrrrTypes.Info)
 			if status == http.StatusOK {
 				require.NoError(t, err)
 			} else {

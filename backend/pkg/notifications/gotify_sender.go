@@ -34,9 +34,11 @@ func BuildGotifyURL(config GotifyConfig) (string, error) {
 	path = strings.TrimSuffix(path, "/")
 
 	q := url.Values{
-		// Always set priority if it's within valid range, 0 is a valid priority
-		"priority":  {strconv.Itoa(config.Priority)},
 		"useheader": {kit.Ternary(config.UseHeader, "yes", "no")},
+	}
+	if !config.AutoPriority {
+		// Always set priority if it's within valid range, 0 is a valid priority
+		q.Set("priority", strconv.Itoa(config.Priority))
 	}
 	if config.Title != "" {
 		q.Set("title", config.Title)
@@ -56,11 +58,14 @@ func BuildGotifyURL(config GotifyConfig) (string, error) {
 	}).String(), nil
 }
 
-func SendGotify(ctx context.Context, config GotifyConfig, message string) error {
+func SendGotify(ctx context.Context, config GotifyConfig, message string, level shoutrrrTypes.MessageLevel) error {
 	shoutrrrURL, err := BuildGotifyURL(config)
 	if err != nil {
 		return fmt.Errorf("failed to build shoutrrr Gotify URL: %w", err)
 	}
 
+	if config.AutoPriority {
+		return sendShoutrrr(ctx, "Gotify", shoutrrrURL, message, &shoutrrrTypes.Params{shoutrrrTypes.LevelKey: level.String()})
+	}
 	return sendShoutrrr(ctx, "Gotify", shoutrrrURL, message, &shoutrrrTypes.Params{})
 }

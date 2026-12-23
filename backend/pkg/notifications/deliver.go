@@ -209,7 +209,7 @@ func deliverNtfy(ctx context.Context, config database.JSON, c Content) error {
 	}
 	ntfyConfig.Title = cmp.Or(ntfyConfig.Title, c.NtfyTitle)
 	ntfyConfig.AppURL = c.AppURL
-	if sendNtfyErr := SendNtfy(ctx, ntfyConfig, c.Text[MessageFormatNtfyMarkdown]); sendNtfyErr != nil {
+	if sendNtfyErr := SendNtfy(ctx, ntfyConfig, c.Text[MessageFormatNtfyMarkdown], c.Level); sendNtfyErr != nil {
 		return fmt.Errorf("failed to send Ntfy notification: %w", sendNtfyErr)
 	}
 	return nil
@@ -229,7 +229,7 @@ func deliverPushover(ctx context.Context, config database.JSON, c Content) error
 		}
 	}
 	pushoverConfig.Title = cmp.Or(pushoverConfig.Title, c.DefaultTitle)
-	if sendPushoverErr := SendPushover(ctx, pushoverConfig, c.Text[MessageFormatPlain]); sendPushoverErr != nil {
+	if sendPushoverErr := SendPushover(ctx, pushoverConfig, c.Text[MessageFormatPlain], c.Level); sendPushoverErr != nil {
 		return fmt.Errorf("failed to send Pushover notification: %w", sendPushoverErr)
 	}
 	return nil
@@ -241,7 +241,7 @@ func deliverGotify(ctx context.Context, config database.JSON, c Content) error {
 		return err
 	}
 	gotifyConfig.Title = cmp.Or(gotifyConfig.Title, c.DefaultTitle)
-	if sendGotifyErr := SendGotify(ctx, gotifyConfig, c.Text[MessageFormatPlain]); sendGotifyErr != nil {
+	if sendGotifyErr := SendGotify(ctx, gotifyConfig, c.Text[MessageFormatPlain], c.Level); sendGotifyErr != nil {
 		return fmt.Errorf("failed to send Gotify notification: %w", sendGotifyErr)
 	}
 	return nil

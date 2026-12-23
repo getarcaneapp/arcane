@@ -104,6 +104,7 @@ export interface NtfyFormValues extends BaseProviderFormValues {
 	clearPassword: boolean;
 	title: string;
 	priority: string;
+	autoPriority: boolean;
 	tags: string;
 	icon: string;
 	cache: boolean;
@@ -117,6 +118,7 @@ export interface PushoverFormValues extends BaseProviderFormValues {
 	user: string;
 	devices: string;
 	priority: number;
+	autoPriority: boolean;
 	title: string;
 }
 
@@ -126,6 +128,7 @@ export interface GotifyFormValues extends BaseProviderFormValues {
 	token: string;
 	path: string;
 	priority: number;
+	autoPriority: boolean;
 	title: string;
 	disableTls: boolean;
 	insecureSkipVerify: boolean;
@@ -471,6 +474,7 @@ export function ntfySettingsToFormValues(settings?: NotificationSettings): NtfyF
 		clearPassword: false,
 		title: getString(cfg, 'title'),
 		priority: getString(cfg, 'priority', 'default'),
+		autoPriority: getBoolean(cfg, 'autoPriority'),
 		tags: getStringArray(cfg, 'tags').join(', '),
 		icon: getString(cfg, 'icon'),
 		cache: getBoolean(cfg, 'cache', true),
@@ -490,6 +494,7 @@ export function pushoverSettingsToFormValues(settings?: NotificationSettings): P
 		user: getString(cfg, 'user'),
 		devices: getStringArray(cfg, 'devices').join(', '),
 		priority: Number(cfg['priority'] ?? 0),
+		autoPriority: getBoolean(cfg, 'autoPriority'),
 		title: getString(cfg, 'title'),
 		...eventFlagsToFormValues(events)
 	};
@@ -505,6 +510,7 @@ export function gotifySettingsToFormValues(settings?: NotificationSettings): Got
 		token: getString(cfg, 'token'),
 		path: getString(cfg, 'path'),
 		priority: Number(cfg['priority'] ?? 0),
+		autoPriority: getBoolean(cfg, 'autoPriority'),
 		title: getString(cfg, 'title'),
 		disableTls: getBoolean(cfg, 'disableTls', false),
 		insecureSkipVerify: getBoolean(cfg, 'insecureSkipVerify', false),
@@ -573,6 +579,7 @@ export function ntfyFormValuesToSettings(values: NtfyFormValues): NotificationSe
 			password: values.clearPassword ? null : values.password,
 			title: values.title,
 			priority: values.priority,
+			autoPriority: values.autoPriority,
 			tags: values.tags
 				.split(',')
 				.map((tag) => tag.trim())
@@ -599,6 +606,7 @@ export function pushoverFormValuesToSettings(values: PushoverFormValues): Notifi
 				.map((device) => device.trim())
 				.filter((device) => device.length > 0),
 			priority: values.priority,
+			autoPriority: values.autoPriority,
 			title: values.title,
 			events: formValuesToEventFlags(values)
 		}
@@ -615,6 +623,7 @@ export function gotifyFormValuesToSettings(values: GotifyFormValues): Notificati
 			token: values.token,
 			path: values.path,
 			priority: values.priority,
+			autoPriority: values.autoPriority,
 			title: values.title,
 			disableTls: values.disableTls,
 			insecureSkipVerify: values.insecureSkipVerify,
