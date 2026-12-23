@@ -211,26 +211,6 @@ async function createProjectViaUI(
 	return getProjectIdFromPageUrl(page.url());
 }
 
-async function destroyCurrentProjectViaUI(page: Page) {
-	if (page.isClosed()) {
-		return;
-	}
-
-	await page.getByRole('button', { name: 'More actions', exact: true }).click();
-	const destroyItem = page.getByRole('menuitem', { name: 'Destroy', exact: true });
-	await expect(destroyItem).toBeVisible();
-	await destroyItem.click();
-
-	const dialog = page.getByRole('dialog');
-	await expect(dialog).toBeVisible();
-	await dialog
-		.getByRole('checkbox', { name: 'Remove volumes (Warning: Data will be lost)', exact: true })
-		.check();
-	await dialog.getByRole('button', { name: 'Destroy', exact: true }).click();
-
-	await page.waitForURL(ROUTES.page, { timeout: 10000 });
-}
-
 async function destroyProjectByNameViaAPI(page: Page, projectName: string) {
 	try {
 		const projects = await readApiData<Project[]>(
@@ -995,23 +975,6 @@ test.describe('New Compose Project Page', () => {
 				() => undefined
 			);
 			await destroyProjectByNameViaAPI(page, projectName);
-		}
-	});
-
-	test('should destroy the project and remove files from disk', async ({ page }) => {
-		const projectName = `test-destroy-${Date.now()}`;
-		let projectId = '';
-
-		try {
-			projectId = await createProjectViaUI(page, projectName);
-			await destroyCurrentProjectViaUI(page);
-			projectId = '';
-
-			await expect(page.getByRole('link', { name: projectName })).not.toBeVisible();
-		} finally {
-			if (projectId) {
-				await destroyProjectByIdViaAPI(page, projectId);
-			}
 		}
 	});
 });

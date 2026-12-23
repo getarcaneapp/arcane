@@ -1,7 +1,6 @@
 import { expect, type APIRequestContext, type Page } from 'playwright/test';
 import { expect as vitestExpect } from 'vite-plus/test';
 import { ImageSummary, ImageUsageCounts } from 'types/image.type';
-import { NetworkUsageCounts } from 'types/networks.type';
 import { Project } from 'types/project.type';
 import { VolumeUsageCounts } from 'types/volumes.type';
 import { ApiKey } from 'types/api-key.type';
@@ -124,22 +123,6 @@ export async function fetchVolumeCountsWithRetry(
 			readCounts<VolumeUsageCounts>(
 				await page.request.get('/api/agents/0/volumes/counts'),
 				'Get volumes counts',
-				['inuse', 'unused', 'total']
-			),
-		maxRetries,
-		800
-	);
-}
-
-export async function fetchNetworksCountsWithRetry(
-	page: Page,
-	maxRetries = 3
-): Promise<NetworkUsageCounts> {
-	return retry(
-		async () =>
-			readCounts<NetworkUsageCounts>(
-				await page.request.get('/api/agents/0/networks/counts'),
-				'Get networks counts',
 				['inuse', 'unused', 'total']
 			),
 		maxRetries,
