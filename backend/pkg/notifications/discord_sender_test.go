@@ -22,7 +22,9 @@ func TestBuildDiscordURL(t *testing.T) {
 			check: func(url string) bool {
 				return assert.Contains(t, url, "discord://") &&
 					assert.Contains(t, url, "abcdefghijklmnopqrstuvwxyz0123456789") &&
-					assert.Contains(t, url, "@123456789012345678")
+					assert.Contains(t, url, "@123456789012345678") &&
+					assert.Contains(t, url, "splitlines=no") &&
+					assert.NotContains(t, url, "color")
 			},
 		},
 		{
