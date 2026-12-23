@@ -221,7 +221,7 @@ func ParseSigningKey(armored, passphrase string) (*openpgp.Entity, error) {
 	return nil, errors.New("signing key does not contain a private key")
 }
 
-func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth AuthConfig) (*WriteCheckout, error) {
+func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth AuthConfig, depth int) (*WriteCheckout, error) {
 	if strings.TrimSpace(branch) == "" {
 		return nil, errors.New("branch is required")
 	}
@@ -230,7 +230,7 @@ func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth 
 		return nil, err
 	}
 
-	repoPath, err := c.Clone(ctx, normalized, branch, auth, 0)
+	repoPath, err := c.Clone(ctx, normalized, branch, auth, depth)
 	if err == nil {
 		repo, openErr := git.PlainOpen(repoPath)
 		if openErr != nil {
@@ -498,10 +498,15 @@ func (c *Client) pushBranch(ctx context.Context, checkout *WriteCheckout, commit
 		return err
 	}
 	refName := plumbing.NewBranchReferenceName(checkout.Branch)
+	var lease *git.ForceWithLease
+	if checkout.BranchExists {
+		lease = &git.ForceWithLease{Hash: plumbing.NewHash(checkout.HeadCommit)}
+	}
 	pushOptions := &git.PushOptions{
-		RemoteName:    "origin",
-		RefSpecs:      []config.RefSpec{config.RefSpec(refName.String() + ":" + refName.String())},
-		ClientOptions: options,
+		RemoteName:     "origin",
+		RefSpecs:       []config.RefSpec{config.RefSpec(refName.String() + ":" + refName.String())},
+		ClientOptions:  options,
+		ForceWithLease: lease,
 	}
 	if pushContextErr := checkout.repo.PushContext(ctx, pushOptions); pushContextErr != nil && !errors.Is(pushContextErr, git.NoErrAlreadyUpToDate) {
 		if isPushRejected(pushContextErr) {
