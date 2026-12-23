@@ -146,13 +146,17 @@
 	const uploadImagesMutation = createMutation(() => ({
 		mutationKey: ['images', 'upload', uploadEnvironmentId],
 		mutationFn: async ({ files, requestedEnvId }: { files: File[]; requestedEnvId: string }) => {
+			const failedFiles: File[] = [];
 			for (const file of files) {
 				try {
 					const uploaded = await tryCatch(
 						imageService.uploadImage(file, requestedEnvId, (progress) => (uploadProgress = progress))
 					);
 					if (uploaded.error !== null) {
-						toast.error(m.images_upload_failed());
+						failedFiles.push(file);
+						toast.error(m.images_upload_failed(), {
+							description: `${file.name}: ${extractApiErrorMessage(uploaded.error)}`
+						});
 					} else {
 						toast.success(m.images_upload_success());
 					}
@@ -160,11 +164,13 @@
 					uploadProgress = null;
 				}
 			}
+			return failedFiles;
 		},
-		onSuccess: async (_data, { requestedEnvId }) => {
+		onSuccess: async (failedFiles, { requestedEnvId }) => {
 			if (environmentStore.shown.some((env) => env.id === requestedEnvId)) {
 				await queryClient.invalidateQueries({ queryKey: queryKeys.images.listPrefix(pageState.scope) });
-				uploadedFiles = [];
+				uploadedFiles = failedFiles;
+				if (failedFiles.length > 0) return;
 				pickedUploadEnvironmentId = '';
 				isUploadDialogOpen = false;
 			}
