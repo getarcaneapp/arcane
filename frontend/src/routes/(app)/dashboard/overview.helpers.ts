@@ -378,42 +378,44 @@ function eventMetadataText(value: unknown, fallback = ''): string {
 	return fallback;
 }
 
+function latestInstant(current: Temporal.Instant | undefined, candidate: Temporal.Instant): Temporal.Instant {
+	return !current || Temporal.Instant.compare(candidate, current) > 0 ? candidate : current;
+}
+
 function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant): AttentionItem[] {
 	const cutoff = now.subtract({ hours: CONTAINER_EVENT_WINDOW_HOURS });
 	const latest = new Map<string, EnvironmentEvent>();
 	const failures = new Map<string, number>();
-	const started = new Map<string, number>();
-	const deleted = new Map<string, number>();
+	const started = new Map<string, Temporal.Instant>();
+	const deleted = new Map<string, Temporal.Instant>();
 	for (const entry of events) {
 		const { event, at } = entry;
 		if (Temporal.Instant.compare(at, cutoff) < 0) continue;
 		const key = `${entry.environmentId}:${event.resourceId}`;
-		const atMs = at.epochMilliseconds;
 		if (event.type === 'container.delete') {
-			deleted.set(key, Math.max(deleted.get(key) ?? 0, atMs));
+			deleted.set(key, latestInstant(deleted.get(key), at));
 			continue;
 		}
 		if (event.type === 'container.start' || event.type === 'container.restart') {
-			started.set(key, Math.max(started.get(key) ?? 0, atMs));
+			started.set(key, latestInstant(started.get(key), at));
 			continue;
 		}
 		const failedExit = event.type === 'container.die' && eventMetadataText(event.metadata?.['exitCode'], '0') !== '0';
 		if (failedExit) failures.set(key, (failures.get(key) ?? 0) + 1);
 		if (!failedExit && event.type !== 'container.oom') continue;
 		const existing = latest.get(key);
-		if (!existing || existing.at.epochMilliseconds < atMs) {
+		if (!existing || Temporal.Instant.compare(existing.at, at) < 0) {
 			latest.set(key, entry);
 		}
 	}
-	const quietSince = now.subtract({ minutes: CONTAINER_RECOVERY_QUIET_MINUTES }).epochMilliseconds;
+	const quietSince = now.subtract({ minutes: CONTAINER_RECOVERY_QUIET_MINUTES });
 	const failing = [...latest.entries()]
 		.filter(([key, { at }]) => {
-			const failedAt = at.epochMilliseconds;
 			const deletedAt = deleted.get(key);
-			if (deletedAt !== undefined && deletedAt >= failedAt) return false;
-			const startedAt = started.get(key) ?? 0;
-			if (startedAt <= failedAt) return true;
-			return (failures.get(key) ?? 0) > 1 && startedAt > quietSince;
+			if (deletedAt !== undefined && Temporal.Instant.compare(deletedAt, at) >= 0) return false;
+			const startedAt = started.get(key);
+			if (startedAt === undefined || Temporal.Instant.compare(startedAt, at) <= 0) return true;
+			return (failures.get(key) ?? 0) > 1 && Temporal.Instant.compare(startedAt, quietSince) > 0;
 		})
 		.map(([key, entry]) => ({
 			key,
