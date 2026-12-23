@@ -3,7 +3,10 @@
 
 	import { cn } from '#lib/utils.js';
 
-	let { ref = $bindable(null), class: className, ...restProps }: TabsPrimitive.ContentProps = $props();
+	let { ref = $bindable(null), class: className, children, ...restProps }: TabsPrimitive.ContentProps = $props();
+
+	let opened = false;
+	const isOpened = (hidden: unknown) => (opened ||= !hidden);
 </script>
 
 <TabsPrimitive.Content
@@ -13,4 +16,10 @@
 		className
 	)}
 	{...restProps}
-/>
+>
+	{#snippet child({ props })}
+		<div {...props}>
+			{#if isOpened(props['hidden'])}{@render children?.()}{/if}
+		</div>
+	{/snippet}
+</TabsPrimitive.Content>

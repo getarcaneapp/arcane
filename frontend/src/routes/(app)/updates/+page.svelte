@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { watch } from 'runed';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -11,14 +12,16 @@
 	import { ActivityIcon, ContainersIcon, ProjectsIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { containerListQuery } from '#lib/query/containers.js';
+	import { containerListQuery, invalidateContainerUpdateQueries } from '#lib/query/containers.js';
 	import { updaterOverviewQuery } from '#lib/query/images.js';
 	import { projectListQuery } from '#lib/query/projects.js';
 	import { imageService } from '#lib/services/image-service.js';
+	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { ensureStandaloneContainerUpdatesFilter, ensureUpdatesFilter } from '#lib/utils/docker.js';
 	import {
 		actAcrossEnvironments,
@@ -64,6 +67,15 @@
 
 	const containers = $derived(containersQuery.data?.envId === scope ? containersQuery.data.value : null);
 	const projects = $derived(projectsQuery.data?.envId === scope ? projectsQuery.data.value : null);
+
+	const updateActivities = createContainerUpdateActivityTracker(
+		() => environmentStore.shown.map((env) => env.id),
+		() => void invalidateContainerUpdateQueries(queryClient, 'updates')
+	);
+	watch(
+		() => scope,
+		() => activityStore.subscribeActivities(updateActivities.observe)
+	);
 
 	// Ignoring a container changes its `autoUpdateEnabled` on every container
 	// response for this environment. The table refetches its own rows afterwards,
@@ -269,6 +281,7 @@
 								{containers}
 								bind:requestOptions={containerRequestOptions}
 								onAutoUpdateChanged={invalidateContainerQueries}
+								onActivityAccepted={updateActivities.accept}
 								onRetry={() => containersQuery.refetch()}
 							/>
 						{:else}
