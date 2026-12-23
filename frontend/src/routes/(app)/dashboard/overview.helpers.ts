@@ -378,10 +378,6 @@ function eventMetadataText(value: unknown, fallback = ''): string {
 	return fallback;
 }
 
-function latestInstant(current: Temporal.Instant | undefined, candidate: Temporal.Instant): Temporal.Instant {
-	return !current || Temporal.Instant.compare(candidate, current) > 0 ? candidate : current;
-}
-
 function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant): AttentionItem[] {
 	const cutoff = now.subtract({ hours: CONTAINER_EVENT_WINDOW_HOURS });
 	const latest = new Map<string, EnvironmentEvent>();
@@ -393,11 +389,13 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 		if (Temporal.Instant.compare(at, cutoff) < 0) continue;
 		const key = `${entry.environmentId}:${event.resourceId}`;
 		if (event.type === 'container.delete') {
-			deleted.set(key, latestInstant(deleted.get(key), at));
+			const previous = deleted.get(key);
+			if (!previous || Temporal.Instant.compare(at, previous) > 0) deleted.set(key, at);
 			continue;
 		}
 		if (event.type === 'container.start' || event.type === 'container.restart') {
-			started.set(key, latestInstant(started.get(key), at));
+			const previous = started.get(key);
+			if (!previous || Temporal.Instant.compare(at, previous) > 0) started.set(key, at);
 			continue;
 		}
 		const failedExit = event.type === 'container.die' && eventMetadataText(event.metadata?.['exitCode'], '0') !== '0';
