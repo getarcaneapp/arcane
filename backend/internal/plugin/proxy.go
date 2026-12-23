@@ -2,15 +2,20 @@ package plugin
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
 
 	kit "kit.getarcane.app"
@@ -20,17 +25,19 @@ import (
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/cookie"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ProxyOptions struct {
-		Auth        echo.MiddlewareFunc
-		CheckOrigin func(*http.Request) bool
+		Auth         echo.MiddlewareFunc
+		CheckOrigin  func(*http.Request) bool
+		SessionCheck middleware.SessionCheck
 	}
 	proxyRequest struct {
 		transport http.RoundTripper
-		user      *types.Actor
+		user      types.ActorProvider
 		prefix    string
 		path      string
 		rawPath   string
@@ -40,20 +47,9 @@ type (
 
 const socketName = "http.sock"
 
-func ProxyRoutes() []authz.PermissionRoute {
-	methods := []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
-	routes := make([]authz.PermissionRoute, 0, len(methods))
-	for _, method := range methods {
-		routes = append(routes, authz.PermissionRoute{
-			Method:     method,
-			Path:       "/plugins/:pluginId/*",
-			Permission: authz.PermPluginsExecute,
-		})
-	}
-	return routes
-}
-
-func (s *Service) RegisterProxy(group *echo.Group, opts ProxyOptions) {
+func (s *Service) RegisterProxy(api huma.API, opts ProxyOptions) {
+	// Embedded web apps load many files at once, so this is looser than Arcane's own anonymous endpoints.
+	allow := middleware.NewPerIPRateLimiter(1200, 300)
 	handle := func(c *echo.Context) error {
 		p := s.lookup(c.Param("pluginId"))
 		prefix := "/api/plugins/" + p.info.ID
@@ -63,40 +59,69 @@ func (s *Service) RegisterProxy(group *echo.Group, opts ProxyOptions) {
 		if transport == nil || !found || !rawFound {
 			return c.JSON(http.StatusNotFound, common.APIError{Code: common.APIErrorCodeNotFound, Message: errUnavailable.Error()})
 		}
-		request := proxyRequest{
-			transport: transport,
-			prefix:    prefix,
-			path:      path,
-			rawPath:   rawPath,
-			public:    publicPath(p.info.ApprovedRoutes, path),
+		// Browsers send cookies on cross-origin WebSocket handshakes, including those a plugin sets on public routes.
+		if httpx.IsWebSocketUpgradeRequest(c.Request()) && !opts.CheckOrigin(c.Request()) {
+			return c.JSON(http.StatusForbidden, common.APIError{Code: common.APIErrorCodeForbidden, Message: "Cross-origin request blocked"})
 		}
-		if request.public {
-			return request.forward(c)
+		if publicPath(p.info.ApprovedRoutes, rawPath) {
+			if !allow(c) {
+				return c.JSON(http.StatusTooManyRequests, common.APIError{Code: common.APIErrorCodeTooManyRequests, Message: "rate limit exceeded"})
+			}
+			return proxyRequest{
+				transport: transport,
+				prefix:    prefix,
+				path:      path,
+				rawPath:   rawPath,
+				public:    true,
+			}.forward(c)
 		}
 		return opts.Auth(func(c *echo.Context) error {
 			ps, _ := c.Get(string(middleware.ContextKeyUserPermissions)).(*authz.PermissionSet)
 			if !ps.Allows(authz.PermPluginsExecute, types.LocalDockerEnvironmentID) {
 				return c.JSON(http.StatusForbidden, common.APIError{Code: common.APIErrorCodeForbidden, Message: "permission denied: " + authz.PermPluginsExecute})
 			}
-			// Browsers send session cookies on cross-origin WebSocket handshakes.
-			if httpx.IsWebSocketUpgradeRequest(c.Request()) && !opts.CheckOrigin(c.Request()) {
-				return c.JSON(http.StatusForbidden, common.APIError{Code: common.APIErrorCodeForbidden, Message: "Cross-origin request blocked"})
+			if httpx.IsWebSocketUpgradeRequest(c.Request()) {
+				ctx, cancel := context.WithCancel(c.Request().Context())
+				defer cancel()
+				if sessionID, _ := c.Get(string(middleware.ContextKeyCurrentSessionID)).(string); sessionID != "" {
+					userID, _ := c.Get(string(middleware.ContextKeyUserID)).(string)
+					go ws.WatchAccess(ctx, cancel, func(checkCtx context.Context) error {
+						return opts.SessionCheck(checkCtx, userID, sessionID)
+					})
+				}
+				c.SetRequest(c.Request().WithContext(ctx))
 			}
-			if provider, ok := c.Get(string(middleware.ContextKeyCurrentUser)).(types.ActorProvider); ok {
-				request.user = provider.Actor()
-			}
-			return request.forward(c)
+			user, _ := c.Get(string(middleware.ContextKeyCurrentUser)).(types.ActorProvider)
+			return proxyRequest{
+				transport: transport,
+				user:      user,
+				prefix:    prefix,
+				path:      path,
+				rawPath:   rawPath,
+			}.forward(c)
 		})(c)
 	}
-	for _, route := range ProxyRoutes() {
-		group.Add(route.Method, route.Path, handle)
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		huma.Register(api, huma.Operation{
+			OperationID: "plugin-http-" + strings.ToLower(method),
+			Method:      method,
+			Path:        "/plugins/{pluginId}/*",
+			Summary:     "Forward a request to a plugin",
+			Tags:        []string{"Plugins"},
+			Hidden:      true,
+			Security:    []map[string][]string{},
+			// The handler checks access itself, because approved public routes need no login.
+			Metadata: map[string]any{authz.MetaAccess: authz.EndpointAccessPermission, authz.MetaRequiredPermission: authz.PermPluginsExecute},
+		}, middleware.EchoHandler(handle))
 	}
 }
 
-// A trailing slash covers everything below the path.
-func publicPath(routes []string, path string) bool {
+// A trailing slash covers everything below the path. The path stays escaped, because routers
+// such as http.ServeMux send /a%2Fb and /a/b to different handlers.
+func publicPath(routes []string, rawPath string) bool {
 	return slices.ContainsFunc(routes, func(route string) bool {
-		return path == route || (strings.HasSuffix(route, "/") && strings.HasPrefix(path, route))
+		route = (&url.URL{Path: route}).EscapedPath()
+		return rawPath == route || (strings.HasSuffix(route, "/") && strings.HasPrefix(rawPath, route))
 	})
 }
 
@@ -111,14 +136,25 @@ func (p installed) transport() http.RoundTripper {
 	return conn.http
 }
 
-func socketTransport(dir string) *http.Transport {
+// httpSocket returns nothing for plugins that do not serve HTTP on this host.
+func (s *Service) httpSocket(p installed) (*http.Transport, string, error) {
+	if !s.manager || !p.info.HTTP {
+		return nil, "", nil
+	}
+	path := filepath.Join(p.worker.dir, socketName)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, "", fmt.Errorf("remove old plugin socket: %w", err)
+	}
 	return &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return new(net.Dialer).DialContext(ctx, "unix", filepath.Join(dir, socketName))
+			return new(net.Dialer).DialContext(ctx, "unix", path)
 		},
 		DisableCompression:  true,
 		MaxIdleConnsPerHost: 32,
-	}
+		// Shorter than the plugin server's limit, so a request never reuses a connection being closed.
+		IdleConnTimeout:       time.Minute,
+		ResponseHeaderTimeout: 10 * time.Minute,
+	}, socketName, nil
 }
 
 func (r proxyRequest) forward(c *echo.Context) error {
@@ -152,8 +188,9 @@ func (r proxyRequest) forward(c *echo.Context) error {
 				}
 			}
 			if r.user != nil {
-				out.Header.Set("X-Arcane-User-Id", r.user.ID)
-				out.Header.Set("X-Arcane-Username", r.user.Username)
+				actor := r.user.Actor()
+				out.Header.Set("X-Arcane-User-Id", actor.ID)
+				out.Header.Set("X-Arcane-Username", actor.Username)
 			}
 			out.Header.Set("X-Forwarded-For", c.RealIP())
 			out.Header.Set("X-Forwarded-Host", pr.In.Host)
@@ -168,6 +205,12 @@ func (r proxyRequest) forward(c *echo.Context) error {
 				if !cookie.IsReserved(strings.TrimSpace(name)) {
 					resp.Header.Add("Set-Cookie", value)
 				}
+			}
+			// Plugins do not know their prefix. Only absolute URLs lead elsewhere.
+			location := resp.Header.Get("Location")
+			local := strings.HasPrefix(location, "/") && !strings.HasPrefix(location, "//")
+			if local && location != r.prefix && !strings.HasPrefix(location, r.prefix+"/") {
+				resp.Header.Set("Location", r.prefix+location)
 			}
 			return nil
 		},

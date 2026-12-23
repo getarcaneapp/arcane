@@ -133,21 +133,12 @@ func serve(p Plugin, hooks map[string]Handler) error {
 				Hook:    msg.Invoke.Hook,
 				Result:  make(map[string]any),
 			}
-			if p.HTTP != nil && msg.Socket != "" {
-				if err := p.HTTP(ctx, msg.Socket); err != nil {
+			// Setup can call Arcane, and only this reader delivers the replies.
+			workers.Go(func() {
+				if err := p.start(ctx, msg.Socket); err != nil && ctx.Err() == nil {
 					panic(err)
 				}
-			}
-			if err := stream.Send(Message{Kind: "ready"}); err != nil {
-				panic(err)
-			}
-			if p.Run != nil {
-				workers.Go(func() {
-					if err := p.Run(ctx); err != nil && ctx.Err() == nil {
-						panic(err)
-					}
-				})
-			}
+			})
 		case "invoke":
 			fn := p.Commands[msg.Invoke.Method]
 			if msg.Invoke.Hook != "" {
@@ -175,6 +166,21 @@ func serve(p Plugin, hooks map[string]Handler) error {
 	stop()
 	workers.Wait()
 	return err
+}
+
+func (p Plugin) start(ctx Context, socket string) error {
+	if p.HTTP != nil && socket != "" {
+		if err := p.HTTP(ctx, socket); err != nil {
+			return err
+		}
+	}
+	if err := ctx.session.stream.Send(Message{Kind: "ready"}); err != nil {
+		return err
+	}
+	if p.Run == nil {
+		return nil
+	}
+	return p.Run(ctx)
 }
 
 func (c Context) dispatch(fn Handler, msg Message) {

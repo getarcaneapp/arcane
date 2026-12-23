@@ -262,11 +262,11 @@ func newRouter(p RouterParams) *echo.Echo {
 		Deps:        p.HandlerDeps,
 		ManagerDeps: p.ManagerDeps,
 		Tunnel:      p.TunnelServer,
-	})
-
-	p.HandlerDeps.Plugin.RegisterProxy(apiGroup, pluginInternal.ProxyOptions{
-		Auth:        p.AuthMiddleware.WithAdminNotRequired().Add(),
-		CheckOrigin: httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
+		PluginProxy: pluginInternal.ProxyOptions{
+			Auth:         p.AuthMiddleware.WithAdminNotRequired().Add(),
+			CheckOrigin:  httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
+			SessionCheck: p.HandlerDeps.AuthService.CheckSessionActive,
+		},
 	})
 
 	permissionMatcher.CollectFromHumaAPI(humaAPI)

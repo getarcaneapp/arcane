@@ -29,6 +29,11 @@ type (
 		target  string
 		next    atomic.Uint64
 	}
+	pendingCall struct {
+		ctx     context.Context //nolint:containedctx // Streamed requests borrow the grants and lifetime of their invocation.
+		replies chan plugin.Message
+		allowed bool // Sign-in hooks cannot call Arcane.
+	}
 	connection struct {
 		command *exec.Cmd
 		input   io.WriteCloser
@@ -77,13 +82,9 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		name, _, _ := strings.Cut(entry, "=")
 		return !slices.Contains([]string{"PATH", "HOME", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"}, strings.ToUpper(name))
 	})
-	var transport *http.Transport
-	var socket string
-	if s.manager && p.info.HTTP {
-		transport, socket = socketTransport(w.dir), socketName
-		if removeErr := os.Remove(filepath.Join(w.dir, socketName)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			return fmt.Errorf("remove old plugin socket: %w", removeErr)
-		}
+	transport, socket, err := s.httpSocket(p)
+	if err != nil {
+		return err
 	}
 	output, sink := io.Pipe()
 	cmd := &exec.Cmd{
@@ -100,7 +101,12 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 	if err != nil {
 		return err
 	}
+	api, err := s.serveAPI(ctx, p)
+	if err != nil {
+		return fmt.Errorf("open plugin API socket: %w", err)
+	}
 	if startErr := cmd.Start(); startErr != nil {
+		_ = api.Close()
 		return fmt.Errorf("start plugin: %w", startErr)
 	}
 	ready := make(chan struct{}, 1)
@@ -137,7 +143,7 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 			default:
 				if value, ok := w.calls.Load(msg.ID); ok {
 					select {
-					case value.(chan plugin.Message) <- msg:
+					case value.(pendingCall).replies <- msg:
 					default:
 					}
 				}
@@ -146,6 +152,7 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		if readErr != nil {
 			_ = cmd.Process.Kill()
 		}
+		_ = api.Close()
 		_ = output.Close()
 		if waitErr := <-exited; waitErr != nil || readErr != nil {
 			slog.ErrorContext(s.deps.Context, "Plugin stopped", "pluginId", p.info.ID, "error", errors.Join(readErr, waitErr))
@@ -190,7 +197,7 @@ func (s *Service) execute(ctx context.Context, p installed, call plugin.Context,
 	}
 	id := w.next.Add(1)
 	replies := make(chan plugin.Message, 1)
-	w.calls.Store(id, replies)
+	w.calls.Store(id, pendingCall{ctx: ctx, replies: replies, allowed: call.Hook != signInHook})
 	defer w.calls.Delete(id)
 	if err := conn.send(ctx, plugin.Message{Kind: "invoke", ID: id, Invoke: &call}); err != nil {
 		return nil, common.Classify(common.ErrUnavailable, err)

@@ -23,7 +23,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	pluginInternal "getarcane.dev/arcane/v3/internal/plugin"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -186,7 +185,7 @@ func finishRouter(e *echo.Echo, apiGroup *echo.Group, p AgentRouterParams) *echo
 }
 
 func EchoRoutePermissions() []authz.PermissionRoute {
-	permissionRoutes := slices.Concat(api.SpecRoutes(), pluginInternal.ProxyRoutes())
+	permissionRoutes := api.SpecRoutes()
 	for _, route := range slices.Concat(tunnelRoutes(nil), ws.Routes()) {
 		permissionRoutes = append(permissionRoutes, route.PermissionRoute)
 	}

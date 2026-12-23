@@ -25,7 +25,15 @@ type (
 		Method          string         `json:"method"`
 	}
 
+	HookOptions struct {
+		// TimeoutSeconds replaces the default of 5 seconds, up to 1800.
+		TimeoutSeconds int `json:"timeoutSeconds,omitzero" yaml:"timeoutSeconds,omitempty"`
+		// Body adds the JSON request to Params["body"] of action hooks. Before hooks can change it with SetBody.
+		Body bool `json:"body,omitzero" yaml:"body,omitempty"`
+	}
+
 	Hooks struct {
+		Options                map[string]HookOptions // Hook name or cron expression to options.
 		BeforeContainerRestart Handler
 		On                     map[string]Handler // Hook name to callback, including event.* and action.after.*.
 		Schedules              map[string]Handler // Cron expression to callback.
@@ -55,12 +63,13 @@ type (
 
 	// Manifest is the metadata emitted by the executable before packaging.
 	Manifest struct {
-		Hooks      map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"`
-		Backend    string            `json:"backend" yaml:"backend"`
-		Plugin     `yaml:",inline"`
-		APIVersion int  `json:"apiVersion" yaml:"apiVersion"`
-		Worker     bool `json:"worker,omitempty" yaml:"worker,omitempty"`
-		HTTP       bool `json:"http,omitzero" yaml:"http,omitempty"`
+		Hooks       map[string]string      `json:"hooks,omitempty" yaml:"hooks,omitempty"`
+		HookOptions map[string]HookOptions `json:"hookOptions,omitempty" yaml:"hookOptions,omitempty"`
+		Backend     string                 `json:"backend" yaml:"backend"`
+		Plugin      `yaml:",inline"`
+		APIVersion  int  `json:"apiVersion" yaml:"apiVersion"`
+		Worker      bool `json:"worker,omitempty" yaml:"worker,omitempty"`
+		HTTP        bool `json:"http,omitzero" yaml:"http,omitempty"`
 	}
 )
 
@@ -72,6 +81,32 @@ func (c Context) Deny(reason string) error {
 	c.Result["deny"] = reason
 	return nil
 }
+
+// SetBody replaces the JSON request before Arcane validates and executes it.
+func (c Context) SetBody(body any) error {
+	if _, readable := c.Params["body"]; !readable || !strings.HasPrefix(c.Hook, "action.before.") {
+		return errors.New("changing the body requires a before hook with the Body option")
+	}
+	c.Result["body"] = body
+	return nil
+}
+
+// WithContext returns a copy that ends with ctx and keeps the same invocation.
+func (c Context) WithContext(ctx context.Context) Context {
+	//exhaustruct:enforce
+	return Context{
+		Context: ctx,
+		session: c.session,
+		Config:  c.Config,
+		Params:  c.Params,
+		Result:  c.Result,
+		Hook:    c.Hook,
+		Method:  c.Method,
+	}
+}
+
+// Invocation identifies this call when a plugin opens a streamed response.
+func (c Context) Invocation() uint64 { return c.session.id }
 
 // Register describes the plugin at build time and serves commands concurrently for the life of the plugin.
 func Register(p Plugin) {
@@ -104,9 +139,19 @@ func Register(p Plugin) {
 			permissions = append(slices.Clone(p.Permissions), "containers:restart")
 		}
 	}
+	options := maps.Clone(p.Hooks.Options)
 	for _, spec := range slices.Sorted(maps.Keys(p.Hooks.Schedules)) {
 		method := bind(spec, p.Hooks.Schedules[spec])
 		hooks["schedule."+method] = spec
+		if option, ok := options[spec]; ok {
+			delete(options, spec)
+			options["schedule."+method] = option
+		}
+	}
+	for name := range options {
+		if hooks[name] == "" {
+			panic("options for unknown hook: " + name)
+		}
 	}
 	for target, title := range p.Hooks.UI {
 		hooks["ui."+target] = title
@@ -149,12 +194,13 @@ func Register(p Plugin) {
 		}
 		if err := json.MarshalWrite(os.Stdout, Manifest{
 			//exhaustruct:enforce
-			Plugin:     normalized,
-			Hooks:      hooks,
-			Backend:    "native",
-			APIVersion: 1,
-			Worker:     p.Run != nil,
-			HTTP:       p.HTTP != nil,
+			Plugin:      normalized,
+			Hooks:       hooks,
+			HookOptions: options,
+			Backend:     "native",
+			APIVersion:  1,
+			Worker:      p.Run != nil,
+			HTTP:        p.HTTP != nil,
 		}, json.Deterministic(true)); err != nil {
 			panic(err)
 		}

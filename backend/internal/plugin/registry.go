@@ -78,20 +78,38 @@ func (s *Service) fetch(ctx context.Context, rawURL string, limit int64, timeout
 	return data, nil
 }
 
+// indexURL points a GitHub repository at the index attached to its latest release.
+func indexURL(location string) string {
+	target, err := url.Parse(location)
+	if err != nil || !slices.Contains([]string{"github.com", "www.github.com"}, strings.ToLower(target.Host)) {
+		return location
+	}
+	owner, name, _ := strings.Cut(strings.Trim(target.Path, "/"), "/")
+	name = strings.TrimSuffix(name, ".git")
+	if owner == "" || name == "" || strings.Contains(name, "/") {
+		return location
+	}
+	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/releases/latest/download/index.json"
+}
+
 func (s *Service) readRegistry(ctx context.Context, location string) (registry, error) {
-	data, err := s.fetch(ctx, location, maxRegistry, 15*time.Second)
+	index := indexURL(location)
+	data, err := s.fetch(ctx, index, maxRegistry, 15*time.Second)
+	if err != nil && index != location {
+		return registry{}, fmt.Errorf("cannot read index.json from the latest GitHub release: %w", err)
+	}
 	if err != nil {
 		return registry{}, err
 	}
-	var index registry
-	if parseErr := json.Unmarshal(data, &index, json.RejectUnknownMembers(true)); parseErr != nil {
+	var parsed registry
+	if parseErr := json.Unmarshal(data, &parsed, json.RejectUnknownMembers(true)); parseErr != nil {
 		return registry{}, fmt.Errorf("read plugin registry: %w", parseErr)
 	}
-	if strings.TrimSpace(index.Name) == "" || index.Plugins == nil {
+	if strings.TrimSpace(parsed.Name) == "" || parsed.Plugins == nil {
 		return registry{}, errors.New("registry requires a name and a plugins list")
 	}
-	seen := make(map[string]bool, len(index.Plugins))
-	for _, entry := range index.Plugins {
+	seen := make(map[string]bool, len(parsed.Plugins))
+	for _, entry := range parsed.Plugins {
 		if validationErr := entry.validate(); validationErr != nil {
 			return registry{}, fmt.Errorf("invalid registry plugin %s: %w", entry.ID, validationErr)
 		}
@@ -101,7 +119,7 @@ func (s *Service) readRegistry(ctx context.Context, location string) (registry, 
 		}
 		seen[entry.ID] = true
 	}
-	return index, nil
+	return parsed, nil
 }
 
 func (s *Service) changeRegistry(ctx context.Context, change registryChange) error {
@@ -242,7 +260,7 @@ func (s *Service) download(ctx context.Context, id string, opts installOptions) 
 		return bundle{}, common.Classify(common.ErrConflict, errors.New("registry release changed, refresh the store and review it again"))
 	}
 	entry := entries[index]
-	base, err := url.Parse(location)
+	base, err := url.Parse(indexURL(location))
 	if err != nil {
 		return bundle{}, err
 	}

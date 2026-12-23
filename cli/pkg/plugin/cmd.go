@@ -12,13 +12,19 @@ import (
 func Command() *cobra.Command {
 	var dest string
 	var targets []string
+	var index bool
 	cmd := &cobra.Command{Use: "plugin", Short: "Develop Arcane plugins"}
 	build := &cobra.Command{
 		Use:   "build [directory]",
 		Short: "Build a trusted Go plugin and run it locally to generate its manifest",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			path, err := plugin.Build(cmd.Context(), cmd.Flags().Arg(0), dest, targets)
+			path, err := plugin.Build(cmd.Context(), plugin.BuildOptions{
+				Dir:     cmd.Flags().Arg(0),
+				Archive: dest,
+				Targets: targets,
+				Index:   index,
+			})
 			if err != nil {
 				return err
 			}
@@ -31,6 +37,7 @@ func Command() *cobra.Command {
 	}
 	build.Flags().StringSliceVar(&targets, "target", nil, "Target os-arch (repeatable, defaults to all Arcane release platforms and this machine)")
 	build.Flags().StringVarP(&dest, "archive", "o", "", "ZIP path (default <plugin-id>.zip)")
+	build.Flags().BoolVar(&index, "index", false, "Also write index.json next to the ZIP. Attach both to a GitHub release to make the repository installable")
 	cmd.AddCommand(build)
 	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd

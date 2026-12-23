@@ -149,6 +149,9 @@
 					{#if backgroundHooks.some((name) => name.startsWith('action.before.'))}
 						<p class="pl-6 text-warning">{m.action_hook_warning()}</p>
 					{/if}
+					{#if Object.values(plugin.hookOptions ?? {}).some((option) => option.body)}
+						<p class="pl-6 text-warning">{m.action_body_warning()}</p>
+					{/if}
 					{#if allowBackground && plugin.backgroundChoices.length}
 						<fieldset class="space-y-2 pl-6">
 							<legend class="text-muted-foreground">{m.background_access()}</legend>

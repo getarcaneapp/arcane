@@ -23,6 +23,7 @@ export interface PluginInfo {
 	unsupportedPlatform?: string;
 	activities?: Record<string, string>;
 	hooks?: Record<string, string>;
+	hookOptions?: Record<string, { timeoutSeconds?: number; body?: boolean }>;
 	form?: PluginForm;
 	id: string;
 	distributed: boolean;
