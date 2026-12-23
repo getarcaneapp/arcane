@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"html"
 	"maps"
 	"slices"
 	"strings"
@@ -360,7 +361,9 @@ func (s *Service) Deployment(environmentName string, deployment types.Notificati
 	}
 	subject := notifications.BuildEmailSubject(environmentName, title+": "+deployment.Project)
 	return notifications.Content{
-		Text:         notifications.TextByFormat(func(notifications.MessageFormat) string { return text.String() }),
+		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
+			return kit.Ternary(format == notifications.MessageFormatHTML, html.EscapeString(text.String()), text.String())
+		}),
 		Title:        subject,
 		NtfyTitle:    title,
 		DefaultTitle: subject,
