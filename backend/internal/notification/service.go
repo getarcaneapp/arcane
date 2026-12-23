@@ -690,7 +690,7 @@ func (s *NotificationService) notifyEnabledProviders(
 	// A queued push counts as a delivery, so push-only setups still mark
 	// updates notified instead of re-sending them on every poll.
 	if sendPush {
-		enqueued, enqueueErr := s.apnsSvc.Enqueue(ctx, target.EnvironmentID, target.EnvironmentName, eventType, logRef, metadata)
+		enqueued, enqueueErr := s.apnsSvc.Enqueue(context.WithoutCancel(ctx), target.EnvironmentID, target.EnvironmentName, eventType, logRef, metadata)
 		if enqueueErr != nil {
 			slog.WarnContext(ctx, "Failed to enqueue mobile push notification", "error", enqueueErr)
 			if progress != nil {

@@ -1801,7 +1801,9 @@ func (s *UpdaterService) Notify(ctx context.Context, localNotification updater.N
 		buffer.Unlock()
 		return nil
 	}
-	return s.deps.Notifications.SendContainerUpdateNotification(ctx, notificationInternal.ContainerUpdateEvent{
+	notifyCtx, cancelNotify := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultHTTPClient)
+	defer cancelNotify()
+	return s.deps.Notifications.SendContainerUpdateNotification(notifyCtx, notificationInternal.ContainerUpdateEvent{
 		ContainerName: localNotification.ContainerName,
 		ImageRef:      localNotification.ImageRef,
 		OldDigest:     localNotification.OldImage,
