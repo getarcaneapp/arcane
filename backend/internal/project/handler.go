@@ -477,10 +477,7 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 				return h.projectService.RestartProject(runtimeCtx, projectID, input.Services, user)
 			},
 			Error: func(err error) error {
-				if errors.Is(err, common.ErrProjectArchived) {
-					return huma.Error400BadRequest(err.Error())
-				}
-				return huma.Error400BadRequest("Failed to restart project: " + err.Error())
+				return projectServicesHTTPError("Failed to restart project: ", err)
 			},
 		},
 		"updateservices": {
@@ -499,10 +496,7 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 				})
 			},
 			Error: func(err error) error {
-				if errors.Is(err, common.ErrProjectArchived) {
-					return huma.Error400BadRequest(err.Error())
-				}
-				return huma.Error400BadRequest("Failed to update project: " + err.Error())
+				return projectServicesHTTPError("Failed to update project: ", err)
 			},
 		},
 	}[input.Action]
@@ -990,6 +984,17 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 	activity.FlushWriter(activityWriter)
 	activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessComplete, nil)
 	return handlerutil.MessageOutput(cfg.SuccessMessage, activityID), nil
+}
+
+func projectServicesHTTPError(message string, err error) error {
+	if errors.Is(err, common.ErrProjectArchived) {
+		return huma.Error400BadRequest(err.Error())
+	}
+	status := common.ToAPIError(err).HTTPStatus()
+	if status == http.StatusInternalServerError {
+		status = http.StatusBadRequest
+	}
+	return huma.NewError(status, message+err.Error())
 }
 
 func (h *ProjectHandler) archiveProject(ctx context.Context, projectID string) (*handlerutil.Out[types.MessageResponse], error) {
