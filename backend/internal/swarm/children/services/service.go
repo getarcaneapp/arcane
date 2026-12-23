@@ -63,6 +63,7 @@ var servicePagination = pagination.Config[types.SwarmServiceSummary]{
 	},
 	SortBindings: []pagination.SortBinding[types.SwarmServiceSummary]{
 		{Key: "name", Fn: func(a, b types.SwarmServiceSummary) int { return strings.Compare(a.Name, b.Name) }},
+		{Key: "stackName", Fn: func(a, b types.SwarmServiceSummary) int { return strings.Compare(a.StackName, b.StackName) }},
 		{Key: "image", Fn: func(a, b types.SwarmServiceSummary) int { return strings.Compare(a.Image, b.Image) }},
 		{Key: "mode", Fn: func(a, b types.SwarmServiceSummary) int { return strings.Compare(a.Mode, b.Mode) }},
 		{Key: "replicas", Fn: func(a, b types.SwarmServiceSummary) int {

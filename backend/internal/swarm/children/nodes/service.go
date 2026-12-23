@@ -23,6 +23,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
+	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
@@ -840,6 +841,7 @@ func (s *Service) buildNodePaginationConfig() pagination.Config[types.SwarmNode]
 			{Key: "role", Fn: func(a, b types.SwarmNode) int { return strings.Compare(a.Role, b.Role) }},
 			{Key: "status", Fn: func(a, b types.SwarmNode) int { return strings.Compare(a.Status, b.Status) }},
 			{Key: "availability", Fn: func(a, b types.SwarmNode) int { return strings.Compare(a.Availability, b.Availability) }},
+			{Key: "engineVersion", Fn: func(a, b types.SwarmNode) int { return semver.Compare(a.EngineVersion, b.EngineVersion) }},
 			{Key: "created", Fn: func(a, b types.SwarmNode) int { return a.CreatedAt.Compare(b.CreatedAt) }},
 			{Key: "updated", Fn: func(a, b types.SwarmNode) int { return a.UpdatedAt.Compare(b.UpdatedAt) }},
 		},
