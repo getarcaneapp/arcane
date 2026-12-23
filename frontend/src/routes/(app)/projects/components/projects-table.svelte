@@ -13,6 +13,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import { PortBadge } from '#lib/components/badges/index.js';
 	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
@@ -51,7 +52,7 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
-	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
+	import { getStatusVariant, getThemedIconUrl, parseRuntimePorts } from '#lib/utils/docker.js';
 	import {
 		getProjectUpdateStatus,
 		getProjectUpdateText,
@@ -163,6 +164,14 @@
 		return project.status.toLowerCase() === 'unknown' && project.statusReason ? project.statusReason : undefined;
 	}
 
+	function getPublishedPorts(project: Project) {
+		return (project.runtimeServices ?? []).flatMap((service) =>
+			parseRuntimePorts(service.ports ?? [])
+				.filter((port) => port.publicPort)
+				.map((port) => ({ ...port, service: service.name }))
+		);
+	}
+
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
 	const canDeployProject = $derived(hasShownPermission('projects:deploy'));
 	const canDownProject = $derived(hasShownPermission('projects:down'));
@@ -231,6 +240,13 @@
 					sortable: false,
 					cell: UpdatesCell
 				},
+				{
+					id: 'ports',
+					accessorFn: (row) => row.runtimeServices?.flatMap((service) => service.ports ?? []) ?? [],
+					title: m.common_ports(),
+					sortable: false,
+					cell: PortsCell
+				},
 				{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
 				{ accessorKey: 'serviceCount', title: m.services(), sortable: true },
 				{ id: 'label', accessorFn: () => '', title: m.common_labels(), hidden: true }
@@ -244,6 +260,7 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'tags', label: m.common_tags(), defaultVisible: true },
 		{ id: 'updates', label: m.updates(), defaultVisible: true },
+		{ id: 'ports', label: m.common_ports(), defaultVisible: true },
 		{ id: 'serviceCount', label: m.services(), defaultVisible: true },
 		{ id: 'createdAt', label: m.common_created(), defaultVisible: true }
 	];
@@ -433,6 +450,10 @@
 	/>
 {/snippet}
 
+{#snippet PortsCell({ item }: { item: ProjectRow })}
+	<PortBadge ports={getPublishedPorts(item)} environmentId={item.environmentId} />
+{/snippet}
+
 {#snippet CreatedCell({ value }: { value: unknown })}
 	{#if value}{formatDateTimeShort(String(value))}{/if}
 {/snippet}
@@ -504,6 +525,14 @@
 				}),
 				component: ProviderField,
 				show: mobileFieldVisibility['provider'] ?? true
+			},
+			{
+				label: m.common_ports(),
+				type: 'component',
+				getValue: (item: ProjectRow) => ({ item }),
+				component: PortsCell,
+				layout: 'stacked' as const,
+				show: mobileFieldVisibility['ports'] ?? true
 			},
 			{
 				label: m.services(),

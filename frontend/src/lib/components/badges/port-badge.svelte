@@ -40,13 +40,14 @@
 	}));
 	const settings = $derived(isLocal ? settingsStore.resolved : settingsQuery.data);
 	const baseServerUrl = $derived(settings?.values.baseServerUrl ?? 'http://localhost');
-	type PortBadgePort = ContainerPort | ServicePort;
+	type PortBadgePort = (ContainerPort | ServicePort) & { service?: string };
 
 	type NormalizedPort = {
 		hostPort: string | null;
 		containerPort: string;
 		proto?: string;
 		ips: string[];
+		services: string[];
 		isPublished: boolean;
 	};
 
@@ -76,6 +77,7 @@
 			containerPort: getPrivatePort(p),
 			proto: getProto(p),
 			ips: [ip],
+			services: p.service ? [p.service] : [],
 			isPublished: hostPort !== null
 		};
 	}
@@ -87,7 +89,11 @@
 	// Bindings that differ only by host IP (e.g. 0.0.0.0 and ::) share one badge.
 	function uniquePorts(list: PortBadgePort[]): NormalizedPort[] {
 		return Array.from(Map.groupBy(list.map(normalize), portKey).values(), (group) =>
-			group.reduce((merged, n) => ({ ...merged, ips: [...new Set([...merged.ips, ...n.ips])] }))
+			group.reduce((merged, n) => ({
+				...merged,
+				ips: [...new Set([...merged.ips, ...n.ips])],
+				services: [...new Set([...merged.services, ...n.services])]
+			}))
 		).sort((a, b) => {
 			if (a.isPublished !== b.isPublished) {
 				return a.isPublished ? -1 : 1;
@@ -142,6 +148,9 @@
 					{/snippet}
 				</ArcaneTooltip.Trigger>
 				<ArcaneTooltip.Content>
+					{#if p.services.length > 0}
+						<p class="text-xs font-medium">{m.swarm_service()}: {p.services.join(', ')}</p>
+					{/if}
 					{#each p.ips as ip (ip)}
 						<p class="text-xs">
 							{m.published()}: {ip.includes(':') ? `[${ip}]` : ip}:{p.hostPort} → {p.containerPort}{p.proto ? `/${p.proto}` : ''}
