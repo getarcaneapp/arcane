@@ -5423,11 +5423,11 @@
   "local_plugins_still_available": "You can still upload a ZIP or install a local package.",
   "community_plugin_registry_hint": "Use this URL to add the Arcane community plugin registry.",
   "add_plugin_registry": "Add Plugin Registry",
-  "add_plugin_registry_description": "Enter the HTTPS address of a trusted plugin registry. Arcane checks its index before saving.",
+  "add_plugin_registry_description": "Enter the HTTPS address of a trusted plugin registry or a plugin's GitHub repository. Arcane checks its index before saving.",
   "enable_plugin_registry_description": "Show plugins from this registry in the store.",
   "search_plugins": "Search plugins…",
   "no_plugins_available": "No plugins available",
-  "add_registry_or_upload_zip": "Add or enable a registry, or upload a plugin ZIP.",
+  "add_registry_or_upload_zip": "Add a registry or GitHub repository, or upload a plugin ZIP.",
   "buildables_deprecated": "Buildables are deprecated. This image was built with {features}. Configure the corresponding plugins before rebuilding without ENABLED_FEATURES.",
   "sign_in_provider": "Sign-in provider",
   "use_for_sign_in": "Use {name} for sign-in",
@@ -5459,5 +5459,9 @@
   "review_update": "Review update",
   "update_everywhere": "Update everywhere",
   "installed_on": "Installed on",
-  "plugin_run_not_permitted": "You do not have permission to run this plugin."
+  "plugin_run_not_permitted": "You do not have permission to run this plugin.",
+  "http_routes": "HTTP routes",
+  "allow_access_without_an_arcane_login": "Allow access without an Arcane login",
+  "public_routes_warning": "Anyone who can reach Arcane can open these paths. The plugin must check who is calling.",
+  "action_body_warning": "This plugin can read and change request data, including secrets, for actions you grant."
 }

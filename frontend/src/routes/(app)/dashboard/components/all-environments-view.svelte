@@ -11,10 +11,12 @@
 	import { DataTableViewOptions } from '#lib/components/arcane-table/index.js';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
+	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { AddIcon, AlertIcon, InspectIcon, LayoutGridIcon, LayoutListIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -57,7 +59,6 @@
 		addDashboardWidget,
 		DASHBOARD_WIDGET_TYPES,
 		type DashboardWidget,
-		defaultDashboardLayout,
 		type EnvironmentsLayoutOptions,
 		MAX_DASHBOARD_WIDGETS,
 		resolveDashboardLayout,
@@ -221,10 +222,26 @@
 	let editingLayout = $state(false);
 	let draftLayout = $state.raw<DashboardWidget[]>([]);
 	let editBaselineLayout = $state.raw<DashboardWidget[]>([]);
+	const pluginHooks = usePluginHooks();
+	const pluginWidgets = $derived(
+		pluginHooks.at('dashboard.widget').map((entry) => ({ ...entry, id: `plugin:${entry.plugin.id}` }))
+	);
+	const availablePlugins = $derived(pluginHooks.pending ? undefined : pluginWidgets);
 	const savedLayout = $derived(
-		resolveDashboardLayout(userStore.current?.preferences?.dashboardLayout, environmentCards.length, environmentsLayout)
+		resolveDashboardLayout(
+			userStore.current?.preferences?.dashboardLayout,
+			environmentCards.length,
+			environmentsLayout,
+			availablePlugins
+		)
 	);
 	const layout = $derived(editingLayout ? draftLayout : savedLayout);
+	// Keeps the place of plugins that are unavailable or filtered out. Last, so the widget limit drops them first.
+	const unavailablePlugins = $derived(
+		(userStore.current?.preferences?.dashboardLayout ?? []).filter(
+			(widget) => widget.type === 'plugin' && !layout.some((entry) => entry.id === widget.id)
+		)
+	);
 	const hiddenWidgets = $derived(layout.filter((widget) => widget.hidden && !DASHBOARD_WIDGET_TYPES[widget.type].multi));
 	const widgetLimitReached = $derived(draftLayout.length >= MAX_DASHBOARD_WIDGETS);
 	let widgetSheet = $state<WidgetSheet>();
@@ -850,7 +867,7 @@
 							<DropdownMenu.Group>
 								{#each hiddenWidgets as widget (widget.id)}
 									<DropdownMenu.Item onclick={() => (draftLayout = showWidget(draftLayout, widget.id))}>
-										{DASHBOARD_WIDGET_TYPES[widget.type].label()}
+										{widget.title || DASHBOARD_WIDGET_TYPES[widget.type].label()}
 									</DropdownMenu.Item>
 								{/each}
 							</DropdownMenu.Group>
@@ -870,7 +887,8 @@
 					action="base"
 					icon={ResetIcon}
 					customLabel={m.reset_to_default()}
-					onclick={() => (draftLayout = defaultDashboardLayout(environmentCards.length, environmentsLayout))}
+					onclick={() =>
+						(draftLayout = resolveDashboardLayout(undefined, environmentCards.length, environmentsLayout, availablePlugins))}
 				/>
 				{#if layoutHasChanges}
 					<span class="mx-1 text-xs text-warning-foreground">{m.common_unsaved_changes()}</span>
@@ -889,7 +907,7 @@
 					class="min-w-20 gap-2"
 					disabled={!layoutHasChanges}
 					onClickPromise={async () => {
-						await saveUserPreferences({ dashboardLayout: draftLayout });
+						await saveUserPreferences({ dashboardLayout: [...draftLayout, ...unavailablePlugins] });
 						editingLayout = false;
 					}}
 				/>
@@ -1094,6 +1112,15 @@
 					loading={topNetworkQuery.isPending && loadableEnvironmentIds.size > 0}
 					failed={topNetworkQuery.isError}
 				/>
+			{:else if item.type === 'plugin'}
+				{const entry = $derived(pluginWidgets.find((widget) => widget.id === item.id))}
+				<DashboardPanel title={item.title || m.docker_info_plugins_section()}>
+					{#if entry}
+						<PluginFrame environments={entry.environments} plugin={entry.plugin} target={entry.target} />
+					{:else}
+						<p class="text-sm text-muted-foreground">{m.common_loading()}</p>
+					{/if}
+				</DashboardPanel>
 			{:else}
 				<CustomWidget widget={item} {environmentCard} />
 			{/if}
@@ -1125,7 +1152,7 @@
 			draftLayout = draftLayout.map((entry) => (entry.id === id ? { ...widget, id } : entry));
 			return;
 		}
-		await saveUserPreferences({ dashboardLayout: addDashboardWidget(draftLayout, widget) });
+		await saveUserPreferences({ dashboardLayout: [...addDashboardWidget(draftLayout, widget), ...unavailablePlugins] });
 		editBaselineLayout = savedLayout;
 		draftLayout = savedLayout;
 	}}

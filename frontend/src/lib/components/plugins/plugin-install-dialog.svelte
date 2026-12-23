@@ -26,12 +26,21 @@
 	const granted = $derived(plugin.sha256 ? plugin.backgroundPermissions : undefined);
 	let allowBackground = $derived(!!granted);
 	let background = $derived((granted ?? []).filter((name) => plugin.backgroundChoices.includes(name)));
+	let allowPublic = $derived(
+		plugin.publicRoutes.length > 0 && plugin.publicRoutes.every((route) => plugin.approvedRoutes.includes(route))
+	);
 	let result = $state<EnvironmentSyncStatus[]>();
 	async function install() {
 		if (!trustPlugin) return;
 		saving = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(pluginService.install(plugin, allowRoles, allowBackground ? background : undefined)),
+			result: await tryCatch(
+				pluginService.install(plugin, {
+					allowRoles,
+					publicRoutes: allowPublic ? plugin.publicRoutes : [],
+					backgroundPermissions: allowBackground ? background : undefined
+				})
+			),
 			message: m.podman_quadlet_install_failed({ name: plugin.name }),
 			setLoadingState: (loading) => (saving = loading),
 			onSuccess: async (agents) => {
@@ -124,19 +133,24 @@
 					</span>
 				</label>
 			{/if}
-			{#if (!plugin.enabled || updating) && (backgroundHooks.length || (plugin.worker && plugin.backgroundChoices.length))}
+			{#if (!plugin.enabled || updating) && (backgroundHooks.length || ((plugin.worker || plugin.http) && plugin.backgroundChoices.length))}
 				<div class="space-y-2">
 					<label class="flex cursor-pointer items-start gap-2">
 						<Checkbox class="mt-0.5" bind:checked={allowBackground} />
 						<span>
 							{m.allow_background_access_to_the_arcane_api()}
 							<span class="block text-muted-foreground">
-								{[...(plugin.worker ? [m.worker()] : []), ...backgroundHooks].join(', ')}
+								{[...(plugin.worker ? [m.worker()] : []), ...(plugin.http ? [m.http_routes()] : []), ...backgroundHooks].join(
+									', '
+								)}
 							</span>
 						</span>
 					</label>
 					{#if backgroundHooks.some((name) => name.startsWith('action.before.'))}
 						<p class="pl-6 text-warning">{m.action_hook_warning()}</p>
+					{/if}
+					{#if Object.values(plugin.hookOptions ?? {}).some((option) => option.body)}
+						<p class="pl-6 text-warning">{m.action_body_warning()}</p>
 					{/if}
 					{#if allowBackground && plugin.backgroundChoices.length}
 						<fieldset class="space-y-2 pl-6">
@@ -154,6 +168,20 @@
 							{/each}
 						</fieldset>
 					{/if}
+				</div>
+			{/if}
+			{#if (!plugin.enabled || updating) && plugin.publicRoutes.length}
+				<div class="space-y-2">
+					<label class="flex cursor-pointer items-start gap-2">
+						<Checkbox class="mt-0.5" bind:checked={allowPublic} />
+						<span>
+							{m.allow_access_without_an_arcane_login()}
+							<span class="block font-mono text-xs text-muted-foreground">
+								{plugin.publicRoutes.map((route) => `/api/plugins/${plugin.id}${route}`).join(', ')}
+							</span>
+						</span>
+					</label>
+					<p class="pl-6 text-warning">{m.public_routes_warning()}</p>
 				</div>
 			{/if}
 			<label class="flex cursor-pointer items-center gap-2 py-1 font-medium">

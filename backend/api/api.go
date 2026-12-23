@@ -101,6 +101,7 @@ type (
 		Deps        HandlerDeps
 		ManagerDeps ManagerHandlerDeps
 		Tunnel      *agent.TunnelServer
+		PluginProxy pluginInternal.ProxyOptions
 	}
 )
 

@@ -70,7 +70,13 @@
 	}
 	async function addRegistry({ url, enabled }: { url: string; enabled: boolean }) {
 		await pluginService.changeRegistry(url, 'add', enabled);
-		await client.invalidateQueries({ queryKey: key });
+		const { data } = await catalog.refetch();
+		const added = data?.plugins.filter((plugin) => plugin.registryUrl === url) ?? [];
+		const [plugin] = added;
+		if (added.length === 1 && plugin && !plugin.enabled && !plugin.unsupportedPlatform) {
+			adding = false;
+			reviewing = plugin;
+		}
 	}
 	async function change(url: string, action: 'enable' | 'disable' | 'remove') {
 		const pending = action === 'remove' ? busy.removing : busy.updating;

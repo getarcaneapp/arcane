@@ -25,8 +25,9 @@ import (
 )
 
 const (
-	signInHook  = "auth.signIn"
-	rolesPrefix = "plugin-roles:"
+	signInHook     = "auth.signIn"
+	rolesPrefix    = "plugin-roles:"
+	maxHookSeconds = 1800
 )
 
 func reserved(hooks map[string]string, method string) bool {
@@ -46,13 +47,21 @@ func (p installed) hook(name string) string {
 	if method, scheduled := strings.CutPrefix(name, "schedule."); scheduled {
 		return method
 	}
-	if strings.HasPrefix(name, "event.") {
-		return cmp.Or(hooks[name], hooks["event.*"])
+	return hooks[p.matchHook(name)]
+}
+
+// matchHook falls back to the wildcard hook that covers the name.
+func (p installed) matchHook(name string) string {
+	switch {
+	case p.info.Hooks[name] != "":
+		return name
+	case strings.HasPrefix(name, "event."):
+		return "event.*"
+	case strings.HasPrefix(name, "action."):
+		return name[:strings.LastIndexByte(name, '.')] + ".*"
+	default:
+		return name
 	}
-	if strings.HasPrefix(name, "action.") {
-		return cmp.Or(hooks[name], hooks[name[:strings.LastIndexByte(name, '.')]+".*"])
-	}
-	return hooks[name]
 }
 
 // Only the explicitly selected manager plugin receives this private input.
@@ -85,6 +94,11 @@ func (m manifest) checkGrants(settings pluginSettings) error {
 			return fmt.Errorf("invalid background permission %q", permission)
 		}
 	}
+	for _, route := range settings.PublicRoutes {
+		if !slices.Contains(m.PublicRoutes, route) {
+			return fmt.Errorf("invalid public route %q", route)
+		}
+	}
 	return nil
 }
 
@@ -109,6 +123,13 @@ func (m manifest) validateHooks() error {
 		}
 		if !plugin.ValidID.MatchString(value) || !validHook.MatchString(name) {
 			return fmt.Errorf("invalid plugin hook %q", name)
+		}
+	}
+	for name, option := range m.HookOptions {
+		action := strings.HasPrefix(name, "action.")
+		adjustable := action || strings.HasPrefix(name, "event.") || strings.HasPrefix(name, "schedule.")
+		if m.Hooks[name] == "" || !adjustable || option.TimeoutSeconds < 0 || option.TimeoutSeconds > maxHookSeconds || (option.Body && !action) {
+			return fmt.Errorf("invalid options for hook %q", name)
 		}
 	}
 	for _, method := range m.RBAC.Permissions {
@@ -391,7 +412,8 @@ func (s *Service) runHook(ctx context.Context, p installed, name string, params 
 	if name != signInHook {
 		ctx = s.backgroundContext(ctx, p)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	seconds := cmp.Or(p.info.HookOptions[p.matchHook(name)].TimeoutSeconds, 5)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 	defer cancel()
 	result, err := s.execute(ctx, p, plugin.Context{
 		Method: method,

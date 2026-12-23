@@ -107,6 +107,7 @@ func registerManagerRoutes(api huma.API, p SetupParams) {
 		SystemService:      p.Deps.System.Service(),
 	})
 	telemetryInternal.RegisterRoutes(api, telemetryInternal.NewService())
+	p.Deps.Plugin.RegisterProxy(api, p.PluginProxy)
 	p.ManagerDeps.Ldap.RegisterRoutes(api)
 	p.ManagerDeps.Scim.RegisterRoutes(api)
 	huma.Register(api, huma.Operation{

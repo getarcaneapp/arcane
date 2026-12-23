@@ -49,3 +49,6 @@ type (
 		Operation string            `json:"operation"`
 	}
 )
+
+// APISocket streams Arcane responses. It is relative to the directory a plugin starts in.
+const APISocket = "api.sock"

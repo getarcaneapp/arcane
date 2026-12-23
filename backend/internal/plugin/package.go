@@ -11,8 +11,10 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
 
@@ -51,6 +53,18 @@ func (m manifest) validate() error {
 			return fmt.Errorf("duplicate plugin permission %q", permission)
 		}
 		seen[permission] = true
+	}
+	if len(m.PublicRoutes) > 0 && !m.HTTP {
+		return errors.New("public routes require an HTTP handler")
+	}
+	for _, route := range m.PublicRoutes {
+		if !strings.HasPrefix(route, "/") || (route != "/" && path.Clean(route) != strings.TrimSuffix(route, "/")) {
+			return fmt.Errorf("invalid public route %q", route)
+		}
+	}
+	// These IDs would share paths with Arcane's own plugin endpoints.
+	if m.HTTP && slices.Contains([]string{"store", "signin"}, m.ID) {
+		return fmt.Errorf("plugin ID %q cannot serve HTTP", m.ID)
 	}
 	return m.validateHooks()
 }
@@ -285,6 +299,7 @@ func (s *Service) Import(data []byte) (types.PluginInfo, error) {
 	s.uploads[b.ID] = b
 	return b.info(pluginSettings{
 		BackgroundPermissions: item.info.BackgroundPermissions,
+		PublicRoutes:          item.info.ApprovedRoutes,
 		Distribute:            item.info.Distributed,
 		Enabled:               item.info.Enabled,
 	}, b.digest(), ""), nil
