@@ -20,9 +20,11 @@ import (
 	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/filemode"
+	"github.com/go-git/go-git/v6/plumbing/format/index"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/utils/convert"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -378,7 +380,7 @@ func (c *Client) CommitAndPush(ctx context.Context, checkout *WriteCheckout, req
 	if err != nil {
 		return "", false, fmt.Errorf("failed to open worktree: %w", err)
 	}
-	if stageCommitFilesErr := stageCommitFiles(ctx, checkout, worktree, req); stageCommitFilesErr != nil {
+	if stageCommitFilesErr := stageCommitFiles(ctx, checkout, req); stageCommitFilesErr != nil {
 		return "", false, stageCommitFilesErr
 	}
 
@@ -408,7 +410,15 @@ func (c *Client) CommitAndPush(ctx context.Context, checkout *WriteCheckout, req
 	return hash.String(), true, nil
 }
 
-func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *git.Worktree, req CommitRequest) error {
+func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, req CommitRequest) error {
+	cfg, configErr := checkout.repo.Config()
+	if configErr != nil {
+		return fmt.Errorf("failed to read repository config: %w", configErr)
+	}
+	idx, indexErr := checkout.repo.Storer.Index()
+	if indexErr != nil {
+		return fmt.Errorf("failed to read index: %w", indexErr)
+	}
 	for _, file := range req.Files {
 		if err := ValidatePath(checkout.RepoPath, file.Path); err != nil {
 			return err
@@ -421,37 +431,63 @@ func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *gi
 		if _, err := (acfs.Root{Path: checkout.RepoPath}).WriteFrom(ctx, logical, bytes.NewReader(file.Content), acfs.WriteFromOptions{Size: int64(len(file.Content)), Mode: mode}); err != nil {
 			return fmt.Errorf("failed to write %s: %w", file.Path, err)
 		}
-		if err := worktree.AddWithOptions(&git.AddOptions{Path: file.Path, SkipStatus: true}); err != nil {
+		blob := checkout.repo.Storer.NewEncodedObject()
+		blob.SetType(plumbing.BlobObject)
+		blobWriter, err := blob.Writer()
+		if err != nil {
 			return fmt.Errorf("failed to stage %s: %w", file.Path, err)
 		}
-	}
-	idx, indexErr := checkout.repo.Storer.Index()
-	if indexErr != nil {
-		return fmt.Errorf("failed to read index: %w", indexErr)
-	}
-	for _, file := range req.Files {
-		entry, entryErr := idx.Entry(filepath.ToSlash(file.Path))
-		if entryErr != nil {
-			return fmt.Errorf("failed to stage %s: %w", file.Path, entryErr)
+		var content io.Writer = blobWriter
+		if cfg.Core.AutoCRLF == "true" || cfg.Core.AutoCRLF == "input" {
+			stat, statErr := convert.GetStat(bytes.NewReader(file.Content))
+			if statErr != nil {
+				return fmt.Errorf("failed to stage %s: %w", file.Path, statErr)
+			}
+			if !stat.IsBinary() {
+				content = convert.NewLFWriter(blobWriter)
+			}
 		}
+		if _, writeErr := content.Write(file.Content); writeErr != nil {
+			return fmt.Errorf("failed to stage %s: %w", file.Path, writeErr)
+		}
+		if closeErr := blobWriter.Close(); closeErr != nil {
+			return fmt.Errorf("failed to stage %s: %w", file.Path, closeErr)
+		}
+		hash, err := checkout.repo.Storer.SetEncodedObject(blob)
+		if err != nil {
+			return fmt.Errorf("failed to stage %s: %w", file.Path, err)
+		}
+		entry, err := idx.Entry(file.Path)
+		if errors.Is(err, index.ErrEntryNotFound) {
+			entry, err = idx.Add(file.Path)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to stage %s: %w", file.Path, err)
+		}
+		entry.Hash = hash
+		entry.Size = uint32(len(file.Content))
 		entry.Mode = kit.Ternary(file.Executable, filemode.Executable, filemode.Regular)
-	}
-	if setIndexErr := checkout.repo.Storer.SetIndex(idx); setIndexErr != nil {
-		return fmt.Errorf("failed to write index: %w", setIndexErr)
 	}
 	for _, removed := range req.Remove {
 		if err := ValidatePath(checkout.RepoPath, removed); err != nil {
 			return err
 		}
-		if _, err := (acfs.Root{Path: checkout.RepoPath}).Stat(ctx, path.Join("/", filepath.ToSlash(removed)), acfs.StatOptions{}); err != nil {
+		logical := path.Join("/", filepath.ToSlash(removed))
+		if _, err := (acfs.Root{Path: checkout.RepoPath}).Stat(ctx, logical, acfs.StatOptions{}); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 			return fmt.Errorf("failed to inspect %s: %w", removed, err)
 		}
-		if _, err := worktree.Remove(removed); err != nil {
+		if _, err := idx.Remove(removed); err != nil {
 			return fmt.Errorf("failed to remove %s: %w", removed, err)
 		}
+		if err := (acfs.Root{Path: checkout.RepoPath}).Remove(ctx, logical); err != nil {
+			return fmt.Errorf("failed to remove %s: %w", removed, err)
+		}
+	}
+	if setIndexErr := checkout.repo.Storer.SetIndex(idx); setIndexErr != nil {
+		return fmt.Errorf("failed to write index: %w", setIndexErr)
 	}
 	return nil
 }
@@ -523,40 +559,71 @@ func (c *Client) DirectoryHistory(ctx context.Context, repoPath, directory strin
 		return nil, fmt.Errorf("failed to resolve head: %w", err)
 	}
 	prefix := directoryPrefix(directory)
-	iter, err := repo.Log(&git.LogOptions{From: head.Hash(), PathFilter: func(p string) bool { return strings.HasPrefix(p, prefix) }})
+	iter, err := repo.Log(&git.LogOptions{From: head.Hash()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to read history: %w", err)
 	}
 	defer iter.Close()
 
 	entries := make([]HistoryEntry, 0, max(limit, 0))
+	var commit *object.Commit
+	var directoryHash plumbing.Hash
 	for {
 		if errErr := ctx.Err(); errErr != nil {
 			return nil, errErr
 		}
-		commit, nextErr := iter.Next()
-		if nextErr != nil {
-			if errors.Is(nextErr, io.EOF) {
-				break
-			}
+		older, nextErr := iter.Next()
+		if nextErr != nil && !errors.Is(nextErr, io.EOF) {
 			return nil, fmt.Errorf("failed to iterate history: %w", nextErr)
 		}
-		changes, nextErr := commitChanges(ctx, commit, object.DefaultDiffTreeOptions)
-		if nextErr != nil {
-			return nil, nextErr
-		}
-		var files []string
-		for _, change := range changes {
-			if _, relative, ok := changePathInDirectory(change, prefix); ok {
-				files = append(files, relative)
+		var olderHash plumbing.Hash
+		if nextErr == nil {
+			var hashErr error
+			olderHash, hashErr = directoryTreeHash(older, prefix)
+			if hashErr != nil {
+				return nil, hashErr
 			}
 		}
-		entries = append(entries, historyEntry(commit, files))
-		if limit > 0 && len(entries) >= limit {
+		if commit != nil && directoryHash != olderHash {
+			changes, changesErr := commitChanges(ctx, commit, object.DefaultDiffTreeOptions)
+			if changesErr != nil {
+				return nil, changesErr
+			}
+			var files []string
+			for _, change := range changes {
+				if _, relative, ok := changePathInDirectory(change, prefix); ok {
+					files = append(files, relative)
+				}
+			}
+			entries = append(entries, historyEntry(commit, files))
+			if limit > 0 && len(entries) >= limit {
+				break
+			}
+		}
+		if nextErr != nil {
 			break
 		}
+		commit, directoryHash = older, olderHash
 	}
 	return entries, nil
+}
+
+func directoryTreeHash(commit *object.Commit, prefix string) (plumbing.Hash, error) {
+	tree, err := commit.Tree()
+	if err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("failed to load commit tree: %w", err)
+	}
+	if prefix == "" {
+		return tree.Hash, nil
+	}
+	entry, err := tree.FindEntry(strings.TrimSuffix(prefix, "/"))
+	if errors.Is(err, object.ErrEntryNotFound) || errors.Is(err, object.ErrDirectoryNotFound) {
+		return plumbing.ZeroHash, nil
+	}
+	if err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("failed to find directory in commit tree: %w", err)
+	}
+	return kit.Ternary(entry.Mode == filemode.Dir, entry.Hash, plumbing.ZeroHash), nil
 }
 
 func (c *Client) CommitDiff(ctx context.Context, repoPath, commitHash, directory string) (HistoryEntry, []FileDiff, error) {

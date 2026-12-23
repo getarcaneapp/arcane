@@ -107,6 +107,11 @@ export default defineConfig(({ command }) => ({
 							entriesAwareMergeThreshold: 50000
 						},
 						{
+							name: 'yaml',
+							test: /[\\/]node_modules[\\/]yaml[\\/]/,
+							priority: 1
+						},
+						{
 							name: 'root',
 							test: '/src/routes/+layout.'
 						},

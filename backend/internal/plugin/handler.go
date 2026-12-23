@@ -6,6 +6,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
@@ -29,7 +30,7 @@ type (
 	}
 	removeAgentInput struct {
 		PageInput
-		Digest string `query:"digest" required:"true"`
+		Digest []string `query:"digest" required:"true"`
 	}
 	deliveryInput struct {
 		ListInput
@@ -50,7 +51,16 @@ type (
 	}
 )
 
-func (h *handler) list(_ context.Context, _ *ListInput) (*handlerutil.Out[[]types.PluginInfo], error) {
+func (h *handler) list(ctx context.Context, _ *ListInput) (*handlerutil.Out[[]types.PluginInfo], error) {
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := httpx.CollectEnvironmentData(ctx, nil, func([]types.EnvironmentData[[]types.PluginInfo]) []types.PluginInfo {
+			return nil
+		})
+		if err != nil {
+			return nil, handlerutil.APIError(err)
+		}
+		return &handlerutil.Out[[]types.PluginInfo]{Body: body}, nil
+	}
 	return handlerutil.OK(h.service.List()), nil
 }
 
@@ -63,6 +73,15 @@ func (h *handler) page(_ context.Context, input *PageInput) (*handlerutil.Out[st
 }
 
 func (h *handler) call(ctx context.Context, input *callInput) (*handlerutil.Out[map[string]any], error) {
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := httpx.CollectEnvironmentData(ctx, nil, func([]types.EnvironmentData[map[string]any]) map[string]any {
+			return nil
+		})
+		if err != nil {
+			return nil, handlerutil.APIError(err)
+		}
+		return &handlerutil.Out[map[string]any]{Body: body}, nil
+	}
 	p := h.service.lookup(input.PluginID)
 	if reserved(p.info.Hooks, input.Method) {
 		return nil, handlerutil.APIError(errUnavailable)

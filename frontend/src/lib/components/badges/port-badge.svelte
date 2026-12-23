@@ -1,14 +1,18 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
 	import { mergeProps } from 'bits-ui';
 
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { badgeVariants } from '#lib/components/ui/badge/index.js';
-	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { environmentSettingsQuery } from '#lib/query/environments.js';
+	import settingsStore from '#lib/stores/config-store.svelte.js';
+	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerPort } from '#lib/types/container.js';
 	import type { ServicePort } from '#lib/types/project.js';
 	import { cn } from '#lib/utils.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { toPortHref } from '#lib/utils/navigation.js';
 
 	let {
@@ -29,8 +33,13 @@
 
 	let expanded = $state(false);
 
-	const environmentSettings = useEnvironmentSettings(() => environmentId);
-	const baseServerUrl = $derived(environmentSettings.current?.values.baseServerUrl ?? 'http://localhost');
+	const isLocal = $derived(environmentId === LOCAL_DOCKER_ENVIRONMENT_ID);
+	const settingsQuery = createQuery(() => ({
+		...environmentSettingsQuery(environmentId, hasPermission('environment-settings:read', environmentId)),
+		enabled: !isLocal
+	}));
+	const settings = $derived(isLocal ? settingsStore.resolved : settingsQuery.data);
+	const baseServerUrl = $derived(settings?.values.baseServerUrl ?? 'http://localhost');
 	type PortBadgePort = ContainerPort | ServicePort;
 
 	type NormalizedPort = {

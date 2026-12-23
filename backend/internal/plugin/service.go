@@ -55,10 +55,12 @@ type (
 		api     *authz.OperationRecorder
 
 		stops      map[string]func()
+		uploads    map[string]bundle
 		syncLocks  concurrency.KeyedMutex
 		registries []types.PluginRegistry
 		fleetMu    sync.RWMutex
 		mu         sync.RWMutex
+		storageMu  sync.RWMutex
 		installMu  sync.Mutex
 		manager    bool
 	}
@@ -71,6 +73,13 @@ type (
 		digest   string // Identifies the loaded package, even if its files change.
 		worker   *process
 		info     types.PluginInfo
+
+		allowRoles bool
+	}
+
+	pluginRole struct {
+		ID          string   `json:"id"`
+		Permissions []string `json:"permissions"`
 	}
 
 	manifest plugin.Package
@@ -78,6 +87,7 @@ type (
 
 const (
 	directory       = "data/plugins"
+	replacedPrefix  = ".replaced-"
 	currentPlatform = runtime.GOOS + "-" + runtime.GOARCH
 )
 
@@ -103,6 +113,7 @@ func NewService(p Params) (*Service, error) {
 		client:     client,
 		plugins:    make(map[string]installed),
 		stops:      make(map[string]func()),
+		uploads:    make(map[string]bundle),
 		manager:    !p.Config.AgentEnabled,
 		registries: doc.registries(),
 	}
@@ -124,6 +135,27 @@ func NewService(p Params) (*Service, error) {
 
 func (s *Service) discover(configured map[string]pluginSettings) {
 	ctx := s.deps.Context
+	for id, settings := range configured {
+		replaced := filepath.Join(directory, replacedPrefix+id)
+		if _, statErr := os.Lstat(replaced); !plugin.ValidID.MatchString(id) || statErr != nil {
+			continue
+		}
+		b, err := s.localBundle(id)
+		if err == nil {
+			_, err = s.load(b, settings)
+		}
+		if err == nil {
+			if removeErr := os.RemoveAll(replaced); removeErr != nil {
+				slog.WarnContext(ctx, "Old plugin files left behind after update", "pluginId", id, "path", replaced, "error", removeErr)
+			}
+			continue
+		}
+		if restoreErr := restoreReplaced(id); restoreErr != nil {
+			slog.ErrorContext(ctx, "Cannot restore plugin after an interrupted update", "pluginId", id, "error", restoreErr)
+			continue
+		}
+		slog.WarnContext(ctx, "Restored plugin after an interrupted update", "pluginId", id)
+	}
 	entries, err := os.ReadDir(directory)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.ErrorContext(ctx, "Cannot read plugins directory", "error", err)
@@ -144,13 +176,26 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 		settings := configured[id]
 		var digest string
 		if found[id] {
-			b, loadErr := localBundle(id)
+			b, loadErr := s.localBundle(id)
+			digest = b.fullDigest
 			if loadErr == nil {
 				digest = b.digest()
-				s.plugins[id], loadErr = s.load(b, settings)
+				if !s.manager {
+					if trimErr := b.trim(filepath.Join(directory, id)); trimErr != nil {
+						slog.WarnContext(ctx, "Cannot remove plugin files for other platforms", "pluginId", id, "error", trimErr)
+					}
+				}
+				//exhaustruct:enforce
+				s.plugins[id], loadErr = s.load(bundle{
+					files:      b.files,
+					fullDigest: digest,
+					manifest:   b.manifest,
+				}, settings)
 			}
 			if loadErr == nil {
-				s.registerRoles(s.plugins[id], settings)
+				if _, ok := configured[id]; ok {
+					s.registerRoles(s.plugins[id], settings, false)
+				}
 				continue
 			}
 			slog.WarnContext(ctx, "Plugin unavailable", "pluginId", id, "error", loadErr)
@@ -178,7 +223,7 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 		}
 	}
 	if !settings.Enabled {
-		return installed{info: info, delivery: body, digest: b.digest()}, nil
+		return installed{info: info, delivery: body, digest: b.digest(), allowRoles: settings.AllowRoles}, nil
 	}
 	if info.UnsupportedPlatform != "" {
 		return installed{}, errUnsupportedPlatform
@@ -186,21 +231,23 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	if err := m.checkGrants(settings); err != nil {
 		return installed{}, err
 	}
+	digest := b.digest()
 	prior := s.lookup(m.ID)
 	worker := prior.worker
 	// Running workers, jobs and event subscriptions keep the settings they started with.
-	if worker == nil || worker.current.Load() == nil || !prior.runsWith(settings) {
+	if worker == nil || worker.current.Load() == nil || prior.digest != digest || !prior.runsWith(settings) {
 		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{
 		//exhaustruct:enforce
-		info:     info,
-		html:     string(b.files[m.Frontend.Entry]),
-		digest:   b.digest(),
-		worker:   worker,
-		config:   settings.Config,
-		rbac:     m.RBAC,
-		delivery: body,
+		info:       info,
+		html:       string(b.files[m.Frontend.Entry]),
+		digest:     digest,
+		worker:     worker,
+		config:     settings.Config,
+		rbac:       m.RBAC,
+		delivery:   body,
+		allowRoles: settings.AllowRoles,
 	}, nil
 }
 

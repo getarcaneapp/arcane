@@ -1,5 +1,4 @@
 <script lang="ts">
-	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,12 +31,9 @@
 	<AllEnvironmentsView heroGreeting={dashboardHeroGreeting} />
 	{#if widgets.length}
 		<div class={['grid grid-cols-1 gap-4', widgets.length > 1 && 'lg:grid-cols-2']}>
-			{#each widgets as { environment, plugin, target, title } (`${environment.id}/${plugin.id}`)}
+			{#each widgets as { environments, plugin, target, title } (plugin.id)}
 				<DashboardPanel {title}>
-					{#snippet actions()}
-						<EnvironmentCell value={environment.id} />
-					{/snippet}
-					<PluginFrame envId={environment.id} {plugin} {target} />
+					<PluginFrame {environments} {plugin} {target} />
 				</DashboardPanel>
 			{/each}
 		</div>

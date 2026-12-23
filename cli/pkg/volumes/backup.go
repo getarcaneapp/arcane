@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -45,27 +46,23 @@ type (
 	}
 )
 
-var backupRef = cmdutil.ResourceRef[types.VolumeBackupEntry, types.VolumeBackupEntry]{
+var backupRef = cmdutil.ResourceRef[types.SystemVolumeBackupHistoryEntry, types.SystemVolumeBackupHistoryEntry]{
 	EnvironmentScoped: true, Singular: "backup", Plural: "backups", IDHint: "the backup ID", ListCmd: "arcane-cli volumes backups list <volume-name>",
-	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.VolumeBackupEntry, error) {
-		volumes, err := c.GetJSON[[]types.Volume](ctx, clitypes.Volumes(c.EnvID())+"?limit=-1")
+	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.SystemVolumeBackupHistoryEntry, error) {
+		history, err := c.GetJSON[[]types.SystemVolumeBackupHistoryEntry](ctx, cmdutil.AppendQuery(clitypes.Environment(c.EnvID())+"/backups/history", url.Values{
+			"search":       {identifier},
+			"resourceType": {"volume"},
+			"limit":        {"-1"},
+		}))
 		if err != nil {
 			return nil, err
 		}
-		var matches []types.VolumeBackupEntry
-		var failures []error
-		for _, item := range volumes.Data {
-			backups, listErr := c.GetJSON[[]types.VolumeBackupEntry](ctx, clitypes.VolumeBackups(c.EnvID(), item.Name)+"?limit=-1")
-			if listErr != nil {
-				failures = append(failures, fmt.Errorf("%s: %w", item.Name, listErr))
-				continue
-			}
-			matches = append(matches, slices.DeleteFunc(backups.Data, func(entry types.VolumeBackupEntry) bool { return entry.ID != identifier })...)
-		}
-		return matches, errors.Join(failures...)
+		return slices.DeleteFunc(history.Data, func(entry types.SystemVolumeBackupHistoryEntry) bool { return entry.ID != identifier }), nil
 	},
-	Label:   func(item types.VolumeBackupEntry) string { return item.VolumeName + " (" + item.ID + ")" },
-	Promote: func(item types.VolumeBackupEntry) *types.VolumeBackupEntry { return &item },
+	Label: func(item types.SystemVolumeBackupHistoryEntry) string {
+		return item.ResourceName + " (" + item.ID + ")"
+	},
+	Promote: func(item types.SystemVolumeBackupHistoryEntry) *types.SystemVolumeBackupHistoryEntry { return &item },
 }
 
 func newRenameCmd() *cobra.Command {

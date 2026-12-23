@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -28,6 +30,7 @@ type (
 		Version               string    `json:"version"`
 		SHA256                string    `json:"sha256,omitempty"`
 		Permissions           []string  `json:"permissions"`
+		Replaces              []string  `json:"replaces,omitempty"`
 		AllowRoles            bool      `json:"allowRoles"`
 		Disabled              bool      `json:"disabled,omitzero"`
 		Sync                  bool      `json:"sync,omitzero"`
@@ -59,21 +62,91 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 		return errUnavailable
 	case opts.Sync && !prior.info.Enabled:
 		return nil
-	case opts.SHA256 != "" && prior.info.ID != "":
+	case opts.SHA256 != "" && prior.info.ID != "" && (prior.info.Version == "" || prior.info.Version == opts.Version):
 		return common.Classify(common.ErrConflict, errors.New("plugin ID already in use, refresh the store"))
+	case opts.SHA256 != "" && opts.RegistryURL == "":
+		b = s.uploads[id]
+		if b.ID != id || b.digest() != opts.SHA256 {
+			return errPackageChanged
+		}
 	case opts.SHA256 != "":
 		b, err = s.download(ctx, id, opts)
 	case prior.info.Enabled && prior.delivery != nil:
 		return s.reload(ctx, id)
 	case prior.info.Available:
-		b, err = localBundle(id)
+		b, err = s.localBundle(id)
 	default:
 		return errUnavailable
 	}
 	if err != nil {
 		return err
 	}
+	if prior.info.ID != "" && (!s.manager || opts.SHA256 != "") {
+		return s.replace(ctx, b, opts)
+	}
 	return s.activate(ctx, b, opts)
+}
+
+func (s *Service) replace(ctx context.Context, b bundle, opts installOptions) error {
+	id := b.ID
+	old, err := s.localBundle(id)
+	switch {
+	case !s.manager && err == nil && old.digest() == b.digest():
+		return s.activate(ctx, b, opts)
+	case !s.manager && old.digest() != b.digest() && !slices.Contains(opts.Replaces, old.digest()):
+		return errDifferentPackage
+	case !s.manager && err != nil && old.fullDigest == "":
+		return errDifferentPackage
+	case s.manager && err != nil:
+		return err
+	}
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		return err
+	}
+	existing := doc.Plugins[id]
+	replaces := existing.Replaces
+	if digest := s.lookup(id).digest; s.manager && !slices.Contains(replaces, digest) {
+		replaces = append(replaces, digest)
+	}
+	//exhaustruct:enforce
+	settings := pluginSettings{
+		BackgroundPermissions: existing.BackgroundPermissions,
+		Config:                existing.Config,
+		Permissions:           existing.Permissions,
+		Replaces:              replaces,
+		Distribute:            existing.Distribute,
+		AllowRoles:            existing.AllowRoles,
+		Enabled:               existing.Enabled,
+	}
+	var node yaml.Node
+	if encodeErr := node.Dump(settings); encodeErr != nil {
+		return encodeErr
+	}
+	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
+		return fmt.Errorf("save plugin settings: %w", saveErr)
+	}
+	if writeErr := s.write(b, true); writeErr != nil {
+		return writeErr
+	}
+	err = s.activate(ctx, b, opts)
+	if err == nil {
+		replaced := filepath.Join(directory, replacedPrefix+id)
+		if removeErr := os.RemoveAll(replaced); removeErr != nil {
+			slog.WarnContext(ctx, "Old plugin files left behind after update", "pluginId", id, "path", replaced, "error", removeErr)
+		}
+		delete(s.uploads, id)
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	err = errors.Join(err, updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }), restoreReplaced(id))
+	if settings.Enabled {
+		err = errors.Join(err, s.start(ctx, old, settings, false))
+	} else {
+		err = errors.Join(err, s.replaceStopped(old, settings))
+	}
+	s.refreshSignInProvider(doc.SignInProvider)
+	return err
 }
 
 // reload applies the settings file without a restart and retries stopped workers. Callers hold installMu.
@@ -100,9 +173,30 @@ func (s *Service) reload(ctx context.Context, id string) error {
 			BackgroundPermissions: item.info.BackgroundPermissions,
 			Config:                settings.Config,
 			Permissions:           settings.Permissions,
+			Replaces:              settings.Replaces,
 			Distribute:            settings.Distribute,
 			AllowRoles:            settings.AllowRoles,
 			Enabled:               item.info.Enabled,
+		}
+	}
+	if s.manager && item.allowRoles && !settings.AllowRoles {
+		if syncErr := s.syncRoles(ctx, id, nil, false); syncErr != nil {
+			slog.WarnContext(ctx, "Cannot remove plugin roles", "pluginId", id, "error", syncErr)
+		} else {
+			//exhaustruct:enforce
+			item = installed{
+				rbac:       item.rbac,
+				delivery:   item.delivery,
+				config:     item.config,
+				html:       item.html,
+				digest:     item.digest,
+				worker:     item.worker,
+				info:       item.info,
+				allowRoles: false,
+			}
+			s.mu.Lock()
+			s.plugins[id] = item
+			s.mu.Unlock()
 		}
 	}
 	var rejected error
@@ -114,6 +208,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 				BackgroundPermissions: settings.BackgroundPermissions,
 				Config:                settings.Config,
 				Permissions:           settings.Permissions,
+				Replaces:              settings.Replaces,
 				Distribute:            settings.Distribute,
 				AllowRoles:            settings.AllowRoles,
 				Enabled:               false,
@@ -126,7 +221,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	if !settings.Enabled {
 		s.stopPlugin(ctx, item)
 	}
-	b, err := item.bundle()
+	b, err := s.bundle(item)
 	if err != nil {
 		return err
 	}
@@ -140,9 +235,9 @@ func (s *Service) reload(ctx context.Context, id string) error {
 }
 
 // bundle prefers the distributed package, so unreadable local files cannot keep stale grants or state on agents.
-func (p installed) bundle() (bundle, error) {
+func (s *Service) bundle(p installed) (bundle, error) {
 	if p.delivery == nil {
-		return localBundle(p.info.ID)
+		return s.localBundle(p.info.ID)
 	}
 	var pkg delivery
 	if err := json.Unmarshal(p.delivery, &pkg); err != nil {
@@ -206,7 +301,7 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 	if err != nil {
 		return common.Classify(common.ErrValidation, err)
 	}
-	if b.digest() != prior.digest {
+	if b.digest() != prior.digest && !slices.Contains(pkg.Options.Replaces, prior.digest) {
 		return errDifferentPackage
 	}
 	// Stop before anything that can fail. The manager retries until the change is saved.
@@ -221,6 +316,7 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 		BackgroundPermissions: existing.BackgroundPermissions,
 		Config:                existing.Config,
 		Permissions:           existing.Permissions,
+		Replaces:              existing.Replaces,
 		Distribute:            existing.Distribute,
 		AllowRoles:            existing.AllowRoles,
 		Enabled:               false,
@@ -238,16 +334,16 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) error {
 	id := b.ID
 	prior := s.lookup(id)
-	if prior.info.Enabled && s.manager {
+	if prior.info.Enabled && s.manager && opts.SHA256 == "" {
 		opts = installOptions{
 			Version:     prior.info.Version,
 			Permissions: prior.info.Permissions,
 		}
 	}
-	if !prior.info.Available || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
+	if (s.manager && !prior.info.Available) || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
 		return errPackageChanged
 	}
-	if prior.info.Enabled && !s.manager && prior.liveInfo().Available && prior.hasGrants(opts.BackgroundPermissions) {
+	if prior.info.Enabled && !s.manager && prior.digest == b.digest() && prior.liveInfo().Available && prior.hasGrants(opts.BackgroundPermissions) {
 		return nil
 	}
 	_, doc, err := readConfig[pluginSettings]()
@@ -257,12 +353,15 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	existing := doc.Plugins[id]
 	background, allowRoles := opts.BackgroundPermissions, opts.AllowRoles
 	if s.manager && prior.info.Enabled {
-		// Only an install of a disabled plugin asks the admin to choose these again.
-		background, allowRoles = existing.BackgroundPermissions, existing.AllowRoles
+		allowRoles = existing.AllowRoles
+		if opts.SHA256 == "" {
+			background = existing.BackgroundPermissions
+		}
 	}
 	settings := pluginSettings{
 		Config:                existing.Config,
 		Permissions:           opts.Permissions,
+		Replaces:              existing.Replaces,
 		AllowRoles:            s.manager && allowRoles,
 		Distribute:            s.manager,
 		Enabled:               true,
@@ -308,10 +407,15 @@ func (s *Service) start(ctx context.Context, b bundle, settings pluginSettings, 
 	}
 	apply()
 	if item.worker != prior.worker {
-		if prior.worker == nil {
-			s.registerRoles(item, settings)
+		updated := prior.digest != item.digest
+		hooksErr := s.startHooks(ctx, item)
+		if (updated && hooksErr == nil) || (!updated && prior.worker == nil) {
+			if s.manager {
+				s.deps.Roles.UnregisterPluginPermissions(id)
+			}
+			s.registerRoles(item, settings, save && prior.worker == nil)
 		}
-		return s.startHooks(ctx, item)
+		return hooksErr
 	}
 	return nil
 }
@@ -370,6 +474,7 @@ func (b bundle) delivery(settings pluginSettings) ([]byte, error) {
 			Version:               b.Version,
 			Permissions:           b.Permissions,
 			BackgroundPermissions: settings.BackgroundPermissions,
+			Replaces:              settings.Replaces,
 			Disabled:              !settings.Enabled,
 		},
 		Archive: data,

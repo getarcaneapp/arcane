@@ -11,10 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
 	"getarcane.dev/types/v3/plugin"
 )
@@ -40,7 +42,7 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 		case item.info.ID == "":
 			return nil, errUnavailable
 		default:
-			err = s.removeLocal(ctx, id, localRemoval, pendingRemoval{})
+			err = s.removeLocal(ctx, id, []string{localRemoval}, pendingRemoval{})
 		}
 		if err != nil {
 			return nil, err
@@ -61,8 +63,8 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 	}
 	// An offline agent may still have an earlier release of this plugin.
 	prior := doc.PendingRemovals[id]
-	digest := item.digest
-	if digest == "" {
+	digest := strings.Join(append([]string{item.digest}, doc.Plugins[id].Replaces...), ",")
+	if item.digest == "" {
 		// Agents need the digest to recognize their copies.
 		return nil, common.Classify(common.ErrConflict, errors.New("cannot read the plugin files on the manager, restore them and restart Arcane before uninstalling"))
 	}
@@ -82,7 +84,7 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 		}
 	}
 	removal := pendingRemoval{Digest: digest, Agents: pendingAgents, Previous: previous}
-	if removeErr := s.removeLocal(ctx, id, localRemoval, removal); removeErr != nil {
+	if removeErr := s.removeLocal(ctx, id, []string{localRemoval}, removal); removeErr != nil {
 		return nil, removeErr
 	}
 	return s.syncAgents(ctx, agents, func(envID string) error {
@@ -96,7 +98,9 @@ func (s *Service) removeRemote(ctx context.Context, envID, id, digest string) er
 	}
 	path := agentPlugins + "/" + id + "?digest=" + url.QueryEscape(digest)
 	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodDelete, path, nil, nil); err != nil {
-		return err
+		if statusErr, ok := errors.AsType[*agent.StatusError](err); !ok || statusErr.StatusCode != http.StatusConflict {
+			return err
+		}
 	}
 	if digest == localRemoval {
 		return nil
@@ -118,7 +122,7 @@ func (s *Service) removeRemote(ctx context.Context, envID, id, digest string) er
 	})
 }
 
-func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pendingRemoval) error {
+func (s *Service) removeLocal(ctx context.Context, id string, digests []string, pending pendingRemoval) error {
 	s.installMu.Lock()
 	defer s.installMu.Unlock()
 	if !plugin.ValidID.MatchString(id) {
@@ -129,21 +133,29 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 		return nil
 	}
 	// A delayed fleet removal must never delete a different package installed under the same ID.
-	if digest != localRemoval {
+	if !slices.Contains(digests, localRemoval) {
 		_, statErr := os.Lstat(filepath.Join(directory, id))
 		missing := errors.Is(statErr, fs.ErrNotExist)
-		b, err := localBundle(id)
+		b, err := s.localBundle(id)
 		switch {
 		case missing, errors.Is(err, fs.ErrPermission):
 			// Missing or unreadable files must not keep the loaded package running.
-		case err != nil:
+		case err != nil && b.fullDigest == "":
 			return err
-		case b.digest() != digest:
+		case !slices.Contains(digests, b.digest()):
 			return errDifferentPackage
 		}
 		// Without a directory or a loaded package, only settings are left to remove.
-		if item.digest != digest && (!missing || item.digest != "") {
+		if !slices.Contains(digests, item.digest) && (!missing || item.digest != "") {
 			return errDifferentPackage
+		}
+	}
+	if s.manager {
+		if _, _, err := readConfig[yaml.Node](); err != nil {
+			return err
+		}
+		if err := s.syncRoles(ctx, id, map[string][]string{}, false); err != nil {
+			return fmt.Errorf("remove plugin roles: %w", err)
 		}
 	}
 	if err := updateConfig(func(doc *document[yaml.Node]) {
@@ -160,21 +172,36 @@ func (s *Service) removeLocal(ctx context.Context, id, digest string, pending pe
 	}); err != nil {
 		return fmt.Errorf("save plugin settings: %w", err)
 	}
+	if s.manager {
+		if err := s.deps.KV.Delete(ctx, rolesPrefix+id); err != nil {
+			return fmt.Errorf("remove plugin role records: %w", err)
+		}
+	}
 	if active := s.deps.Config.SignInProvider.Load(); active != nil && *active == id {
 		s.deps.Config.SignInProvider.Store(nil)
 	}
 	s.mu.Lock()
 	delete(s.plugins, id)
 	s.mu.Unlock()
+	delete(s.uploads, id)
 	s.stopPlugin(ctx, item)
 	if s.manager && len(item.rbac.Permissions) > 0 {
 		s.deps.Roles.UnregisterPluginPermissions(id)
 	}
-	if err := removeFiles(ctx, id); err != nil {
+	s.storageMu.Lock()
+	stored, err := s.deps.KV.ListByPrefix(ctx, "plugin:"+id+":")
+	for _, entry := range stored {
+		err = errors.Join(err, s.deps.KV.Delete(ctx, entry.Key))
+	}
+	s.storageMu.Unlock()
+	if err == nil {
+		err = removeFiles(ctx, id)
+	}
+	if err != nil {
 		s.mu.Lock()
-		s.plugins[id] = installed{info: types.PluginInfo{ID: id, Name: id}, digest: item.digest}
+		s.plugins[id] = installed{info: types.PluginInfo{ID: id, Name: id, Distributed: item.info.Distributed}, digest: item.digest}
 		s.mu.Unlock()
-		return fmt.Errorf("remove plugin files: %w", err)
+		return fmt.Errorf("remove plugin files and stored data: %w", err)
 	}
 	return nil
 }

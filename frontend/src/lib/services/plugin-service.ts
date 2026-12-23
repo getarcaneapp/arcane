@@ -1,7 +1,7 @@
 import type { EnvironmentSyncStatus } from '#lib/types/env.js';
 import type { PluginInfo, PluginStore } from '#lib/types/plugin.js';
 
-import BaseAPIService from './api-service';
+import BaseAPIService, { type APIRequestConfig } from './api-service';
 
 class PluginService extends BaseAPIService {
 	setSignInProvider(id: string) {
@@ -30,7 +30,7 @@ class PluginService extends BaseAPIService {
 				sha256: plugin.sha256,
 				registryUrl: plugin.registryUrl,
 				allowRoles,
-				sync: plugin.distributed && plugin.enabled,
+				sync: plugin.distributed && plugin.enabled && !plugin.sha256,
 				backgroundPermissions
 			})
 		);
@@ -44,17 +44,17 @@ class PluginService extends BaseAPIService {
 		);
 	}
 
-	list(envId: string) {
-		return this.handleResponse<PluginInfo[]>(this.api.get(`/agents/${envId}/plugins`));
+	list(scope: string, config?: APIRequestConfig) {
+		return this.handleResponse<PluginInfo[]>(this.api.get(`/agents/${scope}/plugins`, config));
 	}
 
 	page(envId: string, id: string) {
 		return this.handleResponse<string>(this.api.get(`/agents/${envId}/plugins/${encodeURIComponent(id)}/page`));
 	}
 
-	call(envId: string, id: string, method: string, params: Record<string, unknown>) {
+	call(scope: string, id: string, method: string, params: Record<string, unknown>, config?: APIRequestConfig) {
 		return this.handleResponse<Record<string, unknown>>(
-			this.api.post(`/agents/${envId}/plugins/${encodeURIComponent(id)}/api/${encodeURIComponent(method)}`, params)
+			this.api.post(`/agents/${scope}/plugins/${encodeURIComponent(id)}/api/${encodeURIComponent(method)}`, params, config)
 		);
 	}
 }

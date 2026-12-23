@@ -86,7 +86,8 @@ type (
 )
 
 const (
-	swarmNodeIdentityProbeConcurrency = 5
+	swarmNodeIdentityProbeConcurrency = 32
+	swarmJoinConcurrency              = 5
 	swarmNodeIdentityCacheTTL         = 30 * time.Second
 )
 
@@ -562,7 +563,7 @@ func (s *Service) JoinEnvironments(ctx context.Context, managerEnvironmentID str
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(swarmNodeIdentityProbeConcurrency)
+	group.SetLimit(swarmJoinConcurrency)
 	for index, target := range request.Targets {
 		if target.Role != types.SwarmJoinEnvironmentRoleWorker {
 			continue

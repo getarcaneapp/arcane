@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 type (
@@ -87,15 +88,33 @@ func (a Package) Read(source, binaries fs.FS, data []byte) (Files, error) {
 }
 
 func (files Files) Archive() ([]byte, error) {
+	names := slices.Sorted(maps.Keys(files))
+	parts := make([]bytes.Buffer, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for index, name := range names {
+		wg.Go(func() {
+			part := zip.NewWriter(&parts[index])
+			entry, err := part.Create(name)
+			if err == nil {
+				_, err = entry.Write(files[name])
+			}
+			errs[index] = errors.Join(err, part.Close())
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
 	writer := zip.NewWriter(&buf)
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		entry, createErr := writer.Create(name)
-		if createErr != nil {
-			return nil, createErr
+	for index := range parts {
+		part, readErr := zip.NewReader(bytes.NewReader(parts[index].Bytes()), int64(parts[index].Len()))
+		if readErr != nil {
+			return nil, readErr
 		}
-		if _, writeErr := entry.Write(files[name]); writeErr != nil {
-			return nil, writeErr
+		if copyErr := writer.Copy(part.File[0]); copyErr != nil {
+			return nil, copyErr
 		}
 	}
 	if closeErr := writer.Close(); closeErr != nil {

@@ -118,6 +118,7 @@ func TestPermissionMatcherCollectsEnvironmentAggregation(t *testing.T) {
 	aggregate := map[string]any{MetaRequiredPermission: "containers:list", MetaEnvironmentAggregate: true}
 	huma.Register(api, huma.Operation{OperationID: "list", Method: http.MethodGet, Path: "/agents/{id}/containers", Metadata: aggregate}, handler)
 	huma.Register(api, huma.Operation{OperationID: "create", Method: http.MethodPost, Path: "/agents/{id}/projects", Metadata: aggregate}, handler)
+	huma.Register(api, huma.Operation{OperationID: "call", Method: http.MethodPost, Path: "/agents/{id}/plugins/{pluginId}/api/{method}", Metadata: aggregate}, handler)
 	huma.Register(api, huma.Operation{
 		OperationID: "images",
 		Method:      http.MethodGet,
@@ -130,6 +131,7 @@ func TestPermissionMatcherCollectsEnvironmentAggregation(t *testing.T) {
 
 	require.True(t, m.SupportsEnvironmentAggregation(http.MethodGet, "/containers"))
 	require.True(t, m.SupportsEnvironmentAggregation(http.MethodPost, "/projects"), "non-GET operations aggregate when they opt in")
+	require.True(t, m.SupportsEnvironmentAggregation(http.MethodPost, "/plugins/storage/api/scan"), "path parameters match any value")
 	require.False(t, m.SupportsEnvironmentAggregation(http.MethodGet, "/images"), "operations must opt in")
 	require.False(t, m.SupportsEnvironmentAggregation(http.MethodGet, "/containers/abc"), "suffix must match exactly")
 	perm, ok := m.Lookup(http.MethodGet, "/containers", nil).Get()

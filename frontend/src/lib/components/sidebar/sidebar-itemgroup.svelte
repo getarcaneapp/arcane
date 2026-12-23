@@ -2,7 +2,6 @@
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
-	import { SvelteURL } from 'svelte/reactivity';
 
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
@@ -37,12 +36,7 @@
 	const sidebar = useSidebar();
 
 	function isCurrentPage(url: string): boolean {
-		if (!url.includes('?')) return page.url.pathname === url;
-		const link = new SvelteURL(url, page.url.href);
-		return (
-			page.url.pathname === link.pathname &&
-			[...link.searchParams].every(([key, value]) => page.url.searchParams.get(key) === value)
-		);
+		return page.url.pathname === url;
 	}
 
 	function isActiveItem({ url, exact }: { url: string; exact?: boolean }): boolean {

@@ -22,8 +22,10 @@
 	const activities = $derived(Object.values(plugin.activities ?? {}));
 	const hooks = $derived(Object.keys(plugin.hooks ?? {}));
 	const backgroundHooks = $derived(hooks.filter((name) => name !== 'auth.signIn' && !name.startsWith('ui.')));
-	let allowBackground = $state(false);
-	let background = $state<string[]>([]);
+	const updating = $derived(plugin.enabled && !!plugin.sha256);
+	const granted = $derived(plugin.sha256 ? plugin.backgroundPermissions : undefined);
+	let allowBackground = $derived(!!granted);
+	let background = $derived((granted ?? []).filter((name) => plugin.backgroundChoices.includes(name)));
 	let result = $state<EnvironmentSyncStatus[]>();
 	async function install() {
 		if (!trustPlugin) return;
@@ -122,7 +124,7 @@
 					</span>
 				</label>
 			{/if}
-			{#if !plugin.enabled && (backgroundHooks.length || (plugin.worker && plugin.backgroundChoices.length))}
+			{#if (!plugin.enabled || updating) && (backgroundHooks.length || (plugin.worker && plugin.backgroundChoices.length))}
 				<div class="space-y-2">
 					<label class="flex cursor-pointer items-start gap-2">
 						<Checkbox class="mt-0.5" bind:checked={allowBackground} />
@@ -167,7 +169,13 @@
 				<Button variant="outline" onclick={onClose} disabled={saving}>{m.common_cancel()}</Button>
 				<Button onclick={install} disabled={!trustPlugin || saving}>
 					{#if saving}<Spinner class="size-4" />{/if}
-					{plugin.distributed && plugin.enabled ? m.sync_to_all_agents() : m.install_everywhere()}
+					{#if updating}
+						{m.update_everywhere()}
+					{:else if plugin.distributed && plugin.enabled}
+						{m.sync_to_all_agents()}
+					{:else}
+						{m.install_everywhere()}
+					{/if}
 				</Button>
 			</div>
 		{/if}

@@ -218,18 +218,24 @@ func (s *Service) target(ctx context.Context, id string) (*target, error) {
 		return nil, common.Classify(common.ErrValidation, fmt.Errorf("invalid registry URL %q: %w", reg.URL, err))
 	}
 
+	options := append([]remote.Option{
+		remote.WithContext(ctx),
+		remote.WithAuth(kit.Ternary(credential == nil,
+			authn.Anonymous,
+			authn.FromConfig(authn.AuthConfig{Username: kit.FromPtr(credential).Username, Password: kit.FromPtr(credential).Token}),
+		)),
+	}, kit.Ternary(s.transport != nil, []remote.Option{remote.WithTransport(s.transport)}, nil)...)
+	puller, err := remote.NewPuller(options...)
+	if err != nil {
+		return nil, fmt.Errorf("configure registry client: %w", err)
+	}
+
 	return &target{
 		registry:    registryName,
 		prefix:      prefix,
 		cacheKey:    fmt.Sprintf("%s\x00%s\x00%s\x00%t", id, reg.URL, reg.Username, reg.Insecure),
 		nameOptions: nameOptions,
-		options: append([]remote.Option{
-			remote.WithContext(ctx),
-			remote.WithAuth(kit.Ternary(credential == nil,
-				authn.Anonymous,
-				authn.FromConfig(authn.AuthConfig{Username: kit.FromPtr(credential).Username, Password: kit.FromPtr(credential).Token}),
-			)),
-		}, kit.Ternary(s.transport != nil, []remote.Option{remote.WithTransport(s.transport)}, nil)...),
+		options:     append(options, remote.Reuse(puller)),
 	}, nil
 }
 

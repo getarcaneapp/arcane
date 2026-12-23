@@ -63,6 +63,11 @@
 	const current = $derived(Math.min(page, pages));
 	const rows = $derived(filtered.slice((current - 1) * limit, current * limit));
 
+	function reviewLabel(plugin: PluginInfo) {
+		if (!plugin.enabled) return m.review_install();
+		if (plugin.sha256) return m.review_update();
+		return plugin.distributed ? m.sync_to_all_agents() : m.review_install();
+	}
 	async function addRegistry({ url, enabled }: { url: string; enabled: boolean }) {
 		await pluginService.changeRegistry(url, 'add', enabled);
 		await client.invalidateQueries({ queryKey: key });
@@ -96,7 +101,7 @@
 			message: m.failed_to_import_the_plugin(),
 			setLoadingState: (loading) => (uploading = loading),
 			onSuccess: async (plugin) => {
-				toast.success(m.added_to_store({ name: plugin.name }));
+				if (!plugin.sha256) toast.success(m.added_to_store({ name: plugin.name }));
 				reviewing = plugin;
 				await refresh();
 			}
@@ -187,7 +192,8 @@
 			{#if rows.length}
 				<ul class="divide-y border-y">
 					{#each rows as plugin (plugin.id)}
-						{const active = $derived(plugin.distributed && plugin.enabled)}
+						{const active = $derived(plugin.distributed && plugin.enabled && !plugin.sha256)}
+						{const updating = $derived(plugin.enabled && !!plugin.sha256)}
 						<li class="flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
 							<div class="min-w-0 flex-1 basis-64 space-y-1">
 								<div class="flex flex-wrap items-center gap-2">
@@ -195,6 +201,8 @@
 									<span class="text-xs text-muted-foreground">{plugin.version}</span>
 									{#if !plugin.available}
 										<Badge variant="destructive">{m.common_unavailable()}</Badge>
+									{:else if updating}
+										<Badge variant="outline">{m.sidebar_update_available()}</Badge>
 									{:else if active}
 										<Badge variant="secondary">{m.installed()}</Badge>
 									{/if}
@@ -217,7 +225,7 @@
 									icon={active ? RefreshIcon : DownloadIcon}
 									size="sm"
 									class="min-w-40"
-									customLabel={active ? m.sync_to_all_agents() : m.review_install()}
+									customLabel={reviewLabel(plugin)}
 									onclick={() => (reviewing = plugin)}
 								/>
 							{/if}

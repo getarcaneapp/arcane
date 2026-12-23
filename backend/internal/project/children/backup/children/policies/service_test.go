@@ -265,6 +265,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	require.NoError(t, agentDB.AutoMigrate(&backupInternal.Policy{}, &s3Internal.S3Destination{}))
 	agentStore := &database.DB{DB: agentDB}
 	agentSvc := NewService(Dependencies{
+		DB:             agentStore,
 		Policies:       backupInternal.NewPolicies(agentStore),
 		S3Destinations: s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: agentStore, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Config:         &config.Config{AgentEnabled: true, LocalDockerEnabled: true},

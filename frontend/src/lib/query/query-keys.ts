@@ -17,8 +17,8 @@ function stableSerialize(value: unknown): string {
 export const queryKeys = {
 	plugins: {
 		store: () => ['plugins', 'store'] as const,
-		list: (envId: string) => ['plugins', envId, 'list'] as const,
-		page: (envId: string, id: string) => ['plugins', envId, 'page', id] as const
+		list: (scope: string) => ['plugins', scope, 'list'] as const,
+		page: (scope: string, id: string) => ['plugins', scope, 'page', id] as const
 	},
 	swarm: {
 		info: (environmentId: string) => ['swarm', environmentId, 'info'] as const,
@@ -92,7 +92,6 @@ export const queryKeys = {
 		sessionBootstrap: () => ['auth', 'session-bootstrap'] as const,
 		autoLoginConfig: () => ['auth', 'auto-login-config'] as const,
 		autoLoginAttempt: () => ['auth', 'auto-login-attempt'] as const,
-		passkeyLoginAvailability: () => ['auth', 'passkey-login-availability'] as const,
 		passkeys: () => ['auth', 'passkeys'] as const,
 		passkeyCapabilities: () => ['auth', 'passkey-capabilities'] as const,
 		mfaStatus: () => ['auth', 'mfa-status'] as const

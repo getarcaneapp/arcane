@@ -134,8 +134,14 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	// Only an explicit rejection signs the user out; transient check failures keep the known user.
 	const sessionRejected =
 		sessionResult.error !== null && (isAuthRejectionError(sessionResult.error) || isSessionCancelledError(sessionResult.error));
-	// A rejected session must not be served from the cache by the next load.
-	if (sessionRejected) queryClient.removeQueries({ queryKey: queryKeys.auth.sessionBootstrap() });
+	let signedOutSettingsRequest;
+	if (sessionRejected) {
+		// A rejected session must not be served from the cache by the next load.
+		queryClient.removeQueries({ queryKey: queryKeys.auth.sessionBootstrap() });
+		signedOutSettingsRequest = dataOrNull(
+			queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })
+		);
+	}
 	const bootstrap = sessionResult.data;
 	let user: User | null = bootstrap?.user ?? (sessionRejected ? null : userStore.current);
 	const versionInformation =
@@ -154,6 +160,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	} else if (autoLoginConfig?.enabled && !user) {
 		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));
 	}
+	if (sessionRejected && user) queryClient.removeQueries({ queryKey: queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID) });
 
 	const nextAuthenticatedUserId = user?.id ?? null;
 	if (authenticatedUserId !== undefined && authenticatedUserId !== nextAuthenticatedUserId) {
@@ -301,7 +308,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	} else {
 		await environmentStore.initialize([]);
 
-		settings = await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery }));
+		settings =
+			(await signedOutSettingsRequest) ??
+			(await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })));
 	}
 
 	// Settings saves and the version stream update the stores directly, so only new results replace them.

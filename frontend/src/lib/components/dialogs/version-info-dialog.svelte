@@ -79,7 +79,7 @@
 	</div>
 {/snippet}
 
-<ResponsiveDialog {open} {onOpenChange} contentClass="sm:max-w-xl">
+<ResponsiveDialog {open} {onOpenChange} contentClass="sm:max-w-2xl">
 	{#snippet title()}
 		<div class="flex items-center gap-3">
 			<img src={logoUrl} alt="Arcane" class={branding.development ? 'size-10' : 'size-7 object-contain'} />

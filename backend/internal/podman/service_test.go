@@ -1,6 +1,7 @@
 package podman
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -388,18 +389,68 @@ func TestServiceContainerUnitAction(t *testing.T) {
 	tests := []struct {
 		name    string
 		ref     string
+		inspect string
 		want    []string
+		status  int
 		handled bool
 	}{
-		{name: "unique id prefix", ref: "abc123", want: []string{"stop web.service"}, handled: true},
-		{name: "exact id", ref: "abc123def456", want: []string{"stop web.service"}, handled: true},
-		{name: "name with slash", ref: "/web", want: []string{"stop web.service"}, handled: true},
-		{name: "unlabelled name beats managed id prefix", ref: "abc"},
-		{name: "prefix shared with unlabelled container", ref: "cd"},
-		{name: "template instance", ref: "cd1", want: []string{"stop worker@1.service"}, handled: true},
-		{name: "instance quadlet", ref: "solo", want: []string{"stop solo@1.service"}, handled: true},
-		{name: "unmanaged unit label", ref: "spoof"},
-		{name: "no match", ref: "zzz"},
+		{
+			name:    "unique id prefix",
+			ref:     "abc123",
+			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`,
+			want:    []string{"stop web.service"},
+			handled: true,
+		},
+		{
+			name:    "exact id",
+			ref:     "abc123def456",
+			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`,
+			want:    []string{"stop web.service"},
+			handled: true,
+		},
+		{
+			name:    "name with slash",
+			ref:     "/web",
+			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`,
+			want:    []string{"stop web.service"},
+			handled: true,
+		},
+		{
+			name:    "unlabelled container",
+			ref:     "abc",
+			inspect: `{"State":{"ConmonPid":105}}`,
+		},
+		{
+			name:    "prefix shared with unlabelled container",
+			ref:     "cd",
+			inspect: `{"message":"more than one result for container \"cd\": container already exists"}`,
+			status:  http.StatusNotFound,
+		},
+		{
+			name:    "template instance",
+			ref:     "cd1",
+			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"worker@1.service"}},"State":{"ConmonPid":103}}`,
+			want:    []string{"stop worker@1.service"},
+			handled: true,
+		},
+		{
+			name:    "instance quadlet",
+			ref:     "solo",
+			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"solo@1.service"}},"State":{"ConmonPid":104}}`,
+			want:    []string{"stop solo@1.service"},
+			handled: true,
+		},
+		{
+			name:    "unmanaged unit label",
+			ref:     "spoof",
+			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"nginx.service"}},"State":{"ConmonPid":102}}`,
+		},
+		{
+			name:    "no match",
+			ref:     "zzz",
+			inspect: `{"message":"no such container"}`,
+			status:  http.StatusNotFound,
+		},
 	}
 
 	for _, tt := range tests {
@@ -419,27 +470,9 @@ func TestServiceContainerUnitAction(t *testing.T) {
 				version: "6.1.0",
 				systemd: systemd,
 				routes: map[string]http.HandlerFunc{
-					"/containers/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`[
-							{"Id":"abc123def456","Names":["web"],"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},
-							{"Id":"fed654cba321","Names":["spoof"],"Labels":{"PODMAN_SYSTEMD_UNIT":"nginx.service"}},
-							{"Id":"ab7777000222","Names":["abc"]},
-							{"Id":"cd1111000333","Names":["worker"],"Labels":{"PODMAN_SYSTEMD_UNIT":"worker@1.service"}},
-							{"Id":"cd2222000444","Names":["plain"]},
-							{"Id":"ef5555000555","Names":["solo"],"Labels":{"PODMAN_SYSTEMD_UNIT":"solo@1.service"}}
-						]`))
-					},
-					"/containers/abc123def456/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`{"State":{"ConmonPid":101}}`))
-					},
-					"/containers/fed654cba321/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`{"State":{"ConmonPid":102}}`))
-					},
-					"/containers/cd1111000333/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`{"State":{"ConmonPid":103}}`))
-					},
-					"/containers/ef5555000555/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`{"State":{"ConmonPid":104}}`))
+					"/containers/" + strings.TrimPrefix(tt.ref, "/") + "/json": func(w http.ResponseWriter, _ *http.Request) {
+						w.WriteHeader(cmp.Or(tt.status, http.StatusOK))
+						_, _ = w.Write([]byte(tt.inspect))
 					},
 					"/quadlets/json": func(w http.ResponseWriter, _ *http.Request) {
 						_, _ = w.Write([]byte(`[
@@ -487,11 +520,8 @@ func TestServiceContainerUnitActionSystemdManaged(t *testing.T) {
 				version: tt.version,
 				systemd: systemd,
 				routes: map[string]http.HandlerFunc{
-					"/containers/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`[{"Id":"abc123def456","Names":["web"],"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}}]`))
-					},
-					"/containers/abc123def456/json": func(w http.ResponseWriter, _ *http.Request) {
-						_, _ = w.Write([]byte(`{"State":{"ConmonPid":101}}`))
+					"/containers/web/json": func(w http.ResponseWriter, _ *http.Request) {
+						_, _ = w.Write([]byte(`{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`))
 					},
 					"/quadlets/json": func(w http.ResponseWriter, _ *http.Request) {
 						_, _ = w.Write([]byte(`[{"Name":"web.container","UnitName":"web.service"}]`))

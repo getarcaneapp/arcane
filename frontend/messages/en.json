@@ -5448,12 +5448,16 @@
   "uninstall": "Uninstall",
   "uninstall_everywhere": "Uninstall everywhere",
   "uninstall_plugin": "Uninstall {name}?",
-  "uninstall_plugin_local": "This stops the plugin on {environment} and deletes its directory and settings. This cannot be undone.",
-  "uninstall_plugin_everywhere": "This stops the plugin and deletes its directory and settings on the manager and all enabled agents. Offline agents will remove matching copies when they reconnect.",
+  "uninstall_plugin_local": "This stops the plugin on {environment} and deletes its directory, settings and stored data. This cannot be undone.",
+  "uninstall_plugin_everywhere": "This stops the plugin and deletes its directory, settings and stored data on the manager and all enabled agents. Offline agents will remove matching copies when they reconnect.",
   "uninstall_sign_in_provider": "Automatic sign-in will stop. Make sure you can sign in another way.",
   "agents_still_need_to_sync": "Removed from the manager. Some agents still need to sync.",
   "unsupported_plugin_platform": "This plugin does not support {platform}.",
   "clear_stored_password": "Clear stored password",
   "customize_sidebar": "Customize sidebar",
-  "show_name": "Show {name}"
+  "show_name": "Show {name}",
+  "review_update": "Review update",
+  "update_everywhere": "Update everywhere",
+  "installed_on": "Installed on",
+  "plugin_run_not_permitted": "You do not have permission to run this plugin."
 }

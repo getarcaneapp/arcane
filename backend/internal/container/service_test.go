@@ -2124,10 +2124,8 @@ func newQuadletTestContainerService(t *testing.T) (*ContainerService, *quadletTe
 			_, _ = w.Write([]byte(`{"Version":"6.1.0","ApiVersion":"6.1.0"}`))
 		case "/v4.0.0/libpod/info":
 			_, _ = w.Write([]byte(`{"host":{"security":{"rootless":false}}}`))
-		case "/v4.0.0/libpod/containers/json":
-			_, _ = w.Write([]byte(`[{"Id":"quadlet-id","Names":["web"],"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}}]`))
 		case "/v4.0.0/libpod/containers/quadlet-id/json":
-			_, _ = w.Write([]byte(`{"State":{"ConmonPid":101}}`))
+			_, _ = w.Write([]byte(`{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`))
 		case "/v4.0.0/libpod/quadlets/json":
 			_, _ = w.Write([]byte(`[{"Name":"web.container","UnitName":"web.service"}]`))
 		default:
