@@ -147,6 +147,7 @@ export const queryKeys = {
 		all: ['git-repositories'] as const,
 		list: (options: SearchPaginationSortRequest) => ['git-repositories', stableSerialize(options)] as const,
 		branches: (repositoryId: string) => ['git-repositories', 'branches', repositoryId] as const,
+		credentials: ['git-repositories', 'credentials'] as const,
 		files: (repositoryId: string, branch: string, path: string) => ['git-repository-files', repositoryId, branch, path] as const
 	},
 	containerRegistries: {
