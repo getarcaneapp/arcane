@@ -164,16 +164,12 @@
 		return project.status.toLowerCase() === 'unknown' && project.statusReason ? project.statusReason : undefined;
 	}
 
-	function getPublishedServices(project: Project) {
-		return (project.runtimeServices ?? [])
-			.map((service) => ({
-				id: service.containerId || service.name,
-				name: service.name,
-				containerName: service.containerName,
-				ports: parseRuntimePorts(service.ports ?? []).filter((port) => port.publicPort)
-			}))
-			.filter((service) => service.ports.length > 0)
-			.sort((a, b) => a.name.localeCompare(b.name) || (a.containerName ?? '').localeCompare(b.containerName ?? ''));
+	function getPublishedPorts(project: Project) {
+		return (project.runtimeServices ?? []).flatMap((service) =>
+			parseRuntimePorts(service.ports ?? [])
+				.filter((port) => port.publicPort)
+				.map((port) => ({ ...port, service: service.name }))
+		);
 	}
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
@@ -455,18 +451,7 @@
 {/snippet}
 
 {#snippet PortsCell({ item }: { item: ProjectRow })}
-	<div class="flex flex-col gap-1.5">
-		{#each getPublishedServices(item) as service (service.id)}
-			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-				<span class="max-w-32 shrink-0 truncate text-xs text-muted-foreground" title={service.containerName || service.name}>
-					{service.name}
-				</span>
-				<PortBadge ports={service.ports} environmentId={item.environmentId} />
-			</div>
-		{:else}
-			<span class="text-xs text-muted-foreground">{m.containers_no_ports()}</span>
-		{/each}
-	</div>
+	<PortBadge ports={getPublishedPorts(item)} environmentId={item.environmentId} />
 {/snippet}
 
 {#snippet CreatedCell({ value }: { value: unknown })}
