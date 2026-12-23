@@ -23,7 +23,8 @@ type (
 	}
 
 	Content struct {
-		Text map[MessageFormat]string
+		Text   map[MessageFormat]string
+		AppURL string
 
 		// RenderEmail falls back to the default subject and layout for any part of opts.Template that is empty or fails unless opts.Strict is set.
 		RenderEmail func(ctx context.Context, opts EmailRenderOptions) (subject, html string, err error)
@@ -207,6 +208,7 @@ func deliverNtfy(ctx context.Context, config database.JSON, c Content) error {
 		return errors.New("ntfy topic is required")
 	}
 	ntfyConfig.Title = cmp.Or(ntfyConfig.Title, c.NtfyTitle)
+	ntfyConfig.AppURL = c.AppURL
 	if sendNtfyErr := SendNtfy(ctx, ntfyConfig, c.Text[MessageFormatNtfyMarkdown]); sendNtfyErr != nil {
 		return fmt.Errorf("failed to send Ntfy notification: %w", sendNtfyErr)
 	}

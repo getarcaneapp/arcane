@@ -48,6 +48,9 @@ func BuildNtfyURL(config NtfyConfig) (string, error) {
 	if config.Icon != "" {
 		q.Set("icon", config.Icon)
 	}
+	if config.AppURL != "" {
+		q.Set("actions", fmt.Sprintf("view, Open Arcane, %q", config.AppURL))
+	}
 	if config.DisableTLS {
 		q.Set("disabletls", "yes")
 	}

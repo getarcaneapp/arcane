@@ -77,6 +77,7 @@ type (
 		Title                  string                         `json:"title,omitempty"`
 		Priority               string                         `json:"priority,omitempty"`
 		Icon                   string                         `json:"icon,omitempty"`
+		AppURL                 string                         `json:"-"`
 		Tags                   []string                       `json:"tags,omitempty"`
 		Port                   int                            `json:"port"`
 		Cache                  bool                           `json:"cache"`
