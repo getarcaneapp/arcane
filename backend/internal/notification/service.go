@@ -583,6 +583,7 @@ func (s *NotificationService) send(
 		span.End()
 	}()
 
+	content.AppURL = s.config.GetAppURL()
 	handled, err = notifications.Deliver(ctx, setting.Provider, setting.Config, content)
 	if handled {
 		outcomeAttr := attribute.String("arcane.notification.outcome", kit.Ternary(err == nil, "success", "failure"))
