@@ -8,6 +8,8 @@ import (
 	"net/mail"
 	"regexp"
 
+	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
+
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
@@ -31,6 +33,7 @@ type (
 		NtfyTitle string
 
 		DefaultTitle         string
+		Level                shoutrrrTypes.MessageLevel
 		RequireNtfyTopic     bool
 		ValidatePushoverUser bool
 	}
@@ -87,7 +90,7 @@ func deliverDiscord(ctx context.Context, config database.JSON, c Content) error 
 	if decryptStringCredentialErr := DecryptStringCredential(&discordConfig.Token); decryptStringCredentialErr != nil {
 		return decryptStringCredentialErr
 	}
-	if sendDiscordErr := SendDiscord(ctx, discordConfig, c.Text[MessageFormatMarkdown]); sendDiscordErr != nil {
+	if sendDiscordErr := SendDiscord(ctx, discordConfig, c.DefaultTitle, c.Text[MessageFormatMarkdown], c.Level); sendDiscordErr != nil {
 		return fmt.Errorf("failed to send Discord notification: %w", sendDiscordErr)
 	}
 	return nil
