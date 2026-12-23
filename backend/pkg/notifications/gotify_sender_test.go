@@ -21,7 +21,7 @@ func TestBuildGotifyURL(t *testing.T) {
 				Token: "A12345678901234",
 			},
 			wantErr:  false,
-			expected: "gotify://gotify.example.com/A12345678901234?priority=0",
+			expected: "gotify://gotify.example.com/A12345678901234?priority=0&useheader=no",
 		},
 		{
 			name: "config with port",
@@ -31,7 +31,7 @@ func TestBuildGotifyURL(t *testing.T) {
 				Token: "A12345678901234",
 			},
 			wantErr:  false,
-			expected: "gotify://gotify.example.com:8443/A12345678901234?priority=0",
+			expected: "gotify://gotify.example.com:8443/A12345678901234?priority=0&useheader=no",
 		},
 		{
 			name: "config with path",
@@ -41,7 +41,7 @@ func TestBuildGotifyURL(t *testing.T) {
 				Token: "A12345678901234",
 			},
 			wantErr:  false,
-			expected: "gotify://gotify.example.com/gotify/A12345678901234?priority=0",
+			expected: "gotify://gotify.example.com/gotify/A12345678901234?priority=0&useheader=no",
 		},
 		{
 			name: "config with all options",
@@ -57,7 +57,7 @@ func TestBuildGotifyURL(t *testing.T) {
 				UseHeader:          true,
 			},
 			wantErr:  false,
-			expected: "gotify://gotify.example.com:80/mysubpath/A12345678901234?disabletls=yes&insecureskipverify=yes&priority=5&title=My+Title&useheader=yes",
+			expected: "gotify://gotify.example.com:80/mysubpath/A12345678901234?disabletls=yes&priority=5&skiptlsverify=yes&title=My+Title&useheader=yes",
 		},
 		{
 			name: "missing host",
@@ -80,7 +80,7 @@ func TestBuildGotifyURL(t *testing.T) {
 				Token: "custom_token_123",
 			},
 			wantErr:  false,
-			expected: "gotify://gotify.example.com/custom_token_123?priority=0",
+			expected: "gotify://gotify.example.com/custom_token_123?priority=0&useheader=no",
 		},
 		{
 			name: "negative priority valid",
@@ -90,7 +90,7 @@ func TestBuildGotifyURL(t *testing.T) {
 				Priority: -1,
 			},
 			wantErr:  false,
-			expected: "gotify://gotify.example.com/A12345678901234?priority=-1",
+			expected: "gotify://gotify.example.com/A12345678901234?priority=-1&useheader=no",
 		},
 	}
 

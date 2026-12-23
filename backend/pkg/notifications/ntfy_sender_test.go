@@ -111,8 +111,8 @@ func TestBuildNtfyURL(t *testing.T) {
 			},
 			wantErr: false,
 			check: func(url string) bool {
-				return url == "ntfy://user:pass@ntfy.example.com:8080/test?cache=no&disabletlsverification=yes&firebase=no&icon=htt"+
-					"ps%3A%2F%2Fexample.com%2Ficon.png&markdown=yes&priority=max&tags=urgent&title=Arcane+Alert"
+				return url == "ntfy://user:pass@ntfy.example.com:8080/test?cache=no&firebase=no&icon=htt"+
+					"ps%3A%2F%2Fexample.com%2Ficon.png&markdown=yes&priority=max&skiptlsverify=yes&tags=urgent&title=Arcane+Alert"
 			},
 		},
 	}
@@ -145,7 +145,7 @@ func TestBuildNtfyURLDisableTLSVerificationUsesCertificateVerificationFlag(t *te
 
 	query := parsedURL.Query()
 	assert.Equal(t, "yes", query.Get("markdown"))
-	assert.Equal(t, "yes", query.Get("disabletlsverification"))
+	assert.Equal(t, "yes", query.Get("skiptlsverify"))
 	assert.Empty(t, query.Get("disabletls"))
 }
 
@@ -165,5 +165,5 @@ func TestBuildNtfyURLDisableTLSUsesPlainHTTPFlag(t *testing.T) {
 	query := parsedURL.Query()
 	assert.Equal(t, "yes", query.Get("markdown"))
 	assert.Equal(t, "yes", query.Get("disabletls"))
-	assert.Empty(t, query.Get("disabletlsverification"))
+	assert.Empty(t, query.Get("skiptlsverify"))
 }

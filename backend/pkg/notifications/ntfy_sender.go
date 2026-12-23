@@ -52,7 +52,7 @@ func BuildNtfyURL(config NtfyConfig) (string, error) {
 		q.Set("disabletls", "yes")
 	}
 	if config.DisableTLSVerification {
-		q.Set("disabletlsverification", "yes")
+		q.Set("skiptlsverify", "yes")
 	}
 
 	return (&url.URL{
