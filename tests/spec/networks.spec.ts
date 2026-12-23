@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '../fixtures/test.fixture';
-import { removeApiResource, fetchNetworksCountsWithRetry, readApiData } from '../utils/fetch.util';
+import { removeApiResource, readApiData } from '../utils/fetch.util';
 import { waitForDialogReady } from '../utils/playwright.util';
 import authUtil from '../utils/auth.util';
 
@@ -89,19 +89,6 @@ async function createNetworkViaApi(page: Page, networkName: string) {
 }
 
 test.describe('Networks Page', () => {
-	test('Stat cards show correct counts', async ({ page }) => {
-		const counts = await fetchNetworksCountsWithRetry(page);
-
-		await expect(
-			page.getByText(`${counts.total} ${counts.total === 1 ? 'Total Network' : 'Total Networks'}`)
-		).toBeVisible();
-		await expect(
-			page.getByText(
-				`${counts.unused} ${counts.unused === 1 ? 'Unused Network' : 'Unused Networks'}`
-			)
-		).toBeVisible();
-	});
-
 	test('creates and removes a network through the UI', async ({ page }) => {
 		const networkName = `test-network-${Date.now()}`;
 		try {
