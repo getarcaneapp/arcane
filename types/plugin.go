@@ -26,6 +26,8 @@ type (
 		Form                  *plugin.Form      `json:"form,omitempty"`
 		SHA256                string            `json:"sha256,omitempty"`
 		RoleNames             []string          `json:"roleNames"`
+		PublicRoutes          []string          `json:"publicRoutes"`
+		ApprovedRoutes        []string          `json:"approvedRoutes"`
 		BackgroundChoices     []string          `json:"backgroundChoices"`
 		ID                    string            `json:"id"`
 		Name                  string            `json:"name"`
@@ -38,6 +40,7 @@ type (
 		Enabled               bool              `json:"enabled"`
 		Available             bool              `json:"available"`
 		Worker                bool              `json:"worker,omitempty"`
+		HTTP                  bool              `json:"http,omitzero"`
 		Frontend              bool              `json:"frontend"`
 		Distributed           bool              `json:"distributed"`
 	}

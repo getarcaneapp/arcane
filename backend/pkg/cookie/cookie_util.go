@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	kit "kit.getarcane.app"
@@ -46,6 +47,12 @@ func SecureCookieFromRequest(r *http.Request) bool {
 		return true
 	}
 	return SecureCookieFromContext(r.Context())
+}
+
+// IsReserved reports whether a cookie holds Arcane credentials, including token chunks.
+func IsReserved(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	return slices.Contains([]string{TokenCookieName, InsecureTokenCookieName, OidcStateCookieName, RefreshCookieName, InsecureRefreshCookieName}, base)
 }
 
 func ClearTokenCookie(w http.ResponseWriter, r *http.Request) {

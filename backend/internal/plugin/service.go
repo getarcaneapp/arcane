@@ -268,6 +268,9 @@ func (p installed) liveInfo() types.PluginInfo {
 		Form:                  p.info.Form,
 		SHA256:                p.info.SHA256,
 		RoleNames:             p.info.RoleNames,
+		PublicRoutes:          p.info.PublicRoutes,
+		ApprovedRoutes:        p.info.ApprovedRoutes,
+		HTTP:                  p.info.HTTP,
 		BackgroundChoices:     p.info.BackgroundChoices,
 		ID:                    p.info.ID,
 		Name:                  p.info.Name,
@@ -336,6 +339,9 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 		Frontend:              m.Frontend.Entry != "" || m.Frontend.Form != nil,
 		Distributed:           settings.Distribute,
 		RoleNames:             roleNames,
+		PublicRoutes:          m.PublicRoutes,
+		ApprovedRoutes:        settings.PublicRoutes,
+		HTTP:                  m.HTTP,
 		BackgroundChoices:     choices,
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 )
 
 // The plugin and host exchange one JSON message per line. ID scopes API calls
@@ -19,6 +20,7 @@ type (
 		Request   *Request       `json:"request,omitempty"`
 		Invoke    *Context       `json:"invoke,omitempty"`
 		Kind      string         `json:"kind"`
+		Socket    string         `json:"socket,omitempty"`
 		ID        uint64         `json:"id"`
 		RequestID uint64         `json:"requestId,omitzero"`
 	}
@@ -30,7 +32,7 @@ type (
 		stream  *Stream
 		cancel  context.CancelFunc
 		replies sync.Map
-		next    uint64
+		next    atomic.Uint64
 		id      uint64
 		mu      sync.Mutex
 	}
@@ -62,14 +64,16 @@ func Receive(input io.Reader, handle func(Message)) error {
 
 func (c Context) Call(r Request) (any, error) {
 	s := c.session
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The host answers one request at a time per invocation. Run and HTTP handlers have no such limit.
+	if s.id != 0 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
 	if err := c.Err(); err != nil {
 		return nil, err
 	}
 	// A cancelled call can still receive a reply while the invocation retries.
-	s.next++
-	requestID := s.next
+	requestID := s.next.Add(1)
 	reply := make(chan map[string]any, 1)
 	s.replies.Store(requestID, reply)
 	defer s.replies.Delete(requestID)
@@ -116,19 +120,38 @@ func serve(p Plugin, hooks map[string]Handler) error {
 					reply.(chan map[string]any) <- msg.Data
 				}
 			}
-		case "start", "invoke":
+		case "start":
+			active := &session{stream: stream, cancel: stop}
+			sessions.Store(msg.ID, active)
+			//exhaustruct:enforce
+			ctx := Context{
+				Context: root,
+				session: active,
+				Config:  msg.Invoke.Config,
+				Params:  msg.Invoke.Params,
+				Method:  msg.Invoke.Method,
+				Hook:    msg.Invoke.Hook,
+				Result:  make(map[string]any),
+			}
+			if p.HTTP != nil && msg.Socket != "" {
+				if err := p.HTTP(ctx, msg.Socket); err != nil {
+					panic(err)
+				}
+			}
+			if err := stream.Send(Message{Kind: "ready"}); err != nil {
+				panic(err)
+			}
+			if p.Run != nil {
+				workers.Go(func() {
+					if err := p.Run(ctx); err != nil && ctx.Err() == nil {
+						panic(err)
+					}
+				})
+			}
+		case "invoke":
 			fn := p.Commands[msg.Invoke.Method]
 			if msg.Invoke.Hook != "" {
 				fn = hooks[msg.Invoke.Method]
-			}
-			if msg.Kind == "start" {
-				fn = p.Run
-				if err := stream.Send(Message{Kind: "ready"}); err != nil {
-					panic(err)
-				}
-				if fn == nil {
-					return
-				}
 			}
 			ctx, cancel := context.WithCancel(root)
 			active := &session{id: msg.ID, stream: stream, cancel: cancel}
@@ -160,12 +183,6 @@ func (c Context) dispatch(fn Handler, msg Message) {
 		runErr = errors.New("unknown plugin command")
 	} else {
 		runErr = fn(c)
-	}
-	if msg.Kind == "start" {
-		if runErr != nil && c.Err() == nil {
-			panic(runErr)
-		}
-		return
 	}
 	result := c.Result
 	if runErr != nil {

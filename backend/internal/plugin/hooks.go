@@ -85,6 +85,11 @@ func (m manifest) checkGrants(settings pluginSettings) error {
 			return fmt.Errorf("invalid background permission %q", permission)
 		}
 	}
+	for _, route := range settings.PublicRoutes {
+		if !slices.Contains(m.PublicRoutes, route) {
+			return fmt.Errorf("invalid public route %q", route)
+		}
+	}
 	return nil
 }
 

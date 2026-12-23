@@ -35,6 +35,8 @@ type (
 	Plugin struct {
 		// Run runs once per process and stops when Arcane closes the plugin.
 		Run Handler `json:"-" yaml:"-"`
+		// HTTP serves /api/plugins/<id>/ on the manager, using web.Serve. Callers need an Arcane login except on PublicRoutes.
+		HTTP func(ctx Context, socket string) error `json:"-" yaml:"-"`
 		// Activities maps asynchronous command names to titles in Arcane Activities.
 		Activities  map[string]string  `yaml:"activities,omitempty" json:"activities,omitzero"`
 		Commands    map[string]Handler `json:"-" yaml:"-"`
@@ -47,6 +49,8 @@ type (
 		Author      string             `yaml:"author,omitempty" json:"author,omitempty"`
 		Description string             `yaml:"description,omitempty" json:"description,omitempty"`
 		Permissions []string           `yaml:"permissions,omitempty" json:"permissions,omitzero"`
+		// PublicRoutes lists paths an admin can open without a login. A trailing slash covers everything below.
+		PublicRoutes []string `yaml:"publicRoutes,omitempty" json:"publicRoutes,omitzero"`
 	}
 
 	// Manifest is the metadata emitted by the executable before packaging.
@@ -56,6 +60,7 @@ type (
 		Plugin     `yaml:",inline"`
 		APIVersion int  `json:"apiVersion" yaml:"apiVersion"`
 		Worker     bool `json:"worker,omitempty" yaml:"worker,omitempty"`
+		HTTP       bool `json:"http,omitzero" yaml:"http,omitempty"`
 	}
 )
 
@@ -108,18 +113,20 @@ func Register(p Plugin) {
 	}
 	//exhaustruct:enforce
 	normalized := Plugin{
-		Run:         p.Run,
-		Activities:  p.Activities,
-		Commands:    p.Commands,
-		Hooks:       p.Hooks,
-		RBAC:        p.RBAC,
-		Frontend:    p.Frontend,
-		ID:          cmp.Or(p.ID, strings.ToLower(strings.Join(strings.Fields(p.Name), "-"))),
-		Name:        p.Name,
-		Version:     p.Version,
-		Author:      p.Author,
-		Description: p.Description,
-		Permissions: permissions,
+		Run:          p.Run,
+		HTTP:         p.HTTP,
+		Activities:   p.Activities,
+		Commands:     p.Commands,
+		Hooks:        p.Hooks,
+		RBAC:         p.RBAC,
+		Frontend:     p.Frontend,
+		ID:           cmp.Or(p.ID, strings.ToLower(strings.Join(strings.Fields(p.Name), "-"))),
+		Name:         p.Name,
+		Version:      p.Version,
+		Author:       p.Author,
+		Description:  p.Description,
+		Permissions:  permissions,
+		PublicRoutes: p.PublicRoutes,
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--manifest" {
 		for _, method := range p.RBAC.Permissions {
@@ -147,6 +154,7 @@ func Register(p Plugin) {
 			Backend:    "native",
 			APIVersion: 1,
 			Worker:     p.Run != nil,
+			HTTP:       p.HTTP != nil,
 		}, json.Deterministic(true)); err != nil {
 			panic(err)
 		}

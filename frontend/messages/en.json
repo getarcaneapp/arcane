@@ -5459,5 +5459,8 @@
   "review_update": "Review update",
   "update_everywhere": "Update everywhere",
   "installed_on": "Installed on",
-  "plugin_run_not_permitted": "You do not have permission to run this plugin."
+  "plugin_run_not_permitted": "You do not have permission to run this plugin.",
+  "http_routes": "HTTP routes",
+  "allow_access_without_an_arcane_login": "Allow access without an Arcane login",
+  "public_routes_warning": "Anyone who can reach Arcane can open these paths. The plugin must check who is calling."
 }

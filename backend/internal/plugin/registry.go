@@ -207,6 +207,7 @@ func (s *Service) Store(ctx context.Context) types.PluginStore {
 			seen[entry.ID] = true
 			listing := entry.info(pluginSettings{
 				BackgroundPermissions: current.BackgroundPermissions,
+				PublicRoutes:          current.ApprovedRoutes,
 				Distribute:            current.Distributed,
 				Enabled:               current.Enabled,
 			}, entry.SHA256, sources[i].URL)

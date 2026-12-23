@@ -21,6 +21,7 @@ import (
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	pluginInternal "getarcane.dev/arcane/v3/internal/plugin"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -261,6 +262,11 @@ func newRouter(p RouterParams) *echo.Echo {
 		Deps:        p.HandlerDeps,
 		ManagerDeps: p.ManagerDeps,
 		Tunnel:      p.TunnelServer,
+	})
+
+	p.HandlerDeps.Plugin.RegisterProxy(apiGroup, pluginInternal.ProxyOptions{
+		Auth:        p.AuthMiddleware.WithAdminNotRequired().Add(),
+		CheckOrigin: httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
 	})
 
 	permissionMatcher.CollectFromHumaAPI(humaAPI)

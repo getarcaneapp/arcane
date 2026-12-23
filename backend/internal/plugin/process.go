@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,7 @@ type (
 	connection struct {
 		command *exec.Cmd
 		input   io.WriteCloser
+		http    *http.Transport
 		stream  *plugin.Stream
 		writing chan struct{}
 	}
@@ -75,6 +77,14 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		name, _, _ := strings.Cut(entry, "=")
 		return !slices.Contains([]string{"PATH", "HOME", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"}, strings.ToUpper(name))
 	})
+	var transport *http.Transport
+	var socket string
+	if s.manager && p.info.HTTP {
+		transport, socket = socketTransport(w.dir), socketName
+		if removeErr := os.Remove(filepath.Join(w.dir, socketName)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			return fmt.Errorf("remove old plugin socket: %w", removeErr)
+		}
+	}
 	output, sink := io.Pipe()
 	cmd := &exec.Cmd{
 		Path:   path,
@@ -94,7 +104,13 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		return fmt.Errorf("start plugin: %w", startErr)
 	}
 	ready := make(chan struct{}, 1)
-	conn := &connection{command: cmd, input: input, stream: &plugin.Stream{Writer: input}, writing: make(chan struct{}, 1)}
+	conn := &connection{
+		command: cmd,
+		input:   input,
+		http:    transport,
+		stream:  &plugin.Stream{Writer: input},
+		writing: make(chan struct{}, 1),
+	}
 	w.current.Store(conn)
 	exited := make(chan error, 1)
 	go func() {
@@ -137,7 +153,7 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 	}()
 	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if sendErr := conn.send(startup, plugin.Message{Kind: "start", Invoke: &plugin.Context{Config: p.config}}); sendErr != nil {
+	if sendErr := conn.send(startup, plugin.Message{Kind: "start", Socket: socket, Invoke: &plugin.Context{Config: p.config}}); sendErr != nil {
 		w.stop()
 		return sendErr
 	}

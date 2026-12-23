@@ -30,6 +30,7 @@ type (
 		Version               string    `json:"version"`
 		SHA256                string    `json:"sha256,omitempty"`
 		Permissions           []string  `json:"permissions"`
+		PublicRoutes          []string  `json:"publicRoutes,omitzero"`
 		Replaces              []string  `json:"replaces,omitempty"`
 		AllowRoles            bool      `json:"allowRoles"`
 		Disabled              bool      `json:"disabled,omitzero"`
@@ -114,6 +115,7 @@ func (s *Service) replace(ctx context.Context, b bundle, opts installOptions) er
 		BackgroundPermissions: existing.BackgroundPermissions,
 		Config:                existing.Config,
 		Permissions:           existing.Permissions,
+		PublicRoutes:          existing.PublicRoutes,
 		Replaces:              replaces,
 		Distribute:            existing.Distribute,
 		AllowRoles:            existing.AllowRoles,
@@ -173,6 +175,7 @@ func (s *Service) reload(ctx context.Context, id string) error {
 			BackgroundPermissions: item.info.BackgroundPermissions,
 			Config:                settings.Config,
 			Permissions:           settings.Permissions,
+			PublicRoutes:          settings.PublicRoutes,
 			Replaces:              settings.Replaces,
 			Distribute:            settings.Distribute,
 			AllowRoles:            settings.AllowRoles,
@@ -201,13 +204,14 @@ func (s *Service) reload(ctx context.Context, id string) error {
 	}
 	var rejected error
 	if settings.Enabled && item.info.Available {
-		if grantErr := (manifest{Permissions: item.info.Permissions}).checkGrants(settings); grantErr != nil {
+		if grantErr := (manifest{Permissions: item.info.Permissions, PublicRoutes: item.info.PublicRoutes}).checkGrants(settings); grantErr != nil {
 			rejected = common.Classify(common.ErrValidation, grantErr)
 			//exhaustruct:enforce
 			settings = pluginSettings{
 				BackgroundPermissions: settings.BackgroundPermissions,
 				Config:                settings.Config,
 				Permissions:           settings.Permissions,
+				PublicRoutes:          settings.PublicRoutes,
 				Replaces:              settings.Replaces,
 				Distribute:            settings.Distribute,
 				AllowRoles:            settings.AllowRoles,
@@ -316,6 +320,7 @@ func (s *Service) disableAgentCopy(ctx context.Context, pkg delivery) error {
 		BackgroundPermissions: existing.BackgroundPermissions,
 		Config:                existing.Config,
 		Permissions:           existing.Permissions,
+		PublicRoutes:          existing.PublicRoutes,
 		Replaces:              existing.Replaces,
 		Distribute:            existing.Distribute,
 		AllowRoles:            existing.AllowRoles,
@@ -351,16 +356,17 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 		return err
 	}
 	existing := doc.Plugins[id]
-	background, allowRoles := opts.BackgroundPermissions, opts.AllowRoles
+	background, allowRoles, publicRoutes := opts.BackgroundPermissions, opts.AllowRoles, opts.PublicRoutes
 	if s.manager && prior.info.Enabled {
 		allowRoles = existing.AllowRoles
 		if opts.SHA256 == "" {
-			background = existing.BackgroundPermissions
+			background, publicRoutes = existing.BackgroundPermissions, existing.PublicRoutes
 		}
 	}
 	settings := pluginSettings{
 		Config:                existing.Config,
 		Permissions:           opts.Permissions,
+		PublicRoutes:          publicRoutes,
 		Replaces:              existing.Replaces,
 		AllowRoles:            s.manager && allowRoles,
 		Distribute:            s.manager,
@@ -520,7 +526,7 @@ func (p installed) runsWith(settings pluginSettings) bool {
 	if !p.info.Enabled || !settings.Enabled {
 		return p.info.Enabled == settings.Enabled
 	}
-	return p.hasGrants(settings.BackgroundPermissions) && reflect.DeepEqual(p.config, settings.Config)
+	return p.hasGrants(settings.BackgroundPermissions) && slices.Equal(p.info.ApprovedRoutes, settings.PublicRoutes) && reflect.DeepEqual(p.config, settings.Config)
 }
 
 func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
