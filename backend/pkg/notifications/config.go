@@ -125,6 +125,7 @@ type (
 		Password               string                         `json:"password,omitempty"`
 		Port                   int                            `json:"port,omitempty"`
 		DisableTLSVerification bool                           `json:"disableTlsVerification"`
+		InsecureSkipVerify     bool                           `json:"insecureSkipVerify"`
 	}
 
 	GenericConfig struct {

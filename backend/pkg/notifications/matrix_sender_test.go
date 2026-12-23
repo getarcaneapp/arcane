@@ -65,9 +65,10 @@ func TestBuildMatrixURL(t *testing.T) {
 				Password:               "passw0rd",
 				Rooms:                  "!room1",
 				DisableTLSVerification: true,
+				InsecureSkipVerify:     true,
 			},
 			wantErr:  false,
-			expected: "matrix://A12345678901234:passw0rd@matrix.example.com:8443?disabletls=yes&rooms=!room1",
+			expected: "matrix://A12345678901234:passw0rd@matrix.example.com:8443?disabletls=yes&rooms=!room1&skiptlsverify=yes",
 		},
 		{
 			name: "missing host",

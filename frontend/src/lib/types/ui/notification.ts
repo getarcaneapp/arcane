@@ -146,6 +146,7 @@ export interface MatrixFormValues extends BaseProviderFormValues {
 	username: string;
 	password: string;
 	disableTlsVerification: boolean;
+	insecureSkipVerify: boolean;
 }
 
 export interface GenericFormValues extends BaseProviderFormValues {
@@ -530,6 +531,7 @@ export function matrixSettingsToFormValues(settings?: NotificationSettings): Mat
 		username: getString(cfg, 'username'),
 		password: getString(cfg, 'password'),
 		disableTlsVerification: getBoolean(cfg, 'disableTlsVerification', false),
+		insecureSkipVerify: getBoolean(cfg, 'insecureSkipVerify', false),
 		...eventFlagsToFormValues(events)
 	};
 }
@@ -644,6 +646,7 @@ export function matrixFormValuesToSettings(values: MatrixFormValues): Notificati
 			username: values.username,
 			password: values.password,
 			disableTlsVerification: values.disableTlsVerification,
+			insecureSkipVerify: values.insecureSkipVerify,
 			events: formValuesToEventFlags(values)
 		}
 	};

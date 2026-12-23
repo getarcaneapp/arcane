@@ -364,15 +364,28 @@ func (s *Service) Deployment(environmentName string, deployment types.Notificati
 		rows = append(rows, emailRow{Label: "Changed service", Value: change})
 	}
 	rows = slices.DeleteFunc(rows, func(row emailRow) bool { return row.Value == "" })
-	var text strings.Builder
+	var text, markdown strings.Builder
 	text.WriteString(title)
+	fmt.Fprintf(&markdown, "**%s**\n", title)
 	for _, row := range rows {
 		fmt.Fprintf(&text, "\n%s: %s", row.Label, row.Value)
+		fmt.Fprintf(&markdown, "\n**%s:** %s", row.Label, kit.Ternary(
+			row.Label == "Link",
+			"<"+row.Value+">",
+			notifications.EscapeNotificationText(notifications.MessageFormatMarkdown, row.Value),
+		))
 	}
 	subject := notifications.BuildEmailSubject(environmentName, title+": "+deployment.Project)
 	return notifications.Content{
 		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
-			return kit.Ternary(format == notifications.MessageFormatHTML, html.EscapeString(text.String()), text.String())
+			switch format {
+			case notifications.MessageFormatHTML:
+				return html.EscapeString(text.String())
+			case notifications.MessageFormatMarkdown:
+				return markdown.String()
+			default:
+				return text.String()
+			}
 		}),
 		Title:        subject,
 		NtfyTitle:    title,
