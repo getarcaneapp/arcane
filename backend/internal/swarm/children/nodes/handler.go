@@ -2,12 +2,16 @@ package nodes
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 
 	mobySwarm "github.com/moby/moby/api/types/swarm"
+
+	kit "kit.getarcane.app"
 
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
@@ -173,7 +177,7 @@ func (h *Handler) GetNodeAgentDeployment(ctx context.Context, input *GetSwarmNod
 
 	env, err := h.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: input.EnvironmentID,
-		NodeID:              input.NodeID,
+		NodeID:              node.ID,
 		Hostname:            node.Hostname,
 		UserID:              user.ID,
 		Username:            user.Username,
@@ -244,7 +248,26 @@ func (h *Handler) PutNodeAgentBinding(ctx context.Context, input *PutSwarmNodeAg
 }
 
 func (h *Handler) DeleteNodeAgentBinding(ctx context.Context, input *DeleteSwarmNodeAgentBindingInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.environmentService.DetachSwarmNodeEnvironment(ctx, input.EnvironmentID, input.NodeID); err != nil {
+	envs, listErr := h.environmentService.ListSwarmNodeAgentEnvironments(ctx, input.EnvironmentID)
+	if listErr != nil {
+		return nil, huma.Error500InternalServerError(listErr.Error())
+	}
+
+	nodeID := input.NodeID
+	if !slices.ContainsFunc(envs, func(env environmentInternal.Environment) bool {
+		return !env.Hidden && kit.FromPtr(env.SwarmNodeID) == nodeID
+	}) {
+		node, inspectErr := h.service.inspectNode(ctx, input.EnvironmentID, nodeID)
+		remoteErr, _ := errors.AsType[*agent.StatusError](inspectErr)
+		switch {
+		case inspectErr == nil:
+			nodeID = node.ID
+		case !errdefs.IsNotFound(inspectErr) && (remoteErr == nil || remoteErr.StatusCode != http.StatusNotFound):
+			return nil, h.mapError(inspectErr, "Failed to detach swarm node environment")
+		}
+	}
+
+	if err := h.environmentService.DetachSwarmNodeEnvironment(ctx, input.EnvironmentID, nodeID); err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
 	return handlerutil.MessageOutput("Swarm node environment detached", ""), nil
