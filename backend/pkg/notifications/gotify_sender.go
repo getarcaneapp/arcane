@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
+
+	kit "kit.getarcane.app"
 )
 
 func BuildGotifyURL(config GotifyConfig) (string, error) {
@@ -31,10 +33,11 @@ func BuildGotifyURL(config GotifyConfig) (string, error) {
 	}
 	path = strings.TrimSuffix(path, "/")
 
-	q := url.Values{}
-	// Always set priority if it's within valid range, 0 is a valid priority
-	q.Set("priority", strconv.Itoa(config.Priority))
-
+	q := url.Values{
+		// Always set priority if it's within valid range, 0 is a valid priority
+		"priority":  {strconv.Itoa(config.Priority)},
+		"useheader": {kit.Ternary(config.UseHeader, "yes", "no")},
+	}
 	if config.Title != "" {
 		q.Set("title", config.Title)
 	}
@@ -42,10 +45,7 @@ func BuildGotifyURL(config GotifyConfig) (string, error) {
 		q.Set("disabletls", "yes")
 	}
 	if config.InsecureSkipVerify {
-		q.Set("insecureskipverify", "yes")
-	}
-	if config.UseHeader {
-		q.Set("useheader", "yes")
+		q.Set("skiptlsverify", "yes")
 	}
 
 	return (&url.URL{
