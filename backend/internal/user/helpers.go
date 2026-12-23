@@ -61,6 +61,7 @@ var (
 		"containerStats":   {minW: 4, minH: 5, maxH: 12, multi: true},
 		"containerLogs":    {minW: 4, minH: 4, maxH: 12, multi: true},
 		"environment":      {minW: 3, minH: 3, maxH: 6, multi: true},
+		"plugin":           {minW: 3, minH: 3, maxH: 12, multi: true},
 	}
 	dashboardResourceKinds = []string{"containers", "projects", "images", "volumes", "networks"}
 )

@@ -175,6 +175,7 @@ func (b *hookBody) replace(ctx huma.Context, value any) error {
 	if err != nil {
 		return err
 	}
+	//exhaustruct:enforce
 	*b = hookBody{value: value, present: b.present}
 	request := humaecho.Unwrap(ctx).Request()
 	request.Body = io.NopCloser(bytes.NewReader(data))

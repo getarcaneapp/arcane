@@ -15,12 +15,17 @@ import (
 
 type requestKey struct{}
 
-var arcane = &http.Client{Transport: &http.Transport{
-	DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", plugin.APISocket)
+var arcane = &http.Client{
+	Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", plugin.APISocket)
+		},
+		DisableCompression: true,
 	},
-	DisableCompression: true,
-}}
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
 
 // Serve adapts a handler for plugin.Plugin.HTTP.
 func Serve(handler http.Handler) func(plugin.Context, string) error {

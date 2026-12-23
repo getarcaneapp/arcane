@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,15 +139,20 @@ func Build(ctx context.Context, opts BuildOptions) (string, error) {
 		return path, writeErr
 	}
 	sum := sha256.Sum256(archive)
-	index, err := json.Marshal(registryIndex{
+	packageURL := &url.URL{Path: filepath.Base(path)}
+	//exhaustruct:enforce
+	entry := registryEntry{
+		PackageURL: packageURL.String(),
+		SHA256:     hex.EncodeToString(sum[:]),
+		Package:    pkg,
+	}
+	//exhaustruct:enforce
+	registry := registryIndex{
 		Name:    spec.Name,
 		Version: "1",
-		Plugins: []registryEntry{{
-			PackageURL: filepath.Base(path),
-			SHA256:     hex.EncodeToString(sum[:]),
-			Package:    pkg,
-		}},
-	}, json.Deterministic(true), jsontext.WithIndent("  "))
+		Plugins: []registryEntry{entry},
+	}
+	index, err := json.Marshal(registry, json.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
 		return "", err
 	}

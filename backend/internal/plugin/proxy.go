@@ -202,15 +202,12 @@ func (r proxyRequest) forward(c *echo.Context) error {
 			resp.Header.Del("Set-Cookie")
 			for _, value := range cookies {
 				name, _, _ := strings.Cut(value, "=")
-				if !cookie.IsReserved(strings.TrimSpace(name)) {
-					resp.Header.Add("Set-Cookie", value)
+				if name = strings.TrimSpace(name); !cookie.IsReserved(name) {
+					resp.Header.Add("Set-Cookie", r.scopeCookie(name, value))
 				}
 			}
-			// Plugins do not know their prefix. Only absolute URLs lead elsewhere.
-			location := resp.Header.Get("Location")
-			local := strings.HasPrefix(location, "/") && !strings.HasPrefix(location, "//")
-			if local && location != r.prefix && !strings.HasPrefix(location, r.prefix+"/") {
-				resp.Header.Set("Location", r.prefix+location)
+			if location := resp.Header.Get("Location"); location != "" {
+				resp.Header.Set("Location", r.externalPath(location))
 			}
 			return nil
 		},
@@ -226,4 +223,28 @@ func (r proxyRequest) forward(c *echo.Context) error {
 	}
 	proxy.ServeHTTP(c.Response(), c.Request())
 	return nil
+}
+
+// externalPath adds the prefix that plugins do not know about. Only absolute URLs lead elsewhere.
+func (r proxyRequest) externalPath(path string) string {
+	local := strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//")
+	if !local || path == r.prefix || strings.HasPrefix(path, r.prefix+"/") {
+		return path
+	}
+	return r.prefix + path
+}
+
+func (r proxyRequest) scopeCookie(name, value string) string {
+	// Browsers reject these cookies with any path other than "/".
+	if strings.HasPrefix(name, "__Host-") {
+		return value
+	}
+	attributes := strings.Split(value, ";")
+	for i, attribute := range attributes[1:] {
+		key, path, _ := strings.Cut(attribute, "=")
+		if strings.EqualFold(strings.TrimSpace(key), "Path") {
+			attributes[i+1] = " Path=" + r.externalPath(strings.TrimSpace(path))
+		}
+	}
+	return strings.Join(attributes, ";")
 }
