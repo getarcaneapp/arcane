@@ -1488,7 +1488,7 @@ func (e *backupTestEnv) remoteHead(t *testing.T) string {
 func pushRemoteCommit(t *testing.T, remote *git.Client, repoURL, message string, files map[string]string, executable ...string) {
 	t.Helper()
 	auth := git.AuthConfig{AuthType: "none"}
-	checkout, err := remote.CheckoutForWrite(t.Context(), repoURL, "main", auth)
+	checkout, err := remote.CheckoutForWrite(t.Context(), repoURL, "main", auth, 1)
 	require.NoError(t, err)
 	defer remote.DiscardCheckout(t.Context(), checkout)
 
@@ -3109,7 +3109,7 @@ func TestGitOpsBidirectional_BranchSwitchPullsDescendantBranch(t *testing.T) {
 
 	remoteCompose := "services:\n  app:\n    image: nginx:1.28-alpine\n"
 	auth := git.AuthConfig{AuthType: "none"}
-	checkout, err := env.remote.CheckoutForWrite(t.Context(), env.repoURL, "feature", auth)
+	checkout, err := env.remote.CheckoutForWrite(t.Context(), env.repoURL, "feature", auth, 1)
 	require.NoError(t, err)
 	defer env.remote.DiscardCheckout(t.Context(), checkout)
 	_, _, err = env.remote.CommitAndPush(t.Context(), checkout, git.CommitRequest{
