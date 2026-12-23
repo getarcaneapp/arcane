@@ -171,6 +171,10 @@ func SendGenericWithTitle(ctx context.Context, config GenericConfig, title, mess
 			if locateErr != nil {
 				return fmt.Errorf("failed to initialize shoutrrr Generic service: %w", locateErr)
 			}
+			contextSender, ok := service.(types.ContextSender)
+			if !ok {
+				return errors.New("shoutrrr Generic service does not support context cancellation")
+			}
 			if setTemplateStringErr := service.SetTemplateString(templateID, config.PayloadTemplate); setTemplateStringErr != nil {
 				return fmt.Errorf("invalid webhook payload template: %w", setTemplateStringErr)
 			}
@@ -180,7 +184,7 @@ func SendGenericWithTitle(ctx context.Context, config GenericConfig, title, mess
 			for key, value := range vars {
 				params[key] = jsonEscapeString(value)
 			}
-			if sendErr := service.Send(jsonEscapeString(message), &params); sendErr != nil {
+			if sendErr := contextSender.SendContext(ctx, jsonEscapeString(message), &params); sendErr != nil {
 				return fmt.Errorf("failed to send Generic webhook message via shoutrrr: %w", sendErr)
 			}
 			return nil
@@ -194,7 +198,7 @@ func SendGenericWithTitle(ctx context.Context, config GenericConfig, title, mess
 
 	// Shoutrrr maps the "title" param to the configured titlekey.
 	params := types.Params{"title": title}
-	for _, err := range sender.Send(message, &params) {
+	for _, err := range sender.SendContext(ctx, message, &params) {
 		if err != nil {
 			return fmt.Errorf("failed to send Generic webhook message with title via shoutrrr: %w", err)
 		}

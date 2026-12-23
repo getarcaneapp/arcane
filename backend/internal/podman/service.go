@@ -25,6 +25,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/arcane/v3/pkg/podman"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -289,7 +290,9 @@ func (s *Service) AutoUpdate(ctx context.Context, opts types.PodmanAutoUpdateOpt
 					})
 				}
 			}
-			if notifyErr := s.config.NotifyUpdates(ctx, entries); notifyErr != nil {
+			notifyCtx, cancelNotify := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultHTTPClient)
+			defer cancelNotify()
+			if notifyErr := s.config.NotifyUpdates(notifyCtx, entries); notifyErr != nil {
 				slog.WarnContext(ctx, "Could not send Podman auto-update notification", "error", notifyErr)
 			}
 		}

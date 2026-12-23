@@ -65,5 +65,5 @@ func SendPushover(ctx context.Context, config PushoverConfig, message string) er
 		return fmt.Errorf("failed to build shoutrrr Pushover URL: %w", err)
 	}
 
-	return sendShoutrrr("Pushover", shoutrrrURL, message, nil)
+	return sendShoutrrr(ctx, "Pushover", shoutrrrURL, message, nil)
 }

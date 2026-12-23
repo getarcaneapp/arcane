@@ -41,6 +41,6 @@ func TestSendGotifyDelivery(t *testing.T) {
 }
 
 func TestSendShoutrrrConstructionError(t *testing.T) {
-	err := sendShoutrrr("Slack", "unsupported-provider://localhost", "message", nil)
+	err := sendShoutrrr(t.Context(), "Slack", "unsupported-provider://localhost", "message", nil)
 	require.ErrorContains(t, err, "failed to create shoutrrr Slack sender")
 }

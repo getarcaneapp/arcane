@@ -1,6 +1,7 @@
 package notifications
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -46,12 +47,12 @@ func parseWebhookURL(rawURL, defaultScheme, label string) (*url.URL, error) {
 	return parsed, nil
 }
 
-func sendShoutrrr(provider, destinationURL, message string, params *shoutrrrTypes.Params) error {
+func sendShoutrrr(ctx context.Context, provider, destinationURL, message string, params *shoutrrrTypes.Params) error {
 	sender, err := shoutrrr.CreateSenderWithOptions(shoutrrrTypes.SenderOptions{}, destinationURL)
 	if err != nil {
 		return fmt.Errorf("failed to create shoutrrr %s sender: %w", provider, err)
 	}
-	for _, err := range sender.Send(message, params) {
+	for _, err := range sender.SendContext(ctx, message, params) {
 		if err != nil {
 			return fmt.Errorf("failed to send %s message via shoutrrr: %w", provider, err)
 		}
