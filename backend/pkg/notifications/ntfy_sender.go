@@ -74,5 +74,5 @@ func SendNtfy(ctx context.Context, config NtfyConfig, message string) error {
 		return fmt.Errorf("failed to build shoutrrr Ntfy URL: %w", err)
 	}
 
-	return sendShoutrrr("Ntfy", shoutrrrURL, message, &types.Params{})
+	return sendShoutrrr(ctx, "Ntfy", shoutrrrURL, message, &types.Params{})
 }

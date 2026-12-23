@@ -28,5 +28,5 @@ func SendGoogleChat(ctx context.Context, config GoogleChatConfig, message string
 		return fmt.Errorf("failed to build shoutrrr Google Chat URL: %w", err)
 	}
 
-	return sendShoutrrr("Google Chat", shoutrrrURL, message, &shoutrrrTypes.Params{})
+	return sendShoutrrr(ctx, "Google Chat", shoutrrrURL, message, &shoutrrrTypes.Params{})
 }

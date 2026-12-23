@@ -62,5 +62,5 @@ func SendGotify(ctx context.Context, config GotifyConfig, message string) error 
 		return fmt.Errorf("failed to build shoutrrr Gotify URL: %w", err)
 	}
 
-	return sendShoutrrr("Gotify", shoutrrrURL, message, &shoutrrrTypes.Params{})
+	return sendShoutrrr(ctx, "Gotify", shoutrrrURL, message, &shoutrrrTypes.Params{})
 }
