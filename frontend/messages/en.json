@@ -2730,7 +2730,7 @@
   "notifications_pushover_devices_label": "Devices (Optional)",
   "notifications_pushover_devices_placeholder": "device1, device2",
   "notifications_pushover_devices_help": "Comma-separated list of device names. Leave empty to send to all devices.",
-  "notifications_pushover_priority_help": "Priority level (-2 to 2). Higher values are more urgent.",
+  "notifications_pushover_priority_help": "Priority level from -2 (lowest) to 2 (emergency). Emergency alerts repeat every 15 minutes until acknowledged, for up to 1 hour.",
   "notifications_gotify_description": "Send notifications via Gotify when container updates are detected",
   "server_host": "Server Host",
   "notifications_gotify_host_placeholder": "gotify.example.com",
