@@ -42,11 +42,9 @@ func (s *volumeBackupPolicyScheduler) HasJob(name string) bool {
 func TestVolumeBackupPolicy_UpdateRegistersIndependentJobsAndSettings(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-schedule?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	pool, err := gormDB.DB()
-	require.NoError(t, err)
-	pool.SetMaxOpenConns(1)
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	require.NoError(t, gormDB.AutoMigrate(&backupInternal.Policy{}))
 	db := &database.DB{DB: gormDB}

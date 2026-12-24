@@ -29,11 +29,9 @@ func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.D
 
 	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	pool, err := gormDB.DB()
-	require.NoError(t, err)
-	pool.SetMaxOpenConns(1)
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, gormDB.AutoMigrate(&S3Destination{}))
 	require.NoError(t, gormDB.Exec("CREATE TABLE system_backup_runs (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
