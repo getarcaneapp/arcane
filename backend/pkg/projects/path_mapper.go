@@ -100,16 +100,17 @@ func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error
 		return containerPath, false, nil
 	}
 
+	cleaned := filepath.Clean(containerPath)
+	trailingSlash := kit.Ternary(cleaned == "/", "", containerPath[len(strings.TrimRight(containerPath, "/")):])
+
 	// Auto-discovery mode: resolve against Arcane's real mount table so nested,
 	// independently bind-mounted directories map to their own host path.
 	if len(pm.mounts) > 0 {
 		if host, ok := selfcontainer.ResolveHostPath(pm.mounts, containerPath).Get(); ok {
-			return host, true, nil
+			return host + trailingSlash, true, nil
 		}
-		return filepath.Clean(containerPath), false, nil
+		return cleaned + trailingSlash, false, nil
 	}
-
-	cleaned := filepath.Clean(containerPath)
 
 	relPath, err := filepath.Rel(pm.containerPrefix, cleaned)
 	if err != nil {
@@ -117,7 +118,7 @@ func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error
 	}
 
 	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) || filepath.IsAbs(relPath) {
-		return cleaned, false, nil
+		return cleaned + trailingSlash, false, nil
 	}
 
 	hostPath := filepath.Join(pm.hostPrefix, relPath)
@@ -126,7 +127,7 @@ func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error
 		hostPath = filepath.ToSlash(hostPath)
 	}
 
-	return hostPath, true, nil
+	return hostPath + trailingSlash, true, nil
 }
 
 func (pm *PathMapper) TranslateVolumeSources(project *composeTypes.Project, translateFileResources bool) error {

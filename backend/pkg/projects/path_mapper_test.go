@@ -69,10 +69,10 @@ func TestPathMapper_PathTraversalPrevention(t *testing.T) {
 	assert.False(t, mapped)
 	assert.Equal(t, "/app/etc/passwd", result)
 
-	result, mapped, err = pm.ContainerToHost("/app/data")
+	result, mapped, err = pm.ContainerToHost("/app/data/")
 	require.NoError(t, err)
 	assert.False(t, mapped)
-	assert.Equal(t, "/app/data", result)
+	assert.Equal(t, "/app/data/", result)
 
 	// Child directories whose names start with ".." are still inside the prefix.
 	result, mapped, err = pm.ContainerToHost("/app/data/projects/..data/app.conf")
@@ -162,9 +162,9 @@ func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {
 	assert.Equal(t, "/home/user/homeassistant/service_postgresql/postgres_data", got)
 
 	// A project without its own mount still re-bases under /app/data.
-	got, _, err = pm.ContainerToHost("/app/data/projects/other/data")
+	got, _, err = pm.ContainerToHost("/app/data/projects/other/data/")
 	require.NoError(t, err)
-	assert.Equal(t, "/home/user/.arcane/data/projects/other/data", got)
+	assert.Equal(t, "/home/user/.arcane/data/projects/other/data/", got)
 }
 
 func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
@@ -173,10 +173,10 @@ func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
 	})
 
 	// Path outside every mount is returned unchanged.
-	got, mapped, err := pm.ContainerToHost("/etc/hosts")
+	got, mapped, err := pm.ContainerToHost("/srv/data/")
 	require.NoError(t, err)
 	assert.False(t, mapped)
-	assert.Equal(t, "/etc/hosts", got)
+	assert.Equal(t, "/srv/data/", got)
 
 	// A table whose mounts all match (source == destination) needs no translation.
 	matching := NewPathMapperFromMounts([]selfcontainer.HostMount{
@@ -195,7 +195,7 @@ func TestPathMapper_TranslateVolumeSources(t *testing.T) {
 				Volumes: []composeTypes.ServiceVolumeConfig{
 					{
 						Type:   composeTypes.VolumeTypeBind,
-						Source: "/app/data/projects/myproj/data",
+						Source: "/app/data/projects/myproj/data/",
 						Target: "/data",
 					},
 					{
@@ -221,7 +221,7 @@ func TestPathMapper_TranslateVolumeSources(t *testing.T) {
 	err := pm.TranslateVolumeSources(project, true)
 	require.NoError(t, err)
 
-	assert.Equal(t, "C:/User/arcane/projects/myproj/data", project.Services["app"].Volumes[0].Source)
+	assert.Equal(t, "C:/User/arcane/projects/myproj/data/", project.Services["app"].Volumes[0].Source)
 	assert.Equal(t, "named-vol", project.Services["app"].Volumes[1].Source)
 	assert.Equal(t, "C:/User/arcane/projects/myproj/secret.txt", project.Secrets["my-secret"].File)
 	assert.Equal(t, "C:/User/arcane/projects/myproj/config.yaml", project.Configs["my-config"].File)
