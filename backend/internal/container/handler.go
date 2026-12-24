@@ -408,17 +408,24 @@ func (h *ContainerHandler) DownloadContainerLogs(ctx context.Context, input *Get
 }
 
 func (h *ContainerHandler) GenerateCompose(ctx context.Context, input *GenerateComposeInput) (*handlerutil.Out[types.ContainerGenerateComposeResponse], error) {
+	containerIDs := make([]string, 0, len(input.Body.ContainerIDs))
 	for _, containerID := range input.Body.ContainerIDs {
 		if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, containerID); err != nil {
 			return nil, err
 		}
+		inspected, err := h.containerService.GetContainerByReference(ctx, containerID)
+		if err != nil {
+			apiErr := common.ToAPIError(common.ClassifyDockerError(err))
+			return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to generate compose file: "+apiErr.Message)
+		}
+		containerIDs = append(containerIDs, inspected.ID)
 	}
 	dockerHost, err := h.dockerService.DockerHost()
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
-	composeContent, err := projects.ComposeGenerate(ctx, dockerHost, "", input.Body.ContainerIDs)
+	composeContent, err := projects.ComposeGenerate(ctx, dockerHost, "", containerIDs)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to generate compose file: " + err.Error())
 	}

@@ -126,7 +126,7 @@ type (
 	}
 
 	ContainerGenerateComposeRequest struct {
-		ContainerIDs []string `json:"containerIds" minItems:"1" doc:"IDs of the containers to convert"`
+		ContainerIDs []string `json:"containerIds" minItems:"1" nullable:"false" doc:"IDs of the containers to convert"`
 	}
 
 	ContainerGenerateComposeResponse struct {
