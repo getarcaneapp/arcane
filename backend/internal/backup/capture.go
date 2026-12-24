@@ -164,7 +164,11 @@ func (p ProjectStop) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if still, _ := projects.ProjectContainerUse(p.Compose, running); len(still) > 0 {
+	still, _, err := projects.ProjectContainerUse(ctx, dockerClient, p.Compose, running)
+	if err != nil {
+		return err
+	}
+	if len(still) > 0 {
 		return common.Classify(common.ErrConflict, fmt.Errorf(
 			"%d container(s) of project %s are still running after its services stopped, such as one-off runs or removed services; nothing was written or copied",
 			len(still), p.Compose,

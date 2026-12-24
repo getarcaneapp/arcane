@@ -189,7 +189,10 @@ func (s *Service) exportState(ctx context.Context, project types.Project) (expor
 	if err != nil {
 		return exportState{}, err
 	}
-	activeContainers, inUse := projects.ProjectContainerUse(project.ComposeName, running)
+	activeContainers, inUse, err := projects.ProjectContainerUse(ctx, dockerClient, project.ComposeName, running)
+	if err != nil {
+		return exportState{}, err
+	}
 	arcaneOfProject := func(c mobyContainer.Summary) bool {
 		return project.ComposeName != "" && docker.ComposeProjectLabel(c.Labels) == project.ComposeName && labels.IsArcaneContainer(c.Labels)
 	}

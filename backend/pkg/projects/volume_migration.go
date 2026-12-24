@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"uuid"
@@ -22,6 +25,7 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
@@ -246,11 +250,25 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 	return resolved, inspected, nil
 }
 
-func ProjectContainerUse(composeName string, containers []mobyContainer.Summary) ([]mobyContainer.Summary, map[string]bool) {
+func ProjectContainerUse(ctx context.Context, dockerClient *mobyClient.Client, composeName string, containers []mobyContainer.Summary) ([]mobyContainer.Summary, map[string]bool, error) {
+	daemon, err := url.Parse(dockerClient.DaemonHost())
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse Docker host: %w", err)
+	}
+	daemonIPs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", daemon.Hostname())
+	if dnsErr, _ := errors.AsType[*net.DNSError](err); err != nil && !kit.FromPtr(dnsErr).IsNotFound {
+		return nil, nil, fmt.Errorf("resolve Docker host: %w", err)
+	}
+	servesDaemon := func(endpoint *mobyNetwork.EndpointSettings) bool {
+		return slices.ContainsFunc(daemonIPs, func(ip netip.Addr) bool {
+			return slices.Contains([]netip.Addr{endpoint.IPAddress, endpoint.GlobalIPv6Address}, ip.Unmap())
+		})
+	}
 	var active []mobyContainer.Summary
 	inUse := map[string]bool{}
 	for _, c := range containers {
-		if composeName != "" && docker.ComposeProjectLabel(c.Labels) == composeName && !labels.IsArcaneContainer(c.Labels) {
+		if composeName != "" && docker.ComposeProjectLabel(c.Labels) == composeName && !labels.IsArcaneContainer(c.Labels) &&
+			!slices.ContainsFunc(slices.Collect(maps.Values(kit.FromPtr(c.NetworkSettings).Networks)), servesDaemon) {
 			if c.State == mobyContainer.StateRunning || c.State == mobyContainer.StateRestarting {
 				active = append(active, c)
 			}
@@ -265,7 +283,7 @@ func ProjectContainerUse(composeName string, containers []mobyContainer.Summary)
 			}
 		}
 	}
-	return active, inUse
+	return active, inUse, nil
 }
 
 func NewComposeVolumeTarget(composeName string, volume types.ProjectVolume, recordedLabels map[string]string) types.ComposeVolumeTarget {
