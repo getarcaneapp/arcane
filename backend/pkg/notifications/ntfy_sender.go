@@ -39,7 +39,7 @@ func BuildNtfyURL(config NtfyConfig) (string, error) {
 	if config.Title != "" {
 		q.Set("title", config.Title)
 	}
-	if config.Priority != "" {
+	if config.Priority != "" && !config.AutoPriority {
 		q.Set("priority", config.Priority)
 	}
 	if len(config.Tags) > 0 {
@@ -67,7 +67,7 @@ func BuildNtfyURL(config NtfyConfig) (string, error) {
 	}).String(), nil
 }
 
-func SendNtfy(ctx context.Context, config NtfyConfig, message string) error {
+func SendNtfy(ctx context.Context, config NtfyConfig, message string, level types.MessageLevel) error {
 	if config.Topic == "" {
 		return errors.New("ntfy topic is required")
 	}
@@ -77,5 +77,8 @@ func SendNtfy(ctx context.Context, config NtfyConfig, message string) error {
 		return fmt.Errorf("failed to build shoutrrr Ntfy URL: %w", err)
 	}
 
+	if config.AutoPriority {
+		return sendShoutrrr(ctx, "Ntfy", shoutrrrURL, message, &types.Params{types.LevelKey: level.String()})
+	}
 	return sendShoutrrr(ctx, "Ntfy", shoutrrrURL, message, &types.Params{})
 }

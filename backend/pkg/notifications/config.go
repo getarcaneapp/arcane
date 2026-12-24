@@ -84,15 +84,17 @@ type (
 		Firebase               bool                           `json:"firebase"`
 		DisableTLS             bool                           `json:"disableTls"`
 		DisableTLSVerification bool                           `json:"disableTlsVerification"`
+		AutoPriority           bool                           `json:"autoPriority,omitempty"`
 	}
 
 	PushoverConfig struct {
-		Events   map[NotificationEventType]bool `json:"events,omitempty"`
-		Token    string                         `json:"token"`
-		User     string                         `json:"user"`
-		Title    string                         `json:"title,omitempty"`
-		Devices  []string                       `json:"devices,omitempty"`
-		Priority int8                           `json:"priority"`
+		Events       map[NotificationEventType]bool `json:"events,omitempty"`
+		Token        string                         `json:"token"`
+		User         string                         `json:"user"`
+		Title        string                         `json:"title,omitempty"`
+		Devices      []string                       `json:"devices,omitempty"`
+		Priority     int8                           `json:"priority"`
+		AutoPriority bool                           `json:"autoPriority,omitempty"`
 	}
 
 	GotifyConfig struct {
@@ -106,6 +108,7 @@ type (
 		DisableTLS         bool                           `json:"disableTls"`
 		InsecureSkipVerify bool                           `json:"insecureSkipVerify"`
 		UseHeader          bool                           `json:"useHeader"`
+		AutoPriority       bool                           `json:"autoPriority,omitempty"`
 	}
 
 	GoogleChatConfig struct {
