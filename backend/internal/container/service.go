@@ -2002,8 +2002,8 @@ func (s *ContainerService) SampleResources(ctx context.Context, ids []string, op
 }
 
 func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm, containerID string) error {
-	ps, ok := middleware.PermissionsFromContext(ctx)
-	if !ok || ps.Allows(perm, envID) {
+	ps, _ := middleware.PermissionsFromContext(ctx)
+	if ps.Allows(perm, envID) {
 		return nil
 	}
 	inspected, err := s.GetContainerByReference(ctx, containerID)

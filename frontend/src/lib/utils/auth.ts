@@ -47,6 +47,18 @@ export function hasPermission(perm: string, envId: string): boolean {
 	return userStore.hasPermission(perm, envId);
 }
 
+export function scopedStreamNeedsAgentUpgrade(envId: string, perm: string): boolean {
+	const capabilities = environmentStore.available.find((env) => env.id === envId)?.agentCapabilities;
+	const byEnv = userStore.current?.permissionsByEnv;
+	const environmentWide = [...(byEnv?.[GLOBAL_SCOPE] ?? []), ...(byEnv?.[envId] ?? [])];
+	return (
+		!!capabilities &&
+		!capabilities.includes('scoped-websockets-v1') &&
+		!environmentWide.includes(SUDO_PERMISSION) &&
+		!environmentWide.includes(perm)
+	);
+}
+
 export function hasAnyPermission(perms: string[], envId: string): boolean {
 	return userStore.hasAnyPermission(perms, envId);
 }

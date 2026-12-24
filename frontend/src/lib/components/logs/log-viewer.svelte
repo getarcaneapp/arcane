@@ -13,6 +13,7 @@
 	import { ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { ReconnectingWebSocket } from '#lib/utils/ws.js';
@@ -218,6 +219,14 @@
 	export async function startLogStream() {
 		if (!targetId) {
 			error = type === 'project' ? m.log_stream_no_project_selected() : m.log_stream_no_container_selected();
+			isStreaming = false;
+			shouldBeStreaming = false;
+			return;
+		}
+
+		const logPermissions = { container: 'containers:logs', project: 'projects:logs', service: 'swarm-services:logs' };
+		if (scopedStreamNeedsAgentUpgrade(environmentId, logPermissions[type])) {
+			error = m.agent_upgrade_required_scoped_stream();
 			isStreaming = false;
 			shouldBeStreaming = false;
 			return;
