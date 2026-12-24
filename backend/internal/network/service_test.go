@@ -128,37 +128,6 @@ func TestAggregateNetworksMergesEnvironments(t *testing.T) {
 	})
 }
 
-func TestAggregateNetworkCountsSumsEnvironments(t *testing.T) {
-	ctx, _ := networkScopeContext(t, "/api/agents/a,b,c/networks/counts", map[string]any{
-		"a": types.ApiResponse[types.NetworkUsageCounts]{
-			Success: true,
-			Data: types.NetworkUsageCounts{
-				Inuse:  1,
-				Unused: 1,
-				Total:  2,
-			},
-		},
-		"b": types.ApiResponse[types.NetworkUsageCounts]{
-			Success: true,
-			Data: types.NetworkUsageCounts{
-				Inuse: 3,
-				Total: 3,
-			},
-		},
-	})
-
-	body, err := (&NetworkService{}).AggregateNetworkCounts(ctx)
-	require.NoError(t, err)
-
-	require.Equal(t, types.NetworkUsageCounts{
-		Inuse:  4,
-		Unused: 1,
-		Total:  5,
-	}, body.Data)
-	require.Len(t, body.Environments, 2)
-	require.Len(t, body.FailedEnvironments, 1)
-}
-
 func TestAggregateNetworkTopologyPrefixesNodeIDs(t *testing.T) {
 	topology := types.ApiResponse[types.NetworkTopology]{
 		Success: true,

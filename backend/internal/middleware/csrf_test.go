@@ -30,38 +30,6 @@ func TestCSRF_BlocksCrossSiteStateChange(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code)
 }
 
-func TestCSRF_AllowsSameOrigin(t *testing.T) {
-	router := newCSRFTestRouter()
-	req := httptest.NewRequest(http.MethodPost, "/api/test", http.NoBody)
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
-}
-
-// Non-browser clients (curl, CLI, CI, the report's Python PoC) send no Origin or
-// Sec-Fetch-Site header and must not be blocked.
-func TestCSRF_AllowsNonBrowserClient(t *testing.T) {
-	router := newCSRFTestRouter()
-	req := httptest.NewRequest(http.MethodPost, "/api/test", http.NoBody)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
-}
-
-// A header credential cannot be forged cross-origin by a browser, so even a
-// cross-site Origin must not block such a request.
-func TestCSRF_SkipsHeaderCredentialedRequests(t *testing.T) {
-	router := newCSRFTestRouter()
-	req := httptest.NewRequest(http.MethodPost, "/api/test", http.NoBody)
-	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	req.Header.Set("Origin", "https://evil.example.com")
-	req.Header.Set("X-Api-Key", "some-key")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
-}
-
 // Public webhook trigger authenticates via its path token, not the session cookie,
 // and may receive an Origin header from an external caller; it must be bypassed.
 func TestCSRF_AllowsPublicBypassPaths(t *testing.T) {

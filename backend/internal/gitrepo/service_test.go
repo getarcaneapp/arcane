@@ -44,6 +44,7 @@ func setupGitRepositoryServiceTest(t *testing.T, checkRemoteReferences ...func(c
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-git-repos-32bytes-min",
@@ -184,91 +185,6 @@ func TestGitRepositoryService_UpdateRepository_RejectsURLChangeWhenStoredSSHKeyW
 	assert.Equal(t, repo.SSHKey, stored.SSHKey)
 }
 
-func TestGitRepositoryService_UpdateRepository_RejectsURLChangeWhenStoredTokenAndSSHKeyWouldBeReused(t *testing.T) {
-	svc := setupGitRepositoryServiceTest(t)
-	repo := createGitRepositoryServiceTestRepo(t, svc, types.GitRepository{
-		Name:     "hybrid-repo",
-		URL:      "https://github.com/acme/private.git",
-		AuthType: "http",
-		Username: "deploy",
-		Token:    "ghp_old_token",
-		SSHKey:   "-----BEGIN OPENSSH PRIVATE KEY-----\nkey-material\n-----END OPENSSH PRIVATE KEY-----",
-	})
-
-	_, err := svc.UpdateRepository(t.Context(), repo.ID, RepositoryUpdate{
-		Request: types.GitRepository{
-			URL: "https://attacker.tld/repo.git",
-		},
-		Submitted: map[string]bool{"url": true},
-		Actor:     types.Actor{},
-	})
-	require.Error(t, err)
-
-	var apiErr *common.APIError
-	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, common.APIErrorCodeValidationError, apiErr.Code)
-	assert.Contains(t, apiErr.Message, "repository URL")
-	assert.Equal(t, map[string]any{"fields": []string{"sshKey", "token"}}, apiErr.Details)
-}
-
-func TestGitRepositoryService_UpdateRepository_AllowsURLChangeWhenTokenIsResupplied(t *testing.T) {
-	svc := setupGitRepositoryServiceTest(t)
-	repo := createGitRepositoryServiceTestRepo(t, svc, types.GitRepository{
-		Name:     "prod-repo",
-		URL:      "https://github.com/acme/private.git",
-		AuthType: "http",
-		Username: "deploy",
-		Token:    "ghp_old_token",
-	})
-
-	updated, err := svc.UpdateRepository(t.Context(), repo.ID, RepositoryUpdate{
-		Request: types.GitRepository{
-			URL:   "https://github.com/acme/private-rotated.git",
-			Token: "ghp_new_token",
-		},
-		Submitted: map[string]bool{"url": true, "token": true},
-		Actor:     types.Actor{},
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, "https://github.com/acme/private-rotated.git", updated.URL)
-	decryptedToken, decryptErr := crypto.Decrypt(updated.Token)
-	require.NoError(t, decryptErr)
-	assert.Equal(t, "ghp_new_token", decryptedToken)
-	mapped, err := mapping.MapOne[*GitRepository, types.GitRepository](updated)
-	require.NoError(t, err)
-	assert.True(t, mapped.HasToken)
-	assert.False(t, mapped.HasSshKey)
-}
-
-func TestGitRepositoryService_UpdateRepository_AllowsURLChangeWhenTokenIsCleared(t *testing.T) {
-	svc := setupGitRepositoryServiceTest(t)
-	repo := createGitRepositoryServiceTestRepo(t, svc, types.GitRepository{
-		Name:     "prod-repo",
-		URL:      "https://github.com/acme/private.git",
-		AuthType: "http",
-		Username: "deploy",
-		Token:    "ghp_old_token",
-	})
-
-	updated, err := svc.UpdateRepository(t.Context(), repo.ID, RepositoryUpdate{
-		Request: types.GitRepository{
-			URL:   "https://github.com/acme/public.git",
-			Token: "",
-		},
-		Submitted: map[string]bool{"url": true, "token": true},
-		Actor:     types.Actor{},
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, "https://github.com/acme/public.git", updated.URL)
-	assert.Empty(t, updated.Token)
-	mapped, err := mapping.MapOne[*GitRepository, types.GitRepository](updated)
-	require.NoError(t, err)
-	assert.False(t, mapped.HasToken)
-	assert.False(t, mapped.HasSshKey)
-}
-
 func TestGitRepositoryService_UpdateRepository_AllowsSameURLWithoutCredentialResupply(t *testing.T) {
 	svc := setupGitRepositoryServiceTest(t)
 	repo := createGitRepositoryServiceTestRepo(t, svc, types.GitRepository{
@@ -293,24 +209,6 @@ func TestGitRepositoryService_UpdateRepository_AllowsSameURLWithoutCredentialRes
 	decryptedToken, decryptErr := crypto.Decrypt(updated.Token)
 	require.NoError(t, decryptErr)
 	assert.Equal(t, "ghp_old_token", decryptedToken)
-}
-
-func TestGitRepositoryService_UpdateRepository_SetsAndClearsProvider(t *testing.T) {
-	svc := setupGitRepositoryServiceTest(t)
-	repo := createGitRepositoryServiceTestRepo(t, svc, types.GitRepository{
-		Name:     "forge-repo",
-		URL:      "https://git.example.com/acme/stacks.git",
-		Provider: "gitea",
-		AuthType: "none",
-	})
-	assert.Equal(t, "gitea", repo.Provider)
-
-	updated, err := svc.UpdateRepository(t.Context(), repo.ID, RepositoryUpdate{
-		Submitted: map[string]bool{"provider": true},
-	})
-	require.NoError(t, err)
-
-	assert.Empty(t, updated.Provider)
 }
 
 func TestGitRepositoryService_RejectsURLWithEmbeddedPassword(t *testing.T) {

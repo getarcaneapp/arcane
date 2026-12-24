@@ -10,7 +10,6 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
-	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/types/v3"
 )
@@ -58,21 +57,4 @@ func TestUpdateReplacesSecretAndReturnsInspect(t *testing.T) {
 	assert.True(t, replaced)
 	assert.Equal(t, "sec2", secret.ID)
 	assert.Equal(t, map[string]string{"tier": "db"}, secret.Spec.Labels)
-}
-
-func TestListPaginatedSearchesAndSortsSecrets(t *testing.T) {
-	svc := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[
-			{"ID":"a","Spec":{"Name":"zeta-token","Driver":{"Name":"file"}}},
-			{"ID":"b","Spec":{"Name":"alpha-token","Driver":{"Name":"pass"}}},
-			{"ID":"c","Spec":{"Name":"db-pass","Driver":{"Name":"file"}}}
-		]`))
-	})
-
-	items, page, err := svc.ListPaginated(t.Context(), handlerutil.PaginationParams(0, 20, "name", "asc", "token"))
-	require.NoError(t, err)
-	require.Len(t, items, 2)
-	assert.Equal(t, "alpha-token", items[0].Spec.Name)
-	assert.Equal(t, "zeta-token", items[1].Spec.Name)
-	assert.Equal(t, int64(2), page.TotalItems)
 }

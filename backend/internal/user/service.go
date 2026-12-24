@@ -649,46 +649,6 @@ func normalizeUsername(username string) (string, error) {
 	return username, nil
 }
 
-func (s *UserService) SetPassword(ctx context.Context, localUser *User, password string) (*User, error) {
-	if localUser == nil {
-		return nil, errors.New("user is nil")
-	}
-
-	hashedPassword, err := s.HashPassword(ctx, password)
-	if err != nil {
-		return nil, fmt.Errorf("failed to hash password: %w", err)
-	}
-
-	var updated User
-	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&User{}).
-			Where("id = ?", localUser.ID).
-			Select("password_hash", "requires_password_change", "updated_at").
-			Updates(&User{
-				BaseModel: database.BaseModel{
-					UpdatedAt: new(time.Now()),
-				},
-				PasswordHash: hashedPassword,
-			})
-		if result.Error != nil {
-			return fmt.Errorf("failed to update user password: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return common.ErrUserNotFound
-		}
-		if reloadErr := tx.Where("id = ?", localUser.ID).First(&updated).Error; reloadErr != nil {
-			return fmt.Errorf("failed to reload user: %w", reloadErr)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.InvalidateUser(updated.ID)
-	*localUser = updated
-	return localUser, nil
-}
-
 func (s *UserService) SetPasswordAndRevokeSessionsExcept(ctx context.Context, localUser *User, password, exceptSessionID string, actorPerms *authz.PermissionSet) (*User, error) {
 	if localUser == nil {
 		return nil, errors.New("user is nil")

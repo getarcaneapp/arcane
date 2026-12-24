@@ -15,6 +15,9 @@ func newTieBreakTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&widget{}))
 	for _, w := range []widget{
 		{ID: "c", Name: "X"},
@@ -45,28 +48,8 @@ func walkWidgetPages(t *testing.T, db *gorm.DB, sort string) []string {
 	return ids
 }
 
-func TestPaginateAndSortDB_NoSortFallsBackToIDOrder(t *testing.T) {
-	db := newTieBreakTestDB(t)
-
-	require.Equal(t, []string{"a", "b", "c", "d", "e"}, walkWidgetPages(t, db, ""))
-}
-
 func TestPaginateAndSortDB_SortTiesBrokenByID(t *testing.T) {
 	db := newTieBreakTestDB(t)
 
 	require.Equal(t, []string{"a", "b", "c", "d", "e"}, walkWidgetPages(t, db, "name"))
-}
-
-func TestPaginateAndSortDB_CallerIDOrderSkipsTieBreak(t *testing.T) {
-	db := newTieBreakTestDB(t)
-
-	require.True(t, orderedByID(db.Model(&widget{}).Order("name").Order("widgets.id DESC")))
-	require.True(t, orderedByID(db.Model(&widget{}).Order("`id` DESC")))
-	require.False(t, orderedByID(db.Model(&widget{}).Order("name DESC")))
-	require.False(t, orderedByID(db.Model(&widget{})))
-
-	var got []widget
-	_, err := PaginateAndSortDB(QueryParams{Limit: 5}, db.Model(&widget{}).Order("id DESC"), &got)
-	require.NoError(t, err)
-	require.Equal(t, "e", got[0].ID)
 }

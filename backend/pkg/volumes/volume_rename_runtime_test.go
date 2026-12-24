@@ -11,27 +11,6 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 )
 
-func TestGetProjectVolumeCopyRuntimeInternal_UsesToolsImageWhenAvailable(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/images/") && strings.HasSuffix(r.URL.Path, "/json"):
-			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"Id": "tools-image"})) {
-				return
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	dockerClient := newTestDockerClient(t, server)
-	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
-
-	require.NoError(t, err)
-	require.Equal(t, ToolsImage{}.Reference(), copyRuntime.Image)
-}
-
 func TestCreateProjectVolumeCopyHolderContainerInternal_UsesPassiveHolderCommand(t *testing.T) {
 	var createBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

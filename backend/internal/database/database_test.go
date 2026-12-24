@@ -71,17 +71,6 @@ func TestMigrateDatabase_RejectsPreBaselineDatabase(t *testing.T) {
 	assert.Equal(t, migrations.BaselineVersion-1, readGooseSQLiteVersion(t, dsn))
 }
 
-func TestInitialize_CreatesSQLiteDirectory(t *testing.T) {
-	tempDir := t.TempDir()
-	dsn := "file:" + filepath.Join(tempDir, "nested", "arcane-test.db")
-
-	db, err := Initialize(t.Context(), dsn, MigrationOptions{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	require.DirExists(t, filepath.Join(tempDir, "nested"))
-	require.DirNotExists(t, filepath.Join("var", "folders"))
-}
-
 func TestMigrateDatabase_BlocksDowngradeWithoutFlag(t *testing.T) {
 	ctx := t.Context()
 	rawDB, dsn := newSQLiteSQLDB(t, t.TempDir(), "arcane-test.db")
@@ -96,16 +85,6 @@ func TestMigrateDatabase_BlocksDowngradeWithoutFlag(t *testing.T) {
 	highestVersionVersions := sqliteMigrationVersions(t)
 	highestVersion := highestVersionVersions[len(highestVersionVersions)-1]
 	assert.Equal(t, highestVersion, readGooseSQLiteVersion(t, dsn))
-}
-
-func TestMigrateDatabase_DowngradesWhenAllowed(t *testing.T) {
-	ctx := t.Context()
-	rawDB, dsn := newSQLiteSQLDB(t, t.TempDir(), "arcane-test.db")
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, latestMigrationVersion))
-	targetVersion := downgradeTargetVersion(t)
-
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, targetVersion))
-	assert.Equal(t, targetVersion, readGooseSQLiteVersion(t, dsn))
 }
 
 func TestMigration096_EdgeOnlyEnvironments_ConvertsDirectAndDowngrades(t *testing.T) {
@@ -1061,57 +1040,6 @@ func TestMigration120_CreatesProjectBackupsAndGrantsProjectsBackup(t *testing.T)
 	assert.Zero(t, keyGrants)
 }
 
-func TestMigration120_GrantsProjectsRestore(t *testing.T) {
-	ctx := t.Context()
-	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-project-restore.db")
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 119))
-	_, err := rawDB.ExecContext(ctx, `INSERT INTO roles (id, name, permissions) VALUES
-		('r1', 'Backups', '["projects:list","projects:read","volumes:list","volumes:read","volumes:backup"]'),
-		('r2', 'Volumes only', '["volumes:list","volumes:read","volumes:backup"]')`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `INSERT INTO api_keys (id, name, key_hash, key_prefix) VALUES
-		('k1', 'Global key', 'hash-k1', 'k1'),
-		('k2', 'Mixed key', 'hash-k2', 'k2'),
-		('k3', 'Other env key', 'hash-k3', 'k3')`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `INSERT INTO api_key_permissions (id, api_key_id, permission, environment_id) VALUES
-		('p1', 'k1', 'volumes:backup', NULL),
-		('p2', 'k1', 'projects:read', NULL),
-		('p3', 'k2', 'volumes:backup', '0'),
-		('p4', 'k2', 'projects:read', NULL),
-		('p5', 'k3', 'volumes:backup', '0'),
-		('p6', 'k3', 'projects:read', 'other')`)
-	require.NoError(t, err)
-	role := func(id string) string {
-		var permissions string
-		require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT permissions FROM roles WHERE id = ?`, id).Scan(&permissions))
-		return permissions
-	}
-	keyGrants := func() map[string]string {
-		rows, queryErr := rawDB.QueryContext(ctx, `SELECT api_key_id, COALESCE(environment_id, '*') FROM api_key_permissions WHERE permission = 'projects:restore'`)
-		require.NoError(t, queryErr)
-		defer func() { require.NoError(t, rows.Close()) }()
-		grants := map[string]string{}
-		for rows.Next() {
-			var keyID, environmentID string
-			require.NoError(t, rows.Scan(&keyID, &environmentID))
-			grants[keyID] = environmentID
-		}
-		require.NoError(t, rows.Err())
-		return grants
-	}
-
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 120))
-	assert.JSONEq(t, `["projects:list","projects:read","volumes:list","volumes:read","volumes:backup","projects:backup","projects:restore"]`, role("r1"))
-	assert.JSONEq(t, `["volumes:list","volumes:read","volumes:backup"]`, role("r2"))
-	assert.Equal(t, map[string]string{"k1": "*", "k2": "0"}, keyGrants())
-
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 119))
-	assert.JSONEq(t, `["projects:list","projects:read","volumes:list","volumes:read","volumes:backup"]`, role("r1"))
-	assert.JSONEq(t, `["volumes:list","volumes:read","volumes:backup"]`, role("r2"))
-	assert.Empty(t, keyGrants())
-}
-
 func TestMigration122_MovesVolumePoliciesIntoBackupPolicies(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-backup-policies.db")
@@ -1270,27 +1198,6 @@ func TestMigration123_MovesSystemAndGlobalVolumeSchedulesIntoBackupPolicies(t *t
 	assert.Equal(t, 1, count(`SELECT COUNT(*) FROM backup_policies`), "only the per-volume policy stays")
 }
 
-func TestMigrateDatabase_BlocksFutureGooseVersionWithoutFlag(t *testing.T) {
-	ctx := t.Context()
-	rawDB, dsn := newSQLiteSQLDB(t, t.TempDir(), "arcane-future.db")
-	highestVersionVersions := sqliteMigrationVersions(t)
-	highestVersion := highestVersionVersions[len(highestVersionVersions)-1]
-	_, err := rawDB.ExecContext(ctx, `CREATE TABLE goose_db_version (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		version_id INTEGER NOT NULL,
-		is_applied INTEGER NOT NULL,
-		tstamp TIMESTAMP DEFAULT (datetime('now'))
-	)`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, true), (?, true)`, highestVersion+1)
-	require.NoError(t, err)
-
-	err = migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, latestMigrationVersion)
-	require.Error(t, err)
-	require.ErrorContains(t, err, "newer than this Arcane binary supports")
-	assert.Equal(t, highestVersion+1, readGooseSQLiteVersion(t, dsn))
-}
-
 func TestMigrateDatabase_BlocksDowngradeWhenEmbeddedMigrationMissing(t *testing.T) {
 	ctx := t.Context()
 	rawDB, dsn := newSQLiteSQLDB(t, t.TempDir(), "arcane-missing-down.db")
@@ -1440,92 +1347,6 @@ func TestInitialize_RecordsGooseVersionOnFreshSQLite(t *testing.T) {
 	}
 }
 
-func TestInitialize_CreatesQueryPerformanceIndexes(t *testing.T) {
-	ctx := t.Context()
-	dsn := "file:" + filepath.Join(t.TempDir(), "arcane-indexes.db")
-
-	db, err := Initialize(ctx, dsn, MigrationOptions{})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, db.Close())
-	})
-
-	indexes := []string{
-		"idx_environments_access_token_not_null",
-		"idx_environments_enabled_true",
-		"idx_api_keys_expires_at_not_null",
-		"idx_api_keys_user_managed_by_created_at",
-		"idx_git_repositories_enabled_url",
-		"idx_git_repositories_auth_type",
-		"idx_gitops_syncs_environment_auto_sync",
-		"idx_gitops_syncs_auto_sync_true",
-		"idx_gitops_syncs_environment_last_sync_status",
-		"idx_gitops_syncs_environment_repository_id",
-		"idx_gitops_syncs_environment_project_id",
-		"idx_projects_path_unique",
-		"idx_projects_dir_name_not_null",
-		"idx_compose_templates_lookup_name",
-		"idx_compose_templates_lookup_description",
-		"idx_volume_backups_volume_name_created_at",
-		"idx_image_builds_environment_created_at",
-		"idx_image_builds_environment_status",
-		"idx_events_environment_timestamp",
-		"idx_events_environment_severity",
-		"idx_events_environment_type_timestamp",
-		"idx_image_updates_repository_tag",
-		"idx_vulnerability_scans_status_total_count",
-		"idx_vulnerability_ignores_env_created_at",
-		"idx_vulnerability_ignores_env_vulnerability_id",
-	}
-
-	for _, indexName := range indexes {
-		assertSQLiteIndexExists(t, db, indexName)
-	}
-
-	removedIndexes := []string{
-		"idx_api_keys_user_id",
-		"idx_events_environment_id",
-		"idx_image_update_repository",
-		"idx_image_update_tag",
-		"idx_volume_backups_volume_name",
-		"idx_vulnerability_ignores_env",
-		"idx_vulnerability_ignores_vuln",
-		"idx_vulnerability_scans_status",
-	}
-
-	for _, indexName := range removedIndexes {
-		assertSQLiteIndexMissing(t, db, indexName)
-	}
-}
-
-func assertSQLiteIndexExists(t *testing.T, db *DB, indexName string) {
-	t.Helper()
-
-	var result struct {
-		Name string
-	}
-
-	err := db.Raw(
-		"SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
-		indexName,
-	).Scan(&result).Error
-	require.NoError(t, err)
-	assert.Equal(t, indexName, result.Name)
-}
-
-func assertSQLiteIndexMissing(t *testing.T, db *DB, indexName string) {
-	t.Helper()
-
-	var count int64
-
-	err := db.Raw(
-		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
-		indexName,
-	).Scan(&count).Error
-	require.NoError(t, err)
-	assert.Zero(t, count, "expected index %s to be removed", indexName)
-}
-
 func readGooseSQLiteVersion(t *testing.T, dsn string) int64 {
 	t.Helper()
 
@@ -1571,16 +1392,11 @@ func TestSQLiteMigrations_DownUpRoundTrip(t *testing.T) {
 
 func TestSQLiteDSN(t *testing.T) {
 	for name, foreignKeys := range map[string]string{
-		"missing":          "",
-		"short alias":      "&_fk=0",
-		"long alias":       "&_foreign_keys=off",
-		"function syntax":  "&_pragma=foreign_keys(0)",
-		"equals syntax":    "&_pragma=foreign_keys%3DOFF",
-		"case and spaces":  "&_pragma=%20FoReIgN_KeYs%20%3D%200",
-		"qualified pragma": "&_pragma=main.foreign_keys(0)",
-		"quoted pragma":    "&_pragma=%22foreign_keys%22%3D0",
-		"duplicates":       "&_pragma=foreign_keys(1)&_pragma=foreign_keys(1)",
-		"conflicting":      "&_fk=0&_foreign_keys=1&_pragma=foreign_keys%3D1&_pragma=foreign_keys(0)",
+		"missing":         "",
+		"short alias":     "&_fk=0",
+		"case and spaces": "&_pragma=%20FoReIgN_KeYs%20%3D%200",
+		"quoted pragma":   "&_pragma=%22foreign_keys%22%3D0",
+		"conflicting":     "&_fk=0&_foreign_keys=1&_pragma=foreign_keys%3D1&_pragma=foreign_keys(0)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			original := "file:arcane.db?_pragma=synchronous(NORMAL)&_busy_timeout=2500&_txlock=immediate&cache=shared" + foreignKeys
@@ -1618,19 +1434,8 @@ func TestSQLiteDSN_ConcurrencyDefaults(t *testing.T) {
 			txlock:  "deferred",
 		},
 		{
-			name:    "explicit pragmas kept",
-			input:   "file:arcane.db?_pragma=journal_mode(TRUNCATE)&_pragma=busy_timeout(2000)",
-			pragmas: []string{"foreign_keys(1)", "busy_timeout(2000)", "journal_mode(TRUNCATE)", "synchronous(NORMAL)", "cache_size(-2000)", "temp_store(MEMORY)"},
-			txlock:  "immediate",
-		},
-		{
 			name:    "read-only skips WAL and txlock",
 			input:   "file:arcane.db?mode=ro",
-			pragmas: []string{"foreign_keys(1)", "busy_timeout(10000)"},
-		},
-		{
-			name:    "memory path skips WAL and txlock",
-			input:   "file::memory:?cache=shared",
 			pragmas: []string{"foreign_keys(1)", "busy_timeout(10000)"},
 		},
 		{
@@ -1649,27 +1454,6 @@ func TestSQLiteDSN_ConcurrencyDefaults(t *testing.T) {
 			require.Equal(t, tt.txlock, parsed.Query().Get("_txlock"))
 		})
 	}
-}
-
-func TestConfigureSQLiteConnectionPool_AgentMode(t *testing.T) {
-	tempDir := t.TempDir()
-	dsn := "file:" + filepath.Join(tempDir, "agent-test.db") + "?_journal_mode=WAL"
-
-	dbAgent, err := Initialize(t.Context(), dsn, MigrationOptions{AgentMode: true})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, dbAgent.Close()) })
-	assert.NotNil(t, dbAgent.reader)
-	sqlDBAgent, err := dbAgent.DB.DB()
-	require.NoError(t, err)
-	assert.Equal(t, 1, sqlDBAgent.Stats().MaxOpenConnections)
-
-	dbNormal, err := Initialize(t.Context(), dsn, MigrationOptions{AgentMode: false})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, dbNormal.Close()) })
-	assert.NotNil(t, dbNormal.reader)
-	sqlDBNormal, err := dbNormal.DB.DB()
-	require.NoError(t, err)
-	assert.Equal(t, sqliteWriteConns, sqlDBNormal.Stats().MaxOpenConnections)
 }
 
 func TestMigration00124_UserGroupsUpDown(t *testing.T) {

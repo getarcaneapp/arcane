@@ -42,6 +42,7 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&Provider{}, &environmentInternal.Environment{}))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	sqlDB.SetMaxOpenConns(1)
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",

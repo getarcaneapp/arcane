@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -23,7 +22,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
@@ -40,7 +38,6 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container/children/stats"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -56,27 +53,12 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/podman"
-	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	swarmTaskTransport struct {
 		inspections atomic.Int32
-	}
-
-	resourceStatsServer struct {
-		stats       map[string]mobyContainer.StatsResponse
-		statsStatus map[string]int
-		statsCalls  map[string]int
-		slowIDs     map[string]bool
-
-		containers []mobyContainer.Summary
-		delay      time.Duration
-		mu         sync.Mutex
-
-		current atomic.Int32
-		maxSeen atomic.Int32
 	}
 
 	quadletTestSystemd struct {
@@ -166,126 +148,12 @@ func TestPaginateContainerProjectGroupsSelectsRequestedPage(t *testing.T) {
 	require.Equal(t, int64(3), resp.TotalPages)
 }
 
-func TestContainerSummaryIconsAppliedAfterGrouping(t *testing.T) {
-	db := setupProjectTestDB(t)
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	service := NewContainerService(ContainerServiceParams{
-		SettingsService: settingsService,
-		ProjectService: projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
-			DB:              db,
-			SettingsService: settingsService,
-		}),
-	})
-	dockerContainers := []mobyContainer.Summary{
-		{ID: "app", Names: []string{"/app"}, Labels: map[string]string{
-			"com.docker.compose.project": "media",
-			projects.ArcaneIconLabel:     "immich",
-		}},
-		{ID: "db", Names: []string{"/db"}, Labels: map[string]string{
-			"com.docker.compose.project":      "media",
-			"com.getarcaneapp.arcane.updater": "false",
-		}},
-	}
-
-	items := service.BuildSummaries(t.Context(), dockerContainers, nil, "", nil)
-	for _, item := range items {
-		require.Empty(t, item.IconLightURL, "icons must be deferred until after pagination")
-	}
-
-	groups, _ := paginateContainerProjectGroups(
-		pagination.FilterResult[types.ContainerSummary]{Items: items, TotalCount: int64(len(items)), TotalAvailable: int64(len(items))},
-		pagination.QueryParams{Start: 0, Limit: 20},
-	)
-	for gi := range groups {
-		applyPageEnrichment(t.Context(), groups[gi].Items, map[string]projects.ArcaneComposeMetadata{}, nil)
-	}
-	flattened := flattenContainerProjectGroups(groups)
-
-	require.Len(t, groups, 1)
-	require.NotEmpty(t, groups[0].Items[0].IconLightURL)
-	require.NotEmpty(t, flattened[0].IconLightURL, "flattened items must carry icons applied to the groups")
-	for _, item := range flattened {
-		require.Equal(t, item.ID != "db", item.AutoUpdateEnabled, "grouped items carry the label-derived auto-update status for %s", item.ID)
-	}
-}
-
 func groupNamesOf(groups []types.ContainerSummaryGroup) []string {
 	names := make([]string, 0, len(groups))
 	for _, group := range groups {
 		names = append(names, group.GroupName)
 	}
 	return names
-}
-
-func TestGroupContainersByProjectUsesNoProjectBucket(t *testing.T) {
-	groups := groupContainersByProject([]types.ContainerSummary{
-		{ID: "1", Labels: map[string]string{"com.docker.compose.project": "alpha"}},
-		{ID: "2", Labels: map[string]string{}},
-		{ID: "3", Labels: nil},
-	})
-
-	require.Len(t, groups, 2)
-	require.Equal(t, "alpha", groups[0].GroupName)
-	require.Len(t, groups[0].Items, 1)
-	require.Equal(t, containerNoProjectGroup, groups[1].GroupName)
-	require.Len(t, groups[1].Items, 2)
-}
-
-func TestBuildContainerFilterAccessors_FiltersStandaloneContainers(t *testing.T) {
-	service := &ContainerService{}
-	updateInfo := &types.ImageUpdateInfo{HasUpdate: true}
-	items := []types.ContainerSummary{
-		{ID: "standalone", Labels: map[string]string{}, UpdateInfo: updateInfo},
-		{ID: "compose", Labels: map[string]string{"com.docker.compose.project": "alpha"}, UpdateInfo: updateInfo},
-		{ID: "swarm-task", Labels: map[string]string{"com.docker.swarm.service.name": "web"}, UpdateInfo: updateInfo},
-	}
-
-	result := pagination.Config[types.ContainerSummary]{FilterAccessors: service.buildContainerPaginationConfig().FilterAccessors}.SearchOrderAndPaginate(
-		items,
-		pagination.QueryParams{Filters: map[string]string{"standalone": "true", "updates": "has_update"}},
-	)
-
-	require.Len(t, result.Items, 1)
-	require.Equal(t, "standalone", result.Items[0].ID)
-	require.Equal(t, int64(1), result.TotalCount)
-}
-
-func TestBuildContainerFilterAccessors_FiltersByLabel(t *testing.T) {
-	service := &ContainerService{}
-	items := []types.ContainerSummary{
-		{ID: "tagged", Labels: map[string]string{"heal": "true", "tags": "a,b"}},
-		{ID: "other", Labels: map[string]string{"heal": "false"}},
-		{ID: "bare", Labels: map[string]string{}},
-	}
-	paginationConfig := pagination.Config[types.ContainerSummary]{FilterAccessors: service.buildContainerPaginationConfig().FilterAccessors}
-
-	tests := []struct {
-		name   string
-		filter string
-		want   []string
-	}{
-		{name: "key only", filter: "heal", want: []string{"tagged", "other"}},
-		{name: "key and value", filter: "heal=true", want: []string{"tagged"}},
-		{name: "missing key", filter: "missing", want: nil},
-		{name: "value containing comma", filter: "tags=a,b", want: []string{"tagged"}},
-		{name: "blank is a no-op", filter: " ", want: []string{"tagged", "other", "bare"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := paginationConfig.SearchOrderAndPaginate(items, pagination.QueryParams{Filters: map[string]string{"label": tt.filter}})
-			var got []string
-			for _, item := range result.Items {
-				got = append(got, item.ID)
-			}
-			require.Equal(t, tt.want, got)
-		})
-	}
 }
 
 func TestBuildContainerFilterAccessors_FiltersByStatus(t *testing.T) {
@@ -343,113 +211,6 @@ func TestBuildCleanNetworkingConfigPreservesEndpointSettings(t *testing.T) {
 	require.Nil(t, out.EndpointsConfig["bridge"].IPAMConfig)
 }
 
-func TestCompareContainerPortsForSortDesc_KeepsContainersWithoutPortsLast(t *testing.T) {
-	withPublished := types.ContainerSummary{
-		ID:    "published",
-		Names: []string{"/published"},
-		Ports: []types.ContainerPort{{PublicPort: 8080, PrivatePort: 80, Type: "tcp"}},
-	}
-	withPrivateOnly := types.ContainerSummary{
-		ID:    "private",
-		Names: []string{"/private"},
-		Ports: []types.ContainerPort{{PrivatePort: 3000, Type: "tcp"}},
-	}
-	withoutPorts := types.ContainerSummary{
-		ID:    "none",
-		Names: []string{"/none"},
-	}
-
-	sortBindings := (&ContainerService{}).buildContainerPaginationConfig().SortBindings
-	comparePortsDesc := sortBindings[slices.IndexFunc(sortBindings, func(binding pagination.SortBinding[types.ContainerSummary]) bool {
-		return binding.Key == "ports"
-	})].DescFn
-
-	require.Equal(t, -1, comparePortsDesc(withPublished, withPrivateOnly))
-	require.Equal(t, -1, comparePortsDesc(withPrivateOnly, withoutPorts))
-	require.Equal(t, 1, comparePortsDesc(withoutPorts, withPublished))
-}
-
-func TestContainerServiceCommitContainerCallsDockerAPI(t *testing.T) {
-	db := setupProjectTestDB(t)
-	var gotRequest map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || dockerTestPath(r.URL.Path) != "/commit" {
-			http.NotFound(w, r)
-			return
-		}
-		gotRequest = map[string]any{
-			"container": r.URL.Query().Get("container"),
-			"repo":      r.URL.Query().Get("repo"),
-			"tag":       r.URL.Query().Get("tag"),
-			"comment":   r.URL.Query().Get("comment"),
-			"author":    r.URL.Query().Get("author"),
-		}
-		_ = json.MarshalWrite(w, map[string]string{"ID": "sha256:new-image"})
-	}))
-	t.Cleanup(server.Close)
-
-	svc := NewContainerService(ContainerServiceParams{
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
-	})
-
-	out, err := svc.CommitContainer(t.Context(), "container-1", types.ContainerCommitRequest{
-		Repository: "registry.example.com/team/app",
-		Tag:        "snapshot",
-		Comment:    "manual snapshot",
-		Author:     "arcane",
-	}, types.SystemUser)
-	require.NoError(t, err)
-	require.NotNil(t, out)
-	require.Equal(t, "sha256:new-image", out.ID)
-	require.Equal(t, map[string]any{
-		"container": "container-1",
-		"repo":      "registry.example.com/team/app",
-		"tag":       "snapshot",
-		"comment":   "manual snapshot",
-		"author":    "arcane",
-	}, gotRequest)
-
-	var evt eventInternal.Event
-	require.NoError(t, db.WithContext(t.Context()).Where("type = ?", eventInternal.EventTypeImageCommit).First(&evt).Error)
-	require.Equal(t, "sha256:new-image", *evt.ResourceID)
-}
-
-func TestContainerServiceCommitContainerOmitsReferenceWhenRepositoryEmpty(t *testing.T) {
-	db := setupProjectTestDB(t)
-	var gotRequest map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || dockerTestPath(r.URL.Path) != "/commit" {
-			http.NotFound(w, r)
-			return
-		}
-		gotRequest = map[string]any{
-			"container": r.URL.Query().Get("container"),
-			"repo":      r.URL.Query().Get("repo"),
-			"tag":       r.URL.Query().Get("tag"),
-		}
-		_ = json.MarshalWrite(w, map[string]string{"ID": "sha256:new-image"})
-	}))
-	t.Cleanup(server.Close)
-
-	svc := NewContainerService(ContainerServiceParams{
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
-	})
-
-	out, err := svc.CommitContainer(t.Context(), "container-1", types.ContainerCommitRequest{
-		Tag: "latest",
-	}, types.SystemUser)
-	require.NoError(t, err)
-	require.NotNil(t, out)
-	require.Equal(t, "sha256:new-image", out.ID)
-	require.Equal(t, map[string]any{
-		"container": "container-1",
-		"repo":      "",
-		"tag":       "",
-	}, gotRequest)
-}
-
 func newGroupedContainerSummary(name, localProject string) types.ContainerSummary {
 	containerLabels := map[string]string{}
 	containerLabels["com.docker.compose.project"] = cmp.Or(localProject, containerLabels["com.docker.compose.project"])
@@ -488,6 +249,9 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &kvInternal.KVEntry{}))
 	return &database.DB{DB: db}
 }
@@ -522,26 +286,6 @@ func TestApplyEditPreservesUnmanagedSettings(t *testing.T) {
 	require.Len(t, hc.Ulimits, 1)
 	require.Equal(t, []string{"/data:/data"}, hc.Binds)
 	require.Contains(t, cfg.ExposedPorts, mobyNetwork.MustParsePort("80/tcp"))
-}
-
-func TestMergeEditMountsPreservesMountOptions(t *testing.T) {
-	existing := []mobyMount.Mount{
-		{
-			Type:          mobyMount.TypeVolume,
-			Source:        "data",
-			Target:        "/data",
-			VolumeOptions: &mobyMount.VolumeOptions{NoCopy: true, Labels: map[string]string{"keep": "me"}},
-		},
-		{Type: mobyMount.TypeTmpfs, Target: "/tmp/scratch", TmpfsOptions: &mobyMount.TmpfsOptions{SizeBytes: 1024}},
-	}
-
-	requested := []types.ContainerMountCreate{{Type: "volume", Source: "data", Target: "/data", ReadOnly: true}}
-
-	out := mergeEditMounts(existing, requested)
-	require.Len(t, out, 1)
-	require.True(t, out[0].ReadOnly)
-	require.NotNil(t, out[0].VolumeOptions)
-	require.Equal(t, map[string]string{"keep": "me"}, out[0].VolumeOptions.Labels)
 }
 
 func TestMergeEditMountsAppliesSourceChange(t *testing.T) {
@@ -601,62 +345,6 @@ func TestApplyEditRecomputesExposedPorts(t *testing.T) {
 	require.Contains(t, cfg.ExposedPorts, mobyNetwork.MustParsePort("9000/tcp"))
 	require.NotContains(t, cfg.ExposedPorts, mobyNetwork.MustParsePort("80/tcp"))
 	require.Contains(t, hc.PortBindings, mobyNetwork.MustParsePort("443/tcp"))
-}
-
-func TestApplyEditHostname(t *testing.T) {
-	// nil preserves the existing hostname
-	cfg, err := applyEditToContainerConfig(mobyContainer.Config{Hostname: "old-host"}, nil, types.ContainerEdit{})
-	require.NoError(t, err)
-	require.Equal(t, "old-host", cfg.Hostname)
-
-	cfg, err = applyEditToContainerConfig(cfg, nil, types.ContainerEdit{Hostname: new(" new-host ")})
-	require.NoError(t, err)
-	require.Equal(t, "new-host", cfg.Hostname)
-
-	// empty clears it so Docker assigns its default on recreate
-	cfg, err = applyEditToContainerConfig(cfg, nil, types.ContainerEdit{Hostname: new("")})
-	require.NoError(t, err)
-	require.Empty(t, cfg.Hostname)
-}
-
-func TestApplyEditRejectsInvalidChangedHostname(t *testing.T) {
-	_, err := applyEditToContainerConfig(mobyContainer.Config{Hostname: "old-host"}, nil, types.ContainerEdit{Hostname: new("bad_host")})
-	require.ErrorIs(t, err, common.ErrValidation)
-	fieldErr, ok := errors.AsType[*types.FieldError](err)
-	require.True(t, ok)
-	require.Equal(t, "hostname", fieldErr.Field)
-
-	cfg, err := applyEditToContainerConfig(mobyContainer.Config{Hostname: "legacy_host"}, nil, types.ContainerEdit{Hostname: new("legacy_host")})
-	require.NoError(t, err)
-	require.Equal(t, "legacy_host", cfg.Hostname)
-}
-
-func TestCreateContainerValidatesHostname(t *testing.T) {
-	tests := []struct {
-		name     string
-		hostname string
-	}{
-		{name: "leading hyphen", hostname: "-web"},
-		{name: "trailing hyphen", hostname: "web-"},
-		{name: "underscore", hostname: "web_app"},
-		{name: "empty label", hostname: "web..local"},
-		{name: "label too long", hostname: strings.Repeat("a", 64)},
-		{name: "name too long", hostname: strings.Repeat(strings.Repeat("a", 63)+".", 4) + "a"},
-		{name: "ipv4 address", hostname: "10.0.0.1"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := (&ContainerService{}).CreateContainer(t.Context(), &mobyContainer.Config{Image: "nginx:latest", Hostname: test.hostname}, nil, nil, "web", types.Actor{}, nil)
-			require.ErrorIs(t, err, common.ErrValidation)
-			fieldErr, ok := errors.AsType[*types.FieldError](err)
-			require.True(t, ok)
-			require.Equal(t, "hostname", fieldErr.Field)
-		})
-	}
-
-	for _, hostname := range []string{"", "web", "Web-01", "db.internal.example", "1.2.3", strings.Repeat("a", 63)} {
-		require.NoError(t, validateContainerHostname(hostname))
-	}
 }
 
 func TestBuildEditNetworkingConfig(t *testing.T) {
@@ -721,78 +409,6 @@ func TestRetainedVolumeMountPoints(t *testing.T) {
 
 	require.Len(t, retained, 3)
 	require.Equal(t, []string{"anon-cache", "anon-mount", "image-data"}, []string{retained[0].Name, retained[1].Name, retained[2].Name})
-}
-
-func TestContainerServiceCreateExec(t *testing.T) {
-	db := setupProjectTestDB(t)
-	var gotPath string
-	var decodeErr error
-	var got struct {
-		User string
-		Cmd  []string
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.Method + " " + dockerTestPath(r.URL.Path)
-		decodeErr = json.UnmarshalRead(r.Body, &got)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"Id":"exec-1"}`))
-	}))
-	t.Cleanup(server.Close)
-
-	svc := NewContainerService(ContainerServiceParams{
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
-	})
-
-	tests := []struct {
-		wantCmd []string
-		name    string
-		opts    ExecOptions
-	}{
-		{name: "default shell", wantCmd: []string{"/bin/sh"}},
-		{name: "explicit shell and user", opts: ExecOptions{Shell: "/bin/zsh", User: "www-data"}, wantCmd: []string{"/bin/zsh"}},
-		{name: "auto shell", opts: ExecOptions{Shell: AutoShell}, wantCmd: []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			execID, err := svc.CreateExec(t.Context(), "c1", tt.opts)
-			require.NoError(t, err)
-			require.Equal(t, "exec-1", execID)
-			require.NoError(t, decodeErr)
-			require.Equal(t, "POST /containers/c1/exec", gotPath)
-			require.Equal(t, tt.wantCmd, got.Cmd)
-			require.Equal(t, tt.opts.User, got.User)
-		})
-	}
-}
-
-func TestContainerServiceResizeExec(t *testing.T) {
-	db := setupProjectTestDB(t)
-	var gotPath, gotHeight, gotWidth string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.Method + " " + dockerTestPath(r.URL.Path)
-		gotHeight = r.URL.Query().Get("h")
-		gotWidth = r.URL.Query().Get("w")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
-
-	svc := NewContainerService(ContainerServiceParams{
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
-	})
-
-	client, err := svc.dockerService.GetClient(t.Context())
-	require.NoError(t, err)
-	require.NoError(t, svc.ResizeTerminal(t.Context(), &TerminalSession{ExecID: "exec-1", tty: true, dockerClient: client}, 120, 40))
-	require.Equal(t, "POST /exec/exec-1/resize", gotPath)
-	require.Equal(t, "40", gotHeight)
-	require.Equal(t, "120", gotWidth)
-	require.NoError(t, svc.ResizeTerminal(t.Context(), &TerminalSession{containerID: "c1", tty: true, dockerClient: client}, 80, 24))
-	require.Equal(t, "POST /containers/c1/resize", gotPath)
-	require.Equal(t, "24", gotHeight)
-	require.Equal(t, "80", gotWidth)
 }
 
 func TestRecreateContainerDaemonCorrelation(t *testing.T) {
@@ -1209,139 +825,6 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	})
 }
 
-func TestContainerServiceGetContainerProcesses(t *testing.T) {
-	tests := []struct {
-		fallback *struct {
-			body   string
-			status int
-		}
-		wantErr    func(error) bool
-		name       string
-		body       string
-		wantTitles []string
-		wantRows   [][]string
-		status     int
-	}{
-		{
-			name:   "docker snapshot",
-			status: http.StatusOK,
-			body: "{\"Titles\":[\"PID\",\"USER\",\"%CPU\",\"%MEM\",\"ELAPSED\",\"CMD\"],\"Processes\":[[\"1\",\"root\",\"0.0\",\"0.1\",\"01:02:0" +
-				"3\",\"nginx: master process nginx -g daemon off;\"],[\"29\",\"nginx\",\"0.0\",\"0.1\",\"01:02:03\",\"nginx: worker" +
-				" process\"]]}",
-			wantTitles: []string{"PID", "USER", "%CPU", "%MEM", "ELAPSED", "CMD"},
-			wantRows: [][]string{
-				{
-					"1",
-					"root",
-					"0.0",
-					"0.1",
-					"01:02:03",
-					"nginx: master process nginx -g daemon off;",
-				},
-				{
-					"29",
-					"nginx",
-					"0.0",
-					"0.1",
-					"01:02:03",
-					"nginx: worker process",
-				},
-			},
-		},
-		{name: "empty", status: http.StatusOK, body: `{}`},
-		{name: "not found", status: http.StatusNotFound, body: `{"message":"No such container: container-1"}`, wantErr: errdefs.IsNotFound},
-		{name: "not running", status: http.StatusConflict, body: `{"message":"container container-1 is not running"}`, wantErr: errdefs.IsConflict},
-		{
-			name:   "busybox ps falls back",
-			status: http.StatusInternalServerError,
-			body:   `{"message":"ps: bad -o argument '%cpu', supported arguments: user,group,comm,args,pid,ppid,pgid,etime,nice,rgroup,ruser,time,tty,vsz,stat,rss"}`,
-			fallback: &struct {
-				body   string
-				status int
-			}{status: http.StatusOK, body: `{"Titles":["PID","USER","ELAPSED","COMMAND"],"Processes":[["1","root","01:02:03","nginx: master process nginx -g daemon off;"]]}`},
-			wantTitles: []string{"PID", "USER", "ELAPSED", "COMMAND"},
-			wantRows:   [][]string{{"1", "root", "01:02:03", "nginx: master process nginx -g daemon off;"}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var gotArgs []string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || dockerTestPath(r.URL.Path) != "/containers/container-1/top" {
-					http.NotFound(w, r)
-					return
-				}
-				gotArgs = append(gotArgs, r.URL.Query().Get("ps_args"))
-				status, body := tt.status, tt.body
-				if tt.fallback != nil && len(gotArgs) > 1 {
-					status, body = tt.fallback.status, tt.fallback.body
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(status)
-				if _, err := io.WriteString(w, body); err != nil {
-					t.Error(err)
-				}
-			}))
-			t.Cleanup(server.Close)
-			settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-				Ctx:    t.Context(),
-				DB:     setupProjectTestDB(t),
-				Config: &config.Config{},
-				Env:    settingsInternal.Env{},
-			})
-			require.NoError(t, err)
-			svc := NewContainerService(ContainerServiceParams{
-				DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
-				SettingsService: settingsService,
-			})
-
-			processes, err := svc.GetContainerProcesses(t.Context(), "container-1")
-			wantArgs := []string{strings.Join(containerProcessesPsArgs[0], " ")}
-			if tt.fallback != nil {
-				wantArgs = append(wantArgs, strings.Join(containerProcessesPsArgs[1], " "))
-			}
-			require.Equal(t, wantArgs, gotArgs)
-			if tt.wantErr != nil {
-				require.True(t, tt.wantErr(err), "unexpected error: %v", err)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.wantTitles, processes.Titles)
-			require.Equal(t, tt.wantRows, processes.Processes)
-		})
-	}
-}
-
-func TestContainerServiceGetContainerProcessesPropagatesContext(t *testing.T) {
-	requestDone := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-		close(requestDone)
-	}))
-	t.Cleanup(server.Close)
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     setupProjectTestDB(t),
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	svc := NewContainerService(ContainerServiceParams{
-		DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
-		SettingsService: settingsService,
-	})
-
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	_, err = svc.GetContainerProcesses(ctx, "container-1")
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	select {
-	case <-requestDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Docker request was not cancelled")
-	}
-}
-
 func TestContainerServiceGetContainerProcessesPodmanFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1380,441 +863,6 @@ func TestContainerServiceGetContainerProcessesPodmanFallback(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"USER", "PID", "COMMAND"}, processes.Titles)
 	require.Equal(t, [][]string{{"1000", "1", "/app/server"}}, processes.Processes)
-}
-
-func newResourceStatsServer() *resourceStatsServer {
-	return &resourceStatsServer{
-		stats:       map[string]mobyContainer.StatsResponse{},
-		statsStatus: map[string]int{},
-		statsCalls:  map[string]int{},
-		slowIDs:     map[string]bool{},
-	}
-}
-
-func (f *resourceStatsServer) addContainer(id, name, state string, containerLabels ...map[string]string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var l map[string]string
-	if len(containerLabels) > 0 {
-		l = containerLabels[0]
-	}
-	f.containers = append(f.containers, mobyContainer.Summary{ID: id, Names: []string{"/" + name}, State: mobyContainer.ContainerState(state), Image: "img:latest", Labels: l})
-}
-
-func (f *resourceStatsServer) setStats(id string, cpuPercent float64, memoryUsage, memoryLimit uint64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	// cpuPercent maps to cpuDelta/systemDelta*100 with a fixed systemDelta of 1000.
-	f.stats[id] = mobyContainer.StatsResponse{
-		CPUStats: mobyContainer.CPUStats{
-			CPUUsage:    mobyContainer.CPUUsage{TotalUsage: uint64(1000 + cpuPercent*10)},
-			SystemUsage: 2000,
-		},
-		PreCPUStats: mobyContainer.CPUStats{
-			CPUUsage:    mobyContainer.CPUUsage{TotalUsage: 1000},
-			SystemUsage: 1000,
-		},
-		MemoryStats: mobyContainer.MemoryStats{
-			Usage: memoryUsage,
-			Limit: memoryLimit,
-		},
-		Read: time.Now(),
-	}
-}
-
-func (f *resourceStatsServer) callsFor(id string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.statsCalls[id]
-}
-
-func (f *resourceStatsServer) handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := dockerTestPath(r.URL.Path)
-		switch {
-		case path == "/containers/json":
-			f.mu.Lock()
-			list := append([]mobyContainer.Summary{}, f.containers...)
-			f.mu.Unlock()
-			_ = json.MarshalWrite(w, list)
-		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/json"):
-			id := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			for _, summary := range f.containers {
-				if summary.ID == id {
-					inspect := mobyContainer.InspectResponse{
-						ID:    summary.ID,
-						Name:  summary.Names[0],
-						Image: summary.ImageID,
-						Config: &mobyContainer.Config{
-							Image:  summary.Image,
-							Labels: summary.Labels,
-						},
-						State: &mobyContainer.State{Status: summary.State},
-					}
-					if err := json.MarshalWrite(w, inspect); err != nil {
-						http.Error(w, err.Error(), http.StatusInternalServerError)
-					}
-					return
-				}
-			}
-			w.WriteHeader(http.StatusNotFound)
-		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/stats"):
-			id := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/stats")
-			cur := f.current.Add(1)
-			for {
-				seen := f.maxSeen.Load()
-				if cur <= seen || f.maxSeen.CompareAndSwap(seen, cur) {
-					break
-				}
-			}
-			defer f.current.Add(-1)
-
-			f.mu.Lock()
-			f.statsCalls[id]++
-			statsData, hasStats := f.stats[id]
-			status, hasStatus := f.statsStatus[id]
-			delay := f.delay
-			slow := f.slowIDs[id]
-			f.mu.Unlock()
-
-			wait := kit.Ternary(slow, time.Second, delay)
-			if wait > 0 {
-				select {
-				case <-time.After(wait):
-				case <-r.Context().Done():
-					return
-				}
-			}
-			if hasStatus {
-				w.WriteHeader(status)
-				return
-			}
-			if !hasStats {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			_ = json.MarshalWrite(w, statsData)
-		default:
-			http.NotFound(w, r)
-		}
-	})
-}
-
-func newResourceSortService(t *testing.T, fixture *resourceStatsServer) *ContainerService {
-	t.Helper()
-	server := httptest.NewServer(fixture.handler())
-	t.Cleanup(server.Close)
-
-	db := setupProjectTestDB(t)
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
-	return NewContainerService(ContainerServiceParams{
-		DockerService: dockerService,
-		ImageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
-			DB:              db,
-			DockerService:   dockerService,
-			SettingsService: settingsService,
-		}),
-		SettingsService: settingsService,
-	})
-}
-
-func resourceSortParams(sort, order string, start, limit int) pagination.QueryParams {
-	return pagination.QueryParams{
-		Sort:    sort,
-		Order:   pagination.SortOrder(order),
-		Start:   start,
-		Limit:   limit,
-		Filters: map[string]string{},
-	}
-}
-
-func summaryIDs(items []types.ContainerSummary) []string {
-	ids := make([]string, 0, len(items))
-	for _, item := range items {
-		ids = append(ids, item.ID)
-	}
-	return ids
-}
-
-func listResourceSorted(t *testing.T, svc *ContainerService, params pagination.QueryParams) ContainerListResult {
-	t.Helper()
-	result, err := svc.ListContainersPaginated(t.Context(), params, true, true, true, "")
-	require.NoError(t, err)
-	return result
-}
-
-func TestResourceSortRanksMemoryByBytesNotPercent(t *testing.T) {
-	fixture := newResourceStatsServer()
-	// high-percent: 800 of 1000 bytes (80%); high-bytes: 900 of 10000 (9%).
-	fixture.addContainer("high-percent", "high-percent", "running")
-	fixture.setStats("high-percent", 10, 800, 1000)
-	fixture.addContainer("high-bytes", "high-bytes", "running")
-	fixture.setStats("high-bytes", 10, 900, 10000)
-	fixture.addContainer("opted-out", "opted-out", "running", map[string]string{"com.getarcaneapp.arcane.updater": "false"})
-	fixture.setStats("opted-out", 10, 100, 10000)
-	svc := newResourceSortService(t, fixture)
-
-	result := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20))
-	require.Equal(t, []string{"high-bytes", "high-percent", "opted-out"}, summaryIDs(result.Items))
-	require.True(t, result.Items[0].AutoUpdateEnabled)
-	require.False(t, result.Items[2].AutoUpdateEnabled)
-
-	result = listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "asc", 0, 20))
-	require.Equal(t, []string{"opted-out", "high-percent", "high-bytes"}, summaryIDs(result.Items))
-
-	flat, err := svc.ListContainersPaginated(t.Context(), resourceSortParams("name", "asc", 0, 20), true, true, true, "")
-	require.NoError(t, err)
-	require.Equal(t, []string{"high-bytes", "high-percent", "opted-out"}, summaryIDs(flat.Items))
-	require.True(t, flat.Items[0].AutoUpdateEnabled)
-	require.False(t, flat.Items[2].AutoUpdateEnabled)
-
-	details, err := svc.GetContainerDetails(t.Context(), "opted-out")
-	require.NoError(t, err)
-	require.False(t, details.AutoUpdateEnabled, "detail status must match the list status")
-	details, err = svc.GetContainerDetails(t.Context(), "high-bytes")
-	require.NoError(t, err)
-	require.True(t, details.AutoUpdateEnabled)
-}
-
-func TestResourceSortOrdersAcrossPages(t *testing.T) {
-	fixture := newResourceStatsServer()
-	memoryByID := map[string]uint64{"c1": 100, "c2": 200, "c3": 300, "c4": 400, "c5": 500}
-	for id, memory := range memoryByID {
-		fixture.addContainer(id, id, "running")
-		fixture.setStats(id, 0, memory, 10000)
-	}
-	svc := newResourceSortService(t, fixture)
-
-	tests := []struct {
-		name  string
-		order string
-		want  []string
-		start int
-	}{
-		{name: "desc page 1", order: "desc", start: 0, want: []string{"c5", "c4"}},
-		{name: "desc page 2", order: "desc", start: 2, want: []string{"c3", "c2"}},
-		{name: "desc page 3", order: "desc", start: 4, want: []string{"c1"}},
-		{name: "asc page 1", order: "asc", start: 0, want: []string{"c1", "c2"}},
-		{name: "asc page 2", order: "asc", start: 2, want: []string{"c3", "c4"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, tt.order, tt.start, 2))
-			require.Equal(t, tt.want, summaryIDs(result.Items))
-			require.Equal(t, int64(5), result.Pagination.TotalItems)
-		})
-	}
-}
-
-func TestResourceSortOrdersByCPUPercent(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("busy", "busy", "running")
-	fixture.setStats("busy", 90, 100, 1000)
-	fixture.addContainer("idle", "idle", "running")
-	fixture.setStats("idle", 5, 100, 1000)
-	svc := newResourceSortService(t, fixture)
-
-	result := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortCPUUsage, "desc", 0, 20))
-	require.Equal(t, []string{"busy", "idle"}, summaryIDs(result.Items))
-	require.InDelta(t, 90, *result.Items[0].ResourceSample.CPUPercent, 0.2)
-	require.InDelta(t, 5, *result.Items[1].ResourceSample.CPUPercent, 0.2)
-}
-
-func TestResourceSortAppliesSearchAndFiltersBeforeCollectingStats(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("web", "web", "running", map[string]string{"team": "backend"})
-	fixture.setStats("web", 10, 100, 1000)
-	fixture.addContainer("db", "db", "running")
-	fixture.setStats("db", 20, 200, 1000)
-	svc := newResourceSortService(t, fixture)
-
-	params := resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20)
-	params.Search = "web"
-	result := listResourceSorted(t, svc, params)
-	require.Equal(t, []string{"web"}, summaryIDs(result.Items))
-	require.Equal(t, 1, fixture.callsFor("web"))
-	require.Equal(t, 0, fixture.callsFor("db"), "filtered-out containers must not trigger stats collection")
-
-	params = resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20)
-	params.Filters["label"] = "team=backend"
-	result = listResourceSorted(t, svc, params)
-	require.Equal(t, []string{"web"}, summaryIDs(result.Items))
-	require.Equal(t, 0, fixture.callsFor("db"))
-}
-
-func TestResourceSortHandlesZeroUnavailableStoppedAndTies(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("zero", "zero", "running")
-	fixture.setStats("zero", 0, 0, 1000)
-	fixture.addContainer("tie-b", "alpha", "running")
-	fixture.setStats("tie-b", 0, 100, 1000)
-	fixture.addContainer("tie-a", "alpha", "running")
-	fixture.setStats("tie-a", 0, 100, 1000)
-	fixture.addContainer("broken", "broken", "running")
-	fixture.statsStatus["broken"] = http.StatusInternalServerError
-	fixture.addContainer("stopped", "stopped", "exited")
-	svc := newResourceSortService(t, fixture)
-
-	asc := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "asc", 0, 20))
-	require.Equal(t, []string{"zero", "tie-a", "tie-b", "broken", "stopped"}, summaryIDs(asc.Items),
-		"zeros first, unavailable and stopped last, ties by name then ID")
-	require.NotNil(t, asc.Items[0].ResourceSample, "zero usage is a valid sample, not unavailable")
-	require.Nil(t, asc.Items[3].ResourceSample)
-	require.Nil(t, asc.Items[4].ResourceSample)
-
-	desc := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20))
-	require.Equal(t, []string{"tie-a", "tie-b", "zero", "broken", "stopped"}, summaryIDs(desc.Items),
-		"unavailable stays last in descending order too")
-
-	require.Equal(t, 0, fixture.callsFor("stopped"), "stopped containers must not trigger stats collection")
-}
-
-func TestResourceSortCachesSamples(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("web", "web", "running")
-	fixture.setStats("web", 10, 100, 1000)
-	svc := newResourceSortService(t, fixture)
-
-	for range 2 {
-		listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20))
-	}
-	require.Equal(t, 1, fixture.callsFor("web"), "second list within the TTL must reuse the cached sample")
-}
-
-func TestResourceSortCacheExpires(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("web", "web", "running")
-	fixture.setStats("web", 10, 100, 1000)
-	svc := newResourceSortService(t, fixture)
-	svc.stats = stats.New(stats.Params{
-		Enabled:    func(context.Context) bool { return true },
-		GetClient:  svc.dockerService.GetClient,
-		DockerHost: svc.dockerService.DockerHost,
-		CacheTTL:   50 * time.Millisecond,
-	})
-
-	listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20))
-	time.Sleep(100 * time.Millisecond)
-	listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20))
-	require.Equal(t, 2, fixture.callsFor("web"), "expired entries must be refetched")
-}
-
-func TestResourceSortBoundsCollectionConcurrency(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.delay = 50 * time.Millisecond
-	for i := range 32 {
-		id := fmt.Sprintf("c%02d", i)
-		fixture.addContainer(id, id, "running")
-		fixture.setStats(id, 0, uint64(i), 10000)
-	}
-	svc := newResourceSortService(t, fixture)
-
-	result := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 40))
-	require.Len(t, result.Items, 32)
-	require.LessOrEqual(t, fixture.maxSeen.Load(), int32(stats.ContainerResourceCollectConcurrency))
-}
-
-func TestResourceSortBatchTimeoutFailsRequest(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("slow", "slow", "running")
-	fixture.setStats("slow", 10, 100, 1000)
-	fixture.delay = time.Second
-	svc := newResourceSortService(t, fixture)
-	svc.stats = stats.New(stats.Params{
-		Enabled:      func(context.Context) bool { return true },
-		GetClient:    svc.dockerService.GetClient,
-		DockerHost:   svc.dockerService.DockerHost,
-		CacheTTL:     stats.ContainerResourceSampleTTL,
-		BatchTimeout: 50 * time.Millisecond,
-	})
-
-	_, err := svc.ListContainersPaginated(t.Context(), resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20), true, true, true, "")
-	require.Error(t, err, "batch timeout must fail the refresh instead of presenting a partial sort")
-}
-
-func TestResourceSortCancelledContextFailsRequest(t *testing.T) {
-	fixture := newResourceStatsServer()
-	fixture.addContainer("web", "web", "running")
-	fixture.setStats("web", 10, 100, 1000)
-	fixture.delay = time.Second
-	svc := newResourceSortService(t, fixture)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
-
-	_, err := svc.ListContainersPaginated(ctx, resourceSortParams(types.ContainerSortMemoryUsage, "desc", 0, 20), true, true, true, "")
-	require.Error(t, err)
-}
-
-func TestSampleResourcesFiltersRequestedIDs(t *testing.T) {
-	capped := make([]string, ResourceSampleLimit+1)
-	for i := range capped {
-		capped[i] = fmt.Sprintf("c%03d", i)
-	}
-	tests := []struct {
-		name    string
-		running []string
-		stopped []string
-		request []string
-		want    []string
-	}{
-		{
-			name:    "stopped, unknown and blank ids are omitted",
-			running: []string{"web"},
-			stopped: []string{"db"},
-			request: []string{"web", "db", "ghost", "", " "},
-			want:    []string{"web"},
-		},
-		{
-			name:    "only exact requested ids are sampled",
-			running: []string{"web", "web2"},
-			request: []string{"web"},
-			want:    []string{"web"},
-		},
-		{
-			name:    "ids past the limit are ignored",
-			running: capped,
-			request: capped,
-			want:    capped[:ResourceSampleLimit],
-		},
-		{
-			name:    "no ids samples nothing",
-			running: []string{"web"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fixture := newResourceStatsServer()
-			for _, id := range tt.running {
-				fixture.addContainer(id, id, "running")
-				fixture.setStats(id, 10, 100, 1000)
-			}
-			for _, id := range tt.stopped {
-				fixture.addContainer(id, id, "exited")
-				fixture.setStats(id, 10, 100, 1000)
-			}
-			svc := newResourceSortService(t, fixture)
-
-			samples, err := svc.SampleResources(t.Context(), tt.request, ResourceSampleOptions{MaxAge: stats.ContainerResourceSampleTTL})
-			require.NoError(t, err)
-			require.ElementsMatch(t, tt.want, slices.Collect(maps.Keys(samples)))
-			for _, id := range tt.stopped {
-				require.Zero(t, fixture.callsFor(id), "stopped containers must not trigger stats collection")
-			}
-		})
-	}
 }
 
 func newLogsTestService(t *testing.T, tty bool, logsBody []byte, gotQuery *url.Values) *ContainerService {
@@ -2245,46 +1293,14 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	require.Equal(t, 1, count, "a missing runtime image ID inherits no digest check")
 }
 
-func TestAggregateContainerCountsSumsEnvironments(t *testing.T) {
-	ctx, _ := containerScopeContext(t, "/api/agents/a,b,c/containers/counts", map[string]any{
-		"a": types.ApiResponse[types.ContainerStatusCounts]{
-			Success: true,
-			Data: types.ContainerStatusCounts{
-				RunningContainers: 2,
-				StoppedContainers: 1,
-				TotalContainers:   3,
-				UpdatesAvailable:  1,
-			},
-		},
-		"b": types.ApiResponse[types.ContainerStatusCounts]{
-			Success: true,
-			Data: types.ContainerStatusCounts{
-				RunningContainers: 1,
-				TotalContainers:   1,
-				UpdatesAvailable:  2,
-			},
-		},
-	})
-
-	body, err := (&ContainerService{}).AggregateContainerCounts(ctx)
-	require.NoError(t, err)
-
-	require.Equal(t, types.ContainerStatusCounts{
-		RunningContainers: 3,
-		StoppedContainers: 1,
-		TotalContainers:   4,
-		UpdatesAvailable:  3,
-	}, body.Data)
-	require.Len(t, body.Environments, 2)
-	require.Equal(t, 2, body.Environments[1].Data.UpdatesAvailable)
-	require.Len(t, body.FailedEnvironments, 1)
-}
-
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{

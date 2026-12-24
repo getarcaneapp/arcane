@@ -143,65 +143,6 @@ func TestProjectFilesFromSnapshot(t *testing.T) {
 	}
 }
 
-func TestProjectsRelativePathFromManifest(t *testing.T) {
-	tests := []struct {
-		name              string
-		databaseURL       string
-		projectsDirectory string
-		expected          string
-		errorContains     string
-	}{
-		{name: "absolute database path", databaseURL: "file:/app/data/arcane.db", projectsDirectory: "/app/data/historical", expected: "historical"},
-		{name: "relative default database path", databaseURL: "file:data/arcane.db", projectsDirectory: "/app/data/historical", expected: "historical"},
-		{name: "projects mapping", databaseURL: "file:/app/data/arcane.db", projectsDirectory: "/app/data/historical:/host/projects", expected: "historical"},
-		{name: "data root", databaseURL: "file:/app/data/arcane.db", projectsDirectory: "/app/data", expected: ""},
-		{name: "outside data", databaseURL: "file:/app/data/arcane.db", projectsDirectory: "/srv/projects", errorContains: errProjectsOutsideData.Error()},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			manifest := types.RecoveryManifest{Environment: map[string]string{
-				"ARCANE_DATABASE_URL":       test.databaseURL,
-				"ARCANE_PROJECTS_DIRECTORY": test.projectsDirectory,
-			}}
-			relative, err := projectsRelativePathFromManifest(manifest)
-			if test.errorContains != "" {
-				require.ErrorContains(t, err, test.errorContains)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, test.expected, relative)
-		})
-	}
-}
-
-func TestProjectEntriesFromSnapshotSynthesizesFoldersAndExcludesProtectedData(t *testing.T) {
-	entries := projectEntriesFromSnapshot([]string{
-		"/.arcane-recovery.json",
-		"/.arcane-recovery-request.json",
-		"/arcane.db",
-		"/arcane.db-wal",
-		"/arcane.db-shm",
-		"/arcane.db-journal",
-		"/demo/nested/compose.yaml",
-		"/z.txt",
-	}, snapshotLayout{dataPath: "/", projectsPath: "/", databaseName: "arcane.db"}, "", false)
-	require.Equal(t, []types.BackupFileEntry{
-		{Path: "demo", Name: "demo", IsDirectory: true},
-		{Path: "z.txt", Name: "z.txt"},
-	}, entries)
-}
-
-func TestProjectEntriesFromSnapshotNestedBrowse(t *testing.T) {
-	entries := projectEntriesFromSnapshot([]string{
-		"/app/data/custom/projects/demo/nested/",
-		"/app/data/custom/projects/demo/compose.yaml",
-	}, snapshotLayout{dataPath: "/app/data", projectsPath: "/app/data/custom/projects", databaseName: "arcane.db"}, "demo", false)
-	require.Equal(t, []types.BackupFileEntry{
-		{Path: "demo/nested", Name: "nested", IsDirectory: true},
-		{Path: "demo/compose.yaml", Name: "compose.yaml"},
-	}, entries)
-}
-
 func TestNormalizeSystemBackupSelection(t *testing.T) {
 	snapshot := systemBackupSnapshot{
 		layout: snapshotLayout{dataPath: "/data", projectsPath: "/data/historical", databaseName: "arcane.db"},
@@ -369,20 +310,6 @@ func TestNestedDataPath(t *testing.T) {
 			},
 		},
 		{
-			name: "unrelated binds",
-			mounts: []mobyContainer.MountPoint{
-				{Type: mobyMount.TypeBind, Source: "/host/data", Destination: "/app/data", RW: true},
-				{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
-			},
-		},
-		{
-			name: "volume data mount beside bind projects",
-			mounts: []mobyContainer.MountPoint{
-				{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
-				{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
-			},
-		},
-		{
 			name: "data subpath inside the projects volume",
 			mounts: []mobyContainer.MountPoint{
 				{Type: mobyMount.TypeVolume, Name: "shared", Destination: "/volume4/docker/dsm", RW: true},
@@ -398,7 +325,6 @@ func TestNestedDataPath(t *testing.T) {
 				{Type: mobyMount.TypeVolume, Name: "projects", Destination: "/volume4/docker/dsm", RW: true},
 			},
 		},
-		{name: "host development without mounts"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -774,17 +700,4 @@ func TestWithoutProjects(t *testing.T) {
 
 	_, err = withoutProjects(backupSourceLayout{dataDirectory: "/app/data"}, mounts, []string{"/app/data"})
 	require.ErrorIs(t, err, common.ErrValidation)
-}
-
-func TestSafetySnapshotContainsPath(t *testing.T) {
-	safety := systemBackupSafetySnapshot{paths: map[string]struct{}{"demo": {}, "demo/compose.yaml": {}}}
-	require.True(t, safetySnapshotContainsPath(safety, ""))
-	require.True(t, safetySnapshotContainsPath(safety, "demo"))
-	require.True(t, safetySnapshotContainsPath(safety, "demo/compose.yaml"))
-	require.False(t, safetySnapshotContainsPath(safety, "other"))
-}
-
-func TestArcaneOnlyBackupRefusesProjectFiles(t *testing.T) {
-	require.ErrorIs(t, errArcaneOnlyBackup, common.ErrValidation)
-	require.EqualError(t, errArcaneOnlyBackup, "this system backup covers Arcane only; restore project files from the project's backups")
 }

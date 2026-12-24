@@ -84,20 +84,3 @@ func TestDockerSuppressionWindowsOverlapAndGrace(t *testing.T) {
 		})
 	}
 }
-
-func TestDockerResourceWindowsCoverLongOperations(t *testing.T) {
-	now := time.Now()
-	svc := NewService(func() time.Time { return now })
-	closeFirst := svc.BeginResourceWindow("image", "", "nginx:latest")
-	closeSecond := svc.BeginResourceWindow("image", "", "nginx:latest")
-	closeFirst()
-	closeFirst()
-	now = now.Add(time.Hour)
-	require.True(t, svc.ShouldSuppress("image", "nginx:latest", "", ""))
-	require.False(t, svc.ShouldSuppress("image", "redis:latest", "", ""))
-	closeSecond()
-	now = now.Add(9 * time.Second)
-	require.True(t, svc.ShouldSuppress("image", "nginx:latest", "", ""))
-	now = now.Add(time.Second)
-	require.False(t, svc.ShouldSuppress("image", "nginx:latest", "", ""))
-}

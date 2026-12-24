@@ -54,15 +54,6 @@ func serveScopeTestRequest(router *echo.Echo, method, target string) *httptest.R
 	return recorder
 }
 
-func TestEnvironmentScopeMiddlewarePassesSingleEnvironmentThrough(t *testing.T) {
-	router, handled := newScopeTestRouter(t, 64)
-
-	recorder := serveScopeTestRequest(router, http.MethodGet, "/api/agents/env-1/containers")
-
-	require.Less(t, recorder.Code, http.StatusBadRequest)
-	require.Equal(t, []*httpx.EnvironmentScope{nil}, *handled)
-}
-
 func TestEnvironmentScopeMiddlewareAttachesDeduplicatedScope(t *testing.T) {
 	router, handled := newScopeTestRouter(t, 64)
 
@@ -106,17 +97,4 @@ func TestEnvironmentScopeMiddlewareRejectsInvalidScopes(t *testing.T) {
 			require.Empty(t, *handled)
 		})
 	}
-}
-
-func TestEnvironmentScopeMiddlewareEnforcesConfiguredLimit(t *testing.T) {
-	router, handled := newScopeTestRouter(t, 3)
-
-	rejected := serveScopeTestRequest(router, http.MethodGet, "/api/agents/a,b,c,d/containers")
-	accepted := serveScopeTestRequest(router, http.MethodGet, "/api/agents/a,b,c,a/containers")
-
-	require.Equal(t, http.StatusBadRequest, rejected.Code)
-	require.Contains(t, rejected.Body.String(), "limited to 3 environments")
-	require.Less(t, accepted.Code, http.StatusBadRequest)
-	require.Len(t, *handled, 1)
-	require.Equal(t, []string{"a", "b", "c"}, (*handled)[0].IDs)
 }

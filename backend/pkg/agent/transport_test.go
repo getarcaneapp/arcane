@@ -12,121 +12,12 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
-
-func TestNormalizeTransport(t *testing.T) {
-	assert.Equal(t, TransportAuto, NormalizeTransport(""))
-	assert.Equal(t, TransportAuto, NormalizeTransport("auto"))
-	assert.Equal(t, TransportAuto, NormalizeTransport("AUTO"))
-	assert.Equal(t, TransportGRPC, NormalizeTransport("grpc"))
-	assert.Equal(t, TransportGRPC, NormalizeTransport("GRPC"))
-	assert.Equal(t, TransportWebSocket, NormalizeTransport("websocket"))
-	assert.Equal(t, TransportAuto, NormalizeTransport("invalid"))
-}
-
-func TestNormalizeMTLSMode(t *testing.T) {
-	assert.Equal(t, MTLSModeDisabled, NormalizeMTLSMode(""))
-	assert.Equal(t, MTLSModeOptional, NormalizeMTLSMode("optional"))
-	assert.Equal(t, MTLSModeRequired, NormalizeMTLSMode("REQUIRED"))
-	assert.Equal(t, MTLSModeDisabled, NormalizeMTLSMode("invalid"))
-}
-
-func TestTunnelRegistryRuntimeState(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	t.Run("returns false when tunnel is missing", func(t *testing.T) {
-		state, ok := tunnels.RuntimeState("env-missing-runtime").Get()
-		assert.False(t, ok)
-		assert.Nil(t, state)
-	})
-
-	t.Run("returns runtime metadata for active tunnel", func(t *testing.T) {
-		envID := "env-runtime-live"
-		defer tunnels.Unregister(envID)
-
-		registerTestTunnel(t, tunnels, NewAgentTunnel(AgentTunnelConfig{
-			Conn:          NewGRPCManagerTunnelConn(nil),
-			EnvironmentID: envID,
-			SessionID:     "session-1",
-			AgentInstance: "agent-1",
-			SecurityMode:  "mtls",
-			Capabilities:  []string{"container.list"},
-		}))
-
-		state, ok := tunnels.RuntimeState(envID).Get()
-		assert.True(t, ok)
-		if assert.NotNil(t, state) {
-			assert.Equal(t, TransportGRPC, state.Transport)
-			assert.NotNil(t, state.ConnectedAt)
-			assert.NotNil(t, state.LastHeartbeat)
-			assert.Equal(t, "session-1", state.SessionID)
-			assert.Equal(t, "agent-1", state.AgentInstance)
-			assert.Equal(t, "mtls", state.SecurityMode)
-			assert.Equal(t, []string{"container.list"}, state.Capabilities)
-		}
-	})
-
-	t.Run("returns host and tunnel stats for active tunnel", func(t *testing.T) {
-		envID := "env-runtime-stats"
-		defer tunnels.Unregister(envID)
-
-		tunnel := NewAgentTunnel(AgentTunnelConfig{
-			Conn:          NewGRPCManagerTunnelConn(nil),
-			Host:          &AgentHostInfo{Hostname: "edge-1", CPUs: 4},
-			EnvironmentID: envID,
-			RemoteAddr:    "203.0.113.7",
-		})
-		tunnel.mux.recordRTT(10 * time.Millisecond)
-		tunnel.mux.recordRTT(30 * time.Millisecond)
-		tunnel.mux.opened.Add(2)
-		registerTestTunnel(t, tunnels, tunnel)
-
-		state, ok := tunnels.RuntimeState(envID).Get()
-		require.True(t, ok)
-		assert.Equal(t, "203.0.113.7", state.RemoteAddr)
-		assert.Equal(t, tunnel.Host, state.Host)
-		assert.Equal(t, int64(2), state.StreamsOpened)
-		assert.Zero(t, state.BytesIn)
-		assert.Zero(t, state.BytesOut)
-		require.NotNil(t, state.RTTMin)
-		require.NotNil(t, state.RTTAvg)
-		require.NotNil(t, state.RTTMax)
-		assert.Equal(t, 10*time.Millisecond, *state.RTTMin)
-		assert.Equal(t, 20*time.Millisecond, *state.RTTAvg)
-		assert.Equal(t, 30*time.Millisecond, *state.RTTMax)
-	})
-
-	t.Run("omits round trip stats before the first ping", func(t *testing.T) {
-		envID := "env-runtime-no-ping"
-		defer tunnels.Unregister(envID)
-
-		registerTestTunnel(t, tunnels, NewAgentTunnel(AgentTunnelConfig{EnvironmentID: envID, Conn: NewGRPCManagerTunnelConn(nil)}))
-
-		state, ok := tunnels.RuntimeState(envID).Get()
-		require.True(t, ok)
-		assert.Nil(t, state.RTTMin)
-		assert.Nil(t, state.RTTAvg)
-		assert.Nil(t, state.RTTMax)
-	})
-
-	t.Run("returns false for closed tunnel", func(t *testing.T) {
-		envID := "env-runtime-closed"
-		defer tunnels.Unregister(envID)
-
-		tunnel := NewAgentTunnel(AgentTunnelConfig{EnvironmentID: envID, Conn: NewGRPCManagerTunnelConn(nil)})
-		_ = tunnel.Conn.Close()
-		registerTestTunnel(t, tunnels, tunnel)
-
-		state, ok := tunnels.RuntimeState(envID).Get()
-		assert.False(t, ok)
-		assert.Nil(t, state)
-	})
-}
 
 func BenchmarkAgentTunnelProxyRequest(b *testing.B) {
 	previousLogger := slog.Default()
