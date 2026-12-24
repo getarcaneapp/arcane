@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/docker/go-units"
+	shoutrrrFormat "github.com/nicholas-fedor/shoutrrr/pkg/format"
 
 	kit "kit.getarcane.app"
 
@@ -56,12 +57,26 @@ func formatNotificationCode(format MessageFormat, value string) string {
 	case MessageFormatHTML:
 		return fmt.Sprintf("<code>%s</code>", html.EscapeString(value))
 	case MessageFormatMarkdown:
-		return "`" + strings.ReplaceAll(value, "`", "'") + "`"
+		if value == "" || strings.ContainsAny(value, "`\r\n") {
+			return EscapeNotificationText(format, value)
+		}
+		return "`" + value + "`"
 	case MessageFormatSlack:
 		return "`" + strings.NewReplacer("`", "'", "&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(value) + "`"
 	default:
 		return value
 	}
+}
+
+func EscapeNotificationText(format MessageFormat, value string) string {
+	if format != MessageFormatMarkdown {
+		return value
+	}
+	escaped, err := shoutrrrFormat.ConvertFormat(value, "text", "markdown")
+	if err != nil {
+		return value
+	}
+	return escaped
 }
 
 func BuildImageUpdateNotificationMessage(format MessageFormat, environmentName, imageRef string, updateInfo *types.ImageUpdateResponse) string {
@@ -95,8 +110,8 @@ func BuildImageUpdateNotificationMessage(format MessageFormat, environmentName, 
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "🔔 Container Image Update Notification"))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), imageRef)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), EscapeNotificationText(format, imageRef))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), updateStatus)
 	if updateInfo != nil {
 		current, latest := UpdateVersions(updateInfo)
@@ -136,9 +151,9 @@ func BuildContainerUpdateNotificationMessage(format MessageFormat, environmentNa
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "✅ Container Successfully Updated"))
 	fmt.Fprintf(&message, "Your container has been updated with the latest image version.\n\n")
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), containerName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), imageRef)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), EscapeNotificationText(format, containerName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), EscapeNotificationText(format, imageRef))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), status)
 	if oldDigest != "" {
 		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Previous Version:"), formatNotificationCode(format, shortenNotificationDigest(oldDigest)))
@@ -181,7 +196,7 @@ func BuildBatchImageUpdateNotificationMessage(format MessageFormat, environmentN
 	}
 
 	fmt.Fprintf(&message, "%s\n\n%s\n", formatNotificationTitle(format, title), description)
-	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Environment:"), environmentName)
+	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
 
 	for _, imageRef := range imageRefs {
 		update := updates[imageRef]
@@ -197,7 +212,7 @@ func BuildBatchImageUpdateNotificationMessage(format MessageFormat, environmentN
 				fmt.Fprintf(&message, "• Release notes: %s\n", releaseURL)
 			}
 		case MessageFormatMarkdown:
-			fmt.Fprintf(&message, "**%s**\n", imageRef)
+			fmt.Fprintf(&message, "**%s**\n", EscapeNotificationText(format, imageRef))
 			fmt.Fprintf(&message, "• **Type:** %s\n", update.UpdateType)
 			fmt.Fprintf(&message, "• **Current:** %s\n", formatNotificationCode(format, current))
 			fmt.Fprintf(&message, "• **Latest:** %s\n", formatNotificationCode(format, latest))
@@ -260,20 +275,20 @@ func BuildBatchContainerUpdateNotificationMessage(format MessageFormat, environm
 	}
 
 	fmt.Fprintf(&message, "%s\n\n%s\n", formatNotificationTitle(format, title), description)
-	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Environment:"), environmentName)
+	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
 
 	for _, entry := range sorted {
 		switch format {
 		case MessageFormatPlain:
 			fmt.Fprintf(&message, "%s\n", entry.ContainerName)
 		case MessageFormatMarkdown:
-			fmt.Fprintf(&message, "**%s**\n", entry.ContainerName)
+			fmt.Fprintf(&message, "**%s**\n", EscapeNotificationText(format, entry.ContainerName))
 		case MessageFormatSlack:
 			fmt.Fprintf(&message, "*%s*\n", entry.ContainerName)
 		case MessageFormatHTML:
 			fmt.Fprintf(&message, "<b>%s</b>\n", entry.ContainerName)
 		}
-		fmt.Fprintf(&message, "• Image: %s\n", entry.ImageRef)
+		fmt.Fprintf(&message, "• Image: %s\n", EscapeNotificationText(format, entry.ImageRef))
 		if entry.OldDigest != "" {
 			fmt.Fprintf(&message, "• Previous Version: %s\n", formatNotificationCode(format, shortenNotificationDigest(entry.OldDigest)))
 		}
@@ -316,20 +331,20 @@ func BuildVulnerabilitySummaryNotificationMessage(format MessageFormat, environm
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "📊 Daily Vulnerability Summary"))
 
 	if strings.TrimSpace(summaryLabel) != "" {
-		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Summary:"), summaryLabel)
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Summary:"), EscapeNotificationText(format, summaryLabel))
 	}
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
 	if strings.TrimSpace(overview) != "" {
-		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Overview:"), overview)
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Overview:"), EscapeNotificationText(format, overview))
 	}
 	if strings.TrimSpace(fixableCount) != "" {
-		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Fixable Vulnerabilities:"), fixableCount)
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Fixable Vulnerabilities:"), EscapeNotificationText(format, fixableCount))
 	}
 	if strings.TrimSpace(severityBreakdown) != "" {
-		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Severity Breakdown:"), severityBreakdown)
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Severity Breakdown:"), EscapeNotificationText(format, severityBreakdown))
 	}
 	if strings.TrimSpace(sampleCVEs) != "" {
-		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Sample CVEs:"), sampleCVEs)
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Sample CVEs:"), EscapeNotificationText(format, sampleCVEs))
 	}
 
 	return message.String()
@@ -360,7 +375,7 @@ func BuildPruneReportNotificationMessage(format MessageFormat, environmentName s
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "🧹 System Prune Report"))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Total Space Reclaimed:"), FormatBytes(result.SpaceReclaimed))
 	fmt.Fprintf(&message, "%s\n", formatNotificationTitle(format, "Breakdown:"))
 	fmt.Fprintf(&message, "- Containers: %s\n", FormatBytes(result.ContainerSpaceReclaimed))
@@ -370,7 +385,7 @@ func BuildPruneReportNotificationMessage(format MessageFormat, environmentName s
 	if len(result.Errors) > 0 {
 		fmt.Fprintf(&message, "\n%s\n", formatNotificationTitle(format, "Errors:"))
 		for _, pruneErr := range result.Errors {
-			fmt.Fprintf(&message, "- %s\n", pruneErr)
+			fmt.Fprintf(&message, "- %s\n", EscapeNotificationText(format, pruneErr))
 		}
 	}
 	return message.String()
@@ -389,8 +404,8 @@ func BuildAutoHealNotificationMessage(format MessageFormat, environmentName, con
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "Auto Heal"))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), containerName)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), EscapeNotificationText(format, containerName))
 	fmt.Fprintf(&message, "%s Automatically restarted because it was unhealthy.\n", formatNotificationTitle(format, "Status:"))
 	return message.String()
 }
@@ -434,8 +449,8 @@ func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName 
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, kit.Ternary(alert.Resolved, "Metrics Recovered", "Metrics Alert")))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Metric:"), label)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Metric:"), EscapeNotificationText(format, label))
 	fmt.Fprintf(&message, "%s %.1f%s\n", formatNotificationTitle(format, "Value:"), alert.Value, unit)
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), MetricsAlertStatus(alert))
 	return message.String()
@@ -453,9 +468,9 @@ func BuildContainerEventNotificationMessage(format MessageFormat, environmentNam
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, title))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), containerName)
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), status)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), EscapeNotificationText(format, containerName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), EscapeNotificationText(format, status))
 	return message.String()
 }
 

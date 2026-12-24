@@ -252,7 +252,7 @@ func deliverMatrix(ctx context.Context, config database.JSON, c Content) error {
 	if err != nil {
 		return err
 	}
-	if sendMatrixErr := SendMatrix(ctx, matrixConfig, c.Text[MessageFormatPlain]); sendMatrixErr != nil {
+	if sendMatrixErr := SendMatrix(ctx, matrixConfig, c.Text[MessageFormatPlain], c.Text[MessageFormatMarkdown]); sendMatrixErr != nil {
 		return fmt.Errorf("failed to send Matrix notification: %w", sendMatrixErr)
 	}
 	return nil

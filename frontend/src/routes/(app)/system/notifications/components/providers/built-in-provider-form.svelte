@@ -294,6 +294,7 @@
 				username: z.string(),
 				password: z.string(),
 				disableTlsVerification: z.boolean(),
+				insecureSkipVerify: z.boolean(),
 				...eventSubscriptionSchemaFields
 			})
 			.superRefine(validateHostCredentialProvider('password')),
@@ -1014,6 +1015,13 @@
 				id: 'matrix-disable-tls',
 				label: m.disable_tls(),
 				description: m.use_http_instead_of_https_not_recommended_for_production()
+			},
+			{
+				kind: 'switch',
+				key: 'insecureSkipVerify',
+				id: 'matrix-insecure-skip-verify',
+				label: m.skip_tls_verification(),
+				description: m.skip_tls_verification_help()
 			}
 		],
 		googlechat: [
