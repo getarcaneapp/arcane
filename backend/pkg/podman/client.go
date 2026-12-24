@@ -191,14 +191,19 @@ func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (Contain
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
 }
 
+func pruneBuildCacheQuery(until string) (url.Values, error) {
+	base := url.Values{"buildcache": {"true"}}
+	trimmed := strings.TrimSpace(until)
+	if trimmed == "" {
+		return base, nil
+	}
+	return filtersQuery(base, map[string][]string{"until": {trimmed}})
+}
+
 func (c *Client) PruneBuildCache(ctx context.Context, until string) (BuildCachePruneReport, error) {
-	query := url.Values{"buildcache": {"true"}}
-	if trimmed := strings.TrimSpace(until); trimmed != "" {
-		var err error
-		query, err = filtersQuery(query, map[string][]string{"until": {trimmed}})
-		if err != nil {
-			return BuildCachePruneReport{}, err
-		}
+	query, err := pruneBuildCacheQuery(until)
+	if err != nil {
+		return BuildCachePruneReport{}, err
 	}
 
 	entries, err := c.doJSON[[]pruneReportEntry](ctx, request{

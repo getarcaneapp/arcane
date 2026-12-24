@@ -153,8 +153,8 @@ func (s *Service) PruneBuildCache(ctx context.Context, until string) (podman.Bui
 	if err != nil {
 		return podman.BuildCachePruneReport{}, err
 	}
-	if version := strings.TrimSpace(rt.Version.Version); version != "" && semver.Compare(semver.MajorMinor(version), "5.1") < 0 {
-		return podman.BuildCachePruneReport{}, fmt.Errorf("podman %s does not support build cache pruning via libpod API (requires >= 5.1)", version)
+	if version := strings.TrimSpace(rt.Version.Version); version != "" && semver.Compare(semver.MajorMinor(version), "5.3") < 0 {
+		return podman.BuildCachePruneReport{}, fmt.Errorf("podman %s does not support build cache pruning via libpod API (requires >= 5.3)", version)
 	}
 	return rt.Client.PruneBuildCache(ctx, until)
 }

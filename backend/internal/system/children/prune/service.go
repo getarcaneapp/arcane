@@ -24,6 +24,7 @@ import (
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
@@ -434,27 +435,23 @@ func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildC
 		Filters: kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, make(mobyClient.Filters).Add("until", options.Until), nil),
 	})
 	if err != nil {
-		var partialResult types.PruneAllResult
 		if errdefs.IsNotFound(err) {
-			until := kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, options.Until, "")
-			podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, until)
-			if podmanErr == nil {
-				slog.InfoContext(ctx, "build cache pruning completed via Podman libpod API", "cacheEntriesDeleted", len(podmanReport.CachesDeleted), "bytesReclaimed", podmanReport.SpaceReclaimed)
-				return types.PruneAllResult{
-					SpaceReclaimed:           podmanReport.SpaceReclaimed,
-					BuildCacheSpaceReclaimed: podmanReport.SpaceReclaimed,
-				}, nil
-			}
-			if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
-				partialResult = types.PruneAllResult{
+			podmanReport, handled, podmanErr := s.prunePodmanBuildCacheFallback(ctx, options.Mode, options.Until)
+			if handled {
+				result := types.PruneAllResult{
 					SpaceReclaimed:           podmanReport.SpaceReclaimed,
 					BuildCacheSpaceReclaimed: podmanReport.SpaceReclaimed,
 				}
-				err = podmanErr
+				if podmanErr == nil {
+					slog.InfoContext(ctx, "build cache pruning completed via Podman libpod API", "cacheEntriesDeleted", len(podmanReport.CachesDeleted), "bytesReclaimed", podmanReport.SpaceReclaimed)
+					return result, nil
+				}
+				slog.ErrorContext(ctx, "Error pruning build cache", "error", podmanErr.Error())
+				return result, fmt.Errorf("failed to prune build cache: %w", podmanErr)
 			}
 		}
 		slog.ErrorContext(ctx, "Error pruning build cache", "error", err.Error())
-		return partialResult, fmt.Errorf("failed to prune build cache: %w", err)
+		return types.PruneAllResult{}, fmt.Errorf("failed to prune build cache: %w", err)
 	}
 
 	slog.InfoContext(ctx, "build cache pruning completed", "cacheEntriesDeleted", len(report.Report.CachesDeleted), "bytesReclaimed", report.Report.SpaceReclaimed)
@@ -463,6 +460,15 @@ func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildC
 		SpaceReclaimed:           report.Report.SpaceReclaimed,
 		BuildCacheSpaceReclaimed: report.Report.SpaceReclaimed,
 	}, nil
+}
+
+func (s *Service) prunePodmanBuildCacheFallback(ctx context.Context, mode types.PruneBuildCacheMode, until string) (podman.BuildCachePruneReport, bool, error) {
+	filterUntil := kit.Ternary(mode == types.PruneBuildCacheModeOlderThan, until, "")
+	report, err := s.podmanService.PruneBuildCache(ctx, filterUntil)
+	if errors.Is(err, common.ErrPodmanNotDetected) {
+		return podman.BuildCachePruneReport{}, false, nil
+	}
+	return report, true, err
 }
 
 func (s *Service) pruneVolumes(ctx context.Context, options types.PruneVolumesOptions) (types.PruneAllResult, error) {
@@ -1084,12 +1090,8 @@ func (s *Service) executePruneCache(ctx context.Context, plan prunePlan, recover
 		})
 		if err != nil {
 			if errdefs.IsNotFound(err) {
-				until := kit.Ternary(request.Mode == types.PruneBuildCacheModeOlderThan, request.Until, "")
-				podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, until)
-				if podmanErr == nil {
-					return reclaimed + podmanReport.SpaceReclaimed, nil
-				}
-				if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
+				podmanReport, handled, podmanErr := s.prunePodmanBuildCacheFallback(ctx, request.Mode, request.Until)
+				if handled {
 					return reclaimed + podmanReport.SpaceReclaimed, podmanErr
 				}
 			}

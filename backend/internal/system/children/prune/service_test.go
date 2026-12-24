@@ -458,7 +458,7 @@ func TestPruneBuildCachePodmanFallback(t *testing.T) {
 			engineName:     "podman",
 			podmanVersion:  "5.0.0",
 			wantLibpodCall: false,
-			wantErr:        "requires >= 5.1",
+			wantErr:        "requires >= 5.3",
 		},
 		{
 			name:           "non-podman engine returns original not found error",
