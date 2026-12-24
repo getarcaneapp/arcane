@@ -147,6 +147,14 @@ func (s *Service) Info(ctx context.Context) (types.PodmanInfo, error) {
 	return result.runtime.Client.Info(ctx)
 }
 
+func (s *Service) PruneBuildCache(ctx context.Context, until string) (podman.BuildCachePruneReport, error) {
+	rt, err := s.detect(ctx)
+	if err != nil {
+		return podman.BuildCachePruneReport{}, err
+	}
+	return rt.Client.PruneBuildCache(ctx, until)
+}
+
 func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
 	rt, err := s.detect(ctx)
 	if err != nil {

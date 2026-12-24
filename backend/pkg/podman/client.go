@@ -40,6 +40,17 @@ type (
 		QuadletAppsSupported bool
 	}
 
+	BuildCachePruneReport struct {
+		CachesDeleted  []string
+		SpaceReclaimed uint64
+	}
+
+	pruneReportEntry struct {
+		ID   string `json:"Id"`
+		Err  string `json:"Err,omitempty"`
+		Size uint64 `json:"Size"`
+	}
+
 	ContainerInspectResponse struct {
 		Config struct {
 			Labels map[string]string `json:"Labels"`
@@ -178,6 +189,45 @@ func (c *Client) ContainerList(ctx context.Context, labels, pods []string) ([]ty
 
 func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (ContainerInspectResponse, error) {
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
+}
+
+func (c *Client) PruneBuildCache(ctx context.Context, until string) (BuildCachePruneReport, error) {
+	query := url.Values{"buildcache": {"true"}}
+	if trimmed := strings.TrimSpace(until); trimmed != "" {
+		var err error
+		query, err = filtersQuery(query, map[string][]string{"until": {trimmed}})
+		if err != nil {
+			return BuildCachePruneReport{}, err
+		}
+	}
+
+	entries, err := c.doJSON[[]pruneReportEntry](ctx, request{
+		method: http.MethodPost,
+		path:   "/images/prune",
+		query:  query,
+	})
+	if err != nil {
+		return BuildCachePruneReport{}, err
+	}
+
+	var (
+		report BuildCachePruneReport
+		errs   []error
+	)
+	for _, entry := range entries {
+		if trimmedErr := strings.TrimSpace(entry.Err); trimmedErr != "" {
+			errs = append(errs, errors.New(trimmedErr))
+			continue
+		}
+		report.SpaceReclaimed += entry.Size
+		if entry.ID != "" {
+			report.CachesDeleted = append(report.CachesDeleted, entry.ID)
+		}
+	}
+	if len(errs) > 0 {
+		return report, errors.Join(errs...)
+	}
+	return report, nil
 }
 
 func (c *Client) ContainerTop(ctx context.Context, nameOrID string) (types.ContainerProcesses, error) {

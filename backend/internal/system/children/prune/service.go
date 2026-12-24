@@ -23,6 +23,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
@@ -433,6 +434,20 @@ func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildC
 		Filters: kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, make(mobyClient.Filters).Add("until", options.Until), nil),
 	})
 	if err != nil {
+		if errdefs.IsNotFound(err) && s.podmanService != nil {
+			until := kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, options.Until, "")
+			podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, until)
+			if podmanErr == nil {
+				slog.InfoContext(ctx, "build cache pruning completed via Podman libpod API", "cacheEntriesDeleted", len(podmanReport.CachesDeleted), "bytesReclaimed", podmanReport.SpaceReclaimed)
+				return types.PruneAllResult{
+					SpaceReclaimed:           podmanReport.SpaceReclaimed,
+					BuildCacheSpaceReclaimed: podmanReport.SpaceReclaimed,
+				}, nil
+			}
+			if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
+				err = podmanErr
+			}
+		}
 		slog.ErrorContext(ctx, "Error pruning build cache", "error", err.Error())
 		return types.PruneAllResult{}, fmt.Errorf("failed to prune build cache: %w", err)
 	}
@@ -1063,6 +1078,16 @@ func (s *Service) executePruneCache(ctx context.Context, plan prunePlan, recover
 			Filters: filters,
 		})
 		if err != nil {
+			if errdefs.IsNotFound(err) && s.podmanService != nil {
+				until := kit.Ternary(request.Mode == types.PruneBuildCacheModeOlderThan, request.Until, "")
+				podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, until)
+				if podmanErr == nil {
+					return reclaimed + podmanReport.SpaceReclaimed, nil
+				}
+				if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
+					return reclaimed, podmanErr
+				}
+			}
 			return reclaimed, err
 		}
 		reclaimed += report.Report.SpaceReclaimed
