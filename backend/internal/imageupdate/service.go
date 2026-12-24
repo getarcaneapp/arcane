@@ -429,6 +429,9 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	}()
 	ctx = s.activityService.Track(ctx, activityID)
 	activity.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
+	if cleanupErr := s.CleanupOrphanedRecords(ctx); cleanupErr != nil {
+		slog.WarnContext(ctx, "failed to cleanup orphaned image update records before check", "error", cleanupErr.Error())
+	}
 
 	if result, ok := digestPinnedImageUpdateResult(imageRef, activityID, int(time.Since(startTime).Milliseconds())).Get(); ok {
 		s.recordDigestPinnedSkip(ctx, activityID, imageRef, result, new(100))
@@ -1940,9 +1943,9 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 		}
 	}
 	targets = append(targets, tagged.Failures...)
-	if request.All && (!request.Report || !t.Recovered()) {
+	if !request.Report || !t.Recovered() {
 		if cleanupErr := s.CleanupOrphanedRecords(ctx); cleanupErr != nil {
-			slog.WarnContext(ctx, "failed to cleanup orphaned image update records after check-all", "error", cleanupErr.Error())
+			slog.WarnContext(ctx, "failed to cleanup orphaned image update records after check", "error", cleanupErr.Error())
 		}
 	}
 	s.changePending.Store(false)
