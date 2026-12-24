@@ -185,15 +185,43 @@ func pruneDispatches(state *types.SchedulerCoordinatorState) {
 }
 
 func (q *Coordinator) Records(ctx context.Context) ([]types.SchedulerQueueRecord, error) {
-	states, err := q.states(ctx)
+	entries, err := listStates[struct{ Record types.SchedulerQueueRecord }](ctx, q.service, coordinatorType)
 	if err != nil {
 		return nil, err
 	}
-	records := make([]types.SchedulerQueueRecord, 0, len(states))
-	for _, state := range states {
-		records = append(records, state.Record)
+	records := make([]types.SchedulerQueueRecord, 0, len(entries))
+	for _, entry := range entries {
+		normalizeRecordTimes(&entry.State.Record)
+		q.runtime.NameActor(entry.ActorID, entry.State.Record.JobID+"@"+entry.State.Record.EnvironmentID)
+		records = append(records, entry.State.Record)
 	}
 	return records, nil
+}
+
+func (q *Coordinator) StoredRecords(ctx context.Context, environmentID string, jobIDs []string) ([]types.SchedulerQueueRecord, error) {
+	records := []types.SchedulerQueueRecord{}
+	cursor := ""
+	for {
+		page, err := q.service.ListStates(ctx, coordinatorType, &actor.ListStatesOpts{After: cursor, Limit: 100})
+		if err != nil {
+			return nil, fmt.Errorf("list job coordinator IDs: %w", err)
+		}
+		for _, jobID := range jobIDs {
+			id := kit.SHA256Hex(environmentID + "\x00" + jobID)
+			if !slices.ContainsFunc(page.States, func(state actor.StateInfo) bool { return state.ActorID == id }) {
+				continue
+			}
+			record, recordErr := q.Record(ctx, environmentID, jobID)
+			if recordErr != nil {
+				return nil, recordErr
+			}
+			records = append(records, record)
+		}
+		cursor = page.AfterID()
+		if cursor == "" {
+			return records, nil
+		}
+	}
 }
 
 func (q *Coordinator) states(ctx context.Context) ([]types.SchedulerCoordinatorState, error) {
