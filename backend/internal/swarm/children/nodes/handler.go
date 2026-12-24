@@ -162,6 +162,10 @@ func (h *Handler) GetNode(ctx context.Context, input *GetSwarmNodeInput) (*handl
 }
 
 func (h *Handler) GetNodeAgentDeployment(ctx context.Context, input *GetSwarmNodeAgentDeploymentInput) (*handlerutil.Out[SwarmNodeAgentDeployment], error) {
+	if err := middleware.RequirePermissions(ctx, "", []string{authz.PermEnvironmentsPair}); err != nil {
+		return nil, err
+	}
+
 	node, err := h.service.GetNode(ctx, input.EnvironmentID, input.NodeID)
 	if err != nil {
 		if errdefs.IsNotFound(err) {
