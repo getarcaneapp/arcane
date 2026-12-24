@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	kit "kit.getarcane.app"
@@ -25,6 +26,7 @@ import (
 type (
 	Service struct {
 		settingsService *settingsInternal.SettingsService
+		mu              sync.RWMutex
 	}
 )
 
@@ -41,6 +43,8 @@ func (s *Service) Read(ctx context.Context) (*types.Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	files, revision, truncated, err := workspace.Read(ctx, root, s.options(ctx, ""))
 	if err != nil {
 		return nil, classifyWorkspaceError(fmt.Errorf("read build workspace: %w", err))
@@ -53,6 +57,8 @@ func (s *Service) Read(ctx context.Context) (*types.Workspace, error) {
 }
 
 func (s *Service) File(ctx context.Context, relativePath string) (*types.WorkspaceFileContent, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	root, rel, entry, err := s.resolveFile(ctx, relativePath)
 	if err != nil {
 		return nil, err
@@ -85,7 +91,10 @@ func (s *Service) Update(ctx context.Context, manifest types.WorkspaceUpdateMani
 	if err != nil {
 		return nil, err
 	}
-	if applyErr := workspace.Apply(ctx, root, manifest.FileChanges, uploads, s.options(ctx, strings.TrimSpace(manifest.FileTreeRevision))); applyErr != nil {
+	s.mu.Lock()
+	applyErr := workspace.Apply(ctx, root, manifest.FileChanges, uploads, s.options(ctx, strings.TrimSpace(manifest.FileTreeRevision)))
+	s.mu.Unlock()
+	if applyErr != nil {
 		return nil, classifyApplyError(applyErr)
 	}
 	return s.Read(ctx)
@@ -105,7 +114,10 @@ func (s *Service) Upload(ctx context.Context, parentPath, filename string, conte
 	if err != nil {
 		return nil, err
 	}
-	if writeErr := workspace.WriteFile(ctx, root, path.Join(parent, name), content, size); writeErr != nil {
+	s.mu.RLock()
+	writeErr := workspace.WriteFile(ctx, root, path.Join(parent, name), content, size)
+	s.mu.RUnlock()
+	if writeErr != nil {
 		return nil, classifyApplyError(writeErr)
 	}
 	return s.Read(ctx)

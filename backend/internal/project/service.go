@@ -4975,7 +4975,10 @@ func (s *ProjectService) UpdateProjectWorkspace(
 	if err != nil {
 		return err
 	}
-	if applyErr := s.workspace.Apply(ctx, projectRoot, proj.Path, s.workspaceComposeFileName(ctx, proj), manifest, uploads); applyErr != nil {
+	if filepath.Clean(projectRoot) == filepath.Clean(proj.Path) {
+		return common.Classify(common.ErrValidation, errors.New("project files cannot be changed directly in the projects directory"))
+	}
+	if applyErr := s.workspace.Apply(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), manifest, uploads); applyErr != nil {
 		return applyErr
 	}
 
