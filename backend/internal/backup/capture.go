@@ -76,6 +76,9 @@ func VolumePart(name string) mobyMount.Mount {
 }
 
 func InspectVolume(ctx context.Context, dockerClient *mobyClient.Client, name string) (types.Volume, bool, error) {
+	if common.HasDotSegment(name) {
+		return types.Volume{}, false, nil
+	}
 	inspect, err := dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
 	if errdefs.IsNotFound(err) {
 		return types.Volume{}, false, nil
