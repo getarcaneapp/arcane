@@ -727,9 +727,9 @@ func (s *Service) containerUse(ctx context.Context, composeName string, targets 
 	if err != nil {
 		return nil, nil, err
 	}
-	active, inUse = projects.ProjectContainerUse(composeName, running)
-	if !slices.ContainsFunc(targets, path.IsAbs) || len(inUse) == 0 {
-		return active, inUse, nil
+	active, inUse, err = projects.ProjectContainerUse(ctx, dockerClient, composeName, running)
+	if err != nil || !slices.ContainsFunc(targets, path.IsAbs) || len(inUse) == 0 {
+		return active, inUse, err
 	}
 	// Docker reports a volume name even when the local driver mounts a host directory.
 	local, err := dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{Filters: make(mobyClient.Filters).Add("driver", "local")})
