@@ -96,7 +96,7 @@ export function getActivityMeta(environment: Environment): { label: string; valu
 	if (!labelAndValue?.raw) return { label: m.activity(), value: m.common_never(), title: m.common_never() };
 	const parsed = parseInstant(labelAndValue.raw);
 	if (!parsed) return { label: labelAndValue.label, value: m.common_unknown(), title: m.common_unknown() };
-	return { label: labelAndValue.label, value: formatRelativeTime(parsed), title: formatDateTime(parsed) };
+	return { label: labelAndValue.label, value: formatRelativeTime(parsed, { past: true }), title: formatDateTime(parsed) };
 }
 
 export function formatPercent(value: number | null | undefined): string {
@@ -513,7 +513,7 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 		...offline.map((environment): AttentionItem => {
 			let detail = getResolvedStatusLabel(environment);
 			if (environment.lastSeen) {
-				detail = m.last_seen_time({ time: formatRelativeTime(environment.lastSeen) });
+				detail = m.last_seen_time({ time: formatRelativeTime(environment.lastSeen, { past: true }) });
 			}
 			return {
 				key: `offline:${environment.id}`,

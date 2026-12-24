@@ -77,7 +77,7 @@
 
 <Card.Root variant="embedded" class="@container overflow-hidden">
 	<Card.Content>
-		<div class="flex flex-col gap-4">
+		<div class="flex flex-col gap-3">
 			<div class="flex flex-col gap-3 border-b border-border/60 pb-4 sm:flex-row sm:items-start sm:justify-between">
 				<div class="min-w-0 space-y-2">
 					<div class="flex min-w-0 flex-wrap items-center gap-2">
