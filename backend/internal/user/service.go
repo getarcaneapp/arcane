@@ -1008,15 +1008,11 @@ func (s *UserService) toUserResponseDtos(ctx context.Context, users []User) []ty
 }
 
 func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][]types.UserGroupSummary {
-	db := s.db.WithContext(ctx)
-	if m := db.Migrator(); !m.HasTable("groups") || !m.HasTable("group_members") {
-		return nil
-	}
 	var rows []struct {
 		UserID string
 		types.UserGroupSummary
 	}
-	if err := db.Table("group_members AS gm").
+	if err := s.db.WithContext(ctx).Table("group_members AS gm").
 		Select("gm.user_id, g.id, g.name, gm.source").
 		Joins("INNER JOIN groups g ON g.id = gm.group_id").
 		Where("gm.user_id IN ?", ids).
