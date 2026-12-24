@@ -16,6 +16,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
+	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/podman/children/kube"
@@ -151,6 +152,9 @@ func (s *Service) PruneBuildCache(ctx context.Context, until string) (podman.Bui
 	rt, err := s.detect(ctx)
 	if err != nil {
 		return podman.BuildCachePruneReport{}, err
+	}
+	if version := strings.TrimSpace(rt.Version.Version); version != "" && semver.Compare(semver.MajorMinor(version), "5.1") < 0 {
+		return podman.BuildCachePruneReport{}, fmt.Errorf("podman %s does not support build cache pruning via libpod API (requires >= 5.1)", version)
 	}
 	return rt.Client.PruneBuildCache(ctx, until)
 }

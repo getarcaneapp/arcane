@@ -434,7 +434,8 @@ func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildC
 		Filters: kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, make(mobyClient.Filters).Add("until", options.Until), nil),
 	})
 	if err != nil {
-		if errdefs.IsNotFound(err) && s.podmanService != nil {
+		var partialResult types.PruneAllResult
+		if errdefs.IsNotFound(err) {
 			until := kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, options.Until, "")
 			podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, until)
 			if podmanErr == nil {
@@ -445,11 +446,15 @@ func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildC
 				}, nil
 			}
 			if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
+				partialResult = types.PruneAllResult{
+					SpaceReclaimed:           podmanReport.SpaceReclaimed,
+					BuildCacheSpaceReclaimed: podmanReport.SpaceReclaimed,
+				}
 				err = podmanErr
 			}
 		}
 		slog.ErrorContext(ctx, "Error pruning build cache", "error", err.Error())
-		return types.PruneAllResult{}, fmt.Errorf("failed to prune build cache: %w", err)
+		return partialResult, fmt.Errorf("failed to prune build cache: %w", err)
 	}
 
 	slog.InfoContext(ctx, "build cache pruning completed", "cacheEntriesDeleted", len(report.Report.CachesDeleted), "bytesReclaimed", report.Report.SpaceReclaimed)
@@ -1078,14 +1083,14 @@ func (s *Service) executePruneCache(ctx context.Context, plan prunePlan, recover
 			Filters: filters,
 		})
 		if err != nil {
-			if errdefs.IsNotFound(err) && s.podmanService != nil {
+			if errdefs.IsNotFound(err) {
 				until := kit.Ternary(request.Mode == types.PruneBuildCacheModeOlderThan, request.Until, "")
 				podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, until)
 				if podmanErr == nil {
 					return reclaimed + podmanReport.SpaceReclaimed, nil
 				}
 				if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
-					return reclaimed, podmanErr
+					return reclaimed + podmanReport.SpaceReclaimed, podmanErr
 				}
 			}
 			return reclaimed, err

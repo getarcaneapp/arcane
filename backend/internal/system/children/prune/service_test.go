@@ -426,120 +426,124 @@ func TestAggregateDiskUsageSumsEnvironments(t *testing.T) {
 	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
 }
 
-func TestPruneBuildCacheFallsBackToPodmanLibpodOnNotFound(t *testing.T) {
-	var (
-		compatCalled bool
-		libpodCalled bool
-		gotQuery     url.Values
-	)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/build/prune"):
-			compatCalled = true
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = fmt.Fprint(w, `{"message":"Not Found"}`)
-		case r.Method == http.MethodGet && r.URL.Path == "/v4.0.0/libpod/version":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprint(w, `{"Version":"5.7.0","APIVersion":"5.7.0"}`)
-		case r.Method == http.MethodGet && r.URL.Path == "/v4.0.0/libpod/info":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprint(w, `{"host":{"security":{"rootless":true}}}`)
-		case r.Method == http.MethodPost && r.URL.Path == "/v4.0.0/libpod/images/prune":
-			libpodCalled = true
-			gotQuery = r.URL.Query()
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprint(w, `[{"Id":"sha256:abc","Size":4096}]`)
-		default:
-			http.Error(w, "unexpected request "+r.Method+" "+r.URL.Path, http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	dialer := &net.Dialer{}
-	dockerClient, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
-		mobyClient.WithAPIVersion("1.41"),
-		mobyClient.WithHTTPClient(server.Client()),
-		mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
-		}),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = dockerClient.Close() })
-
-	dockerService := newSettingsDockerService(t, dockerClient)
-	podmanService := podmanInternal.NewService(podmanInternal.Config{
-		ProbeTimeout: func() time.Duration { return time.Minute },
-		NewSystemd:   func(bool) podman.Systemd { return nil },
-		Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
-			return compat.EngineCompatibilityInfo{Name: "podman"}, nil
+func TestPruneBuildCachePodmanFallback(t *testing.T) {
+	tests := []struct {
+		name           string
+		engineName     string
+		podmanVersion  string
+		pruneResponse  string
+		wantLibpodCall bool
+		wantErr        string
+		wantReclaimed  uint64
+	}{
+		{
+			name:           "podman 5.7 fallback succeeds",
+			engineName:     "podman",
+			podmanVersion:  "5.7.0",
+			pruneResponse:  `[{"Id":"sha256:abc","Size":4096}]`,
+			wantLibpodCall: true,
+			wantReclaimed:  4096,
 		},
-		Host: func() (string, error) {
-			return server.URL, nil
+		{
+			name:           "podman 5.7 partial failure retains reclaimed bytes",
+			engineName:     "podman",
+			podmanVersion:  "5.7.0",
+			pruneResponse:  `[{"Id":"sha256:abc","Size":4096},{"Id":"sha256:def","Err":"cache in use"}]`,
+			wantLibpodCall: true,
+			wantErr:        "cache in use",
+			wantReclaimed:  4096,
 		},
-	})
-	service := NewService(ServiceParams{
-		DockerService: dockerService,
-		PodmanService: podmanService,
-	})
-
-	result, err := service.pruneBuildCache(t.Context(), types.PruneBuildCacheOptions{
-		Mode:  types.PruneBuildCacheModeOlderThan,
-		Until: "24h",
-	})
-	require.NoError(t, err)
-	require.True(t, compatCalled)
-	require.True(t, libpodCalled)
-	require.Equal(t, "true", gotQuery.Get("buildcache"))
-	require.Equal(t, `{"until":["24h"]}`, gotQuery.Get("filters"))
-	require.Equal(t, uint64(4096), result.BuildCacheSpaceReclaimed)
-	require.Equal(t, uint64(4096), result.SpaceReclaimed)
-}
-
-func TestPruneBuildCacheNotFoundWithoutPodmanReturnsError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/build/prune") {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = fmt.Fprint(w, `{"message":"Not Found"}`)
-			return
-		}
-		http.Error(w, "unexpected request "+r.Method+" "+r.URL.Path, http.StatusNotFound)
-	}))
-	t.Cleanup(server.Close)
-
-	dialer := &net.Dialer{}
-	dockerClient, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
-		mobyClient.WithAPIVersion("1.41"),
-		mobyClient.WithHTTPClient(server.Client()),
-		mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
-		}),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = dockerClient.Close() })
-
-	dockerService := newSettingsDockerService(t, dockerClient)
-	podmanService := podmanInternal.NewService(podmanInternal.Config{
-		ProbeTimeout: func() time.Duration { return time.Minute },
-		NewSystemd:   func(bool) podman.Systemd { return nil },
-		Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
-			return compat.EngineCompatibilityInfo{Name: "docker"}, nil
+		{
+			name:           "podman 5.0 rejects unsupported buildcache query",
+			engineName:     "podman",
+			podmanVersion:  "5.0.0",
+			wantLibpodCall: false,
+			wantErr:        "requires >= 5.1",
 		},
-		Host: func() (string, error) {
-			return server.URL, nil
+		{
+			name:           "non-podman engine returns original not found error",
+			engineName:     "docker",
+			wantLibpodCall: false,
+			wantErr:        "failed to prune build cache",
 		},
-	})
-	service := NewService(ServiceParams{
-		DockerService: dockerService,
-		PodmanService: podmanService,
-	})
+	}
 
-	_, err = service.pruneBuildCache(t.Context(), types.PruneBuildCacheOptions{
-		Mode: types.PruneBuildCacheModeUnused,
-	})
-	require.Error(t, err)
-	require.ErrorContains(t, err, "failed to prune build cache")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var (
+				compatCalled bool
+				libpodCalled bool
+				gotQuery     url.Values
+			)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/build/prune"):
+					compatCalled = true
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = fmt.Fprint(w, `{"message":"Not Found"}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/v4.0.0/libpod/version":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"Version":%q,"APIVersion":%q}`, tt.podmanVersion, tt.podmanVersion)
+				case r.Method == http.MethodGet && r.URL.Path == "/v4.0.0/libpod/info":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprint(w, `{"host":{"security":{"rootless":true}}}`)
+				case r.Method == http.MethodPost && r.URL.Path == "/v4.0.0/libpod/images/prune":
+					libpodCalled = true
+					gotQuery = r.URL.Query()
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprint(w, tt.pruneResponse)
+				default:
+					http.Error(w, "unexpected request "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			dialer := &net.Dialer{}
+			dockerClient, err := mobyClient.New(
+				mobyClient.WithHost(server.URL),
+				mobyClient.WithAPIVersion("1.41"),
+				mobyClient.WithHTTPClient(server.Client()),
+				mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
+				}),
+			)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = dockerClient.Close() })
+
+			dockerService := newSettingsDockerService(t, dockerClient)
+			podmanService := podmanInternal.NewService(podmanInternal.Config{
+				ProbeTimeout: func() time.Duration { return time.Minute },
+				NewSystemd:   func(bool) podman.Systemd { return nil },
+				Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
+					return compat.EngineCompatibilityInfo{Name: tt.engineName}, nil
+				},
+				Host: func() (string, error) {
+					return server.URL, nil
+				},
+			})
+			service := NewService(ServiceParams{
+				DockerService: dockerService,
+				PodmanService: podmanService,
+			})
+
+			result, err := service.pruneBuildCache(t.Context(), types.PruneBuildCacheOptions{
+				Mode:  types.PruneBuildCacheModeOlderThan,
+				Until: "24h",
+			})
+			require.True(t, compatCalled)
+			require.Equal(t, tt.wantLibpodCall, libpodCalled)
+			if tt.wantLibpodCall {
+				require.Equal(t, "true", gotQuery.Get("buildcache"))
+				require.Equal(t, `{"until":["24h"]}`, gotQuery.Get("filters"))
+			}
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantReclaimed, result.BuildCacheSpaceReclaimed)
+			require.Equal(t, tt.wantReclaimed, result.SpaceReclaimed)
+		})
+	}
 }
