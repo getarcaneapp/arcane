@@ -26,6 +26,7 @@ import (
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/paths"
@@ -135,6 +136,9 @@ func (s *Service) RunScript(
 	actor types.Actor,
 ) (stdoutContent, stderrContent string, exitCode int64, err error) {
 	// Pull a missing runner image through the image service so credentials and the pull timeout apply.
+	if common.HasDotSegment(runnerImage) {
+		return "", "", 0, common.ErrDotSegmentReference
+	}
 	if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, runnerImage)
 	}); inspectErr != nil {

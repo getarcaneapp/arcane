@@ -14,6 +14,7 @@ import (
 
 	"kit.getarcane.app/updater/refs"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/types/v3"
@@ -108,6 +109,9 @@ func (s *Service) tag(ctx context.Context, source, target string) error {
 }
 
 func (s *Service) removeStage(ctx context.Context, ref string) {
+	if common.HasDotSegment(ref) {
+		return
+	}
 	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, client *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
 		return client.ImageRemove(ctx, ref, mobyClient.ImageRemoveOptions{PruneChildren: false})
 	})
@@ -118,6 +122,9 @@ func (s *Service) removeStage(ctx context.Context, ref string) {
 
 func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output, activityID string) error {
 	inspect := func(ref string) (mobyClient.ImageInspectResult, error) {
+		if common.HasDotSegment(ref) {
+			return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
+		}
 		return s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, client *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return client.ImageInspect(ctx, ref)
 		})

@@ -515,6 +515,8 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	requested := kit.TrimNonEmpty(options.ResourceIds)
 	scope := strings.ToLower(strings.TrimSpace(options.Type))
 	switch {
+	case (scope == "" || scope == "container") && slices.ContainsFunc(requested, common.HasDotSegment):
+		return nil, nil, nil, nil, common.Classify(common.ErrBadRequest, common.ErrDotSegmentReference)
 	case len(requested) == 0, scope == "", scope == "container":
 		return requested, nil, nil, nil, nil
 	case scope != "project" && scope != "image":
@@ -2704,6 +2706,9 @@ func (s *UpdaterService) checkProjectService(
 
 func (s *UpdaterService) checkServiceSource(ctx context.Context, service composeTypes.ServiceConfig, runtime []types.ProjectRuntimeService) (buildInternal.SourceCheck, error) {
 	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		if common.HasDotSegment(service.Image) {
+			return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
+		}
 		return dockerClient.ImageInspect(ctx, service.Image)
 	})
 	if err != nil && !errdefs.IsNotFound(err) {

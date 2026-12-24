@@ -1881,6 +1881,8 @@ func (s *Service) missingVolumes(ctx context.Context, project types.Project, man
 		}
 		current := resolved[slices.IndexFunc(resolved, func(volume types.ProjectVolume) bool { return volume.Key == target.Key })]
 		switch {
+		case common.HasDotSegment(target.Name):
+			return nil, common.Classify(common.ErrValidation, fmt.Errorf("volume %s: %w", target.Name, common.ErrDotSegmentReference))
 		case slices.ContainsFunc(create, func(options mobyClient.VolumeCreateOptions) bool { return options.Name == target.Name }):
 			continue
 		case !current.Missing && !current.Included:

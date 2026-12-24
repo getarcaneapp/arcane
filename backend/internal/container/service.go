@@ -1508,6 +1508,9 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 	}
 
 	newName := cmp.Or(strings.TrimPrefix(strings.TrimSpace(kit.FromPtr(req.Name)), "/"), containerName)
+	if common.HasDotSegment(newName) {
+		return "", common.Classify(common.ErrBadRequest, common.ErrDotSegmentReference)
+	}
 	if newName != containerName {
 		if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, newName, mobyClient.ContainerInspectOptions{})
@@ -1551,6 +1554,9 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 }
 
 func (s *ContainerService) GetContainerByReference(ctx context.Context, ref string) (*mobyContainer.InspectResponse, error) {
+	if common.HasDotSegment(ref) {
+		return nil, fmt.Errorf("container not found: %w", common.ErrDotSegmentReference)
+	}
 	containerInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, ref, mobyClient.ContainerInspectOptions{})
 	})
@@ -1610,6 +1616,9 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, envID stri
 				hostname = ""
 			}
 			if hostname != "" && kit.FromPtr(inspected.HostConfig).NetworkMode.IsHost() && hostname == engineHostname() {
+				if common.HasDotSegment(config.Labels["com.docker.swarm.task.id"]) {
+					return groupCtx.Err()
+				}
 				task, taskErr := s.dockerService.Call(groupCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskInspectResult, error) {
 					return dockerClient.TaskInspect(ctx, config.Labels["com.docker.swarm.task.id"], mobyClient.TaskInspectOptions{})
 				})
