@@ -201,6 +201,7 @@ type AbsoluteDateTimeFormatOptions = {
 
 type RelativeTimeFormatOptions = {
 	base?: InstantInput;
+	past?: boolean;
 };
 
 type RelativeTimeUnit = 'second' | 'minute' | 'hour' | 'day' | 'month' | 'year';
@@ -374,6 +375,7 @@ export function formatRelativeTime(value: InstantInput, options: RelativeTimeFor
 	const context = relativeTimeContext(value, options);
 	if (!context) return '';
 	const { relative } = context;
+	if (options.past && relative.value > 0) return relativeTimeFormatter('auto').format(0, 'second');
 	const numeric = relative.value === 0 ? 'auto' : 'always';
 	return relativeTimeFormatter(numeric).format(relative.value, relative.unit);
 }

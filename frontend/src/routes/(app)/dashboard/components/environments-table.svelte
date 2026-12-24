@@ -144,7 +144,7 @@
 						<td class={bodyCell} colspan={metricCount}>
 							<span class="text-sm text-muted-foreground">
 								{row.environment.lastSeen
-									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen) })
+									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen, { past: true }) })
 									: m.common_offline()}
 							</span>
 						</td>
