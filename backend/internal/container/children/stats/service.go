@@ -270,20 +270,24 @@ func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Dur
 
 	// Callers that need a baseline never share a flight that may skip it.
 	ch := s.flight.DoChan(fmt.Sprintf("%s\x00%t", key, waitForBaseline), func() (any, error) {
-		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.sampleTimeout)
+		previous, hasPrevious, _ := s.cache.Get(key)
+		includePrevious := waitForBaseline && !hasPrevious
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), kit.Ternary(includePrevious, 2*s.sampleTimeout, s.sampleTimeout))
 		defer cancel()
 
 		dockerClient, err := s.getClient(flightCtx)
 		if err != nil {
 			return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 		}
-		previous, hasPrevious, _ := s.cache.Get(key)
-		includePrevious := waitForBaseline && !hasPrevious
 		networkBaseline := previous.stats
 		if includePrevious {
 			// Docker's previous sample only carries CPU, so a quick first reading gives the network rate a baseline.
 			if first, firstErr := readStats(flightCtx, dockerClient, containerID, false); firstErr == nil {
 				networkBaseline = first
+				s.cache.Set(cache.Entry[string, cachedStats]{
+					Key:   key,
+					Value: cachedStats{stats: first, fetchedAt: time.Now()},
+				})
 			}
 		}
 		statsData, err := readStats(flightCtx, dockerClient, containerID, includePrevious)
@@ -307,11 +311,9 @@ func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Dur
 		return sample, nil
 	})
 
-	fetchCtx, cancel := context.WithTimeout(ctx, s.sampleTimeout)
-	defer cancel()
 	select {
-	case <-fetchCtx.Done():
-		return cachedStats{}, fetchCtx.Err()
+	case <-ctx.Done():
+		return cachedStats{}, ctx.Err()
 	case res := <-ch:
 		if res.Err != nil {
 			return cachedStats{}, res.Err

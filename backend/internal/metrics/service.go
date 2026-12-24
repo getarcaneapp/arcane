@@ -69,8 +69,8 @@ type (
 const (
 	firstCPUWindow        = 500 * time.Millisecond
 	containerSampleMaxAge = 5 * time.Second
-	// Eight waves of 16 workers at up to three seconds each fit the 30s Docker batch timeout.
-	containerSampleBatchSize = 128
+	// Four waves of 16 workers at up to six seconds each fit the 30s Docker batch timeout.
+	containerSampleBatchSize = 64
 	insertBatchSize          = 200
 )
 
