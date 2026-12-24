@@ -63,7 +63,7 @@ class EnvironmentManagementService extends BaseAPIService {
 	}
 
 	async getVersion(environmentId: string, config?: APIRequestConfig): Promise<VersionInfo> {
-		const res = await this.api.get<{ data: VersionInfo }>(`/agents/${environmentId}/version`, config);
+		const res = await this.api.get<{ data: VersionInfo }>(`/agents/${environmentId}/version?releaseNotes=false`, config);
 		return res.data.data;
 	}
 

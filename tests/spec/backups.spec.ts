@@ -110,7 +110,7 @@ test.describe('Workspace restore', () => {
 		await page.route(/\/api\/roles\/permissions$/, async (route) => {
 			await route.fulfill({ status: 503, json: { message: 'not needed for global admin' } });
 		});
-		await page.route(/\/api\/app\/version$/, async (route) => {
+		await page.route(/\/api\/app\/version(?:\?.*)?$/, async (route) => {
 			await route.fulfill({ json: version });
 		});
 		await page.route(/\/api\/stream(?:\?.*)?$/, async (route) => {

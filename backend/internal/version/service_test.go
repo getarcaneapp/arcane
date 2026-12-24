@@ -137,7 +137,7 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 		SettingsService:    settingsService,
 	})
 
-	info := svc.GetAppVersionInfo(ctx)
+	info := svc.GetAppVersionInfo(ctx, true)
 
 	require.NotNil(t, info)
 	assert.True(t, info.IsSemverVersion)
@@ -254,7 +254,7 @@ func TestVersionService_GetAppVersionInfoSuppressesOlderStableForPrerelease(t *t
 		SettingsService: settingsService,
 	})
 
-	info := svc.GetAppVersionInfo(t.Context())
+	info := svc.GetAppVersionInfo(t.Context(), true)
 
 	require.NotNil(t, info)
 	assert.False(t, info.UpdateAvailable)

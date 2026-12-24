@@ -219,6 +219,7 @@ export const queryKeys = {
 	system: {
 		appVersion: () => ['system', 'app-version'] as const,
 		latestRelease: () => ['github', 'getarcaneapp', 'arcane', 'latest-release'] as const,
+		releaseNotes: (environmentId: string, releaseUrl: string) => ['system', environmentId, 'release-notes', releaseUrl] as const,
 		upgradeAvailable: () => ['system', 'upgrade-available'] as const,
 		environmentUpgradeAvailable: (environmentId: string) => ['system', environmentId, 'upgrade-available'] as const,
 		versionInfo: (environmentId: string) => ['system', environmentId, 'version-info'] as const,

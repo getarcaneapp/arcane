@@ -333,7 +333,7 @@ func (s *VersionService) updateCheckImageRef(currentImageRef string) string {
 	return kit.Ternary(host == reference.Domain(named) && repoPath == reference.Path(named), currentImageRef, host+"/"+repoPath)
 }
 
-func (s *VersionService) GetAppVersionInfo(ctx context.Context) *types.VersionInfo {
+func (s *VersionService) GetAppVersionInfo(ctx context.Context, releaseNotes bool) *types.VersionInfo {
 	isSemver := semver.IsValid(strings.TrimSpace(s.version))
 	ver := s.normalizeVersion(s.version)
 	// Semver versions (including prereleases like 2.4.0-next.1) display as v<version>.
@@ -422,7 +422,7 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context) *types.VersionIn
 		NewestDigest:     update.NewestDigest,
 		UpdateAvailable:  update.UpdateAvailable,
 		ReleaseURL:       update.ReleaseURL,
-		ReleaseNotes:     update.ReleaseNotes,
+		ReleaseNotes:     kit.Ternary(releaseNotes, update.ReleaseNotes, ""),
 		ReleasedAt:       update.ReleasedAt,
 	}
 }
@@ -553,7 +553,7 @@ func (s *VersionService) RunStreamProducer(ctx context.Context, events chan<- ty
 		func(runCtx context.Context, publish func(types.VersionStreamEvent)) {
 			var last *types.VersionInfo
 			poll := func() {
-				info := s.GetAppVersionInfo(runCtx)
+				info := s.GetAppVersionInfo(runCtx, false)
 				if runCtx.Err() != nil {
 					return
 				}
@@ -565,7 +565,6 @@ func (s *VersionService) RunStreamProducer(ctx context.Context, events chan<- ty
 						last.CurrentDigest == info.CurrentDigest &&
 						last.DigestPinned == info.DigestPinned &&
 						last.ReleaseURL == info.ReleaseURL &&
-						last.ReleaseNotes == info.ReleaseNotes &&
 						last.ReleasedAt == info.ReleasedAt {
 						return
 					}
