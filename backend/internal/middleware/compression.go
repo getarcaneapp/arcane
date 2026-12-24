@@ -3,7 +3,6 @@ package middleware
 import (
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/klauspost/compress/gzhttp"
 	"github.com/labstack/echo/v5"
@@ -16,7 +15,7 @@ const compressionMinSize = 1 << 10
 func NewCompressionMiddleware() echo.MiddlewareFunc {
 	compress, err := gzhttp.NewWrapper(
 		gzhttp.MinSize(compressionMinSize),
-		gzhttp.ContentTypes([]string{"application/json", "application/problem+json", "text/plain"}),
+		gzhttp.ContentTypes([]string{"application/json", "application/problem+json", "application/x-json-stream", "text/event-stream", "text/plain"}),
 	)
 	if err != nil {
 		panic(fmt.Errorf("configure API compression: %w", err))
@@ -27,7 +26,7 @@ func NewCompressionMiddleware() echo.MiddlewareFunc {
 		})(next)
 		return func(c *echo.Context) error {
 			req := c.Request()
-			if httpx.IsWebSocketUpgradeRequest(req) || strings.Contains(req.Header.Get("Accept"), "text/event-stream") {
+			if httpx.IsWebSocketUpgradeRequest(req) {
 				return next(c)
 			}
 			response := c.Response()
