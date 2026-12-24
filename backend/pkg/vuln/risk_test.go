@@ -166,7 +166,6 @@ func TestBuildScanInsights_UnknownSeverity(t *testing.T) {
 }
 
 func TestFindingPriority(t *testing.T) {
-	zeroEPSS, highEPSS := 0.0, 0.97
 	tests := []struct {
 		epss           *float64
 		name           string
@@ -175,9 +174,9 @@ func TestFindingPriority(t *testing.T) {
 		want           float64
 		knownExploited bool
 	}{
-		{name: "unknown exposure counts as running", base: 7.5, epss: &zeroEPSS, exposure: types.ImageExposureUnknown, want: 52.5},
+		{name: "unknown exposure counts as running", base: 7.5, epss: new(0.0), exposure: types.ImageExposureUnknown, want: 52.5},
 		{name: "known exploited takes the maximum", base: 6, knownExploited: true, exposure: types.ImageExposureRunning, want: 100},
-		{name: "high epss", base: 6, epss: &highEPSS, exposure: types.ImageExposureRunning, want: 60 * (0.7 + 0.3*math.Sqrt(0.97))},
+		{name: "high epss", base: 6, epss: new(0.97), exposure: types.ImageExposureRunning, want: 60 * (0.7 + 0.3*math.Sqrt(0.97))},
 		{name: "stopped", base: 5, knownExploited: true, exposure: types.ImageExposureStopped, want: 80},
 		{name: "unused", base: 9.8, knownExploited: true, exposure: types.ImageExposureUnused, want: 50},
 	}
