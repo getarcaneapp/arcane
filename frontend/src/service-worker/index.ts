@@ -8,19 +8,10 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 const CACHE = `cache-${version}`;
 
 const API_PREFIX = new URL('api/', self.registration.scope).pathname;
-const ASSETS = assets.map(({ path }) => asset(path));
-const ASSET_PATHS = new Set(ASSETS.map((assetPath) => new URL(assetPath, self.location.origin).pathname));
+const ASSET_PATHS = new Set(assets.map(({ path }) => new URL(asset(path), self.location.origin).pathname));
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
 	console.log('[ServiceWorker] Install');
-
-	async function addFilesToCache() {
-		const cache = await caches.open(CACHE);
-		console.log('[ServiceWorker] Caching static assets');
-		await cache.addAll(ASSETS);
-	}
-
-	event.waitUntil(addFilesToCache());
 
 	// Activate this worker immediately rather than waiting for all tabs to close,
 	// so the API-bypass fix takes effect on the next navigation.
@@ -64,6 +55,9 @@ self.addEventListener('fetch', (event) => {
 		}
 
 		const result = await tryCatch(fetch(event.request));
+		if (result.data?.status === 200) {
+			event.waitUntil(cache.put(event.request, result.data.clone()));
+		}
 		return result.data ?? new Response(null, { status: 503 });
 	}
 
