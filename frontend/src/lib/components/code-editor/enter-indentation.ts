@@ -1,3 +1,4 @@
+import { acceptCompletion } from '@codemirror/autocomplete';
 import { getIndentUnit, indentString } from '@codemirror/language';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -35,6 +36,9 @@ export function createEnterIndentKeymap(language: CodeLanguage): Extension {
 				) {
 					return false;
 				}
+
+				// This handler runs before CodeMirror's keymaps, so an open completion has to be accepted here.
+				if (!event.shiftKey && acceptCompletion(view)) return true;
 
 				const selection = view.state.selection.main;
 				if (!selection) return false;
