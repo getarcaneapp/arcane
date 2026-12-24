@@ -5,7 +5,7 @@
 
 	import CategoryIndexPage from '#lib/components/category-index-page.svelte';
 	import type { CategoryGroup, NormalizedCategory } from '#lib/components/category-index-page.types.js';
-	import { filterByPermissions, navigationItems } from '#lib/config/navigation-config.js';
+	import { filterByPermissions, getNavigationItems } from '#lib/config/navigation-config.js';
 	import { useCategorySearch } from '#lib/hooks/use-category-search.svelte.js';
 	import {
 		SettingsIcon,
@@ -185,7 +185,7 @@
 
 	const navOnlyCategories = $derived(
 		filterByPermissions(
-			navigationItems.adminItems.find((item) => item.url === rootUrl)?.items,
+			getNavigationItems().adminItems.find((item) => item.url === rootUrl)?.items,
 			user ?? null,
 			permissionsManifest
 		).flatMap((item): NormalizedCategory[] => {

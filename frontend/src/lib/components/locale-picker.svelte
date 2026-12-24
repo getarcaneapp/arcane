@@ -62,7 +62,7 @@
 			if (userStore.current) {
 				await userService.updateMyProfile({ locale });
 			}
-			setLocale(locale);
+			await setLocale(locale);
 			return locale;
 		},
 		onMutate: (locale) => {
