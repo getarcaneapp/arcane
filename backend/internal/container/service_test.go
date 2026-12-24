@@ -759,9 +759,13 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 }
 
 func (s *swarmTaskTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	if dockerTestPath(r.URL.Path) == "/containers/json" {
+		_, _ = w.WriteString("[]")
+		return w.Result(), nil
+	}
 	s.inspections.Add(1)
 	id := strings.TrimSuffix(strings.TrimPrefix(dockerTestPath(r.URL.Path), "/containers/"), "/json")
-	w := httptest.NewRecorder()
 	project := "app"
 	switch id {
 	case "blocked-1", "blocked-2":
