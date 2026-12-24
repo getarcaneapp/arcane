@@ -8,6 +8,7 @@
 	import { containerDetailQuery } from '#lib/query/containers.js';
 	import type { ContainerResourceSample } from '#lib/types/container.js';
 	import { cn } from '#lib/utils.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { rowKey } from '#lib/utils/environments.js';
 	import { bytes, formatElapsedTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
@@ -180,6 +181,8 @@
 
 				{#if !container.state.running}
 					<p class="py-2 text-sm text-muted-foreground">{m.containers_stats_unavailable()}</p>
+				{:else if !sample && scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read')}
+					<p class="py-2 text-sm text-muted-foreground">{m.agent_upgrade_required_scoped_stream()}</p>
 				{:else if !sample && statsManager.hasError(key)}
 					<p class="py-2 text-sm text-muted-foreground">{m.containers_stats_stream_failed()}</p>
 				{:else if !sample}

@@ -291,6 +291,7 @@ func (c *TunnelClient) serveTunnelSession(ctx context.Context, conn TunnelConnec
 			TunnelCapabilityDiagnosticsProfiling,
 			TunnelCapabilityVolumeContainerNames,
 			TunnelCapabilityBuiltinVariables,
+			TunnelCapabilityScopedWebSockets,
 			tunnelCapabilityMuxWindowPrefix + strconv.Itoa(streamWindowMiB),
 			tunnelCapabilityReadinessLease,
 		},

@@ -17,6 +17,7 @@
 		memoryUsagePercent: number;
 		loading?: boolean;
 		streamError?: boolean;
+		upgradeRequired?: boolean;
 	}
 
 	let {
@@ -28,7 +29,8 @@
 		memoryLimitFormatted,
 		memoryUsagePercent,
 		loading = false,
-		streamError = false
+		streamError = false,
+		upgradeRequired = false
 	}: Props = $props();
 
 	const networkInterfaces = $derived(stats?.networks ? Object.entries(stats.networks) : []);
@@ -126,7 +128,7 @@
 
 {#if loading && streamError}
 	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{m.containers_stats_stream_failed()}</div>
+		<div class="text-sm">{upgradeRequired ? m.agent_upgrade_required_scoped_stream() : m.containers_stats_stream_failed()}</div>
 	</div>
 {:else if loading}
 	<div class="space-y-6">

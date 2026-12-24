@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 
 import type { ContainerResourceSample, ContainerResourceSampleBatch } from '#lib/types/container.js';
+import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 import { parseRowKey } from '#lib/utils/environments.js';
 import { createContainersStatsWebSocket } from '#lib/utils/ws.js';
 import type { ReconnectingWebSocket } from '#lib/utils/ws.js';
@@ -107,6 +108,13 @@ export class ContainerStatsManager {
 	}
 
 	private open(environmentId: string, rowKeys: Map<string, string>): void {
+		if (scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read')) {
+			for (const key of rowKeys.values()) {
+				this.loadingStates.set(key, false);
+				this.errorStates.set(key, true);
+			}
+			return;
+		}
 		const ws = createContainersStatsWebSocket({
 			envId: environmentId,
 			onOpen: () => {

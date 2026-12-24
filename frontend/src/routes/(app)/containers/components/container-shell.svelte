@@ -11,6 +11,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerConfig } from '#lib/types/container.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { COMPOSE_PROJECT_LABEL, COMPOSE_SERVICE_LABEL } from '#lib/utils/docker.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
@@ -131,7 +132,12 @@
 			/>
 		</div>
 	</Card.Header>
-	{#if websocketUrl}
+	{#if scopedStreamNeedsAgentUpgrade(environmentId, 'containers:exec')}
+		<div class="flex flex-col items-center gap-1 p-4 text-center" role="status">
+			<span class="font-semibold text-destructive">{m.common_unavailable()}</span>
+			<span class="text-muted-foreground">{m.agent_upgrade_required_scoped_stream()}</span>
+		</div>
+	{:else if websocketUrl}
 		<div class="overflow-hidden p-2">
 			<div class="h-full overflow-hidden rounded-lg border">
 				{#await environmentStore.ready then}

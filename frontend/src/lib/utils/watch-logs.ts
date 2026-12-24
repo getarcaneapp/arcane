@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 export function attachProjectLogsToWatch(
@@ -6,6 +8,10 @@ export function attachProjectLogsToWatch(
 	environmentId: string,
 	append: (line: string) => void
 ): () => void {
+	if (scopedStreamNeedsAgentUpgrade(environmentId, 'projects:logs')) {
+		append(m.agent_upgrade_required_scoped_stream());
+		return () => {};
+	}
 	let active = true;
 	const cursors = new Map<string, { timestamp: string; boundary: Map<string, number>; replay?: Map<string, number> }>();
 

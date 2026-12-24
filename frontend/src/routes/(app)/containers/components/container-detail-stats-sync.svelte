@@ -3,6 +3,7 @@
 	import { onDestroy } from 'svelte';
 
 	import type { ContainerStats as ContainerStatsType, ContainerStatsHistorySample } from '#lib/types/container.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { createContainerStatsWebSocket, type ReconnectingWebSocket } from '#lib/utils/ws.js';
 
@@ -79,6 +80,10 @@
 
 	async function startStatsStream() {
 		if (!enabled || isConnecting || statsWebSocket || !containerId) {
+			return;
+		}
+		if (scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read')) {
+			statsError = true;
 			return;
 		}
 

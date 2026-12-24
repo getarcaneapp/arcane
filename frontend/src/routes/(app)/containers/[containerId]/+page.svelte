@@ -54,7 +54,7 @@
 	import type { ProjectIncludeFile } from '#lib/types/project.js';
 	import type { DashboardWidgetConfig } from '#lib/types/user.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { runContainerLifecycleAction, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
@@ -689,6 +689,7 @@
 						{memoryUsagePercent}
 						loading={!hasInitialStatsLoaded}
 						streamError={statsError}
+						upgradeRequired={scopedStreamNeedsAgentUpgrade(currentEnvId, 'containers:read')}
 					/>
 				{/if}
 				<MetricsHistoryPanel environmentId={currentEnvId} target={{ kind: 'container', containerId: container.id }} />
