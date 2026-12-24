@@ -454,11 +454,19 @@ func TestPruneBuildCachePodmanFallback(t *testing.T) {
 			wantReclaimed:  4096,
 		},
 		{
-			name:           "podman 5.0 rejects unsupported buildcache query",
+			name:           "podman 5.2 rejects unsupported buildcache query",
 			engineName:     "podman",
-			podmanVersion:  "5.0.0",
+			podmanVersion:  "5.2.5",
 			wantLibpodCall: false,
 			wantErr:        "requires >= 5.3",
+		},
+		{
+			name:           "podman 5.3 fallback succeeds",
+			engineName:     "podman",
+			podmanVersion:  "5.3.0",
+			pruneResponse:  `[{"Id":"sha256:530","Size":512}]`,
+			wantLibpodCall: true,
+			wantReclaimed:  512,
 		},
 		{
 			name:           "non-podman engine returns original not found error",
