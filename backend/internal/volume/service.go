@@ -455,7 +455,7 @@ func (s *VolumeService) volumeContainerNames(ctx context.Context, envID string, 
 	if !ok {
 		return nil
 	}
-	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, envID, authz.PermContainersRead)
+	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, envID, authz.PermContainersRead)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to resolve container read permissions", "error", err)
 		return nil
@@ -911,7 +911,7 @@ func (s *VolumeService) CheckVolumeAccess(ctx context.Context, envID, perm, volu
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
-	return middleware.RequireComposeResourcePermission(ctx, s.db, middleware.ComposeResourceAccessInput{
+	return middleware.RequireComposeResourcePermission(ctx, s.db, s.dockerService.ListContainers, middleware.ComposeResourceAccessInput{
 		EnvID:        envID,
 		Permission:   perm,
 		ResourceType: authz.ResourceTypeVolume,
@@ -998,7 +998,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	}
 
 	enrichedVolumes := enrichVolumesWithUsageData(volResult.Items, usageVolumes)
-	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermVolumesList); permErr != nil {
+	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermVolumesList); permErr != nil {
 		return nil, pagination.Response{}, types.VolumeUsageCounts{}, permErr
 	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)

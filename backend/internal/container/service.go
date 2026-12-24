@@ -1566,7 +1566,7 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, envID stri
 	batchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(batchCtx, s.db, envID, authz.PermContainersRead)
+	allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(batchCtx, s.db, s.dockerService.ListContainers, envID, authz.PermContainersRead)
 	if permErr != nil {
 		return nil, permErr
 	}
@@ -2010,7 +2010,7 @@ func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
-	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, envID, perm)
+	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, envID, perm)
 	if err != nil {
 		return err
 	}
@@ -2054,7 +2054,7 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	dockerContainers = FilterExcludedContainers(dockerContainers, includeInternal, includeHidden)
-	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
+	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
 		return ContainerListResult{}, permErr
 	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)
