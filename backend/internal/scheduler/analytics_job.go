@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -138,8 +137,6 @@ func (j *AnalyticsJob) Run(ctx context.Context) (types.SchedulerOutcome, error) 
 			defer func() { _ = resp.Body.Close() }()
 
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
-				bodyText := strings.TrimSpace(string(respBody))
 				retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
 
 				reason := resp.Status
@@ -150,9 +147,6 @@ func (j *AnalyticsJob) Run(ctx context.Context) (types.SchedulerOutcome, error) 
 				details := []string{reason}
 				if retryAfter != "" {
 					details = append(details, "retry-after="+retryAfter)
-				}
-				if bodyText != "" {
-					details = append(details, "response="+bodyText)
 				}
 				failure := fmt.Errorf("analytics heartbeat request failed: %s", strings.Join(details, "; "))
 				// Retrying a rejection within seconds only spends more of the endpoint's limit.
@@ -167,12 +161,15 @@ func (j *AnalyticsJob) Run(ctx context.Context) (types.SchedulerOutcome, error) 
 		backoff.WithMaxTries(3),
 	)
 	if err != nil {
-		slog.ErrorContext(ctx, "analytics heartbeat failed; retrying after the retry delay", "error", err, "retryDelay", analyticsHeartbeatRetryDelay)
+		slog.WarnContext(ctx, "analytics heartbeat failed; retrying after the retry delay", "error", err, "retryDelay", analyticsHeartbeatRetryDelay)
 		retryAt := j.now().UTC().Add(analyticsHeartbeatRetryDelay).Format(time.RFC3339Nano)
 		if retryErr := j.kvService.Set(ctx, analyticsHeartbeatNextAttemptKey, retryAt); retryErr != nil {
 			slog.WarnContext(ctx, "failed to shorten analytics heartbeat window after a failed send", "error", retryErr)
 		}
-		return types.SchedulerOutcome{}, err
+		return types.SchedulerOutcome{
+			Status:  types.RunStatusSkipped,
+			Message: backoff.LastError(err).Error(),
+		}, nil
 	}
 
 	slog.InfoContext(ctx, "analytics heartbeat sent successfully", "version", payload.Version, "instanceId", payload.InstanceID, "serverType", payload.ServerType)
