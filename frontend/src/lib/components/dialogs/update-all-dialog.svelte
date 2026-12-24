@@ -11,7 +11,7 @@
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { upgradeAvailableQuery, upgradeVersionInfoQuery } from '#lib/query/system.js';
+	import { releaseNotesQuery, upgradeAvailableQuery, upgradeVersionInfoQuery } from '#lib/query/system.js';
 	import { APIError } from '#lib/services/api-service.js';
 	import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 	import { clientStream } from '#lib/stores/client-stream.js';
@@ -161,8 +161,11 @@
 		await onFinished?.();
 	}
 
-	const releaseNotes = $derived(versionInformation?.releaseNotes?.trim() ?? '');
 	const releaseUrl = $derived(versionInformation?.releaseUrl ?? '');
+	const notesQuery = createQuery(() => ({
+		...releaseNotesQuery(MANAGER_ENVIRONMENT_ID, releaseUrl),
+		enabled: !!open && !!releaseUrl
+	}));
 	const releasedAgo = $derived.by(() => {
 		const at = versionInformation?.releasedAt;
 		return at ? formatRelativeTime(at) : '';
@@ -634,8 +637,13 @@
 						{/if}
 					</div>
 					<div class="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-						{#if releaseNotes}
-							<MarkdownContent markdown={releaseNotes} />
+						{#if notesQuery.data}
+							<MarkdownContent markdown={notesQuery.data} />
+						{:else if notesQuery.isLoading}
+							<div class="flex items-center gap-2 text-sm text-muted-foreground">
+								<Spinner class="size-3.5" />
+								<span>{m.common_loading()}</span>
+							</div>
 						{:else}
 							<p class="text-sm text-muted-foreground italic">{m.update_center_release_notes_unavailable()}</p>
 						{/if}

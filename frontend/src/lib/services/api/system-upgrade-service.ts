@@ -26,13 +26,14 @@ async function getCurrentUpgradeJob(): Promise<UpgradeJob> {
 	return res.data.data;
 }
 
-async function getVersionInfo(environmentId: string = '0'): Promise<VersionInfo> {
+async function getVersionInfo(environmentId: string = '0', releaseNotes = false): Promise<VersionInfo> {
 	if (environmentId === '0') {
-		const res = await apiClient.get<VersionInfo>('/app/version', { timeout: 5000 });
+		const res = await apiClient.get<VersionInfo>('/app/version', { params: { releaseNotes }, timeout: 5000 });
 		return res.data;
 	}
 
 	const res = await apiClient.get<ApiResponse<VersionInfo>>(`/agents/${environmentId}/version`, {
+		params: { releaseNotes },
 		timeout: 5000
 	});
 	return res.data.data;

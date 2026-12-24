@@ -376,7 +376,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	containerName := strings.TrimPrefix(current.Name, "/")
 	binaryPath := kit.Ternary(labels.IsArcaneAgentContainer(config.Labels), "/app/arcane-agent", "/app/arcane")
 
-	info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx))
+	info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx, false))
 	targetImage := strings.TrimSpace(target.NewImageRef)
 	if targetImage == "" {
 		// A blank target resolves against the version check; a manager-supplied version outranks this instance's own.
@@ -739,7 +739,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 			return nil, common.Classify(common.ErrValidation, errors.New("no environments to upgrade"))
 		}
 	}
-	info := s.versionService.GetAppVersionInfo(ctx)
+	info := s.versionService.GetAppVersionInfo(ctx, false)
 	results, err := seedUpgradeResults(environmentIDs, UpgradeJobResult{
 		EnvironmentID:   environmentInternal.LocalEnvironmentID,
 		EnvironmentName: s.environments.ResolveEnvironmentName(ctx, environmentInternal.LocalEnvironmentID),
@@ -799,7 +799,7 @@ func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
 		return
 	}
 
-	info := s.versionService.GetAppVersionInfo(ctx)
+	info := s.versionService.GetAppVersionInfo(ctx, false)
 	// A running job resumes with its workflow; one without a live workflow cannot resume, so fail it.
 	if job.Status == UpgradeJobStatusRunning {
 		standalone, standaloneErr := s.flow.Standalone(ctx)
@@ -940,7 +940,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 	} else {
 		s.setUpdateStage(ctx, job, index, UpgradeStageChecking)
 		versionCtx, cancel := context.WithTimeout(ctx, upgradeJobAgentRequestTimeout)
-		checkErr := s.environments.ProxyJSONRequest(versionCtx, remote.ID, http.MethodGet, "/api/app/version", nil, &info)
+		checkErr := s.environments.ProxyJSONRequest(versionCtx, remote.ID, http.MethodGet, "/api/app/version?releaseNotes=false", nil, &info)
 		cancel()
 		if checkErr != nil {
 			settle(upgradeJobAgentFailureStatus(checkErr), checkErr.Error())
@@ -948,7 +948,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 		}
 		// The manager's newest release outranks the agent's own check, so the recorded target tracks what was sent.
 		var triggerBody []byte
-		if newest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx).NewestVersion); newest != "" {
+		if newest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx, false).NewestVersion); newest != "" {
 			body, marshalErr := json.Marshal(TriggerUpgradeBody{TargetVersion: newest})
 			if marshalErr != nil {
 				slog.WarnContext(ctx, "upgrade job: failed to marshal trigger body", "environmentId", remote.ID, "error", marshalErr)
@@ -1022,7 +1022,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			stage(UpgradeStageVerifying)
 			versionCtx, versionCancel := context.WithTimeout(waitCtx, upgradeJobAgentRequestTimeout)
 			var current types.VersionInfo
-			streamErr = s.environments.ProxyJSONRequest(versionCtx, remote.ID, http.MethodGet, "/api/app/version", nil, &current)
+			streamErr = s.environments.ProxyJSONRequest(versionCtx, remote.ID, http.MethodGet, "/api/app/version?releaseNotes=false", nil, &current)
 			versionCancel()
 			switch {
 			case streamErr != nil:
@@ -1109,7 +1109,7 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		s.finalizeUpgradeJob(ctx, job, "", "")
 	}
 	if allowed && manager >= 0 {
-		if info := s.versionService.GetAppVersionInfo(ctx); info.AlreadyOnNewest() {
+		if info := s.versionService.GetAppVersionInfo(ctx, false); info.AlreadyOnNewest() {
 			slog.InfoContext(ctx, "Upgrade job: manager is already up to date; skipping self-upgrade", "jobId", job.ID, "version", info.CurrentVersion)
 			s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
 			return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(job.Status)}, nil
@@ -1236,7 +1236,7 @@ func (s *Service) watchManagerUpgrader(
 	case upgraderExitCodeLost:
 		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and the manager did not restart")
 	default:
-		info := s.versionService.GetAppVersionInfo(ctx)
+		info := s.versionService.GetAppVersionInfo(ctx, false)
 		slog.InfoContext(ctx, "Upgrade job: manager was already up to date; no restart needed", "jobId", job.ID, "version", info.CurrentVersion)
 		s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
 	}
@@ -1408,7 +1408,7 @@ func (s *Service) StreamProgress(ctx context.Context, deliver func(types.Upgrade
 		if err != nil {
 			slog.WarnContext(ctx, "Failed to replay upgrade log", "error", err)
 		}
-		info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx))
+		info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx, false))
 		for _, line := range lines {
 			if !deliver(types.UpgradeProgressEvent{
 				Type:      types.UpgradeProgressEventLog,
