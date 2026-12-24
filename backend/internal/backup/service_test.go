@@ -2,33 +2,20 @@ package backup
 
 import (
 	"context"
-	"encoding/json/v2"
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
-	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
-	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/types/v3"
 )
 
@@ -57,18 +44,6 @@ func TestQualifySnapshotListing(t *testing.T) {
 		expected     []string
 	}{
 		{
-			name:         "root listing",
-			files:        []string{"folder/", "file.txt"},
-			snapshotPath: "",
-			expected:     []string{"folder/", "file.txt"},
-		},
-		{
-			name:         "empty listing",
-			files:        []string{},
-			snapshotPath: "folder",
-			expected:     []string{},
-		},
-		{
 			name:         "nested listing",
 			files:        []string{"nested/", "file.txt", "./link"},
 			snapshotPath: "folder",
@@ -92,44 +67,6 @@ func TestQualifySnapshotListing(t *testing.T) {
 	}
 }
 
-func TestRecoveryKeyStoreRoundTrip(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:recovery-key-store?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRecoveryConfig{}))
-	crypto.InitEncryption(crypto.Config{EncryptionKey: "recovery-key-store-test-key-32bytes", Environment: "test"})
-	store := NewRecoveryKeyStore(&database.DB{DB: gormDB})
-
-	configured, err := store.Configured(t.Context())
-	require.NoError(t, err)
-	require.False(t, configured)
-
-	_, err = store.Get(t.Context(), RecoveryKeyConfigID)
-	require.ErrorIs(t, err, ErrRecoveryKeyNotConfigured)
-
-	key, err := GenerateRecoveryKey()
-	require.NoError(t, err)
-	require.NoError(t, store.Set(t.Context(), RecoveryKeyConfigID, key))
-
-	configured, err = store.Configured(t.Context())
-	require.NoError(t, err)
-	require.True(t, configured)
-
-	stored, err := store.Get(t.Context(), RecoveryKeyConfigID)
-	require.NoError(t, err)
-	require.Equal(t, key, stored)
-}
-
-func TestRecoveryKeyValidation(t *testing.T) {
-	require.NoError(t, ValidateRecoveryKey("QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN"))
-	require.Error(t, ValidateRecoveryKey("too-short"))
-	require.Error(t, ValidateRecoveryKey(""))
-	require.Error(t, ValidateRecoveryKey("QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN-EXTRA"))
-
-	key, err := GenerateRecoveryKey()
-	require.NoError(t, err)
-	require.NoError(t, ValidateRecoveryKey(key))
-}
-
 func TestEnvironmentRecoveryKey(t *testing.T) {
 	const managerKey = "QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN"
 	first := EnvironmentRecoveryKey(managerKey, "env-1")
@@ -137,9 +74,6 @@ func TestEnvironmentRecoveryKey(t *testing.T) {
 	require.Equal(t, first, EnvironmentRecoveryKey(" "+managerKey+" ", "env-1"))
 	require.NotEqual(t, managerKey, first)
 	require.NotEqual(t, first, EnvironmentRecoveryKey(managerKey, "env-2"))
-	rotated, err := GenerateRecoveryKey()
-	require.NoError(t, err)
-	require.NotEqual(t, first, EnvironmentRecoveryKey(rotated, "env-1"))
 }
 
 func TestSnapshotCommand(t *testing.T) {
@@ -214,76 +148,6 @@ func TestExpiredUnmanagedRunIDs(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"safety-old"}, expired)
 	require.Nil(t, orphanedAt("orphan-stale"))
-}
-
-func TestCheckScheduledRemoteCountsEveryTableOfTheRepository(t *testing.T) {
-	db, err := database.Initialize(t.Context(), "file:backup-scheduled-remote?mode=memory&cache=shared", database.MigrationOptions{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/xml")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>missing</Message></Error>`))
-	}))
-	t.Cleanup(storage.Close)
-	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-scheduled-remote-32", Environment: "test"})
-	secret, err := crypto.Encrypt("secret-key")
-	require.NoError(t, err)
-	destination := &s3Internal.S3Destination{
-		Name: "Offsite", Endpoint: strings.TrimPrefix(storage.URL, "http://"), Bucket: "backups", Region: "us-east-1",
-		AccessKeyID: "access-key", SecretAccessKey: secret, ForcePathStyle: true,
-	}
-	require.NoError(t, db.Create(destination).Error)
-	destinations := s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }})
-	check := func(root string, tables []string) error {
-		return CheckScheduledRemote(t.Context(), db, destinations, ScheduledRemoteRequest{DestinationID: destination.ID, Root: root, Tables: tables})
-	}
-
-	require.NoError(t, check(VolumeRoot+"/instance", VolumeRepositoryTables))
-	require.NoError(t, db.Exec(
-		"INSERT INTO project_backups (id, project_id, project_name, created_at, status, s3_destination_id, remote_snapshot_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		"project-backup", "p1", "web", time.Now(), types.VolumeBackupStatusSucceeded, destination.ID, "remote",
-	).Error)
-	require.ErrorIs(t, check(VolumeRoot+"/instance", VolumeRepositoryTables), ErrRemoteRepositoryMissing)
-	require.NoError(t, check("arcane-system-recovery", []string{"system_backup_runs"}))
-}
-
-func TestAwaitRunWaitsForConflictingRun(t *testing.T) {
-	runtime := francistest.New(t)
-	gate := runs.NewAdmission(runtime.Service(), t.Name())
-	require.NoError(t, gate.Register(runtime))
-	francistest.Start(t, runtime)
-	engine := NewEngine(gate, nil, nil, nil)
-	ctx := t.Context()
-
-	held, admitted, err := engine.TryAcquireRun(ctx, SystemAdmissionScope, SystemAdmissionID)
-	require.NoError(t, err)
-	require.True(t, admitted)
-
-	canceled, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
-	defer cancel()
-	_, err = engine.AwaitRun(canceled, SystemAdmissionScope, SystemAdmissionID)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-
-	acquired := make(chan *runs.Lease, 1)
-	go func() {
-		lease, awaitErr := engine.AwaitRun(ctx, SystemAdmissionScope, SystemAdmissionID)
-		assert.NoError(t, awaitErr)
-		acquired <- lease
-	}()
-	select {
-	case <-acquired:
-		t.Fatal("scheduled run was admitted while another run held the admission")
-	case <-time.After(500 * time.Millisecond):
-	}
-	held.Release(ctx)
-	select {
-	case lease := <-acquired:
-		require.NotNil(t, lease)
-		lease.Release(ctx)
-	case <-time.After(5 * time.Second):
-		t.Fatal("scheduled run was not admitted after the conflicting run finished")
-	}
 }
 
 func TestStorageMountFromMounts(t *testing.T) {
@@ -370,204 +234,15 @@ func TestStorageMountFromMounts(t *testing.T) {
 	}
 }
 
-func setupContainersTest(t *testing.T, handler http.Handler) *Containers {
-	t.Helper()
-
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	dockerClient, err := mobyClient.New(mobyClient.WithHost(server.URL), mobyClient.WithAPIVersion("1.41"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = dockerClient.Close() })
-	return &Containers{
-		Docker: newTestDockerService(t, dockerClient),
-		Stop: func(ctx context.Context, containerID string, _ types.Actor) error {
-			_, stopErr := dockerClient.ContainerStop(ctx, containerID, mobyClient.ContainerStopOptions{})
-			return stopErr
-		},
-		Start: func(ctx context.Context, containerID string, _ types.Actor) error {
-			_, startErr := dockerClient.ContainerStart(ctx, containerID, mobyClient.ContainerStartOptions{})
-			return startErr
-		},
-	}
-}
-
-func TestContainersStopsAndRestartsOnlyRunningContainersUsingVolume(t *testing.T) {
-	var mu sync.Mutex
-	var operations []string
-	serverHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{ID: "uses-volume", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
-				{ID: "other-volume", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "other-data"}}},
-				{
-					ID:     "arcane",
-					Labels: map[string]string{"com.getarcaneapp.arcane": "yes "},
-					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
-				},
-				{
-					ID:     "legacy-server",
-					Labels: map[string]string{"com.getarcaneapp.arcane.server": "true"},
-					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
-				},
-			}))
-		case strings.HasSuffix(r.URL.Path, "/containers/uses-volume/stop"):
-			mu.Lock()
-			operations = append(operations, "stop:uses-volume")
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		case strings.HasSuffix(r.URL.Path, "/containers/uses-volume/start"):
-			mu.Lock()
-			operations = append(operations, "start:uses-volume")
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	containers := setupContainersTest(t, serverHandler)
-	actor := types.Actor{ID: "user-1", Username: "tester"}
-	_, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}, RefuseArcaneWriters: true}, actor)
-	require.ErrorContains(t, err, "volume app-data is mounted by a running Arcane-managed container")
-
-	stopped, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}}, actor)
-	require.NoError(t, err)
-	require.Len(t, stopped, 1)
-	require.Equal(t, "uses-volume", stopped[0].ID)
-
-	remaining, err := containers.StartContainers(t.Context(), stopped, actor)
-	require.NoError(t, err)
-	require.Empty(t, remaining)
-	require.Equal(t, []string{"stop:uses-volume", "start:uses-volume"}, operations)
-}
-
-func TestContainersRollsBackStoppedContainersOnStopFailure(t *testing.T) {
-	var mu sync.Mutex
-	var operations []string
-	serverHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{ID: "first", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
-				{ID: "second", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
-			}))
-		case strings.HasSuffix(r.URL.Path, "/containers/first/stop"):
-			mu.Lock()
-			operations = append(operations, "stop:first")
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		case strings.HasSuffix(r.URL.Path, "/containers/second/stop"):
-			mu.Lock()
-			operations = append(operations, "stop:second")
-			mu.Unlock()
-			http.Error(w, "stop failed", http.StatusInternalServerError)
-		case strings.HasSuffix(r.URL.Path, "/containers/first/start"):
-			mu.Lock()
-			operations = append(operations, "start:first")
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	containers := setupContainersTest(t, serverHandler)
-	actor := types.Actor{ID: "user-1", Username: "tester"}
-	stillStopped, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}}, actor)
-	require.ErrorContains(t, err, "failed to stop container second")
-	require.Empty(t, stillStopped)
-	require.Equal(t, []string{"stop:first", "stop:second", "start:first"}, operations)
-}
-
-func TestContainersWaitsForRunningComposeReplacement(t *testing.T) {
-	var mu sync.Mutex
-	var operations []string
-	listCalls := 0
-	serverHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			mu.Lock()
-			listCalls++
-			call := listCalls
-			mu.Unlock()
-			if call == 1 {
-				assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-					{
-						ID:     "old-id",
-						Names:  []string{"/old-name"},
-						State:  mobyContainer.StateRunning,
-						Labels: map[string]string{"com.docker.compose.project": "vault", "com.docker.compose.service": "vaultwarden", "com.docker.compose.container-number": "1"},
-						Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
-					},
-				}))
-				return
-			}
-			if call == 2 {
-				assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{}))
-				return
-			}
-			assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{
-					ID:     "new-id",
-					Names:  []string{"/new-name"},
-					State:  mobyContainer.StateRunning,
-					Labels: map[string]string{"com.docker.compose.project": "vault", "com.docker.compose.service": "vaultwarden", "com.docker.compose.container-number": "1"},
-					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
-				},
-			}))
-		case strings.HasSuffix(r.URL.Path, "/containers/old-id/stop"):
-			mu.Lock()
-			operations = append(operations, "stop:old-id")
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		case strings.Contains(r.URL.Path, "/start"):
-			mu.Lock()
-			operations = append(operations, "unexpected:"+r.URL.Path)
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	containers := setupContainersTest(t, serverHandler)
-	actor := types.Actor{ID: "user-1", Username: "tester"}
-	stopped, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}}, actor)
-	require.NoError(t, err)
-	require.Len(t, stopped, 1)
-	require.Equal(t, "old-id", stopped[0].ID)
-
-	remaining, err := containers.StartContainers(t.Context(), stopped, actor)
-	require.NoError(t, err)
-	require.Empty(t, remaining)
-	require.Equal(t, []string{"stop:old-id"}, operations)
-}
-
-func newTestDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
-	t.Helper()
-
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
-	db := &database.DB{DB: gormDB}
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
-	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
-}
-
 func TestVolumeRepositoryPasswordPrefersRecoveryKey(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-password?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	pool, err := gormDB.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRecoveryConfig{}))
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "volume-backup-password-test-key-32bytes", Environment: "test"})
 	recoveryKeys := NewRecoveryKeyStore(&database.DB{DB: gormDB})

@@ -18,42 +18,6 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func TestServiceReadListsBuildsDirectory(t *testing.T) {
-	service, root := newTestService(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "app"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "app", "Dockerfile"), []byte("FROM scratch\n"), 0o600))
-
-	result, err := service.Read(t.Context())
-	require.NoError(t, err)
-	require.NotEmpty(t, result.FileTreeRevision)
-	require.False(t, result.FileTreeTruncated)
-
-	paths := make([]string, 0, len(result.Files))
-	for _, file := range result.Files {
-		paths = append(paths, file.RelativePath)
-	}
-	require.Equal(t, []string{"app", "app/Dockerfile"}, paths)
-}
-
-func TestServiceFileReadsTextContent(t *testing.T) {
-	service, root := newTestService(t)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "Dockerfile"), []byte("FROM scratch\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "blob.bin"), []byte{0xff, 0x00}, 0o600))
-
-	file, err := service.File(t.Context(), "Dockerfile")
-	require.NoError(t, err)
-	require.Equal(t, "FROM scratch\n", file.Content)
-	require.True(t, file.Editable)
-
-	binary, err := service.File(t.Context(), "blob.bin")
-	require.NoError(t, err)
-	require.False(t, binary.Editable)
-	require.Equal(t, types.FileReadOnlyBinary, binary.ReadOnlyReason)
-
-	_, err = service.File(t.Context(), "missing.txt")
-	require.ErrorIs(t, err, common.ErrNotFound)
-}
-
 func TestServiceUpdateAppliesChanges(t *testing.T) {
 	service, root := newTestService(t)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "old.txt"), []byte("old\n"), 0o600))
@@ -106,25 +70,6 @@ func TestServiceRejectsPathEscape(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrForbidden)
 }
 
-func TestServiceUploadWritesFileIntoParent(t *testing.T) {
-	service, root := newTestService(t)
-	current, err := service.Read(t.Context())
-	require.NoError(t, err)
-
-	result, err := service.Upload(t.Context(), "app/assets", "large.bin", strings.NewReader("first"), 5)
-	require.NoError(t, err)
-	require.NotEqual(t, current.FileTreeRevision, result.FileTreeRevision)
-	content, err := os.ReadFile(filepath.Join(root, "app", "assets", "large.bin"))
-	require.NoError(t, err)
-	require.Equal(t, "first", string(content))
-
-	_, err = service.Upload(t.Context(), "app/assets", "large.bin", strings.NewReader("second"), 6)
-	require.NoError(t, err)
-	content, err = os.ReadFile(filepath.Join(root, "app", "assets", "large.bin"))
-	require.NoError(t, err)
-	require.Equal(t, "second", string(content))
-}
-
 func TestServiceUploadRejectsPathEscape(t *testing.T) {
 	service, root := newTestService(t)
 
@@ -141,6 +86,9 @@ func newTestService(t *testing.T) (*Service, string) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),

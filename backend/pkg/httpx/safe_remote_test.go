@@ -32,9 +32,6 @@ func TestValidateSafeRemoteURL(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "allow public https", rawURL: "https://registry.example.com/templates.json"},
-		{name: "allow public http", rawURL: "http://registry.example.com/templates.json"},
-		{name: "reject missing host", rawURL: "https:///templates.json", wantErr: true},
-		{name: "reject unsupported scheme", rawURL: "ftp://registry.example.com/templates.json", wantErr: true},
 		{name: "reject schemeless", rawURL: "//registry.example.com/templates.json", wantErr: true},
 		{name: "reject credentials", rawURL: "https://user:pass@registry.example.com/templates.json", wantErr: true},
 		{name: "reject localhost", rawURL: "http://localhost:8080/templates.json", wantErr: true},

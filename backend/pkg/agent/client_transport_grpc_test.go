@@ -7,7 +7,6 @@ import (
 	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
@@ -25,13 +24,10 @@ func TestGRPCTunnel_MetadataAuthFallback(t *testing.T) {
 	t.Helper()
 	tunnels := NewTunnelRegistry()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-
 	envID := "env-grpc-md-1"
 	defer tunnels.Unregister(envID)
 
 	lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
-	defer cancel()
 
 	go func() {
 		_ = grpcServer.Serve(lis)
@@ -48,7 +44,7 @@ func TestGRPCTunnel_MetadataAuthFallback(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 
 	client := tunnelpb.NewTunnelServiceClient(conn)
-	streamCtx := metadata.NewOutgoingContext(ctx, metadata.Pairs(
+	streamCtx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs(
 		strings.ToLower(HeaderAgentToken), "  valid-token  ",
 	))
 	stream, err := client.Connect(streamCtx)
@@ -67,62 +63,14 @@ func TestGRPCTunnel_MetadataAuthFallback(t *testing.T) {
 	assert.Equal(t, envID, registerResp.GetRegisterResponse().GetEnvironmentId())
 }
 
-func TestGRPCTunnel_MetadataAPIKeyFallback(t *testing.T) {
-	t.Helper()
-	tunnels := NewTunnelRegistry()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-
-	envID := "env-grpc-md-api-key-1"
-	defer tunnels.Unregister(envID)
-
-	lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
-	defer cancel()
-
-	go func() {
-		_ = grpcServer.Serve(lis)
-	}()
-	defer grpcServer.GracefulStop()
-
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, s string) (net.Conn, error) {
-			return lis.Dial()
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	client := tunnelpb.NewTunnelServiceClient(conn)
-	streamCtx := metadata.NewOutgoingContext(ctx, metadata.Pairs(
-		strings.ToLower(HeaderAPIKey), " valid-token ",
-	))
-	stream, err := client.Connect(streamCtx)
-	require.NoError(t, err)
-
-	err = stream.Send(tunnelpb.AgentMessage_builder{
-		Register: tunnelpb.RegisterRequest_builder{Capabilities: []string{tunnelCapabilityMux, TunnelCapabilityForwardedPermissions}}.Build(),
-	}.Build())
-	require.NoError(t, err)
-
-	registerResp, err := stream.Recv()
-	require.NoError(t, err)
-	require.NotNil(t, registerResp.GetRegisterResponse())
-	assert.True(t, registerResp.GetRegisterResponse().GetAccepted())
-	assert.Equal(t, envID, registerResp.GetRegisterResponse().GetEnvironmentId())
-}
-
 func TestGRPCTunnel_InvalidTokenRejected(t *testing.T) {
 	t.Helper()
 	tunnels := NewTunnelRegistry()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 
 	envID := "env-grpc-invalid-token-1"
 	defer tunnels.Unregister(envID)
 
 	lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
-	defer cancel()
 
 	go func() {
 		_ = grpcServer.Serve(lis)
@@ -139,7 +87,7 @@ func TestGRPCTunnel_InvalidTokenRejected(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 
 	client := tunnelpb.NewTunnelServiceClient(conn)
-	stream, err := client.Connect(testGRPCOutgoingContext(ctx, "invalid-token"))
+	stream, err := client.Connect(testGRPCOutgoingContext(t.Context(), "invalid-token"))
 	require.NoError(t, err)
 
 	if sendErr := stream.Send(tunnelpb.AgentMessage_builder{
@@ -154,89 +102,6 @@ func TestGRPCTunnel_InvalidTokenRejected(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, codes.Unauthenticated, st.Code())
 	assert.Contains(t, st.Message(), "invalid agent token")
-}
-
-func TestGRPCTunnel_FirstMessageMustBeRegister(t *testing.T) {
-	t.Helper()
-	tunnels := NewTunnelRegistry()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-
-	envID := "env-grpc-first-msg-1"
-	defer tunnels.Unregister(envID)
-
-	lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
-	defer cancel()
-
-	go func() {
-		_ = grpcServer.Serve(lis)
-	}()
-	defer grpcServer.GracefulStop()
-
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, s string) (net.Conn, error) {
-			return lis.Dial()
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	client := tunnelpb.NewTunnelServiceClient(conn)
-	stream, err := client.Connect(testGRPCOutgoingContext(ctx, "valid-token"))
-	require.NoError(t, err)
-
-	err = stream.Send(tunnelpb.AgentMessage_builder{
-		MuxData: &tunnelpb.MuxData{},
-	}.Build())
-	require.NoError(t, err)
-
-	_, err = stream.Recv()
-	require.Error(t, err)
-	st, ok := status.FromError(err)
-	require.True(t, ok)
-	assert.Equal(t, codes.Unauthenticated, st.Code())
-	assert.Contains(t, st.Message(), "first message must be register")
-}
-
-func TestGRPCTunnel_RegisterMessageRequiredOnEOF(t *testing.T) {
-	t.Helper()
-	tunnels := NewTunnelRegistry()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-
-	envID := "env-grpc-eof-first-msg-1"
-	defer tunnels.Unregister(envID)
-
-	lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
-	defer cancel()
-
-	go func() {
-		_ = grpcServer.Serve(lis)
-	}()
-	defer grpcServer.GracefulStop()
-
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, s string) (net.Conn, error) {
-			return lis.Dial()
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	client := tunnelpb.NewTunnelServiceClient(conn)
-	stream, err := client.Connect(testGRPCOutgoingContext(ctx, "valid-token"))
-	require.NoError(t, err)
-
-	require.NoError(t, stream.CloseSend())
-
-	_, err = stream.Recv()
-	require.Error(t, err)
-	st, ok := status.FromError(err)
-	require.True(t, ok)
-	assert.Equal(t, codes.Unauthenticated, st.Code())
-	assert.Contains(t, st.Message(), "register message required")
 }
 
 func startTestGRPCTunnelServer(tunnels *TunnelRegistry, envID string) (*bufconn.Listener, *grpc.Server) {

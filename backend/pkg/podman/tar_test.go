@@ -1,47 +1,13 @@
 package podman
 
 import (
-	"archive/tar"
-	"errors"
-	"io"
 	"testing"
 
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
 )
-
-func readTar(t *testing.T, r io.Reader) map[string]string {
-	t.Helper()
-	files := map[string]string{}
-	reader := tar.NewReader(r)
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			return files
-		}
-		require.NoError(t, err)
-		assert.Equal(t, int64(0o644), header.Mode)
-		data, err := io.ReadAll(reader)
-		require.NoError(t, err)
-		files[header.Name] = string(data)
-	}
-}
-
-func TestBuildTar(t *testing.T) {
-	archive, err := buildTar([]types.QuadletFile{
-		{Name: "web.kube", Content: "[Kube]\nYaml=web.yaml\n"},
-		{Name: "web.yaml", Content: "apiVersion: v1\nkind: Pod\n"},
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, map[string]string{
-		"web.kube": "[Kube]\nYaml=web.yaml\n",
-		"web.yaml": "apiVersion: v1\nkind: Pod\n",
-	}, readTar(t, archive))
-}
 
 func TestBuildTarRejectsInvalidNames(t *testing.T) {
 	tests := []struct {

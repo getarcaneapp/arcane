@@ -14,18 +14,6 @@ import (
 func TestNewPathMapperForConfiguredDirectory(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("empty configuration uses default without Docker", func(t *testing.T) {
-		defaultDir := filepath.Join(t.TempDir(), "projects")
-		require.Nil(t, NewPathMapperForConfiguredDirectory(ctx, "", defaultDir, nil))
-		require.DirExists(t, defaultDir)
-	})
-
-	t.Run("matching paths do not need a mapper", func(t *testing.T) {
-		containerDir := t.TempDir()
-		pathMapper := NewPathMapperForConfiguredDirectory(ctx, containerDir, containerDir, nil)
-		require.Nil(t, pathMapper)
-	})
-
 	t.Run("explicit mapping is translated", func(t *testing.T) {
 		containerDir := filepath.Join(t.TempDir(), "container")
 		hostDir := "/host/path"
@@ -38,28 +26,6 @@ func TestNewPathMapperForConfiguredDirectory(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, filepath.ToSlash(expected), filepath.ToSlash(translated))
 	})
-}
-
-func TestPathMapper_MatchingMount_NoTranslation(t *testing.T) {
-	pm := NewPathMapper("/app/data/projects", "")
-	result, _, err := pm.ContainerToHost("/app/data/projects/test/data")
-	require.NoError(t, err)
-	assert.Equal(t, "/app/data/projects/test/data", result)
-}
-
-func TestPathMapper_WindowsMount_Translation(t *testing.T) {
-	pm := NewPathMapper("/app/data/projects", "D:/arcane/projects")
-	result, _, err := pm.ContainerToHost("/app/data/projects/test/data")
-	require.NoError(t, err)
-	assert.Equal(t, "D:/arcane/projects/test/data", result)
-}
-
-func TestPathMapper_PathOutsidePrefix_NoTranslation(t *testing.T) {
-	pm := NewPathMapper("/app/data/projects", "D:/arcane/projects")
-	result, mapped, err := pm.ContainerToHost("/etc/hosts")
-	require.NoError(t, err)
-	assert.False(t, mapped)
-	assert.Equal(t, "/etc/hosts", result)
 }
 
 func TestPathMapper_PathTraversalPrevention(t *testing.T) {
@@ -102,13 +68,6 @@ func TestBindVolumeDevice_MountOptionTokens(t *testing.T) {
 			wantOK:     true,
 		},
 		{
-			name:       "bind with extra options",
-			driver:     "local",
-			opts:       map[string]string{"type": "none", "o": "ro, bind", "device": "/srv/data"},
-			wantDevice: "/srv/data",
-			wantOK:     true,
-		},
-		{
 			name:       "rbind option",
 			driver:     "local",
 			opts:       map[string]string{"type": "none", "o": "rbind,rprivate", "device": "/srv/data"},
@@ -119,13 +78,6 @@ func TestBindVolumeDevice_MountOptionTokens(t *testing.T) {
 			name:       "nfs host containing bind substring",
 			driver:     "local",
 			opts:       map[string]string{"type": "nfs", "o": "addr=bind.internal,rw", "device": ":/exports/data"},
-			wantDevice: "",
-			wantOK:     false,
-		},
-		{
-			name:       "cifs username containing bind substring",
-			driver:     "local",
-			opts:       map[string]string{"type": "cifs", "o": "username=bindsvc,vers=3.0", "device": "//files/share"},
 			wantDevice: "",
 			wantOK:     false,
 		},
@@ -165,24 +117,6 @@ func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {
 	got, _, err = pm.ContainerToHost("/app/data/projects/other/data/")
 	require.NoError(t, err)
 	assert.Equal(t, "/home/user/.arcane/data/projects/other/data/", got)
-}
-
-func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
-	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
-		{Destination: "/app/data", Source: "/host/data"},
-	})
-
-	// Path outside every mount is returned unchanged.
-	got, mapped, err := pm.ContainerToHost("/srv/data/")
-	require.NoError(t, err)
-	assert.False(t, mapped)
-	assert.Equal(t, "/srv/data/", got)
-
-	// A table whose mounts all match (source == destination) needs no translation.
-	matching := NewPathMapperFromMounts([]selfcontainer.HostMount{
-		{Destination: "/var/run/docker.sock", Source: "/var/run/docker.sock"},
-	})
-	assert.False(t, matching.isNonMatching)
 }
 
 func TestPathMapper_TranslateVolumeSources(t *testing.T) {

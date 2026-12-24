@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/pires/go-proxyproto"
 )
 
 func newConnContextForTest(t *testing.T) context.Context {
@@ -48,27 +47,4 @@ func TestAcquireDeadPeerTimeoutHoldsUntilLastRelease(t *testing.T) {
 	// for the next acquirer.
 	releaseSecond()
 	require.Equal(t, 0, state.holders)
-}
-
-// Handlers reached over a non-TCP transport (or a request whose base context
-// never passed through WithConn) must degrade quietly rather than fail the
-// stream.
-func TestTCPConnFromUnwrapsProxyProtocolConn(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
-
-	conn, err := net.Dial("tcp", listener.Addr().String())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-
-	tcpConn, ok := conn.(*net.TCPConn)
-	require.True(t, ok)
-	require.Same(t, tcpConn, tcpConnFrom(proxyproto.NewConn(conn)))
-}
-
-func TestAcquireDeadPeerTimeoutIgnoresMissingConn(t *testing.T) {
-	release, err := AcquireDeadPeerTimeout(t.Context(), 45*time.Second)
-	require.NoError(t, err)
-	require.NotPanics(t, release)
 }

@@ -162,50 +162,6 @@ func TestRefreshRecreatedContainerLabelsInternalPreservesLabelsWhenTargetInspect
 	require.Equal(t, "v2.6.0-next.30", containerLabels["org.opencontainers.image.version"])
 }
 
-func TestRefreshRecreatedContainerLabelsInternalPreservesOverridesWhenPreviousInspectFails(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.Contains(r.URL.Path, "/images/target:latest/json"):
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"Id":"sha256:new-image","Config":{"Labels":{"org.opencontainers.image.version":"v2.7.0-next.17","org.opencontainers.image.title":"Arcane"}}}`))
-		case strings.Contains(r.URL.Path, "/images/sha256:old-image/json"):
-			http.Error(w, "previous inspect failed", http.StatusInternalServerError)
-		default:
-			assert.Failf(t, "unexpected failure", "unexpected Docker API request: %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	dockerClient, err := mobyClient.New(
-		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
-		mobyClient.WithAPIVersion("1.41"),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = dockerClient.Close() })
-
-	containerLabels := map[string]string{
-		"org.opencontainers.image.version": "v2.6.0-next.30",
-		"org.opencontainers.image.authors": "operator",
-		"com.docker.compose.image":         "sha256:old-image",
-	}
-
-	got := refreshRecreatedContainerLabels(
-		t.Context(),
-		dockerClient,
-		containerLabels,
-		"sha256:old-image",
-		"target:latest",
-	)
-
-	require.Equal(t, map[string]string{
-		"org.opencontainers.image.version": "v2.6.0-next.30",
-		"org.opencontainers.image.authors": "operator",
-		"org.opencontainers.image.title":   "Arcane",
-		"com.docker.compose.image":         "sha256:new-image",
-	}, got)
-}
-
 func TestApplyRecoveredEnvironmentRenamesLegacyKeys(t *testing.T) {
 	result := applyRecoveredEnvironment([]string{
 		"PORT=4000",

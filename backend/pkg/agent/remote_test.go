@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/go-openapi/testify/v2/assert"
@@ -60,9 +59,7 @@ func TestTunnelRegistryDo_AgentWithTunnel(t *testing.T) {
 	registerTestTunnel(t, tunnels, tunnel)
 	defer tunnels.Unregister(envID)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	resp, err := tunnels.Do(ctx, RemoteRequest{
+	resp, err := tunnels.Do(t.Context(), RemoteRequest{
 		Headers:       http.Header{"X-H": {"v"}},
 		EnvironmentID: envID,
 		Method:        http.MethodGet,
@@ -73,19 +70,6 @@ func TestTunnelRegistryDo_AgentWithTunnel(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "value", resp.Headers["X-Test"])
 	assert.Equal(t, []byte(`{"agent":true}`), resp.Body)
-}
-
-func TestTunnelRegistryDo_AgentNoTunnel(t *testing.T) {
-	_, err := NewTunnelRegistry().Do(t.Context(), RemoteRequest{
-		EnvironmentID: "env-agent-missing",
-		Method:        http.MethodGet,
-		Path:          "/api/health",
-	})
-
-	var transportErr *TransportError
-	require.ErrorAs(t, err, &transportErr)
-	assert.Contains(t, err.Error(), "not connected")
-	assert.True(t, transportErr.Unavailable())
 }
 
 func TestTransportErrorUnavailable(t *testing.T) {

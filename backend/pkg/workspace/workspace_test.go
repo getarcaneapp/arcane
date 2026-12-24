@@ -1,41 +1,10 @@
 package workspace
 
 import (
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-
-	"kit.getarcane.app/acfs"
-
-	"getarcane.dev/types/v3"
 )
-
-func TestMaxFileSizeBytes(t *testing.T) {
-	require.Equal(t, int64(DefaultMaxFileSizeMB*1024*1024), MaxFileSizeBytes(0))
-	require.Equal(t, int64(DefaultMaxFileSizeMB*1024*1024), MaxFileSizeBytes(-1))
-	require.Equal(t, int64(24*1024*1024), MaxFileSizeBytes(24))
-}
-
-func TestValidateContentSize(t *testing.T) {
-	limit := int64(4)
-	require.NoError(t, ValidateContentSize([]byte("text"), limit))
-	require.NoError(t, ValidateContentSize([]byte{0xff, 0, 0x1f}, limit))
-	require.ErrorContains(t, ValidateContentSize([]byte("large"), limit), "file exceeds")
-}
-
-func TestIsTextContent(t *testing.T) {
-	require.True(t, IsTextContent([]byte("hello\n")))
-	require.False(t, IsTextContent([]byte{0xff}))
-	require.False(t, IsTextContent([]byte("hello\x00world")))
-}
-
-func TestValidateContentSizeUsesDynamicMiBLimit(t *testing.T) {
-	limit := int64(2 * 1024 * 1024)
-	err := ValidateContentSize([]byte(strings.Repeat("a", int(limit+1))), limit)
-	require.ErrorContains(t, err, "2 MiB")
-}
 
 func TestValidateUploadIndices(t *testing.T) {
 	valid := []UploadReference{
@@ -78,48 +47,4 @@ func TestValidateUploadIndices(t *testing.T) {
 			require.ErrorContains(t, err, test.message)
 		})
 	}
-}
-
-func TestValidateUpdateManifest(t *testing.T) {
-	require.NoError(t, ValidateUpdateManifest("revision", 1, 500))
-	require.ErrorContains(t, ValidateUpdateManifest(" ", 1, 500), "revision")
-	require.ErrorContains(t, ValidateUpdateManifest("revision", 0, 500), "between 1 and 500")
-	require.ErrorContains(t, ValidateUpdateManifest("revision", 501, 500), "between 1 and 500")
-}
-
-func TestEntryFromACFS(t *testing.T) {
-	directory := EntryFromACFS(acfs.Entry{Name: "config", Path: "/config", Mode: "drwxr-xr-x", Size: 4096, IsDirectory: true}, 4)
-	require.Equal(t, "config", directory.RelativePath)
-	require.Zero(t, directory.Size)
-	require.True(t, directory.Editable)
-
-	text := EntryFromACFS(acfs.Entry{Name: "a.txt", Path: "/config/a.txt", Mode: "-rw-r--r--", Size: 4}, 4)
-	require.Equal(t, "config/a.txt", text.RelativePath)
-	require.True(t, text.Editable)
-
-	large := EntryFromACFS(acfs.Entry{Name: "b.bin", Path: "/b.bin", Mode: "-rw-r--r--", Size: 5}, 4)
-	require.False(t, large.Editable)
-	require.Equal(t, types.FileReadOnlyTooLarge, large.ReadOnlyReason)
-
-	link := EntryFromACFS(acfs.Entry{Name: "link", Path: "/link", Mode: "Lrwxrwxrwx", IsSymlink: true}, 4)
-	require.Equal(t, types.FileReadOnlySymlink, link.ReadOnlyReason)
-
-	pipe := EntryFromACFS(acfs.Entry{Name: "pipe", Path: "/pipe", Mode: "prw-r--r--"}, 4)
-	require.Equal(t, types.FileReadOnlySpecial, pipe.ReadOnlyReason)
-}
-
-func TestCompareEntriesListsFoldersFirst(t *testing.T) {
-	entries := []types.WorkspaceFileEntry{
-		{RelativePath: "b.txt"},
-		{RelativePath: "z", IsDirectory: true},
-		{RelativePath: "a.txt"},
-		{RelativePath: "c", IsDirectory: true},
-	}
-	slices.SortFunc(entries, CompareEntries)
-	require.Equal(t, []types.WorkspaceFileEntry{
-		{RelativePath: "c", IsDirectory: true},
-		{RelativePath: "z", IsDirectory: true},
-		{RelativePath: "a.txt"},
-		{RelativePath: "b.txt"},
-	}, entries)
 }

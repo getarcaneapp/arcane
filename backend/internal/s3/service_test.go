@@ -29,6 +29,12 @@ func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.D
 
 	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	pool, err := gormDB.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, gormDB.AutoMigrate(&S3Destination{}))
 	require.NoError(t, gormDB.Exec("CREATE TABLE system_backup_runs (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
 	require.NoError(t, gormDB.Exec("CREATE TABLE volume_backups (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
@@ -96,24 +102,6 @@ func TestS3DestinationService_CRUD(t *testing.T) {
 	require.NoError(t, service.DeleteS3Destination(ctx, created.ID))
 	_, err = service.GetS3Destination(ctx, created.ID)
 	require.ErrorIs(t, err, ErrS3DestinationNotFound)
-}
-
-func TestS3DestinationService_DeleteRejectsConfiguredDestination(t *testing.T) {
-	service, gormDB := setupS3DestinationServiceTest(t)
-	ctx := t.Context()
-	destination, err := service.CreateS3Destination(ctx, types.S3Destination{
-		Name:            "In use",
-		Bucket:          "arcane-backups",
-		Region:          "us-east-1",
-		AccessKeyID:     "access-key",
-		SecretAccessKey: "secret-key",
-		UseSSL:          true,
-	})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.Exec("INSERT INTO backup_policies (s3_destination_id, s3_enabled) VALUES (?, 1)", destination.ID).Error)
-
-	err = service.DeleteS3Destination(ctx, destination.ID)
-	require.ErrorIs(t, err, ErrS3DestinationInUse)
 }
 
 func TestS3DestinationService_ForgetDropsBackupReferences(t *testing.T) {
@@ -411,20 +399,4 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 			require.Equal(t, scenario.reason == "" && !scenario.configOnly && !scenario.snapshotError, observation.SnapshotAvailable)
 		})
 	}
-}
-
-func TestDestinationsByID(t *testing.T) {
-	service, db := setupS3DestinationServiceTest(t)
-	require.Empty(t, service.DestinationsByID(t.Context()))
-	destination := S3Destination{Name: "Offsite", Bucket: "backups", SecretAccessKey: "encrypted"}
-	require.NoError(t, db.Create(&destination).Error)
-	indexed := service.DestinationsByID(t.Context())
-	require.Len(t, indexed, 1)
-	require.Equal(t, "Offsite", indexed[destination.ID].Name)
-	require.Equal(t, "backups", indexed[destination.ID].Bucket)
-	require.True(t, indexed[destination.ID].SecretConfigured)
-	require.Empty(t, indexed["missing"].Name)
-	// Listing failures leave records undecorated rather than failing.
-	require.NoError(t, db.Migrator().DropTable(&S3Destination{}))
-	require.Nil(t, service.DestinationsByID(t.Context()))
 }

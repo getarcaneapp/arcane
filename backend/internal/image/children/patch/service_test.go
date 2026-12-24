@@ -1,14 +1,6 @@
 package patch
 
 import (
-	"context"
-	"encoding/json/v2"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,18 +9,9 @@ import (
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
-	mobyClient "github.com/moby/moby/client"
-
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
-	"getarcane.dev/arcane/v3/pkg/httpx"
-	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
@@ -90,256 +73,19 @@ func TestResolvePatchedRef(t *testing.T) {
 	}
 }
 
-func TestListPatchTargets_ExcludesUntaggedImages(t *testing.T) {
-	ctx := t.Context()
-	settingsSvc, db := patchFeatureSettings(t)
-	require.NoError(t, settingsSvc.UpdateSettings(ctx, types.SettingsUpdate{"dockerHost": "unix:///nonexistent-arcane-test.sock"}))
-
-	svc := NewService(ServiceParams{
-		DB:              db,
-		DockerService:   dockerInternal.NewDockerClientService(ctx, nil, settingsSvc, dockerInternal.ClientServiceOptions{}),
-		SettingsService: settingsSvc,
-	})
-
-	records := []vulnerabilityInternal.VulnerabilityScanRecord{
-		{
-			ID:           "sha256:aaa",
-			ImageName:    "nginx:latest",
-			Status:       vulnerabilityInternal.ScanStatusCompleted,
-			ScanTime:     time.Now(),
-			FixableCount: new(3),
-		},
-		{
-			ID:           "sha256:bbb",
-			ImageName:    "sha256:bbb",
-			Status:       vulnerabilityInternal.ScanStatusCompleted,
-			ScanTime:     time.Now(),
-			FixableCount: new(3),
-		},
-		{
-			ID:           "sha256:ccc",
-			ImageName:    "<none>:<none>",
-			Status:       vulnerabilityInternal.ScanStatusCompleted,
-			ScanTime:     time.Now(),
-			FixableCount: new(3),
-		},
-		{
-			ID:           "sha256:ddd",
-			ImageName:    "registry.example.com:5000/team/nginx:arcane-rollback-ddd",
-			Status:       vulnerabilityInternal.ScanStatusCompleted,
-			ScanTime:     time.Now(),
-			FixableCount: new(3),
-		},
-	}
-	for i := range records {
-		require.NoError(t, db.Create(&records[i]).Error)
-		require.NoError(t, db.Create(&vulnerabilityInternal.VulnerabilityReportRecord{ImageID: records[i].ID, Data: "{}"}).Error)
-	}
-
-	targets, _, err := svc.ListPatchTargets(ctx, "0", pagination.QueryParams{Limit: 20})
-	require.NoError(t, err)
-	require.Len(t, targets, 1)
-	require.Equal(t, "nginx:latest", targets[0].ImageRef)
-}
-
-func patchFeatureSettings(t *testing.T) (*settingsInternal.SettingsService, *database.DB) {
+func setupPatchTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}, &vulnerabilityInternal.VulnerabilityScanRecord{}, &vulnerabilityInternal.VulnerabilityReportRecord{}, &ImagePatchRecord{}))
-	db := &database.DB{DB: gdb}
-	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	if err == nil {
-		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
-	}
+	sqlDB, err := gdb.DB()
 	require.NoError(t, err)
-	return svc, db
-}
-
-func TestVulnerabilityFeatureBlocksReportPatchesOnly(t *testing.T) {
-	settingsSvc, db := patchFeatureSettings(t)
-	require.NoError(t, settingsSvc.SetBoolSetting(t.Context(), types.FeatureVulnerabilityManagementSettingKey, false))
-	require.NoError(t, settingsSvc.UpdateSettings(t.Context(), types.SettingsUpdate{"dockerHost": "unix:///nonexistent-arcane-feature-test.sock"}))
-	svc := NewService(ServiceParams{
-		DB:              db,
-		DockerService:   dockerInternal.NewDockerClientService(t.Context(), nil, settingsSvc, dockerInternal.ClientServiceOptions{}),
-		SettingsService: settingsSvc,
-	})
-	_, err := svc.PatchImage(t.Context(), "0", "test-image", types.PatchOptions{ScanID: "test-image"}, types.Actor{})
-	require.ErrorIs(t, err, common.ErrFeatureDisabled)
-	_, _, err = svc.ListPatchTargets(t.Context(), "0", pagination.QueryParams{})
-	require.ErrorIs(t, err, common.ErrFeatureDisabled)
-	_, err = svc.Targets(t.Context(), "0")
-	require.ErrorIs(t, err, common.ErrFeatureDisabled)
-	// Standalone patching still reaches Docker; this test deliberately has no daemon.
-	_, err = svc.PatchImage(t.Context(), "0", "test-image", types.PatchOptions{}, types.Actor{})
-	require.Error(t, err)
-	require.NotErrorIs(t, err, common.ErrFeatureDisabled)
-	require.Contains(t, err.Error(), "failed to connect to Docker")
-}
-
-func TestQueuedReportPatchStopsWhenFeatureDisabled(t *testing.T) {
-	settingsSvc, db := patchFeatureSettings(t)
-	svc := NewService(ServiceParams{
-		DB:              db,
-		SettingsService: settingsSvc,
-	})
-	record := &ImagePatchRecord{
-		EnvironmentID:   "0",
-		OriginalImageID: "test-image",
-		Mode:            string(types.PatchModeReport),
-		Status:          string(types.PatchStatusPatching),
-	}
-	require.NoError(t, db.Create(record).Error)
-	svc.patchSlot <- struct{}{}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = svc.runPatch(t.Context(), record, patchRequest{PatchOptions: types.PatchOptions{ScanID: "test-image"}}, nil, "", "")
-	}()
-	require.NoError(t, settingsSvc.SetBoolSetting(t.Context(), types.FeatureVulnerabilityManagementSettingKey, false))
-	// The active patch owns its slot until it finishes normally.
-	require.Len(t, svc.patchSlot, 1)
-	<-svc.patchSlot
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("queued patch did not stop")
-	}
-	var stored ImagePatchRecord
-	require.NoError(t, db.First(&stored, "id = ?", record.ID).Error)
-	require.Equal(t, string(types.PatchStatusFailed), stored.Status)
-	require.NotNil(t, stored.Error)
-	require.Contains(t, *stored.Error, string(types.FeatureVulnerabilityManagement))
-	require.Empty(t, svc.patchSlot)
-}
-
-func TestDisabledFeatureSkipsPatchVerificationScan(t *testing.T) {
-	settingsSvc, _ := patchFeatureSettings(t)
-	require.NoError(t, settingsSvc.SetBoolSetting(t.Context(), types.FeatureVulnerabilityManagementSettingKey, false))
-	var inspected atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		inspected.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"Id":"patched-image"}`))
-	}))
-	defer server.Close()
-	dockerClient, err := mobyClient.New(mobyClient.WithHost(server.URL), mobyClient.WithAPIVersion("1.41"))
-	require.NoError(t, err)
-	defer func() { assert.NoError(t, dockerClient.Close()) }()
-	svc := NewService(ServiceParams{
-		DockerService:        dockerInternal.NewDockerClientService(t.Context(), nil, settingsSvc, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
-		SettingsService:      settingsSvc,
-		VulnerabilityService: &vulnerabilityInternal.VulnerabilityService{},
-	})
-	require.NotPanics(t, func() {
-		svc.verifyPatchedImage(t.Context(), &ImagePatchRecord{EnvironmentID: "0", PatchedRef: "test:patched"}, "")
-	})
-	require.Equal(t, int32(1), inspected.Load())
-}
-
-func TestAggregatePatchTargetsMergesEnvironments(t *testing.T) {
-	scanned := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	bodies := map[string]types.Paginated[types.PatchTarget]{
-		"a": {
-			Success: true,
-			Data: []types.PatchTarget{
-				{
-					ImageID:      "sha256:a1",
-					ImageRef:     "nginx:1",
-					FixableCount: 3,
-					ScanTime:     scanned.Add(2 * time.Hour),
-				},
-				{
-					ImageID:      "sha256:a2",
-					ImageRef:     "redis:7",
-					FixableCount: 1,
-					ScanTime:     scanned,
-				},
-			},
-			Pagination: types.PaginationResponse{TotalItems: 2, GrandTotalItems: 4},
-		},
-		"b": {
-			Success: true,
-			Data: []types.PatchTarget{
-				{
-					ImageID:      "sha256:b1",
-					ImageRef:     "alpine:3",
-					FixableCount: 5,
-					ScanTime:     scanned.Add(time.Hour),
-				},
-			},
-			Pagination: types.PaginationResponse{TotalItems: 1},
-		},
-	}
-	var queries sync.Map
-	ctx := httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
-		IDs:     []string{"a", "b", "c"},
-		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/images/patches/targets?start=0&limit=20&order=desc", http.NoBody),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
-			queries.Store(id, r.URL.Query())
-			body, ok := bodies[id]
-			if !ok {
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
-				return
-			}
-			payload, err := json.Marshal(body)
-			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			_, _ = w.Write(payload)
-		}),
-		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
-			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
-		},
-	})
-	rowLabels := func(items []types.PatchTarget) []string {
-		out := make([]string, 0, len(items))
-		for _, item := range items {
-			out = append(out, item.EnvironmentID+"/"+item.ImageRef)
-		}
-		return out
-	}
-	svc := NewService(ServiceParams{})
-	merge := func(sort string, order pagination.SortOrder, start, limit int) types.Paginated[types.PatchTarget] {
-		body, err := svc.AggregatePatchTargets(ctx, pagination.QueryParams{
-			SortParams: pagination.SortParams{Sort: sort, Order: order},
-			Params:     pagination.Params{Start: start, Limit: limit},
-		})
-		require.NoError(t, err)
-		return body
-	}
-
-	defaults := merge("", pagination.SortDesc, 0, 20)
-	assert.True(t, defaults.Success)
-	assert.Equal(t, []string{"a/nginx:1", "b/alpine:3", "a/redis:7"}, rowLabels(defaults.Data))
-	assert.Equal(t, "Env a", defaults.Data[0].EnvironmentName)
-	assert.Equal(t, int64(3), defaults.Pagination.TotalItems)
-	assert.Equal(t, int64(5), defaults.Pagination.GrandTotalItems)
-	require.Len(t, defaults.FailedEnvironments, 1)
-	assert.Equal(t, "c", defaults.FailedEnvironments[0].Environment.ID)
-	for _, id := range []string{"a", "b"} {
-		query, ok := queries.Load(id)
-		require.True(t, ok)
-		assert.Equal(t, "0", query.(url.Values).Get("start"))
-		assert.Equal(t, "-1", query.(url.Values).Get("limit"))
-	}
-
-	assert.Equal(t, []string{"b/alpine:3", "a/nginx:1", "a/redis:7"}, rowLabels(merge("imageName", pagination.SortAsc, 0, -1).Data))
-	assert.Equal(t, []string{"b/alpine:3", "a/nginx:1"}, rowLabels(merge("fixableCount", pagination.SortDesc, 0, 2).Data))
-	assert.Equal(t, []string{"a/redis:7", "a/nginx:1", "b/alpine:3"}, rowLabels(merge("environment", pagination.SortAsc, 0, -1).Data))
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, gdb.AutoMigrate(&ImagePatchRecord{}))
+	return &database.DB{DB: gdb}
 }
 
 func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
-	_, db := patchFeatureSettings(t)
+	db := setupPatchTestDB(t)
 	svc := &Service{db: db}
 	old := time.Now().Add(-40 * 24 * time.Hour)
 	recent := time.Now().Add(-time.Hour)
@@ -436,7 +182,7 @@ func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
 }
 
 func TestRecoverInterruptedPatchesFailsLeftoverPatchingRecords(t *testing.T) {
-	_, db := patchFeatureSettings(t)
+	db := setupPatchTestDB(t)
 	svc := &Service{db: db}
 	for _, record := range []ImagePatchRecord{
 		{

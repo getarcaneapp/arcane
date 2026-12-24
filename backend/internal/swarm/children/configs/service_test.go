@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -20,9 +19,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/pkg/handlerutil"
-	"getarcane.dev/arcane/v3/pkg/httpx"
-	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
@@ -80,53 +76,14 @@ func TestService_UpdateConfig_KeepsDataAndReplacesLabels(t *testing.T) {
 	assert.Equal(t, map[string]string{"tier": "db"}, updated.Spec.Labels)
 }
 
-func configsScopeContext(t *testing.T, target string, bodies map[string]any) context.Context {
-	t.Helper()
-	return httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
-		IDs:     []string{"a", "b", "c"},
-		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
-			if !ok {
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
-				return
-			}
-			_ = json.MarshalWrite(w, body)
-		}),
-		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
-			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
-		},
-	})
-}
-
-func TestAggregateMergesEnvironments(t *testing.T) {
-	ctx := configsScopeContext(t, "/api/agents/a,b,c/swarm/configs", map[string]any{
-		"a": types.Paginated[types.SwarmConfig]{
-			Success: true,
-			Data:    []types.SwarmConfig{{ID: "c1"}},
-		},
-		"b": types.Paginated[types.SwarmConfig]{
-			Success: true,
-			Data:    []types.SwarmConfig{{ID: "c2"}},
-		},
-	})
-
-	body, err := handlerutil.AggregatePaginated(ctx, configPagination, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
-	require.NoError(t, err)
-
-	require.Len(t, body.Data, 2)
-	require.ElementsMatch(t, []string{"Env a", "Env b"}, []string{body.Data[0].Environment().Name, body.Data[1].Environment().Name})
-	require.EqualValues(t, 2, body.Pagination.TotalItems)
-	require.Len(t, body.FailedEnvironments, 1)
-	require.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
-}
-
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{

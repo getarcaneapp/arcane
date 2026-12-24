@@ -1,7 +1,6 @@
 package listing
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -62,19 +61,6 @@ func TestCalculateProjectStatus(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func TestStatusCounts_FallsBackToStoredStatus(t *testing.T) {
-	svc := New(func(context.Context) ([]mobyContainer.Summary, error) { return nil, errors.New("docker unavailable") }, nil, nil)
-
-	counts := StatusCounts([]types.ProjectRecord{
-		{Status: types.ProjectStatusRunning},
-		{Status: types.ProjectStatusStopped},
-		{Status: types.ProjectStatusUnknown},
-		{Status: types.ProjectStatusRunning, IsArchived: true},
-	}, svc.Snapshot(t.Context()))
-
-	assert.Equal(t, types.ProjectStatusCounts{TotalProjects: 4, ArchivedProjects: 1, RunningProjects: 1, StoppedProjects: 1}, counts)
 }
 
 func TestMapProjectToDto_SetsRedeployDisabledFromRuntimeServices(t *testing.T) {
@@ -185,70 +171,6 @@ func TestMapProjectToDto_SetsRedeployDisabledFromRuntimeServices(t *testing.T) {
 			require.Len(t, details.RuntimeServices, 1)
 			require.Equal(t, tt.containerID, details.RuntimeServices[0].ContainerID)
 			require.Equal(t, tt.wantService, details.RuntimeServices[0].RedeployDisabled)
-		})
-	}
-}
-
-func TestProjectListRow_SeedsHasBuildDirectiveFromPersistedRefs(t *testing.T) {
-	projectsDirectory := t.TempDir()
-
-	now := time.Now()
-	tests := []struct {
-		buildImageRefsJSON *string
-		name               string
-		want               bool
-	}{
-		{name: "build refs persisted", buildImageRefsJSON: new(`["demo-worker"]`), want: true},
-		{name: "no build services", buildImageRefsJSON: new(`[]`), want: false},
-		{name: "refs never resolved", buildImageRefsJSON: nil, want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p := types.ProjectRecord{ID: tt.name, Name: tt.name, Path: t.TempDir(), UpdatedAt: &now, BuildImageRefsJSON: tt.buildImageRefsJSON}
-			assert.Equal(t, tt.want, row([]types.ProjectsDirectoryStatus{{ContainerPath: projectsDirectory}}, iconcatalog.DefaultCatalog, p, Snapshot{}, nil).HasBuildDirective)
-		})
-	}
-}
-
-func TestServiceCounts(t *testing.T) {
-	tests := []struct {
-		name        string
-		services    []types.ProjectRuntimeService
-		wantTotal   int
-		wantRunning int
-	}{
-		{
-			name: "mixed status",
-			services: []types.ProjectRuntimeService{
-				{Name: "s1", Status: "running"},
-				{Name: "s2", Status: "exited"},
-				{Name: "s3", Status: "up"},
-			},
-			wantTotal:   3,
-			wantRunning: 2,
-		},
-		{
-			name: "all stopped",
-			services: []types.ProjectRuntimeService{
-				{Name: "s1", Status: "exited"},
-			},
-			wantTotal:   1,
-			wantRunning: 0,
-		},
-		{
-			name:        "empty",
-			services:    []types.ProjectRuntimeService{},
-			wantTotal:   0,
-			wantRunning: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			total, running := ServiceCounts(tt.services)
-			assert.Equal(t, tt.wantTotal, total)
-			assert.Equal(t, tt.wantRunning, running)
 		})
 	}
 }

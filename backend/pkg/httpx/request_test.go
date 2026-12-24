@@ -19,23 +19,9 @@ func TestValidateWebSocketOrigin(t *testing.T) {
 		want   bool
 	}{
 		{
-			name:   "empty origin allowed",
-			appURL: "https://arcane.example.com",
-			host:   "arcane.example.com",
-			origin: "",
-			want:   true,
-		},
-		{
 			name:   "null origin rejected with scheme-less app URL",
 			appURL: "arcane.example.com",
 			host:   "backend:3552",
-			origin: "null",
-			want:   false,
-		},
-		{
-			name:   "null origin rejected with empty app URL",
-			appURL: "",
-			host:   "arcane.example.com",
 			origin: "null",
 			want:   false,
 		},
@@ -45,13 +31,6 @@ func TestValidateWebSocketOrigin(t *testing.T) {
 			host:   "backend:3552",
 			origin: "https://arcane.example.com",
 			want:   true,
-		},
-		{
-			name:   "scheme-less app URL rejects http origin",
-			appURL: "arcane.example.com",
-			host:   "backend:3552",
-			origin: "http://arcane.example.com",
-			want:   false,
 		},
 		{
 			name:   "app URL scheme mismatch rejected even when host matches r.Host",

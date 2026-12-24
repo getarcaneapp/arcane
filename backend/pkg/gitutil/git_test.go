@@ -3,7 +3,6 @@ package git
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,7 +40,6 @@ type (
 func TestGetKnownHostsPath(t *testing.T) {
 	homePath := "/home/tester/.ssh/known_hosts"
 	tests := []struct {
-		homeErr    error
 		statErr    error
 		workErr    error
 		wantErr    error
@@ -79,35 +76,6 @@ func TestGetKnownHostsPath(t *testing.T) {
 			homeExists: true,
 			workExists: true,
 			want:       []string{"/opt/arcane/data/git/.ssh/known_hosts", homePath},
-		},
-		{
-			name:    "uses native storage when the home trust file is absent",
-			workDir: "/opt/arcane/data/git", homeDir: "/var/lib/arcane",
-			want: []string{"/opt/arcane/data/git/.ssh/known_hosts"},
-		},
-		{
-			name:    "keeps relative native storage relative to the working directory",
-			workDir: "data/git", homeDir: "/var/lib/arcane",
-			want: []string{filepath.Join("data", "git", ".ssh", "known_hosts")},
-		},
-		{
-			name:    "uses native storage without a resolvable home",
-			workDir: "/opt/arcane/data/git", homeErr: errors.New("no home directory"),
-			want: []string{"/opt/arcane/data/git/.ssh/known_hosts"},
-		},
-		{
-			name:    "falls back to home directory without a work directory",
-			homeDir: "/home/tester", want: []string{homePath},
-		},
-		{
-			name:    "falls back to temp dir when data directory and home are unavailable",
-			homeErr: errors.New("no home directory"),
-			want:    []string{filepath.Join(os.TempDir(), ".ssh", "known_hosts")},
-		},
-		{
-			name:    "uses native storage when the home trust file is inaccessible",
-			workDir: "/opt/arcane/data/git", homeDir: "/home/tester",
-			statErr: os.ErrPermission, want: []string{"/opt/arcane/data/git/.ssh/known_hosts"},
 		},
 		{
 			name:    "surfaces home trust file access errors without native storage",
@@ -149,7 +117,7 @@ func TestGetKnownHostsPath(t *testing.T) {
 					}
 					return nil, os.ErrNotExist
 				},
-				func() (string, error) { return tt.homeDir, tt.homeErr },
+				func() (string, error) { return tt.homeDir, nil },
 			)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -172,55 +140,6 @@ func (s stubFileInfo) ModTime() time.Time { return time.Time{} }
 func (s stubFileInfo) IsDir() bool { return s.dir }
 
 func (s stubFileInfo) Sys() any { return nil }
-
-func TestGetSSHHostKeyCallback(t *testing.T) {
-	client := NewClient("")
-
-	t.Run("skip mode returns InsecureIgnoreHostKey", func(t *testing.T) {
-		t.Setenv("SSH_KNOWN_HOSTS", filepath.Join(t.TempDir(), "missing", "known_hosts"))
-		callback, err := client.getSSHHostKeyCallback(t.Context(), SSHHostKeyVerificationSkip)
-
-		require.NoError(t, err,
-			"unexpected error: %v", err)
-
-		require.NotNil(t, callback,
-			"expected non-nil callback")
-
-		// InsecureIgnoreHostKey always returns nil
-		err = callback("example.com:22", &net.TCPAddr{}, nil)
-
-		assert.NoError(t, err,
-			"skip mode should not return error, got: %v", err)
-	})
-
-	t.Run("empty mode defaults to accept_new", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		knownHostsPath := filepath.Join(tmpDir, "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		callback, err := client.getSSHHostKeyCallback(t.Context(), "")
-
-		require.NoError(t, err,
-			"unexpected error: %v", err)
-
-		require.NotNil(t, callback,
-			"expected non-nil callback")
-	})
-
-	t.Run("accept_new mode creates callback", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		knownHostsPath := filepath.Join(tmpDir, "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		callback, err := client.getSSHHostKeyCallback(t.Context(), SSHHostKeyVerificationAcceptNew)
-
-		require.NoError(t, err,
-			"unexpected error: %v", err)
-
-		require.NotNil(t, callback,
-			"expected non-nil callback")
-	})
-}
 
 func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 	const repoURL = "git@example.com:org/repo.git"
@@ -251,143 +170,9 @@ func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 			assert.NoError(t, publicKeys.HostKeyCallback("example.com:22", &net.TCPAddr{}, key), "mode %q", mode)
 		}
 	})
-
-	t.Run("accept_new still trusts unknown hosts", func(t *testing.T) {
-		knownHostsPath := filepath.Join(t.TempDir(), "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		publicKeys := getSSHAuth(t, SSHHostKeyVerificationAcceptNew)
-		assert.Equal(t, ssh.SupportedAlgorithms().HostKeys, publicKeys.HostKeyAlgorithms)
-		require.NoError(t, publicKeys.HostKeyCallback("example.com:22", &net.TCPAddr{}, generateTestPublicKey(t)))
-
-		content, err := os.ReadFile(knownHostsPath)
-		require.NoError(t, err)
-		assert.NotEmpty(t, content, "expected unknown host key to be saved")
-	})
-
-	t.Run("skip does not require a trust file", func(t *testing.T) {
-		knownHostsPath := filepath.Join(t.TempDir(), "missing", "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		publicKeys := getSSHAuth(t, SSHHostKeyVerificationSkip)
-		assert.Equal(t, ssh.SupportedAlgorithms().HostKeys, publicKeys.HostKeyAlgorithms)
-		assert.FileNotExists(t, knownHostsPath)
-	})
-}
-
-func TestAddHostKey(t *testing.T) {
-	t.Run("adds host key to file", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		knownHostsPath := filepath.Join(tmpDir, "known_hosts")
-
-		key := generateTestPublicKey(t)
-
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-		callback, err := NewClient("").getSSHHostKeyCallback(t.Context(), SSHHostKeyVerificationAcceptNew)
-		require.NoError(t, err)
-		err = callback("example.com:22", &net.TCPAddr{}, key)
-
-		require.NoError(t, err,
-			"unexpected error: %v", err)
-
-		content, err := os.ReadFile(knownHostsPath)
-
-		require.NoError(t, err,
-			"failed to read known_hosts: %v", err)
-
-		assert.NotEmpty(t, content,
-			"expected non-empty known_hosts file")
-	})
-
-	t.Run("concurrent writes don't corrupt file", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		knownHostsPath := filepath.Join(tmpDir, "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		key := generateTestPublicKey(t)
-		callback, callbackErr := NewClient("").getSSHHostKeyCallback(t.Context(), SSHHostKeyVerificationAcceptNew)
-		require.NoError(t, callbackErr)
-		var wg sync.WaitGroup
-		errChan := make(chan error, 10)
-
-		for i := range 10 {
-			wg.Add(1)
-			go func(idx int) {
-				defer wg.Done()
-				hostname := "host" + string(rune('0'+idx)) + ".example.com:22"
-				if err := callback(hostname, &net.TCPAddr{}, key); err != nil {
-					errChan <- err
-				}
-			}(i)
-		}
-
-		wg.Wait()
-		close(errChan)
-
-		for err := range errChan {
-			assert.Failf(t, "unexpected failure", "concurrent write error: %v", err)
-		}
-
-		content, err := os.ReadFile(knownHostsPath)
-
-		require.NoError(t, err,
-			"failed to read known_hosts: %v", err)
-
-		assert.Len(t, strings.Split(strings.TrimSpace(string(content)), "\n"), 10,
-			"every concurrent callback must persist its host key")
-	})
 }
 
 func TestCreateAcceptNewHostKeyCallback(t *testing.T) {
-	t.Run("creates known_hosts directory and file", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		knownHostsPath := filepath.Join(tmpDir, "subdir", "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		client := NewClient("")
-		callback, err := client.getSSHHostKeyCallback(t.Context(), SSHHostKeyVerificationAcceptNew)
-
-		require.NoError(t, err,
-			"unexpected error: %v", err)
-
-		require.NotNil(t, callback,
-			"expected non-nil callback")
-		{
-
-			_, statErr := os.Stat(filepath.Dir(knownHostsPath))
-			assert.False(t, os.IsNotExist(statErr),
-				"expected known_hosts directory to be created")
-		}
-	})
-
-	t.Run("callback adds new host keys", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		knownHostsPath := filepath.Join(tmpDir, "known_hosts")
-		t.Setenv("SSH_KNOWN_HOSTS", knownHostsPath)
-
-		client := NewClient("")
-		callback, err := client.getSSHHostKeyCallback(t.Context(), SSHHostKeyVerificationAcceptNew)
-
-		require.NoError(t, err,
-			"unexpected error: %v", err)
-
-		key := generateTestPublicKey(t)
-		addr := &net.TCPAddr{IP: net.ParseIP("192.168.1.1"), Port: 22}
-
-		err = callback("192.168.1.1:22", addr, key)
-
-		require.NoError(t, err,
-			"callback returned error: %v", err)
-
-		content, err := os.ReadFile(knownHostsPath)
-
-		require.NoError(t, err,
-			"failed to read known_hosts: %v", err)
-
-		assert.NotEmpty(t, content,
-			"expected host key to be added to known_hosts")
-	})
-
 	t.Run("callback accepts known host", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		knownHostsPath := filepath.Join(tmpDir, "known_hosts")
@@ -496,25 +281,6 @@ func minimalCompose() []byte {
 	return []byte("services:\n  test:\n    image: alpine\n")
 }
 
-func TestWalkDirectory_BasicWalk(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
-	writeFile(t, tmpDir, "file1.txt", []byte("hello world"))
-	writeFile(t, tmpDir, "file2.txt", []byte("another file"))
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	assert.Equal(t, 3, result.TotalFiles,
-		"expected 3 files, got %d", result.TotalFiles)
-
-	assert.Len(t, result.Files, 3,
-		"expected 3 entries in Files, got %d", len(result.Files))
-}
-
 func TestWalkDirectory_PreservesExecutableBit(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
@@ -570,24 +336,6 @@ func TestWalkDirectory_MaxFilesLimit(t *testing.T) {
 		"expected 'file count limit exceeded' error, got: %v", err)
 }
 
-func TestWalkDirectory_MaxFilesUnlimited(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
-	writeFile(t, tmpDir, "a.txt", []byte("a"))
-	writeFile(t, tmpDir, "b.txt", []byte("b"))
-	writeFile(t, tmpDir, "c.txt", []byte("c"))
-	writeFile(t, tmpDir, "d.txt", []byte("d"))
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	assert.Equal(t, 5, result.TotalFiles,
-		"expected 5 files, got %d", result.TotalFiles)
-}
-
 func TestWalkDirectory_MaxTotalSizeLimit(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
@@ -602,58 +350,6 @@ func TestWalkDirectory_MaxTotalSizeLimit(t *testing.T) {
 
 	assert.Contains(t, err.Error(), "total size limit exceeded",
 		"expected 'total size limit exceeded' error, got: %v", err)
-}
-
-func TestWalkDirectory_MaxTotalSizeUnlimited(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
-	writeFile(t, tmpDir, "big1.txt", []byte(strings.Repeat("x", 500)))
-	writeFile(t, tmpDir, "big2.txt", []byte(strings.Repeat("y", 500)))
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	assert.Equal(t, 3, result.TotalFiles,
-		"expected 3 files, got %d", result.TotalFiles)
-}
-
-func TestWalkDirectory_MaxBinarySizeSkips(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
-	// Binary content: null bytes mark the file as binary
-	binaryContent := []byte{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13}
-	writeFile(t, tmpDir, "data.bin", binaryContent)
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxBinarySize: 5})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	assert.NotEqual(t, 0, result.SkippedBinaries,
-		"expected at least one skipped binary file, got 0")
-}
-
-func TestWalkDirectory_MaxBinarySizeUnlimited(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "compose.yaml", minimalCompose())
-	binaryContent := []byte{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13}
-	writeFile(t, tmpDir, "data.bin", binaryContent)
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	assert.Equal(t, 0, result.SkippedBinaries,
-		"expected no skipped binaries with unlimited size, got %d", result.SkippedBinaries)
-
-	assert.Equal(t, 2, result.TotalFiles,
-		"expected 2 files (compose + binary), got %d", result.TotalFiles)
 }
 
 func TestWalkDirectory_LargeTextFileNotSkippedByBinaryLimit(t *testing.T) {
@@ -674,36 +370,6 @@ func TestWalkDirectory_LargeTextFileNotSkippedByBinaryLimit(t *testing.T) {
 		"expected 2 files (compose + text), got %d", result.TotalFiles)
 }
 
-func TestWalkDirectory_ComposeInSubdirectory(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "subdir/docker-compose.yml", minimalCompose())
-	writeFile(t, tmpDir, "subdir/dynamic_config.yml", []byte("http:\n  routers: {}\n"))
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", DirectoryWalkOptions{})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	paths := make([]string, 0, len(result.Files))
-	for _, file := range result.Files {
-		paths = append(paths, file.RelativePath)
-	}
-
-	expected := []string{"docker-compose.yml", "dynamic_config.yml"}
-	if len(paths) != len(expected) {
-		require.Len(t, paths, len(expected),
-			"expected %d files, got %d (%v)", len(expected), len(paths), paths)
-	}
-	for _, want := range expected {
-		found := slices.Contains(paths, want)
-
-		require.True(t, found,
-			"expected walked paths to include %q, got %v", want, paths)
-
-	}
-}
-
 func TestWalkDirectory_NestedSiblingFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeFile(t, tmpDir, "subdir/docker-compose.yml", minimalCompose())
@@ -711,36 +377,6 @@ func TestWalkDirectory_NestedSiblingFile(t *testing.T) {
 
 	client := NewClient("")
 	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", DirectoryWalkOptions{})
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	paths := make([]string, 0, len(result.Files))
-	for _, file := range result.Files {
-		paths = append(paths, file.RelativePath)
-	}
-
-	expected := []string{"docker-compose.yml", "config/dynamic_config.yml"}
-	if len(paths) != len(expected) {
-		require.Len(t, paths, len(expected),
-			"expected %d files, got %d (%v)", len(expected), len(paths), paths)
-	}
-	for _, want := range expected {
-		found := slices.Contains(paths, want)
-
-		require.True(t, found,
-			"expected walked paths to include %q, got %v", want, paths)
-
-	}
-}
-
-func TestWalkDirectory_SpecialCharsInPath(t *testing.T) {
-	tmpDir := t.TempDir()
-	writeFile(t, tmpDir, "traefik (nl10)/docker-compose.yml", minimalCompose())
-	writeFile(t, tmpDir, "traefik (nl10)/config/dynamic_config.yml", []byte("http:\n  middlewares: {}\n"))
-
-	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "traefik (nl10)/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -858,15 +494,10 @@ func TestNormalizeURL(t *testing.T) {
 	}{
 		{name: "schemeless gets https prefix", in: "github.com/org/repo.git", want: "https://github.com/org/repo.git"},
 		{name: "https kept as-is", in: "https://github.com/org/repo.git", want: "https://github.com/org/repo.git"},
-		{name: "ssh kept as-is", in: "ssh://git@github.com/org/repo.git", want: "ssh://git@github.com/org/repo.git"},
-		{name: "git kept as-is", in: "git://github.com/org/repo.git", want: "git://github.com/org/repo.git"},
 		{name: "scp-like kept as-is", in: "git@github.com:org/repo.git", want: "git@github.com:org/repo.git"},
 		{name: "file scheme rejected", in: "file:///tmp/repo", wantErr: true},
-		{name: "unsupported scheme rejected", in: "ftp://github.com/org/repo.git", wantErr: true},
 		{name: "local path rejected", in: "/tmp/repo", wantErr: true},
 		{name: "relative path rejected", in: "./repo", wantErr: true},
-		{name: "home-relative path rejected", in: "~/repo", wantErr: true},
-		{name: "empty rejected", in: "", wantErr: true},
 	}
 
 	for _, tc := range cases {

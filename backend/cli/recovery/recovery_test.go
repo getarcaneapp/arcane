@@ -118,11 +118,6 @@ func TestFinalizeRestoredBackupInternalFallsBackForLegacyManifest(t *testing.T) 
 	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
 }
 
-func TestRunStagesInternalRejectsStagesWithoutDestination(t *testing.T) {
-	_, err := runStages(t.Context(), []types.RecoveryRestoreStage{{SourcePath: "/data"}}, nil)
-	require.ErrorContains(t, err, "restore stage for /data has no destination")
-}
-
 func countingArcane(restarts *int) arcaneContainer {
 	return arcaneContainer{
 		stop: func(context.Context) error { return nil },

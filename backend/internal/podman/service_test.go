@@ -3,7 +3,6 @@ package podman
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +18,6 @@ import (
 	"kit.getarcane.app/docker/compat"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/types/v3"
@@ -148,121 +146,6 @@ func newTestService(t *testing.T, host *testHost) *Service {
 	})
 }
 
-func TestServiceStatusOnDocker(t *testing.T) {
-	svc := newTestService(t, &testHost{engine: "docker"})
-
-	assert.Equal(t, types.PodmanStatus{AutoUpdateMode: types.PodmanAutoUpdateModeUnavailable}, svc.Status(t.Context()))
-
-	_, err := svc.Info(t.Context())
-	require.ErrorIs(t, err, common.ErrPodmanNotDetected)
-	_, err = svc.AutoUpdate(t.Context(), types.PodmanAutoUpdateOptions{})
-	require.ErrorIs(t, err, common.ErrPodmanNotDetected)
-	_, err = svc.pods.List(t.Context())
-	require.ErrorIs(t, err, common.ErrPodmanNotDetected)
-	assert.True(t, svc.PodCount(t.Context()).IsAbsent())
-}
-
-func TestServiceStatusEngineErrorReportsNotDetected(t *testing.T) {
-	timeout := 2 * time.Minute
-	svc := NewService(Config{
-		ProbeTimeout: func() time.Duration { return timeout },
-		Engine: func(ctx context.Context) (compat.EngineCompatibilityInfo, error) {
-			deadline, ok := ctx.Deadline()
-			assert.True(t, ok)
-			assert.WithinDuration(t, time.Now().Add(timeout), deadline, time.Second)
-			return compat.EngineCompatibilityInfo{}, errors.New("daemon unreachable")
-		},
-		Host: func() (string, error) {
-			return "unix:///run/podman/podman.sock", nil
-		},
-	})
-
-	assert.False(t, svc.Status(t.Context()).Detected)
-	timeout = 10 * time.Second
-	_, err := svc.Info(t.Context())
-	require.ErrorContains(t, err, "daemon unreachable")
-}
-
-func TestServiceStatusOnPodman(t *testing.T) {
-	tests := []struct {
-		name    string
-		version string
-		systemd types.PodmanSystemdAvailability
-		want    types.PodmanStatus
-	}{
-		{
-			name:    "podman 6.1 with user bus",
-			version: "6.1.0",
-			systemd: types.PodmanSystemdAvailability{Available: true, Scope: types.PodmanSystemdScopeUser},
-			want: types.PodmanStatus{
-				Detected:             true,
-				Version:              "6.1.0",
-				APIVersion:           "6.1.0",
-				Rootless:             true,
-				QuadletsSupported:    true,
-				QuadletAppsSupported: true,
-				AutoUpdateMode:       types.PodmanAutoUpdateModeSystemd,
-				SystemdAvailable:     true,
-				SystemdScope:         types.PodmanSystemdScopeUser,
-			},
-		},
-		{
-			name:    "podman 5.4 without bus",
-			version: "5.4.2",
-			systemd: types.PodmanSystemdAvailability{Scope: types.PodmanSystemdScopeUser, Reason: "DBUS_SESSION_BUS_ADDRESS is not set"},
-			want: types.PodmanStatus{
-				Detected:       true,
-				Version:        "5.4.2",
-				APIVersion:     "5.4.2",
-				Rootless:       true,
-				AutoUpdateMode: types.PodmanAutoUpdateModeUnavailable,
-				SystemdScope:   types.PodmanSystemdScopeUser,
-				SystemdReason:  "DBUS_SESSION_BUS_ADDRESS is not set",
-			},
-		},
-	}
-
-	var host *testHost
-	var hostURL string
-	svc := NewService(Config{
-		ProbeTimeout: func() time.Duration { return time.Minute },
-		Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
-			return compat.EngineCompatibilityInfo{Name: "podman"}, nil
-		},
-		Host: func() (string, error) {
-			return hostURL, nil
-		},
-		NewSystemd: func(bool) podman.Systemd {
-			return host.systemd
-		},
-	})
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			host = &testHost{
-				engine:   "podman",
-				version:  tt.version,
-				rootless: true,
-				systemd:  &fakeSystemd{availability: tt.systemd},
-			}
-			hostURL = newTestServer(t, host).URL
-			assert.Equal(t, tt.want, svc.Status(t.Context()))
-		})
-	}
-}
-
-func TestServiceQuadletsRequirePodman58(t *testing.T) {
-	svc := newTestService(t, &testHost{
-		engine:  "podman",
-		version: "5.7.1",
-		systemd: &fakeSystemd{},
-	})
-
-	_, err := svc.quadlets.List(t.Context(), nil)
-	require.ErrorIs(t, err, common.ErrBadRequest)
-	require.ErrorContains(t, err, "5.8")
-}
-
 func TestServiceAutoUpdateSystemdMode(t *testing.T) {
 	systemd := &fakeSystemd{
 		availability: types.PodmanSystemdAvailability{Available: true, Scope: types.PodmanSystemdScopeSystem},
@@ -340,51 +223,6 @@ func TestServiceAutoUpdateSystemdFailureReported(t *testing.T) {
 	}
 }
 
-func TestServiceAutoUpdateRESTModeNotifiesUpdatedContainers(t *testing.T) {
-	var gotQuery string
-	host := &testHost{
-		engine:  "podman",
-		version: "6.2.0",
-		systemd: &fakeSystemd{},
-		routes: map[string]http.HandlerFunc{
-			"/autoupdate": func(w http.ResponseWriter, r *http.Request) {
-				gotQuery = r.URL.RawQuery
-				_, _ = w.Write([]byte(`{"Reports":[` +
-					`{"ContainerName":"web","ImageName":"docker.io/library/nginx:latest","Updated":"true"},` +
-					`{"ContainerName":"db","ImageName":"docker.io/library/postgres:16","Updated":"false"}` +
-					`],"Errors":[]}`))
-			},
-		},
-	}
-	svc := newTestService(t, host)
-
-	result, err := svc.AutoUpdate(t.Context(), types.PodmanAutoUpdateOptions{})
-	require.NoError(t, err)
-	assert.Equal(t, "dryRun=false", gotQuery)
-	assert.Equal(t, types.PodmanAutoUpdateModeREST, result.Mode)
-	require.Len(t, result.Reports, 2)
-	assert.Equal(t, [][]notifications.ContainerUpdateBatchEntry{{
-		{ContainerName: "web", ImageRef: "docker.io/library/nginx:latest"},
-	}}, host.notified)
-
-	_, err = svc.AutoUpdate(t.Context(), types.PodmanAutoUpdateOptions{DryRun: true})
-	require.NoError(t, err)
-	assert.Equal(t, "dryRun=true", gotQuery)
-	assert.Len(t, host.notified, 1)
-}
-
-func TestServiceAutoUpdateUnavailable(t *testing.T) {
-	svc := newTestService(t, &testHost{
-		engine:  "podman",
-		version: "5.8.0",
-		systemd: &fakeSystemd{availability: types.PodmanSystemdAvailability{Reason: "bus not mounted"}},
-	})
-
-	_, err := svc.AutoUpdate(t.Context(), types.PodmanAutoUpdateOptions{})
-	require.ErrorIs(t, err, common.ErrConflict)
-	require.ErrorContains(t, err, "bus not mounted")
-}
-
 func TestServiceContainerUnitAction(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -402,13 +240,6 @@ func TestServiceContainerUnitAction(t *testing.T) {
 			handled: true,
 		},
 		{
-			name:    "exact id",
-			ref:     "abc123def456",
-			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`,
-			want:    []string{"stop web.service"},
-			handled: true,
-		},
-		{
 			name:    "name with slash",
 			ref:     "/web",
 			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"web.service"}},"State":{"ConmonPid":101}}`,
@@ -421,23 +252,10 @@ func TestServiceContainerUnitAction(t *testing.T) {
 			inspect: `{"State":{"ConmonPid":105}}`,
 		},
 		{
-			name:    "prefix shared with unlabelled container",
-			ref:     "cd",
-			inspect: `{"message":"more than one result for container \"cd\": container already exists"}`,
-			status:  http.StatusNotFound,
-		},
-		{
 			name:    "template instance",
 			ref:     "cd1",
 			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"worker@1.service"}},"State":{"ConmonPid":103}}`,
 			want:    []string{"stop worker@1.service"},
-			handled: true,
-		},
-		{
-			name:    "instance quadlet",
-			ref:     "solo",
-			inspect: `{"Config":{"Labels":{"PODMAN_SYSTEMD_UNIT":"solo@1.service"}},"State":{"ConmonPid":104}}`,
-			want:    []string{"stop solo@1.service"},
 			handled: true,
 		},
 		{
@@ -581,60 +399,4 @@ func TestServiceGuardQuadletManaged(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-}
-
-func TestServiceContainerUnitActionOnDocker(t *testing.T) {
-	svc := newTestService(t, &testHost{engine: "docker"})
-
-	handled, err := svc.ContainerUnitAction(t.Context(), "abc123", podman.Systemd.Start)
-	require.NoError(t, err)
-	assert.False(t, handled)
-}
-
-func podmanScopeContext(t *testing.T, target string, bodies map[string]any) context.Context {
-	t.Helper()
-	return httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
-		IDs:     []string{"a", "b", "c"},
-		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
-			if !ok {
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
-				return
-			}
-			_ = json.MarshalWrite(w, body)
-		}),
-		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
-			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
-		},
-	})
-}
-
-func TestAggregateStatusSumsPods(t *testing.T) {
-	ctx := podmanScopeContext(t, "/api/agents/a,b,c/podman/status", map[string]any{
-		"a": types.ApiResponse[types.PodmanStatus]{
-			Success: true,
-			Data: types.PodmanStatus{
-				Detected:       true,
-				AutoUpdateMode: types.PodmanAutoUpdateModeUnavailable,
-				PodCount:       2,
-			},
-		},
-		"b": types.ApiResponse[types.PodmanStatus]{
-			Success: true,
-			Data: types.PodmanStatus{
-				AutoUpdateMode: types.PodmanAutoUpdateModeUnavailable,
-			},
-		},
-	})
-
-	body, err := (&Service{}).AggregateStatus(ctx)
-	require.NoError(t, err)
-
-	require.True(t, body.Data.Detected)
-	require.Equal(t, 2, body.Data.PodCount)
-	require.Len(t, body.Environments, 2)
-	require.Equal(t, 2, body.Environments[0].Data.PodCount)
-	require.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
 }

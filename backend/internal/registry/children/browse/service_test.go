@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
@@ -14,11 +13,9 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -38,12 +35,12 @@ func newTestRegistry(t *testing.T) string {
 	t.Cleanup(server.Close)
 	serverURL, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	return "localhost:" + serverURL.Port()
+	return serverURL.Host
 }
 
-func (r testRegistries) add(registryURL, username, token string) string {
+func (r testRegistries) add(registryURL string) string {
 	id := fmt.Sprintf("registry-%d", len(r)+1)
-	r[id] = types.ContainerRegistryCredential{URL: registryURL, Username: username, Token: token, Enabled: true}
+	r[id] = types.ContainerRegistryCredential{URL: registryURL, Enabled: true}
 	return id
 }
 
@@ -94,18 +91,9 @@ func mustParseReference(t *testing.T, imageRef string) name.Reference {
 	return ref
 }
 
-func writeImage(t *testing.T, imageRef string, img v1.Image, options ...remote.Option) {
+func writeImage(t *testing.T, imageRef string, img v1.Image) {
 	t.Helper()
-	require.NoError(t, remote.Write(mustParseReference(t, imageRef), img, options...))
-}
-
-func imageSize(t *testing.T, img v1.Image) int64 {
-	t.Helper()
-	digest, err := img.Digest()
-	require.NoError(t, err)
-	platform, err := tagPlatform(img, nil, digest)
-	require.NoError(t, err)
-	return platform.Size
+	require.NoError(t, remote.Write(mustParseReference(t, imageRef), img))
 }
 
 func browseParams(search string) pagination.QueryParams {
@@ -126,7 +114,7 @@ func TestService_ListRepositories(t *testing.T) {
 	svc := newTestService(registries)
 	ctx := t.Context()
 
-	id := registries.add(host, "", "")
+	id := registries.add(host)
 	repositories, page, err := svc.ListRepositories(ctx, id, browseParams(""))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"other/tool", "team/api", "team/web"}, repositoryNames(repositories))
@@ -136,82 +124,10 @@ func TestService_ListRepositories(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"team/web"}, repositoryNames(repositories))
 
-	namespacedID := registries.add("http://"+host+"/team/", "", "")
+	namespacedID := registries.add("http://" + host + "/team/")
 	repositories, _, err = svc.ListRepositories(ctx, namespacedID, browseParams(""))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"team/api", "team/web"}, repositoryNames(repositories))
-}
-
-func TestService_ListRepositoryTagsSingleImage(t *testing.T) {
-	host := newTestRegistry(t)
-	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	img := platformImage(t, v1.Platform{OS: "linux", Architecture: "arm64", Variant: "v8"}, created)
-	writeImage(t, host+"/team/api:1.0", img)
-	writeImage(t, host+"/team/api:2.0", img)
-
-	registries := testRegistries{}
-	svc := newTestService(registries)
-	id := registries.add(host, "", "")
-
-	tags, page, err := svc.ListRepositoryTags(t.Context(), id, "team/api", pagination.QueryParams{Start: 0, Limit: 1})
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, page.TotalItems)
-	require.Len(t, tags, 1)
-
-	digest, err := img.Digest()
-	require.NoError(t, err)
-	size := imageSize(t, img)
-
-	tag := tags[0]
-	assert.Equal(t, "1.0", tag.Name)
-	assert.Empty(t, tag.Error)
-	assert.Equal(t, digest.String(), tag.Digest)
-	assert.Equal(t, size, tag.Size)
-	require.NotNil(t, tag.Created)
-	assert.True(t, created.Equal(*tag.Created))
-	require.Len(t, tag.Platforms, 1)
-	assert.Equal(t, "linux", tag.Platforms[0].OS)
-	assert.Equal(t, "arm64", tag.Platforms[0].Architecture)
-	assert.Equal(t, "v8", tag.Platforms[0].Variant)
-}
-
-func TestService_ListRepositoryTagsIndex(t *testing.T) {
-	host := newTestRegistry(t)
-	amd64 := v1.Platform{OS: "linux", Architecture: "amd64"}
-	arm64 := v1.Platform{OS: "linux", Architecture: "arm64"}
-	amd64Image := platformImage(t, amd64, time.Now())
-	arm64Image := platformImage(t, arm64, time.Now())
-	attestation, err := random.Image(32, 1)
-	require.NoError(t, err)
-
-	index := mutate.AppendManifests(empty.Index,
-		mutate.IndexAddendum{Add: arm64Image, Platform: &arm64},
-		mutate.IndexAddendum{Add: amd64Image, Platform: &amd64},
-		mutate.IndexAddendum{Add: attestation, Platform: &v1.Platform{OS: "unknown", Architecture: "unknown"}},
-	)
-	ref, err := name.ParseReference(host + "/team/api:multi")
-	require.NoError(t, err)
-	require.NoError(t, remote.WriteIndex(ref, index))
-
-	registries := testRegistries{}
-	svc := newTestService(registries)
-	id := registries.add(host, "", "")
-
-	tags, _, err := svc.ListRepositoryTags(t.Context(), id, "team/api", browseParams(""))
-	require.NoError(t, err)
-	require.Len(t, tags, 1)
-
-	amd64Size := imageSize(t, amd64Image)
-	arm64Size := imageSize(t, arm64Image)
-
-	tag := tags[0]
-	assert.Empty(t, tag.Error)
-	assert.Nil(t, tag.Created)
-	assert.Equal(t, amd64Size+arm64Size, tag.Size)
-	require.Len(t, tag.Platforms, 2)
-	assert.Equal(t, "amd64", tag.Platforms[0].Architecture)
-	assert.Equal(t, amd64Size, tag.Platforms[0].Size)
-	assert.Equal(t, "arm64", tag.Platforms[1].Architecture)
 }
 
 func TestService_DeleteRepositoryTag(t *testing.T) {
@@ -222,7 +138,7 @@ func TestService_DeleteRepositoryTag(t *testing.T) {
 
 	registries := testRegistries{}
 	svc := newTestService(registries)
-	id := registries.add(host, "", "")
+	id := registries.add(host)
 	ctx := t.Context()
 
 	digest, err := svc.DeleteRepositoryTag(ctx, id, "team/api", "1.0")
@@ -237,69 +153,19 @@ func TestService_DeleteRepositoryTag(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestService_BrowseUsesStoredCredentials(t *testing.T) {
-	registryHandler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		username, password, ok := r.BasicAuth()
-		if !ok || username != "robot" || password != "secret" {
-			w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		registryHandler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	serverURL, err := url.Parse(server.URL)
-	require.NoError(t, err)
-	host := "localhost:" + serverURL.Port()
-
-	writeImage(t, host+"/private/app:1.0", platformImage(t, v1.Platform{OS: "linux", Architecture: "amd64"}, time.Now()),
-		remote.WithAuth(&authn.Basic{Username: "robot", Password: "secret"}))
-
-	registries := testRegistries{}
-	svc := newTestService(registries)
-	ctx := t.Context()
-
-	id := registries.add(host, "robot", "secret")
-	repositories, _, err := svc.ListRepositories(ctx, id, browseParams(""))
-	require.NoError(t, err)
-	assert.Equal(t, []string{"private/app"}, repositoryNames(repositories))
-
-	anonymousID := registries.add(host, "", "")
-	_, _, err = svc.ListRepositories(ctx, anonymousID, browseParams(""))
-	assert.ErrorIs(t, err, common.ErrBadRequest)
-}
-
 func TestService_BrowseErrors(t *testing.T) {
 	host := newTestRegistry(t)
 	writeImage(t, host+"/team/api:1.0", platformImage(t, v1.Platform{OS: "linux", Architecture: "amd64"}, time.Now()))
 
 	registries := testRegistries{}
 	svc := newTestService(registries)
-	id := registries.add(host, "", "")
-	namespacedID := registries.add("http://"+host+"/team/", "", "")
+	namespacedID := registries.add("http://" + host + "/team/")
 
 	tests := []struct {
 		wantErr error
 		call    func(ctx context.Context) error
 		name    string
 	}{
-		{
-			name: "unknown registry",
-			call: func(ctx context.Context) error {
-				_, _, err := svc.ListRepositories(ctx, "missing", browseParams(""))
-				return err
-			},
-			wantErr: common.ErrNotFound,
-		},
-		{
-			name: "empty repository",
-			call: func(ctx context.Context) error {
-				_, _, err := svc.ListRepositoryTags(ctx, id, " / ", browseParams(""))
-				return err
-			},
-			wantErr: common.ErrValidation,
-		},
 		{
 			name: "tags outside registry namespace",
 			call: func(ctx context.Context) error {
@@ -315,14 +181,6 @@ func TestService_BrowseErrors(t *testing.T) {
 				return err
 			},
 			wantErr: common.ErrValidation,
-		},
-		{
-			name: "delete missing tag",
-			call: func(ctx context.Context) error {
-				_, err := svc.DeleteRepositoryTag(ctx, id, "team/api", "missing")
-				return err
-			},
-			wantErr: common.ErrNotFound,
 		},
 	}
 

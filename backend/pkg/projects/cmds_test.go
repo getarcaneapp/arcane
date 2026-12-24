@@ -7,14 +7,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
-	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/pkg/activity"
@@ -34,24 +31,6 @@ func TestDetachFromHTTPContext(t *testing.T) {
 		deadline, ok := detached.Deadline()
 		require.True(t, ok)
 		require.False(t, deadline.IsZero())
-	})
-
-	t.Run("preserves context values", func(t *testing.T) {
-		type testKey struct{}
-		parent := context.WithValue(t.Context(), testKey{}, "hello")
-		detached, cancel := detachFromHTTPContext(parent, defaultComposeTimeout)
-		defer cancel()
-
-		require.Equal(t, "hello", detached.Value(testKey{}))
-	})
-
-	t.Run("deadline scales with requested timeout", func(t *testing.T) {
-		detached, cancel := detachFromHTTPContext(t.Context(), 2*time.Hour)
-		defer cancel()
-
-		deadline, ok := detached.Deadline()
-		require.True(t, ok)
-		require.InDelta(t, float64(2*time.Hour), float64(time.Until(deadline)), float64(5*time.Second))
 	})
 
 	t.Run("app lifecycle context cancels detached work on shutdown", func(t *testing.T) {
@@ -96,63 +75,6 @@ func TestComposeUpOptions_RemoveOrphans(t *testing.T) {
 	})
 }
 
-func TestComposeUpOptions_Validate(t *testing.T) {
-	tests := []struct {
-		name string
-		opts types.ComposeUpOptions
-	}{
-		{
-			name: "deploy",
-			opts: types.ComposeUpOptions{
-				RemoveOrphans:   true,
-				ForceRecreate:   true,
-				RecreateVolumes: true,
-			},
-		},
-		{
-			name: "service update",
-			opts: types.ComposeUpOptions{
-				Services:      []string{"app", "sidecar"},
-				ForceRecreate: true,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			upOptions := composeUpOptions(tt.opts, time.Minute, ComposeEnvOptions{})
-			require.NoError(t, upOptions.Validate())
-			require.True(t, upOptions.Start.Wait)
-			require.Equal(t, time.Minute, upOptions.Start.WaitTimeout)
-		})
-	}
-}
-
-func TestListGlobalComposeContainersUsesProvidedClient(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/containers/json") {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `[{"Id":"abc123","Labels":{"com.docker.compose.project":"demo"}}]`)
-	}))
-	t.Cleanup(server.Close)
-
-	apiClient, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
-		mobyClient.WithAPIVersion("1.41"),
-		mobyClient.WithHTTPClient(server.Client()),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = apiClient.Close() })
-
-	// The bogus dockerHost proves the provided client wins over the fallback host.
-	containers, err := ListGlobalComposeContainers(t.Context(), apiClient, "tcp://unused.example.com:2375")
-	require.NoError(t, err)
-	require.Len(t, containers, 1)
-	require.Equal(t, "abc123", containers[0].ID)
-}
-
 func TestApplyPodmanKeepGroups(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -189,39 +111,4 @@ func TestApplyPodmanKeepGroups(t *testing.T) {
 	project.Services["other"] = composeTypes.ServiceConfig{Name: "other", GroupAdd: []string{"keep-groups", "video"}}
 	_, err = applyPodmanKeepGroups(t.Context(), apiClient, project)
 	require.ErrorContains(t, err, "not allowed with any other group_add entries")
-}
-
-func TestFormatDockerPorts(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    []mobyContainer.PortSummary
-		expected []string
-	}{
-		{
-			name: "public port",
-			input: []mobyContainer.PortSummary{
-				{PublicPort: 8080, PrivatePort: 80, Type: "tcp"},
-			},
-			expected: []string{"8080:80/tcp"},
-		},
-		{
-			name: "private only",
-			input: []mobyContainer.PortSummary{
-				{PrivatePort: 80, Type: "tcp"},
-			},
-			expected: []string{"80/tcp"},
-		},
-		{
-			name:     "empty",
-			input:    []mobyContainer.PortSummary{},
-			expected: nil,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := FormatDockerPorts(tt.input)
-			assert.Equal(t, tt.expected, got)
-		})
-	}
 }

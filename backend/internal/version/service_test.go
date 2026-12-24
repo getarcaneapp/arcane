@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,11 +14,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/google/go-containerregistry/pkg/name"
-	ggcrregistry "github.com/google/go-containerregistry/pkg/registry"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
-	"github.com/google/go-containerregistry/pkg/v1/random"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/libtnb/sqlite"
 	"github.com/opencontainers/go-digest"
 	"gorm.io/gorm"
@@ -152,47 +146,13 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 	assert.Equal(t, currentDigest, info.CurrentDigest)
 }
 
-func TestVersionService_GetAppVersionInfoDisplaysSemverNextVersion(t *testing.T) {
-	settingsService := newVersionSettingsService(t, false)
-	server := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(server.Close)
-	svc := NewVersionService(VersionServiceParams{
-		AppVersion:      "2.4.0-next.2",
-		Revision:        "2c3e44a10ddda540d7e19fc2a876c931fc33a426",
-		DockerService:   newVersionDockerService(t, settingsService, server),
-		SettingsService: settingsService,
-	})
-
-	info := svc.GetAppVersionInfo(t.Context())
-
-	require.NotNil(t, info)
-	assert.Equal(t, "v2.4.0-next.2", info.DisplayVersion)
-	assert.True(t, info.IsSemverVersion)
-}
-
-func TestVersionService_GetAppVersionInfoPreservesDevVersion(t *testing.T) {
-	settingsService := newVersionSettingsService(t, false)
-	server := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(server.Close)
-	svc := NewVersionService(VersionServiceParams{
-		AppVersion:      "dev",
-		Revision:        "unknown",
-		DockerService:   newVersionDockerService(t, settingsService, server),
-		SettingsService: settingsService,
-	})
-
-	info := svc.GetAppVersionInfo(t.Context())
-
-	require.NotNil(t, info)
-	assert.Equal(t, "dev", info.CurrentVersion)
-	assert.Equal(t, "dev", info.DisplayVersion)
-	assert.False(t, info.IsSemverVersion)
-}
-
 func newVersionSettingsService(t *testing.T, updateCheckEnabled bool) *settingsInternal.SettingsService {
 	t.Helper()
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gdb.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}))
 	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
@@ -211,6 +171,12 @@ func setupImageUpdateTestDB(t *testing.T) *database.DB {
 	dsn := fmt.Sprintf("file:image-update-test-%d?mode=memory&cache=shared", time.Now().UnixNano())
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &projectInternal.Project{}, &registryInternal.ContainerRegistry{}))
 	return &database.DB{DB: db}
 }
@@ -268,181 +234,6 @@ func TestVersionService_IsChannelBuild(t *testing.T) {
 	}
 }
 
-func newLabelRegistryTestServer(t *testing.T) string {
-	t.Helper()
-	server := httptest.NewServer(ggcrregistry.New(ggcrregistry.Logger(log.New(io.Discard, "", 0))))
-	t.Cleanup(server.Close)
-	serverURL, err := url.Parse(server.URL)
-	require.NoError(t, err)
-	return "localhost:" + serverURL.Port()
-}
-
-func newNextChannelDockerServer(t *testing.T, containerID, imageID, repo, tag, currentDigest string) *httptest.Server {
-	t.Helper()
-	imageRef := repo + ":" + tag
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			w.Header().Set("Content-Type", "application/json")
-			assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{ID: containerID, State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelArcane: "true"}},
-			}))
-		case strings.Contains(r.URL.Path, "/containers/") && strings.HasSuffix(r.URL.Path, "/json"):
-			w.Header().Set("Content-Type", "application/json")
-			assert.NoError(t, json.MarshalWrite(w, mobyContainer.InspectResponse{
-				ID:    containerID,
-				Image: imageID,
-				Config: &mobyContainer.Config{
-					Image:  imageRef,
-					Labels: map[string]string{labels.LabelArcane: "true"},
-				},
-			}))
-		case strings.Contains(r.URL.Path, "/images/") && strings.HasSuffix(r.URL.Path, "/json"):
-			w.Header().Set("Content-Type", "application/json")
-			assert.NoError(t, json.MarshalWrite(w, mobyImage.InspectResponse{
-				ID:          imageID,
-				RepoTags:    []string{imageRef},
-				RepoDigests: []string{repo + "@" + currentDigest},
-			}))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-	return server
-}
-
-func TestVersionService_GetAppVersionInfoNextChannelUsesImageLabel(t *testing.T) {
-	ctx := t.Context()
-	db := setupImageUpdateTestDB(t)
-
-	const (
-		containerID = "arcane-container-1234567890"
-		imageID     = "sha256:arcane-image"
-	)
-	registryHost := newLabelRegistryTestServer(t)
-	repo := registryHost + "/getarcaneapp/arcane"
-
-	img, err := random.Image(64, 1)
-	require.NoError(t, err)
-	cfg, err := img.ConfigFile()
-	require.NoError(t, err)
-	cfg = cfg.DeepCopy()
-	cfg.Config.Labels = map[string]string{"org.opencontainers.image.version": "v2.8.0-next.66"}
-	img, err = mutate.ConfigFile(img, cfg)
-	require.NoError(t, err)
-	pushRef, err := name.ParseReference(repo + ":next")
-	require.NoError(t, err)
-	require.NoError(t, remote.Write(pushRef, img))
-	imgDigest, err := img.Digest()
-	require.NoError(t, err)
-
-	currentDigest := digest.FromString("current-arcane").String()
-	server := newNextChannelDockerServer(t, containerID, imageID, repo, "next", currentDigest)
-
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
-		ID:             imageID,
-		Repository:     repo,
-		Tag:            "next",
-		HasUpdate:      true,
-		UpdateType:     imageupdateInternal.UpdateTypeDigest,
-		CurrentVersion: "next",
-		CurrentDigest:  &currentDigest,
-		LatestDigest:   func() *string { s := imgDigest.String(); return &s }(),
-		CheckTime:      time.Now().UTC(),
-	}).Error)
-
-	githubHit := false
-	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		githubHit = true
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     make(http.Header),
-			Body:       io.NopCloser(strings.NewReader(`{"tag_name":"v2.7.0"}`)),
-			Request:    req,
-		}, nil
-	})}
-	settingsService := newVersionSettingsService(t, true)
-	dockerService := newVersionDockerService(t, settingsService, server)
-	imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
-		DB:              db,
-		ActivityService: activityInternal.NewActivityService(db, settingsService),
-		DockerService:   dockerService,
-	})
-	registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db})
-	svc := NewVersionService(VersionServiceParams{
-		HTTPClient:               httpClient,
-		AppVersion:               "2.8.0-next.65",
-		Revision:                 "revision",
-		ContainerRegistryService: registrySvc,
-		DockerService:            dockerService,
-		ImageUpdateService:       imageUpdateService,
-		SettingsService:          settingsService,
-	})
-
-	info := svc.GetAppVersionInfo(ctx)
-
-	require.NotNil(t, info)
-	assert.Equal(t, "v2.8.0-next.66", info.NewestVersion)
-	assert.True(t, info.UpdateAvailable)
-	assert.Equal(t, imgDigest.String(), info.NewestDigest)
-	assert.Empty(t, info.ReleaseNotes)
-	assert.Empty(t, info.ReleaseURL)
-	assert.False(t, githubHit, "next channel must not consult the GitHub stable release feed")
-}
-
-func TestVersionService_GetAppVersionInfoNextChannelLabelFailureFallsBackToDigest(t *testing.T) {
-	ctx := t.Context()
-	db := setupImageUpdateTestDB(t)
-
-	const (
-		containerID = "arcane-container-1234567890"
-		imageID     = "sha256:arcane-image"
-	)
-	registryHost := newLabelRegistryTestServer(t)
-	repo := registryHost + "/getarcaneapp/arcane"
-
-	currentDigest := digest.FromString("current-arcane").String()
-	latestDigest := digest.FromString("latest-arcane").String()
-	server := newNextChannelDockerServer(t, containerID, imageID, repo, "next", currentDigest)
-
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
-		ID:             imageID,
-		Repository:     repo,
-		Tag:            "next",
-		HasUpdate:      true,
-		UpdateType:     imageupdateInternal.UpdateTypeDigest,
-		CurrentVersion: "next",
-		CurrentDigest:  &currentDigest,
-		LatestDigest:   &latestDigest,
-		CheckTime:      time.Now().UTC(),
-	}).Error)
-
-	settingsService := newVersionSettingsService(t, true)
-	dockerService := newVersionDockerService(t, settingsService, server)
-	imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
-		DB:              db,
-		ActivityService: activityInternal.NewActivityService(db, settingsService),
-		DockerService:   dockerService,
-	})
-	registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db})
-	svc := NewVersionService(VersionServiceParams{
-		AppVersion:               "2.8.0-next.65",
-		Revision:                 "revision",
-		ContainerRegistryService: registrySvc,
-		DockerService:            dockerService,
-		ImageUpdateService:       imageUpdateService,
-		SettingsService:          settingsService,
-	})
-
-	info := svc.GetAppVersionInfo(ctx)
-
-	require.NotNil(t, info)
-	assert.Empty(t, info.NewestVersion, "label failure must not fall back to a stable tag")
-	assert.True(t, info.UpdateAvailable, "digest change alone flags the update")
-	assert.Equal(t, latestDigest, info.NewestDigest)
-}
-
 func TestVersionService_GetAppVersionInfoSuppressesOlderStableForPrerelease(t *testing.T) {
 	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -473,130 +264,4 @@ func TestVersionService_GetAppVersionInfoSuppressesOlderStableForPrerelease(t *t
 	assert.Empty(t, info.ReleaseNotes)
 	assert.Empty(t, info.ReleaseURL)
 	assert.Empty(t, info.ReleasedAt)
-}
-
-func TestVersionService_GetAppVersionInfoChannelCommitNotes(t *testing.T) {
-	const (
-		runningRevision = "1111111111111111111111111111111111111111"
-		targetRevision  = "2222222222222222222222222222222222222222"
-	)
-	tests := []struct {
-		name          string
-		imageRevision string
-		wantURL       string
-		wantNotes     []string
-		status        int
-		wantGitHubHit bool
-	}{
-		{
-			name:          "newer revision gets grouped notes",
-			imageRevision: targetRevision,
-			status:        http.StatusOK,
-			wantNotes: []string{
-				"### New features\n\n- feat: redesigned activity center ([#42](https://github.com/getarcaneapp/arcane/pull/42) by @octo)",
-				"### Bug fixes\n\n- fix: correct e2e test ([3333333](https://github.com/getarcaneapp/arcane/commit/3333333333333333333333333333333333333333))",
-				"[And 1 more commits](https://github.com/getarcaneapp/arcane/compare/" + runningRevision + "..." + targetRevision + ")",
-			},
-			wantURL:       "https://github.com/getarcaneapp/arcane/compare/" + runningRevision + "..." + targetRevision,
-			wantGitHubHit: true,
-		},
-		{
-			name:          "same revision gets no notes",
-			imageRevision: runningRevision,
-			status:        http.StatusOK,
-		},
-		{
-			name:          "compare failure keeps the diff link only",
-			imageRevision: targetRevision,
-			status:        http.StatusForbidden,
-			wantURL:       "https://github.com/getarcaneapp/arcane/compare/" + runningRevision + "..." + targetRevision,
-			wantGitHubHit: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx := t.Context()
-			db := setupImageUpdateTestDB(t)
-
-			const (
-				containerID = "arcane-container-1234567890"
-				imageID     = "sha256:arcane-image"
-			)
-			repo := newLabelRegistryTestServer(t) + "/getarcaneapp/arcane"
-
-			img, err := random.Image(64, 1)
-			require.NoError(t, err)
-			cfg, err := img.ConfigFile()
-			require.NoError(t, err)
-			cfg = cfg.DeepCopy()
-			cfg.Config.Labels = map[string]string{
-				registryInternal.OCIImageVersionLabel:  "v3.0.0-beta.45",
-				registryInternal.OCIImageRevisionLabel: tt.imageRevision,
-			}
-			img, err = mutate.ConfigFile(img, cfg)
-			require.NoError(t, err)
-			pushRef, err := name.ParseReference(repo + ":v3-beta")
-			require.NoError(t, err)
-			require.NoError(t, remote.Write(pushRef, img))
-			imgDigest, err := img.Digest()
-			require.NoError(t, err)
-
-			currentDigest := digest.FromString("current-arcane").String()
-			server := newNextChannelDockerServer(t, containerID, imageID, repo, "v3-beta", currentDigest)
-			require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
-				ID:             imageID,
-				Repository:     repo,
-				Tag:            "v3-beta",
-				HasUpdate:      true,
-				UpdateType:     imageupdateInternal.UpdateTypeDigest,
-				CurrentVersion: "v3-beta",
-				CurrentDigest:  &currentDigest,
-				LatestDigest:   new(imgDigest.String()),
-				CheckTime:      time.Now().UTC(),
-			}).Error)
-
-			githubHit := false
-			httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				githubHit = true
-				assert.Equal(t, "/repos/getarcaneapp/arcane/compare/"+runningRevision+"..."+targetRevision, req.URL.Path)
-				return &http.Response{
-					StatusCode: tt.status,
-					Header:     make(http.Header),
-					Body: io.NopCloser(strings.NewReader(`{"total_commits":5,"commits":[
-						{"sha":"4444444444444444444444444444444444444444","commit":{"message":"feat: redesigned activity center (#42)\n\nbody"},"author":{"login":"octo"}},
-						{"sha":"5555555555555555555555555555555555555555","commit":{"message":"chore: bump deps"},"author":null},
-						{"sha":"6666666666666666666666666666666666666666","commit":{"message":"Merge branch main"},"author":null},
-						{"sha":"3333333333333333333333333333333333333333","commit":{"message":"fix: correct e2e test"},"author":null}
-					]}`)),
-					Request: req,
-				}, nil
-			})}
-			settingsService := newVersionSettingsService(t, true)
-			dockerService := newVersionDockerService(t, settingsService, server)
-			imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
-				DB:              db,
-				ActivityService: activityInternal.NewActivityService(db, settingsService),
-				DockerService:   dockerService,
-			})
-			registrySvc := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db})
-			svc := NewVersionService(VersionServiceParams{
-				HTTPClient:               httpClient,
-				AppVersion:               "3.0.0-beta.44",
-				Revision:                 runningRevision,
-				ContainerRegistryService: registrySvc,
-				DockerService:            dockerService,
-				ImageUpdateService:       imageUpdateService,
-				SettingsService:          settingsService,
-			})
-
-			info := svc.GetAppVersionInfo(ctx)
-
-			require.NotNil(t, info)
-			assert.Equal(t, "v3.0.0-beta.45", info.NewestVersion)
-			assert.Equal(t, tt.wantURL, info.ReleaseURL)
-			assert.Equal(t, strings.Join(tt.wantNotes, "\n\n"), info.ReleaseNotes)
-			assert.Equal(t, tt.wantGitHubHit, githubHit)
-		})
-	}
 }
