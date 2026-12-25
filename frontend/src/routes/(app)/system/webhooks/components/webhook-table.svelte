@@ -157,7 +157,7 @@
 		});
 	}
 
-	const columns = [
+	const columns = $derived([
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		...environmentColumns<WebhookRow>(),
 		{ accessorKey: 'enabled', title: m.common_status(), sortable: true, cell: StatusCell },
@@ -167,7 +167,7 @@
 		{ accessorKey: 'targetName', title: m.target(), sortable: true, cell: TargetNameCell },
 		{ accessorKey: 'lastTriggeredAt', title: m.webhook_col_last_triggered(), sortable: true, cell: LastTriggeredCell },
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell }
-	] satisfies ColumnSpec<WebhookRow>[];
+	] satisfies ColumnSpec<WebhookRow>[]);
 
 	const mobileFields = [
 		{ id: 'enabled', label: m.common_status(), defaultVisible: true },

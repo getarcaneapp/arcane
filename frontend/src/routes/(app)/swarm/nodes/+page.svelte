@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
-	import { onMount, untrack } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { untrack } from 'svelte';
 
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon, UsersIcon } from '#lib/icons/index.js';
@@ -39,27 +38,23 @@
 		});
 	}
 
-	let active = true;
-	const reconciled = new SvelteSet<string>();
-	const reconcilableManagers = $derived(swarm.managers.filter((env) => hasPermission('swarm-nodes:update', env.id)));
-
-	async function reconcileEnvironments(pending: typeof reconcilableManagers) {
-		for (const env of pending) reconciled.add(env.id);
-		const results = await Promise.all(pending.map((env) => tryCatch(swarmService.reconcileNodeAgents(env.id))));
-		if (!active || results.every((result) => result.error !== null)) return;
-		await refresh();
-	}
-
-	onMount(() => () => {
-		active = false;
-	});
+	const reconcilableManagerIds = $derived(
+		swarm.managers
+			.filter((env) => hasPermission('swarm-nodes:update', env.id))
+			.map((env) => env.id)
+			.join(',')
+	);
 
 	$effect(() => {
-		const pending = reconcilableManagers.filter((env) => !reconciled.has(env.id));
-		if (pending.length === 0) return;
-		untrack(() => {
-			void reconcileEnvironments(pending);
+		if (!reconcilableManagerIds) return;
+		let current = true;
+		const reconciles = reconcilableManagerIds.split(',').map((id) => tryCatch(swarmService.reconcileNodeAgents(id)));
+		void Promise.all(reconciles).then((results) => {
+			if (current && results.some((result) => result.error === null)) return refresh();
 		});
+		return () => {
+			current = false;
+		};
 	});
 
 	const totalNodes = $derived(nodes?.pagination?.totalItems ?? nodes?.data?.length ?? 0);
