@@ -39,15 +39,15 @@ type WorkspaceDraftStateOptions = {
 };
 
 export class WorkspaceDraftState {
-	files = $state<WorkspaceFileDraft[]>([]);
-	initialPaths = $state<Record<string, string>>({});
+	files = $state.raw<WorkspaceFileDraft[]>([]);
+	initialPaths = $state.raw<Record<string, string>>({});
 	contents = $state<Record<string, string>>({});
-	stagedFiles = $state<Record<string, File>>({});
-	binaryFiles = $state<Record<string, boolean>>({});
-	uploadedText = $state<Record<string, string>>({});
+	stagedFiles = $state.raw<Record<string, File>>({});
+	binaryFiles = $state.raw<Record<string, boolean>>({});
+	uploadedText = $state.raw<Record<string, string>>({});
 	hasErrors = $state<Record<string, boolean>>({});
 	validationReady = $state<Record<string, boolean>>({});
-	openTabs = $state<string[]>([]);
+	openTabs = $state.raw<string[]>([]);
 	selectedKey = $state('');
 
 	readonly #fallbackTab: string;

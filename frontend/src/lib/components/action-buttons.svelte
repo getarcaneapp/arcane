@@ -175,7 +175,7 @@
 
 	// Set from the redeploy stream's started frame so the success toast can link
 	// to the activity.
-	let redeployActivityId = $state<string | undefined>(undefined);
+	let redeployActivityId: string | undefined;
 
 	const redeployMutation = createMutation(() => ({
 		mutationKey: ['action', 'redeploy', type, id],
