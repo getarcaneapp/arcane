@@ -2,7 +2,7 @@
 	import { goto, afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { onMount, onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton, ActionButtonMenuItem } from '#lib/components/action-button-group/types.js';
@@ -515,27 +515,14 @@
 	}
 
 	let autoDiscovered = false;
-	let mounted = false;
 	// Page loads scan S3 destinations; a new or imported recovery key also scans local storage, which a reinstall leaves unrecorded.
 	async function discoverStoredBackups({ local = false } = {}) {
-		if (!mounted || !policyCollection.recoveryKeyStored || !canDiscoverBackups) return;
+		if (!policyCollection.recoveryKeyStored || !canDiscoverBackups) return;
 		if (!local && (autoDiscovered || !data.destinations.length)) return;
 		autoDiscovered = true;
 		const found = await runAutomaticBackupDiscovery(data.destinations, { local });
-		if (mounted && found) await refresh();
+		if (found) await refresh();
 	}
-	onMount(() => {
-		mounted = true;
-	});
-	$effect(() => {
-		if (!canDiscoverBackups) return;
-		untrack(() => {
-			void discoverStoredBackups();
-		});
-	});
-	onDestroy(() => {
-		mounted = false;
-	});
 	afterNavigate(() => {
 		void discoverStoredBackups();
 	});
