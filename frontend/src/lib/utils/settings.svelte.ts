@@ -17,6 +17,7 @@ export function createForm<T extends z.ZodObject>(schema: T, initialValues: z.in
 				.map((key) => [key, { value: initialValues[key as keyof z.infer<T>], error: null }])
 		) as FormInputs<z.infer<T>>
 	);
+	let errors = $state.raw<z.ZodError<z.infer<T>>>();
 
 	function parse() {
 		const values = Object.fromEntries(
@@ -33,6 +34,7 @@ export function createForm<T extends z.ZodObject>(schema: T, initialValues: z.in
 
 	function validate() {
 		const { result } = parse();
+		errors = result.error;
 		const fieldErrors: Record<string, string[] | undefined> = result.success
 			? {}
 			: z.flattenError(result.error).fieldErrors;
@@ -58,7 +60,11 @@ export function createForm<T extends z.ZodObject>(schema: T, initialValues: z.in
 	}
 
 	return {
+		schema,
 		inputs,
+		get errors() {
+			return errors;
+		},
 		data,
 		validate,
 		setValue,
