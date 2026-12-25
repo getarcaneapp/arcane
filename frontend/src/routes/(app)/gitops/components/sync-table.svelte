@@ -18,7 +18,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		EditIcon as PencilIcon,
+		EditIcon,
 		PlayIcon,
 		TrashIcon as Trash2Icon,
 		RefreshIcon as RefreshCwIcon,
@@ -574,7 +574,7 @@
 			{/if}
 
 			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={pushesToGit(item) && !canEditPush(item)}>
-				<PencilIcon class="size-4" />
+				<EditIcon class="size-4" />
 				{m.common_edit()}
 			</DropdownMenu.Item>
 

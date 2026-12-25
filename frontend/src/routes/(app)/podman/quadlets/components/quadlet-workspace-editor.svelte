@@ -141,7 +141,6 @@
 		<div class="mb-2 flex flex-wrap items-center gap-2">
 			<ArcaneButton
 				action="base"
-				size="sm"
 				tone="outline"
 				customLabel={m.validate()}
 				onclick={validate}
@@ -151,7 +150,6 @@
 			{#if originalValue !== undefined && activeTab === 'main'}
 				<ArcaneButton
 					action="base"
-					size="sm"
 					tone="ghost"
 					customLabel={diffOpen ? m.hide_diff() : m.show_diff()}
 					onclick={() => (diffOpen = !diffOpen)}

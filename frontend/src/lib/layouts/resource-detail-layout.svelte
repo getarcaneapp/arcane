@@ -59,7 +59,7 @@
 
 			{#if actions.length > 0}
 				<div class="h-4 w-px bg-border/60"></div>
-				<ActionButtonGroup buttons={actions} size="sm" />
+				<ActionButtonGroup buttons={actions} />
 			{/if}
 		</div>
 	</div>

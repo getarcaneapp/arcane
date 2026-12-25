@@ -53,7 +53,6 @@
 				{...props}
 				action="base"
 				tone="outline"
-				size="sm"
 				icon={ClockIcon}
 				showLabel={false}
 				aria-label={m.build_history()}

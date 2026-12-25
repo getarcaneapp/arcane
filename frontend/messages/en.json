@@ -5462,6 +5462,7 @@
   "agent_upgrade_required_scoped_stream": "Upgrade this agent to use live streams with resource-scoped access.",
   "common_destroy_title": "Destroy {resource}",
   "common_redeploy_title": "Redeploy {resource}",
+  "protocol": "Protocol",
   "resource_profile_picture": "profile picture",
   "resource_background_image": "background image",
   "no_groups_yet": "No groups yet",

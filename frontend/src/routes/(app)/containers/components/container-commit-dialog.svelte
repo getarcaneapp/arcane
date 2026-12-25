@@ -6,6 +6,8 @@
 	import RepoTagFields from '#lib/components/form/repo-tag-fields.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -108,10 +110,10 @@
 			bind:input={form.inputs.comment}
 		/>
 		<FormInput label={m.common_author()} placeholder={m.arcane_placeholder()} bind:input={form.inputs.author} />
-		<label class="flex items-center gap-2 text-sm">
-			<input type="checkbox" bind:checked={form.inputs.noPause.value} class="size-4 accent-primary" />
-			<span>{m.containers_commit_no_pause()}</span>
-		</label>
+		<div class="flex items-center gap-2">
+			<Checkbox id="commit-no-pause" bind:checked={form.inputs.noPause.value} />
+			<Label for="commit-no-pause" weight="normal">{m.containers_commit_no_pause()}</Label>
+		</div>
 	</form>
 
 	{#snippet footer()}

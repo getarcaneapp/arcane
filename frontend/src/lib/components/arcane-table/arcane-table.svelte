@@ -777,9 +777,7 @@
 {#snippet RetryButton(retry: () => Promise<unknown>)}
 	<ArcaneButton
 		action="refresh"
-		size="sm"
 		customLabel={m.common_retry()}
-		class="h-7 px-2.5 text-xs"
 		onClickPromise={async () => handleApiResultWithCallbacks({ result: await tryCatch(retry()), message: m.common_failed() })}
 	/>
 {/snippet}
@@ -792,10 +790,9 @@
 					{...props}
 					action="base"
 					tone="outline-warning"
-					size="sm"
 					icon={AlertIcon}
 					customLabel={issuesPillLabel}
-					class="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+					class="shrink-0"
 				/>
 			{/snippet}
 		</Popover.Trigger>

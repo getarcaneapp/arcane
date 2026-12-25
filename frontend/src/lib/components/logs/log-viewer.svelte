@@ -561,7 +561,6 @@
 	{#if !following && displayLogs.length > 0}
 		<ArcaneButton
 			action="base"
-			size="sm"
 			icon={ArrowDownIcon}
 			customLabel={m.jump_to_bottom()}
 			onclick={jumpToBottom}
