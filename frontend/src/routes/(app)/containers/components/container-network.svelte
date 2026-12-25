@@ -112,6 +112,7 @@
 			confirm: {
 				label: m.common_disconnect(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					disconnectPending[networkName] = true;
 					try {

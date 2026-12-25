@@ -158,6 +158,10 @@ test.concurrent(
 						new URL(response.url()).pathname === '/api/auth/me/avatar'
 				);
 				await profileSection.getByRole('button', { name: 'Remove', exact: true }).click();
+				await accountPage
+					.getByRole('dialog', { name: 'Remove profile picture' })
+					.getByRole('button', { name: 'Remove', exact: true })
+					.click();
 				const avatarRemovedUser = await readApiData<AccountUser>(
 					await avatarDeleteResponsePromise,
 					'Remove account avatar'

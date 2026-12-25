@@ -7,6 +7,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -78,6 +79,18 @@
 		}
 	}
 
+	function confirmRemove() {
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: label }),
+			message: m.common_remove_confirm({ resource: label }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: remove
+			}
+		});
+	}
+
 	async function remove() {
 		if (pending !== null) return;
 		pending = 'remove';
@@ -121,7 +134,7 @@
 				action="remove"
 				loading={pending === 'remove'}
 				disabled={pending !== null || settingsStore.readOnly}
-				onclick={remove}
+				onclick={confirmRemove}
 			/>
 		{/if}
 	</div>

@@ -135,6 +135,7 @@
 			message,
 			confirmLabel: labels[action],
 			destructive: action !== 'approve',
+			button: 'confirm',
 			sequential: true,
 			setLoading: (loading) => (busy = loading),
 			runInEnvironment: (id, environmentId) => imageService.decidePatchDeployment(environmentId, id, action),

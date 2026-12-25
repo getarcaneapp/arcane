@@ -357,6 +357,7 @@
 			confirm: {
 				label: m.volumes_backups_restore(),
 				destructive: !!usageWarning || hasWorkspaceChanges,
+				button: 'confirm',
 				action: () =>
 					runBackupAction(
 						() => volumeBackupService.restoreBackup(name, backup.id, environmentId),

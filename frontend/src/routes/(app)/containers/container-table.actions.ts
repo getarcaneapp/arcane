@@ -7,7 +7,7 @@ import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { Activity } from '#lib/types/activity.js';
 import type { ContainerSummary } from '#lib/types/container.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { bulkConfirmAndRun, bulkConfirmTableAction } from '#lib/utils/bulk-actions.js';
 import {
@@ -102,7 +102,7 @@ export function createContainerActions({
 		);
 		if (handled.error !== null) {
 			console.error('Container action failed:', handled.error);
-			toast.error(m.containers_action_error());
+			toast.error(m.containers_action_error(), { description: extractApiErrorMessage(handled.error) });
 			actionStatus[key] = '';
 		}
 	}
@@ -139,7 +139,7 @@ export function createContainerActions({
 	async function handleRedeployContainer(container: ContainerRow) {
 		const key = rowKey(container);
 		openConfirmDialog({
-			title: m.container_confirm_redeploy_title(),
+			title: m.common_redeploy_title({ resource: m.resource_container() }),
 			message: m.container_confirm_redeploy_message(),
 			confirm: {
 				label: m.common_redeploy(),

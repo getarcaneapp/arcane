@@ -384,7 +384,7 @@
 			const scanned = await tryCatch(scanImagesInScope(requestedScope));
 			if (scanned.error !== null) {
 				console.error('Error during scan all:', scanned.error);
-				toast.error(m.security_scan_all_error());
+				toast.error(m.security_scan_all_error(), { description: extractApiErrorMessage(scanned.error) });
 			}
 		} finally {
 			isLoading.scanningAll = false;

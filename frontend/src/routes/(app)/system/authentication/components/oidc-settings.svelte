@@ -19,9 +19,9 @@
 </script>
 
 <script lang="ts">
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -50,8 +50,6 @@
 		hasStoredClientSecret: boolean;
 		storedMergeAccounts: boolean;
 	} = $props();
-
-	let showMergeAccountsAlert = $state(false);
 
 	const redirectUri = $derived(`${globalThis?.location?.origin ?? ''}/auth/oidc/callback`);
 
@@ -97,20 +95,21 @@
 
 	function handleMergeAccountsChange(checked: boolean) {
 		if (checked && !storedMergeAccounts) {
-			showMergeAccountsAlert = true;
+			openConfirmDialog({
+				title: m.security_oidc_merge_accounts_alert_title(),
+				message: m.security_oidc_merge_accounts_alert_description(),
+				confirm: {
+					action: () => {
+						formInputs.oidcMergeAccounts.value = true;
+					}
+				},
+				onCancel: () => {
+					formInputs.oidcMergeAccounts.value = false;
+				}
+			});
 		} else {
 			formInputs.oidcMergeAccounts.value = checked;
 		}
-	}
-
-	function confirmMergeAccounts() {
-		formInputs.oidcMergeAccounts.value = true;
-		showMergeAccountsAlert = false;
-	}
-
-	function cancelMergeAccounts() {
-		formInputs.oidcMergeAccounts.value = false;
-		showMergeAccountsAlert = false;
 	}
 </script>
 
@@ -199,18 +198,3 @@
 		</div>
 	</SettingsRow>
 </SettingsSection>
-
-<AlertDialog.Root bind:open={showMergeAccountsAlert}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>{m.security_oidc_merge_accounts_alert_title()}</AlertDialog.Title>
-			<AlertDialog.Description>
-				{m.security_oidc_merge_accounts_alert_description()}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel onclick={cancelMergeAccounts}>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action onclick={confirmMergeAccounts}>{m.common_confirm()}</AlertDialog.Action>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>

@@ -140,6 +140,7 @@
 			confirm: {
 				label: enabled ? m.common_enable() : m.common_disable(),
 				destructive: enabled,
+				button: 'confirm',
 				action: async () => {
 					saving = true;
 					await handleApiResultWithCallbacks({

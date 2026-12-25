@@ -10,7 +10,7 @@ export function confirmProjectRedeploy(run: (policy: DeployPullPolicy) => Promis
 		never: m.deploy_pull_policy_never()
 	};
 	openConfirmDialog({
-		title: m.common_confirm_redeploy_title(),
+		title: m.common_redeploy_title({ resource: m.resource_project() }),
 		message: m.confirm_redeploy_project_message({ policy: policyLabels[pullPolicy] }),
 		confirm: {
 			label: m.common_redeploy(),
