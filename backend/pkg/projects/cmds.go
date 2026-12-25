@@ -146,7 +146,63 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	if err != nil {
 		return err
 	}
-	return c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts))
+	if upErr := c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts)); upErr != nil {
+		return upErr
+	}
+	return c.waitForServices(composeCtx, selected, waitTimeout)
+}
+
+func (c *Client) waitForServices(ctx context.Context, project *composeTypes.Project, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("application not healthy after %s", timeout))
+	defer cancel()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+
+	progress := io.Discard
+	if c.logWriter != nil {
+		progress = c.logWriter
+	}
+	waiting := map[string]bool{}
+	for {
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-ticker.C:
+		}
+		containers, err := c.svc.Ps(ctx, project.Name, api.PsOptions{All: true, Services: project.ServiceNames()})
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		pending := false
+		for _, ctr := range containers {
+			if ctr.Labels[JobRunLabel] != "" || ctr.Labels[api.OneoffLabel] == "True" {
+				continue
+			}
+			switch {
+			case ctr.State == mobyContainer.StateExited && ctr.ExitCode != 0:
+				return fmt.Errorf("container %s exited (%d)", ctr.Name, ctr.ExitCode)
+			case ctr.State == mobyContainer.StateExited:
+				continue
+			case ctr.Health == mobyContainer.Unhealthy:
+				return fmt.Errorf("container %s is unhealthy", ctr.Name)
+			case ctr.State != mobyContainer.StateRunning || ctr.Health == mobyContainer.Starting:
+				pending = true
+				if !waiting[ctr.Name] {
+					waiting[ctr.Name] = true
+					_, _ = fmt.Fprintf(progress, "Container %s Waiting\n", ctr.Name)
+				}
+			case waiting[ctr.Name]:
+				delete(waiting, ctr.Name)
+				_, _ = fmt.Fprintf(progress, "Container %s Healthy\n", ctr.Name)
+			}
+		}
+		if !pending {
+			return nil
+		}
+	}
 }
 
 func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
@@ -191,7 +247,6 @@ func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, en
 		},
 		Start: api.StartOptions{
 			Services:    opts.Services,
-			Wait:        true,
 			WaitTimeout: waitTimeout,
 		},
 	}

@@ -1467,8 +1467,8 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 
 	s.reconcileSourcePreviews(ctx, proj, compProj)
-	if updateProjectStatusandCountsErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); updateProjectStatusandCountsErr != nil {
-		return tagsSaved, updateProjectStatusandCountsErr
+	if statusErr := s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning); statusErr != nil {
+		return tagsSaved, statusErr
 	}
 
 	metadata := database.JSON{
@@ -1664,7 +1664,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		"could not log project deployment action",
 	)
 
-	if statusErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); statusErr != nil {
+	if statusErr := s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning); statusErr != nil {
 		slog.ErrorContext(ctx, "failed to update project status and counts after deploy", "projectId", projectID, "error", statusErr)
 	}
 	if len(previous) > 0 {
