@@ -5484,5 +5484,6 @@
   "first_login_error_failed": "Failed to change password",
   "ldap_url_invalid": "Enter a URL that starts with ldap:// or ldaps://.",
   "s3_endpoint_invalid": "Enter a host name or an http(s) URL without credentials, a query, or a fragment.",
-  "telegram_topic_id_invalid": "Topic ID must be a whole number greater than 0."
+  "telegram_topic_id_invalid": "Topic ID must be a whole number greater than 0.",
+  "oidc_issuer_url_invalid": "The issuer URL must start with http:// or https://."
 }

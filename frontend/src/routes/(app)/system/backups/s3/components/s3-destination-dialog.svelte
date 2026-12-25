@@ -44,7 +44,7 @@
 			bucket: z.string().trim().min(1, m.backups_s3_bucket_required()),
 			region: z.string().trim(),
 			accessKeyId: z.string().trim().min(1, m.backups_s3_access_key_required()),
-			secretAccessKey: z.string(),
+			secretAccessKey: z.string().trim(),
 			prefix: z.string().trim(),
 			useSsl: z.boolean(),
 			forcePathStyle: z.boolean()
@@ -54,7 +54,7 @@
 				ctx.addIssue({ code: 'custom', message: m.backups_s3_region_required(), path: ['region'] });
 			}
 			// A saved secret is never sent back, so a blank field keeps it.
-			if (!destination?.secretConfigured && !data.secretAccessKey.trim()) {
+			if (!destination?.secretConfigured && !data.secretAccessKey) {
 				ctx.addIssue({ code: 'custom', message: m.backups_s3_secret_key_required(), path: ['secretAccessKey'] });
 			}
 		});

@@ -27,7 +27,7 @@ const authenticationFields = z.object({
 	oidcSkipTlsVerify: z.boolean(),
 	oidcAutoRedirectToProvider: z.boolean(),
 	oidcClientId: z.string().trim(),
-	oidcClientSecret: z.string(),
+	oidcClientSecret: z.string().trim(),
 	oidcClearClientSecret: z.boolean(),
 	oidcIssuerUrl: z.string().trim(),
 	oidcScopes: z.string().trim(),
@@ -83,11 +83,11 @@ export function authenticationFormSchema(saved: SavedSettings) {
 				if (!data[field]) addIssue(field, m.security_oidc_required_fields());
 			}
 			const secretKept = !!current.oidcClientSecret && !data.oidcClearClientSecret;
-			if (!secretKept && !data.oidcClientSecret.trim()) {
+			if (!secretKept && !data.oidcClientSecret) {
 				addIssue('oidcClientSecret', m.security_oidc_required_fields());
 			}
 			if (data.oidcIssuerUrl && !saved.isLocked('oidcIssuerUrl') && !httpUrl.safeParse(data.oidcIssuerUrl).success) {
-				addIssue('oidcIssuerUrl', m.http_url_invalid());
+				addIssue('oidcIssuerUrl', m.oidc_issuer_url_invalid());
 			}
 		}
 
