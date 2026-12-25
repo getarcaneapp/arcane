@@ -97,12 +97,10 @@
 			observer.observe(navElement);
 		}
 
-		window.addEventListener('resize', applyOffset);
 		window.visualViewport?.addEventListener('resize', applyOffset);
 
 		return () => {
 			observer?.disconnect();
-			window.removeEventListener('resize', applyOffset);
 			window.visualViewport?.removeEventListener('resize', applyOffset);
 			root.style.removeProperty('--mobile-floating-nav-offset');
 		};
