@@ -20,10 +20,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 		if (extractApiErrorStatus(service.error) === 404) {
 			throw service.error;
 		}
-		throw error(500, service.error.message || m.failed_to_load_service_details());
+		error(500, service.error.message || m.failed_to_load_service_details());
 	}
 	if (!service.data) {
-		throw error(404, 'Service not found');
+		error(404, 'Service not found');
 	}
 
 	return { envId, serviceId, service: service.data };

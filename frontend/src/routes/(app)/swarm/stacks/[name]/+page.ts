@@ -47,7 +47,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 		if (extractApiErrorStatus(stackData.error) === 404) {
 			throw stackData.error;
 		}
-		throw error(500, stackData.error.message || m.failed_to_load_stack_details());
+		error(500, stackData.error.message || m.failed_to_load_stack_details());
 	}
 	const [stack, services, tasks] = stackData.data;
 

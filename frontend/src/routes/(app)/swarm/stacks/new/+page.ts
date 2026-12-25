@@ -40,7 +40,7 @@ export const load: PageLoad = async ({ parent, url }) => {
 			return result.data;
 		}
 		if (extractApiErrorStatus(result.error) === 404) {
-			throw error(404, m.saved_source_not_found());
+			error(404, m.saved_source_not_found());
 		}
 		throwPageLoadError(result.error, m.failed_to_load_saved_stack_source());
 	};

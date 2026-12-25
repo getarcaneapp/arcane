@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { mergeProps } from 'bits-ui';
 
 	import * as Command from '#lib/components/ui/command/index.js';
@@ -30,7 +30,7 @@
 	function apply(environmentIds: string[]) {
 		environmentStore.setFilter(environmentIds);
 		// The root load reads Swarm and Podman status for the shown environments only.
-		void invalidateAll();
+		void refreshAll();
 	}
 
 	function showAll() {
