@@ -27,7 +27,7 @@
 	const isEditMode = $derived(!!mappingToEdit);
 
 	const formSchema = z.object({
-		claimValue: z.string().min(1, m.oidc_mappings_claim_required()),
+		claimValue: z.string().trim().min(1, m.oidc_mappings_claim_required()),
 		roleId: z.string().min(1, m.oidc_mappings_role_required()),
 		environmentId: z.string()
 	});
@@ -42,7 +42,7 @@
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+		return createForm(formSchema, untrack(formValues));
 	});
 
 	function handleSubmit() {

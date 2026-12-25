@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { untrack } from 'svelte';
+	import { type ComponentProps, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
@@ -18,7 +19,6 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { Settings } from '#lib/types/settings.js';
-	import type { UserCreate, UserUpdate } from '#lib/types/ui/user.js';
 	import type { User } from '#lib/types/user.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -96,27 +96,20 @@
 		await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
 	}
 
-	async function handleUserSubmit({
-		user,
-		isEditMode,
-		userId
-	}: {
-		user: UserUpdate & {
-			roleAssignments?: { roleId: string; environmentId?: string }[];
-		};
-		isEditMode: boolean;
-		userId?: string;
-	}): Promise<boolean> {
-		const loading = isEditMode ? 'editing' : 'creating';
+	async function handleUserSubmit(
+		submission: Parameters<ComponentProps<typeof UserFormSheet>['onSubmit']>[0]
+	): Promise<boolean> {
+		const loading = submission.isEditMode ? 'editing' : 'creating';
 		isLoading[loading] = true;
 		let assignmentsFailed = false;
 
-		if (isEditMode && userId) {
+		if (submission.isEditMode) {
+			const { userId } = submission;
 			const safeUsername = userToEdit?.username || m.common_unknown();
-			const { roleAssignments, ...profile } = user;
+			const { roleAssignments, ...profile } = submission.user;
 
 			// OIDC users submit role assignments only — skip the empty profile PUT.
-			if (Object.keys(profile).length === 0 && isAdmin && roleAssignments) {
+			if (Object.keys(profile).length === 0 && isAdmin) {
 				const assignmentsResult = await tryCatch(
 					roleService.setUserAssignments(userId, { assignments: roleAssignments })
 				);
@@ -137,7 +130,7 @@
 				message: m.common_update_failed({ resource: `${m.resource_user()} "${safeUsername}"` }),
 				setLoadingState: (value) => (isLoading[loading] = value),
 				onSuccess: async () => {
-					if (isAdmin && roleAssignments) {
+					if (isAdmin) {
 						const assignmentsResult = await tryCatch(
 							roleService.setUserAssignments(userId, { assignments: roleAssignments })
 						);
@@ -154,39 +147,26 @@
 			return !result.error && !assignmentsFailed;
 		}
 
-		if (!user.username) {
-			toast.error(m.common_username_required());
-			isLoading[loading] = false;
-			return false;
-		}
+		const { roleAssignments, ...profile } = submission.user;
 
-		const safeUsername = user.username!.trim() || m.common_unknown();
-
-		const createUser: UserCreate = {
-			username: user.username!,
-			displayName: user.displayName,
-			email: user.email,
-			password: user.password!
-		};
-
-		const result = await tryCatch(userService.create(createUser));
+		const result = await tryCatch(userService.create(profile));
 		await handleApiResultWithCallbacks({
 			result,
-			message: m.common_create_failed({ resource: `${m.resource_user()} "${safeUsername}"` }),
+			message: m.common_create_failed({ resource: `${m.resource_user()} "${profile.username}"` }),
 			setLoadingState: (value) => (isLoading[loading] = value),
 			onSuccess: async (created) => {
-				if (isAdmin && user.roleAssignments && created?.id) {
+				if (isAdmin && created?.id) {
 					const assignmentsResult = await tryCatch(
-						roleService.setUserAssignments(created.id, { assignments: user.roleAssignments })
+						roleService.setUserAssignments(created.id, { assignments: roleAssignments })
 					);
 					await handleApiResultWithCallbacks({
 						result: assignmentsResult,
-						message: m.common_update_failed({ resource: `${m.resource_user()} "${safeUsername}"` })
+						message: m.common_update_failed({ resource: `${m.resource_user()} "${profile.username}"` })
 					});
 					assignmentsFailed = assignmentsResult.error !== null;
 				}
 				if (!assignmentsFailed) {
-					toast.success(m.common_create_success({ resource: `${m.resource_user()} "${safeUsername}"` }));
+					toast.success(m.common_create_success({ resource: `${m.resource_user()} "${profile.username}"` }));
 				}
 				isDialogOpen.create = false;
 				await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
@@ -199,7 +179,10 @@
 	const avatarMaxUploadSizeMb = $derived(
 		Number(settingsStore.current?.avatarMaxUploadSizeMb) > 0 ? Number(settingsStore.current?.avatarMaxUploadSizeMb) : 2
 	);
-	let avatarSizeInput = $derived(String(avatarMaxUploadSizeMb));
+	const avatarSizeRange = { error: () => m.general_avatar_upload_size_help() };
+	const avatarSizeSchema = z.int(avatarSizeRange).min(1, avatarSizeRange).max(50, avatarSizeRange);
+	// A cleared number input holds null
+	let avatarSizeInput = $derived<number | null>(avatarMaxUploadSizeMb);
 	let avatarSizeError = $state<string | null>(null);
 
 	async function saveAvatarSettings(patch: Partial<Settings>) {
@@ -213,14 +196,10 @@
 	}
 
 	function handleAvatarSizeCommit() {
-		const parsed = Number(avatarSizeInput);
-		if (!Number.isInteger(parsed) || parsed < 1 || parsed > 50) {
-			avatarSizeError = m.general_avatar_upload_size_help();
-			return;
-		}
-		avatarSizeError = null;
-		if (parsed === avatarMaxUploadSizeMb) return;
-		void saveAvatarSettings({ avatarMaxUploadSizeMb: parsed });
+		const { data: size, error } = avatarSizeSchema.safeParse(avatarSizeInput);
+		avatarSizeError = error?.issues[0]?.message ?? null;
+		if (size === undefined || size === avatarMaxUploadSizeMb) return;
+		void saveAvatarSettings({ avatarMaxUploadSizeMb: size });
 	}
 
 	const actionButtons: ActionButton[] = $derived.by(() => [
