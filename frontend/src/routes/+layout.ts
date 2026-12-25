@@ -15,7 +15,6 @@ import { appVersionQuery } from '#lib/query/system.js';
 import { isSessionCancelledError } from '#lib/services/api-service.js';
 import { authService } from '#lib/services/auth-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
-import { clientStream } from '#lib/stores/client-stream.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
@@ -197,10 +196,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			await environmentStore.initialize(environmentStore.available);
 		}
 
-		if (!passwordChangePending) {
-			featureStore.connect(queryClient);
-			clientStream.connect(queryClient);
-		}
 		let settingsRequest;
 		if (passwordChangePending) {
 			settingsRequest = Promise.resolve(null);
