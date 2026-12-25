@@ -6,9 +6,9 @@
 	import FileTreeRow from '#lib/components/file-tree-row.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as TreeView from '#lib/components/ui/tree-view/index.js';
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
@@ -142,6 +142,7 @@
 
 	let openFolders = $state<Record<string, boolean>>({});
 	let activeFolderPath = $state('');
+	const dialogFormId = $props.id();
 	let dialogOpen = $state(false);
 	let dialogMode = $state<DialogMode>('create_file');
 	let dialogName = $state('');
@@ -176,6 +177,12 @@
 		if (dialogMode === 'move') return m.move();
 		if (dialogMode === 'rename') return m.rename();
 		return dialogMode === 'create_folder' ? m.workspace_create_folder_title() : m.workspace_create_file_title();
+	});
+	const dialogDescription = $derived.by(() => {
+		if (dialogMode === 'move') return m.workspace_file_move_description({ name: dialogTargetPath });
+		if (dialogMode === 'upload') return uploadDescription;
+		const parentPath = dialogMode === 'rename' ? dialogParentPath : dialogDestinationPath;
+		return parentPath ? m.workspace_file_parent_path({ path: parentPath }) : rootPathMessage;
 	});
 	const dialogActionLabel = $derived.by(() => {
 		if (dialogMode === 'upload') return m.upload();
@@ -919,53 +926,38 @@
 {/snippet}
 
 {#snippet workspaceDialog()}
-	<Dialog.Root bind:open={dialogOpen}>
-		<Dialog.Content class="max-h-(--max-height-screen-inset-2) max-w-2xl overflow-hidden">
-			<form
-				class="flex max-h-screen-inset-5 min-h-0 flex-col gap-4"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void handleDialogSubmit();
-				}}
-			>
-				<Dialog.Header>
-					<Dialog.Title>{dialogTitle}</Dialog.Title>
-					<Dialog.Description>
-						{#if dialogMode === 'move'}
-							{m.workspace_file_move_description({ name: dialogTargetPath })}
-						{:else if dialogMode === 'upload'}
-							{uploadDescription}
-						{:else if dialogMode === 'create_file' || dialogMode === 'create_folder'}
-							{dialogDestinationPath ? m.workspace_file_parent_path({ path: dialogDestinationPath }) : rootPathMessage}
-						{:else}
-							{dialogParentPath ? m.workspace_file_parent_path({ path: dialogParentPath }) : rootPathMessage}
-						{/if}
-					</Dialog.Description>
-				</Dialog.Header>
+	<ResponsiveDialog.Root bind:open={dialogOpen} title={dialogTitle} description={dialogDescription} contentClass="sm:max-w-2xl">
+		<form
+			id={dialogFormId}
+			class="flex flex-col gap-4 pb-1"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void handleDialogSubmit();
+			}}
+		>
+			{@render workspaceDialogFields()}
 
-				{@render workspaceDialogFields()}
+			{@render workspaceDestinations()}
 
-				{@render workspaceDestinations()}
+			{#if dialogError}
+				<p class="text-sm text-destructive">{dialogError}</p>
+			{/if}
+		</form>
 
-				{#if dialogError}
-					<p class="text-sm text-destructive">{dialogError}</p>
-				{/if}
-
-				<Dialog.Footer>
-					<ArcaneButton action="cancel" onclick={() => (dialogOpen = false)} />
-					<ArcaneButton
-						action="confirm"
-						type="submit"
-						customLabel={dialogActionLabel}
-						loading={dialogSubmitting}
-						disabled={dialogSubmitting ||
-							(dialogMode === 'move' && !hasValidDestination) ||
-							(dialogMode === 'upload' && uploadFiles.length === 0)}
-					/>
-				</Dialog.Footer>
-			</form>
-		</Dialog.Content>
-	</Dialog.Root>
+		{#snippet footer()}
+			<ArcaneButton action="cancel" onclick={() => (dialogOpen = false)} />
+			<ArcaneButton
+				action="confirm"
+				type="submit"
+				form={dialogFormId}
+				customLabel={dialogActionLabel}
+				loading={dialogSubmitting}
+				disabled={dialogSubmitting ||
+					(dialogMode === 'move' && !hasValidDestination) ||
+					(dialogMode === 'upload' && uploadFiles.length === 0)}
+			/>
+		{/snippet}
+	</ResponsiveDialog.Root>
 {/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col">

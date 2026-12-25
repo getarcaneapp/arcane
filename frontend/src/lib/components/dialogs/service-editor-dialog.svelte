@@ -508,14 +508,7 @@
 
 	{#snippet footer()}
 		<div class="flex w-full flex-row gap-2">
-			<ArcaneButton
-				action="cancel"
-				tone="ghost"
-				type="button"
-				class="flex-1"
-				onclick={() => (open = false)}
-				disabled={isLoading}
-			/>
+			<ArcaneButton action="cancel" type="button" class="flex-1" onclick={() => (open = false)} disabled={isLoading} />
 			<ArcaneButton
 				action={submitAction}
 				type="button"

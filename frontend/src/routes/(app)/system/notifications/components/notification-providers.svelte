@@ -8,6 +8,7 @@
 	import SettingsSidebar, { sidebarItem } from '#lib/components/settings/settings-sidebar.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { getSettingsFormContext } from '#lib/hooks/settings-form-context.js';
 	import { NotificationsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -224,17 +225,11 @@
 	</div>
 </Tabs.Root>
 
-<Dialog.Root bind:open={showUnsavedDialog}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>{m.notifications_unsaved_changes_title()}</Dialog.Title>
-			<Dialog.Description>
-				{m.notifications_unsaved_changes_description()}
-			</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Footer>
-			<ArcaneButton action="cancel" onclick={() => (showUnsavedDialog = false)} />
-			<ArcaneButton action="confirm" onclick={handleSaveAndTest} customLabel={m.notifications_unsaved_changes_save_and_test()} />
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<ResponsiveDialog.Root bind:open={showUnsavedDialog} title={m.notifications_unsaved_changes_title()} contentClass="sm:max-w-lg">
+	<Dialog.Description>{m.notifications_unsaved_changes_description()}</Dialog.Description>
+
+	{#snippet footer()}
+		<ArcaneButton action="cancel" onclick={() => (showUnsavedDialog = false)} />
+		<ArcaneButton action="confirm" onclick={handleSaveAndTest} customLabel={m.notifications_unsaved_changes_save_and_test()} />
+	{/snippet}
+</ResponsiveDialog.Root>

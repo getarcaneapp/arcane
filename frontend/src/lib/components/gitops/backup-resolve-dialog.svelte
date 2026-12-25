@@ -141,7 +141,7 @@
 		{/if}
 	</div>
 	{#snippet footer()}
-		<ArcaneButton action="base" tone="outline" customLabel={m.common_cancel()} icon={null} onclick={() => (open = false)} />
+		<ArcaneButton action="cancel" onclick={() => (open = false)} />
 		{#if isBidirectional}
 			<ArcaneButton
 				action="base"
