@@ -574,12 +574,16 @@ test.describe('Management', () => {
 					const url = new URL(response.url());
 					return url.pathname === '/api/agents/0/containers' && url.searchParams.get('includeHidden') === 'true';
 				});
+				await page.clock.install();
 				await page.goto(`/images/${imageId}?env=0`);
 				await inventory;
 				// A 500 is shown only after the query finishes its retries.
-				await expect(
-					page.getByRole('region', { name: 'Affected Projects and Swarm Stacks' }).getByText(result.message)
-				).toBeVisible({ timeout: 10_000 });
+				await expect(async () => {
+					await page.clock.runFor(2_000);
+					await expect(
+						page.getByRole('region', { name: 'Affected Projects and Swarm Stacks' }).getByText(result.message)
+					).toBeVisible({ timeout: 250 });
+				}).toPass({ timeout: 10_000 });
 			});
 		}
 
