@@ -2,6 +2,7 @@ import { browser } from '$app/env';
 import { goto, refreshAll } from '$app/navigation';
 import type { QueryClient } from '@tanstack/svelte-query';
 
+import { queryKeys } from '#lib/query/query-keys.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import { environmentStatusStore } from '#lib/stores/environment-status.store.svelte.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -245,21 +246,6 @@ class AuthService extends BaseAPIService {
 		return data.user;
 	}
 
-	async getCurrentUser(): Promise<User | null> {
-		const response = await tryCatch(this.api.get<{ user?: User; data?: User }>('/auth/me'));
-		if (response.error !== null) {
-			userStore.clearUser();
-			return null;
-		}
-		const user = (response.data.data.user || response.data.data.data) as User;
-		const stored = await tryCatch(userStore.setUser(user));
-		if (stored.error !== null) {
-			userStore.clearUser();
-			return null;
-		}
-		return user;
-	}
-
 	async getAuthUrl(redirectUri: string): Promise<string> {
 		const response = (await this.handleResponse(this.api.post('/oidc/url', { redirectUri }))) as {
 			authUrl: string;
@@ -289,7 +275,9 @@ class AuthService extends BaseAPIService {
 	}
 
 	resetAuthenticatedState(queryClient: QueryClient, options?: { restartMountedStores?: boolean }): void {
-		queryClient.clear();
+		// The session query may be the one running this, so it stays.
+		queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[1] !== queryKeys.auth.sessionBootstrap()[1] });
+		queryClient.getMutationCache().clear();
 		featureStore.clear();
 		const restartActivityStore = activityStore.stop({ resetState: true });
 		const restartEnvironmentStatusStore = environmentStatusStore.stop();
@@ -316,6 +304,7 @@ class AuthService extends BaseAPIService {
 		this.refreshSubscribers = [];
 		this.isRefreshing = false;
 		this.refreshGeneration++;
+		queryClient.clear();
 		this.resetAuthenticatedState(queryClient);
 
 		const request: Promise<boolean> = tryCatch(this.api.post('/auth/logout', undefined, { timeout: 10_000 })).then(

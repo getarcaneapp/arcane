@@ -1,17 +1,68 @@
-import { queryOptions } from '@tanstack/svelte-query';
+import { hashKey, queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
+import { publicSettingsQuery } from '#lib/query/settings.js';
+import { appVersionQuery } from '#lib/query/system.js';
+import { isSessionCancelledError } from '#lib/services/api-service.js';
 import { authService } from '#lib/services/auth-service.js';
 import { passkeyService } from '#lib/services/passkey-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
+import { ALL_ENVIRONMENTS_REQUEST, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import userStore from '#lib/stores/user-store.svelte.js';
+import type { Session } from '#lib/types/auth.js';
+import type { User } from '#lib/types/user.js';
+import { isAuthRejectionError } from '#lib/utils/api.js';
+import { tryCatch } from '#lib/utils/try-catch.js';
+import { migrateLegacyLocalStoragePreferences } from '#lib/utils/user-preferences.js';
+
+async function adoptUser(client: QueryClient, user: User | null) {
+	const previous = client.getQueryData<Session>(queryKeys.auth.sessionBootstrap());
+	if (previous && previous.user?.id !== user?.id) {
+		authService.resetAuthenticatedState(client, { restartMountedStores: user !== null });
+	}
+	if (!user) {
+		userStore.clearUser();
+		return;
+	}
+	if (hashKey([user]) !== hashKey([userStore.current])) await userStore.setUser(user);
+	migrateLegacyLocalStoragePreferences(user);
+}
+
+async function openSession({ client, signal }: { client: QueryClient; signal: AbortSignal }): Promise<Session> {
+	const loaded = await tryCatch(authService.getSessionBootstrap());
+	signal.throwIfAborted();
+	if (loaded.error === null) {
+		const { user, environments } = loaded.data;
+		const version = toAppVersionInformation(loaded.data.version);
+		await adoptUser(client, user);
+		client.setQueryData(queryKeys.system.appVersion(), version);
+		client.setQueryData(queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST), environments);
+		return { user, version };
+	}
+
+	// Only an explicit rejection signs the user out; transient check failures keep the known user.
+	const rejected = isAuthRejectionError(loaded.error) || isSessionCancelledError(loaded.error);
+	if (!rejected && userStore.current) throw loaded.error;
+
+	void client.prefetchQuery(publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID));
+	const version = await client.query({ ...appVersionQuery(), retry: false });
+	let user: User | null = null;
+	if (version.signInProvider) {
+		user = await authService.attemptSignIn('plugins');
+	} else if (version.enabledFeatures?.includes('autologin')) {
+		const config = await client.query(autoLoginConfigQuery());
+		if (config?.enabled) user = await client.query(autoLoginAttemptQuery());
+	}
+	signal.throwIfAborted();
+	await adoptUser(client, user);
+	return { user, version };
+}
 
 export function sessionBootstrapQuery() {
 	return queryOptions({
 		queryKey: queryKeys.auth.sessionBootstrap(),
-		queryFn: async () => {
-			const loaded = await authService.getSessionBootstrap();
-			return { ...loaded, version: toAppVersionInformation(loaded.version) };
-		}
+		queryFn: openSession,
+		gcTime: Infinity
 	});
 }
 

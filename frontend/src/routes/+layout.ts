@@ -3,7 +3,7 @@ import { page } from '$app/state';
 import { redirect } from '@sveltejs/kit';
 import type { QueryExecuteOptions, QueryKey } from '@tanstack/svelte-query';
 
-import { autoLoginAttemptQuery, autoLoginConfigQuery, sessionBootstrapQuery } from '#lib/query/auth.js';
+import { autoLoginConfigQuery, sessionBootstrapQuery } from '#lib/query/auth.js';
 import { queryClient } from '#lib/query/client.js';
 import { environmentListQuery } from '#lib/query/environments.js';
 import { podmanStatusQuery } from '#lib/query/podman.js';
@@ -13,7 +13,6 @@ import { mergedSettingsQuery, publicSettingsQuery } from '#lib/query/settings.js
 import { swarmStatusQuery } from '#lib/query/swarm.js';
 import { appVersionQuery } from '#lib/query/system.js';
 import { isSessionCancelledError } from '#lib/services/api-service.js';
-import { authService } from '#lib/services/auth-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
 import {
@@ -24,25 +23,20 @@ import {
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
-import type { SessionBootstrap } from '#lib/types/auth.js';
 import { type PodmanStatus } from '#lib/types/podman.js';
 import type { PermissionsManifest } from '#lib/types/role.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
 import { SWARM_STATUS_DEPENDENCY } from '#lib/types/ui/swarm.js';
-import type { User } from '#lib/types/user.js';
 import { isAuthRejectionError } from '#lib/utils/api.js';
 import { getAuthRedirectPath } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
 import { readableEnvironments } from '#lib/utils/environments.js';
 import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
-import { migrateLegacyLocalStoragePreferences, registerUserCacheSync } from '#lib/utils/user-preferences.js';
 
 import type { LayoutLoad } from './$types';
 
 export const ssr = false;
-
-let authenticatedUserId: string | null | undefined;
 
 // Navigations reuse root data for this long; a refresh of the page on screen always refetches.
 const ROOT_STALE_TIME = 30_000;
@@ -51,18 +45,7 @@ const SECONDARY_DISCOVERY_TIMEOUT = 1_500;
 let knownPodmanStatuses: Record<string, PodmanStatus> = {};
 let knownSwarmEnabled: boolean | undefined;
 let knownSwarmScope = '';
-// Query results last pushed into the stores, so a cached repeat never overwrites newer local or streamed state.
-let appliedUser: User | undefined;
-let seededBootstrap: SessionBootstrap | undefined;
 let rootRevalidated = false;
-
-registerUserCacheSync((updatedUser) => {
-	appliedUser = updatedUser;
-	queryClient.setQueryData(queryKeys.auth.currentUser(), updatedUser);
-	queryClient.setQueryData<SessionBootstrap>(queryKeys.auth.sessionBootstrap(), (previous) =>
-		previous ? { ...previous, user: updatedUser } : previous
-	);
-});
 
 function rootData<T, TKey extends QueryKey>(
 	options: QueryExecuteOptions<T, Error, T, T, TKey>,
@@ -113,23 +96,16 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	const navigating = url.href !== page.url.href;
 	const rootQuery = { staleTime: navigating || rootRevalidated ? ROOT_STALE_TIME : 0, retry: false as const };
 	if (!navigating) rootRevalidated = false;
-	const sessionResult = await tryCatch(rootData({ ...sessionBootstrapQuery(), ...rootQuery }, navigating));
-	// Only an explicit rejection signs the user out; transient check failures keep the known user.
-	const sessionRejected =
-		sessionResult.error !== null &&
-		(isAuthRejectionError(sessionResult.error) || isSessionCancelledError(sessionResult.error));
-	let signedOutSettingsRequest;
-	if (sessionRejected) {
-		// A rejected session must not be served from the cache by the next load.
-		queryClient.removeQueries({ queryKey: queryKeys.auth.sessionBootstrap() });
-		signedOutSettingsRequest = dataOrNull(
-			queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })
-		);
-	}
-	const bootstrap = sessionResult.data;
-	let user: User | null = bootstrap?.user ?? (sessionRejected ? null : userStore.current);
+	const signedIn = userStore.current !== null;
+	const session = await tryCatch(
+		rootData(
+			{ ...sessionBootstrapQuery(), ...rootQuery, staleTime: signedIn ? rootQuery.staleTime : 0 },
+			navigating && signedIn
+		)
+	);
+	const user = userStore.current;
 	const versionInformation =
-		bootstrap?.version ??
+		session.data?.version ??
 		(await dataOrNull(queryClient.query({ ...appVersionQuery(), ...rootQuery }))) ??
 		versionStore.current ??
 		toAppVersionInformation({});
@@ -137,33 +113,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	if (versionInformation.enabledFeatures?.includes('autologin')) {
 		autoLoginConfig = await dataOrNull(queryClient.query(autoLoginConfigQuery()));
 	}
-
-	if (!user && versionInformation.signInProvider) {
-		user = await authService.attemptSignIn('plugins');
-	} else if (autoLoginConfig?.enabled && !user) {
-		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));
-	}
-	if (sessionRejected && user)
-		queryClient.removeQueries({ queryKey: queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID) });
-
-	const nextAuthenticatedUserId = user?.id ?? null;
-	if (authenticatedUserId !== undefined && authenticatedUserId !== nextAuthenticatedUserId) {
-		authService.resetAuthenticatedState(queryClient, { restartMountedStores: user !== null });
-	}
-	authenticatedUserId = nextAuthenticatedUserId;
-	if (!user) {
-		userStore.clearUser();
-	} else if (user !== appliedUser || !userStore.current) {
-		await userStore.setUser(user);
-		migrateLegacyLocalStoragePreferences(user);
-	}
-	appliedUser = user ?? undefined;
-	if (bootstrap && bootstrap !== seededBootstrap) {
-		queryClient.setQueryData(queryKeys.auth.currentUser(), bootstrap.user);
-		queryClient.setQueryData(queryKeys.system.appVersion(), bootstrap.version);
-		queryClient.setQueryData(queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST), bootstrap.environments);
-	}
-	seededBootstrap = bootstrap ?? undefined;
 
 	// Only the auto-login account may keep its default password. The backend applies the same rule.
 	const usesAutoLogin =
@@ -178,7 +127,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	let permissionsManifestLoadFailed = false;
 	if (user) {
 		let environmentsRequest;
-		if (!bootstrap) {
+		if (session.error !== null || !queryClient.getQueryData(queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST))) {
 			environmentsRequest = tryCatch(
 				queryClient.query({ ...environmentListQuery(ALL_ENVIRONMENTS_REQUEST), ...rootQuery })
 			);
@@ -278,9 +227,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		permissionsManifest = loadedPermissionsManifest;
 		permissionsManifestLoadFailed = loadedPermissionsManifest === null;
 	} else {
-		settings =
-			(await signedOutSettingsRequest) ??
-			(await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })));
+		settings = await dataOrNull(queryClient.query(publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID)));
 	}
 
 	const redirectPath = getAuthRedirectPath(
@@ -295,8 +242,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	}
 
 	return {
-		// The store holds local account edits made since the cached user was fetched.
-		user: user && userStore.current,
+		user: userStore.current,
 		settings: settings?.values ?? null,
 		permissionsManifest,
 		permissionsManifestLoadFailed,

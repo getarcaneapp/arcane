@@ -21,11 +21,6 @@ let confirmed: User | undefined;
 const pending: Partial<UserPreferences>[] = [];
 let migratedUserId: string | null = null;
 let migratingUserId: string | null = null;
-let syncUserCache: ((user: User) => void) | null = null;
-
-export function registerUserCacheSync(fn: (user: User) => void): void {
-	syncUserCache = fn;
-}
 
 export interface PreferenceState<T> {
 	current: T;
@@ -54,7 +49,6 @@ export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<bo
 	pending.push(patch);
 	const optimistic: User = { ...current, preferences: mergePreferences(current.preferences, patch) };
 	void userStore.setUser(optimistic);
-	syncUserCache?.(optimistic);
 	// A save is dropped, store update included, once its user has signed out or another has signed in.
 	const signedIn = () => userStore.current?.id === current.id;
 	const save = saves.then(async (): Promise<boolean> => {
@@ -82,7 +76,6 @@ export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<bo
 			preferences: pending.reduce<UserPreferences>((acc, item) => mergePreferences(acc, item), saved.preferences ?? {})
 		};
 		await userStore.setUser(nextUser);
-		syncUserCache?.(nextUser);
 		return succeeded;
 	});
 	// One failed save must not stop the ones queued after it.
