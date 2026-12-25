@@ -50,8 +50,8 @@
 		instructions: false
 	});
 
-	let credentialToEdit: FederatedCredential | null = $state(null);
-	let newlyCreatedCredential: FederatedCredential | null = $state(null);
+	let credentialToEdit: FederatedCredential | null = $state.raw(null);
+	let newlyCreatedCredential: FederatedCredential | null = $state.raw(null);
 
 	const isLoading = $state({
 		creating: false,

@@ -31,7 +31,7 @@
 
 	let recoveryKey = $state('');
 	let verifying = $state(false);
-	let result = $state<SystemBackupRecoveryKeyCheck | null>(null);
+	let result = $state.raw<SystemBackupRecoveryKeyCheck | null>(null);
 	let session = 0;
 	const keyMissing = $derived(!recoveryKeyStored && !recoveryKey.trim());
 	const rejected = $derived(result?.repositories.filter((item) => item.status === 'invalid').length ?? 0);

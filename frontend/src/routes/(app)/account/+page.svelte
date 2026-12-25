@@ -70,7 +70,7 @@
 	);
 	const avatarMaxUploadSizeBytes = $derived(avatarUploadLimitBytes(avatarMaxUploadSizeMb));
 
-	let profileDraft = $state<{ userId: string; displayName: string; email: string } | null>(null);
+	let profileDraft = $state.raw<{ userId: string; displayName: string; email: string } | null>(null);
 	const activeProfileDraft = $derived.by(() => {
 		if (profileDraft?.userId === currentUser?.id) return profileDraft;
 		return null;

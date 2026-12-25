@@ -41,7 +41,7 @@
 	);
 	let managerAddressesInput = $state('');
 	const remoteAddrs = $derived(parseList(managerAddressesInput));
-	let targetDraft = $state<Record<string, SwarmJoinEnvironmentTarget> | null>(null);
+	let targetDraft = $state.raw<Record<string, SwarmJoinEnvironmentTarget> | null>(null);
 	const targets = $derived.by(() => {
 		if (targetDraft) return targetDraft;
 		if (!targetEnvironmentId || !candidates[0]) return {};
@@ -54,7 +54,7 @@
 			}
 		};
 	});
-	let results = $state<SwarmJoinEnvironmentResult[]>([]);
+	let results = $state.raw<SwarmJoinEnvironmentResult[]>([]);
 	let mutationError = $state('');
 	const errorMessage = $derived.by(() => {
 		if (mutationError) return mutationError;

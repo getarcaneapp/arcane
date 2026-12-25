@@ -74,11 +74,11 @@
 	const queryClient = useQueryClient();
 	const isLoading = $state({ removing: false, testing: false, upgrading: false, toggling: false });
 	let showUpgradeDialog = $state(false);
-	let selectedEnvironmentForUpgrade = $state<Environment | null>(null);
-	let selectedVersionInfoForUpgrade = $state<VersionInfo | null>(null);
+	let selectedEnvironmentForUpgrade = $state.raw<Environment | null>(null);
+	let selectedVersionInfoForUpgrade = $state.raw<VersionInfo | null>(null);
 	let easyJoinDialogOpen = $state(false);
 	let easyJoinSession = $state(0);
-	let easyJoinTarget = $state<Environment | null>(null);
+	let easyJoinTarget = $state.raw<Environment | null>(null);
 	const easyJoinCandidates = useEasyJoinCandidates();
 
 	// Same live stats stream and states as the dashboard environments table.

@@ -44,7 +44,7 @@
 	let clearToken = $state(false);
 	let clearSshKey = $state(false);
 	let clearSigningKey = $state(false);
-	let repositoryToEdit = $state<GitRepository | null>(null);
+	let repositoryToEdit = $state.raw<GitRepository | null>(null);
 	let isRefreshing = $state(false);
 	const repositoriesQuery = createQuery(() => ({
 		...gitRepositoryListQuery(pageState.requestOptions),

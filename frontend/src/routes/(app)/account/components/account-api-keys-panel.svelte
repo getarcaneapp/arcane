@@ -24,7 +24,7 @@
 	let showCreateKeyForm = $state(false);
 	let creatingKey = $state(false);
 	let deletingKeyId = $state<string | null>(null);
-	let createdKey = $state<ApiKeyCreatedDto | null>(null);
+	let createdKey = $state.raw<ApiKeyCreatedDto | null>(null);
 
 	async function refreshApiKeys() {
 		const refreshed = await apiKeysQuery.refetch();

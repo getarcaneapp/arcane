@@ -87,7 +87,7 @@
 	let isSyncing = $state(false);
 	let isRestartingTunnel = $state(false);
 	let isGeneratingToken = $state(false);
-	let generatedEnrollment = $state<DeploymentSnippet | null>(null);
+	let generatedEnrollment = $state.raw<DeploymentSnippet | null>(null);
 	let easyJoinDialogOpen = $state(false);
 	let easyJoinSession = $state(0);
 	let nameInputRef = $state<HTMLInputElement | null>(null);

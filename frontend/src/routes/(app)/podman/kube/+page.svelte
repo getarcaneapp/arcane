@@ -55,7 +55,7 @@
 		resultLines: string[];
 	};
 
-	let storedSelection = $state<EnvironmentSelection>({
+	let storedSelection = $state.raw<EnvironmentSelection>({
 		environmentId: '',
 		networks: [],
 		generateNames: [],

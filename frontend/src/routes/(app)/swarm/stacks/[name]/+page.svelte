@@ -49,8 +49,8 @@
 	let { data } = $props();
 
 	const queryClient = useQueryClient();
-	let servicesRequestOptions = $state(untrack(() => data.servicesRequestOptions));
-	let tasksRequestOptions = $state(untrack(() => data.tasksRequestOptions));
+	let servicesRequestOptions = $state.raw(untrack(() => data.servicesRequestOptions));
+	let tasksRequestOptions = $state.raw(untrack(() => data.tasksRequestOptions));
 
 	const stackQuery = createQuery(() => ({
 		...swarmStackQuery(data.envId, data.stackName),
@@ -69,7 +69,7 @@
 	const tasks = $derived(tasksQuery.data ?? data.tasks);
 
 	let selectedSourceFile = $state('compose');
-	let openSourceTabs = $state<string[]>(['compose']);
+	let openSourceTabs = $state.raw<string[]>(['compose']);
 	let sourceTreeWidth = $state<number | null>(null);
 	const sourceOpenTabs = $derived(openSourceTabs.length > 0 ? openSourceTabs : ['compose']);
 	const activeSourceTab = $derived(

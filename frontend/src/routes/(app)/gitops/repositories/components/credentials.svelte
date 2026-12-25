@@ -22,12 +22,12 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	const credentials = createQuery(() => gitCredentialsQuery);
-	let current = $state<GitCredential>();
+	let current = $state.raw<GitCredential>();
 	let open = $state(false);
 	let saving = $state(false);
 	let method = $state<GitCredential['authType']>('http');
 
-	let publicKey = $state<{ name: string; key: string }>();
+	let publicKey = $state.raw<{ name: string; key: string }>();
 	let publicKeyRequest = 0;
 
 	async function showPublicKey(item: GitCredential) {

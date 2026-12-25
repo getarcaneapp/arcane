@@ -61,17 +61,17 @@
 
 	let isLoading = $state(false);
 	let isAgentDialogOpen = $state(false);
-	let selectedNodeRef = $state<NodeRow | null>(null);
+	let selectedNodeRef = $state.raw<NodeRow | null>(null);
 	const selectedNode = $derived.by(() => {
 		const current = selectedNodeRef;
 		if (!current) return null;
 		return nodes.data.find((node) => node.id === current.id && node.environmentId === current.environmentId) ?? current;
 	});
 	let agentDeploymentError = $state('');
-	let agentDeployment = $state<SwarmNodeAgentDeployment | null>(null);
+	let agentDeployment = $state.raw<SwarmNodeAgentDeployment | null>(null);
 	let isAgentDeploymentLoading = $state(false);
 	let isAddLabelDialogOpen = $state(false);
-	let nodeToLabel = $state<NodeRow | null>(null);
+	let nodeToLabel = $state.raw<NodeRow | null>(null);
 
 	function statusVariant(state: string): 'green' | 'red' | 'amber' | 'gray' {
 		if (state === 'ready') return 'green';

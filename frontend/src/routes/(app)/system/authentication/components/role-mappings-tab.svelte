@@ -33,7 +33,7 @@
 	const oidcMappingsQuery = createQuery(() => oidcMappingListQuery());
 	const oidcMappings = $derived(oidcMappingsQuery.data ?? initialMappings);
 	let mappingSheetOpen = $state(false);
-	let editingMapping: OidcRoleMapping | null = $state(null);
+	let editingMapping: OidcRoleMapping | null = $state.raw(null);
 	let mappingSaving = $state(false);
 
 	function openCreateMapping() {
