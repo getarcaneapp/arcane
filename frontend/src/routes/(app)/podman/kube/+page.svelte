@@ -305,7 +305,6 @@
 					<ArcaneButton
 						action="base"
 						tone="outline"
-						size="sm"
 						icon={TerminalIcon}
 						customLabel={m.podman_kube_generate()}
 						disabled={loading.play || loading.down}

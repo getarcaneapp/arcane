@@ -4,7 +4,9 @@
 	import { toast } from 'svelte-sonner';
 
 	import GitRepositoryFormSheet from '#lib/components/sheets/git-repository-sheet.svelte';
+	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { ApiKeyIcon, GitBranchIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
@@ -24,6 +26,18 @@
 	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState(untrack(() => data.repositoryRequestOptions));
+	const tabItems: TabItem[] = [
+		{
+			value: 'repositories',
+			label: m.registries_repositories(),
+			icon: GitBranchIcon
+		},
+		{
+			value: 'credentials',
+			label: m.credentials(),
+			icon: ApiKeyIcon
+		}
+	];
 	let tab = $state('repositories');
 	let isRepositoryDialogOpen = $state(false);
 	let repositorySession = $state(0);
@@ -140,11 +154,9 @@
 	{#snippet mainContent()}
 		<Tabs.Root bind:value={tab}>
 			{#if hasShownPermission('git-repositories:read')}
-				<Tabs.List class="mb-4">
-					<Tabs.Trigger value="repositories">{m.registries_repositories()}</Tabs.Trigger><Tabs.Trigger value="credentials">
-						{m.credentials()}
-					</Tabs.Trigger>
-				</Tabs.List>
+				<div class="pb-6">
+					<TabBar items={tabItems} onValueChange={(value) => (tab = value)} />
+				</div>
 			{/if}
 			<Tabs.Content value="credentials"><Credentials /></Tabs.Content>
 			<Tabs.Content value="repositories">

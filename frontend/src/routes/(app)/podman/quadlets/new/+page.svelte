@@ -201,7 +201,7 @@
 						{@render nameField('inline')}
 					</div>
 				{:else}
-					<h1 class="text-base font-semibold">{m.podman_quadlet_install()}</h1>
+					<h1 class="text-sm font-semibold">{m.podman_quadlet_install()}</h1>
 				{/if}
 			</div>
 
@@ -268,7 +268,6 @@
 							<ArcaneButton
 								action="base"
 								tone="outline"
-								size="sm"
 								customLabel={m.guided_setup()}
 								disabled={submitting}
 								onclick={() => (setupOpen = true)}
@@ -283,7 +282,6 @@
 							<ArcaneButton
 								action="base"
 								tone="outline"
-								size="sm"
 								customLabel={m.common_use_template()}
 								disabled={submitting}
 								onclick={loadExample}
