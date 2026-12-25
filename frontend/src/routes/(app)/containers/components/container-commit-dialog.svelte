@@ -35,14 +35,14 @@
 	}: Props = $props();
 
 	const schema = z.object({
-		repository: z.string().optional().default(''),
-		tag: z.string().optional().default('latest'),
-		comment: z.string().optional().default(''),
-		author: z.string().optional().default(''),
-		noPause: z.boolean().optional().default(false)
+		repository: z.string().trim(),
+		tag: z.string().trim(),
+		comment: z.string().trim(),
+		author: z.string().trim(),
+		noPause: z.boolean()
 	});
 
-	const form = createForm<typeof schema>(schema, {
+	const form = createForm(schema, {
 		repository: '',
 		tag: 'latest',
 		comment: '',
@@ -68,10 +68,10 @@
 				containerService.commitContainer(
 					containerId,
 					{
-						repository: data.repository.trim() || undefined,
-						tag: data.tag?.trim() || undefined,
-						comment: data.comment.trim() || undefined,
-						author: data.author.trim() || undefined,
+						repository: data.repository || undefined,
+						tag: data.tag || undefined,
+						comment: data.comment || undefined,
+						author: data.author || undefined,
 						noPause: data.noPause
 					},
 					environmentId

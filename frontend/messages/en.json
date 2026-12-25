@@ -5477,5 +5477,12 @@
   "volume_backups_empty_description": "Back up this volume to keep a copy of its data.",
   "federated_credential_subject_too_broad": "A glob pattern cannot be only *",
   "http_url_invalid": "Enter a full URL that starts with http:// or https://.",
-  "https_url_invalid": "Enter a full URL that starts with https://."
+  "https_url_invalid": "Enter a full URL that starts with https://.",
+  "auth_credentials_required": "Please enter both username and password",
+  "swarm_cluster_join_required_error": "Remote address and join token are required",
+  "first_login_error_mismatch": "Passwords do not match",
+  "first_login_error_failed": "Failed to change password",
+  "invalid_cidr": "Use CIDR notation, such as 172.20.0.0/16 or fd00::/64.",
+  "invalid_ip_address": "Enter a valid IPv4 or IPv6 address.",
+  "invalid_ipv4_address": "Enter a valid IPv4 address."
 }

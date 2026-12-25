@@ -9,7 +9,7 @@ import {
 } from './container-form-state.js';
 
 export function useContainerForm(initialValues: ContainerFormValues, initialRows: ContainerFormRows) {
-	const form = createForm<typeof containerFormSchema>(containerFormSchema, initialValues);
+	const form = createForm(containerFormSchema, initialValues);
 	const initialRowsSnapshot = JSON.stringify(initialRows);
 	let rows = $state(initialRows);
 	const hasChanges = $derived(hasContainerFormChanges(form.inputs, initialValues, rows, initialRowsSnapshot));

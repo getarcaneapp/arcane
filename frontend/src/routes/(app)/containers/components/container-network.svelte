@@ -2,6 +2,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { PortBadge } from '#lib/components/badges/index.js';
@@ -19,6 +20,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getCustomHostname } from '#lib/utils/docker.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	interface Props {
@@ -34,9 +36,16 @@
 	const canConnect = $derived(hasPermission('networks:connect', envId));
 	const canDisconnect = $derived(hasPermission('networks:disconnect', envId));
 
-	let connectNetwork = $state('');
-	let connectAliases = $state('');
-	let connectIp = $state('');
+	const connectSchema = z.object({
+		network: z.string().min(1, m.common_select_option()),
+		aliases: z.string(),
+		ipv4Address: z
+			.string()
+			.trim()
+			.pipe(z.union([z.literal(''), z.ipv4(m.invalid_ipv4_address())]))
+	});
+	const connectForm = createForm(connectSchema, { network: '', aliases: '', ipv4Address: '' });
+	const networkChosen = $derived(connectSchema.shape.network.safeParse(connectForm.inputs.network.value).success);
 	let connectPending = $state(false);
 	const disconnectPending = $state<Record<string, boolean>>({});
 
@@ -61,24 +70,22 @@
 		await refreshAll();
 	}
 
-	async function connectToNetwork() {
-		const aliases = connectAliases
+	async function connectToNetwork(data: z.infer<typeof connectSchema>) {
+		const aliases = data.aliases
 			.split(',')
 			.map((alias) => alias.trim())
 			.filter(Boolean);
 		await networkService.connectContainer(
-			connectNetwork,
+			data.network,
 			{
 				containerId: container.id,
 				aliases: aliases.length > 0 ? aliases : undefined,
-				ipv4Address: connectIp.trim() || undefined
+				ipv4Address: data.ipv4Address || undefined
 			},
 			envId
 		);
 		toast.success(m.network_connect_success());
-		connectNetwork = '';
-		connectAliases = '';
-		connectIp = '';
+		connectForm.reset();
 		await refreshContainer(envId, container.id);
 	}
 
@@ -96,10 +103,11 @@
 	}
 
 	async function handleConnect() {
-		if (!connectNetwork) return;
+		const data = connectForm.validate();
+		if (!data) return;
 		connectPending = true;
 		try {
-			const connected = await tryCatch(connectToNetwork());
+			const connected = await tryCatch(connectToNetwork(data));
 			await handleApiResultWithCallbacks({ result: connected, message: m.network_connect_failed() });
 		} finally {
 			connectPending = false;
@@ -242,7 +250,7 @@
 					<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
 						<SearchableSelect
 							items={connectableNetworks}
-							bind:value={connectNetwork}
+							bind:value={connectForm.inputs.network.value}
 							showCheckboxes={false}
 							disabled={connectPending}
 							class="min-w-44 flex-1"
@@ -250,7 +258,7 @@
 						<Input
 							type="text"
 							placeholder={m.containers_aliases()}
-							bind:value={connectAliases}
+							bind:value={connectForm.inputs.aliases.value}
 							disabled={connectPending}
 							mono
 							class="flex-1"
@@ -259,7 +267,8 @@
 						<Input
 							type="text"
 							placeholder={m.static_ip()}
-							bind:value={connectIp}
+							bind:value={connectForm.inputs.ipv4Address.value}
+							aria-invalid={!!connectForm.inputs.ipv4Address.error}
 							disabled={connectPending}
 							mono
 							class="flex-1"
@@ -269,11 +278,14 @@
 							tone="outline"
 							customLabel={m.common_connect()}
 							loading={connectPending}
-							disabled={connectPending || !connectNetwork}
+							disabled={connectPending || !networkChosen}
 							onclick={handleConnect}
 							class="shrink-0"
 						/>
 					</div>
+					{#if connectForm.inputs.ipv4Address.error}
+						<p class="text-xs text-destructive">{connectForm.inputs.ipv4Address.error}</p>
+					{/if}
 				</div>
 			{/if}
 

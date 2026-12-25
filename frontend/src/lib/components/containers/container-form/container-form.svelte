@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
@@ -115,12 +115,25 @@
 		imageSuggestions = [];
 	}
 
-	function handleSubmit() {
+	async function handleSubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		// A number input reports text such as "1e" as empty, so the schema can't reject it. The browser can.
+		const numberInputs = event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="number"]');
+		const unreadable = [...numberInputs].find((input) => input.validity.badInput);
+		if (unreadable) {
+			selectedTab = 'advanced';
+			await tick();
+			unreadable.reportValidity();
+			return;
+		}
+
 		onSubmit();
 		if (inputs.name.error || inputs.image.error) {
 			selectedTab = 'general';
 		} else if (inputs.hostname.error) {
 			selectedTab = 'networks';
+		} else if (Object.values(inputs).some((input) => input.error)) {
+			// Every other field that can fail validation is on this tab.
+			selectedTab = 'advanced';
 		}
 	}
 
@@ -171,7 +184,7 @@
 	</div>
 {/snippet}
 
-<form class="flex min-h-0 flex-col" onsubmit={preventDefault(handleSubmit)}>
+<form class="flex min-h-0 flex-col" onsubmit={preventDefault(handleSubmit)} novalidate>
 	<Tabs.Root value={selectedTab} class="flex min-h-0 flex-1 flex-col">
 		<TabBar items={tabItems} onValueChange={(value) => (selectedTab = value)} />
 
@@ -357,6 +370,7 @@
 								label={m.restart_policy_label()}
 								options={restartPolicies}
 								placeholder={m.container_select_restart_policy()}
+								error={inputs.restartPolicy.error}
 								disabled={submitting}
 							/>
 							{#if inputs.restartPolicy.value === 'on-failure'}
@@ -401,6 +415,7 @@
 								bind:value={inputs.healthMode.value}
 								label={m.common_mode()}
 								options={healthModes}
+								error={inputs.healthMode.error}
 								disabled={submitting}
 							/>
 							{#if inputs.healthMode.value === 'custom'}
