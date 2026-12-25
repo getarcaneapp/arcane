@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { reportDirectory } from '../utils/report';
+import { baseURL, reportDirectory } from '../utils/report';
 
 export default async function dockerBrowserSetup(project: TestProject) {
 	if (
@@ -55,21 +55,38 @@ export default async function dockerBrowserSetup(project: TestProject) {
 				'--network',
 				'bridge',
 				'--publish',
-				'127.0.0.1::3000',
+				'127.0.0.1::4444',
+				'--add-host',
+				'host.docker.internal:host-gateway',
 				`${imageRepository}:v${version}-noble`,
 				'npx',
 				'-y',
 				`playwright@${version}`,
 				'run-server',
 				'--port',
-				'3000',
+				'4444',
 				'--host',
 				'0.0.0.0'
 			],
 			{ encoding: 'utf8', timeout: 120_000 }
 		);
 		created = true;
-		const address = execFileSync('docker', ['port', name, '3000/tcp'], {
+		const appPort = new URL(baseURL).port || '80';
+		execFileSync('docker', [
+			'exec',
+			'-d',
+			name,
+			'node',
+			'-e',
+			`const net = require('node:net');
+			net.createServer((client) => {
+				const app = net.connect(${appPort}, 'host.docker.internal');
+				client.pipe(app).pipe(client);
+				client.on('error', () => app.destroy());
+				app.on('error', () => client.destroy());
+			}).listen(${appPort}, 'localhost');`
+		]);
+		const address = execFileSync('docker', ['port', name, '4444/tcp'], {
 			encoding: 'utf8'
 		}).trim();
 		expect(address).toMatch(/^127\.0\.0\.1:\d+$/);

@@ -77,9 +77,7 @@ export function formatPageErrors(pageErrors: PageErrorRecord[]): string {
 }
 
 const endpoint = inject('browserEndpoint');
-const browser = await (endpoint
-	? chromium.connect(endpoint, { exposeNetwork: '<loopback>' })
-	: chromium.launch());
+const browser = await (endpoint ? chromium.connect(endpoint) : chromium.launch());
 afterAll(() => browser.close());
 
 export const test = base.extend<TestFixtures>({

@@ -6,9 +6,7 @@ import { authStateFile, baseURL } from '../utils/report';
 export default async function gitopsSetup(project: TestProject) {
 	if (!project.vitest.projects.some((candidate) => candidate.name.startsWith('chromium'))) return;
 	const endpoint = project.getProvidedContext().browserEndpoint;
-	const browser = await (endpoint
-		? chromium.connect(endpoint, { exposeNetwork: '<loopback>' })
-		: chromium.launch());
+	const browser = await (endpoint ? chromium.connect(endpoint) : chromium.launch());
 	try {
 		const page = await browser.newPage({ baseURL, storageState: authStateFile });
 		const response = await page.request.post('/api/playwright/gitops', {
