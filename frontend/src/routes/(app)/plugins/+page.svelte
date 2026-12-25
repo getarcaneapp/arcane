@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { PersistedState } from 'runed';
@@ -81,7 +81,7 @@
 				client.invalidateQueries({ queryKey })
 			)
 		);
-		await invalidateAll();
+		await refreshAll();
 	}
 
 	function uninstall(plugin: PluginInfo, environment: { id: string; name: string }) {
