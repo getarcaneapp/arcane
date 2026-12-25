@@ -107,7 +107,7 @@
 	let selectedActionType = $state<WebhookActionType>(initial?.actionType ?? 'update');
 	let pickedTargetId = $state('');
 	let targetMode = $state<WebhookTargetMode>(initial?.targetMode || 'selected');
-	let resourceIds = $state<string[]>(
+	let resourceIds = $state.raw<string[]>(
 		initial?.resourceIds?.length ? [...initial.resourceIds] : [initial?.targetId ?? ''].filter(Boolean)
 	);
 	let repositoryId = $state(initial?.repositoryId ?? '');

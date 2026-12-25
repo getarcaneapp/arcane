@@ -93,7 +93,7 @@
 		refreshError: unknown;
 	} = $props();
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	const canUploadBackups = $derived(hasPermission('system-backups:upload', GLOBAL_SCOPE));
 	const canDeleteBackups = $derived(hasPermission('system-backups:delete', GLOBAL_SCOPE));
 	const canRestoreBackups = $derived(isGlobalAdmin());

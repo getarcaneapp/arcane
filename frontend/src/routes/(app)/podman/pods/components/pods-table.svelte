@@ -47,7 +47,7 @@
 
 	const lifecycleActions: PodmanPodAction[] = ['start', 'stop', 'restart', 'pause', 'unpause', 'kill'];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	const columns = $derived([
 		...environmentColumns<PodRow>(),

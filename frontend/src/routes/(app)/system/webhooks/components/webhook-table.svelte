@@ -42,7 +42,7 @@
 	const queryClient = useQueryClient();
 
 	const isLoading = $state({ removing: false, toggling: false });
-	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
+	let mobileFieldVisibility = $state.raw<MobileFieldVisibility>({});
 
 	function formatDate(dateString?: string): string {
 		if (!dateString) return '-';

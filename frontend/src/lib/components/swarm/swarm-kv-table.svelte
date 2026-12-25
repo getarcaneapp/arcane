@@ -44,7 +44,7 @@
 	type KvPage = EnvironmentPage<Paginated<T>>;
 
 	let isDeleting = $state(false);
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	const queryClient = useQueryClient();
 

@@ -34,7 +34,7 @@
 
 	const archiveSuffixes = ['.arcane.tar.gz', '.tar.gz', '.tgz'];
 
-	let file = $state<File | null>(null);
+	let file = $state.raw<File | null>(null);
 	let nameOverride = $state<string | null>(null);
 	let start = $state(false);
 	let importing = $state(false);

@@ -94,7 +94,7 @@
 			defaultVisible: false
 		}
 	];
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	let testingId = $state<string | null>(null);
 
 	async function testDestination(destination: S3Destination) {

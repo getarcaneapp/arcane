@@ -48,7 +48,7 @@
 		{ id: 'desiredState', label: m.swarm_desired_state(), defaultVisible: false }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet StateCell({ value }: { value: unknown })}

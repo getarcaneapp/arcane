@@ -75,11 +75,11 @@
 			return 'all';
 		})
 	);
-	let selectedEnvIds = $state<string[]>(untrack(() => [...(providerToEdit?.environmentIds ?? [])]));
+	let selectedEnvIds = $state.raw<string[]>(untrack(() => [...(providerToEdit?.environmentIds ?? [])]));
 	let scopeError = $state<string | null>(null);
 	let nameError = $state<string | null>(null);
 	let pathError = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
+	let fieldErrors = $state.raw<Record<string, string>>({});
 	let testRun = 0;
 	let testing = $state(false);
 	let testResult = $state.raw<ProviderTestResult | null>(null);

@@ -35,7 +35,7 @@
 	const optionsError = $derived(
 		optionsQuery.error && !optionsQuery.isFetching ? extractApiErrorMessage(optionsQuery.error) : null
 	);
-	let checkedOverrides = $state<Record<string, boolean>>({});
+	let checkedOverrides = $state.raw<Record<string, boolean>>({});
 	let stopOverride = $state<boolean | null>(null);
 	let exporting = $state(false);
 

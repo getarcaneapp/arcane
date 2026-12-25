@@ -41,7 +41,7 @@
 	} = $props();
 
 	let requestOptions = $state.raw<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
-	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
+	let mobileFieldVisibility = $state.raw<MobileFieldVisibility>({});
 
 	const canMutateVariables = $derived(hasVariableMutatePermission());
 
