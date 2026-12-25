@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import {
@@ -18,6 +19,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { quadletResourcesQuery } from '#lib/query/podman.js';
+	import { portText } from '#lib/utils/port-schema.js';
 
 	let {
 		open = $bindable(false),
@@ -59,30 +61,30 @@
 			}
 		];
 	}
-	const invalid = $derived(
-		rows.ports.some(
-			({ containerPort, hostPort }) =>
-				!containerPort ||
-				[containerPort, hostPort].some(
-					(port) => port !== '' && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
-				)
-		) ||
-			rows.volumes.some(
-				(row) =>
-					!row.source.trim() ||
-					!row.target.startsWith('/') ||
-					(row.kind === 'volume' && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(row.source))
-			) ||
-			rows.env.some((row) => !/^\w+$/.test(row.key.trim()))
-	);
+	const setupSchema = z.object({
+		image: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.image_is_required() }),
+		ports: z.array(z.object({ hostPort: portText(1), containerPort: portText(1).min(1) })),
+		volumes: z.array(
+			z
+				.object({ kind: z.enum(['bind', 'volume', 'mount']), source: z.string(), target: z.string().startsWith('/') })
+				.refine((row) => row.source.trim() && (row.kind !== 'volume' || /^[a-zA-Z0-9][\w.-]*$/.test(row.source)))
+		),
+		env: z.array(z.object({ key: z.string().trim().regex(/^\w+$/) }))
+	});
+	const validation = $derived(setupSchema.safeParse({ image, ...rows }));
+	const hasInvalidRows = $derived(!!validation.error?.issues.some((issue) => issue.path[0] !== 'image'));
 	const preview = $derived.by(() => {
 		const entries = ['[Container]', `Image=${image.trim()}`];
 		if (name.trim()) entries.push(`ContainerName=${name.trim()}`);
 		for (const { hostIp, hostPort, containerPort, protocol } of rows.ports) {
 			const ip = hostIp.trim();
 			const address = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
-			const host = address ? `${address}:${hostPort}:` : hostPort && `${hostPort}:`;
-			entries.push(`PublishPort=${host}${containerPort}/${protocol}`);
+			const published = hostPort.trim();
+			const host = address ? `${address}:${published}:` : published && `${published}:`;
+			entries.push(`PublishPort=${host}${containerPort.trim()}/${protocol}`);
 		}
 		for (const bind of buildBinds(rows)) entries.push(`Volume=${bind}`);
 		for (const variable of buildEnv(rows)) entries.push(`Environment=${JSON.stringify(variable)}`);
@@ -148,7 +150,7 @@
 			<pre class="max-h-96 overflow-auto rounded-md bg-muted p-4 font-mono text-xs break-all whitespace-pre-wrap">{
 				preview
 			}</pre>
-			{#if invalid}<p role="alert" class="text-sm text-destructive">{m.invalid_setup_line()}</p>{/if}
+			{#if hasInvalidRows}<p role="alert" class="text-sm text-destructive">{m.invalid_setup_line()}</p>{/if}
 		</div>
 	</div>
 	{#snippet footer()}
@@ -156,7 +158,7 @@
 		<ArcaneButton
 			action="base"
 			customLabel={m.apply()}
-			disabled={!image.trim() || invalid}
+			disabled={!validation.success}
 			onclick={() => {
 				open = false;
 				onApply(preview);

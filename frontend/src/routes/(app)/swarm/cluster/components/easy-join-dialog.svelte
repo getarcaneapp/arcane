@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy } from 'svelte';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -40,7 +41,6 @@
 		)
 	);
 	let managerAddressesInput = $state('');
-	const remoteAddrs = $derived(parseList(managerAddressesInput));
 	let targetDraft = $state.raw<Record<string, SwarmJoinEnvironmentTarget> | null>(null);
 	const targets = $derived.by(() => {
 		if (targetDraft) return targetDraft;
@@ -54,6 +54,24 @@
 			}
 		};
 	});
+	const joinSchema = z.object({
+		remoteAddrs: z.string().transform(parseList),
+		targets: z
+			.array(
+				z.object({
+					environmentId: z.string(),
+					role: z.enum(['worker', 'manager']),
+					availability: z.enum(['active', 'pause', 'drain']).optional(),
+					listenAddr: z.string().trim().optional(),
+					advertiseAddr: z.string().trim().optional(),
+					dataPathAddr: z.string().trim().optional()
+				})
+			)
+			.min(1, { error: () => m.swarm_easy_join_targets_required() })
+	});
+	const validation = $derived(
+		joinSchema.safeParse({ remoteAddrs: managerAddressesInput, targets: Object.values(targets) })
+	);
 	let results = $state.raw<SwarmJoinEnvironmentResult[]>([]);
 	let mutationError = $state('');
 	const errorMessage = $derived.by(() => {
@@ -93,18 +111,11 @@
 
 	async function joinSelected() {
 		const environmentId = managerEnvironmentId;
-		if (!environmentId) return;
-		const selectedTargets = Object.values(targets);
-		if (selectedTargets.length === 0) {
-			mutationError = m.swarm_easy_join_targets_required();
-			return;
-		}
+		if (!environmentId || !validation.success) return;
 		isJoining = true;
 		mutationError = '';
 		results = [];
-		const result = await tryCatch(
-			swarmService.joinEnvironments({ remoteAddrs, targets: selectedTargets }, environmentId)
-		);
+		const result = await tryCatch(swarmService.joinEnvironments(validation.data, environmentId));
 		if (destroyed || environmentId !== managerEnvironmentId) {
 			isJoining = false;
 			return;
@@ -286,7 +297,7 @@
 				customLabel={m.swarm_easy_join_action()}
 				onclick={joinSelected}
 				loading={isLoading}
-				disabled={isLoading || Object.keys(targets).length === 0}
+				disabled={isLoading || !validation.success}
 			/>
 		</div>
 	</div>

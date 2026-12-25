@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { analyzeQuadlet } from '#lib/components/code-editor/analysis/quadlet.js';
@@ -87,11 +88,18 @@
 
 	const fileName = $derived(`${baseName.trim()}.${quadletType}`);
 	const analysis = $derived(analyzeQuadlet(content, quadletType));
+	const installSchema = z.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.name_before_install() }),
+		content: z.string().refine((value) => value.trim() !== '', { error: () => m.common_required() }),
+		app: z.string().trim()
+	});
+	const validation = $derived(installSchema.safeParse({ name: baseName, content, app }));
+	const nameError = $derived(validation.error?.issues.find((issue) => issue.path[0] === 'name')?.message);
 	const canSubmit = $derived(
-		!!baseName.trim() &&
-			!!content.trim() &&
-			!submitting &&
-			!analysis.diagnostics.some((issue) => issue.severity === 'error')
+		validation.success && !submitting && !analysis.diagnostics.some((issue) => issue.severity === 'error')
 	);
 
 	function replaceDraft(next: QuadletType, draft: string, companion?: { name: string; content: string }) {
@@ -132,6 +140,8 @@
 	}
 
 	async function handleSubmit(start: boolean) {
+		if (!validation.success) return;
+		const values = validation.data;
 		const installEnvironmentId = environmentId;
 		const installFileName = fileName;
 		const extraFiles = quadletWorkspaceFiles(workspace);
@@ -141,9 +151,9 @@
 				podmanService.installQuadlet(
 					{
 						name: installFileName,
-						content,
+						content: values.content,
 						extraFiles: extraFiles.length > 0 ? extraFiles : undefined,
-						app: appsSupported && app.trim() ? app.trim() : undefined
+						app: (appsSupported && values.app) || undefined
 					},
 					installEnvironmentId
 				)
@@ -299,7 +309,7 @@
 								onclick={loadExample}
 							/>
 						{/if}
-						{#if !baseName.trim()}<span class="text-xs text-muted-foreground">{m.name_before_install()}</span>{/if}
+						{#if nameError}<span class="text-xs text-muted-foreground">{nameError}</span>{/if}
 						{#if appsSupported}
 							<div class="flex items-center gap-2">
 								<Label for="quadlet-app" weight="normal" class="shrink-0" title={m.podman_quadlet_app_description()}>

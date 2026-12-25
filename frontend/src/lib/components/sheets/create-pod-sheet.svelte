@@ -3,8 +3,8 @@
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
-	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
-	import PortMappingEditor, { type PortMappingRow } from '#lib/components/form/port-mapping-editor.svelte';
+	import KeyValueEditor from '#lib/components/form/key-value-editor.svelte';
+	import PortMappingEditor from '#lib/components/form/port-mapping-editor.svelte';
 	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
@@ -15,15 +15,11 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type {
-		PodCreateRequest,
-		PodDeviceLimit,
-		PodmanPodExitPolicy,
-		PodmanPodRestartPolicy
-	} from '#lib/types/podman.js';
+	import type { PodCreateRequest } from '#lib/types/podman.js';
 	import { applyApiFieldError } from '#lib/utils/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
+	import { portText } from '#lib/utils/port-schema.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
 	type CreatePodFormProps = {
@@ -33,12 +29,6 @@
 		isLoading: boolean;
 	};
 
-	type NetworkRow = { name: string; aliases: string; staticIps: string; staticMac: string; interfaceName: string };
-	type HostRow = { host: string; ip: string };
-	type DeviceRow = { device: string };
-	type VolumeRow = { source: string; destination: string; options: string };
-	type DeviceLimitRow = { device: string; value: string };
-
 	let { open = $bindable(false), environments, onSubmit, isLoading }: CreatePodFormProps = $props();
 
 	let pickedEnvironmentId = $derived.by(() => {
@@ -47,70 +37,121 @@
 	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'podman-pods:create', environments));
 
-	const optionalNumber = z
-		.string()
-		.trim()
-		.refine((value) => Number.isFinite(Number(value)) && Number(value) >= 0, m.podman_pod_invalid_number());
-	const optionalInteger = z
-		.string()
-		.trim()
-		.refine((value) => Number.isSafeInteger(Number(value)) && Number(value) >= 0, m.non_negative_integer());
+	const text = z.string().trim();
+	const optionalNumber = text.refine(
+		(value) => value === '' || (Number.isFinite(Number(value)) && Number(value) >= 0),
+		{
+			error: () => m.podman_pod_invalid_number()
+		}
+	);
+	const isOptionalInteger = (value: string) =>
+		value === '' || (Number.isSafeInteger(Number(value)) && Number(value) >= 0);
+	const nonNegativeInteger = { error: () => m.non_negative_integer() };
 
-	const formSchema = z.object({
-		name: z
-			.string()
-			.trim()
-			.min(1, m.common_field_required({ field: m.common_name() })),
-		hostname: z.string(),
-		exitPolicy: z.string(),
-		restartPolicy: z.string(),
-		restartRetries: optionalInteger,
-		noInfra: z.boolean(),
-		infraImage: z.string(),
-		infraCommand: z.string(),
-		infraName: z.string(),
-		infraConmonPidFile: z.string(),
-		sharedNamespaces: z.string(),
-		shareParent: z.boolean(),
-		pid: z.string(),
-		ipc: z.string(),
-		uts: z.string(),
-		userns: z.string(),
-		uidMap: z.string(),
-		gidMap: z.string(),
-		securityOpt: z.string(),
-		networkMode: z.string(),
-		networkPath: z.string(),
-		networkOptions: z.string(),
-		dnsServers: z.string(),
-		dnsSearch: z.string(),
-		dnsOptions: z.string(),
-		noResolvConf: z.boolean(),
-		noHosts: z.boolean(),
-		noHostname: z.boolean(),
-		hostsFile: z.string(),
-		cgroupParent: z.string(),
-		cpus: optionalNumber,
-		cpuShares: optionalInteger,
-		cpusetCpus: z.string(),
-		cpusetMems: z.string(),
-		memory: z.string(),
-		memorySwap: z.string(),
-		blkioWeight: z
-			.string()
-			.refine(
-				(value) => value === '' || (Number.isInteger(Number(value)) && Number(value) >= 10 && Number(value) <= 1000),
-				m.podman_pod_invalid_blkio_weight()
+	const filled = (...values: string[]) => values.some(Boolean);
+	const incompleteRow = { error: () => m.podman_pod_invalid_rows() };
+	const keyValueRows = z.array(z.object({ key: text, value: text }));
+	const deviceLimitRows = z.array(
+		z
+			.object({ device: text, value: text })
+			.refine((row) => !filled(row.device, row.value) || (row.device && row.value), incompleteRow)
+	);
+
+	const formSchema = z
+		.object({
+			name: text.min(1, { error: () => m.common_field_required({ field: m.common_name() }) }),
+			hostname: text,
+			labels: keyValueRows,
+			exitPolicy: z.enum(['default', 'continue', 'stop']),
+			restartPolicy: z.enum(['default', 'no', 'always', 'on-failure', 'unless-stopped']),
+			restartRetries: text,
+			noInfra: z.boolean(),
+			infraImage: text,
+			infraCommand: text,
+			infraName: text,
+			infraConmonPidFile: text,
+			sharedNamespaces: text,
+			shareParent: z.boolean(),
+			pid: text,
+			ipc: text,
+			uts: text,
+			userns: text,
+			uidMap: text,
+			gidMap: text,
+			securityOpt: text,
+			sysctl: keyValueRows,
+			networkMode: z.enum(['default', 'bridge', 'host', 'none', 'private', 'slirp4netns', 'pasta', 'path']),
+			networkPath: text,
+			networkOptions: text,
+			networks: z.array(
+				z
+					.object({ name: text, aliases: text, staticIps: text, staticMac: text, interfaceName: text })
+					.refine(
+						(row) => row.name || !filled(row.aliases, row.staticIps, row.staticMac, row.interfaceName),
+						incompleteRow
+					)
 			),
-		gpus: z.string(),
-		volumesFrom: z.string(),
-		shmSize: z.string(),
-		shmSizeSystemd: z.string()
-	});
+			portMappings: z.array(
+				z
+					.object({
+						hostIp: text,
+						// Podman picks the host port when it is 0 or missing.
+						hostPort: portText(0),
+						containerPort: portText(1),
+						protocol: z.enum(['tcp', 'udp'])
+					})
+					.refine((row) => row.containerPort || !filled(row.hostPort, row.hostIp), incompleteRow)
+			),
+			dnsServers: text,
+			dnsSearch: text,
+			dnsOptions: text,
+			noResolvConf: z.boolean(),
+			addHosts: z.array(
+				z
+					.object({ host: text, ip: text })
+					.refine((row) => !filled(row.host, row.ip) || (row.host && row.ip), incompleteRow)
+			),
+			noHosts: z.boolean(),
+			noHostname: z.boolean(),
+			hostsFile: text,
+			cgroupParent: text,
+			cpus: optionalNumber,
+			cpuShares: text.refine(isOptionalInteger, nonNegativeInteger),
+			cpusetCpus: text,
+			cpusetMems: text,
+			memory: text,
+			memorySwap: text,
+			blkioWeight: text.refine((value) => value === '' || z.int().min(10).max(1000).safeParse(Number(value)).success, {
+				error: () => m.podman_pod_invalid_blkio_weight()
+			}),
+			blkioWeightDevices: deviceLimitRows,
+			deviceReadBps: deviceLimitRows,
+			deviceWriteBps: deviceLimitRows,
+			devices: z.array(z.object({ device: text })),
+			gpus: text,
+			volumes: z.array(
+				z
+					.object({ source: text, destination: text, options: text })
+					.refine(
+						(row) => !filled(row.source, row.destination, row.options) || (row.source && row.destination),
+						incompleteRow
+					)
+			),
+			volumesFrom: text,
+			shmSize: text,
+			shmSizeSystemd: text
+		})
+		.refine((data) => data.restartPolicy !== 'on-failure' || isOptionalInteger(data.restartRetries), {
+			path: ['restartRetries'],
+			...nonNegativeInteger
+		});
 
-	const defaults: z.infer<typeof formSchema> = {
+	type PodFormValues = z.infer<typeof formSchema>;
+
+	const defaults: PodFormValues = {
 		name: '',
 		hostname: '',
+		labels: [],
 		exitPolicy: 'default',
 		restartPolicy: 'default',
 		restartRetries: '',
@@ -128,13 +169,17 @@
 		uidMap: '',
 		gidMap: '',
 		securityOpt: '',
+		sysctl: [],
 		networkMode: 'default',
 		networkPath: '',
 		networkOptions: '',
+		networks: [],
+		portMappings: [],
 		dnsServers: '',
 		dnsSearch: '',
 		dnsOptions: '',
 		noResolvConf: false,
+		addHosts: [],
 		noHosts: false,
 		noHostname: false,
 		hostsFile: '',
@@ -146,39 +191,20 @@
 		memory: '',
 		memorySwap: '',
 		blkioWeight: '',
+		blkioWeightDevices: [],
+		deviceReadBps: [],
+		deviceWriteBps: [],
+		devices: [],
 		gpus: '',
+		volumes: [],
 		volumesFrom: '',
 		shmSize: '',
 		shmSizeSystemd: ''
 	};
 
-	function emptyRows() {
-		return {
-			labels: [] as KeyValueRow[],
-			sysctls: [] as KeyValueRow[],
-			ports: [] as PortMappingRow[],
-			networks: [] as NetworkRow[],
-			hosts: [] as HostRow[],
-			devices: [] as DeviceRow[],
-			volumes: [] as VolumeRow[],
-			weightDevices: [] as DeviceLimitRow[],
-			readBps: [] as DeviceLimitRow[],
-			writeBps: [] as DeviceLimitRow[]
-		};
-	}
-
-	let submitted = $derived.by(() => {
-		void open;
-		return false;
-	});
-	const rows = $derived.by(() => {
-		void open;
-		const draft = $state(emptyRows());
-		return draft;
-	});
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, { ...defaults });
+		return createForm(formSchema, defaults);
 	});
 	const inputs = $derived(form.inputs);
 
@@ -205,59 +231,61 @@
 		{ value: 'path', label: m.podman_pod_network_mode_path() }
 	];
 
-	const filled = (...values: string[]) => values.some((value) => value.trim() !== '');
-	const deviceLimitInvalid = (limits: DeviceLimitRow[]) =>
-		limits.some((row) => filled(row.device, row.value) && !(row.device.trim() && row.value.trim()));
-	const portsInvalid = $derived(
-		rows.ports.some((row) => filled(row.hostPort, row.containerPort, row.hostIp) && !(Number(row.containerPort) > 0))
-	);
-	const networksInvalid = $derived(
-		rows.networks.some(
-			(row) => filled(row.aliases, row.staticIps, row.staticMac, row.interfaceName) && !row.name.trim()
-		)
-	);
-	const hostsInvalid = $derived(
-		rows.hosts.some((row) => filled(row.host, row.ip) && !(row.host.trim() && row.ip.trim()))
-	);
-	const volumesInvalid = $derived(
-		rows.volumes.some(
-			(row) => filled(row.source, row.destination, row.options) && !(row.source.trim() && row.destination.trim())
-		)
-	);
-	const limitsInvalid = $derived(
-		deviceLimitInvalid(rows.weightDevices) || deviceLimitInvalid(rows.readBps) || deviceLimitInvalid(rows.writeBps)
-	);
+	const sectionFields = {
+		networking: ['networks', 'portMappings'],
+		dns: ['addHosts'],
+		resources: [
+			'cpus',
+			'cpuShares',
+			'cpusetCpus',
+			'cpusetMems',
+			'memory',
+			'memorySwap',
+			'blkioWeight',
+			'blkioWeightDevices',
+			'deviceReadBps',
+			'deviceWriteBps'
+		],
+		storage: ['volumes', 'shmSize', 'shmSizeSystemd'],
+		namespaces: ['uidMap', 'gidMap'],
+		lifecycle: ['restartRetries']
+	} satisfies Record<string, (keyof PodFormValues)[]>;
+	let openSection = $derived.by(() => {
+		void open;
+		return '';
+	});
+
+	function showInvalidSection() {
+		const hasError = (fields: (keyof PodFormValues)[]) => fields.some((field) => inputs[field].error);
+		const invalid = Object.entries(sectionFields).filter(([, fields]) => hasError(fields));
+		if (invalid.some(([section]) => section === openSection)) return;
+		if (invalid[0]) openSection = invalid[0][0];
+	}
 
 	function nonEmpty<T>(items: T[]): T[] | undefined {
 		return items.length > 0 ? items : undefined;
 	}
 
-	function keyValues(entries: KeyValueRow[]): Record<string, string> | undefined {
-		const pairs = entries.filter((row) => row.key.trim()).map((row) => [row.key.trim(), row.value.trim()] as const);
+	function keyValues(entries: PodFormValues['labels']): Record<string, string> | undefined {
+		const pairs = entries.filter((row) => row.key).map((row) => [row.key, row.value] as const);
 		return pairs.length > 0 ? Object.fromEntries(pairs) : undefined;
 	}
 
-	function deviceLimits(limits: DeviceLimitRow[]): PodDeviceLimit[] | undefined {
-		return nonEmpty(
-			limits
-				.filter((row) => filled(row.device, row.value))
-				.map((row) => ({ device: row.device.trim(), value: row.value.trim() }))
-		);
-	}
-
 	async function handleSubmit() {
-		submitted = true;
 		const data = form.validate();
-		if (!data || portsInvalid || networksInvalid || hostsInvalid || volumesInvalid || limitsInvalid) return;
+		if (!data) {
+			showInvalidSection();
+			return;
+		}
 
 		const networkMode = data.networkMode === 'path' ? `ns:${data.networkPath}` : data.networkMode;
 		const error = await onSubmit(
 			{
 				name: data.name,
 				hostname: data.hostname || undefined,
-				labels: keyValues(rows.labels),
-				exitPolicy: data.exitPolicy === 'default' ? undefined : (data.exitPolicy as PodmanPodExitPolicy),
-				restartPolicy: data.restartPolicy === 'default' ? undefined : (data.restartPolicy as PodmanPodRestartPolicy),
+				labels: keyValues(data.labels),
+				exitPolicy: data.exitPolicy === 'default' ? undefined : data.exitPolicy,
+				restartPolicy: data.restartPolicy === 'default' ? undefined : data.restartPolicy,
 				restartRetries:
 					data.restartPolicy === 'on-failure' && data.restartRetries ? Number(data.restartRetries) : undefined,
 				noInfra: data.noInfra || undefined,
@@ -274,27 +302,27 @@
 				uidMap: nonEmpty(parseList(data.uidMap)),
 				gidMap: nonEmpty(parseList(data.gidMap)),
 				securityOpt: nonEmpty(parseList(data.securityOpt)),
-				sysctl: keyValues(rows.sysctls),
+				sysctl: keyValues(data.sysctl),
 				networkMode: data.networkMode === 'default' ? undefined : networkMode,
 				networkOptions: nonEmpty(parseList(data.networkOptions)),
 				networks: nonEmpty(
-					rows.networks
-						.filter((row) => row.name.trim())
+					data.networks
+						.filter((row) => row.name)
 						.map((row) => ({
-							name: row.name.trim(),
+							name: row.name,
 							aliases: nonEmpty(parseList(row.aliases)),
 							staticIps: nonEmpty(parseList(row.staticIps)),
-							staticMac: row.staticMac.trim() || undefined,
-							interfaceName: row.interfaceName.trim() || undefined
+							staticMac: row.staticMac || undefined,
+							interfaceName: row.interfaceName || undefined
 						}))
 				),
 				portMappings: nonEmpty(
-					rows.ports
-						.filter((row) => row.containerPort.trim())
+					data.portMappings
+						.filter((row) => row.containerPort)
 						.map((row) => ({
 							containerPort: Number(row.containerPort),
-							hostPort: row.hostPort.trim() ? Number(row.hostPort) : undefined,
-							hostIp: row.hostIp.trim() || undefined,
+							hostPort: row.hostPort ? Number(row.hostPort) : undefined,
+							hostIp: row.hostIp || undefined,
 							protocol: row.protocol
 						}))
 				),
@@ -302,9 +330,7 @@
 				dnsSearch: nonEmpty(parseList(data.dnsSearch)),
 				dnsOptions: nonEmpty(parseList(data.dnsOptions)),
 				noManageResolvConf: data.noResolvConf || undefined,
-				addHosts: nonEmpty(
-					rows.hosts.filter((row) => row.host.trim()).map((row) => `${row.host.trim()}:${row.ip.trim()}`)
-				),
+				addHosts: nonEmpty(data.addHosts.filter((row) => row.host).map((row) => `${row.host}:${row.ip}`)),
 				noHosts: data.noHosts || undefined,
 				noHostname: data.noHostname || undefined,
 				hostsFile: data.hostsFile || undefined,
@@ -316,17 +342,17 @@
 				memory: data.memory || undefined,
 				memorySwap: data.memorySwap || undefined,
 				blkioWeight: data.blkioWeight ? Number(data.blkioWeight) : undefined,
-				blkioWeightDevices: deviceLimits(rows.weightDevices),
-				deviceReadBps: deviceLimits(rows.readBps),
-				deviceWriteBps: deviceLimits(rows.writeBps),
-				devices: nonEmpty(rows.devices.map((row) => row.device.trim()).filter(Boolean)),
+				blkioWeightDevices: nonEmpty(data.blkioWeightDevices.filter((row) => row.device)),
+				deviceReadBps: nonEmpty(data.deviceReadBps.filter((row) => row.device)),
+				deviceWriteBps: nonEmpty(data.deviceWriteBps.filter((row) => row.device)),
+				devices: nonEmpty(data.devices.map((row) => row.device).filter(Boolean)),
 				gpus: nonEmpty(parseList(data.gpus)),
 				volumes: nonEmpty(
-					rows.volumes
-						.filter((row) => row.source.trim())
+					data.volumes
+						.filter((row) => row.source)
 						.map((row) => ({
-							source: row.source.trim(),
-							destination: row.destination.trim(),
+							source: row.source,
+							destination: row.destination,
 							options: nonEmpty(parseList(row.options))
 						}))
 				),
@@ -336,21 +362,25 @@
 			},
 			environmentId
 		);
-		applyApiFieldError(inputs, error);
+		if (applyApiFieldError(inputs, error)) showInvalidSection();
 	}
 </script>
 
-{#snippet rowsError(invalid: boolean)}
-	{#if submitted && invalid}
-		<p class="text-xs font-medium text-destructive">{m.podman_pod_invalid_rows()}</p>
+{#snippet rowsError(error: string | null)}
+	{#if error}
+		<p class="text-xs font-medium text-destructive">{error}</p>
 	{/if}
 {/snippet}
 
-{#snippet deviceLimitEditor(label: string, limits: DeviceLimitRow[], valuePlaceholder: string)}
+{#snippet deviceLimitEditor(
+	label: string,
+	field: 'blkioWeightDevices' | 'deviceReadBps' | 'deviceWriteBps',
+	valuePlaceholder: string
+)}
 	<div class="space-y-2">
 		<Label>{label}</Label>
 		<RowListEditor
-			rows={limits}
+			bind:rows={inputs[field].value}
 			disabled={isLoading}
 			createRow={() => ({ device: '', value: '' })}
 			addLabel={m.podman_pod_add_device()}
@@ -374,7 +404,7 @@
 				/>
 			{/snippet}
 		</RowListEditor>
-		{@render rowsError(deviceLimitInvalid(limits))}
+		{@render rowsError(inputs[field].error)}
 	</div>
 {/snippet}
 
@@ -405,7 +435,7 @@
 			bind:input={inputs.hostname}
 		/>
 
-		<Accordion.Root type="single" class="w-full">
+		<Accordion.Root type="single" class="w-full" bind:value={openSection}>
 			<Accordion.Item value="networking">
 				<Accordion.Trigger>{m.podman_pod_section_networking()}</Accordion.Trigger>
 				<Accordion.Content>
@@ -443,7 +473,7 @@
 							<Label>{m.podman_pod_networks()}</Label>
 							<p class="text-xs text-muted-foreground">{m.podman_pod_networks_description()}</p>
 							<RowListEditor
-								bind:rows={rows.networks}
+								bind:rows={inputs.networks.value}
 								disabled={isLoading}
 								createRow={() => ({ name: '', aliases: '', staticIps: '', staticMac: '', interfaceName: '' })}
 								addLabel={m.podman_pod_add_network()}
@@ -492,12 +522,12 @@
 									</div>
 								{/snippet}
 							</RowListEditor>
-							{@render rowsError(networksInvalid)}
+							{@render rowsError(inputs.networks.error)}
 						</div>
 						<div class="space-y-2">
 							<Label>{m.common_port_mappings()}</Label>
-							<PortMappingEditor bind:rows={rows.ports} disabled={isLoading} />
-							{@render rowsError(portsInvalid)}
+							<PortMappingEditor bind:rows={inputs.portMappings.value} disabled={isLoading} />
+							{@render rowsError(inputs.portMappings.error)}
 						</div>
 					</div>
 				</Accordion.Content>
@@ -539,7 +569,7 @@
 							<Label>{m.podman_pod_add_hosts()}</Label>
 							<p class="text-xs text-muted-foreground">{m.podman_pod_add_hosts_description()}</p>
 							<RowListEditor
-								bind:rows={rows.hosts}
+								bind:rows={inputs.addHosts.value}
 								disabled={isLoading}
 								createRow={() => ({ host: '', ip: '' })}
 								addLabel={m.podman_pod_add_host()}
@@ -563,7 +593,7 @@
 									/>
 								{/snippet}
 							</RowListEditor>
-							{@render rowsError(hostsInvalid)}
+							{@render rowsError(inputs.addHosts.error)}
 						</div>
 						<FormInput
 							label={m.podman_pod_hosts_file()}
@@ -648,17 +678,17 @@
 						<p class="text-xs text-muted-foreground">{m.podman_pod_device_limit_description()}</p>
 						{@render deviceLimitEditor(
 							m.podman_pod_blkio_weight_devices(),
-							rows.weightDevices,
+							'blkioWeightDevices',
 							m.podman_pod_blkio_weight_device_placeholder()
 						)}
 						{@render deviceLimitEditor(
 							m.podman_pod_device_read_bps(),
-							rows.readBps,
+							'deviceReadBps',
 							m.podman_pod_device_read_bps_placeholder()
 						)}
 						{@render deviceLimitEditor(
 							m.podman_pod_device_write_bps(),
-							rows.writeBps,
+							'deviceWriteBps',
 							m.podman_pod_device_write_bps_placeholder()
 						)}
 					</div>
@@ -673,7 +703,7 @@
 							<Label>{m.volume_mounts_title()}</Label>
 							<p class="text-xs text-muted-foreground">{m.podman_pod_volumes_description()}</p>
 							<RowListEditor
-								bind:rows={rows.volumes}
+								bind:rows={inputs.volumes.value}
 								disabled={isLoading}
 								createRow={() => ({ source: '', destination: '', options: '' })}
 								addLabel={m.add_volume_mount_button()}
@@ -708,7 +738,7 @@
 									/>
 								{/snippet}
 							</RowListEditor>
-							{@render rowsError(volumesInvalid)}
+							{@render rowsError(inputs.volumes.error)}
 						</div>
 						<FormInput
 							label={m.podman_pod_volumes_from()}
@@ -737,7 +767,7 @@
 							<Label>{m.podman_pod_devices()}</Label>
 							<p class="text-xs text-muted-foreground">{m.podman_pod_devices_description()}</p>
 							<RowListEditor
-								bind:rows={rows.devices}
+								bind:rows={inputs.devices.value}
 								disabled={isLoading}
 								createRow={() => ({ device: '' })}
 								addLabel={m.podman_pod_add_device()}
@@ -838,7 +868,7 @@
 							<Label>{m.podman_pod_sysctl()}</Label>
 							<p class="text-xs text-muted-foreground">{m.podman_pod_sysctl_description()}</p>
 							<KeyValueEditor
-								bind:rows={rows.sysctls}
+								bind:rows={inputs.sysctl.value}
 								keyPlaceholder={m.podman_pod_sysctl_key_placeholder()}
 								valuePlaceholder={m.podman_pod_sysctl_value_placeholder()}
 								disabled={isLoading}
@@ -924,7 +954,7 @@
 			</Accordion.Item>
 
 			<LabelsAccordionItem
-				bind:rows={rows.labels}
+				bind:rows={inputs.labels.value}
 				keyPlaceholder={m.podman_pod_label_key_placeholder()}
 				valuePlaceholder={m.podman_pod_label_value_placeholder()}
 				disabled={isLoading}

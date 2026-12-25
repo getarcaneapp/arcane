@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import KeyValueEditor from '#lib/components/form/key-value-editor.svelte';
@@ -43,6 +44,7 @@
 	let labels = $state(recordToKeyValueRows(initial?.labels));
 	let value = $state('');
 	let submitting = $state(false);
+	const touched = $state({ name: false, value: false });
 
 	const environmentId = $derived(
 		existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'podman-secrets:create', environments)
@@ -51,6 +53,17 @@
 		hasPermission(existing ? 'podman-secrets:update' : 'podman-secrets:create', environmentId)
 	);
 	const valueLabel = $derived(existing ? m.podman_secrets_new_value_label() : m.value());
+
+	const formSchema = z.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.swarm_secrets_name_required() }),
+		value: z.string().min(1, { error: () => m.common_field_required({ field: valueLabel }) }),
+		driver: z.string().trim()
+	});
+	const validation = $derived(formSchema.safeParse({ name, value, driver }));
+	const errors = $derived(validation.error ? z.flattenError(validation.error).fieldErrors : {});
 
 	const description = $derived(
 		existing
@@ -63,28 +76,21 @@
 	);
 
 	async function handleSubmit() {
-		const trimmedName = name.trim();
-		if (!trimmedName) {
-			toast.error(m.swarm_secrets_name_required());
-			return;
-		}
-		if (!value) {
-			toast.error(m.common_field_required({ field: valueLabel }));
-			return;
-		}
+		if (!validation.success) return;
+		const values = validation.data;
 		const request = {
-			data: value,
-			driver: driver.trim() || undefined,
+			data: values.value,
+			driver: values.driver || undefined,
 			driverOptions: keyValueRowsToRecord(driverOptions),
 			labels: keyValueRowsToRecord(labels)
 		};
-		const resourceName = `${m.swarm_secret()} "${trimmedName}"`;
+		const resourceName = `${m.swarm_secret()} "${values.name}"`;
 		submitting = true;
 		let saved: Promise<PodmanSecret | PodmanSecretCreateResponse>;
 		if (existing) {
-			saved = podmanService.updateSecret(trimmedName, request, environmentId);
+			saved = podmanService.updateSecret(values.name, request, environmentId);
 		} else {
-			saved = podmanService.createSecret({ ...request, name: trimmedName }, environmentId);
+			saved = podmanService.createSecret({ ...request, name: values.name }, environmentId);
 		}
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(saved),
@@ -94,7 +100,7 @@
 				toast.success(
 					existing
 						? m.common_update_success({ resource: resourceName })
-						: m.swarm_secrets_create_success({ name: trimmedName })
+						: m.swarm_secrets_create_success({ name: values.name })
 				);
 				await onSaved();
 			}
@@ -109,7 +115,7 @@
 	{description}
 	contentClass="sm:max-w-150"
 >
-	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
+	<form novalidate onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
 		{#if !existing}
 			<EnvironmentDestinationSelect
 				bind:value={() => environmentId, (next) => (pickedEnvironmentId = next)}
@@ -124,6 +130,8 @@
 			label={m.common_name()}
 			placeholder={m.swarm_secrets_name_placeholder()}
 			bind:value={name}
+			error={touched.name ? errors.name?.[0] : undefined}
+			onblur={() => (touched.name = true)}
 			helpText={existing ? m.swarm_secrets_name_locked() : undefined}
 			disabled={!!existing || submitting || !canManage}
 			required={!existing}
@@ -142,7 +150,12 @@
 				bind:value
 				placeholder={existing ? m.podman_secrets_new_value_placeholder() : m.swarm_secrets_data_placeholder()}
 				disabled={submitting || !canManage}
+				aria-invalid={touched.value && !!errors.value}
+				onblur={() => (touched.value = true)}
 			/>
+			{#if touched.value && errors.value}
+				<p class="text-xs font-medium text-destructive">{errors.value[0]}</p>
+			{/if}
 			<p class="text-xs text-muted-foreground">
 				{existing ? m.podman_secrets_new_value_help() : m.swarm_secrets_value_help()}
 			</p>
@@ -184,7 +197,7 @@
 			cancelDisabled={submitting}
 			showSubmit={canManage}
 			editing={!!existing}
-			submitDisabled={submitting || !name.trim() || !value}
+			submitDisabled={submitting || !validation.success}
 			submitLoading={submitting}
 			onSubmit={handleSubmit}
 			submitLabel={existing ? m.common_save_changes() : m.create_secret()}
