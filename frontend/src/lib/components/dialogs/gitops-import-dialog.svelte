@@ -34,7 +34,6 @@
 		branch: requiredText,
 		dockerComposePath: requiredText
 	});
-	// Optional settings pass through unchanged for the server to check.
 	const importSchema = z
 		.string()
 		.trim()
