@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+
 import { expect, type Page } from 'playwright/test';
+
 import { readApiData } from './fetch.util';
 import { waitForDialogReady } from './playwright.util';
 import { composeFile, reportDirectory } from './report';
@@ -12,11 +14,9 @@ const GENERATED_PASSWORD_FILE = 'initial-admin-password';
 function generatedAdminPassword(): string {
 	const target = path.join(reportDirectory, GENERATED_PASSWORD_FILE);
 	fs.mkdirSync(reportDirectory, { recursive: true });
-	execFileSync(
-		'docker',
-		['compose', '-f', composeFile, 'cp', `arcane:/app/data/${GENERATED_PASSWORD_FILE}`, target],
-		{ stdio: 'pipe' }
-	);
+	execFileSync('docker', ['compose', '-f', composeFile, 'cp', `arcane:/app/data/${GENERATED_PASSWORD_FILE}`, target], {
+		stdio: 'pipe'
+	});
 	return fs.readFileSync(target, 'utf8').trim();
 }
 
@@ -28,16 +28,12 @@ async function login(page: Page): Promise<string> {
 		const password = readPassword();
 		await page.getByLabel('Password').fill(password);
 		const responsePromise = page.waitForResponse(
-			(response) =>
-				response.request().method() === 'POST' &&
-				new URL(response.url()).pathname === '/api/auth/login'
+			(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/login'
 		);
 		await page.getByRole('button', { name: 'Sign in to Arcane', exact: true }).click();
 		const response = await responsePromise;
 		if (response.status() === 401) {
-			await expect(
-				page.getByRole('alert').filter({ hasText: 'Invalid username or password' })
-			).toBeVisible();
+			await expect(page.getByRole('alert').filter({ hasText: 'Invalid username or password' })).toBeVisible();
 			continue;
 		}
 		expect(response.ok(), `Login failed: ${response.status()}`).toBe(true);
@@ -82,10 +78,7 @@ async function changeDefaultPassword(page: Page, currentPassword: string, newPas
 	await dialog.getByRole('textbox', { name: 'Confirm New Password' }).fill(newPassword);
 	await expect(submitButton).toBeEnabled();
 	await submitButton.click();
-	await page
-		.getByRole('listitem')
-		.filter({ hasText: 'Password changed successfully' })
-		.waitFor({ state: 'visible' });
+	await page.getByRole('listitem').filter({ hasText: 'Password changed successfully' }).waitFor({ state: 'visible' });
 }
 
 export default { login, changeDefaultPassword, TEST_PASSWORD };

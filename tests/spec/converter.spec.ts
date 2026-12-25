@@ -17,8 +17,7 @@ const SELECTORS = {
 	textareaPlaceholder: 'docker run -d --name my-app -p 8080:80 nginx:alpine',
 	exampleButtonName: 'docker run -d --name nginx',
 	successToast: 'Docker run command converted successfully!',
-	exampleCommandExpected:
-		'docker run -d --name nginx -p 8080:80 -v nginx_data:/usr/share/nginx/html nginx:alpine',
+	exampleCommandExpected: 'docker run -d --name nginx -p 8080:80 -v nginx_data:/usr/share/nginx/html nginx:alpine',
 	removeNewline: (s: string) => s.replace(/\r\n/g, '\n')
 };
 
@@ -119,9 +118,7 @@ test.describe('Docker Run to Compose Converter', () => {
 
 		await page.getByRole('button', { name: SELECTORS.exampleButtonName }).first().click();
 
-		await expect(page.getByPlaceholder(SELECTORS.textareaPlaceholder)).toHaveValue(
-			SELECTORS.exampleCommandExpected
-		);
+		await expect(page.getByPlaceholder(SELECTORS.textareaPlaceholder)).toHaveValue(SELECTORS.exampleCommandExpected);
 	});
 
 	test('should disable convert button when no command is entered', async ({ page }) => {
@@ -141,9 +138,7 @@ test.describe('Docker Run to Compose Converter', () => {
 	test('should populate stack name only when empty', async ({ page }) => {
 		await openConvertFromDockerRun(page);
 
-		await page
-			.getByPlaceholder(SELECTORS.textareaPlaceholder)
-			.fill('docker run --name redis redis:alpine');
+		await page.getByPlaceholder(SELECTORS.textareaPlaceholder).fill('docker run --name redis redis:alpine');
 
 		await setupMockConvert(page, {
 			success: true,

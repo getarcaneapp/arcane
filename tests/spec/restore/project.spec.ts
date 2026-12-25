@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { expect, test, type Page } from '../../fixtures/test.fixture';
-import { readApiData, removeApiResource, waitForActivity } from '../../utils/fetch.util';
 import {
 	createDestinationViaApi,
 	deleteDestinationViaApi,
@@ -12,6 +12,7 @@ import {
 	waitForCompletion,
 	withoutMtime
 } from '../../utils/backup.util';
+import { readApiData, removeApiResource, waitForActivity } from '../../utils/fetch.util';
 
 type SnapshotRecord = {
 	id: string;
@@ -48,10 +49,9 @@ test.describe('Project backup and restore', () => {
 			}),
 			`Create project ${name}`
 		);
-		const deploy = await page.request.post(
-			`/api/agents/0/projects/${project.id}/deploy?action=up`,
-			{ timeout: 180_000 }
-		);
+		const deploy = await page.request.post(`/api/agents/0/projects/${project.id}/deploy?action=up`, {
+			timeout: 180_000
+		});
 		const lines = (await deploy.text()).trim().split('\n');
 		expect(lines.at(-1), lines.join('\n')).toContain('"done":true');
 		return project;
@@ -89,12 +89,7 @@ test.describe('Project backup and restore', () => {
 		);
 	}
 
-	async function restore(
-		page: Page,
-		projectId: string,
-		backupId: string,
-		data: Record<string, unknown>
-	) {
+	async function restore(page: Page, projectId: string, backupId: string, data: Record<string, unknown>) {
 		const started = await readApiData<{ activityId: string }>(
 			await page.request.post(`/api/agents/0/projects/${projectId}/backups/${backupId}/restore`, {
 				data,
@@ -145,15 +140,13 @@ test.describe('Project backup and restore', () => {
 				mutate(volume);
 				await restore(page, project.id, snapshot.id, { files: true, redeploy: false });
 				expect(readManifest(files)).toEqual(originalFiles);
-				expect(withoutMtime(readManifest(volume), ['.'])).toEqual(
-					withoutMtime(originalVolume, ['.'])
-				);
+				expect(withoutMtime(readManifest(volume), ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
 
 				const copy = await readApiData<CreatedProject>(
-					await page.request.post(
-						`/api/agents/0/projects/${project.id}/backups/${snapshot.id}/restore-as-new`,
-						{ data: { name: `${name}-copy`, start: false }, timeout: 180_000 }
-					),
+					await page.request.post(`/api/agents/0/projects/${project.id}/backups/${snapshot.id}/restore-as-new`, {
+						data: { name: `${name}-copy`, start: false },
+						timeout: 180_000
+					}),
 					'Restore project as new'
 				);
 				projects.push(copy);
@@ -167,54 +160,48 @@ test.describe('Project backup and restore', () => {
 		}
 	);
 
-	test(
-		'restores only the selected volume from an S3 backup and redeploys',
-		{ timeout: 300_000 },
-		async ({ page }) => {
-			const name = `e2e-project-s3-${Date.now()}`;
-			const destination = await createDestinationViaApi(page);
-			let project: CreatedProject | undefined;
-			try {
-				project = await createProject(page, name);
-				const files = fixtureDir(project);
-				const volume = await dataVolume(page, project.id);
-				seedFixture(files);
-				seedFixture(volume);
-				const originalVolume = readManifest(volume);
+	test('restores only the selected volume from an S3 backup and redeploys', { timeout: 300_000 }, async ({ page }) => {
+		const name = `e2e-project-s3-${Date.now()}`;
+		const destination = await createDestinationViaApi(page);
+		let project: CreatedProject | undefined;
+		try {
+			project = await createProject(page, name);
+			const files = fixtureDir(project);
+			const volume = await dataVolume(page, project.id);
+			seedFixture(files);
+			seedFixture(volume);
+			const originalVolume = readManifest(volume);
 
-				const snapshot = await backup(page, project.id, {
-					destination: 's3',
-					s3DestinationId: destination.id
-				});
-				expect(snapshot.remoteSnapshotId).toBeTruthy();
+			const snapshot = await backup(page, project.id, {
+				destination: 's3',
+				s3DestinationId: destination.id
+			});
+			expect(snapshot.remoteSnapshotId).toBeTruthy();
 
-				const mutatedFiles = mutate(files);
-				mutate(volume);
-				await restore(page, project.id, snapshot.id, {
-					files: false,
-					volumes: ['data'],
-					redeploy: true
-				});
-				await expect
-					.poll(
-						async () =>
-							(
-								await readApiData<{ status: string }>(
-									await page.request.get(`/api/agents/0/projects/${project?.id}`),
-									'Read restored project'
-								)
-							).status,
-						{ timeout: 60_000 }
-					)
-					.toBe('running');
-				expect(withoutMtime(readManifest(volume), ['.'])).toEqual(
-					withoutMtime(originalVolume, ['.'])
-				);
-				expect(readManifest(files)).toEqual(mutatedFiles);
-			} finally {
-				if (project) await removeProject(page, project);
-				await deleteDestinationViaApi(page, destination.id);
-			}
+			const mutatedFiles = mutate(files);
+			mutate(volume);
+			await restore(page, project.id, snapshot.id, {
+				files: false,
+				volumes: ['data'],
+				redeploy: true
+			});
+			await expect
+				.poll(
+					async () =>
+						(
+							await readApiData<{ status: string }>(
+								await page.request.get(`/api/agents/0/projects/${project?.id}`),
+								'Read restored project'
+							)
+						).status,
+					{ timeout: 60_000 }
+				)
+				.toBe('running');
+			expect(withoutMtime(readManifest(volume), ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
+			expect(readManifest(files)).toEqual(mutatedFiles);
+		} finally {
+			if (project) await removeProject(page, project);
+			await deleteDestinationViaApi(page, destination.id);
 		}
-	);
+	});
 });
