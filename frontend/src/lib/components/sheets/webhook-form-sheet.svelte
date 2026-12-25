@@ -278,7 +278,8 @@
 						selectText={m.webhook_target_resource_placeholder()}
 						displayText={selectedNames.join(', ')}
 						onSelect={(id) =>
-							(resourceIds = resourceIds.includes(id) ? resourceIds.filter((v) => v !== id) : [...resourceIds, id])}
+							(resourceIds = resourceIds.includes(id) ? resourceIds.filter((v) => v !== id) : [...resourceIds, id])
+						}
 					/>
 				</div>
 			{:else if targetMode === 'repository'}

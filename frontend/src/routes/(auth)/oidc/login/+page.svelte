@@ -59,7 +59,9 @@
 	});
 </script>
 
-<svelte:head><title>{m.layout_title()}</title></svelte:head>
+<svelte:head>
+	<title>{m.layout_title()}</title>
+</svelte:head>
 
 <OidcStatusPanel
 	busy={isRedirecting && !error}

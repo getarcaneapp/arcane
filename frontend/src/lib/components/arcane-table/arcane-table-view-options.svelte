@@ -153,9 +153,9 @@
 						</DropdownMenu.CheckboxItem>
 					{/each}
 				{:else if table}
-					{#each table
-						.getAllColumns()
-						.filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column)}
+					{#each
+						table.getAllColumns().filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column)
+					}
 						{const headerText = $derived(column.columnDef.meta?.title ?? column.id)}
 						<DropdownMenu.CheckboxItem
 							checked={column.getIsVisible()}

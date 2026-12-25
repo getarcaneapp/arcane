@@ -323,10 +323,9 @@
 					<div class="grid gap-x-4 gap-y-2 md:grid-cols-key-value">
 						{#each summaryFields as field (field.path)}
 							<div class="min-w-0 font-mono text-2xs wrap-anywhere text-muted-foreground">{field.path}</div>
-							<pre class="min-w-0 overflow-x-auto text-xs break-all whitespace-pre-wrap text-foreground">{safeStringify(
-									field.value,
-									2
-								)}</pre>
+							<pre class="min-w-0 overflow-x-auto text-xs break-all whitespace-pre-wrap text-foreground">{
+								safeStringify(field.value, 2)
+							}</pre>
 						{/each}
 					</div>
 				{/if}

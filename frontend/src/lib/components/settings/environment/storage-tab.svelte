@@ -93,10 +93,13 @@
 					{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
 						<p class="mt-1 text-xs break-all text-muted-foreground">
 							{path} · {directory.enabled ? m.common_enabled() : m.common_disabled()}
-							{#if missingPaths.has(path)}<span class="text-warning">{m.directory_not_found_in_container()}</span>
-							{:else if notMountedPaths.has(path)}<span class="text-warning">
+							{#if missingPaths.has(path)}
+								<span class="text-warning">{m.directory_not_found_in_container()}</span>
+							{:else if notMountedPaths.has(path)}
+								<span class="text-warning">
 									{m.directory_not_mounted_in_container()}
-								</span>{/if}
+								</span>
+							{/if}
 						</p>
 					{/if}
 				{/each}
@@ -128,9 +131,11 @@
 								<Switch bind:checked={row.enabled} aria-label={m.common_enabled()} />
 							{/snippet}
 						</RowListEditor>
-						{#if !validation.success}<p role="alert" class="mt-2 text-sm text-destructive">
+						{#if !validation.success}
+							<p role="alert" class="mt-2 text-sm text-destructive">
 								{validation.error.issues[0]?.message}
-							</p>{/if}
+							</p>
+						{/if}
 						{#snippet footer()}
 							<SheetFooterActions
 								bind:open

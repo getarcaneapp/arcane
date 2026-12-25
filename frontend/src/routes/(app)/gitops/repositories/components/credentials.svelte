@@ -105,9 +105,20 @@
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				{#each [m.common_name(), m.authentication(), m.host(), m.registries_repositories(), m.common_updated(), m.common_actions()] as heading (heading)}<Table.Head>
+				{#each
+					[
+						m.common_name(),
+						m.authentication(),
+						m.host(),
+						m.registries_repositories(),
+						m.common_updated(),
+						m.common_actions()
+					] as heading (heading)
+				}
+					<Table.Head>
 						{heading}
-					</Table.Head>{/each}
+					</Table.Head>
+				{/each}
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -123,11 +134,9 @@
 								<ArcaneButton action="inspect" customLabel={m.ssh_public_key()} onClickPromise={() => showPublicKey(item)} />
 							{/if}
 							{#if hasShownPermission('git-repositories:update')}<ArcaneButton action="edit" onclick={() => edit(item)} />{/if}
-							{#if hasShownPermission('git-repositories:delete')}<ArcaneButton
-									action="remove"
-									disabled={item.repositoryCount > 0}
-									onclick={() => remove(item)}
-								/>{/if}
+							{#if hasShownPermission('git-repositories:delete')}
+								<ArcaneButton action="remove" disabled={item.repositoryCount > 0} onclick={() => remove(item)} />
+							{/if}
 						</div>
 					</Table.Cell>
 				</Table.Row>

@@ -144,7 +144,8 @@
 					class="mt-2"
 					value={type}
 					onValueChange={(value) =>
-						(form.inputs.type.value = WIDGET_OPTIONS.find((option) => option.type === value)?.type ?? type)}
+						(form.inputs.type.value = WIDGET_OPTIONS.find((option) => option.type === value)?.type ?? type)
+					}
 				>
 					<div class="grid gap-2">
 						{#each WIDGET_OPTIONS as option (option.type)}

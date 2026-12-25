@@ -968,7 +968,11 @@
 					{/if}
 				{/if}
 			{/if}
-			{#if action === 'upload' || action === 'discover' || (action === 'create' && backupConfiguration === 'custom' && destination !== 'local')}
+			{#if
+				action === 'upload' ||
+				action === 'discover' ||
+				(action === 'create' && backupConfiguration === 'custom' && destination !== 'local')
+			}
 				<SelectWithLabel
 					id="manual-system-backup-s3"
 					value={s3DestinationId}
@@ -1013,13 +1017,20 @@
 					value={recoveryKey}
 					onChange={(value) => (recoveryKey = value)}
 					label={m.system_backups_recovery_key()}
-					description={policyCollection.recoveryKeyStored
-						? m.system_backups_recovery_key_saved_description()
-						: m.system_backups_recovery_key_enter_description()}
+					description={
+						policyCollection.recoveryKeyStored
+							? m.system_backups_recovery_key_saved_description()
+							: m.system_backups_recovery_key_enter_description()
+					}
 					type="password"
 					autocomplete="current-password"
 				/>
-			{:else if action !== 'delete' && !selectedRemote && !(action === 'create' && backupType === 'volume') && !policyCollection.recoveryKeyStored}
+			{:else if
+				action !== 'delete' &&
+				!selectedRemote &&
+				!(action === 'create' && backupType === 'volume') &&
+				!policyCollection.recoveryKeyStored
+			}
 				<div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
 					<p class="text-sm text-muted-foreground">{m.system_backups_recovery_key_needed()}</p>
 					<ArcaneButton
@@ -1073,9 +1084,11 @@
 							value={restoreFilesRecoveryKey}
 							onChange={updateRestoreFilesRecoveryKey}
 							label={m.system_backups_recovery_key()}
-							description={policyCollection.recoveryKeyStored
-								? m.system_backups_recovery_key_saved_description()
-								: m.system_backups_recovery_key_enter_description()}
+							description={
+								policyCollection.recoveryKeyStored
+									? m.system_backups_recovery_key_saved_description()
+									: m.system_backups_recovery_key_enter_description()
+							}
 							type="password"
 							autocomplete="current-password"
 						/>

@@ -588,7 +588,12 @@
 {/snippet}
 
 {#snippet patchOptions()}
-	{#each [{ key: 'imageAutoPatchRefresh', label: m.refresh_upstream_images(), description: m.refresh_upstream_images_description() }, { key: 'imageAutoPatchDeploy', label: m.deploy_patched_images(), description: m.deploy_patched_images_description() }] as const as option (option.key)}
+	{#each
+		[
+			{ key: 'imageAutoPatchRefresh', label: m.refresh_upstream_images(), description: m.refresh_upstream_images_description() },
+			{ key: 'imageAutoPatchDeploy', label: m.deploy_patched_images(), description: m.deploy_patched_images_description() }
+		] as const as option (option.key)
+	}
 		{#if formInputs[option.key] && !(combineDeployment && option.key === 'imageAutoPatchDeploy')}
 			<SettingsRow
 				for={option.key}
@@ -754,9 +759,11 @@
 						{m.enabled_on_some_agents()}
 					{:else}
 						<span
-							class={enabled
-								? 'size-2 shrink-0 rounded-full bg-primary'
-								: 'size-2 shrink-0 rounded-full border border-muted-foreground'}
+							class={
+								enabled
+									? 'size-2 shrink-0 rounded-full bg-primary'
+									: 'size-2 shrink-0 rounded-full border border-muted-foreground'
+							}
 						></span>
 						{enabled ? m.on() : m.off()}
 					{/if}

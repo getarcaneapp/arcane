@@ -296,7 +296,8 @@
 	<RowActionsMenu resource={{ type: 'network', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
-				goto(resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id }))}
+				goto(resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id }))
+			}
 			disabled={isAnyLoading}
 		>
 			<InspectIcon class="size-4" />

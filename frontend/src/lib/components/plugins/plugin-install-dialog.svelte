@@ -137,7 +137,10 @@
 					</span>
 				</label>
 			{/if}
-			{#if (!plugin.enabled || updating) && (backgroundHooks.length || ((plugin.worker || plugin.http) && plugin.backgroundChoices.length))}
+			{#if
+				(!plugin.enabled || updating) &&
+				(backgroundHooks.length || ((plugin.worker || plugin.http) && plugin.backgroundChoices.length))
+			}
 				<div class="space-y-2">
 					<label class="flex cursor-pointer items-start gap-2">
 						<Checkbox class="mt-0.5" bind:checked={allowBackground} />
@@ -165,7 +168,8 @@
 										class="mt-0.5"
 										checked={background.includes(permission)}
 										onCheckedChange={(checked) =>
-											(background = checked ? [...background, permission] : background.filter((p) => p !== permission))}
+											(background = checked ? [...background, permission] : background.filter((p) => p !== permission))
+										}
 									/>
 									{permission}
 								</label>

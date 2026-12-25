@@ -81,9 +81,7 @@
 		<div>
 			<div class="mb-2 flex items-center justify-between">
 				<div>
-					<div class="text-sm font-semibold text-foreground">
-						{m.config_only()}: {configNetwork.name}
-					</div>
+					<div class="text-sm font-semibold text-foreground">{m.config_only()}: {configNetwork.name}</div>
 					<div class="mt-1 flex flex-wrap items-center gap-1.5">
 						{#if configNetwork.driver}
 							<Badge variant="gray" size="sm">{configNetwork.driver}</Badge>

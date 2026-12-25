@@ -127,9 +127,10 @@
 			{...mergeProps(props, rest as Record<string, unknown>)}
 			data-disabled={rest['data-disabled']}
 			title={hasOwnTooltip ? title : undefined}
-			aria-describedby={[rest['aria-describedby'], tooltipText !== accessibleName && props['aria-describedby']]
-				.filter(Boolean)
-				.join(' ') || undefined}
+			aria-describedby={
+				[rest['aria-describedby'], tooltipText !== accessibleName && props['aria-describedby']].filter(Boolean).join(' ') ||
+				undefined
+			}
 			data-slot="arcane-button"
 			data-action={action}
 			type={href ? undefined : type}

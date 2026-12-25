@@ -221,13 +221,15 @@
 							loading={submitting}
 							disabled={!canSubmit}
 						/>
-						{#if canStart}<ArcaneButton
+						{#if canStart}
+							<ArcaneButton
 								action="start"
 								tone="outline"
 								customLabel={m.install_and_start()}
 								disabled={!canSubmit}
 								onclick={() => handleSubmit(true)}
-							/>{/if}
+							/>
+						{/if}
 					{/if}
 				</div>
 			{/if}

@@ -126,9 +126,7 @@
 		/>
 
 		<div class="space-y-2.5">
-			<Label for="podman-secret-value">
-				{valueLabel}<span class="ml-0.5 text-destructive">*</span>
-			</Label>
+			<Label for="podman-secret-value">{valueLabel}<span class="ml-0.5 text-destructive">*</span></Label>
 			<Textarea
 				id="podman-secret-value"
 				rows={6}

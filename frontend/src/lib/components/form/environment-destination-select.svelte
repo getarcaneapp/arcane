@@ -110,7 +110,7 @@
 					<Select.Item value={env.id} label={env.name} disabled={env.offline}>
 						{#if env.offline}
 							<AlertIcon class="size-4 text-warning" />
-							<span class="truncate text-muted-foreground">{env.name}<span class="sr-only"> — {m.common_offline()}</span></span>
+							<span class="truncate text-muted-foreground">{env.name}<span class="sr-only">— {m.common_offline()}</span></span>
 						{:else}
 							{@render environmentGlyph(env.id)}
 							<span class="truncate">{env.name}</span>

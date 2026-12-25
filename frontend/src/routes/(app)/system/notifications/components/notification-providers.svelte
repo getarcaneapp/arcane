@@ -184,9 +184,11 @@
 			{#each NOTIFICATION_PROVIDER_KEYS as provider (provider)}
 				<Tabs.Trigger value={provider} class={sidebarItem} aria-current={providerTab === provider ? 'location' : undefined}>
 					<span class="text-sm font-semibold">{getNotificationProviderDefinition(provider).label()}</span>
-					{#if isLoaded && providerValues[provider].enabled}<span class="text-xs text-muted-foreground">
+					{#if isLoaded && providerValues[provider].enabled}
+						<span class="text-xs text-muted-foreground">
 							{m.common_enabled()}
-						</span>{/if}
+						</span>
+					{/if}
 				</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
@@ -211,9 +213,9 @@
 							bind:values={providerValues[provider]}
 							{disabled}
 							{isTesting}
-							hasExistingCredentials={provider === 'matrix'
-								? hasSavedCredential(savedSettings.matrix, 'password')
-								: savedSettings[provider] !== null}
+							hasExistingCredentials={
+								provider === 'matrix' ? hasSavedCredential(savedSettings.matrix, 'password') : savedSettings[provider] !== null
+							}
 							hasExistingPassword={hasSavedCredential(savedSettings[provider], 'password')}
 							hasExistingToken={provider === 'signal' && hasSavedCredential(savedSettings.signal, 'token')}
 							onTest={canTestNotifications ? (testType) => testNotification(provider, testType) : undefined}

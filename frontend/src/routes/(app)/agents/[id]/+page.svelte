@@ -610,9 +610,11 @@
 			<SettingsSection
 				id="features"
 				title={m.features_title()}
-				description={featureDefinitions.some((feature) => !featureStore.isSupported(feature.id, environment.id))
-					? m.features_unsupported()
-					: undefined}
+				description={
+					featureDefinitions.some((feature) => !featureStore.isSupported(feature.id, environment.id))
+						? m.features_unsupported()
+						: undefined
+				}
 			>
 				{#if featureStore.status(environment.id) === 'ready'}
 					<SettingsRow
@@ -651,7 +653,11 @@
 							/>
 						{/snippet}
 					</SettingsRow>
-					{#each featureDefinitions.filter((feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats') as feature (feature.id)}
+					{#each
+						featureDefinitions.filter(
+							(feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats'
+						) as feature (feature.id)
+					}
 						{const input = $derived(formInputs[feature.settingKey])}
 						<SettingsRow
 							for={feature.id}

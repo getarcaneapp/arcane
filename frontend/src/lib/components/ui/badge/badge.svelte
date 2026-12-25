@@ -103,7 +103,9 @@
 	{...restProps}
 >
 	{#if beam}
-		<span aria-hidden="true" class="pointer-events-none border-beam absolute -inset-px animate-border-beam rounded-inherit"
+		<span
+			aria-hidden="true"
+			class="pointer-events-none border-beam absolute -inset-px animate-border-beam rounded-inherit"
 		></span>
 	{/if}
 	{@render children?.()}

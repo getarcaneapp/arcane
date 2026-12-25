@@ -456,11 +456,9 @@
 					bind:templateOpen={ui.showTemplateDialog}
 					bind:converterOpen={ui.showConverterDialog}
 					onFromGit={async () => goto(resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`))}
-					createTemplateDisabled={!inputs.name.value ||
-						!inputs.composeContent.value ||
-						hasEditorErrors ||
-						createMenuBusy ||
-						ui.creatingTemplate}
+					createTemplateDisabled={
+						!inputs.name.value || !inputs.composeContent.value || hasEditorErrors || createMenuBusy || ui.creatingTemplate
+					}
 					createTemplateLoading={ui.creatingTemplate}
 					onCreateTemplate={handleCreateTemplate}
 					createTemplatePermission="templates:create"
@@ -506,7 +504,8 @@
 											parentPath,
 											'compose.yaml',
 											mode === 'create_file' && !envRequested ? new Set(['.env']) : undefined
-										)}
+										)
+									}
 									onRename={workspaceDraft.rename}
 									onMove={workspaceDraft.move}
 									onDelete={workspaceDraft.remove}

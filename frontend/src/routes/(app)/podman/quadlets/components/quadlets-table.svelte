@@ -113,9 +113,11 @@
 		{item}
 		icon={{ component: FileTextIcon, variant: podmanStateVariant(item.status) === 'green' ? 'emerald' : 'gray' }}
 		title={(item: QuadletRow) => item.name}
-		badges={(mobileFieldVisibility['status'] ?? true)
-			? [(item: QuadletRow) => ({ variant: podmanStateVariant(item.status), text: quadletStatusLabel(item.status) })]
-			: []}
+		badges={
+			(mobileFieldVisibility['status'] ?? true)
+				? [(item: QuadletRow) => ({ variant: podmanStateVariant(item.status), text: quadletStatusLabel(item.status) })]
+				: []
+		}
 		fields={[
 			{
 				label: m.common_type(),
@@ -143,7 +145,8 @@
 		href={() =>
 			resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
 				name: encodeURIComponent(item.name)
-			})}
+			})
+		}
 	/>
 {/snippet}
 
@@ -155,7 +158,8 @@
 					resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
 						name: encodeURIComponent(item.name)
 					})
-				)}
+				)
+			}
 		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}

@@ -31,9 +31,11 @@
 			variant={ended ? 'destructive' : 'warning'}
 			icon={ended ? ShieldXIcon : ShieldAlertIcon}
 			heading={hardenedSupportSummary(info)}
-			description={ended
-				? m.hardened_image_end_of_life_description({ date: endOfLife })
-				: m.hardened_image_ending_soon_description({ date: endOfLife })}
+			description={
+				ended
+					? m.hardened_image_end_of_life_description({ date: endOfLife })
+					: m.hardened_image_ending_soon_description({ date: endOfLife })
+			}
 		/>
 	{/if}
 

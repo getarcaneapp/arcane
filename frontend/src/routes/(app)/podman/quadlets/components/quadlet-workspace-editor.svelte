@@ -155,12 +155,16 @@
 					onclick={() => (diffOpen = !diffOpen)}
 				/>
 			{/if}
-			{#if resources.isError}<span class="text-xs text-destructive">
+			{#if resources.isError}
+				<span class="text-xs text-destructive">
 					{m.resource_suggestions_unavailable()}: {extractApiErrorMessage(resources.error)}
-				</span>{/if}
-			{#if !resources.data && resources.isFetching}<span role="status" class="text-xs text-muted-foreground">
+				</span>
+			{/if}
+			{#if !resources.data && resources.isFetching}
+				<span role="status" class="text-xs text-muted-foreground">
 					{m.common_loading()}
-				</span>{/if}
+				</span>
+			{/if}
 			<span class="ml-auto text-xs text-muted-foreground" title={m.local_checks_hint()}>{m.podman()} {version}</span>
 		</div>
 		{#if problems.length}
@@ -232,16 +236,20 @@
 	description={m.generator_preview_description()}
 	contentClass="sm:max-w-4xl"
 >
-	{#if checking}<p role="status">{m.common_loading()}</p>
-	{:else if previewError}<p role="alert" class="text-sm text-destructive">{previewError}</p>
+	{#if checking}
+		<p role="status">{m.common_loading()}</p>
+	{:else if previewError}
+		<p role="alert" class="text-sm text-destructive">{previewError}</p>
 	{:else if preview}
 		<div class="max-h-128 space-y-3 overflow-auto">
 			<p role="status" class={['text-sm font-medium', { 'text-destructive': !preview.valid }]}>
 				{preview.valid ? m.generator_passed() : m.generator_failed()}
 			</p>
 			{#if preview.diagnostics}<pre class="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">{preview.diagnostics}</pre>{/if}
-			{#if preview.generated}<h3 class="font-medium">{m.generated_service()}</h3>
-				<pre class="overflow-auto rounded-md bg-muted p-3 text-xs">{preview.generated}</pre>{/if}
+			{#if preview.generated}
+				<h3 class="font-medium">{m.generated_service()}</h3>
+				<pre class="overflow-auto rounded-md bg-muted p-3 text-xs">{preview.generated}</pre>
+			{/if}
 		</div>
 	{/if}
 </ResponsiveDialog>

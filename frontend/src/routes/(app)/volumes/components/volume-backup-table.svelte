@@ -616,13 +616,15 @@
 			<BackupPolicyCard
 				{policy}
 				showStopContainers
-				onEdit={canBackupVolume
-					? () => {
-							editingBackupPolicyId = policy.id;
-							policySession += 1;
-							showBackupPolicy = true;
-						}
-					: undefined}
+				onEdit={
+					canBackupVolume
+						? () => {
+								editingBackupPolicyId = policy.id;
+								policySession += 1;
+								showBackupPolicy = true;
+							}
+						: undefined
+				}
 			/>
 		{/each}
 	</div>
@@ -778,7 +780,8 @@
 				queryClient.setQueryData(volumeBackupPoliciesQuery(currentEnvId, volumeName).queryKey, (current) => ({
 					s3Available: current?.s3Available ?? false,
 					policies
-				}))}
+				}))
+			}
 		/>
 	{/key}
 {/if}

@@ -503,9 +503,7 @@
 				<Tooltip.Provider>
 					<Tooltip.Root>
 						<Tooltip.Trigger>
-							<Badge variant="outline">
-								+{overflowUsage.length}
-							</Badge>
+							<Badge variant="outline">+{overflowUsage.length}</Badge>
 						</Tooltip.Trigger>
 						<Tooltip.Content class="pointer-events-auto">
 							<div class="flex max-w-xs flex-wrap gap-1.5">
@@ -632,16 +630,19 @@
 				show: mobileFieldVisibility['usedBy'] ?? false
 			}
 		]}
-		footer={(mobileFieldVisibility['created'] ?? true)
-			? {
-					label: m.common_created(),
-					getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
-					icon: ClockIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['created'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
+						icon: ClockIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={(item: ImageRow) =>
-			resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.id })}
+			resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.id })
+		}
 	/>
 {/snippet}
 

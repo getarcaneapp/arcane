@@ -197,7 +197,8 @@
 										onValueChange={(value) =>
 											updateTarget(candidate.environmentId, {
 												role: value as 'worker' | 'manager'
-											})}
+											})
+										}
 									/>
 									<SelectWithLabel
 										id={`easy-join-availability-${candidate.environmentId}`}
@@ -212,7 +213,8 @@
 										onValueChange={(value) =>
 											updateTarget(candidate.environmentId, {
 												availability: value as 'active' | 'pause' | 'drain'
-											})}
+											})
+										}
 									/>
 								</div>
 								<div class="grid gap-3 sm:grid-cols-3">
@@ -252,9 +254,11 @@
 								result.environmentId}
 						</span>
 						<span
-							class={result.state === 'failed'
-								? 'min-w-0 text-right break-words text-destructive'
-								: 'min-w-0 text-right break-words text-muted-foreground'}
+							class={
+								result.state === 'failed'
+									? 'min-w-0 text-right break-words text-destructive'
+									: 'min-w-0 text-right break-words text-muted-foreground'
+							}
 						>
 							{resultLabel(result)}{result.error ? `: ${result.error}` : ''}
 						</span>

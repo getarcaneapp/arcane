@@ -139,7 +139,8 @@
 		})}
 		title={(item: StackRow) => item.name}
 		subtitle={(item: StackRow) =>
-			(mobileFieldVisibility['createdAt'] ?? true) ? formatRelativeTime(item.createdAt) || m.common_unknown() : null}
+			(mobileFieldVisibility['createdAt'] ?? true) ? formatRelativeTime(item.createdAt) || m.common_unknown() : null
+		}
 		fields={[
 			{
 				label: m.services(),

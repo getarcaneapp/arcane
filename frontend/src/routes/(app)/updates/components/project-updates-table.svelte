@@ -267,7 +267,8 @@
 		href={(item: ProjectUpdateRow) =>
 			item.project.isDiscovered
 				? undefined
-				: resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.projectId })}
+				: resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.projectId })
+		}
 	/>
 {/snippet}
 
@@ -292,9 +293,9 @@
 		bind:open={releaseNotesOpen}
 		environmentId={releaseNotesTarget.environmentId}
 		imageRef={releaseNotesTarget.releaseNotesRef}
-		version={releaseNotesTarget.releaseNotesInfo?.updateType === 'tag'
-			? releaseNotesTarget.releaseNotesInfo.latestVersion
-			: undefined}
+		version={
+			releaseNotesTarget.releaseNotesInfo?.updateType === 'tag' ? releaseNotesTarget.releaseNotesInfo.latestVersion : undefined
+		}
 		digest={releaseNotesTarget.releaseNotesInfo?.latestDigest}
 	/>
 {/if}

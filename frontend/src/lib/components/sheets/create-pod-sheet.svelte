@@ -405,9 +405,11 @@
 							<FormInput
 								label={m.podman_pod_network_options()}
 								description={m.podman_pod_network_options_description()}
-								placeholder={inputs.networkMode.value === 'pasta'
-									? m.podman_pod_network_options_pasta_placeholder()
-									: m.podman_pod_network_options_slirp_placeholder()}
+								placeholder={
+									inputs.networkMode.value === 'pasta'
+										? m.podman_pod_network_options_pasta_placeholder()
+										: m.podman_pod_network_options_slirp_placeholder()
+								}
 								disabled={isLoading}
 								bind:input={inputs.networkOptions}
 							/>

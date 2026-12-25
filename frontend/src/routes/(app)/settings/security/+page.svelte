@@ -101,9 +101,9 @@
 				<ImagePatchSettings
 					{formInputs}
 					{mixed}
-					scheduleEnvironmentId={trivyEnvironmentId && hasPermission('jobs:read', trivyEnvironmentId)
-						? trivyEnvironmentId
-						: undefined}
+					scheduleEnvironmentId={
+						trivyEnvironmentId && hasPermission('jobs:read', trivyEnvironmentId) ? trivyEnvironmentId : undefined
+					}
 				/>
 			</Tabs.Content>
 			<Tabs.Content value="lifecycle">

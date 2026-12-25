@@ -168,7 +168,19 @@
 					</div>
 
 					<KeyValueGrid>
-						{#each [{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || m.common_na() }, { label: m.common_gateway(), value: rawNetworkConfig.gateway || m.common_na() }, { label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || m.common_na() }, { label: m.common_subnet(), value: rawNetworkConfig.ipPrefixLen ? `${rawNetworkConfig.ipAddress}/${rawNetworkConfig.ipPrefixLen}` : m.common_na() }] as field (field.label)}
+						{#each
+							[
+								{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || m.common_na() },
+								{ label: m.common_gateway(), value: rawNetworkConfig.gateway || m.common_na() },
+								{ label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || m.common_na() },
+								{
+									label: m.common_subnet(),
+									value: rawNetworkConfig.ipPrefixLen
+										? `${rawNetworkConfig.ipAddress}/${rawNetworkConfig.ipPrefixLen}`
+										: m.common_na()
+								}
+							] as field (field.label)
+						}
 							<KeyValueCard label={field.label} valueTitle={m.common_click_to_select()}>{field.value}</KeyValueCard>
 						{/each}
 

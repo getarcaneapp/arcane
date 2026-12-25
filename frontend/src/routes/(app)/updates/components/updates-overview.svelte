@@ -200,7 +200,13 @@
 		<div class="grid items-center gap-6 lg:grid-cols-3 lg:gap-12">
 			<div class="space-y-5 tabular-nums">
 				<dl class="flex flex-wrap gap-x-8 gap-y-3">
-					{#each [{ label: m.updates_applied(), count: totals.updated, color: 'bg-primary', help: undefined }, { label: m.common_failed(), count: totals.failed, color: 'bg-destructive', help: undefined }, { label: m.blocked(), count: totals.blocked, color: 'bg-warning', help: m.blocked_by_vulnerability_gate() }] as outcome (outcome.label)}
+					{#each
+						[
+							{ label: m.updates_applied(), count: totals.updated, color: 'bg-primary', help: undefined },
+							{ label: m.common_failed(), count: totals.failed, color: 'bg-destructive', help: undefined },
+							{ label: m.blocked(), count: totals.blocked, color: 'bg-warning', help: m.blocked_by_vulnerability_gate() }
+						] as outcome (outcome.label)
+					}
 						<div title={outcome.help}>
 							<dt class="flex items-center gap-2 text-xs text-muted-foreground">
 								<span class={['size-2 rounded-sm', outcome.color]}></span>{outcome.label}

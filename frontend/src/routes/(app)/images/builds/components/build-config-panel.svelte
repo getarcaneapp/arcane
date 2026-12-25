@@ -70,9 +70,11 @@
 				label={m.repository_name()}
 				placeholder={m.select_a_repository_name()}
 				options={repositoryOptions}
-				description={inputs.registryId.value && !registryLoadFailed && repositoryOptions.length === 0
-					? m.registries_no_repository_names()
-					: undefined}
+				description={
+					inputs.registryId.value && !registryLoadFailed && repositoryOptions.length === 0
+						? m.registries_no_repository_names()
+						: undefined
+				}
 				bind:value={inputs.repositoryName.value}
 			/>
 			<FormInput label={m.tag()} type="text" placeholder={m.tag_placeholder()} bind:input={inputs.pushTag} />

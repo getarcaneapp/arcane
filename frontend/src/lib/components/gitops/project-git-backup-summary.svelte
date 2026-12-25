@@ -237,7 +237,8 @@
 						{#if canEdit}
 							<DropdownMenu.Item
 								onclick={() =>
-									goto(resolve(`/(app)/gitops?action=edit&syncId=${sync.id}&env=${encodeURIComponent(environmentId)}`))}
+									goto(resolve(`/(app)/gitops?action=edit&syncId=${sync.id}&env=${encodeURIComponent(environmentId)}`))
+								}
 							>
 								<SettingsIcon class="size-4" />
 								{m.settings()}

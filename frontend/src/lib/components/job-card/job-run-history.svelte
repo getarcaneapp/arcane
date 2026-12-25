@@ -137,9 +137,11 @@
 </script>
 
 {#snippet outcomeMessage(message: string | undefined)}
-	{#if message}<p class="break-words whitespace-pre-wrap text-muted-foreground">
+	{#if message}
+		<p class="break-words whitespace-pre-wrap text-muted-foreground">
 			{message}
-		</p>{/if}
+		</p>
+	{/if}
 {/snippet}
 
 {#snippet outcomeActivity(
@@ -147,9 +149,11 @@
 	label = m.jobs_activity_output(),
 	activityEnvironmentId = environmentId
 )}
-	{#if activityId}<Button variant="link" size="inline" onclick={() => openActivity(activityId, activityEnvironmentId)}>
+	{#if activityId}
+		<Button variant="link" size="inline" onclick={() => openActivity(activityId, activityEnvironmentId)}>
 			{label}
-		</Button>{/if}
+		</Button>
+	{/if}
 {/snippet}
 
 <div class="@container">
@@ -201,9 +205,11 @@
 			{/if}
 		</div>
 		<div class="order-first flex min-w-0 flex-col gap-4 @3xl:sticky @3xl:top-4 @3xl:order-none @3xl:self-start">
-			{#if detail.error}<p class="text-sm text-destructive">
+			{#if detail.error}
+				<p class="text-sm text-destructive">
 					{extractApiErrorMessage(detail.error)}
-				</p>{/if}
+				</p>
+			{/if}
 			{#if selectedRun}
 				{const run = $derived(selectedRun)}
 				<div class="space-y-3 rounded-lg border border-border/60 p-4 text-sm">
@@ -211,21 +217,15 @@
 						<Badge variant={jobStatusTone(run.status)}>{jobStatusLabel(run.status)}</Badge>
 						<span class="font-mono text-xs break-all text-muted-foreground">{run.id}</span>
 					</div>
-					{#each metadata as item (item.id)}<p class={item.class}>
-							{item.label ? `${item.label}: ` : ''}{item.value}
-						</p>{/each}
+					{#each metadata as item (item.id)}<p class={item.class}>{item.label ? `${item.label}: ` : ''}{item.value}</p>{/each}
 					<div class="flex flex-wrap gap-4">
 						{@render outcomeActivity(run.activityId, m.jobs_activity_summary(), run.activityEnvironmentId ?? environmentId)}
 						{@render outcomeActivity(run.outcome.activityId)}
 					</div>
-					<h4 class="font-medium">
-						{m.jobs_run_attempts()}: {run.attemptCount}
-					</h4>
+					<h4 class="font-medium">{m.jobs_run_attempts()}: {run.attemptCount}</h4>
 					{#each run.attempts ?? [] as attempt (attempt.number)}
 						<div class="space-y-1 rounded-lg border border-border/60 p-2">
-							<p>
-								{attempt.number} · {formatDateTimeShort(attempt.startedAt)} · {jobStatusLabel(attempt.outcome.status)}
-							</p>
+							<p>{attempt.number} · {formatDateTimeShort(attempt.startedAt)} · {jobStatusLabel(attempt.outcome.status)}</p>
 							{@render outcomeMessage(attempt.outcome.message)}
 						</div>
 					{/each}
@@ -237,15 +237,19 @@
 									<div class="flex flex-wrap items-center justify-between gap-2">
 										<span>{jobStepLabel(step.name)}</span>
 										<span class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-											{#if step.total}{m.jobs_step_progress({
+											{#if step.total}
+												{m.jobs_step_progress({
 													completed: step.completed ?? 0,
 													total: step.total
-												})}{/if}
-											{#if step.failed}<span class="text-destructive">
+												})}
+											{/if}
+											{#if step.failed}
+												<span class="text-destructive">
 													{m.jobs_step_failed({
 														count: step.failed
 													})}
-												</span>{/if}
+												</span>
+											{/if}
 											<Badge variant={jobStatusTone(step.status)} size="sm">{jobStatusLabel(step.status)}</Badge>
 										</span>
 									</div>
@@ -258,17 +262,17 @@
 						<h4 class="font-medium">{m.jobs_run_targets()}</h4>
 						{#each targets as target (target.id)}
 							<div class="space-y-1 rounded-lg border border-border/60 p-2">
-								<p class="break-all">
-									{target.id} · {jobStatusLabel(target.status)}
-								</p>
+								<p class="break-all">{target.id} · {jobStatusLabel(target.status)}</p>
 								{@render outcomeMessage(target.message)}
 								{@render outcomeActivity(target.activityId)}
 							</div>
 						{/each}
 					{/if}
-					{#if action.error}<p class="text-destructive">
+					{#if action.error}
+						<p class="text-destructive">
 							{extractApiErrorMessage(action.error)}
-						</p>{/if}
+						</p>
+					{/if}
 					{#if availableActions.length > 0}
 						<div class="flex flex-wrap gap-2">
 							{#each availableActions as item (item.id)}
@@ -281,7 +285,8 @@
 										action.mutate({
 											runId: run.id,
 											action: item.id
-										})}
+										})
+									}
 								/>
 							{/each}
 						</div>

@@ -193,9 +193,9 @@
 							<Select.Item
 								value={option.id}
 								label={option.name}
-								disabled={option.id !== envValue &&
-									!assignment.resourceType &&
-									takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)}
+								disabled={
+									option.id !== envValue && !assignment.resourceType && takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)
+								}
 							>
 								{option.name}
 							</Select.Item>

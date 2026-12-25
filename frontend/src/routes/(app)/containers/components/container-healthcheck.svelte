@@ -138,9 +138,7 @@
 
 				{#if retriesBudget}
 					<KeyValueCard label={m.health_retries_remaining()} valueFormat="custom" stacked>
-						<div class="text-sm font-medium text-foreground">
-							{retriesBudget.remaining} / {retriesBudget.retries}
-						</div>
+						<div class="text-sm font-medium text-foreground">{retriesBudget.remaining} / {retriesBudget.retries}</div>
 					</KeyValueCard>
 				{/if}
 
@@ -247,9 +245,7 @@
 										<span class="text-xs text-muted-foreground" title={formatProbeDate(probe.start)}>
 											{probe.start ? formatRelativeTime(probe.start) : '—'}
 										</span>
-										<span class="text-xs text-muted-foreground">
-											{m.duration()}: {probeDuration(probe.start, probe.end)}
-										</span>
+										<span class="text-xs text-muted-foreground">{m.duration()}: {probeDuration(probe.start, probe.end)}</span>
 									</div>
 									{#if probe.output}
 										<button type="button" class="text-xs text-primary-text hover:underline" onclick={() => toggleExpanded(key)}>

@@ -74,7 +74,7 @@
 							<span class="flex min-w-0 items-center gap-1.5 text-sm">
 								<span class="line-clamp-2 wrap-break-word sm:line-clamp-1">
 									<span class="font-medium">{activity.status === 'failed' ? m.job_failed({ job: title }) : title}</span>
-									{#if target}<span class="text-muted-foreground"> {target}</span>{/if}
+									{#if target}<span class="text-muted-foreground">{target}</span>{/if}
 								</span>
 								{#if ids.length > 1}
 									<Badge variant="gray" size="xs">{m.times_count({ count: ids.length })}</Badge>

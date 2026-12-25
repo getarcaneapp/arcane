@@ -546,13 +546,15 @@
 				show: mobileFieldVisibility['serviceCount'] ?? true
 			}
 		]}
-		footer={(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
-			? {
-					label: m.common_created(),
-					getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
-					icon: CalendarIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
+				? {
+						label: m.common_created(),
+						getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={() => resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
 	/>
@@ -573,7 +575,11 @@
 			{m.common_edit()}
 		</DropdownMenu.Item>
 
-		{#if item.gitOpsManagedBy && hasPermission('gitops:sync', envId) && (item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))}
+		{#if
+			item.gitOpsManagedBy &&
+			hasPermission('gitops:sync', envId) &&
+			(item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))
+		}
 			<ActionMenuItem
 				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
 				disabled={isBulkActionRunning || !!status}

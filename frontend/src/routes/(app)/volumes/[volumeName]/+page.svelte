@@ -925,12 +925,12 @@
 				<Card.Content>
 					<div class="flex flex-col gap-2 text-sm text-muted-foreground">
 						<p>{m.common_size()}: {bytes.format(selectedWorkspaceMetadata.size)}</p>
-						{#if selectedWorkspaceMetadata.mimeType}<p>
-								{m.common_type()}: {selectedWorkspaceMetadata.mimeType}
-							</p>{/if}
-						{#if selectedWorkspaceEntry?.linkTarget}<p>
+						{#if selectedWorkspaceMetadata.mimeType}<p>{m.common_type()}: {selectedWorkspaceMetadata.mimeType}</p>{/if}
+						{#if selectedWorkspaceEntry?.linkTarget}
+							<p>
 								{m.volumes_symlink_target_tooltip({ target: selectedWorkspaceEntry.linkTarget })}
-							</p>{/if}
+							</p>
+						{/if}
 					</div>
 				</Card.Content>
 			</Card.Root>
@@ -1107,7 +1107,9 @@
 		/>
 	{/if}
 
-	{#if (!volume.labels || Object.keys(volume.labels).length === 0) && (!volume.options || Object.keys(volume.options).length === 0)}
+	{#if
+		(!volume.labels || Object.keys(volume.labels).length === 0) && (!volume.options || Object.keys(volume.options).length === 0)
+	}
 		<p class="border-t pt-6 text-center text-muted-foreground">{m.volumes_no_labels_or_options()}</p>
 	{/if}
 {/snippet}

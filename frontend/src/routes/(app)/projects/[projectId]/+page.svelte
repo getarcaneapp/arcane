@@ -2006,7 +2006,8 @@
 												parentPath,
 												composeFileName,
 												mode === 'create_file' ? creatableManagedRootNames : undefined
-											)}
+											)
+										}
 										onRename={renameProjectWorkspaceFile}
 										onMove={moveProjectWorkspaceFile}
 										onDelete={deleteProjectWorkspaceFile}
@@ -2041,9 +2042,11 @@
 									<ResizableSplit
 										class="min-h-80 flex-1 data-stacked:h-auto lg:gap-2"
 										firstClass="flex min-h-0 flex-col data-stacked:min-h-72"
-										secondClass={envActive || configurationError
-											? 'flex min-h-0 flex-col data-stacked:min-h-56'
-											: 'flex min-h-0 flex-col data-stacked:flex-none'}
+										secondClass={
+											envActive || configurationError
+												? 'flex min-h-0 flex-col data-stacked:min-h-56'
+												: 'flex min-h-0 flex-col data-stacked:flex-none'
+										}
 										bind:size={composeSplitWidth}
 										minSize={minComposePaneWidth}
 										minSecondSize={minEnvPaneWidth}
@@ -2242,7 +2245,8 @@
 						forceRebaseDraft: true,
 						preserveEditableDrafts: true,
 						clearLoadedFileCache: true
-					})}
+					})
+				}
 				onDisconnected={() => refreshProjectDetails()}
 			/>
 		{/if}

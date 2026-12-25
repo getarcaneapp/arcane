@@ -259,6 +259,7 @@
 - prune flaky and low-value backend tests ([\#5874](https://github.com/getarcaneapp/arcane/pull/5874) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.4.2...v3.5.0
+
 ## v3.4.2
 
 ### Bug fixes

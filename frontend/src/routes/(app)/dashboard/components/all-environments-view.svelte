@@ -897,7 +897,8 @@
 					icon={ResetIcon}
 					customLabel={m.reset_to_default()}
 					onclick={() =>
-						(draftLayout = resolveDashboardLayout(undefined, environmentCards.length, environmentsLayout, availablePlugins))}
+						(draftLayout = resolveDashboardLayout(undefined, environmentCards.length, environmentsLayout, availablePlugins))
+					}
 				/>
 				{#if layoutHasChanges}
 					<span class="mx-1 text-xs text-warning-foreground">{m.common_unsaved_changes()}</span>
@@ -1007,7 +1008,13 @@
 		onConfigure={(widget) => widgetSheet?.show(widget)}
 	>
 		{#snippet widget(item)}
-			{#if item.type === 'healthy' || item.type === 'attentionCount' || item.type === 'updates' || item.type === 'risk' || item.type === 'reclaimableTotal'}
+			{#if
+				item.type === 'healthy' ||
+				item.type === 'attentionCount' ||
+				item.type === 'updates' ||
+				item.type === 'risk' ||
+				item.type === 'reclaimableTotal'
+			}
 				<StatWidget
 					id={item.type}
 					healthy={{
@@ -1043,7 +1050,12 @@
 									<DataTableViewOptions fields={tableFields} onToggleField={toggleTableField} />
 								{/if}
 								<div class="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/40 p-0.5">
-									{#each [{ view: 'cards' as const, icon: LayoutGridIcon, label: m.dashboard_view_cards() }, { view: 'table' as const, icon: LayoutListIcon, label: m.dashboard_view_table() }] as option (option.view)}
+									{#each
+										[
+											{ view: 'cards' as const, icon: LayoutGridIcon, label: m.dashboard_view_cards() },
+											{ view: 'table' as const, icon: LayoutListIcon, label: m.dashboard_view_table() }
+										] as option (option.view)
+									}
 										<button
 											type="button"
 											title={option.label}

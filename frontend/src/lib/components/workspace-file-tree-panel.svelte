@@ -850,9 +850,11 @@
 			<button
 				type="button"
 				class="inline-flex size-4 shrink-0 items-center justify-center rounded-xl hover:bg-muted"
-				aria-label={destinationOpenFolders[option.relativePath]
-					? m.workspace_file_collapse_folder({ name: option.label })
-					: m.workspace_file_expand_folder({ name: option.label })}
+				aria-label={
+					destinationOpenFolders[option.relativePath]
+						? m.workspace_file_collapse_folder({ name: option.label })
+						: m.workspace_file_expand_folder({ name: option.label })
+				}
 				onclick={() => toggleDestinationFolder(option.relativePath)}
 			>
 				{#if destinationOpenFolders[option.relativePath] === true}
@@ -952,9 +954,11 @@
 				form={dialogFormId}
 				customLabel={dialogActionLabel}
 				loading={dialogSubmitting}
-				disabled={dialogSubmitting ||
+				disabled={
+					dialogSubmitting ||
 					(dialogMode === 'move' && !hasValidDestination) ||
-					(dialogMode === 'upload' && uploadFiles.length === 0)}
+					(dialogMode === 'upload' && uploadFiles.length === 0)
+				}
 			/>
 		{/snippet}
 	</ResponsiveDialog.Root>

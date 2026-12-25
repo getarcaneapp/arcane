@@ -118,7 +118,8 @@
 				{#if isBidirectional}
 					<div class="space-y-1 text-sm text-muted-foreground">
 						<p>
-							<span class="font-medium text-foreground">{m.use_arcane_files()}</span> · {m.use_arcane_files_conflicts_description()}
+							<span class="font-medium text-foreground">{m.use_arcane_files()}</span> ·
+							{m.use_arcane_files_conflicts_description()}
 						</p>
 						<p>
 							<span class="font-medium text-foreground">{m.use_repository_files()}</span> · {m.use_repository_files_description()}

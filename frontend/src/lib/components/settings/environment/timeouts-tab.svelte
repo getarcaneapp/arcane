@@ -55,9 +55,13 @@
 			mixed={mixed(key)}
 		>
 			{#snippet infoExtra()}
-				{#if operations.length}<ul class="mt-2 flex flex-wrap gap-1" aria-label={m.covers()}>
-						{#each operations as operation (operation)}<li><Badge variant="gray" size="xs">{operation}</Badge></li>{/each}
-					</ul>{/if}
+				{#if operations.length}
+					<ul class="mt-2 flex flex-wrap gap-1" aria-label={m.covers()}>
+						{#each operations as operation (operation)}
+							<li><Badge variant="gray" size="xs">{operation}</Badge></li>
+						{/each}
+					</ul>
+				{/if}
 			{/snippet}
 			{#snippet children({ describedBy, errorId })}
 				<div class="flex flex-wrap items-center justify-end gap-2">
@@ -108,7 +112,8 @@
 		</SettingsRow>
 	{/if}
 {/snippet}
-{#snippet dockerOperations()}<SettingsSection title={m.timeouts_docker_operations()}>
+{#snippet dockerOperations()}
+	<SettingsSection title={m.timeouts_docker_operations()}>
 		{@render timeout(
 			'dockerApiTimeout',
 			'docker-api-timeout',
@@ -148,8 +153,10 @@
 			'60-14400',
 			[m.vulnerability_scans()]
 		)}
-	</SettingsSection>{/snippet}
-{#snippet resourceOperations()}<SettingsSection title={m.resource_operations()}>
+	</SettingsSection>
+{/snippet}
+{#snippet resourceOperations()}
+	<SettingsSection title={m.resource_operations()}>
 		{@render timeout(
 			'containerOperationTimeout',
 			'container-operation-timeout',
@@ -236,8 +243,10 @@
 				m.swarm_cluster_join_tokens_title()
 			]
 		)}
-	</SettingsSection>{/snippet}
-{#snippet projectOperations()}<SettingsSection title={m.project_operations()}>
+	</SettingsSection>
+{/snippet}
+{#snippet projectOperations()}
+	<SettingsSection title={m.project_operations()}>
 		{@render timeout(
 			'projectOperationTimeout',
 			'project-operation-timeout',
@@ -256,8 +265,10 @@
 			'60-14400',
 			[m.transfer()]
 		)}
-	</SettingsSection>{/snippet}
-{#snippet gitOperations()}<SettingsSection title={m.timeouts_git_operations()}>
+	</SettingsSection>
+{/snippet}
+{#snippet gitOperations()}
+	<SettingsSection title={m.timeouts_git_operations()}>
 		{@render timeout(
 			'gitOperationTimeout',
 			'git-operation-timeout',
@@ -276,8 +287,10 @@
 			'30-3600',
 			[m.sync(), m.registries_browse(), m.volumes_workspace_backup(), m.history()]
 		)}
-	</SettingsSection>{/snippet}
-{#snippet networkOperations()}<SettingsSection title={m.timeouts_network_operations()}>
+	</SettingsSection>
+{/snippet}
+{#snippet networkOperations()}
+	<SettingsSection title={m.timeouts_network_operations()}>
 		{@render timeout(
 			'httpClientTimeout',
 			'http-client-timeout',
@@ -309,7 +322,8 @@
 			'10-600',
 			[m.remote_environments()]
 		)}
-	</SettingsSection>{/snippet}
+	</SettingsSection>
+{/snippet}
 <SettingsPanels
 	panels={[
 		{ title: m.timeouts_docker_operations(), content: dockerOperations },

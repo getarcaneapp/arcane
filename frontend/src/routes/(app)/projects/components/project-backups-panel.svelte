@@ -695,7 +695,8 @@
 				queryClient.setQueryData(projectBackupPoliciesQuery(environmentId, projectId).queryKey, (current) => ({
 					s3Available: current?.s3Available ?? false,
 					policies: saved
-				}))}
+				}))
+			}
 		/>
 	{/key}
 {/if}

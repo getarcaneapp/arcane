@@ -969,9 +969,11 @@
 		imageRef={item.image}
 		containerId={item.id}
 		environmentId={item.environmentId}
-		tagUpdates={item.updateStrategy
-			? item.updateStrategy !== 'digest'
-			: item.labels?.['com.getarcaneapp.arcane.updater.strategy']?.trim() === 'tag'}
+		tagUpdates={
+			item.updateStrategy
+				? item.updateStrategy !== 'digest'
+				: item.labels?.['com.getarcaneapp.arcane.updater.strategy']?.trim() === 'tag'
+		}
 		repo={imageRef.repo}
 		tag={imageRef.tag}
 		debugHasUpdate={false}
@@ -1119,16 +1121,19 @@
 				show: mobileFieldVisibility['networkTx'] ?? false
 			}
 		]}
-		footer={(mobileFieldVisibility['created'] ?? false)
-			? {
-					label: m.common_created(),
-					getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)),
-					icon: ClockIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['created'] ?? false)
+				? {
+						label: m.common_created(),
+						getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)),
+						icon: ClockIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={(item: ContainerRow) =>
-			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, { containerId: item.id })}
+			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, { containerId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -1143,7 +1148,8 @@
 		<RowActionsMenu resource={{ type: 'container', id: item.id, envId: item.environmentId }} name={getContainerDisplayName(item)}>
 			<DropdownMenu.Item
 				onclick={() =>
-					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}
+					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))
+				}
 				disabled={isBulkActionRunning || !!status}
 			>
 				<InspectIcon class="size-4" />
@@ -1153,7 +1159,8 @@
 			{#if hasPermission('containers:update', envId) && !item.redeployDisabled && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
 					onclick={() =>
-						goto(resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}
+						goto(resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id }))
+					}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<EditIcon class="size-4" />

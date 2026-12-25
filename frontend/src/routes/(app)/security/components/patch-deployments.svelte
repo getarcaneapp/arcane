@@ -152,11 +152,16 @@
 </script>
 
 {#snippet imageCell({ value }: { value: unknown })}<MonoCell value={String(value)} />{/snippet}
-{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm" title={item.error}>
+{#snippet statusCell({ item }: { item: Deployment })}
+	<Badge variant={statuses[item.status].variant} size="sm" title={item.error}>
 		{statuses[item.status].label}
-	</Badge>{/snippet}
+	</Badge>
+{/snippet}
 {#snippet rowActions({ item }: { item: Deployment })}
-	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')}
+	{#if
+		hasPermission('image-updates:apply', item.environmentId) &&
+		(item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')
+	}
 		<RowActionsMenu name={item.workload}>
 			{#if item.status === 'pending'}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
@@ -191,9 +196,9 @@
 {/snippet}
 
 {#each queries as query, i (environments[i]!.id)}
-	{#if query.error}<p class="mb-3 text-sm text-destructive" role="alert">
-			{environments[i]!.name}: {extractApiErrorMessage(query.error)}
-		</p>{/if}
+	{#if query.error}
+		<p class="mb-3 text-sm text-destructive" role="alert">{environments[i]!.name}: {extractApiErrorMessage(query.error)}</p>
+	{/if}
 {/each}
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 	<h2 class="text-base font-semibold">{m.patch_deployments()}</h2>
@@ -221,7 +226,9 @@
 					disabled={busy}
 					onclick={() => decide(selected, 'approve')}
 				/>
-			{:else}<span class="text-sm text-muted-foreground">{m.select_pending_only()}</span>{/if}
+			{:else}
+				<span class="text-sm text-muted-foreground">{m.select_pending_only()}</span>
+			{/if}
 		</div>
 	{:else if pending.length}
 		<ArcaneButton

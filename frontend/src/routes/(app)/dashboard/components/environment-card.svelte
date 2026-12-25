@@ -96,9 +96,7 @@
 										</ArcaneTooltip.Trigger>
 										<ArcaneTooltip.Content>
 											<div class="flex flex-col items-start gap-2">
-												<span>
-													{m.sidebar_update_available()}{#if newestVersionLabel}: {newestVersionLabel}{/if}
-												</span>
+												<span>{m.sidebar_update_available()}{#if newestVersionLabel}: {newestVersionLabel}{/if}</span>
 												<EnvironmentUpgradeAction
 													{environment}
 													{versionInfo}

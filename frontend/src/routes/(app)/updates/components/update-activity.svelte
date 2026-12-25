@@ -41,7 +41,13 @@
 							class="flex h-full min-w-0 flex-1 flex-col justify-end hover:bg-muted/60"
 							aria-label={point.description}
 						>
-							{#each [{ count: point.blocked, color: 'bg-warning' }, { count: point.failed, color: 'bg-destructive' }, { count: point.updated, color: 'bg-primary' }] as segment (segment.color)}
+							{#each
+								[
+									{ count: point.blocked, color: 'bg-warning' },
+									{ count: point.failed, color: 'bg-destructive' },
+									{ count: point.updated, color: 'bg-primary' }
+								] as segment (segment.color)
+							}
 								{#if segment.count}
 									<span
 										class={['mx-auto block h-(--segment-height) w-3/4 max-w-6', segment.color]}

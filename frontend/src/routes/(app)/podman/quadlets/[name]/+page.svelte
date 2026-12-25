@@ -313,10 +313,19 @@
 							<KeyValueCard label={m.podman_quadlet_app()}>{quadlet.app}</KeyValueCard>
 						{/if}
 						<KeyValueCard label={m.common_type()}>.{quadlet.type}</KeyValueCard>
-						{#each [{ key: 'Image', label: m.common_image() }, { key: 'PublishPort', label: m.common_ports() }, { key: 'WantedBy', label: m.boot_target() }, { key: 'Restart', label: m.common_restart_policy() }] as field (field.key)}
-							{#if settings.has(field.key)}<KeyValueCard label={field.label}>
+						{#each
+							[
+								{ key: 'Image', label: m.common_image() },
+								{ key: 'PublishPort', label: m.common_ports() },
+								{ key: 'WantedBy', label: m.boot_target() },
+								{ key: 'Restart', label: m.common_restart_policy() }
+							] as field (field.key)
+						}
+							{#if settings.has(field.key)}
+								<KeyValueCard label={field.label}>
 									{settings.get(field.key)?.join(', ')}
-								</KeyValueCard>{/if}
+								</KeyValueCard>
+							{/if}
 						{/each}
 					</KeyValueGrid>
 				</DetailSection>
@@ -334,7 +343,8 @@
 									{const file = $derived(
 										value.match(/^([\w@.-]+\.(?:network|pod|volume|image|build|container|kube|artifact))(?::|$)/)?.[1]
 									)}
-									{#if file}<a
+									{#if file}
+										<a
 											class="block font-mono text-sm hover:underline"
 											href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(envId)}`, {
 												name: encodeURIComponent(file)
@@ -342,12 +352,16 @@
 										>
 											{value}
 										</a>
-									{:else}<span class="block font-mono text-sm break-all">{value}</span>{/if}
+									{:else}
+										<span class="block font-mono text-sm break-all">{value}</span>
+									{/if}
 								{/each}
 							</KeyValueCard>
 						{/each}
 					</KeyValueGrid>
-				{:else}<EmptyState icon={LayersIcon} title={m.no_dependencies()} />{/if}
+				{:else}
+					<EmptyState icon={LayersIcon} title={m.no_dependencies()} />
+				{/if}
 			</DetailSection>
 		</Tabs.Content>
 		<Tabs.Content value="inspect" class="h-full">
@@ -366,11 +380,15 @@
 							onclick={() => journal.refetch()}
 						/>
 					</div>
-					{#if journal.isError}<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(journal.error)}</p>
-					{:else if journal.isLoading}<p>{m.common_loading()}</p>
-					{:else}<pre
-							class="max-h-128 overflow-auto rounded-md bg-muted p-4 text-xs break-all whitespace-pre-wrap">{journal.data ||
-								m.environments_update_all_no_logs()}</pre>{/if}
+					{#if journal.isError}
+						<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(journal.error)}</p>
+					{:else if journal.isLoading}
+						<p>{m.common_loading()}</p>
+					{:else}
+						<pre class="max-h-128 overflow-auto rounded-md bg-muted p-4 text-xs break-all whitespace-pre-wrap">{
+							journal.data || m.environments_update_all_no_logs()
+						}</pre>
+					{/if}
 				</DetailSection>
 			</Tabs.Content>
 		{/if}
@@ -382,7 +400,9 @@
 						<p class="min-w-48 flex-1 text-sm text-muted-foreground">
 							{isActive ? m.restart_to_apply() : m.podman_quadlet_update_files_description()}
 						</p>
-						{#if previous && previous.env === envId && previous.name === quadlet.name && previous.content !== savedContent && !dirty}
+						{#if
+							previous && previous.env === envId && previous.name === quadlet.name && previous.content !== savedContent && !dirty
+						}
 							<ArcaneButton
 								action="base"
 								tone="ghost"

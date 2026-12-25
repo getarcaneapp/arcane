@@ -457,9 +457,11 @@
 						aria-sort={sorted ? ariaSort[sorted] : undefined}
 						pinned={header.column.id === 'actions'}
 						variant={header.column.id === 'select' ? 'checkbox' : 'default'}
-						data-column-id={meta?.width === 'max' || header.column.id === 'select' || header.column.id === 'actions'
-							? undefined
-							: header.column.id}
+						data-column-id={
+							meta?.width === 'max' || header.column.id === 'select' || header.column.id === 'actions'
+								? undefined
+								: header.column.id
+						}
 						style={colWidth ? `--col-width: ${colWidth}` : minWidthStyle}
 						class={cn(
 							meta?.width === 'min' && 'w-0',
@@ -544,7 +546,9 @@
 		last ? Math.max(0, rowVirtualizer.totalSize - (last.end - scrollMargin)) : rowVirtualizer.totalSize
 	)}
 	{#if padTop > 0}
-		<tr aria-hidden="true"><td colspan={columnsCount} class="h-(--pad) border-0 p-0" style="--pad: {padTop}px"></td></tr>
+		<tr aria-hidden="true">
+			<td colspan={columnsCount} class="h-(--pad) border-0 p-0" style="--pad: {padTop}px"></td>
+		</tr>
 	{/if}
 	{#each vItems as vItem (vItem.key)}
 		{const entry = $derived(entries[vItem.index])}
@@ -553,7 +557,9 @@
 		{/if}
 	{/each}
 	{#if padBottom > 0}
-		<tr aria-hidden="true"><td colspan={columnsCount} class="h-(--pad) border-0 p-0" style="--pad: {padBottom}px"></td></tr>
+		<tr aria-hidden="true">
+			<td colspan={columnsCount} class="h-(--pad) border-0 p-0" style="--pad: {padBottom}px"></td>
+		</tr>
 	{/if}
 {/snippet}
 

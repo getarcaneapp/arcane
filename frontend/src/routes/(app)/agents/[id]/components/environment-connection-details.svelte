@@ -159,7 +159,8 @@
 						})}
 					{/if}
 					{#if environment.lastHeartbeat}
-						· {m.environments_agent_heartbeat_ago({
+						·
+						{m.environments_agent_heartbeat_ago({
 							time: formatRelativeTime(environment.lastHeartbeat, { base: now })
 						})}
 					{/if}

@@ -426,7 +426,8 @@
 					bind:templateOpen={ui.showTemplateDialog}
 					bind:converterOpen={ui.showConverterDialog}
 					onFromGit={() =>
-						goto(resolve(`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`))}
+						goto(resolve(`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`))
+					}
 					createTemplateDisabled={!canSubmit || ui.creatingTemplate}
 					createTemplateLoading={ui.creatingTemplate}
 					onCreateTemplate={handleCreateTemplate}

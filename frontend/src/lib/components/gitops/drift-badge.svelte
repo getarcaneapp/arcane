@@ -83,7 +83,12 @@
 				{/if}
 			</div>
 			{#if status === 'unknown'}<p class="text-muted-foreground">{m.drift_unknown_description()}</p>{/if}
-			{#each [{ label: m.common_configuration(), items: drift?.configuration }, { label: m.runtime(), items: drift?.runtime }] as group (group.label)}
+			{#each
+				[
+					{ label: m.common_configuration(), items: drift?.configuration },
+					{ label: m.runtime(), items: drift?.runtime }
+				] as group (group.label)
+			}
 				{#if group.items?.length}
 					<section>
 						<h3 class="mb-1 font-medium">{group.label}</h3>

@@ -84,7 +84,8 @@
 									<span class={live ? 'shimmer font-medium shimmer-color-primary' : undefined}>
 										{entry.summary.message}
 									</span>{#if entry.summary.context}
-										<span class={entry.level === 'info' ? 'text-(--syntax-string)' : ''}>{` ${entry.summary.context}`}</span>{/if}
+										<span class={entry.level === 'info' ? 'text-(--syntax-string)' : ''}>{` ${entry.summary.context}`}</span>
+									{/if}
 								</span>
 							</summary>
 							<div class="my-2 border-l-2 border-primary/40 pl-3 text-xs">{@render original(entry)}</div>

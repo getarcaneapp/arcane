@@ -179,9 +179,11 @@
 {#snippet TriggerCell({ item }: { item: BackupRow })}<BackupTriggerCell trigger={item.trigger} />{/snippet}
 {#snippet DestinationCell({ item }: { item: BackupRow })}<BackupDestinationCell {item} />{/snippet}
 {#snippet SizeCell({ item }: { item: BackupRow })}<BackupSizeCell size={item.size} />{/snippet}
-{#snippet ErrorCell({ item }: { item: BackupRow })}<span class="max-w-72 truncate text-destructive">
+{#snippet ErrorCell({ item }: { item: BackupRow })}
+	<span class="max-w-72 truncate text-destructive">
 		{item.error || '-'}
-	</span>{/snippet}
+	</span>
+{/snippet}
 
 {#snippet RestoreItem(item: BackupRow, unavailable: boolean, restore: (item: BackupRow) => void)}
 	<DropdownMenu.Item onclick={() => restore(item)} disabled={unavailable || item.status !== 'succeeded'}>

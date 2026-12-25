@@ -499,7 +499,8 @@
 							<DropdownMenu.CheckboxItem
 								checked={visibleDefaults.current[node.id] !== false}
 								onCheckedChange={(checked) =>
-									(visibleDefaults.current = { ...visibleDefaults.current, [node.id]: checked === true })}
+									(visibleDefaults.current = { ...visibleDefaults.current, [node.id]: checked === true })
+								}
 							>
 								{node.name} · {node.environmentName}
 							</DropdownMenu.CheckboxItem>

@@ -139,9 +139,9 @@
 							<span class="flex items-center pr-2.5 pl-0.5 leading-none text-muted-foreground tabular-nums">
 								<ArrowRightIcon class="size-3.5 shrink-0 opacity-50" />
 								<span>
-									<span class="text-foreground">{p.containerPort}</span>{#if p.proto}<span class="lowercase opacity-70">
-											/{p.proto}
-										</span>{/if}
+									<span class="text-foreground">{p.containerPort}</span>{#if p.proto}
+										<span class="lowercase opacity-70">/{p.proto}</span>
+									{/if}
 								</span>
 							</span>
 						</a>

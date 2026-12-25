@@ -104,10 +104,12 @@
 										<Table.Cell><span class="font-mono text-xs">{t.actorType}</span></Table.Cell>
 										<Table.Cell>
 											<span class="tabular-nums">
-												{t.activeActors}{#if t.concurrencyLimit > 0}<span class="text-muted-foreground">
+												{t.activeActors}{#if t.concurrencyLimit > 0}
+													<span class="text-muted-foreground">
 														/ {m.common_limit()}
 														{t.concurrencyLimit}
-													</span>{/if}
+													</span>
+												{/if}
 											</span>
 										</Table.Cell>
 										{#each [t.storedStates, t.pendingAlarms, t.pendingJobs, t.leasedAlarms, t.completedJobs] as value, i (i)}
@@ -152,9 +154,7 @@
 
 {#snippet instanceList(t: ActorTypeInfo)}
 	<section class="space-y-1.5">
-		<h4 class="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-			{m.common_active()} · {t.activeActors}
-		</h4>
+		<h4 class="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{m.common_active()} · {t.activeActors}</h4>
 		<ul class="ml-1 border-l border-border/40">
 			{#each t.instances as instance (instance.actorId)}
 				<li class="flex items-baseline gap-3 py-1 pl-3 text-xs">
@@ -174,9 +174,7 @@
 
 {#snippet failureList(t: ActorTypeInfo)}
 	<section class="space-y-1.5">
-		<h4 class="text-2xs font-semibold tracking-wide text-destructive uppercase">
-			{m.common_failed()} · {t.deadJobs}
-		</h4>
+		<h4 class="text-2xs font-semibold tracking-wide text-destructive uppercase">{m.common_failed()} · {t.deadJobs}</h4>
 		<ul class="ml-1 border-l border-destructive/40">
 			{#each t.recentFailures as failure (failure.jobId)}
 				<li class="space-y-1 py-1.5 pl-3 text-xs">

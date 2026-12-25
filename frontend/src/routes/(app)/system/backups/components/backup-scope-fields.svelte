@@ -240,7 +240,7 @@
 											/>
 											<span class="min-w-0 flex-1 truncate text-sm">
 												{option.label}
-												{#if option.detail}<span class="text-muted-foreground"> · {option.detail}</span>{/if}
+												{#if option.detail}<span class="text-muted-foreground">· {option.detail}</span>{/if}
 											</span>
 											{#if option.missing}<Badge variant="gray" size="sm">{m.compose_service_not_created()}</Badge>{/if}
 											{#if option.anonymous}<Badge variant="amber" size="sm">{m.system_volume_backups_anonymous()}</Badge>{/if}

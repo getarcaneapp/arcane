@@ -165,9 +165,7 @@
 
 		<DetailSection title={m.cpu_usage()}>
 			<div class="space-y-3">
-				<div class="text-right text-sm font-semibold text-muted-foreground">
-					{cpuUsagePercent.toFixed(2)}%
-				</div>
+				<div class="text-right text-sm font-semibold text-muted-foreground">{cpuUsagePercent.toFixed(2)}%</div>
 				<Progress value={cpuUsagePercent} max={100} class="h-3" tone={getUsageTone(cpuUsagePercent)} />
 				{#if stats.cpu_stats}
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
@@ -179,9 +177,7 @@
 						{:else}
 							<span>{m.containers_stats_online_cpus()}: {stats.cpu_stats.online_cpus}</span>
 						{/if}
-						<span>
-							{m.system()}: {((stats.cpu_stats.system_cpu_usage || 0) / 1e9).toFixed(2)}s
-						</span>
+						<span>{m.system()}: {((stats.cpu_stats.system_cpu_usage || 0) / 1e9).toFixed(2)}s</span>
 					</div>
 				{/if}
 			</div>
@@ -213,12 +209,8 @@
 		<DetailSection title={m.memory_usage()}>
 			<div class="space-y-3">
 				<div class="text-right">
-					<div class="text-sm font-semibold text-muted-foreground">
-						{memoryUsagePercent.toFixed(1)}%
-					</div>
-					<div class="text-xs text-muted-foreground">
-						{memoryUsageFormatted} / {memoryLimitFormatted}
-					</div>
+					<div class="text-sm font-semibold text-muted-foreground">{memoryUsagePercent.toFixed(1)}%</div>
+					<div class="text-xs text-muted-foreground">{memoryUsageFormatted} / {memoryLimitFormatted}</div>
 				</div>
 				<Progress value={memoryUsagePercent} max={100} class="h-3" tone={getUsageTone(memoryUsagePercent)} />
 			</div>

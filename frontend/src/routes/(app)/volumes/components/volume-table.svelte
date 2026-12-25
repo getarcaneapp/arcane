@@ -350,13 +350,15 @@
 				show: mobileFieldVisibility['driver'] ?? true
 			}
 		]}
-		footer={(mobileFieldVisibility['createdAt'] ?? true)
-			? {
-					label: m.common_created(),
-					getValue: (item) => formatDateTimeShort(String(item.createdAt)),
-					icon: CalendarIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item) => formatDateTimeShort(String(item.createdAt)),
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={() => resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id })}
 	/>
@@ -366,7 +368,8 @@
 	<RowActionsMenu resource={{ type: 'volume', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
-				goto(resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id }))}
+				goto(resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id }))
+			}
 		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}

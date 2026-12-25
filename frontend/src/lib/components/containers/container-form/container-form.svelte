@@ -169,9 +169,7 @@
 				<div class="space-y-6">
 					<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 						<div class="space-y-2">
-							<Label for="container-name">
-								{m.container_name_label()} <span class="text-destructive">*</span>
-							</Label>
+							<Label for="container-name">{m.container_name_label()} <span class="text-destructive">*</span></Label>
 							<Input
 								id="container-name"
 								type="text"
@@ -185,9 +183,7 @@
 							{/if}
 						</div>
 						<div class="relative space-y-2">
-							<Label for="container-image">
-								{m.common_image()} <span class="text-destructive">*</span>
-							</Label>
+							<Label for="container-image">{m.common_image()} <span class="text-destructive">*</span></Label>
 							<Input
 								id="container-image"
 								type="text"

@@ -393,7 +393,8 @@
 									tag={image.tag}
 									isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
 									onUpdated={() =>
-										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })}
+										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })
+									}
 								/>
 							{/if}
 						</DetailMetaStrip>

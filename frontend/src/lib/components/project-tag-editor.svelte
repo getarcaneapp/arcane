@@ -146,11 +146,9 @@
 					</Badge>
 				{/each}
 				{#if overflow > 0}<Badge variant="gray" size="sm">+{overflow}</Badge>{/if}
-				{#if canEdit}<AddIcon
-						class="size-4 shrink-0 text-muted-foreground"
-						aria-hidden={false}
-						aria-label={m.project_tags_add()}
-					/>{/if}
+				{#if canEdit}
+					<AddIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={m.project_tags_add()} />
+				{/if}
 			</button>
 		{/snippet}
 	</Popover.Trigger>

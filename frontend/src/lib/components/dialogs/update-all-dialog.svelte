@@ -653,15 +653,19 @@
 				<Dialog.Header class="flex-row flex-wrap items-center text-left">
 					<Dialog.Title class="flex min-w-0 items-center">
 						{#if phase === 'finished'}
-							{#if failed}<AlertIcon class="mr-2 size-4 text-destructive" />{:else}<SuccessIcon
-									class="mr-2 size-4 text-success"
-								/>{/if}
+							{#if failed}
+								<AlertIcon class="mr-2 size-4 text-destructive" />
+							{:else}
+								<SuccessIcon class="mr-2 size-4 text-success" />
+							{/if}
 						{/if}
 						{title}
 					</Dialog.Title>
-					{#if versionChange}<span class="order-last w-full text-xs text-muted-foreground sm:order-none sm:w-auto">
+					{#if versionChange}
+						<span class="order-last w-full text-xs text-muted-foreground sm:order-none sm:w-auto">
 							{versionChange}
-						</span>{/if}
+						</span>
+					{/if}
 					{#if totalCount > 0}
 						<span class="ml-auto pr-6 text-xs text-muted-foreground tabular-nums">
 							{m.environments_update_all_progress({ done: doneCount, total: totalCount })}

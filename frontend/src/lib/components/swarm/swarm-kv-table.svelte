@@ -135,24 +135,28 @@
 		icon={{ component: resource.icon, variant: 'purple' }}
 		title={resource.name}
 		subtitle={(item: KvRow) => mobileSubtitle(item, mobileFieldVisibility)}
-		fields={resource.driver && resource.mobileFields.includes('driver')
-			? [
-					{
-						label: m.common_driver(),
-						getValue: resource.driver.value,
-						icon: LockIcon,
-						iconVariant: 'gray' as const,
-						show: mobileFieldVisibility['driver'] ?? true
+		fields={
+			resource.driver && resource.mobileFields.includes('driver')
+				? [
+						{
+							label: m.common_driver(),
+							getValue: resource.driver.value,
+							icon: LockIcon,
+							iconVariant: 'gray' as const,
+							show: mobileFieldVisibility['driver'] ?? true
+						}
+					]
+				: []
+		}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item: KvRow) => formatRelativeTime(item.createdAt) || m.common_unknown(),
+						icon: CalendarIcon
 					}
-				]
-			: []}
-		footer={(mobileFieldVisibility['createdAt'] ?? true)
-			? {
-					label: m.common_created(),
-					getValue: (item: KvRow) => formatRelativeTime(item.createdAt) || m.common_unknown(),
-					icon: CalendarIcon
-				}
-			: undefined}
+				: undefined
+		}
 		rowActions={RowActions}
 		onclick={() => onEdit(item)}
 	/>

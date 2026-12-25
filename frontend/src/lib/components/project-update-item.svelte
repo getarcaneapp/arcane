@@ -265,7 +265,9 @@
 										<span class="min-w-0 flex-1 text-xs font-medium break-all">{serviceName}</span>
 									</div>
 									<div class="mt-0.5 pl-6 font-mono text-2xs break-all text-muted-foreground">{service.imageRef}</div>
-									{#if service.updateInfo?.hasUpdate && service.updateInfo.updateType === 'tag' && service.updateInfo.latestVersion}
+									{#if
+										service.updateInfo?.hasUpdate && service.updateInfo.updateType === 'tag' && service.updateInfo.latestVersion
+									}
 										<div class="mt-0.5 flex flex-wrap items-center gap-1 pl-6 font-mono text-2xs break-all">
 											<span>{parsed.tag}</span>
 											<ArrowRightIcon class="size-3 shrink-0" />

@@ -308,7 +308,8 @@
 										<span class="block truncate font-mono text-xs text-muted-foreground">
 											{finding.pkgName} → {finding.fixedVersion || m.vuln_no_fix()}
 											<span class="font-sans">
-												· {finding.imagesAffected === 1
+												·
+												{finding.imagesAffected === 1
 													? m.security_images_affected_one()
 													: m.security_images_affected({ count: finding.imagesAffected })}
 											</span>
@@ -348,10 +349,12 @@
 									<span class="block truncate text-sm font-medium">{image.imageName}</span>
 									<EnvironmentCell value={image.environmentId} />
 									<span class="block truncate text-xs text-muted-foreground tabular-nums">
-										{imageUsageLabel(image)} · {m.security_findings_count({
+										{imageUsageLabel(image)} ·
+										{m.security_findings_count({
 											count: image.findings
 										})}{#if image.knownExploited > 0}
-											· {m.vuln_known_exploited_count({ count: image.knownExploited })}{/if}
+											· {m.vuln_known_exploited_count({ count: image.knownExploited })}
+										{/if}
 									</span>
 								</span>
 								<span class="flex items-center gap-3">

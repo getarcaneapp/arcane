@@ -63,7 +63,9 @@
 							<Table.Cell>
 								<Badge variant={getStateBadgeVariant(member.state)} minWidth="20">{getContainerStatusLabel(member.state)}</Badge>
 							</Table.Cell>
-							{#if hasStatus}<Table.Cell><span class="text-muted-foreground">{member.status || '—'}</span></Table.Cell>{/if}
+							{#if hasStatus}
+								<Table.Cell><span class="text-muted-foreground">{member.status || '—'}</span></Table.Cell>
+							{/if}
 							<Table.Cell>
 								<PortBadge
 									environmentId={envId}

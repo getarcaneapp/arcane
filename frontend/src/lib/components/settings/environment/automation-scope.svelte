@@ -210,8 +210,11 @@
 					>
 						<span class={['mr-2 break-all', { 'font-mono': kind === 'images' }]}>{name}</span>
 						{#if projects}
-							{#if policy}<Badge size="sm" variant={policy === 'approval' ? 'amber' : 'secondary'}>{policies[policy]}</Badge>
-							{:else}<span class="text-xs text-muted-foreground">{m.application_theme_default()}</span>{/if}
+							{#if policy}
+								<Badge size="sm" variant={policy === 'approval' ? 'amber' : 'secondary'}>{policies[policy]}</Badge>
+							{:else}
+								<span class="text-xs text-muted-foreground">{m.application_theme_default()}</span>
+							{/if}
 						{:else if labels.get(name)}
 							<span class="text-xs text-muted-foreground">{labels.get(name)?.hint}</span>
 						{/if}
@@ -245,9 +248,11 @@
 				</div>
 			{/if}
 			<div class="flex items-center justify-end gap-2">
-				{#if projects}<span class="mr-auto text-xs text-muted-foreground">
+				{#if projects}
+					<span class="mr-auto text-xs text-muted-foreground">
 						{m.project_overrides_count({ count: overrides.size })}
-					</span>{/if}
+					</span>
+				{/if}
 				<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
 				<ArcaneButton
 					action="confirm"

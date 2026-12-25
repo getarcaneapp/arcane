@@ -363,7 +363,8 @@
 		href={(item: ContainerUpdateRow) =>
 			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
 				containerId: item.containerId
-			})}
+			})
+		}
 	/>
 {/snippet}
 

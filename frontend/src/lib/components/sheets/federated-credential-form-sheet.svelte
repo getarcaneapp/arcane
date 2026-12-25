@@ -158,9 +158,11 @@
 	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.federated_credential_edit_title() : m.create_federated_credential()}
-	description={isEditMode
-		? m.federated_credential_edit_description({ name: credentialToEdit?.name ?? m.common_unknown() })
-		: m.federated_credential_create_description()}
+	description={
+		isEditMode
+			? m.federated_credential_edit_description({ name: credentialToEdit?.name ?? m.common_unknown() })
+			: m.federated_credential_create_description()
+	}
 	contentClass="sm:max-w-140"
 >
 	<form onsubmit={preventDefault(handleSubmit)} novalidate class="grid gap-4 py-6">

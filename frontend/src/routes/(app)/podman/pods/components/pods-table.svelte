@@ -98,9 +98,11 @@
 		icon={{ component: ContainersIcon, variant: podmanStateVariant(item.status) === 'green' ? 'emerald' : 'gray' }}
 		title={(item: PodRow) => item.name}
 		subtitle={(item: PodRow) => ((mobileFieldVisibility['id'] ?? false) ? item.id : null)}
-		badges={(mobileFieldVisibility['status'] ?? true)
-			? [(item: PodRow) => ({ variant: podmanStateVariant(item.status), text: item.status })]
-			: []}
+		badges={
+			(mobileFieldVisibility['status'] ?? true)
+				? [(item: PodRow) => ({ variant: podmanStateVariant(item.status), text: item.status })]
+				: []
+		}
 		fields={[
 			{
 				label: m.containers(),
@@ -110,16 +112,19 @@
 				show: mobileFieldVisibility['containers'] ?? true
 			}
 		]}
-		footer={(mobileFieldVisibility['created'] ?? true)
-			? {
-					label: m.common_created(),
-					getValue: (item: PodRow) => formatDateTimeShort(item.created),
-					icon: CalendarIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['created'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item: PodRow) => formatDateTimeShort(item.created),
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={() =>
-			resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
+			resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })
+		}
 	/>
 {/snippet}
 
@@ -129,7 +134,8 @@
 			onclick={() =>
 				goto(
 					resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })
-				)}
+				)
+			}
 		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}

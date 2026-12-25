@@ -213,7 +213,8 @@
 											{#each copies as copy (copy.environment.id)}
 												{#if copy.plugin.unsupportedPlatform}
 													<p class="text-sm text-warning">
-														{copy.environment.name} · {m.unsupported_plugin_platform({
+														{copy.environment.name} ·
+														{m.unsupported_plugin_platform({
 															platform: copy.plugin.unsupportedPlatform
 														})}
 													</p>
@@ -260,9 +261,9 @@
 												{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
 												<ArcaneButton
 													action="base"
-													customLabel={active
-														? m.stop_using_for_sign_in({ name: plugin.name })
-														: m.use_for_sign_in({ name: plugin.name })}
+													customLabel={
+														active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })
+													}
 													disabled={saving}
 													onclick={() => changeProvider(plugin.id, plugin.name, !active)}
 												/>

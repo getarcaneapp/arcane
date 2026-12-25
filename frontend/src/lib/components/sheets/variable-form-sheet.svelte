@@ -250,14 +250,12 @@
 			<div class="text-xs text-muted-foreground">
 				<span>{m.count_parsed({ count: parsed.entries.length })}</span>
 				{#if parsed.invalidLines.length > 0}
-					<span> &middot; {m.count_lines_could_not_be_parsed({ count: parsed.invalidLines.length })}</span>
+					<span>&middot; {m.count_lines_could_not_be_parsed({ count: parsed.invalidLines.length })}</span>
 				{/if}
 			</div>
 
 			{#if bulkDuplicateKeys.length > 0}
-				<p class="text-sm text-destructive">
-					{m.variables_duplicate_keys_error()} ({bulkDuplicateKeys.join(', ')})
-				</p>
+				<p class="text-sm text-destructive">{m.variables_duplicate_keys_error()} ({bulkDuplicateKeys.join(', ')})</p>
 			{:else if bulkError}
 				<p class="text-sm text-destructive">{bulkError}</p>
 			{/if}
