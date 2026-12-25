@@ -131,7 +131,6 @@
 		});
 	const validation = $derived(policySchema.safeParse(form));
 	const errors = $derived(validation.error ? z.flattenError(validation.error).fieldErrors : {});
-	// A schedule the server refused can't be saved again until it is edited.
 	const canSave = $derived(validation.success && !scheduleServerError);
 
 	function newPolicy(): BackupPolicyForm {
