@@ -213,7 +213,6 @@
 		}
 	}));
 
-	/** What the fields hold now, valid or not, so a half-filled form survives an environment switch. */
 	function currentValues() {
 		return Object.fromEntries(
 			Object.entries(form.inputs).map(([field, input]) => [field, input.value])
@@ -280,7 +279,6 @@
 	}
 
 	function showInvalidFields() {
-		// The build button is on every tab, so the message can't only be at a field.
 		const [issue] = form.errors?.issues ?? [];
 		if (issue) toast.error(issue.message);
 		if (inputs.platforms.error) showBuildOptions = true;

@@ -67,7 +67,6 @@ export const emptyBuildForm: BuildFormValues = {
 	load: true
 };
 
-/** `current` is read on every validation, because the available provider and registries change while the form is open. */
 export function createBuildFormSchema(current: () => { provider: BuildProvider; registries: ContainerRegistry[] }) {
 	return buildFields.superRefine((data, ctx) => {
 		const { provider, registries } = current();

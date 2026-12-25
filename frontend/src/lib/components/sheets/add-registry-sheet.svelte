@@ -26,7 +26,6 @@
 		onSubmit: (input: { url: string; enabled: boolean }) => Promise<void>;
 	} = $props();
 
-	// The server only downloads plugin registries over HTTPS. Template registries can also use HTTP.
 	const urlFormat = untrack(() => plugins)
 		? z.url({ protocol: /^https$/, error: m.https_url_invalid() })
 		: z.url({ protocol: /^https?$/, error: m.http_url_invalid() });
