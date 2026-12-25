@@ -5456,6 +5456,7 @@
   "allow_access_without_an_arcane_login": "Allow access without an Arcane login",
   "public_routes_warning": "Anyone who can reach Arcane can open these paths. The plugin must check who is calling.",
   "action_body_warning": "This plugin can read and change request data, including secrets, for actions you grant.",
+  "resource_saved_source": "saved source",
   "notifications_auto_priority_label": "Automatic priority",
   "notifications_auto_priority_help": "Sets the priority from the severity of each event and ignores the priority selected above.",
   "agent_upgrade_required_scoped_stream": "Upgrade this agent to use live streams with resource-scoped access.",

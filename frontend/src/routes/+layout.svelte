@@ -100,6 +100,20 @@
 				return page.data['network']?.name;
 			case '/(app)/images/[imageId]':
 				return page.data['image']?.repo;
+			case '/(app)/podman/pods/[id]':
+				return page.data['pod']?.name;
+			case '/(app)/podman/quadlets/[name]':
+				return page.data['quadlet']?.name;
+			case '/(app)/swarm/services/[serviceId]':
+				return page.data['service']?.spec?.Name;
+			case '/(app)/swarm/stacks/[name]':
+				return page.data['stackName'];
+			case '/(app)/agents/[id]':
+				return page.data['environment']?.name;
+			case '/(app)/images/registries/[id]':
+				return page.data['registry'] && (page.data['registry'].url || 'docker.io');
+			case '/(app)/projects/templates/[id]':
+				return page.data['templateData']?.template.name;
 			default:
 				return undefined;
 		}
