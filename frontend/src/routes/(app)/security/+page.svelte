@@ -50,6 +50,7 @@
 		hasShownPermission,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
+	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { streamCacheBuster } from '#lib/utils/streaming.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import {
@@ -80,10 +81,10 @@
 	}));
 	const overview = $derived<MergedRiskOverview | null>(overviewQuery.data ?? null);
 
-	let requestOptions = $state.raw<SearchPaginationSortRequest>(untrack(() => data.vulnerabilityRequestOptions));
+	const vulnerabilityList = new ResourceListPageState(untrack(() => data.vulnerabilityRequestOptions));
 	// A pick must not carry over to environments the list no longer shows.
 	let selectedVulnerabilityIds = $derived.by<string[]>(() => {
-		void [scope, requestOptions, vulnerabilityManagementEnabled];
+		void [scope, vulnerabilityList.requestOptions, vulnerabilityManagementEnabled];
 		return [];
 	});
 	let vulnerabilitySession = $state(0);
@@ -108,7 +109,11 @@
 	const vulnerabilitiesQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
-			...vulnerabilityListQuery(queryScope, vulnerabilityEnvironments(), vulnerabilityRequest(requestOptions)),
+			...vulnerabilityListQuery(
+				queryScope,
+				vulnerabilityEnvironments(),
+				vulnerabilityRequest(vulnerabilityList.requestOptions)
+			),
 			placeholderData: (previous, query) => (query?.queryKey[1] === queryScope ? previous : undefined),
 			enabled: vulnerabilityManagementEnabled
 		};
@@ -141,11 +146,11 @@
 	const activeTab = $derived(urlTab.value);
 	let destroyed = false;
 
-	let patchRequestOptions = $state.raw<SearchPaginationSortRequest>(untrack(() => data.patchRequestOptions));
+	const patchList = new ResourceListPageState(untrack(() => data.patchRequestOptions));
 	const patchTargetsQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
-			...patchTargetListQuery(queryScope, vulnerabilityEnvironments(), patchRequestOptions),
+			...patchTargetListQuery(queryScope, vulnerabilityEnvironments(), patchList.requestOptions),
 			placeholderData: (previous, query) => (query?.queryKey[1] === queryScope ? previous : undefined),
 			enabled: vulnerabilityManagementEnabled
 		};
@@ -159,7 +164,7 @@
 
 	const patchEnvironments = $derived.by(() => {
 		const all = vulnerabilityEnvironments();
-		const filteredIds = environmentFilterIds(patchRequestOptions.filters?.[ENVIRONMENT_FILTER], all);
+		const filteredIds = environmentFilterIds(patchList.requestOptions.filters?.[ENVIRONMENT_FILTER], all);
 		return filteredIds.length > 0 ? all.filter((env) => filteredIds.includes(env.id)) : all;
 	});
 
@@ -207,10 +212,10 @@
 		selectedVulnerabilityIds = [];
 		showIgnored = false;
 		fixAvailable = false;
-		requestOptions = {
-			...requestOptions,
+		vulnerabilityList.requestOptions = {
+			...vulnerabilityList.requestOptions,
 			search: vulnerabilityId,
-			pagination: { ...(requestOptions.pagination ?? { limit: 20 }), page: 1 }
+			pagination: { ...(vulnerabilityList.requestOptions.pagination ?? { limit: 20 }), page: 1 }
 		};
 		urlTab.select('vulnerabilities');
 	}
@@ -493,7 +498,7 @@
 						<SecurityVulnerabilityTable
 							emptyState={vulnerabilitiesEmptyState}
 							{vulnerabilities}
-							bind:requestOptions
+							bind:requestOptions={vulnerabilityList.requestOptions}
 							bind:selectedIds={selectedVulnerabilityIds}
 							{showIgnored}
 							onToggleIgnored={toggleIgnored}
@@ -525,7 +530,7 @@
 					{/if}
 					<SecurityPatchTable
 						targets={patchTargets}
-						bind:requestOptions={patchRequestOptions}
+						bind:requestOptions={patchList.requestOptions}
 						onRetry={() => patchTargetsQuery.refetch()}
 					/>
 				</Tabs.Content>

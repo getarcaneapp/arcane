@@ -18,8 +18,6 @@
 	import { imageService } from '#lib/services/image-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { ensureStandaloneContainerUpdatesFilter, ensureUpdatesFilter } from '#lib/utils/docker.js';
@@ -30,7 +28,7 @@
 		listScopes,
 		readableEnvironments
 	} from '#lib/utils/environments.js';
-	import { scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { confirmAndApplyAllUpdates } from '#lib/utils/update-actions.js';
 
 	import ContainerUpdatesTable from './components/container-updates-table.svelte';
@@ -40,8 +38,8 @@
 	let { data } = $props();
 	const queryClient = useQueryClient();
 
-	let containerRequestOptions = $state.raw<ContainerListRequestOptions>(untrack(() => data.containerRequestOptions));
-	let projectRequestOptions = $state.raw<SearchPaginationSortRequest>(untrack(() => data.projectRequestOptions));
+	const containerList = new ResourceListPageState(untrack(() => data.containerRequestOptions));
+	const projectList = new ResourceListPageState(untrack(() => data.projectRequestOptions));
 	const scope = $derived(environmentStore.shownKey);
 
 	// The page loader already populated these keys, so no initialData is needed.
@@ -52,7 +50,7 @@
 			...containerListQuery(
 				scope,
 				readableEnvironments('containers:list'),
-				ensureStandaloneContainerUpdatesFilter(containerRequestOptions)
+				ensureStandaloneContainerUpdatesFilter(containerList.requestOptions)
 			),
 			refetchOnMount: false
 		})
@@ -60,7 +58,11 @@
 
 	const projectsQuery = createQuery(() =>
 		scopedQueryOptions(scope, {
-			...projectListQuery(scope, readableEnvironments('projects:list'), ensureUpdatesFilter(projectRequestOptions)),
+			...projectListQuery(
+				scope,
+				readableEnvironments('projects:list'),
+				ensureUpdatesFilter(projectList.requestOptions)
+			),
 			refetchOnMount: false
 		})
 	);
@@ -284,7 +286,7 @@
 					{:else if containers}
 						<ContainerUpdatesTable
 							{containers}
-							bind:requestOptions={containerRequestOptions}
+							bind:requestOptions={containerList.requestOptions}
 							onAutoUpdateChanged={invalidateContainerQueries}
 							onActivityAccepted={updateActivities.accept}
 							onRetry={() => containersQuery.refetch()}
@@ -306,7 +308,7 @@
 					{:else if projects}
 						<ProjectUpdatesTable
 							{projects}
-							bind:requestOptions={projectRequestOptions}
+							bind:requestOptions={projectList.requestOptions}
 							onRetry={() => projectsQuery.refetch()}
 						/>
 					{:else}
