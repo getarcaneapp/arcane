@@ -17,7 +17,7 @@
 	let selectedPlatform = $state(ALL_FILTER);
 	let selectedPredicateType = $state(ALL_FILTER);
 	let detailsOpen = $state(false);
-	let selectedAttestation = $state<ImageAttestation | null>(null);
+	let selectedAttestation = $state.raw<ImageAttestation | null>(null);
 
 	function openDetails(attestation: ImageAttestation) {
 		selectedAttestation = attestation;

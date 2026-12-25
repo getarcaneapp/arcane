@@ -109,18 +109,18 @@
 	const queryClient = useQueryClient();
 
 	let workspaceRequested = $state(false);
-	let workspaceFileChanges = $state<VolumeWorkspaceFileChange[]>([]);
+	let workspaceFileChanges = $state.raw<VolumeWorkspaceFileChange[]>([]);
 	let workspaceFileContents = $state<Record<string, string>>({});
-	let loadedWorkspaceFileContents = $state<Record<string, string>>({});
-	let workspaceFileMetadata = $state<Record<string, VolumeWorkspaceFileContent>>({});
-	let workspaceFileLoadErrors = $state<Record<string, string>>({});
-	let workspaceFileLoading = $state<Record<string, boolean>>({});
-	let workspaceRestoreRecords = $state<Record<string, true>>({});
-	let workspaceStagedFiles = $state<Record<string, File>>({});
-	let workspaceStagedUploadedText = $state<Record<string, string>>({});
+	let loadedWorkspaceFileContents = $state.raw<Record<string, string>>({});
+	let workspaceFileMetadata = $state.raw<Record<string, VolumeWorkspaceFileContent>>({});
+	let workspaceFileLoadErrors = $state.raw<Record<string, string>>({});
+	let workspaceFileLoading = $state.raw<Record<string, boolean>>({});
+	let workspaceRestoreRecords: Record<string, true> = {};
+	let workspaceStagedFiles: Record<string, File> = {};
+	let workspaceStagedUploadedText: Record<string, string> = {};
 	const workspaceFileLoadVersions = new SvelteMap<string, number>();
 	let selectedWorkspaceFile = $state('');
-	let openWorkspaceTabs = $state<string[]>([]);
+	let openWorkspaceTabs = $state.raw<string[]>([]);
 	let workspaceTreePaneWidth = $state(420);
 	type VolumeWorkspaceUIPrefs = { selectedFile: string; openTabs: string[] };
 	let workspacePrefs: PersistedState<VolumeWorkspaceUIPrefs> | null = null;
@@ -128,7 +128,7 @@
 
 	let showWorkspaceRestore = $state(false);
 	let workspaceRestorePath = $state('');
-	let workspaceBackups = $state<VolumeBackupEntry[]>([]);
+	let workspaceBackups = $state.raw<VolumeBackupEntry[]>([]);
 	let selectedWorkspaceBackupId = $state('');
 	let loadingWorkspaceBackups = $state(false);
 	const workspaceBackupPathQuery = createQuery(() => {
@@ -1086,37 +1086,35 @@
 				</Alert.Root>
 			{/if}
 			<div class="flex h-screen-inset-15 min-h-128 flex-col">
-				{#key `arcane.volume.workspace.split:${currentEnvId}:${volume.name}`}
-					<ResizableSplit
-						class="h-full min-h-0 flex-1"
-						{...composeTreeSplitProps}
-						bind:size={workspaceTreePaneWidth}
-						ariaLabel={m.compose_editor_resize_files_panel()}
-						persistKey={`arcane.volume.workspace.split:${currentEnvId}:${volume.name}`}
-					>
-						{#snippet first()}
-							{@render volumeWorkspaceTree()}
-						{/snippet}
+				<ResizableSplit
+					class="h-full min-h-0 flex-1"
+					{...composeTreeSplitProps}
+					bind:size={workspaceTreePaneWidth}
+					ariaLabel={m.compose_editor_resize_files_panel()}
+					persistKey={`arcane.volume.workspace.split:${currentEnvId}:${volume.name}`}
+				>
+					{#snippet first()}
+						{@render volumeWorkspaceTree()}
+					{/snippet}
 
-						{#snippet second()}
-							<EditorTabStrip
-								tabs={workspaceTabs}
-								activeKey={activeWorkspaceTab}
-								onSelect={openWorkspaceFile}
-								onClose={closeWorkspaceTab}
-							>
-								{#if !activeWorkspaceTab}
-									<div class="flex h-full items-center justify-center px-4 text-sm text-muted-foreground">
-										{m.volumes_workspace_select_file()}
-									</div>
-								{:else}
-									{const relativePath = $derived(activeWorkspaceTab.slice(5))}
-									{@render volumeWorkspaceFileEditor(volume, relativePath)}
-								{/if}
-							</EditorTabStrip>
-						{/snippet}
-					</ResizableSplit>
-				{/key}
+					{#snippet second()}
+						<EditorTabStrip
+							tabs={workspaceTabs}
+							activeKey={activeWorkspaceTab}
+							onSelect={openWorkspaceFile}
+							onClose={closeWorkspaceTab}
+						>
+							{#if !activeWorkspaceTab}
+								<div class="flex h-full items-center justify-center px-4 text-sm text-muted-foreground">
+									{m.volumes_workspace_select_file()}
+								</div>
+							{:else}
+								{const relativePath = $derived(activeWorkspaceTab.slice(5))}
+								{@render volumeWorkspaceFileEditor(volume, relativePath)}
+							{/if}
+						</EditorTabStrip>
+					{/snippet}
+				</ResizableSplit>
 			</div>
 		</div>
 	{/if}
@@ -1196,14 +1194,12 @@
 				{:else if tab === 'workspace'}
 					{@render volumeWorkspace(volume)}
 				{:else if tab === 'backups'}
-					{#key `${currentEnvId}:${volume.name}`}
-						<BackupList
-							volumeName={volume.name}
-							environmentId={currentEnvId}
-							{hasWorkspaceChanges}
-							onWorkspaceRestored={refreshRestoredVolumeWorkspace}
-						/>
-					{/key}
+					<BackupList
+						volumeName={volume.name}
+						environmentId={currentEnvId}
+						{hasWorkspaceChanges}
+						onWorkspaceRestored={refreshRestoredVolumeWorkspace}
+					/>
 				{/if}
 			</div>
 		{/snippet}

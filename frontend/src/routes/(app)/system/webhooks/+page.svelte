@@ -114,17 +114,15 @@
 >
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<WebhookTable
-					{webhooks}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={() => webhooksQuery.refetch()}
-					onEdit={(item) => {
-						editing = item;
-						isDialogOpen.form = true;
-					}}
-				/>
-			{/key}
+			<WebhookTable
+				{webhooks}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => webhooksQuery.refetch()}
+				onEdit={(item) => {
+					editing = item;
+					isDialogOpen.form = true;
+				}}
+			/>
 		{/if}
 	{/snippet}
 

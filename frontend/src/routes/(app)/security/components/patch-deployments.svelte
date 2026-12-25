@@ -15,7 +15,7 @@
 	import { isPermanentError, retryTransient } from '#lib/query/metrics.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { PatchDecision, PatchDeployment } from '#lib/types/imagepatch.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -33,8 +33,11 @@
 	type Deployment = EnvironmentRow<PatchDeployment> & { from: string; to: string };
 	let { environments }: { environments: EnvironmentRef[] } = $props();
 	let busy = $state(false);
-	let selectedIds = $state<string[]>([]);
-	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
+	let selectedIds = $derived.by<string[]>(() => {
+		void environmentStore.shownKey;
+		return [];
+	});
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	const client = useQueryClient();
 	const queries = createQueries(() => ({
 		queries: environments.map(({ id }) =>

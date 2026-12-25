@@ -29,7 +29,7 @@
 		onRetry: () => Promise<unknown>;
 	} = $props();
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	function formatHostPort(port: PortMapping): string {
 		return port.isPublished && port.hostPort ? String(port.hostPort) : m.ports_no_host_binding();

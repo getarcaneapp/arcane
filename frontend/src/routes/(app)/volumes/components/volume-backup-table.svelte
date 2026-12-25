@@ -114,25 +114,25 @@
 	let policySession = $state(0);
 	let editingBackupPolicyId = $state<string | undefined>();
 	let showS3DestinationDialog = $state(false);
-	let onDemandDestination = $state<'s3' | 'local_s3'>('s3');
+	let onDemandDestination: 's3' | 'local_s3' = 's3';
 	let onDemandS3DestinationId = $state('');
 	const s3DestinationOptions = $derived(buildS3DestinationOptions(s3Destinations));
 
-	let requestOptions = $state<SearchPaginationSortRequest>({
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 10 },
 		sort: { column: 'createdAt', direction: 'desc' }
 	});
 
 	let creating = $state(false);
 	let deletingSelected = $state(false);
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $state.raw<string[]>([]);
 	let uploadingBackupId = $state<string | null>(null);
 	let restoringFiles = $state(false);
 	let showRestoreFiles = $state(false);
-	let restoreTarget = $state<VolumeBackupEntry | null>(null);
-	let backupFileProvider = $state<BackupFileProvider | null>(null);
+	let restoreTarget: VolumeBackupEntry | null = null;
+	let backupFileProvider = $state.raw<BackupFileProvider | null>(null);
 	let backupFilesSearch = $state('');
-	let selectedPaths = $state<string[]>([]);
+	let selectedPaths = $state.raw<string[]>([]);
 	let selectAllBackupFiles = $state(false);
 	let active = true;
 	onDestroy(() => {
@@ -157,11 +157,6 @@
 		}
 	);
 	const backupWarnings = $derived(backupsQuery.data?.warnings ?? []);
-
-	$effect(() => {
-		const error = backupsQuery.error;
-		if (error) toast.error(m.volumes_backup_load_failed(), { description: extractApiErrorMessage(error) });
-	});
 
 	function invalidateBackups() {
 		return queryClient.invalidateQueries({ queryKey: queryKeys.volumes.backupListPrefix(currentEnvId, volumeName) });
@@ -443,7 +438,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet IdCell({ item }: { item: VolumeBackupEntry })}
@@ -673,6 +668,8 @@
 		loadingState={BackupsLoadingState}
 		loading={backupsQuery.isPending}
 		emptyState={backupsQuery.isError ? undefined : BackupsEmptyState}
+		onRetry={() => backupsQuery.refetch()}
+		refreshError={backupsQuery.error}
 	/>
 </div>
 

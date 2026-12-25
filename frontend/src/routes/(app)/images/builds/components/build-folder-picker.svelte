@@ -25,7 +25,7 @@
 
 	let open = $state(false);
 	let selectedPath = $state('');
-	let openFolders = $state<Record<string, boolean>>({});
+	let openFolders = $state.raw<Record<string, boolean>>({});
 
 	const foldersByParent = $derived(groupWorkspaceFileEntries(workspace.entries.filter((entry) => entry.isDirectory)));
 	const rows = $derived(flattenWorkspaceRows(foldersByParent, openFolders, 1));

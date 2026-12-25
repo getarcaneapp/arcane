@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -102,12 +103,11 @@
 	}
 
 	// Initial form values intentionally come from the page load data once.
-	// svelte-ignore state_referenced_locally
-	const formData = {
+	const formData = untrack(() => ({
 		name: initialProjectName(),
 		composeContent: data.defaultTemplate || '',
 		envContent: data.envTemplate || ''
-	};
+	}));
 
 	const form = createForm<typeof formSchema>(formSchema, formData);
 	let inputs = $derived(form.inputs);
@@ -127,7 +127,7 @@
 		planRename: planProjectWorkspaceFileRename,
 		planMove: planWorkspaceFileMove
 	});
-	let newProjectTags = $state<ProjectTag[]>([]);
+	let newProjectTags = $state.raw<ProjectTag[]>([]);
 	const projectDirectories = createQuery(() => projectDirectoriesQuery(currentEnvId, 'projects'));
 	const tagsQuery = createQuery(() =>
 		projectTagsQuery(currentEnvId, [{ id: currentEnvId, name: environmentName(currentEnvId) }])
@@ -429,7 +429,7 @@
 				<ArcaneButton
 					action="base"
 					tone="ghost"
-					href="/projects"
+					href={resolve('/(app)/projects')}
 					class="gap-2 bg-transparent"
 					icon={ArrowLeftIcon}
 					customLabel={m.common_back()}

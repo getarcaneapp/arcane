@@ -377,7 +377,7 @@
 									<span class="h-1.5 w-20 overflow-hidden rounded-full bg-muted" title={band.label}>
 										<span
 											class="block h-full w-(--risk-width) rounded-full {band.barClass}"
-											style="--risk-width: {image.riskScore}%"
+											style:--risk-width="{image.riskScore}%"
 										></span>
 									</span>
 									<span class="w-8 text-right text-sm font-semibold tabular-nums">

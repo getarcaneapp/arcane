@@ -42,7 +42,7 @@
 	const canDeleteTags = $derived(hasShownPermission('registries:delete-tags'));
 
 	let selecting = $state(false);
-	let selected = $state<string[]>([]);
+	let selected = $state.raw<string[]>([]);
 	let deletingTag = $state<string | null>(null);
 	let bulkDeleting = $state(false);
 	let refreshing = $state(false);

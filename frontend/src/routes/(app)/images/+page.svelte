@@ -55,8 +55,8 @@
 	let isRegistrySearchDialogOpen = $state(false);
 	let isUploadDialogOpen = $state(false);
 	let isConfirmPruneDialogOpen = $state(false);
-	let uploadedFiles = $state<File[]>([]);
-	let uploadProgress = $state<ChunkedUploadProgress | null>(null);
+	let uploadedFiles = $state.raw<File[]>([]);
+	let uploadProgress = $state.raw<ChunkedUploadProgress | null>(null);
 	let imagePruneMode = $state<'dangling' | 'all' | 'olderThan'>('dangling');
 	let imagePruneUntil = $state('');
 	const imageUsageFallback: ImageUsageCounts = {
@@ -340,15 +340,13 @@
 <ResourcePageLayout title={m.images()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<ImageTable
-					images={withFailedEnvironments(images, countFailures)}
-					bind:selectedIds={pageState.selectedIds}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={refresh}
-					refreshError={imagesQuery.error}
-				/>
-			{/key}
+			<ImageTable
+				images={withFailedEnvironments(images, countFailures)}
+				bind:selectedIds={pageState.selectedIds}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={refresh}
+				refreshError={imagesQuery.error}
+			/>
 		{/if}
 	{/snippet}
 

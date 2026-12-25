@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { createMutation, createQuery, matchQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { PersistedState, watch } from 'runed';
+	import { PersistedState } from 'runed';
 	import { onMount, tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -160,16 +160,16 @@
 	let exportOpen = $state(false);
 
 	let includeFilesState = $state<Record<string, string>>({});
-	let loadedIncludeFileContents = $state<Record<string, string>>({});
-	let loadedDirectoryFileContents = $state<Record<string, string>>({});
-	let projectWorkspaceChanges = $state<WorkspaceFileChange[]>([]);
+	let loadedIncludeFileContents = $state.raw<Record<string, string>>({});
+	let loadedDirectoryFileContents = $state.raw<Record<string, string>>({});
+	let projectWorkspaceChanges = $state.raw<WorkspaceFileChange[]>([]);
 	let projectWorkspaceContents = $state<Record<string, string>>({});
-	let loadedProjectWorkspaceContents = $state<Record<string, string>>({});
-	let projectWorkspaceLoadErrors = $state<Record<string, string>>({});
-	let projectWorkspaceLoading = $state<Record<string, boolean>>({});
-	let projectWorkspaceFileMetadata = $state<Record<string, WorkspaceFileContent>>({});
-	let projectWorkspaceStagedFiles = $state<Record<string, File>>({});
-	let projectWorkspaceStagedUploadedText = $state<Record<string, string>>({});
+	let loadedProjectWorkspaceContents = $state.raw<Record<string, string>>({});
+	let projectWorkspaceLoadErrors = $state.raw<Record<string, string>>({});
+	let projectWorkspaceLoading = $state.raw<Record<string, boolean>>({});
+	let projectWorkspaceFileMetadata = $state.raw<Record<string, WorkspaceFileContent>>({});
+	let projectWorkspaceStagedFiles: Record<string, File> = {};
+	let projectWorkspaceStagedUploadedText: Record<string, string> = {};
 	let projectWorkspaceFilePromises: Record<string, Promise<ProjectIncludeFile | WorkspaceFileContent> | undefined> = {};
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 	const projectSettings = useEnvironmentSettings(() => envId);
@@ -221,12 +221,6 @@
 	});
 
 	const lifecycleSync = $derived(lifecycleSyncQuery.data);
-	watch(
-		() => lifecycleSync?.preDeployScriptPath,
-		(scriptPath) => {
-			if (scriptPath) projectWorkspaceFolders.reveal([scriptPath]);
-		}
-	);
 	const hasLifecycleHook = $derived(
 		!!(lifecycleSync?.preDeployScriptPath && lifecycleSync.preDeployScriptPath.trim().length > 0)
 	);
@@ -243,7 +237,7 @@
 	// A background refresh must not advance the hash of an unsaved draft.
 	let expectedComposeHash = $state(initialProjectDetail.composeHash);
 	let historyOpen = $state(false);
-	let restoredRevision = $state<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
+	let restoredRevision = $state.raw<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
 	let removeOverride = $state(false);
 	const initialFormData = {
 		name: initialProjectDetail.name ?? '',
@@ -272,15 +266,17 @@
 		if (!detail) return null;
 		return withLoadedProjectIncludeContent(detail);
 	});
-	watch(
-		() => project?.includeFiles,
-		(includeFiles) => {
-			if (!includeFiles) return;
-			projectWorkspaceFolders.reveal(
-				includeFiles.map((file) => file.relativePath).filter((relativePath) => !relativePath.startsWith('../'))
-			);
-		}
-	);
+
+	function revealReferencedFolders() {
+		const scriptPath = lifecycleSync?.preDeployScriptPath;
+		projectWorkspaceFolders.reveal([
+			...(scriptPath ? [scriptPath] : []),
+			...(project?.includeFiles ?? [])
+				.map((file) => file.relativePath)
+				.filter((relativePath) => !relativePath.startsWith('../'))
+		]);
+	}
+
 	const serverName = $derived(project?.name ?? '');
 	const serverComposeContent = $derived(project?.composeContent ?? '');
 	const serverEnvContent = $derived(project?.envContent ?? '');
@@ -478,7 +474,7 @@
 	let overrideCommandPaletteOpen = $state(false);
 	let includeFilesPanelStates = $state<Record<string, boolean>>({});
 	let selectedFilePreference = $state<'compose' | 'env' | 'override' | string>('compose');
-	let openTabsPreference = $state<string[]>(['compose']);
+	let openTabsPreference = $state.raw<string[]>(['compose']);
 	let treeOutlineOpen = $state(false);
 	let treeDiffOpen = $state(false);
 	let treeCommandPaletteOpen = $state(false);
@@ -844,7 +840,7 @@
 		});
 		const cur = prefs.current ?? {};
 		const userSelectedTabForProject = userSelectedTabProjectId === project.id;
-		const requestedTab = new URL(window.location.href).searchParams.get('tab');
+		const requestedTab = (page.shallow?.url ?? page.url).searchParams.get('tab');
 		const urlTabValue = validTabs.find((tab) => tab === requestedTab);
 		if (!userSelectedTabForProject) {
 			selectedTab = urlTabValue ?? cur.tab ?? defaultComposeUIPrefs.tab;
@@ -1451,32 +1447,30 @@
 		}
 	}
 
-	watch(
-		() => data.globalVariablesError,
-		(error) => {
-			if (error) toast.error(m.common_load_failed({ resource: m.variables_title() }), { description: error });
-		}
-	);
-
 	onMount(() => {
+		if (data.globalVariablesError) {
+			toast.error(m.common_load_failed({ resource: m.variables_title() }), { description: data.globalVariablesError });
+		}
 		let active = true;
 		const cache = queryClient.getQueryCache();
-		const loadAfterUpdate = async () => {
+		const loadAfterUpdate = async (referencesChanged: boolean) => {
 			await tick();
 			if (!active) return;
+			if (referencesChanged) revealReferencedFolders();
 			initializeProjectPreferences();
 			loadSelectedProjectWorkspaceFiles();
 		};
 		const unsubscribe = cache.subscribe((event) => {
 			if (event.type !== 'updated' || (event.action.type !== 'success' && event.action.type !== 'error')) return;
-			if (
-				matchQuery({ queryKey: queryKeys.projects.workspace(envId, projectId) }, event.query) ||
-				matchQuery({ queryKey: queryKeys.projects.detail(envId, projectId), exact: true }, event.query)
-			) {
-				void loadAfterUpdate();
+			const syncId = detailQuery.data.gitOpsManagedBy;
+			const referencesChanged =
+				matchQuery({ queryKey: queryKeys.projects.detail(envId, projectId), exact: true }, event.query) ||
+				(!!syncId && matchQuery({ queryKey: queryKeys.gitOpsSyncs.detail(envId, syncId), exact: true }, event.query));
+			if (referencesChanged || matchQuery({ queryKey: queryKeys.projects.workspace(envId, projectId) }, event.query)) {
+				void loadAfterUpdate(referencesChanged);
 			}
 		});
-		void loadAfterUpdate();
+		void loadAfterUpdate(true);
 		return () => {
 			active = false;
 			unsubscribe();
@@ -2089,54 +2083,52 @@
 							{#if selectedIncludeTab}
 								{@render selectedIncludeEditor(project, selectedIncludeTab)}
 							{:else}
-								{#key `arcane.compose.split:${project.id}:classic`}
-									<ResizableSplit
-										class="min-h-80 flex-1 data-stacked:h-auto lg:gap-2"
-										firstClass="flex min-h-0 flex-col data-stacked:min-h-72"
-										secondClass={
-											envActive || configurationError
-												? 'flex min-h-0 flex-col data-stacked:min-h-56'
-												: 'flex min-h-0 flex-col data-stacked:flex-none'
-										}
-										bind:size={composeSplitWidth}
-										minSize={minComposePaneWidth}
-										minSecondSize={minEnvPaneWidth}
-										defaultRatio={0.6}
-										stackBelow="auto"
-										ariaLabel={m.compose_editor_resize_compose_env()}
-										persistKey={`arcane.compose.split:${project.id}:classic`}
-										onResizeEnd={persistPrefs}
-									>
-										{#snippet first()}
-											{@render composeOverrideEditor()}
-										{/snippet}
+								<ResizableSplit
+									class="min-h-80 flex-1 data-stacked:h-auto lg:gap-2"
+									firstClass="flex min-h-0 flex-col data-stacked:min-h-72"
+									secondClass={
+										envActive || configurationError
+											? 'flex min-h-0 flex-col data-stacked:min-h-56'
+											: 'flex min-h-0 flex-col data-stacked:flex-none'
+									}
+									bind:size={composeSplitWidth}
+									minSize={minComposePaneWidth}
+									minSecondSize={minEnvPaneWidth}
+									defaultRatio={0.6}
+									stackBelow="auto"
+									ariaLabel={m.compose_editor_resize_compose_env()}
+									persistKey={`arcane.compose.split:${project.id}:classic`}
+									onResizeEnd={persistPrefs}
+								>
+									{#snippet first()}
+										{@render composeOverrideEditor()}
+									{/snippet}
 
-										{#snippet second()}
-											<div class="flex min-h-0 flex-1 flex-col">
-												{#if configurationError}
-													{@render envUnavailable()}
-												{:else if envActive}
-													<CodePanel
-														{...envPanelProps()}
-														bind:open={envOpen}
-														bind:value={inputs.envContent.value}
-														bind:hasErrors={envHasErrors}
-														bind:validationReady={envValidationReady}
-													/>
-												{:else if canEditEnv}
-													<button
-														type="button"
-														class="flex shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-														onclick={handleAddEnv}
-													>
-														<CreateFileIcon class="size-4 shrink-0" />
-														<span>{m.add_env_file()}</span>
-													</button>
-												{/if}
-											</div>
-										{/snippet}
-									</ResizableSplit>
-								{/key}
+									{#snippet second()}
+										<div class="flex min-h-0 flex-1 flex-col">
+											{#if configurationError}
+												{@render envUnavailable()}
+											{:else if envActive}
+												<CodePanel
+													{...envPanelProps()}
+													bind:open={envOpen}
+													bind:value={inputs.envContent.value}
+													bind:hasErrors={envHasErrors}
+													bind:validationReady={envValidationReady}
+												/>
+											{:else if canEditEnv}
+												<button
+													type="button"
+													class="flex shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+													onclick={handleAddEnv}
+												>
+													<CreateFileIcon class="size-4 shrink-0" />
+													<span>{m.add_env_file()}</span>
+												</button>
+											{/if}
+										</div>
+									{/snippet}
+								</ResizableSplit>
 							{/if}
 						</div>
 					{/if}
@@ -2218,7 +2210,7 @@
 {/snippet}
 
 {#snippet overrideEditorToolbar(overrideExpanded: boolean)}
-	<div class="flex shrink-0 items-center gap-1 px-2 py-1 {overrideExpanded ? 'border-b border-border' : ''}">
+	<div class={['flex shrink-0 items-center gap-1 px-2 py-1', overrideExpanded && 'border-b border-border']}>
 		<button
 			type="button"
 			class="flex min-w-0 flex-1 items-center gap-2 py-1 text-sm font-medium hover:text-foreground"
@@ -2358,13 +2350,11 @@
 							{/snippet}
 							{#snippet second()}
 								<div class="flex h-full min-h-0 flex-col overflow-hidden">
-									{#key project.id}
-										<ProjectsLogsPanel
-											projectId={project.id}
-											environmentId={envId}
-											bind:autoScroll={autoScrollProjectLogs}
-										/>
-									{/key}
+									<ProjectsLogsPanel
+										projectId={project.id}
+										environmentId={envId}
+										bind:autoScroll={autoScrollProjectLogs}
+									/>
 								</div>
 							{/snippet}
 						</ResizableSplit>
@@ -2670,9 +2660,10 @@
 		{/if}
 		{#if overrideActive}
 			<div
-				class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card {overrideExpanded
-					? 'flex-1'
-					: 'shrink-0'}"
+				class={[
+					'flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card',
+					overrideExpanded ? 'flex-1' : 'shrink-0'
+				]}
 			>
 				{@render overrideEditorToolbar(overrideExpanded)}
 				{#if overrideExpanded}
