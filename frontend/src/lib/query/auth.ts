@@ -29,32 +29,37 @@ async function adoptUser(client: QueryClient, user: User | null) {
 }
 
 async function openSession({ client, signal }: { client: QueryClient; signal: AbortSignal }): Promise<Session> {
-	const loaded = await tryCatch(authService.getSessionBootstrap());
+	let loaded = await tryCatch(authService.getSessionBootstrap());
 	signal.throwIfAborted();
-	if (loaded.error === null) {
-		const { user, environments } = loaded.data;
-		const version = toAppVersionInformation(loaded.data.version);
-		await adoptUser(client, user);
-		client.setQueryData(queryKeys.system.appVersion(), version);
-		client.setQueryData(queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST), environments);
-		return { user, version };
+	if (loaded.error !== null) {
+		// Only an explicit rejection signs the user out; transient check failures keep the known user.
+		const rejected = isAuthRejectionError(loaded.error) || isSessionCancelledError(loaded.error);
+		if (!rejected && userStore.current) throw loaded.error;
+
+		void client.prefetchQuery(publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID));
+		const version = await client.query({ ...appVersionQuery(), retry: false });
+		let user: User | null = null;
+		if (version.signInProvider) {
+			user = await authService.attemptSignIn('plugins');
+		} else if (version.enabledFeatures?.includes('autologin')) {
+			const config = await client.query(autoLoginConfigQuery());
+			if (config?.enabled) user = await client.query(autoLoginAttemptQuery());
+		}
+		// The sign-in response leaves out the permissions, so the session is read again.
+		if (user) loaded = await tryCatch(authService.getSessionBootstrap());
+		signal.throwIfAborted();
+		if (loaded.error !== null) {
+			await adoptUser(client, user);
+			if (user) throw loaded.error;
+			return { user, version };
+		}
 	}
 
-	// Only an explicit rejection signs the user out; transient check failures keep the known user.
-	const rejected = isAuthRejectionError(loaded.error) || isSessionCancelledError(loaded.error);
-	if (!rejected && userStore.current) throw loaded.error;
-
-	void client.prefetchQuery(publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID));
-	const version = await client.query({ ...appVersionQuery(), retry: false });
-	let user: User | null = null;
-	if (version.signInProvider) {
-		user = await authService.attemptSignIn('plugins');
-	} else if (version.enabledFeatures?.includes('autologin')) {
-		const config = await client.query(autoLoginConfigQuery());
-		if (config?.enabled) user = await client.query(autoLoginAttemptQuery());
-	}
-	signal.throwIfAborted();
+	const { user, environments } = loaded.data;
+	const version = toAppVersionInformation(loaded.data.version);
 	await adoptUser(client, user);
+	client.setQueryData(queryKeys.system.appVersion(), version);
+	client.setQueryData(queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST), environments);
 	return { user, version };
 }
 
