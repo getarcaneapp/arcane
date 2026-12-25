@@ -153,7 +153,7 @@
 	let isRefreshing = $state(false);
 	let isPruneDialogOpen = $state(false);
 	let pruneTargetId = $state<string | null>(null);
-	let pruneDefaults = $state<Partial<Settings> | null>(null);
+	let pruneDefaults = $state.raw<Partial<Settings> | null>(null);
 	let pruneDefaultsLoadingId = $state<string | null>(null);
 	let pruningEnvironmentId = $state<string | null>(null);
 	let pruneRunning = $state(false);

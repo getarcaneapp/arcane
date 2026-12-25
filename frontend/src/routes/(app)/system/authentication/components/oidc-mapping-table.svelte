@@ -103,12 +103,12 @@
 		}
 	}));
 
-	let requestOptions = $state<SearchPaginationSortRequest>({
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 1000 },
 		sort: { column: 'claimValue', direction: 'asc' }
 	});
 
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $state.raw<string[]>([]);
 
 	async function handleDeleteMapping(mapping: OidcRoleMapping) {
 		const safeClaim = mapping.claimValue?.trim() || m.common_unknown();

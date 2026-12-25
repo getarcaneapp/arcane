@@ -41,7 +41,7 @@
 		edit: false
 	});
 
-	let userToEdit = $state<User | null>(null);
+	let userToEdit = $state.raw<User | null>(null);
 
 	// Role assignment is admin-only on the server. Non-admins editing users can
 	// still update profile fields but must not call the assignments endpoint.

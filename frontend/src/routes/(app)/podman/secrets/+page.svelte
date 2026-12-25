@@ -28,7 +28,7 @@
 	const canCreate = $derived(podmanEnvironments.some((env) => hasPermission('podman-secrets:create', env.id)));
 	let isSheetOpen = $state(false);
 	let sheetSession = $state(0);
-	let secretToEdit = $state<EnvironmentRow<PodmanSecret> | null>(null);
+	let secretToEdit = $state.raw<EnvironmentRow<PodmanSecret> | null>(null);
 
 	const secretResource: KvTableResource<PodmanSecret> = {
 		persistKey: 'arcane-podman-secrets-table',

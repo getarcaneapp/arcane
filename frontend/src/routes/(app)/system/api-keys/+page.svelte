@@ -39,8 +39,8 @@
 		showKey: false
 	});
 
-	let apiKeyToEdit = $state<ApiKey | null>(null);
-	let newlyCreatedKey = $state<ApiKeyCreatedDto | null>(null);
+	let apiKeyToEdit = $state.raw<ApiKey | null>(null);
+	let newlyCreatedKey = $state.raw<ApiKeyCreatedDto | null>(null);
 
 	const isLoading = $state({
 		creating: false,

@@ -42,7 +42,7 @@
 	const plainVariables = $derived(variables.filter((variable) => !variable.isSecret));
 	let isSheetOpen = $state(false);
 	let variableSession = $state(0);
-	let variableToEdit = $state<GlobalVariable | null>(null);
+	let variableToEdit = $state.raw<GlobalVariable | null>(null);
 	let defaultSecret = $state(false);
 
 	const providersQuery = createQuery(() => ({ ...providerListQuery(), enabled: data.showProviders }));

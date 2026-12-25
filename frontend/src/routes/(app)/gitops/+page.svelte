@@ -30,7 +30,7 @@
 	let isSyncDialogOpen = $state(false);
 	let syncSession = $state(0);
 	let isImportDialogOpen = $state(false);
-	let syncToEdit = $state<GitOpsSync | null>(null);
+	let syncToEdit = $state.raw<GitOpsSync | null>(null);
 	let pickedEnvironmentId = $state('');
 	let isLoadingSync = $state(false);
 	const createEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'gitops:create'));

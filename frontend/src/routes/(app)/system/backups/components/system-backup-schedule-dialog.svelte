@@ -109,10 +109,10 @@
 		};
 	});
 	let selectionMode = $state<SystemVolumeSelectionMode>(initialScope.selectionMode ?? 'all');
-	let selected = $state<string[]>([...(initialScope.selected ?? [])]);
+	let selected = $state.raw<string[]>([...(initialScope.selected ?? [])]);
 	let ignoreAnonymous = $state(initialScope.ignoreAnonymous ?? true);
 	let volumeSelectionMode = $state<SystemVolumeSelectionMode>(initialProjectPolicy?.volumeSelectionMode ?? 'all');
-	let selectedVolumes = $state<string[]>((initialProjectPolicy?.volumes ?? []).map(projectVolumeValue));
+	let selectedVolumes = $state.raw<string[]>((initialProjectPolicy?.volumes ?? []).map(projectVolumeValue));
 	const selectedSet = $derived(new Set(selected));
 	const systemOptionsQuery = createQuery(() => ({ ...systemBackupOptionsQuery(), enabled: backupType === 'system' }));
 	const projectOptionsQuery = createQuery(() => ({

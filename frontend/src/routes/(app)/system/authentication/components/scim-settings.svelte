@@ -20,7 +20,7 @@
 
 	const configQuery = createQuery(() => ({ ...scimConfigQuery(), staleTime: 0 }));
 	const token = $derived(configQuery.data?.token);
-	let createdToken = $state<ApiKeyCreatedDto | null>(null);
+	let createdToken = $state.raw<ApiKeyCreatedDto | null>(null);
 	let busy = $state(false);
 
 	function rotate() {

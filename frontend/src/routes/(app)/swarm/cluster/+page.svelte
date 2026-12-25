@@ -33,7 +33,7 @@
 	const rows = $derived(statusQuery.data?.rows ?? []);
 	const failedEnvironments = $derived(statusQuery.data?.failedEnvironments ?? []);
 
-	let panelEnvironment = $state<EnvironmentRef | null>(null);
+	let panelEnvironment = $state.raw<EnvironmentRef | null>(null);
 	let panelOpen = $state(false);
 	let easyJoinManagerId = $state<string | undefined>(undefined);
 	let easyJoinDialogOpen = $state(false);

@@ -79,7 +79,7 @@
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
 	let backupHistoryOpen = $state(false);
 	let backupResolveOpen = $state(false);
-	let backupDialogSync = $state<SyncRow | null>(null);
+	let backupDialogSync = $state.raw<SyncRow | null>(null);
 
 	const modeOptions = [
 		{ value: '', label: m.common_all() },

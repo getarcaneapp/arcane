@@ -44,7 +44,7 @@
 	} = $props();
 
 	let grid = $state<HTMLElement | null>(null);
-	let pointer = $state<{
+	let pointer = $state.raw<{
 		mode: 'move' | 'resize';
 		origin: DashboardWidget;
 		startX: number;

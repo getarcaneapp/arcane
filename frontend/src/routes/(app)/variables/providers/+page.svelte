@@ -35,7 +35,7 @@
 
 	let isProviderSheetOpen = $state(false);
 	let providerSession = $state(0);
-	let providerToEdit = $state<Provider | null>(null);
+	let providerToEdit = $state.raw<Provider | null>(null);
 	const refreshingIds = $state<Record<string, boolean>>({});
 
 	const canCreateProviders = $derived(hasPermission('variables:providers:create', GLOBAL_SCOPE));

@@ -47,7 +47,7 @@
 
 	type DiagnosticsTab = 'overview' | 'connections' | 'actors' | 'goroutines' | 'logs' | 'profiling';
 
-	let diag = $state<Diagnostics | null>(null);
+	let diag = $state.raw<Diagnostics | null>(null);
 	let paused = $state(false);
 	let error = $state<string | null>(null);
 
@@ -317,8 +317,10 @@
 
 	function onLeakScanned(report: GoroutineLeakReport) {
 		if (!diag) return;
-		diag.runtime.leakedGoroutines = report.count;
-		diag.runtime.leakScannedAt = report.scannedAt;
+		diag = {
+			...diag,
+			runtime: { ...diag.runtime, leakedGoroutines: report.count, leakScannedAt: report.scannedAt }
+		};
 	}
 
 	let downloading = $state<string | null>(null);

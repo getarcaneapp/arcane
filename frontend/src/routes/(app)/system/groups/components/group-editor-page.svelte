@@ -56,7 +56,7 @@
 	let name = $state(untrack(() => group?.name ?? ''));
 	let description = $state(untrack(() => group?.description ?? ''));
 	let userSearch = $state('');
-	let mappings = $state<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
+	let mappings = $state.raw<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
 	let newClaimValue = $state('');
 	let isUpdatingMappings = $state(false);
 	let isLoading = $state(false);
@@ -106,7 +106,7 @@
 		});
 	}
 
-	let selectedUserIds = $state<string[]>(
+	let selectedUserIds = $state.raw<string[]>(
 		untrack(() => members.filter((member) => member.source === 'manual').map((member) => member.userId))
 	);
 

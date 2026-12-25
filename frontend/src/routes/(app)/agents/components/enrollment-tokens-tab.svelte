@@ -27,7 +27,7 @@
 
 	const queryClient = useQueryClient();
 	let showCreateForm = $state(false);
-	let createdToken = $state<EnrollmentTokenCreated | null>(null);
+	let createdToken = $state.raw<EnrollmentTokenCreated | null>(null);
 	let deletingTokenId = $state<string | null>(null);
 	let copyingTokenId = $state<string | null>(null);
 	const clipboard = new UseClipboard();

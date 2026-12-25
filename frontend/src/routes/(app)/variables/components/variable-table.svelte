@@ -40,7 +40,7 @@
 		onDelete: (variable: GlobalVariable) => void;
 	} = $props();
 
-	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
 
 	const canMutateVariables = $derived(hasVariableMutatePermission());

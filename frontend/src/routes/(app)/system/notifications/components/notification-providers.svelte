@@ -47,9 +47,9 @@
 	type ProviderFormRef = { isValid: () => boolean };
 
 	const providerFormRefs = $state<Partial<Record<NotificationProviderKey, ProviderFormRef>>>({});
-	let savedSettings = $state<NotificationSettingsByProvider>(createNotificationSettingsByProvider());
+	let savedSettings = $state.raw<NotificationSettingsByProvider>(createNotificationSettingsByProvider());
 	let providerValues = $state<NotificationProviderFormState>(createNotificationProviderFormState());
-	let providerBaselines = $state<NotificationProviderFormState>(createNotificationProviderFormState());
+	let providerBaselines = $state.raw<NotificationProviderFormState>(createNotificationProviderFormState());
 	const changedProviders = $derived.by(() =>
 		NOTIFICATION_PROVIDER_KEYS.filter(
 			(provider) => JSON.stringify(providerValues[provider]) !== JSON.stringify(providerBaselines[provider])

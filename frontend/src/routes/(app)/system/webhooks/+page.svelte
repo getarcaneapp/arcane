@@ -42,9 +42,9 @@
 		showToken: false
 	});
 
-	let newlyCreatedWebhook = $state<WebhookCreated | null>(null);
+	let newlyCreatedWebhook = $state.raw<WebhookCreated | null>(null);
 
-	let editing = $state<EnvironmentRow<Webhook>>();
+	let editing = $state.raw<EnvironmentRow<Webhook>>();
 	let saving = $state(false);
 
 	let newlyCreatedWebhookUrl = $derived.by(() => {
