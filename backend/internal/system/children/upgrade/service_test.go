@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/sys/crypto"
@@ -610,4 +611,45 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
+}
+
+func TestUpgradeDataMountsWindowsContainer(t *testing.T) {
+	t.Run("named volume", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeNamedPipe, Source: `\\.\pipe\docker_engine`, Destination: `\\.\pipe\docker_engine`},
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: `c:\app\data`, RW: true},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data`}, binds)
+		require.Empty(t, mounts)
+	})
+
+	t.Run("read-only forward-slash destination", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: "C:/app/data/", RW: false},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data:ro`}, binds)
+		require.Empty(t, mounts)
+	})
+}
+
+func TestUpgradeDataMountsLinuxContainer(t *testing.T) {
+	current := mobyContainer.InspectResponse{
+		Platform: "linux",
+		Mounts:   []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true}},
+	}
+	binds, mounts := upgradeDataMounts(current)
+	require.Empty(t, binds)
+	require.Equal(t, []mobyMount.Mount{{
+		Type:   mobyMount.TypeVolume,
+		Source: "arcane-data",
+		Target: "/app/data",
+	}}, mounts)
 }
