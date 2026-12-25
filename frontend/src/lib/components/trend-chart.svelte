@@ -112,9 +112,19 @@
 					stroke-width="1"
 					class="text-border/60"
 				/>
-				<text x={plotWidth + 6} y={yFor(band)} dy="0.32em" class="fill-muted-foreground text-3xs tabular-nums">{band}</text>
+				<text x={plotWidth + 6} y={yFor(band)} dy="0.32em" class="fill-muted-foreground text-3xs tabular-nums">
+					{band}
+				</text>
 			{/each}
-			<line x1="0" x2={plotWidth} y1={yFor(0)} y2={yFor(0)} stroke="currentColor" stroke-width="1" class="text-border" />
+			<line
+				x1="0"
+				x2={plotWidth}
+				y1={yFor(0)}
+				y2={yFor(0)}
+				stroke="currentColor"
+				stroke-width="1"
+				class="text-border"
+			/>
 
 			{#each segmentPaths as path (path.day)}
 				<path d={path.area} fill="currentColor" class="text-primary/10" />
@@ -162,9 +172,21 @@
 						stroke-width="2"
 					/>
 				{/if}
-				<circle cx={xFor(hovered.day)} cy={yFor(hovered.value)} r="4" class="fill-primary stroke-background" stroke-width="2" />
+				<circle
+					cx={xFor(hovered.day)}
+					cy={yFor(hovered.value)}
+					r="4"
+					class="fill-primary stroke-background"
+					stroke-width="2"
+				/>
 			{:else if latest}
-				<circle cx={xFor(latest.day)} cy={yFor(latest.value)} r="4" class="fill-primary stroke-background" stroke-width="2" />
+				<circle
+					cx={xFor(latest.day)}
+					cy={yFor(latest.value)}
+					r="4"
+					class="fill-primary stroke-background"
+					stroke-width="2"
+				/>
 			{/if}
 
 			<rect

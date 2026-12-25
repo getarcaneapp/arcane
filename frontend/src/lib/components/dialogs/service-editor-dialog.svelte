@@ -303,7 +303,8 @@
 			.snapshot(form.mounts)
 			.filter(
 				(mount) =>
-					mount.target.trim() && (mount.source.trim() || (mount.type === mount.original?.Type && !mount.original?.Source))
+					mount.target.trim() &&
+					(mount.source.trim() || (mount.type === mount.original?.Type && !mount.original?.Source))
 			);
 		if (filteredMounts.length > 0) {
 			containerSpec['Mounts'] = filteredMounts.map((mount) => ({
@@ -351,7 +352,14 @@
 	}
 </script>
 
-<ResponsiveDialog bind:open onOpenChange={handleOpenChange} variant="sheet" {title} {description} contentClass="sm:max-w-150">
+<ResponsiveDialog
+	bind:open
+	onOpenChange={handleOpenChange}
+	variant="sheet"
+	{title}
+	{description}
+	contentClass="sm:max-w-150"
+>
 	<form onsubmit={preventDefault(handleSubmit)} class="space-y-6 py-4">
 		{#if environments}
 			<EnvironmentDestinationSelect
@@ -443,7 +451,11 @@
 					<Accordion.Trigger>{m.common_environment_variables()}</Accordion.Trigger>
 					<Accordion.Content>
 						<div class="pt-6 pb-5">
-							<KeyValueEditor bind:rows={form.envVars} addLabel={m.swarm_service_form_add_variable()} disabled={isLoading} />
+							<KeyValueEditor
+								bind:rows={form.envVars}
+								addLabel={m.swarm_service_form_add_variable()}
+								disabled={isLoading}
+							/>
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -464,7 +476,9 @@
 											<span class="capitalize">{mount.type}</span>
 										</Select.Trigger>
 										<Select.Content>
-											<Select.Item value="volume" label={m.resource_volume_cap()}>{m.resource_volume_cap()}</Select.Item>
+											<Select.Item value="volume" label={m.resource_volume_cap()}>
+												{m.resource_volume_cap()}
+											</Select.Item>
 											<Select.Item value="bind" label={m.bind()}>{m.bind()}</Select.Item>
 										</Select.Content>
 									</Select.Root>
@@ -476,7 +490,13 @@
 										class="flex-1"
 									/>
 									<span class="hidden text-muted-foreground sm:inline">→</span>
-									<Input placeholder={m.container_path()} bind:value={mount.target} disabled={isLoading} mono class="flex-1" />
+									<Input
+										placeholder={m.container_path()}
+										bind:value={mount.target}
+										disabled={isLoading}
+										mono
+										class="flex-1"
+									/>
 								{/snippet}
 							</RowListEditor>
 						</div>
@@ -496,7 +516,12 @@
 						<div class="space-y-5 pt-6 pb-5">
 							<FormInput input={form.command} label={m.common_command()} placeholder="/bin/sh" disabled={isLoading} />
 							<FormInput input={form.args} label={m.common_args()} placeholder="-c echo hello" disabled={isLoading} />
-							<FormInput input={form.workingDir} label={m.common_working_directory()} placeholder="/app" disabled={isLoading} />
+							<FormInput
+								input={form.workingDir}
+								label={m.common_working_directory()}
+								placeholder="/app"
+								disabled={isLoading}
+							/>
 							<FormInput input={form.user} label={m.common_user()} placeholder="1000:1000" disabled={isLoading} />
 							<FormInput input={form.hostname} label={m.hostname()} placeholder="my-service" disabled={isLoading} />
 						</div>

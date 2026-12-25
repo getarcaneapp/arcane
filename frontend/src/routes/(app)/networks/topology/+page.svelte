@@ -61,7 +61,10 @@
 								action="refresh"
 								customLabel={m.common_retry()}
 								onClickPromise={async () =>
-									handleApiResultWithCallbacks({ result: await tryCatch(topologyQuery.refetch()), message: m.common_failed() })
+									handleApiResultWithCallbacks({
+										result: await tryCatch(topologyQuery.refetch()),
+										message: m.common_failed()
+									})
 								}
 							/>
 						</div>

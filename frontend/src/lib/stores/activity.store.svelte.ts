@@ -155,7 +155,8 @@ function activeUpdateKeys(activities: readonly Activity[]): Set<string> {
 	return new Set(
 		activities
 			.filter(
-				(activity) => activity.type === 'auto_update' && activity.resourceType === 'container' && isActiveStatus(activity.status)
+				(activity) =>
+					activity.type === 'auto_update' && activity.resourceType === 'container' && isActiveStatus(activity.status)
 			)
 			.map((activity) => `${activity.sourceEnvironmentId || activity.environmentId}:${activity.resourceId}`)
 	);
@@ -301,10 +302,12 @@ function createActivityStore() {
 		},
 		onEnvironmentRenamed(environmentId, name) {
 			const existing = core.environmentState(environmentId);
-			const updatedActivities = (state.environmentActivities[environmentId] ?? existing?.activities ?? []).map((activity) => {
-				if (activity.sourceEnvironmentName) return activity;
-				return { ...activity, sourceEnvironmentName: name };
-			});
+			const updatedActivities = (state.environmentActivities[environmentId] ?? existing?.activities ?? []).map(
+				(activity) => {
+					if (activity.sourceEnvironmentName) return activity;
+					return { ...activity, sourceEnvironmentName: name };
+				}
+			);
 			state = {
 				...state,
 				environmentActivities: {
@@ -321,7 +324,11 @@ function createActivityStore() {
 		}
 	});
 
-	function normalizeActivity(activity: Activity, environmentId: string, lookup?: (id: string) => Activity | undefined): Activity {
+	function normalizeActivity(
+		activity: Activity,
+		environmentId: string,
+		lookup?: (id: string) => Activity | undefined
+	): Activity {
 		if (activity.type === 'job_run') {
 			const current =
 				state.details[activity.id]?.activity ??
@@ -403,7 +410,11 @@ function createActivityStore() {
 		core.setEnvironmentError(environmentId, error);
 	}
 
-	function replaceEnvironmentSnapshot(environmentId: string, activities: Activity[], lookup = createSnapshotLookup(_activities)) {
+	function replaceEnvironmentSnapshot(
+		environmentId: string,
+		activities: Activity[],
+		lookup = createSnapshotLookup(_activities)
+	) {
 		if (!core.environmentState(environmentId)) {
 			return;
 		}
@@ -574,12 +585,17 @@ function createActivityStore() {
 		const signal = session.signal;
 		state = { ...state, detailLoadingIds: { ...state.detailLoadingIds, [activityId]: true } };
 		try {
-			const detailResult = await tryCatch(activityService.getActivity(activityId, environmentId, ACTIVITY_DETAIL_LIMIT));
+			const detailResult = await tryCatch(
+				activityService.getActivity(activityId, environmentId, ACTIVITY_DETAIL_LIMIT)
+			);
 			if (signal.aborted || (state.focusedKey !== activityId && !_activities.some((item) => item.id === activityId))) {
 				return;
 			}
 			if (detailResult.error !== null) {
-				state = { ...state, detailErrors: { ...state.detailErrors, [activityId]: extractApiErrorMessage(detailResult.error) } };
+				state = {
+					...state,
+					detailErrors: { ...state.detailErrors, [activityId]: extractApiErrorMessage(detailResult.error) }
+				};
 				return;
 			}
 			const normalized = {
@@ -763,7 +779,10 @@ function createActivityStore() {
 			return core.streamConnected;
 		},
 		get streamError(): boolean {
-			return core.streamFailed || Object.values(core.environmentStates).some((environmentState) => environmentState.streamError);
+			return (
+				core.streamFailed ||
+				Object.values(core.environmentStates).some((environmentState) => environmentState.streamError)
+			);
 		},
 		get environmentFailures(): ActivityEnvironmentFailure[] {
 			return environmentFailures();

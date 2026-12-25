@@ -107,7 +107,9 @@
 			{#if !collapsed || mobile}
 				<span class="min-w-0 flex-1 truncate text-left">{m.activity_center_title()}</span>
 				{#if activeCount > 0}
-					<span class="text-xs font-semibold text-primary tabular-nums">{m.activity_active_count({ count: activeCount })}</span>
+					<span class="text-xs font-semibold text-primary tabular-nums">
+						{m.activity_active_count({ count: activeCount })}
+					</span>
 				{/if}
 			{/if}
 		</button>

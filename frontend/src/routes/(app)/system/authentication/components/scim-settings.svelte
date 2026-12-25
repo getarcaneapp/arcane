@@ -138,7 +138,12 @@
 			>
 				{m.common_copy()}
 			</CopyButton>
-			<ArcaneButton action="cancel" tone="ghost" customLabel={m.common_ive_saved_it()} onclick={() => (createdToken = null)} />
+			<ArcaneButton
+				action="cancel"
+				tone="ghost"
+				customLabel={m.common_ive_saved_it()}
+				onclick={() => (createdToken = null)}
+			/>
 		</div>
 	</div>
 {/if}

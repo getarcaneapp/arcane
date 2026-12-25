@@ -23,7 +23,11 @@
 	} = $props();
 </script>
 
-<RowListEditor bind:rows {disabled} createRow={() => ({ hostIp: '', hostPort: '', containerPort: '', protocol: 'tcp' })}>
+<RowListEditor
+	bind:rows
+	{disabled}
+	createRow={() => ({ hostIp: '', hostPort: '', containerPort: '', protocol: 'tcp' })}
+>
 	{#snippet children(row)}
 		<Input
 			type="text"

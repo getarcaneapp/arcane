@@ -52,7 +52,11 @@
 	</Card.Header>
 	<Card.Content>
 		{#if isLoading && !hasLoaded}
-			<div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground" role="status" aria-live="polite">
+			<div
+				class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+				role="status"
+				aria-live="polite"
+			>
 				<Spinner tone="muted" />
 				<span>{m.swarm_service_tasks_loading()}</span>
 			</div>

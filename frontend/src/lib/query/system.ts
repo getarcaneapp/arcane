@@ -66,7 +66,8 @@ export function environmentVersionsQuery(queryClient: QueryClient, environments:
 export function upgradeAvailableQuery() {
 	return queryOptions({
 		queryKey: queryKeys.system.upgradeAvailable(),
-		queryFn: ({ signal }) => systemUpgradeService.checkUpgradeAvailable(LOCAL_DOCKER_ENVIRONMENT_ID, { signal, timeout: 5000 }),
+		queryFn: ({ signal }) =>
+			systemUpgradeService.checkUpgradeAvailable(LOCAL_DOCKER_ENVIRONMENT_ID, { signal, timeout: 5000 }),
 		retry: false
 	});
 }

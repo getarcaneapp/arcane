@@ -75,19 +75,28 @@
 						<Table.Row>
 							<Table.Cell>{container.name}</Table.Cell>
 							<Table.Cell>
-								<ContainerStatsCell type="cpu" value={statsManager.getCPUPercent(container.key)} {loading} {unavailable} />
+								<ContainerStatsCell
+									type="cpu"
+									value={statsManager.getCPUPercent(container.key)}
+									{loading}
+									{unavailable}
+								/>
 							</Table.Cell>
 							<Table.Cell>
 								<ContainerStatsCell type="memory" value={memory?.usage} limit={memory?.limit} {loading} {unavailable} />
 							</Table.Cell>
 							<Table.Cell>
 								<MonoCell
-									value={sample ? `${bytes.format(sample.blockReadBytes)} / ${bytes.format(sample.blockWriteBytes)}` : ''}
+									value={
+										sample ? `${bytes.format(sample.blockReadBytes)} / ${bytes.format(sample.blockWriteBytes)}` : ''
+									}
 								/>
 							</Table.Cell>
 							<Table.Cell>
 								<MonoCell
-									value={sample ? `${bytes.format(sample.networkRxBytes)} / ${bytes.format(sample.networkTxBytes)}` : ''}
+									value={
+										sample ? `${bytes.format(sample.networkRxBytes)} / ${bytes.format(sample.networkTxBytes)}` : ''
+									}
 								/>
 							</Table.Cell>
 							<Table.Cell><MonoCell value={sample ? String(sample.pids) : ''} /></Table.Cell>

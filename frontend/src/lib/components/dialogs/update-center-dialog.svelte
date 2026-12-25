@@ -77,7 +77,8 @@
 	});
 
 	const installingTitle = $derived.by(() => {
-		if (versionInformation?.newestVersion) return m.update_center_installing({ version: versionInformation.newestVersion });
+		if (versionInformation?.newestVersion)
+			return m.update_center_installing({ version: versionInformation.newestVersion });
 		if (trackingTag) return m.upgrade_update_tag({ tag: trackingTag });
 		return m.upgrade_in_progress();
 	});
@@ -105,7 +106,9 @@
 	});
 
 	function includesTarget(candidate: UpgradeJob | null): candidate is UpgradeJob {
-		return isActiveUpgradeJob(candidate) && !!candidate.results?.some((row) => row.environmentId === targetEnvironmentId);
+		return (
+			isActiveUpgradeJob(candidate) && !!candidate.results?.some((row) => row.environmentId === targetEnvironmentId)
+		);
 	}
 
 	async function handleConfirm() {
@@ -183,7 +186,9 @@
 						{:else}
 							<p class="flex min-w-0 items-center gap-2 text-sm font-medium text-destructive">
 								<AlertIcon class="size-4 shrink-0" />
-								<span class="truncate">{result?.error || job?.error || m.environments_update_all_finished_with_issues()}</span>
+								<span class="truncate">
+									{result?.error || job?.error || m.environments_update_all_finished_with_issues()}
+								</span>
 							</p>
 						{/if}
 						<ArcaneButton action="base" onclick={handleClose} customLabel={m.common_close()} />

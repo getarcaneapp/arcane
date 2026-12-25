@@ -30,7 +30,9 @@ export function formatImageUpdateValue(
 export function blockedUpdateTitle(updateInfo: ImageUpdateInfo | undefined | null): string | null {
 	if (!updateInfo?.hasUpdate || !updateInfo.blocked || updateInfo.error) return null;
 	const reason = updateInfo.blockedReason?.trim();
-	return reason ? `${m.update_blocked_by_vulnerability_limits()}: ${reason}` : m.update_blocked_by_vulnerability_limits();
+	return reason
+		? `${m.update_blocked_by_vulnerability_limits()}: ${reason}`
+		: m.update_blocked_by_vulnerability_limits();
 }
 
 export function formatImageUpdateCheckedAt(value: string) {

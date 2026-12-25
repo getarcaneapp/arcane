@@ -26,7 +26,11 @@ export function toFilterMap(filters: ColumnFiltersState): FilterMap {
 		if (Array.isArray(value)) {
 			if (value.length === 0) continue;
 			out[id] = value as FilterValue;
-		} else if (typeof value === 'number' || typeof value === 'boolean' || (typeof value === 'string' && value.trim() !== '')) {
+		} else if (
+			typeof value === 'number' ||
+			typeof value === 'boolean' ||
+			(typeof value === 'string' && value.trim() !== '')
+		) {
 			out[id] = value as FilterValue;
 		}
 	}

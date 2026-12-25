@@ -188,7 +188,11 @@ steps:
 			</div>
 		</div>
 		{#snippet footer()}
-			<ArcaneButton action="confirm" onclick={() => (isDialogOpen.instructions = false)} customLabel={m.common_done()} />
+			<ArcaneButton
+				action="confirm"
+				onclick={() => (isDialogOpen.instructions = false)}
+				customLabel={m.common_done()}
+			/>
 		{/snippet}
 	</ResponsiveDialog.Root>
 

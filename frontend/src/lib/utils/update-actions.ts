@@ -57,7 +57,8 @@ export function summarizeUpdateResults(results: UpdaterResult[]) {
 	const blocked = items.find((item) => item.status === 'blocked');
 	const failed = Math.max(
 		0,
-		results.reduce((total, result) => total + (result.failed ?? 0), 0) - items.filter((item) => item.status === 'blocked').length
+		results.reduce((total, result) => total + (result.failed ?? 0), 0) -
+			items.filter((item) => item.status === 'blocked').length
 	);
 
 	const blockedOptions = { ...options, description: blocked?.error || m.update_blocked_by_vulnerability_limits() };

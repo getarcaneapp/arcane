@@ -89,7 +89,9 @@
 	});
 
 	const optimisticMatch = $derived(
-		selectedOptimistic && selectedOptimistic.id === selectedId && selectedOptimistic.environmentId === selectedEnvironmentId
+		selectedOptimistic &&
+			selectedOptimistic.id === selectedId &&
+			selectedOptimistic.environmentId === selectedEnvironmentId
 			? selectedOptimistic
 			: null
 	);
@@ -98,7 +100,8 @@
 		detailQuery.data ??
 			optimisticMatch ??
 			(selectedId && selectedEnvironmentId
-				? (historyItems.data.find((row) => row.id === selectedId && row.environmentId === selectedEnvironmentId) ?? null)
+				? (historyItems.data.find((row) => row.id === selectedId && row.environmentId === selectedEnvironmentId) ??
+					null)
 				: null)
 	);
 

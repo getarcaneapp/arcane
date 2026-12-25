@@ -6,7 +6,8 @@
 	type InputType = Exclude<HTMLInputTypeAttribute, 'file'>;
 
 	type Props = WithElementRef<
-		Omit<HTMLInputAttributes, 'type' | 'size'> & ({ type: 'file'; files?: FileList } | { type?: InputType; files?: undefined })
+		Omit<HTMLInputAttributes, 'type' | 'size'> &
+			({ type: 'file'; files?: FileList } | { type?: InputType; files?: undefined })
 	> & {
 		size?: 'default' | 'sm' | 'lg';
 		mono?: boolean;

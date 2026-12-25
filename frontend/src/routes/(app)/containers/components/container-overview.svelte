@@ -3,7 +3,12 @@
 	import { toast } from 'svelte-sonner';
 
 	import { HardenedImageBadge } from '#lib/components/badges/index.js';
-	import { DetailMetaStrip, DetailSection, KeyValueCard, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
+	import {
+		DetailMetaStrip,
+		DetailSection,
+		KeyValueCard,
+		type DetailMetaItem
+	} from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -78,7 +83,10 @@
 
 		const publicPorts = Array.from(
 			Map.groupBy(
-				container.ports.map((p) => ({ key: `${p.publicPort ?? ''}:${p.privatePort}/${p.type}`, publicPort: p.publicPort })),
+				container.ports.map((p) => ({
+					key: `${p.publicPort ?? ''}:${p.privatePort}/${p.type}`,
+					publicPort: p.publicPort
+				})),
 				(entry) => entry.key
 			).values(),
 			(group) => group[0]?.publicPort
@@ -89,7 +97,9 @@
 	});
 
 	const mountCount = $derived(container.mounts?.length || 0);
-	const networkCount = $derived(container.networkSettings?.networks ? Object.keys(container.networkSettings.networks).length : 0);
+	const networkCount = $derived(
+		container.networkSettings?.networks ? Object.keys(container.networkSettings.networks).length : 0
+	);
 
 	const metaItems = $derived.by(() => {
 		const imageLabel = container.image || m.common_na();
@@ -98,7 +108,11 @@
 			: undefined;
 		const items: DetailMetaItem[] = [{ icon: VolumesIcon, value: imageLabel, mono: true, href: imageHref }];
 		if (container.state?.running) {
-			items.push({ icon: PlayIcon, label: m.common_uptime(), value: formatElapsedTime(startedInstant) || m.common_na() });
+			items.push({
+				icon: PlayIcon,
+				label: m.common_uptime(),
+				value: formatElapsedTime(startedInstant) || m.common_na()
+			});
 		} else {
 			items.push({ icon: StopIcon, value: container.state?.status || m.common_stopped() });
 		}
@@ -143,31 +157,41 @@
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 			<KeyValueCard label={m.common_id()} valueTitle={m.common_click_to_select()}>{container.id}</KeyValueCard>
 
-			<KeyValueCard label={m.common_image_id()} valueTitle={m.common_click_to_select()}>{container.imageId}</KeyValueCard>
+			<KeyValueCard label={m.common_image_id()} valueTitle={m.common_click_to_select()}>
+				{container.imageId}
+			</KeyValueCard>
 
 			{#if container.hardened}
 				<KeyValueCard label={m.docker_hardened_image()} valueFormat="text">
 					<HardenedImageBadge info={container.hardened} />
 					{#if container.hardened.endOfLifeDate}
-						<div class="mt-1 text-xs font-normal text-muted-foreground">{hardenedSupportSummary(container.hardened)}</div>
+						<div class="mt-1 text-xs font-normal text-muted-foreground">
+							{hardenedSupportSummary(container.hardened)}
+						</div>
 					{/if}
 				</KeyValueCard>
 			{/if}
 
 			<KeyValueCard label={m.common_created()} valueFormat="text">
 				{formatRelativeTime(createdInstant) || m.common_na()}
-				<div class="text-xs font-normal text-muted-foreground">{formatDateTimeShort(createdInstant) || m.common_na()}</div>
+				<div class="text-xs font-normal text-muted-foreground">
+					{formatDateTimeShort(createdInstant) || m.common_na()}
+				</div>
 			</KeyValueCard>
 
 			{#if container.state?.running}
 				<KeyValueCard label={m.common_started()} valueFormat="text">
 					{formatRelativeTime(startedInstant) || m.common_na()}
-					<div class="text-xs font-normal text-muted-foreground">{formatDateTimeShort(startedInstant) || m.common_na()}</div>
+					<div class="text-xs font-normal text-muted-foreground">
+						{formatDateTimeShort(startedInstant) || m.common_na()}
+					</div>
 				</KeyValueCard>
 			{:else if container.state?.finishedAt && !container.state.finishedAt.startsWith('0001')}
 				<KeyValueCard label={m.common_finished()} valueFormat="text">
 					{formatRelativeTime(finishedInstant) || m.common_na()}
-					<div class="text-xs font-normal text-muted-foreground">{formatDateTimeShort(finishedInstant) || m.common_na()}</div>
+					<div class="text-xs font-normal text-muted-foreground">
+						{formatDateTimeShort(finishedInstant) || m.common_na()}
+					</div>
 				</KeyValueCard>
 			{/if}
 
@@ -196,7 +220,9 @@
 					<span class="text-xs text-muted-foreground">{m.auto_update_status_unavailable()}</span>
 				{:else}
 					{#if autoUpdateLabelControlled === 'enabled'}
-						<span class="text-xs text-muted-foreground">{m.turned_on_by_label({ label: `${AUTO_UPDATE_LABEL}=true` })}</span>
+						<span class="text-xs text-muted-foreground">
+							{m.turned_on_by_label({ label: `${AUTO_UPDATE_LABEL}=true` })}
+						</span>
 					{:else if autoUpdateLabelControlled}
 						<span class="text-xs text-muted-foreground">{m.auto_update_controlled_by_label()}</span>
 					{/if}
@@ -219,7 +245,11 @@
 					{/if}
 				</div>
 				{#if onViewPortMappings && uniquePorts.total > 0}
-					<button type="button" class="w-fit text-xs font-medium text-primary-text hover:underline" onclick={onViewPortMappings}>
+					<button
+						type="button"
+						class="w-fit text-xs font-medium text-primary-text hover:underline"
+						onclick={onViewPortMappings}
+					>
 						{m.common_view_details()} → {m.resource_networks_cap()}
 					</button>
 				{/if}

@@ -56,7 +56,11 @@
 		ignoreAnonymous?: boolean;
 		options: SystemBackupOption[] | SystemVolumeBackupOption[] | GlobalProjectBackupOption[];
 		loading?: boolean;
-		onChange: (values: { selectionMode?: SystemVolumeSelectionMode; selected?: string[]; ignoreAnonymous?: boolean }) => void;
+		onChange: (values: {
+			selectionMode?: SystemVolumeSelectionMode;
+			selected?: string[];
+			ignoreAnonymous?: boolean;
+		}) => void;
 	} = $props();
 
 	let search = $state('');
@@ -119,7 +123,11 @@
 	});
 	const selectionOptions = $derived([
 		{ label: text.all, value: 'all', description: text.allDescription },
-		{ label: m.system_volume_backups_selection_allowlist(), value: 'allowlist', description: text.allowlistDescription },
+		{
+			label: m.system_volume_backups_selection_allowlist(),
+			value: 'allowlist',
+			description: text.allowlistDescription
+		},
 		{ label: m.system_volume_backups_selection_blocklist(), value: 'blocklist', description: text.blocklistDescription }
 	]);
 	type ScopeItem = {
@@ -178,7 +186,13 @@
 					available: option.available
 				};
 			}
-			return { value: option.name, label: option.name, anonymous: option.anonymous, missing: false, available: option.available };
+			return {
+				value: option.name,
+				label: option.name,
+				anonymous: option.anonymous,
+				missing: false,
+				available: option.available
+			};
 		});
 	});
 	const filteredOptions = $derived.by(() => {
@@ -243,8 +257,12 @@
 												{#if option.detail}<span class="text-muted-foreground">· {option.detail}</span>{/if}
 											</span>
 											{#if option.missing}<Badge variant="gray" size="sm">{m.compose_service_not_created()}</Badge>{/if}
-											{#if option.anonymous}<Badge variant="amber" size="sm">{m.system_volume_backups_anonymous()}</Badge>{/if}
-											{#if !option.available}<Badge variant="gray" size="sm">{m.system_volume_backups_unavailable()}</Badge>{/if}
+											{#if option.anonymous}
+												<Badge variant="amber" size="sm">{m.system_volume_backups_anonymous()}</Badge>
+											{/if}
+											{#if !option.available}
+												<Badge variant="gray" size="sm">{m.system_volume_backups_unavailable()}</Badge>
+											{/if}
 										</label>
 									{/each}
 									{#if filteredOptions.length === 0}

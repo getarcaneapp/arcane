@@ -52,7 +52,9 @@
 		};
 	}
 
-	let baseProjectRequestOptions = $state(untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived)));
+	let baseProjectRequestOptions = $state(
+		untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived))
+	);
 	let selectedIds = $state<string[]>([]);
 	let isManualRefreshing = $state(false);
 	const queryClient = useQueryClient();
@@ -103,7 +105,9 @@
 	});
 	const projectTags = $derived(tagsQuery.data?.envId === scope ? tagsQuery.data.value.tags : []);
 	const relatedFailures = $derived(
-		[statusCountsQuery.data, tagsQuery.data].flatMap((result) => (result?.envId === scope ? result.value.failedEnvironments : []))
+		[statusCountsQuery.data, tagsQuery.data].flatMap((result) =>
+			result?.envId === scope ? result.value.failedEnvironments : []
+		)
 	);
 	const resourcesReady = $derived(projects !== null);
 	// Tags change rarely, so a refresh reloads them only after an environment failed to return them.
@@ -174,7 +178,9 @@
 		}
 	}));
 
-	const projectStatusCounts = $derived(statusCountsQuery.data?.envId === scope ? statusCountsQuery.data.value : countsFallback);
+	const projectStatusCounts = $derived(
+		statusCountsQuery.data?.envId === scope ? statusCountsQuery.data.value : countsFallback
+	);
 	const totalCompose = $derived(projectStatusCounts.totalProjects);
 	const runningCompose = $derived(projectStatusCounts.runningProjects);
 	const stoppedCompose = $derived(projectStatusCounts.stoppedProjects);
@@ -318,7 +324,8 @@
 				emptyState={projectsEmptyState}
 				bind:selectedIds
 				bind:requestOptions={
-					() => projectRequestOptions, (options) => (baseProjectRequestOptions = withArchivedFilter(options, showArchived))
+					() => projectRequestOptions,
+					(options) => (baseProjectRequestOptions = withArchivedFilter(options, showArchived))
 				}
 				{showArchived}
 				availableTags={projectTags}

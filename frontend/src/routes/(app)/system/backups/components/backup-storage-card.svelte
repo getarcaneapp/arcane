@@ -43,7 +43,10 @@
 	const metrics = $derived(backupStorageMetrics(totals));
 	function latestBy<T>(items: T[], timestamp: (item: T) => string): T | undefined {
 		return items.reduce<T | undefined>((latest, item) => {
-			if (latest && (instantEpochMilliseconds(timestamp(item)) ?? 0) <= (instantEpochMilliseconds(timestamp(latest)) ?? 0)) {
+			if (
+				latest &&
+				(instantEpochMilliseconds(timestamp(item)) ?? 0) <= (instantEpochMilliseconds(timestamp(latest)) ?? 0)
+			) {
 				return latest;
 			}
 			return item;
@@ -57,7 +60,9 @@
 			(entry) => entry.createdAt
 		)
 	);
-	const storedPercent = $derived(metrics.totalBytes > 0 ? Math.round((metrics.storedBytes / metrics.totalBytes) * 100) : 0);
+	const storedPercent = $derived(
+		metrics.totalBytes > 0 ? Math.round((metrics.storedBytes / metrics.totalBytes) * 100) : 0
+	);
 	let refreshing = $state(false);
 	let breakdownOpen = $state(false);
 
@@ -71,7 +76,9 @@
 			message: m.common_refresh_failed({ resource: m.backup_storage() }),
 			setLoadingState: (value) => (refreshing = value)
 		});
-		await queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.storageStats(environmentScope(environments)) });
+		await queryClient.invalidateQueries({
+			queryKey: queryKeys.systemBackups.storageStats(environmentScope(environments))
+		});
 	}
 </script>
 
@@ -88,7 +95,10 @@
 	</div>
 {/snippet}
 
-<section class="@container overflow-hidden rounded-xl border border-border/70 bg-card/10" data-testid="backup-storage-card">
+<section
+	class="@container overflow-hidden rounded-xl border border-border/70 bg-card/10"
+	data-testid="backup-storage-card"
+>
 	<div class="p-4 @lg:px-5 @lg:pt-5">
 		<div class="flex items-center justify-between gap-3">
 			<h2 class="truncate text-sm font-semibold">{m.backup_storage()}</h2>
@@ -197,7 +207,9 @@
 		<p class="flex items-center gap-1.5 px-4 pb-4 text-xs-plus text-warning @lg:px-5">
 			<AlertIcon class="size-3.5 shrink-0" />
 			<span class="truncate">
-				{failures.length === 1 ? m.environments_not_reporting_one() : m.environments_not_reporting({ count: failures.length })}
+				{failures.length === 1
+					? m.environments_not_reporting_one()
+					: m.environments_not_reporting({ count: failures.length })}
 			</span>
 		</p>
 	{/if}

@@ -48,7 +48,11 @@ export function swarmServiceListQuery(swarm: SwarmEnvironments, requestOptions: 
 	});
 }
 
-export function swarmTaskListQuery(swarm: SwarmEnvironments, nodeId: string, requestOptions: SearchPaginationSortRequest) {
+export function swarmTaskListQuery(
+	swarm: SwarmEnvironments,
+	nodeId: string,
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.swarm.tasks(swarm.scope, nodeId, requestOptions),
 		queryFn: async () =>
@@ -78,11 +82,18 @@ export function swarmStackListQuery(swarm: SwarmEnvironments, requestOptions: Se
 export function invalidateSwarmStackLists(queryClient: QueryClient, environmentId: string) {
 	return queryClient.invalidateQueries({
 		predicate: ({ queryKey: [domain, scope, resource] }) =>
-			domain === 'swarm' && resource === 'stacks' && typeof scope === 'string' && scope.split(',').includes(environmentId)
+			domain === 'swarm' &&
+			resource === 'stacks' &&
+			typeof scope === 'string' &&
+			scope.split(',').includes(environmentId)
 	});
 }
 
-export function swarmKvListQuery(swarm: SwarmEnvironments, kind: SwarmKvKind, requestOptions: SearchPaginationSortRequest) {
+export function swarmKvListQuery(
+	swarm: SwarmEnvironments,
+	kind: SwarmKvKind,
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.swarm[kind](swarm.scope, requestOptions),
 		queryFn: async () =>
@@ -130,7 +141,11 @@ export function swarmStackServiceListQuery(
 	});
 }
 
-export function swarmStackTaskListQuery(environment: EnvironmentRef, name: string, requestOptions: SearchPaginationSortRequest) {
+export function swarmStackTaskListQuery(
+	environment: EnvironmentRef,
+	name: string,
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.swarm.stackTasks(environment.id, name, requestOptions),
 		queryFn: () =>
@@ -179,7 +194,10 @@ export function swarmUnlockKeyQuery(environmentId: string) {
 	});
 }
 
-export function swarmJoinCandidatesQuery(environmentId: string | undefined, user: Pick<User, 'id' | 'permissionsByEnv'> | null) {
+export function swarmJoinCandidatesQuery(
+	environmentId: string | undefined,
+	user: Pick<User, 'id' | 'permissionsByEnv'> | null
+) {
 	return queryOptions({
 		queryKey: queryKeys.swarm.joinCandidates(environmentId ?? null, user),
 		queryFn: () => swarmService.getSwarmJoinCandidates(environmentId ?? '')

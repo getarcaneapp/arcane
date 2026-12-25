@@ -229,7 +229,11 @@
 				label: m.common_edit(),
 				icon: EditIcon,
 				onclick: () =>
-					goto(resolve(`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`)),
+					goto(
+						resolve(
+							`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`
+						)
+					),
 				disabled: isMutating
 			});
 		}
@@ -321,7 +325,10 @@
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 			<div class="flex min-h-9 min-w-0 items-center">
 				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-				<h1 class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={stackName}>
+				<h1
+					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+					title={stackName}
+				>
 					{stackName}
 				</h1>
 			</div>
@@ -389,7 +396,12 @@
 							{/snippet}
 
 							{#snippet second()}
-								<EditorTabStrip tabs={sourceTabs} activeKey={activeSourceTab} onSelect={openSourceTab} onClose={closeSourceTab}>
+								<EditorTabStrip
+									tabs={sourceTabs}
+									activeKey={activeSourceTab}
+									onSelect={openSourceTab}
+									onClose={closeSourceTab}
+								>
 									<div class="relative min-h-0 flex-1">
 										{#if activeSourceTab === 'compose' || stackSource.envContent?.trim()}
 											<CodeBlock.Root variant="ghost" class="absolute inset-0">
@@ -400,7 +412,9 @@
 												</CodeBlock.Content>
 											</CodeBlock.Root>
 										{:else}
-											<div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+											<div
+												class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground"
+											>
 												No saved `.env` file was stored for this stack.
 											</div>
 										{/if}

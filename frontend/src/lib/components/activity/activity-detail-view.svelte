@@ -42,7 +42,9 @@
 		return group?.kind === 'batch' ? group : undefined;
 	});
 
-	const summary = $derived(resolved?.kind === 'batch' ? resolved.group.items.find((item) => item.type === 'job_run') : undefined);
+	const summary = $derived(
+		resolved?.kind === 'batch' ? resolved.group.items.find((item) => item.type === 'job_run') : undefined
+	);
 </script>
 
 {#if resolved}

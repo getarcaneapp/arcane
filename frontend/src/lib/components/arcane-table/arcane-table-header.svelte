@@ -36,7 +36,12 @@
 	</div>
 {:else}
 	<div
-		class={cn('flex items-center', align === 'center' && 'justify-center', align === 'right' && 'justify-end', className)}
+		class={cn(
+			'flex items-center',
+			align === 'center' && 'justify-center',
+			align === 'right' && 'justify-end',
+			className
+		)}
 		{...restProps}
 	>
 		<ArcaneButton

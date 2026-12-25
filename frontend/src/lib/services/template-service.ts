@@ -1,7 +1,12 @@
 import type { Paginated } from '#lib/types/base.js';
 import type { Template, TemplateContent, TemplateRegistry, TemplateRemoteRegistry } from '#lib/types/template.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { TemplateCreate, TemplateRegistryCreate, TemplateRegistryUpdate, TemplateUpdate } from '#lib/types/ui/template.js';
+import type {
+	TemplateCreate,
+	TemplateRegistryCreate,
+	TemplateRegistryUpdate,
+	TemplateUpdate
+} from '#lib/types/ui/template.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
@@ -38,7 +43,12 @@ class TemplateService extends BaseAPIService {
 		envTemplate: string;
 	}> {
 		const response = await this.api.get<{
-			data?: Partial<{ composeTemplate: string; swarmStackTemplate: string; swarmStackEnvTemplate: string; envTemplate: string }>;
+			data?: Partial<{
+				composeTemplate: string;
+				swarmStackTemplate: string;
+				swarmStackEnvTemplate: string;
+				envTemplate: string;
+			}>;
 		}>('/templates/default');
 		const data = response.data?.data;
 		return {
@@ -57,7 +67,9 @@ class TemplateService extends BaseAPIService {
 	}
 
 	async getRegistries(): Promise<TemplateRegistry[]> {
-		const response = await this.api.get<{ data?: TemplateRegistry[]; registries?: TemplateRegistry[] }>('/templates/registries');
+		const response = await this.api.get<{ data?: TemplateRegistry[]; registries?: TemplateRegistry[] }>(
+			'/templates/registries'
+		);
 		const out = response.data?.data ?? response.data?.registries ?? response.data;
 		return Array.isArray(out) ? out : [];
 	}
@@ -72,7 +84,9 @@ class TemplateService extends BaseAPIService {
 	}
 
 	async fetchRegistry(url: string): Promise<TemplateRemoteRegistry> {
-		const response = await this.api.get<{ data?: TemplateRemoteRegistry }>(`/templates/fetch?url=${encodeURIComponent(url)}`);
+		const response = await this.api.get<{ data?: TemplateRemoteRegistry }>(
+			`/templates/fetch?url=${encodeURIComponent(url)}`
+		);
 		const manifest = response.data?.data ?? (response.data as TemplateRemoteRegistry);
 		if (!manifest || typeof manifest !== 'object' || !manifest.name || !Array.isArray(manifest.templates)) {
 			throw new Error('Invalid registry format: missing required fields (name, templates)');

@@ -57,7 +57,8 @@
 		if (query) {
 			list = variables.filter(
 				(variable) =>
-					variable.key.toLowerCase().includes(query) || (!variable.isSecret && variable.value.toLowerCase().includes(query))
+					variable.key.toLowerCase().includes(query) ||
+					(!variable.isSecret && variable.value.toLowerCase().includes(query))
 			);
 		}
 
@@ -84,7 +85,11 @@
 </script>
 
 {#if variables.length === 0}
-	<EmptyState icon={VariableIcon} title={m.variables_no_variables_title()} description={m.variables_no_variables_description()} />
+	<EmptyState
+		icon={VariableIcon}
+		title={m.variables_no_variables_title()}
+		description={m.variables_no_variables_description()}
+	/>
 {:else}
 	<ArcaneTable
 		persistKey="arcane-variables-table"

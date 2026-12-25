@@ -269,7 +269,11 @@
 								action="base"
 								tone="outline"
 								{size}
-								class={cn('max-sm:size-9 max-sm:p-0', compact && 'size-9 p-0', menuIsMobileOnly && `${foldBreakpoint}:hidden`)}
+								class={cn(
+									'max-sm:size-9 max-sm:p-0',
+									compact && 'size-9 p-0',
+									menuIsMobileOnly && `${foldBreakpoint}:hidden`
+								)}
 								title={compact ? m.common_more_actions() : undefined}
 								aria-label={m.common_more_actions()}
 							>
@@ -300,7 +304,9 @@
 							</DropdownMenu.Group>
 						{/if}
 						{#if secondary.length > 0 && menuGroups.length > 0}
-							<DropdownMenu.Separator class={secondaryLabelled.length > 0 && secondariesInline ? 'lg:hidden' : 'sm:hidden'} />
+							<DropdownMenu.Separator
+								class={secondaryLabelled.length > 0 && secondariesInline ? 'lg:hidden' : 'sm:hidden'}
+							/>
 						{/if}
 
 						{#each menuGroups as group, i (group.key)}

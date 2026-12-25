@@ -18,7 +18,9 @@
 			{m.activity_batch_done_of_total({ done: group.done, total: group.total })}
 		</span>
 		{#if group.failed > 0}
-			<span class="text-2xs text-destructive tabular-nums">{m.activity_batch_failed_count({ count: group.failed })}</span>
+			<span class="text-2xs text-destructive tabular-nums">
+				{m.activity_batch_failed_count({ count: group.failed })}
+			</span>
 		{/if}
 	</div>
 	<div class="flex flex-col rounded-lg border border-border/50 p-1">

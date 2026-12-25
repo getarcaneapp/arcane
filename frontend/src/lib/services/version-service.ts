@@ -36,7 +36,9 @@ export function toAppVersionInformation(data: Partial<VersionInfo>): VersionInfo
 }
 
 async function getVersionInformation(): Promise<VersionInfo> {
-	const response = await tryCatch(apiClient.get<Partial<VersionInfo>>('/app/version?releaseNotes=false', { timeout: 2000 }));
+	const response = await tryCatch(
+		apiClient.get<Partial<VersionInfo>>('/app/version?releaseNotes=false', { timeout: 2000 })
+	);
 	if (response.error !== null) return toAppVersionInformation({});
 	return toAppVersionInformation(response.data.data);
 }

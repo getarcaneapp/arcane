@@ -82,7 +82,10 @@
 		await refreshContainer(envId, container.id);
 	}
 
-	async function disconnectFromNetwork(networkReference: string, target: { containerId: string; environmentId: string }) {
+	async function disconnectFromNetwork(
+		networkReference: string,
+		target: { containerId: string; environmentId: string }
+	) {
 		await networkService.disconnectContainer(
 			networkReference,
 			{ containerId: target.containerId, force: false },
@@ -196,7 +199,11 @@
 						{/if}
 
 						{#if rawNetworkConfig.networkId}
-							<KeyValueCard label={m.network_id()} valueTitle={m.common_click_to_select()} class="lg:col-span-2 2xl:col-span-3">
+							<KeyValueCard
+								label={m.network_id()}
+								valueTitle={m.common_click_to_select()}
+								class="lg:col-span-2 2xl:col-span-3"
+							>
 								{rawNetworkConfig.networkId}
 							</KeyValueCard>
 						{/if}
@@ -249,7 +256,14 @@
 							class="flex-1"
 							title={m.aliases_note()}
 						/>
-						<Input type="text" placeholder={m.static_ip()} bind:value={connectIp} disabled={connectPending} mono class="flex-1" />
+						<Input
+							type="text"
+							placeholder={m.static_ip()}
+							bind:value={connectIp}
+							disabled={connectPending}
+							mono
+							class="flex-1"
+						/>
 						<ArcaneButton
 							action="base"
 							tone="outline"

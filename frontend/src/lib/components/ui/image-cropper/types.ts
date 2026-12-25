@@ -20,10 +20,12 @@ export type ImageCropperControlsWithoutHTML = WithChildren<{
 	ref?: HTMLDivElement | null;
 }>;
 
-export type ImageCropperControlsProps = ImageCropperControlsWithoutHTML & WithoutChildren<HTMLAttributes<HTMLDivElement>>;
+export type ImageCropperControlsProps = ImageCropperControlsWithoutHTML &
+	WithoutChildren<HTMLAttributes<HTMLDivElement>>;
 
 export type ImageCropperUploadTriggerPropsWithoutHTML = WithChildren<{
 	ref?: HTMLButtonElement | null;
 }>;
 
-export type ImageCropperUploadTriggerProps = ImageCropperUploadTriggerPropsWithoutHTML & WithoutChildren<HTMLButtonAttributes>;
+export type ImageCropperUploadTriggerProps = ImageCropperUploadTriggerPropsWithoutHTML &
+	WithoutChildren<HTMLButtonAttributes>;

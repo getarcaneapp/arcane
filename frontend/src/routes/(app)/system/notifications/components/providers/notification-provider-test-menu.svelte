@@ -53,7 +53,14 @@
 {#snippet menu()}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger disabled={disabled || isTesting}>
-			<ArcaneButton action="base" tone="outline" disabled={disabled || isTesting} loading={isTesting} {icon} customLabel={label}>
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				disabled={disabled || isTesting}
+				loading={isTesting}
+				{icon}
+				customLabel={label}
+			>
 				<ArrowDownIcon class="ml-2 size-4" />
 			</ArcaneButton>
 		</DropdownMenu.Trigger>

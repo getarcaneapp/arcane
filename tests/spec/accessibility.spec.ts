@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+
 import { expect, test, type Page } from '../fixtures/test.fixture';
 import authUtil from '../utils/auth.util';
 

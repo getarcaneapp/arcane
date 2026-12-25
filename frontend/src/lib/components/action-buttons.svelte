@@ -189,7 +189,9 @@
 			pullPolicy?: ProjectDeployOptions['pullPolicy'];
 		}) => {
 			if (type === 'container') {
-				return tryCatch<ContainerDetails | Project>(containerService.redeployContainer(target.id, target.environmentId));
+				return tryCatch<ContainerDetails | Project>(
+					containerService.redeployContainer(target.id, target.environmentId)
+				);
 			}
 			// Taken inside mutationFn so cancelling the confirm dialog doesn't
 			// spend the single-shot recreateVolumes opt-in.
@@ -226,7 +228,9 @@
 					containerService.deleteContainer(target.id, { volumes: removeVolumes, environmentId: target.environmentId })
 				);
 			}
-			return tryCatch<MessageResponse | void>(projectService.destroyProject(target.id, removeVolumes, target.environmentId));
+			return tryCatch<MessageResponse | void>(
+				projectService.destroyProject(target.id, removeVolumes, target.environmentId)
+			);
 		},
 		onMutate: () => setLoading('remove', true),
 		onSettled: () => setLoading('remove', false)
@@ -249,19 +253,29 @@
 	type ActionTarget = { id: string; environmentId: string };
 	const actionTarget = (): ActionTarget => ({ id, environmentId });
 	const canStart = $derived(
-		type === 'container' ? hasPermission('containers:start', environmentId) : hasPermission('projects:deploy', environmentId)
+		type === 'container'
+			? hasPermission('containers:start', environmentId)
+			: hasPermission('projects:deploy', environmentId)
 	);
 	const canStop = $derived(
-		type === 'container' ? hasPermission('containers:stop', environmentId) : hasPermission('projects:down', environmentId)
+		type === 'container'
+			? hasPermission('containers:stop', environmentId)
+			: hasPermission('projects:down', environmentId)
 	);
 	const canRestart = $derived(
-		type === 'container' ? hasPermission('containers:restart', environmentId) : hasPermission('projects:restart', environmentId)
+		type === 'container'
+			? hasPermission('containers:restart', environmentId)
+			: hasPermission('projects:restart', environmentId)
 	);
 	const canRedeploy = $derived(
-		type === 'container' ? hasPermission('containers:redeploy', environmentId) : hasPermission('projects:deploy', environmentId)
+		type === 'container'
+			? hasPermission('containers:redeploy', environmentId)
+			: hasPermission('projects:deploy', environmentId)
 	);
 	const canRemove = $derived(
-		type === 'container' ? hasPermission('containers:delete', environmentId) : hasPermission('projects:delete', environmentId)
+		type === 'container'
+			? hasPermission('containers:delete', environmentId)
+			: hasPermission('projects:delete', environmentId)
 	);
 	const canPull = $derived(type === 'project' && hasPermission('projects:deploy', environmentId));
 	const canBuild = $derived(type === 'project' && hasPermission('projects:deploy', environmentId));

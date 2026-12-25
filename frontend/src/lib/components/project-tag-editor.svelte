@@ -23,7 +23,11 @@
 		availableTags?: ProjectTagOption[];
 		canEdit?: boolean;
 		maxVisible?: number;
-		onToggle?: (name: string, attached: boolean, color: ProjectTagColor) => Promise<ProjectTag[] | void> | ProjectTag[] | void;
+		onToggle?: (
+			name: string,
+			attached: boolean,
+			color: ProjectTagColor
+		) => Promise<ProjectTag[] | void> | ProjectTag[] | void;
 		class?: string;
 	} = $props();
 
@@ -147,7 +151,11 @@
 				{/each}
 				{#if overflow > 0}<Badge variant="gray" size="sm">+{overflow}</Badge>{/if}
 				{#if canEdit}
-					<AddIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={m.project_tags_add()} />
+					<AddIcon
+						class="size-4 shrink-0 text-muted-foreground"
+						aria-hidden={false}
+						aria-label={m.project_tags_add()}
+					/>
 				{/if}
 			</button>
 		{/snippet}
@@ -209,7 +217,9 @@
 							</span>
 							<span class="size-2.5 shrink-0 rounded-full {tagColorClass(option.color)}"></span>
 							<span class="min-w-0 flex-1 truncate">{option.name}</span>
-							{#if locked}<LockIcon class="size-4" /><span class="sr-only">{m.project_tags_defined_in_compose()}</span>{/if}
+							{#if locked}
+								<LockIcon class="size-4" /><span class="sr-only">{m.project_tags_defined_in_compose()}</span>
+							{/if}
 						</Command.Item>
 					{/each}
 				</Command.Group>

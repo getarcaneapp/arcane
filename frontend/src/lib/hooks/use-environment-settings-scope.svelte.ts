@@ -27,7 +27,9 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 	const candidates = $derived(permitted.filter((env) => !selectedId || env.id === selectedId));
 	// Settings remain available on a manager without local Docker.
 	const offlineIds = $derived(
-		new SvelteSet(permitted.filter((env) => !isEnvironmentOnline(env) && !isLocalDockerDisabled(env)).map((env) => env.id))
+		new SvelteSet(
+			permitted.filter((env) => !isEnvironmentOnline(env) && !isLocalDockerDisabled(env)).map((env) => env.id)
+		)
 	);
 	const online = $derived(candidates.filter((env) => !offlineIds.has(env.id)));
 	const onlineScope = $derived(online.map((env) => env.id).join(','));

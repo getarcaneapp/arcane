@@ -85,7 +85,9 @@
 			<img src={logoUrl} alt="Arcane" class={branding.development ? 'size-10' : 'size-7 object-contain'} />
 			<div class="flex flex-col gap-0.5">
 				<span class="text-xl leading-none">{m.version_info_title()}</span>
-				<span class="text-sm font-normal text-muted-foreground">{displayInfo.displayVersion || displayInfo.currentVersion}</span>
+				<span class="text-sm font-normal text-muted-foreground">
+					{displayInfo.displayVersion || displayInfo.currentVersion}
+				</span>
 			</div>
 		</div>
 	{/snippet}

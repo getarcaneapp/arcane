@@ -115,9 +115,7 @@ test.describe('Token refresh behaviour', () => {
 
 		await page.getByLabel('Password').fill('not-the-admin-password');
 		await page.getByRole('button', { name: 'Sign in to Arcane', exact: true }).click();
-		await expect(
-			page.getByRole('alert').filter({ hasText: 'Invalid username or password' })
-		).toBeVisible();
+		await expect(page.getByRole('alert').filter({ hasText: 'Invalid username or password' })).toBeVisible();
 
 		await page.getByLabel('Password').fill(authUtil.TEST_PASSWORD);
 		await page.getByRole('button', { name: 'Sign in to Arcane', exact: true }).click();
@@ -136,9 +134,7 @@ test.describe('Token refresh behaviour', () => {
 		expect(tokenCookies[0]?.value.length).toBeLessThan(1024);
 	});
 
-	test('version mismatch 401 on /auth/bootstrap during page load is silently recovered', async ({
-		page
-	}) => {
+	test('version mismatch 401 on /auth/bootstrap during page load is silently recovered', async ({ page }) => {
 		await registerTokenSeeding(page);
 		const refreshCallCount = await mockRefreshSuccess(page);
 		await injectVersionMismatchUntilRefresh(page, /\/api\/auth\/bootstrap(?:\?.*)?$/);
@@ -151,9 +147,7 @@ test.describe('Token refresh behaviour', () => {
 		await expect(page.getByRole('button', { name: 'Sign in to Arcane' })).not.toBeVisible();
 	});
 
-	test('version mismatch 401 on a data endpoint mid-session is silently recovered', async ({
-		page
-	}) => {
+	test('version mismatch 401 on a data endpoint mid-session is silently recovered', async ({ page }) => {
 		await registerTokenSeeding(page);
 		const refreshCallCount = await mockRefreshSuccess(page);
 		await injectVersionMismatchUntilRefresh(page, /\/api\/agents\/[^/]+\/containers/);
@@ -187,9 +181,7 @@ test.describe('Token refresh behaviour', () => {
 		await page.goto('/containers');
 		await expect.poll(() => refreshCalled).toBe(true);
 		await page.waitForURL(/\/login(\?|$)/, { timeout: 15_000 });
-		await expect(
-			page.getByRole('button', { name: 'Sign in to Arcane', exact: true })
-		).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Sign in to Arcane', exact: true })).toBeVisible();
 	});
 
 	test('unauthenticated users are redirected to /login', async ({ page }) => {
@@ -198,14 +190,10 @@ test.describe('Token refresh behaviour', () => {
 		await page.waitForURL(/\/login/, { timeout: 10_000 });
 		await page.waitForLoadState('load');
 		await expect(page).toHaveURL(/\/login/);
-		await expect(
-			page.getByRole('button', { name: 'Sign in to Arcane', exact: true })
-		).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Sign in to Arcane', exact: true })).toBeVisible();
 	});
 
-	test('login page honours the redirect param and returns users to their original path', async ({
-		page
-	}) => {
+	test('login page honours the redirect param and returns users to their original path', async ({ page }) => {
 		await page.goto('/login?redirect=%2Fcontainers');
 		await page.waitForURL(/\/containers|\/login/, { timeout: 8_000 });
 		const url = page.url();

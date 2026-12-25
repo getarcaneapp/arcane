@@ -129,7 +129,10 @@
 		const data = form.validate();
 		// Form validation trims strings, but spaces count toward password length.
 		const password = form.inputs.password.value;
-		if ((!isEditMode || password !== '') && [...password].length < (settingsStore.current?.authPasswordMinLength ?? 12)) {
+		if (
+			(!isEditMode || password !== '') &&
+			[...password].length < (settingsStore.current?.authPasswordMinLength ?? 12)
+		) {
 			form.inputs.password.error = passwordRequirements();
 			return;
 		}

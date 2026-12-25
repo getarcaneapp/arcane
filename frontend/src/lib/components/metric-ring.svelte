@@ -74,9 +74,21 @@
 	const dashOffset = $derived(circumference * (1 - clampedPercent / 100));
 </script>
 
-<span class="relative inline-flex size-(--ring-size) shrink-0 items-center justify-center" style:--ring-size="{size}px" {title}>
+<span
+	class="relative inline-flex size-(--ring-size) shrink-0 items-center justify-center"
+	style:--ring-size="{size}px"
+	{title}
+>
 	<svg width={size} height={size} viewBox="0 0 {size} {size}" class="absolute inset-0 -rotate-90" aria-hidden="true">
-		<circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="currentColor" stroke-width={stroke} class="text-border" />
+		<circle
+			cx={size / 2}
+			cy={size / 2}
+			r={radius}
+			fill="none"
+			stroke="currentColor"
+			stroke-width={stroke}
+			class="text-border"
+		/>
 		{#if clampedPercent > 0}
 			<circle
 				cx={size / 2}
