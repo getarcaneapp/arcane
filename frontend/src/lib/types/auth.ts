@@ -96,6 +96,12 @@ export interface OidcStatusInfo {
 	providerLogoUrl?: string;
 }
 
+/** Who is signed in; `user` is null when nobody is. */
+export type Session = {
+	user: User | null;
+	version: VersionInfo;
+};
+
 export type SessionBootstrap = {
 	user: User;
 	version: VersionInfo;

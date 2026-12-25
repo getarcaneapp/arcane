@@ -2,7 +2,10 @@ import { setMode } from 'mode-watcher';
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
+import { queryClient } from '#lib/query/client.js';
+import { queryKeys } from '#lib/query/query-keys.js';
 import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
+import type { Session } from '#lib/types/auth.js';
 import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/role.js';
 import type { User } from '#lib/types/user.js';
 import { hasPermissionForScope, permissionsForEnv } from '#lib/utils/access-policy.js';
@@ -61,6 +64,9 @@ const setUser = async (user: User) => {
 	}
 
 	setCurrent(user);
+	queryClient.setQueryData<Session>(queryKeys.auth.sessionBootstrap(), (session) =>
+		session?.user?.id === user.id ? { ...session, user } : undefined
+	);
 	if (user.locale) {
 		await setLocale(user.locale, false);
 	}
