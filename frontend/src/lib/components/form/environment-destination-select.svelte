@@ -60,7 +60,7 @@
 {/snippet}
 
 {#snippet prefixSeparator()}
-	<span class="text-sm text-muted-foreground/60">/</span>
+	<span class="self-baseline text-sm text-muted-foreground/60">/</span>
 {/snippet}
 
 {#if variant === 'field'}
@@ -125,9 +125,9 @@
 	</div>
 {:else if variant === 'prefix' && currentId}
 	<div class="flex min-w-0 items-center gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0" title={environmentName(currentId)}>
-		<span class="inline-flex min-w-0 items-center gap-1.5">
+		<span class="inline-flex min-w-0 items-center gap-1.5 self-baseline">
 			{@render environmentGlyph(currentId)}
-			<span class="max-w-24 truncate sm:max-w-48">{environmentName(currentId)}</span>
+			<span class="max-w-24 self-baseline truncate sm:max-w-48">{environmentName(currentId)}</span>
 		</span>
 		{@render prefixSeparator()}
 	</div>
