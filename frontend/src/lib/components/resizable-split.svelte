@@ -300,7 +300,7 @@
 		{@attach fitFirstPane}
 		data-stacked={isStacked || undefined}
 		class={['min-h-0 min-w-0 overflow-hidden', isStacked ? 'flex-1' : 'w-(--first-size) flex-none', firstClass]}
-		style={isStacked ? undefined : `--first-size: ${layout.size}px`}
+		style:--first-size={isStacked ? undefined : `${layout.size}px`}
 		aria-hidden={!isStacked && collapsedSide === 'first'}
 	>
 		{#if isStacked || collapsedSide !== 'first'}
@@ -318,7 +318,7 @@
 				'w-(--handle-size)',
 				handleClass
 			]}
-			style={`--handle-size: ${layoutHandleSize}px`}
+			style:--handle-size="{layoutHandleSize}px"
 			onpointerdown={startResize}
 		>
 			{#if variant === 'flush'}

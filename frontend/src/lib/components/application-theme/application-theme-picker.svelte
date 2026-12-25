@@ -145,7 +145,11 @@
 					>
 						<div
 							class="flex h-11 gap-1 rounded-md border border-(color:--preview-border) bg-(--preview-bg) p-1.5"
-							style={`--preview-bg: ${preview.background}; --preview-border: ${preview.border}; --preview-sidebar: ${preview.sidebar}; --preview-fg: ${preview.foreground}; --preview-card: ${preview.card};`}
+							style:--preview-bg={preview.background}
+							style:--preview-border={preview.border}
+							style:--preview-sidebar={preview.sidebar}
+							style:--preview-fg={preview.foreground}
+							style:--preview-card={preview.card}
 						>
 							<div class="w-1.5 rounded-xs bg-(--preview-sidebar)"></div>
 							<div class="flex min-w-0 flex-1 flex-col gap-1">
@@ -159,7 +163,7 @@
 						<div class="flex items-center gap-1.5 px-0.5 text-xs font-medium">
 							<span
 								class="size-1.5 shrink-0 rounded-full bg-(--preview-accent)"
-								style={`--preview-accent: ${customAccent ?? preview.primary}`}
+								style:--preview-accent={customAccent ?? preview.primary}
 							></span>
 							<span class="truncate">{themeLabel(theme)}</span>
 						</div>
