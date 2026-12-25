@@ -29,7 +29,9 @@
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	type ProviderFormPayload = { mode: 'create'; provider: ProviderInput } | { mode: 'edit'; id: string; provider: ProviderUpdate };
+	type ProviderFormPayload =
+		| { mode: 'create'; provider: ProviderInput }
+		| { mode: 'edit'; id: string; provider: ProviderUpdate };
 
 	const CUSTOM = '__custom';
 
@@ -68,7 +70,8 @@
 	let injectIntoContainers = $state(untrack(() => providerToEdit?.injectIntoContainers ?? false));
 	let scope = $state<'all' | 'specific'>(
 		untrack(() => {
-			if (providerToEdit && !providerToEdit.allEnvironments && providerToEdit.environmentIds.length > 0) return 'specific';
+			if (providerToEdit && !providerToEdit.allEnvironments && providerToEdit.environmentIds.length > 0)
+				return 'specific';
 			return 'all';
 		})
 	);
@@ -214,7 +217,8 @@
 				definition.credentials
 					.filter(
 						(field) =>
-							fieldVisible(definition, field) && ((credentialValues[field.key] ?? '') !== '' || clearedCredentials[field.key])
+							fieldVisible(definition, field) &&
+							((credentialValues[field.key] ?? '') !== '' || clearedCredentials[field.key])
 					)
 					.map((field) => [field.key, clearedCredentials[field.key] ? '' : (credentialValues[field.key] ?? '')])
 			),
@@ -317,7 +321,13 @@
 		<div class="grid gap-4">
 			<div>
 				<Label for="provider-name">{m.common_name()}</Label>
-				<Input id="provider-name" type="text" class="mt-2" placeholder={m.common_name_placeholder()} bind:value={name} />
+				<Input
+					id="provider-name"
+					type="text"
+					class="mt-2"
+					placeholder={m.common_name_placeholder()}
+					bind:value={name}
+				/>
 				{#if nameError}
 					<p class="mt-1 text-sm text-destructive">{nameError}</p>
 				{/if}
@@ -366,7 +376,9 @@
 				{#each activeDefinition.inputs.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)}
 					{@render definitionField(field, 'input')}
 				{/each}
-				{#each activeDefinition.credentials.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)}
+				{#each
+					activeDefinition.credentials.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)
+				}
 					{@render definitionField(field, 'credential')}
 				{/each}
 			</div>
@@ -478,7 +490,9 @@
 					mono
 					class="mt-2"
 					autocomplete="off"
-					placeholder={credentialIsSet(field) ? m.secret_value_placeholder() : (field.placeholder ?? field.default ?? '')}
+					placeholder={
+						credentialIsSet(field) ? m.secret_value_placeholder() : (field.placeholder ?? field.default ?? '')
+					}
 					disabled={clearedCredentials[field.key] ?? false}
 					bind:value={() => credentialValues[field.key] ?? '', (value) => (credentialValues[field.key] = value)}
 				/>

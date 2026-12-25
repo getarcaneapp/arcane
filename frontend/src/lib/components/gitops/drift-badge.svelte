@@ -36,7 +36,13 @@
 		runtime: m.runtime_drift(),
 		both: m.both()
 	});
-	const variants = { unknown: 'gray', in_sync: 'green', configuration: 'amber', runtime: 'amber', both: 'red' } as const;
+	const variants = {
+		unknown: 'gray',
+		in_sync: 'green',
+		configuration: 'amber',
+		runtime: 'amber',
+		both: 'red'
+	} as const;
 
 	async function check() {
 		checking = true;
@@ -79,7 +85,9 @@
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<Badge variant={variants[status]}>{labels[status]}</Badge>
 				{#if drift?.checkedAt}
-					<span class="text-xs text-muted-foreground">{m.last_checked_at({ time: formatDateTimeShort(drift.checkedAt) })}</span>
+					<span class="text-xs text-muted-foreground">
+						{m.last_checked_at({ time: formatDateTimeShort(drift.checkedAt) })}
+					</span>
 				{/if}
 			</div>
 			{#if status === 'unknown'}<p class="text-muted-foreground">{m.drift_unknown_description()}</p>{/if}

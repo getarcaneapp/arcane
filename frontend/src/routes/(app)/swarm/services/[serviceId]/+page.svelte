@@ -171,7 +171,9 @@
 	const endpointPorts = $derived<SwarmServicePort[]>(
 		((service?.endpoint?.['Ports'] as RawSwarmServicePort[] | undefined) ?? []).map(normalizePort)
 	);
-	const specNetworks = $derived<ServiceNetworkAttachment[]>((spec?.TaskTemplate?.Networks ?? []).map(normalizeNetworkAttachment));
+	const specNetworks = $derived<ServiceNetworkAttachment[]>(
+		(spec?.TaskTemplate?.Networks ?? []).map(normalizeNetworkAttachment)
+	);
 	const virtualIPs = $derived<ServiceVirtualIP[]>(
 		((service?.endpoint?.['VirtualIPs'] as RawServiceVirtualIP[] | undefined) ?? []).map(normalizeVirtualIP)
 	);
@@ -390,11 +392,16 @@
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<div class="flex min-h-9 min-w-0 items-center">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-					<h1 class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={serviceName}>
+					<h1
+						class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+						title={serviceName}
+					>
 						{serviceName}
 					</h1>
 				</div>
-				<Badge variant={getSwarmServiceModeVariant(serviceMode)} minWidth="20">{getSwarmServiceModeLabel(serviceMode)}</Badge>
+				<Badge variant={getSwarmServiceModeVariant(serviceMode)} minWidth="20">
+					{getSwarmServiceModeLabel(serviceMode)}
+				</Badge>
 				{#if showsReplicas}
 					<span class="font-mono text-sm text-muted-foreground">
 						{desiredReplicas}
@@ -431,7 +438,16 @@
 
 			{#if showConfiguration}
 				<Tabs.Content value="config" class="h-full">
-					<ServiceConfiguration {envVars} {command} {args} {workingDir} {user} {hostname} {hasEnvVars} {hasAdvancedConfig} />
+					<ServiceConfiguration
+						{envVars}
+						{command}
+						{args}
+						{workingDir}
+						{user}
+						{hostname}
+						{hasEnvVars}
+						{hasAdvancedConfig}
+					/>
 				</Tabs.Content>
 			{/if}
 

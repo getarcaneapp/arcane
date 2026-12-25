@@ -82,21 +82,28 @@ class SwarmService extends BaseAPIService {
 		environmentId: string
 	): Promise<SwarmTasksPaginatedResponse> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(`/agents/${environmentId}/swarm/services/${serviceId}/tasks`, {
-			params
-		});
+		const res = await this.api.get<SwarmTasksPaginatedResponse>(
+			`/agents/${environmentId}/swarm/services/${serviceId}/tasks`,
+			{
+				params
+			}
+		);
 		return res.data;
 	}
 
 	async rollbackService(serviceId: string, environmentId: string): Promise<SwarmServiceUpdateResponse> {
 		return this.handleResponse(
-			this.api.post(`/agents/${environmentId}/swarm/services/${serviceId}`, undefined, { params: { action: 'rollback' } })
+			this.api.post(`/agents/${environmentId}/swarm/services/${serviceId}`, undefined, {
+				params: { action: 'rollback' }
+			})
 		);
 	}
 
 	async forceUpdateService(serviceId: string, environmentId: string): Promise<SwarmServiceUpdateResponse> {
 		return this.handleResponse(
-			this.api.post(`/agents/${environmentId}/swarm/services/${serviceId}`, undefined, { params: { action: 'force-update' } })
+			this.api.post(`/agents/${environmentId}/swarm/services/${serviceId}`, undefined, {
+				params: { action: 'force-update' }
+			})
 		);
 	}
 
@@ -118,7 +125,10 @@ class SwarmService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<SwarmNodesPaginatedResponse> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmNodesPaginatedResponse>(`/agents/${environmentId}/swarm/nodes`, { ...config, params });
+		const res = await this.api.get<SwarmNodesPaginatedResponse>(`/agents/${environmentId}/swarm/nodes`, {
+			...config,
+			params
+		});
 		return res.data;
 	}
 
@@ -169,10 +179,13 @@ class SwarmService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<SwarmTasksPaginatedResponse> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(`/agents/${environmentId}/swarm/nodes/${nodeId}/tasks`, {
-			...config,
-			params
-		});
+		const res = await this.api.get<SwarmTasksPaginatedResponse>(
+			`/agents/${environmentId}/swarm/nodes/${nodeId}/tasks`,
+			{
+				...config,
+				params
+			}
+		);
 		return res.data;
 	}
 
@@ -182,7 +195,10 @@ class SwarmService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<SwarmTasksPaginatedResponse> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(`/agents/${environmentId}/swarm/tasks`, { ...config, params });
+		const res = await this.api.get<SwarmTasksPaginatedResponse>(`/agents/${environmentId}/swarm/tasks`, {
+			...config,
+			params
+		});
 		return res.data;
 	}
 
@@ -192,7 +208,10 @@ class SwarmService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<SwarmStacksPaginatedResponse> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmStacksPaginatedResponse>(`/agents/${environmentId}/swarm/stacks`, { ...config, params });
+		const res = await this.api.get<SwarmStacksPaginatedResponse>(`/agents/${environmentId}/swarm/stacks`, {
+			...config,
+			params
+		});
 		return res.data;
 	}
 
@@ -208,7 +227,11 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/stacks/${name}/source`));
 	}
 
-	async updateStackSource(name: string, request: SwarmStackSourceUpdate, environmentId: string): Promise<SwarmStackSource> {
+	async updateStackSource(
+		name: string,
+		request: SwarmStackSourceUpdate,
+		environmentId: string
+	): Promise<SwarmStackSource> {
 		return this.handleResponse(this.api.patch(`/agents/${environmentId}/swarm/stacks/${name}/source`, request));
 	}
 
@@ -235,10 +258,13 @@ class SwarmService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<SwarmServicesPaginatedResponse> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmServicesPaginatedResponse>(`/agents/${environmentId}/swarm/stacks/${name}/services`, {
-			...config,
-			params
-		});
+		const res = await this.api.get<SwarmServicesPaginatedResponse>(
+			`/agents/${environmentId}/swarm/stacks/${name}/services`,
+			{
+				...config,
+				params
+			}
+		);
 		return res.data;
 	}
 
@@ -276,7 +302,10 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/join/candidates`, config));
 	}
 
-	async joinEnvironments(request: SwarmJoinEnvironmentsRequest, environmentId: string): Promise<SwarmJoinEnvironmentsResponse> {
+	async joinEnvironments(
+		request: SwarmJoinEnvironmentsRequest,
+		environmentId: string
+	): Promise<SwarmJoinEnvironmentsResponse> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/join/agents`, request));
 	}
 
@@ -333,7 +362,9 @@ class SwarmService extends BaseAPIService {
 		request: SwarmKvUpdateRequest,
 		environmentId: string
 	): Promise<SwarmKvSummary> {
-		return this.handleResponse(this.api.put(`/agents/${environmentId}/swarm/${kind}/${encodeURIComponent(id)}`, request));
+		return this.handleResponse(
+			this.api.put(`/agents/${environmentId}/swarm/${kind}/${encodeURIComponent(id)}`, request)
+		);
 	}
 
 	async removeKvItem(kind: SwarmKvKind, id: string, environmentId: string): Promise<void> {

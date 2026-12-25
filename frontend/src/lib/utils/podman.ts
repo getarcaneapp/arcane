@@ -13,7 +13,10 @@ export function podmanStateVariant(state: string | undefined): PodmanStateVarian
 	return 'amber';
 }
 
-export function quadletUnitHref(labels: Record<string, string> | null | undefined, environmentId: string): string | undefined {
+export function quadletUnitHref(
+	labels: Record<string, string> | null | undefined,
+	environmentId: string
+): string | undefined {
 	const unit = labels?.[PODMAN_SYSTEMD_UNIT_LABEL];
 	if (!unit || unit.startsWith('podman-compose@')) return undefined;
 	return environmentHref(`/podman/quadlets?unit=${encodeURIComponent(unit)}`, environmentId);

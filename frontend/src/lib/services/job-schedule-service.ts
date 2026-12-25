@@ -31,11 +31,20 @@ class JobScheduleService extends BaseAPIService {
 			this.api.get(`/agents/${environmentId}/jobs/${encodeURIComponent(jobId)}/runs/${encodeURIComponent(runId)}`)
 		);
 	}
-	async updateRun(jobId: string, runId: string, action: 'retry' | 'cancel', environmentId: string): Promise<SchedulerRun> {
+	async updateRun(
+		jobId: string,
+		runId: string,
+		action: 'retry' | 'cancel',
+		environmentId: string
+	): Promise<SchedulerRun> {
 		return this.handleResponse(
-			this.api.post(`/agents/${environmentId}/jobs/${encodeURIComponent(jobId)}/runs/${encodeURIComponent(runId)}`, undefined, {
-				params: { action }
-			})
+			this.api.post(
+				`/agents/${environmentId}/jobs/${encodeURIComponent(jobId)}/runs/${encodeURIComponent(runId)}`,
+				undefined,
+				{
+					params: { action }
+				}
+			)
 		);
 	}
 }

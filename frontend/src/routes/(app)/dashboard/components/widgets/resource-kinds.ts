@@ -1,7 +1,14 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 
-import { ContainersIcon, ImagesIcon, NetworksIcon, ProjectsIcon, VolumesIcon, type IconType } from '#lib/icons/index.js';
+import {
+	ContainersIcon,
+	ImagesIcon,
+	NetworksIcon,
+	ProjectsIcon,
+	VolumesIcon,
+	type IconType
+} from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { DashboardResourceKind } from '#lib/types/user.js';
 

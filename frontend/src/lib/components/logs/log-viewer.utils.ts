@@ -100,7 +100,10 @@ function looksLikeMultilineContinuation(previousMessage: string, currentMessage:
 		return true;
 	}
 
-	if (previousLine.endsWith(':') && /^(Traceback\b|File\s+"|[A-Z][a-zA-Z]+(?:Error|Exception)\b)/.test(currentTrimmed)) {
+	if (
+		previousLine.endsWith(':') &&
+		/^(Traceback\b|File\s+"|[A-Z][a-zA-Z]+(?:Error|Exception)\b)/.test(currentTrimmed)
+	) {
 		return true;
 	}
 
@@ -237,7 +240,8 @@ function tryParseLogfmt(message: string): Record<string, unknown> | null {
 		}
 
 		const next = trimmed[index];
-		const valueResult = next === '"' || next === "'" ? readQuotedValue(trimmed, index) : readUnquotedValue(trimmed, index);
+		const valueResult =
+			next === '"' || next === "'" ? readQuotedValue(trimmed, index) : readUnquotedValue(trimmed, index);
 
 		if (!valueResult) {
 			return null;

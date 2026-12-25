@@ -58,7 +58,10 @@
 		error = null;
 		try {
 			const steppedUp = await tryCatch(stepUpWithPasskey());
-			if (steppedUp.error !== null && !(steppedUp.error instanceof Error && steppedUp.error.name === 'NotAllowedError')) {
+			if (
+				steppedUp.error !== null &&
+				!(steppedUp.error instanceof Error && steppedUp.error.name === 'NotAllowedError')
+			) {
 				error = steppedUp.error instanceof Error ? steppedUp.error.message : m.account_passkey_step_up_failed();
 			}
 		} finally {
@@ -128,7 +131,9 @@
 			{#if hasLocalPassword}
 				<div class="relative flex items-center">
 					<div class="w-full border-t border-border/60"></div>
-					<span class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">
+					<span
+						class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
+					>
 						{m.auth_or_continue()}
 					</span>
 				</div>

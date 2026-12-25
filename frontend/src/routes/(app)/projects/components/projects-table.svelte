@@ -14,7 +14,9 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { PortBadge } from '#lib/components/badges/index.js';
-	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
+	import ProjectTransferDialog, {
+		projectTransferTargets
+	} from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
@@ -156,7 +158,9 @@
 		const configurationError = project.configurationError;
 		if (!configurationError) return undefined;
 		const params = { path: configurationError.path, uid: configurationError.uid, gid: configurationError.gid };
-		return configurationError.blocksOperations ? m.env_file_unreadable_blocked(params) : m.env_file_unreadable_ignored(params);
+		return configurationError.blocksOperations
+			? m.env_file_unreadable_blocked(params)
+			: m.env_file_unreadable_ignored(params);
 	}
 
 	function getStatusTooltip(project: Project): string | undefined {
@@ -362,7 +366,9 @@
 		/>
 		<a
 			class="font-medium hover:underline"
-			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+				projectId: item.id
+			})}
 		>
 			{item.name}
 		</a>
@@ -399,7 +405,10 @@
 	<div class="flex items-center gap-2">
 		{#if item.gitOpsManagedBy}
 			<GitBranchIcon class="size-4" />
-			<a class="font-medium hover:underline" href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}>
+			<a
+				class="font-medium hover:underline"
+				href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}
+			>
 				{m.git()}
 			</a>
 		{:else}
@@ -556,7 +565,9 @@
 				: undefined
 		}
 		rowActions={RowActions}
-		href={() => resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
+		href={() =>
+			resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -568,7 +579,9 @@
 	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
 	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
-			onclick={() => goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))}
+			onclick={() =>
+				goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))
+			}
 			disabled={isBulkActionRunning || !!status}
 		>
 			<EditIcon class="size-4" />
@@ -727,4 +740,8 @@
 	mobileCard={ProjectMobileCardSnippet}
 />
 
-<ProjectTransferDialog bind:open={transferOpen} project={transferProject} environmentId={transferProject?.environmentId ?? ''} />
+<ProjectTransferDialog
+	bind:open={transferOpen}
+	project={transferProject}
+	environmentId={transferProject?.environmentId ?? ''}
+/>

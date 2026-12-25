@@ -54,9 +54,15 @@
 			hiddenNavigationSettings = value ? undefined : navigationSettings;
 		}
 	});
-	const overviewItems = $derived(filterByPermissions(getNavigationItems().overviewItems, user ?? null, permissionsManifest));
-	const deployItems = $derived(filterByPermissions(getNavigationItems().deployItems, user ?? null, permissionsManifest));
-	const resourceItems = $derived(filterByPermissions(getNavigationItems().resourceItems, user ?? null, permissionsManifest));
+	const overviewItems = $derived(
+		filterByPermissions(getNavigationItems().overviewItems, user ?? null, permissionsManifest)
+	);
+	const deployItems = $derived(
+		filterByPermissions(getNavigationItems().deployItems, user ?? null, permissionsManifest)
+	);
+	const resourceItems = $derived(
+		filterByPermissions(getNavigationItems().resourceItems, user ?? null, permissionsManifest)
+	);
 	const adminItems = $derived(filterByPermissions(getNavigationItems().adminItems, user ?? null, permissionsManifest));
 	const shortcutItems = $derived.by(() => {
 		const items: NavigationItem[] = [...overviewItems, ...deployItems, ...resourceItems, ...adminItems];
@@ -112,7 +118,9 @@
 		if (isMobile.current || isTablet.current) return;
 		if (isEditableTarget(event.target)) return;
 
-		const match = shortcutItems.find((item: NavigationItem) => item.shortcut && matchesShortcutEvent(item.shortcut, event));
+		const match = shortcutItems.find(
+			(item: NavigationItem) => item.shortcut && matchesShortcutEvent(item.shortcut, event)
+		);
 		if (!match) return;
 
 		event.preventDefault();

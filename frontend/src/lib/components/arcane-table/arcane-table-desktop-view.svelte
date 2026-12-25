@@ -253,11 +253,16 @@
 				columnsPending = false;
 				const nextWidth = tableNode.getBoundingClientRect().width;
 				scrollMargin =
-					body.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - container.clientTop;
+					body.getBoundingClientRect().top -
+					container.getBoundingClientRect().top +
+					container.scrollTop -
+					container.clientTop;
 				if (nextWidth === width && !forceRemeasure) return;
 				width = nextWidth;
 				forceRemeasure = false;
-				const height = body.querySelector<HTMLTableRowElement>('tr[data-entry-kind="row"]')?.getBoundingClientRect().height;
+				const height = body
+					.querySelector<HTMLTableRowElement>('tr[data-entry-kind="row"]')
+					?.getBoundingClientRect().height;
 				if (height) measuredRowHeight = height;
 				rowVirtualizer.measure();
 			});
@@ -428,7 +433,9 @@
 				{#each headerGroup.headers as header, i (header.id)}
 					{const meta = $derived(header.column.columnDef.meta)}
 					{const pxWidth = $derived(typeof meta?.width === 'number' ? `${meta.width}px` : undefined)}
-					{const colWidth = $derived(columnWidths ? `${columnWidths[i + (hasExpand && i >= expanderIndex ? 1 : 0)]}px` : pxWidth)}
+					{const colWidth = $derived(
+						columnWidths ? `${columnWidths[i + (hasExpand && i >= expanderIndex ? 1 : 0)]}px` : pxWidth
+					)}
 					{#if hasExpand && i === expanderIndex}
 						<Table.Head
 							variant="expander"
@@ -469,7 +476,11 @@
 	</Table.Header>
 {/snippet}
 
-{#snippet tableGroup(group: GroupedData<TData>, rowMeasurement?: Attachment<HTMLTableRowElement>, virtualIndex?: number)}
+{#snippet tableGroup(
+	group: GroupedData<TData>,
+	rowMeasurement?: Attachment<HTMLTableRowElement>,
+	virtualIndex?: number
+)}
 	{const isCollapsed = $derived(groupCollapsedState[group.groupName] ?? true)}
 	{const selectionState = $derived(getGroupSelectionState?.(group.items) ?? 'none')}
 	{const hasSelection = $derived(selectionState !== 'none')}

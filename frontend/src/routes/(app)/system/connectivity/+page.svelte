@@ -48,7 +48,11 @@
 	);
 </script>
 
-<SettingsPageLayout title={m.connectivity()} description={m.connectivity_description()} showReadOnlyTag={settingsStore.readOnly}>
+<SettingsPageLayout
+	title={m.connectivity()}
+	description={m.connectivity_description()}
+	showReadOnlyTag={settingsStore.readOnly}
+>
 	{#snippet mainContent()}
 		<fieldset disabled={settingsStore.readOnly} class="contents">
 			<SettingsSection>

@@ -72,8 +72,9 @@
 	const selectedIdSet = $derived(new Set(selectedIds));
 	const selectedStaticApiKeyCount = $derived.by(
 		() =>
-			apiKeys.data.filter((apiKey) => selectedIdSet.has(apiKey.id) && (isStaticApiKey(apiKey) || isBootstrapApiKey(apiKey)))
-				.length
+			apiKeys.data.filter(
+				(apiKey) => selectedIdSet.has(apiKey.id) && (isStaticApiKey(apiKey) || isBootstrapApiKey(apiKey))
+			).length
 	);
 	const selectedDeletableApiKeyIds = $derived.by(() =>
 		apiKeys.data

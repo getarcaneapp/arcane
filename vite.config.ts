@@ -8,8 +8,15 @@ export default defineConfig({
 		useTabs: true,
 		singleQuote: true,
 		trailingComma: 'none',
-		printWidth: 100,
-		sortPackageJson: true,
+		printWidth: 120,
+		sortPackageJson: { sortScripts: true },
+		sortImports: true,
+		sortTailwindcss: {
+			stylesheet: './frontend/src/routes/layout.css',
+			attributes: ['class'],
+			functions: ['clsx', 'cn'],
+			preserveWhitespace: true
+		},
 		ignorePatterns: [
 			'backend/**',
 			'cli/**',
@@ -20,22 +27,6 @@ export default defineConfig({
 			'frontend/messages/**',
 			'frontend/src/lib/paraglide/**',
 			'tests/.report/**'
-		],
-		overrides: [
-			{
-				files: ['frontend/**'],
-				options: {
-					printWidth: 130,
-					sortImports: true,
-					sortPackageJson: false,
-					sortTailwindcss: {
-						stylesheet: './frontend/src/routes/layout.css',
-						attributes: ['class'],
-						functions: ['clsx', 'cn'],
-						preserveWhitespace: true
-					}
-				}
-			}
 		]
 	},
 	staged: {

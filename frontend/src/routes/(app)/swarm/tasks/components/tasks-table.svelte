@@ -63,7 +63,13 @@
 	</Badge>
 {/snippet}
 
-{#snippet TaskMobileCardSnippet({ item, mobileFieldVisibility }: { item: TaskRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet TaskMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: TaskRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={() => ({

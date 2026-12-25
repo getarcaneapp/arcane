@@ -38,14 +38,21 @@ export async function loadGlobalVariablesOrEmpty(queryClient: QueryClient): Prom
 	return result.error ? [] : result.data;
 }
 
-const EMPTY_DEFAULT_TEMPLATES = { composeTemplate: '', swarmStackTemplate: '', swarmStackEnvTemplate: '', envTemplate: '' };
+const EMPTY_DEFAULT_TEMPLATES = {
+	composeTemplate: '',
+	swarmStackTemplate: '',
+	swarmStackEnvTemplate: '',
+	envTemplate: ''
+};
 
 /**
  * Loads compose-authoring resources that live behind global permissions. Each
  * resource is fetched only when the user holds its permission; otherwise an
  * empty value is returned without a request.
  */
-export async function loadTemplateAuthoringData(parent: () => Promise<{ queryClient: QueryClient; user?: User | null }>) {
+export async function loadTemplateAuthoringData(
+	parent: () => Promise<{ queryClient: QueryClient; user?: User | null }>
+) {
 	const { queryClient, user } = await parent();
 	const permissions: TemplateAuthoringPermissions = {
 		canReadTemplates: userHasPermission(user, 'templates:read'),
@@ -54,7 +61,12 @@ export async function loadTemplateAuthoringData(parent: () => Promise<{ queryCli
 	};
 	const loadErrors: TemplateAuthoringLoadError[] = [];
 
-	async function loadOptional<T>(resource: TemplateAuthoringResource, allowed: boolean, fallback: T, request: () => Promise<T>) {
+	async function loadOptional<T>(
+		resource: TemplateAuthoringResource,
+		allowed: boolean,
+		fallback: T,
+		request: () => Promise<T>
+	) {
 		if (!allowed) return fallback;
 		const result = await tryCatch(request());
 		if (result.error !== null) {
@@ -65,10 +77,15 @@ export async function loadTemplateAuthoringData(parent: () => Promise<{ queryCli
 	}
 
 	const [defaultTemplates, templates, globalVariables] = await Promise.all([
-		loadOptional<typeof EMPTY_DEFAULT_TEMPLATES>('defaultTemplates', permissions.canReadTemplates, EMPTY_DEFAULT_TEMPLATES, () =>
-			queryClient.query(templateDefaultsQuery())
+		loadOptional<typeof EMPTY_DEFAULT_TEMPLATES>(
+			'defaultTemplates',
+			permissions.canReadTemplates,
+			EMPTY_DEFAULT_TEMPLATES,
+			() => queryClient.query(templateDefaultsQuery())
 		),
-		loadOptional<Template[]>('templates', permissions.canListTemplates, [], () => queryClient.query(templateAllQuery())),
+		loadOptional<Template[]>('templates', permissions.canListTemplates, [], () =>
+			queryClient.query(templateAllQuery())
+		),
 		loadOptional<GlobalVariable[]>('globalVariables', permissions.canListVariables, [], () =>
 			queryClient.query(variableListQuery())
 		)

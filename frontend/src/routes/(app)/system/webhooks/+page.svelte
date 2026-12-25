@@ -130,7 +130,12 @@
 
 	{#snippet additionalContent()}
 		{#if isDialogOpen.form}
-			<WebhookFormSheet bind:open={isDialogOpen.form} existing={editing} onSubmit={handleSaveWebhook} isLoading={saving} />
+			<WebhookFormSheet
+				bind:open={isDialogOpen.form}
+				existing={editing}
+				onSubmit={handleSaveWebhook}
+				isLoading={saving}
+			/>
 		{/if}
 
 		<ResponsiveDialog.Root

@@ -23,7 +23,9 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	const needsLookup =
 		containerNames === undefined &&
 		envId !== LOCAL_DOCKER_ENVIRONMENT_ID &&
-		!environmentStore.available.find((env) => env.id === envId)?.agentCapabilities?.includes('volume-container-names-v1');
+		!environmentStore.available
+			.find((env) => env.id === envId)
+			?.agentCapabilities?.includes('volume-container-names-v1');
 	const containersDetailed = needsLookup
 		? await Promise.all(
 				ids.map(async (id) => {

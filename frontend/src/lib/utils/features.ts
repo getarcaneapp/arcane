@@ -29,5 +29,7 @@ export function isSwarmFeatureEnabled(state: EnvironmentFeatures | undefined, sw
 
 export function isVulnerabilityQuery(queryKey: readonly unknown[], environmentIds: ReadonlySet<string>): boolean {
 	const [domain, scope] = queryKey;
-	return domain === 'vulnerabilities' && typeof scope === 'string' && scope.split(',').some((id) => environmentIds.has(id));
+	return (
+		domain === 'vulnerabilities' && typeof scope === 'string' && scope.split(',').some((id) => environmentIds.has(id))
+	);
 }

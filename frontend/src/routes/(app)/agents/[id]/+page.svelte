@@ -21,7 +21,15 @@
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon, StatsIcon } from '#lib/icons/index.js';
+	import {
+		AlertIcon,
+		ResetIcon,
+		ConnectionIcon,
+		SettingsIcon,
+		InfoIcon,
+		JobsIcon,
+		StatsIcon
+	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentDetailQuery } from '#lib/query/environments.js';
@@ -106,17 +114,23 @@
 	const remoteVersion = $derived(versionQuery.data ?? null);
 	const isLoadingVersion = $derived(versionQuery.isFetching);
 
-	let showSettingsAction = $derived(runtimeEnvironment.enabled && hasPermission('environment-settings:read', environment.id));
+	let showSettingsAction = $derived(
+		runtimeEnvironment.enabled && hasPermission('environment-settings:read', environment.id)
+	);
 	let showEngineTab = $derived(runtimeEnvironment.enabled && hasPermission('system:read', environment.id));
 	let showHistoryTab = $derived(runtimeEnvironment.enabled && hasPermission('jobs:list', environment.id));
-	const podmanStatus = $derived(hasPermission('podman:read', environment.id) ? data.podmanStatuses?.[environment.id] : undefined);
+	const podmanStatus = $derived(
+		hasPermission('podman:read', environment.id) ? data.podmanStatuses?.[environment.id] : undefined
+	);
 	const podmanUnavailableReason = $derived(
 		hasPermission('podman:read', environment.id) ? data.podmanUnavailableReasons?.[environment.id] : undefined
 	);
 	let hasMTLSAssets = $derived(Boolean(runtimeEnvironment.agentMTLSCertificate));
 	let canPairEnvironments = $derived(hasPermission('environments:pair', environment.id));
 	let showMTLSDownloads = $derived(
-		canPairEnvironments && runtimeEnvironment.id !== '0' && (runtimeEnvironment.agentSecurityMode === 'mtls' || hasMTLSAssets)
+		canPairEnvironments &&
+			runtimeEnvironment.id !== '0' &&
+			(runtimeEnvironment.agentSecurityMode === 'mtls' || hasMTLSAssets)
 	);
 	let canEasyJoin = $derived(
 		runtimeEnvironment.id !== '0' &&
@@ -164,7 +178,11 @@
 			disabled: isTestingConnection,
 			loading: isTestingConnection
 		});
-		if (environment.id !== '0' && runtimeEnvironment.connected && hasPermission('environments:restart', environment.id)) {
+		if (
+			environment.id !== '0' &&
+			runtimeEnvironment.connected &&
+			hasPermission('environments:restart', environment.id)
+		) {
 			actions.push({
 				id: 'restart-tunnel',
 				action: 'restart',
@@ -662,7 +680,9 @@
 						<SettingsRow
 							for={feature.id}
 							label={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage() : m.container_stats()}
-							description={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()}
+							description={
+								feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()
+							}
 							lock={settings?.meta[feature.settingKey]}
 							error={input.error}
 							layout="switch"

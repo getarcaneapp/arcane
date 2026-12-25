@@ -73,7 +73,9 @@ class PasskeyService extends BaseAPIService {
 	}
 
 	async beginRegistration(stepUpToken?: string): Promise<PasskeyChallenge<PublicKeyCredentialCreationOptionsJSON>> {
-		return this.handleResponse(this.api.post('/auth/me/passkeys/register/begin', undefined, this.stepUpConfig(stepUpToken)));
+		return this.handleResponse(
+			this.api.post('/auth/me/passkeys/register/begin', undefined, this.stepUpConfig(stepUpToken))
+		);
 	}
 
 	async finishRegistration(ceremonyId: string, credential: RegistrationResponseJSON, name?: string): Promise<Passkey> {
@@ -93,7 +95,9 @@ class PasskeyService extends BaseAPIService {
 	}
 
 	async deleteMine(id: string, stepUpToken: string): Promise<void> {
-		await this.handleResponse(this.api.delete(`/auth/me/passkeys/${encodeURIComponent(id)}`, this.stepUpConfig(stepUpToken)));
+		await this.handleResponse(
+			this.api.delete(`/auth/me/passkeys/${encodeURIComponent(id)}`, this.stepUpConfig(stepUpToken))
+		);
 	}
 
 	async beginStepUp(): Promise<PasskeyChallenge<PublicKeyCredentialRequestOptionsJSON>> {

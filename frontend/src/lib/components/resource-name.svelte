@@ -32,7 +32,12 @@
 				{...props}
 				{href}
 				aria-label={href ? name : undefined}
-				class={cn('inline-flex min-w-0 whitespace-nowrap', maxWidthClasses[maxWidth], href && 'hover:underline', className)}
+				class={cn(
+					'inline-flex min-w-0 whitespace-nowrap',
+					maxWidthClasses[maxWidth],
+					href && 'hover:underline',
+					className
+				)}
 			>
 				<span class="truncate">{name.slice(0, -12)}</span><span class="shrink-0">{name.slice(-12)}</span>
 			</svelte:element>

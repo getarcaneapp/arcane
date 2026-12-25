@@ -122,7 +122,8 @@
 							{m.use_arcane_files_conflicts_description()}
 						</p>
 						<p>
-							<span class="font-medium text-foreground">{m.use_repository_files()}</span> · {m.use_repository_files_description()}
+							<span class="font-medium text-foreground">{m.use_repository_files()}</span> ·
+							{m.use_repository_files_description()}
 						</p>
 					</div>
 				{:else}

@@ -217,15 +217,23 @@
 						<Badge variant={jobStatusTone(run.status)}>{jobStatusLabel(run.status)}</Badge>
 						<span class="font-mono text-xs break-all text-muted-foreground">{run.id}</span>
 					</div>
-					{#each metadata as item (item.id)}<p class={item.class}>{item.label ? `${item.label}: ` : ''}{item.value}</p>{/each}
+					{#each metadata as item (item.id)}
+						<p class={item.class}>{item.label ? `${item.label}: ` : ''}{item.value}</p>
+					{/each}
 					<div class="flex flex-wrap gap-4">
-						{@render outcomeActivity(run.activityId, m.jobs_activity_summary(), run.activityEnvironmentId ?? environmentId)}
+						{@render outcomeActivity(
+							run.activityId,
+							m.jobs_activity_summary(),
+							run.activityEnvironmentId ?? environmentId
+						)}
 						{@render outcomeActivity(run.outcome.activityId)}
 					</div>
 					<h4 class="font-medium">{m.jobs_run_attempts()}: {run.attemptCount}</h4>
 					{#each run.attempts ?? [] as attempt (attempt.number)}
 						<div class="space-y-1 rounded-lg border border-border/60 p-2">
-							<p>{attempt.number} · {formatDateTimeShort(attempt.startedAt)} · {jobStatusLabel(attempt.outcome.status)}</p>
+							<p>
+								{attempt.number} · {formatDateTimeShort(attempt.startedAt)} · {jobStatusLabel(attempt.outcome.status)}
+							</p>
 							{@render outcomeMessage(attempt.outcome.message)}
 						</div>
 					{/each}

@@ -44,7 +44,10 @@
 			<div
 				role="button"
 				aria-label={m.nav_expand_user_card()}
-				class={cn('text-muted-foreground/60 transition-transform duration-200', userCardExpanded && 'rotate-180 transform')}
+				class={cn(
+					'text-muted-foreground/60 transition-transform duration-200',
+					userCardExpanded && 'rotate-180 transform'
+				)}
 			>
 				<ArrowDownIcon class="size-8" />
 			</div>

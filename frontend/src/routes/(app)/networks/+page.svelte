@@ -38,8 +38,15 @@
 
 	const createNetworkMutation = createMutation(() => ({
 		mutationKey: ['networks', 'create', pageState.scope],
-		mutationFn: ({ name, options, requestedEnvId }: { name: string; options: NetworkCreateOptions; requestedEnvId: string }) =>
-			networkService.createNetwork(name, options, requestedEnvId),
+		mutationFn: ({
+			name,
+			options,
+			requestedEnvId
+		}: {
+			name: string;
+			options: NetworkCreateOptions;
+			requestedEnvId: string;
+		}) => networkService.createNetwork(name, options, requestedEnvId),
 		onSuccess: async (data, variables) => {
 			toast.success(
 				m.common_create_success({ resource: `${m.resource_network()} "${variables.name}"` }),

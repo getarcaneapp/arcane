@@ -76,7 +76,9 @@
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<Alert.Description>
 							{m.all_environments_unavailable({
-								environments: failedEnvironments.map(({ environment, message }) => `${environment.name} (${message})`).join(', ')
+								environments: failedEnvironments
+									.map(({ environment, message }) => `${environment.name} (${message})`)
+									.join(', ')
 							})}
 						</Alert.Description>
 						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={refresh} />
@@ -116,7 +118,11 @@
 											onclick={() => openEasyJoin(row.environment.id)}
 										/>
 									{/if}
-									<ArcaneButton action="inspect" customLabel={m.common_inspect()} onclick={() => openPanel(row.environment)} />
+									<ArcaneButton
+										action="inspect"
+										customLabel={m.common_inspect()}
+										onclick={() => openPanel(row.environment)}
+									/>
 								</div>
 							</div>
 						{/each}

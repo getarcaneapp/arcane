@@ -81,7 +81,9 @@
 			.filter((column) => !CONTROL_COLUMNS.has(column.id))
 			.map((column): [string, CardSlot] => [column.id, getCardSlot(column.id, column.columnDef.meta?.card)]);
 		const titleId =
-			slots.find(([, slot]) => slot === 'title')?.[0] ?? slots.find(([, slot]) => slot === 'field')?.[0] ?? slots[0]?.[0];
+			slots.find(([, slot]) => slot === 'title')?.[0] ??
+			slots.find(([, slot]) => slot === 'field')?.[0] ??
+			slots[0]?.[0];
 		return new Map<string, CardSlot>(slots.map(([id, slot]) => [id, id === titleId ? 'title' : slot]));
 	});
 	const layoutCounts = $derived.by(() => {

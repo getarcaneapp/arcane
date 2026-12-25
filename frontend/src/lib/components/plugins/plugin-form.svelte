@@ -87,13 +87,22 @@
 			/>
 		</div>
 	{/each}
-	<ArcaneButton action="confirm" type="submit" customLabel={form.submit} aria-busy={busy} disabled={!canExecute} loading={busy} />
+	<ArcaneButton
+		action="confirm"
+		type="submit"
+		customLabel={form.submit}
+		aria-busy={busy}
+		disabled={!canExecute}
+		loading={busy}
+	/>
 	{#if output && form.results}
 		<dl aria-live="polite" class="grid gap-4 border-t pt-4 sm:grid-cols-2">
 			{#each Object.entries(form.results) as [key, label] (key)}
 				<div class="min-w-0">
 					<dt class="text-sm text-muted-foreground">{label}</dt>
-					<dd class="text-xl font-semibold break-words tabular-nums">{String(output[key] ?? m.common_unavailable())}</dd>
+					<dd class="text-xl font-semibold break-words tabular-nums">
+						{String(output[key] ?? m.common_unavailable())}
+					</dd>
 				</div>
 			{/each}
 		</dl>

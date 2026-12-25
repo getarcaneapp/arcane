@@ -183,7 +183,9 @@ export function makeMobilePasskeyErrorCallback(state: string, code: MobilePasske
 export function classifyMobilePasskeyError(error: unknown): MobilePasskeyErrorCode {
 	if (
 		error instanceof Error &&
-		(error.name === 'NotAllowedError' || error.name === 'AbortError' || Reflect.get(error, 'code') === 'ERROR_CEREMONY_ABORTED')
+		(error.name === 'NotAllowedError' ||
+			error.name === 'AbortError' ||
+			Reflect.get(error, 'code') === 'ERROR_CEREMONY_ABORTED')
 	) {
 		return 'cancelled';
 	}

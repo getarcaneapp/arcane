@@ -10,7 +10,8 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 export function pluginListQuery(environments: EnvironmentRef[]) {
 	return queryOptions({
 		queryKey: queryKeys.plugins.list(environmentScope(environments)),
-		queryFn: () => readEachEnvironment<PluginInfo[]>(environments, (scope, config) => pluginService.list(scope, config), []),
+		queryFn: () =>
+			readEachEnvironment<PluginInfo[]>(environments, (scope, config) => pluginService.list(scope, config), []),
 		staleTime: 0
 	});
 }

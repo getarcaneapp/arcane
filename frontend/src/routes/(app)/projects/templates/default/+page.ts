@@ -6,7 +6,12 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({
 	parent
-}): Promise<{ composeTemplate: string; envTemplate: string; templates: Template[]; globalVariables: GlobalVariable[] }> => {
+}): Promise<{
+	composeTemplate: string;
+	envTemplate: string;
+	templates: Template[];
+	globalVariables: GlobalVariable[];
+}> => {
 	const { defaultTemplates, templates, globalVariables } = await loadTemplateAuthoringData(parent);
 
 	return {

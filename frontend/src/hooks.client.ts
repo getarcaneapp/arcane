@@ -32,7 +32,9 @@ export const handleError: HandleClientError = async ({ kind, error }) => {
 		const responseStatus = (error as { response?: { status?: number } }).response?.status;
 		const apiErrorMessage = extractApiErrorMessage(error);
 		const requestUrl =
-			(error as { request?: { url?: string } }).request?.url || (error as { config?: { url?: string } }).config?.url || 'unknown';
+			(error as { request?: { url?: string } }).request?.url ||
+			(error as { config?: { url?: string } }).config?.url ||
+			'unknown';
 		console.error(`API error: ${requestUrl} - ${apiErrorMessage}`);
 
 		return {

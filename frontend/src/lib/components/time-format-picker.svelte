@@ -42,7 +42,9 @@
 		},
 		onError: (error, _timeFormat, context) => {
 			timeFormatStore.set(context?.previousTimeFormat ?? 'auto');
-			toast.error(m.common_update_failed({ resource: m.time_format() }), { description: extractApiErrorMessage(error) });
+			toast.error(m.common_update_failed({ resource: m.time_format() }), {
+				description: extractApiErrorMessage(error)
+			});
 		}
 	}));
 </script>

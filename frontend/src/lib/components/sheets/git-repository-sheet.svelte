@@ -74,7 +74,10 @@
 		username: repositoryToEdit?.username || '',
 		token: '',
 		sshKey: '',
-		sshHostKeyVerification: (repositoryToEdit?.sshHostKeyVerification || 'accept_new') as 'strict' | 'accept_new' | 'skip',
+		sshHostKeyVerification: (repositoryToEdit?.sshHostKeyVerification || 'accept_new') as
+			| 'strict'
+			| 'accept_new'
+			| 'skip',
 		commitAuthorName: repositoryToEdit?.commitAuthorName || '',
 		commitAuthorEmail: repositoryToEdit?.commitAuthorEmail || '',
 		signingKey: '',
@@ -133,7 +136,9 @@
 
 		if (credentialId && !saved) return;
 		const fields = repositoryFields(data, credentialId);
-		const payload = isEditMode ? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId), fields) : fields;
+		const payload = isEditMode
+			? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId), fields)
+			: fields;
 		if (payload.credentialId === '') payload.authType = fields.authType;
 		if (hasToken && clearToken) payload.token = '';
 		else if (!saved && (data.authType === 'http' || hasToken) && data.token) payload.token = data.token;
@@ -166,7 +171,12 @@
 	contentClass="sm:max-w-md"
 >
 	<form id="git-repository-form" onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
-		<FormInput label={m.git_repository_name()} type="text" placeholder={m.common_name_placeholder()} bind:input={inputs.name} />
+		<FormInput
+			label={m.git_repository_name()}
+			type="text"
+			placeholder={m.common_name_placeholder()}
+			bind:input={inputs.name}
+		/>
 
 		<FormInput
 			label={m.git_repository_url()}
@@ -278,7 +288,9 @@
 						<Select.Item value="accept_new">
 							<div class="flex flex-col">
 								<span>{m.git_repository_ssh_host_key_accept_new()}</span>
-								<span class="text-xs text-muted-foreground">{m.git_repository_ssh_host_key_accept_new_description()}</span>
+								<span class="text-xs text-muted-foreground">
+									{m.git_repository_ssh_host_key_accept_new_description()}
+								</span>
 							</div>
 						</Select.Item>
 						<Select.Item value="strict">
@@ -305,7 +317,12 @@
 				<p class="text-xs text-muted-foreground">{m.commit_identity_description()}</p>
 			</div>
 			<div class="grid gap-3 sm:grid-cols-2">
-				<FormInput label={m.commit_author_name()} type="text" placeholder="Arcane" bind:input={inputs.commitAuthorName} />
+				<FormInput
+					label={m.commit_author_name()}
+					type="text"
+					placeholder="Arcane"
+					bind:input={inputs.commitAuthorName}
+				/>
 				<FormInput
 					label={m.commit_author_email()}
 					type="text"
@@ -362,7 +379,9 @@
 			submitForm="git-repository-form"
 			submitDisabled={isLoading || (!!credentialId && !saved)}
 			submitLoading={isLoading}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.resource_repository_cap() })}
+			submitLabel={
+				isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.resource_repository_cap() })
+			}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

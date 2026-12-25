@@ -138,7 +138,11 @@
 		description={m.backups_s3_endpoint_description()}
 	/>
 	<FormInput bind:input={inputs.bucket} label={m.backups_s3_bucket_label()} />
-	<FormInput bind:input={inputs.region} label={m.backups_s3_region_label()} description={m.backups_s3_region_description()} />
+	<FormInput
+		bind:input={inputs.region}
+		label={m.backups_s3_region_label()}
+		description={m.backups_s3_region_description()}
+	/>
 {/snippet}
 
 {#snippet credentialFields()}
@@ -153,7 +157,11 @@
 {/snippet}
 
 {#snippet connectionOptions()}
-	<FormInput bind:input={inputs.prefix} label={m.backups_s3_prefix_label()} description={m.backups_s3_prefix_description()} />
+	<FormInput
+		bind:input={inputs.prefix}
+		label={m.backups_s3_prefix_label()}
+		description={m.backups_s3_prefix_description()}
+	/>
 	<div class="mt-1 grid gap-4 border-t pt-5 sm:grid-cols-2">
 		<LabeledSwitch
 			id="s3-destination-ssl"

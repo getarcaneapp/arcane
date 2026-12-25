@@ -6,7 +6,14 @@
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
-	import { ResetIcon, SearchIcon, FilterIcon, LayoutGridIcon, LayoutListIcon, type IconType } from '#lib/icons/index.js';
+	import {
+		ResetIcon,
+		SearchIcon,
+		FilterIcon,
+		LayoutGridIcon,
+		LayoutListIcon,
+		type IconType
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -80,9 +87,12 @@
 		table.getAllColumns().some((col) => col.id === ENVIRONMENT_FILTER) ? table.getColumn(ENVIRONMENT_FILTER) : undefined
 	);
 	const environmentFilterOptions = $derived(
-		environmentColumn?.columnDef.meta?.filterOptions ?? environmentStore.shown.map((env) => ({ label: env.name, value: env.id }))
+		environmentColumn?.columnDef.meta?.filterOptions ??
+			environmentStore.shown.map((env) => ({ label: env.name, value: env.id }))
 	);
-	const usageColumn = $derived(table.getAllColumns().some((col) => col.id === 'inUse') ? table.getColumn('inUse') : undefined);
+	const usageColumn = $derived(
+		table.getAllColumns().some((col) => col.id === 'inUse') ? table.getColumn('inUse') : undefined
+	);
 	const updatesColumn = $derived(
 		table.getAllColumns().some((col) => col.id === 'updates') ? table.getColumn('updates') : undefined
 	);
@@ -98,21 +108,31 @@
 	const imageNameColumn = $derived(
 		table.getAllColumns().some((col) => col.id === 'imageName') ? table.getColumn('imageName') : undefined
 	);
-	const statusColumn = $derived(table.getAllColumns().some((col) => col.id === 'status') ? table.getColumn('status') : undefined);
+	const statusColumn = $derived(
+		table.getAllColumns().some((col) => col.id === 'status') ? table.getColumn('status') : undefined
+	);
 	const serviceCountColumn = $derived(
 		table.getAllColumns().some((col) => col.id === 'serviceCount') ? table.getColumn('serviceCount') : undefined
 	);
 	const statusFilterOptions = $derived(
 		statusColumn?.columnDef.meta?.filterOptions ?? (serviceCountColumn ? projectStatusFilters : [])
 	);
-	const typeColumn = $derived(table.getAllColumns().some((col) => col.id === 'type') ? table.getColumn('type') : undefined);
+	const typeColumn = $derived(
+		table.getAllColumns().some((col) => col.id === 'type') ? table.getColumn('type') : undefined
+	);
 	const typeColumnFilterOptions = $derived(typeColumn?.columnDef.meta?.filterOptions ?? []);
-	const tagsColumn = $derived(table.getAllColumns().some((col) => col.id === 'tags') ? table.getColumn('tags') : undefined);
+	const tagsColumn = $derived(
+		table.getAllColumns().some((col) => col.id === 'tags') ? table.getColumn('tags') : undefined
+	);
 	const tagsColumnFilterOptions = $derived(tagsColumn?.columnDef.meta?.filterOptions ?? []);
-	const labelColumn = $derived(table.getAllColumns().some((col) => col.id === 'label') ? table.getColumn('label') : undefined);
+	const labelColumn = $derived(
+		table.getAllColumns().some((col) => col.id === 'label') ? table.getColumn('label') : undefined
+	);
 
 	const debouncedSetGlobal = debounced((v: string) => table.setGlobalFilter(v), 300);
-	const imageNameFilterOptionsFormatted = $derived(imageNameFilterOptions.map((name) => ({ label: name, value: name })));
+	const imageNameFilterOptionsFormatted = $derived(
+		imageNameFilterOptions.map((name) => ({ label: name, value: name }))
+	);
 
 	const hasFilterColumns = $derived(
 		!withoutFilters &&
@@ -135,7 +155,11 @@
 
 {#snippet filterList()}
 	{#if environmentColumn}
-		<DataTableFacetedFilter column={environmentColumn} title={m.resource_environment_cap()} options={environmentFilterOptions} />
+		<DataTableFacetedFilter
+			column={environmentColumn}
+			title={m.resource_environment_cap()}
+			options={environmentFilterOptions}
+		/>
 	{/if}
 	{#if typeColumn && typeColumnFilterOptions.length > 0}
 		<DataTableFacetedFilter column={typeColumn} title={m.common_type()} options={typeColumnFilterOptions} />
@@ -156,12 +180,20 @@
 		<DataTableFacetedFilter column={hardenedColumn} title={m.docker_hardened_image()} options={hardenedImageFilters} />
 	{/if}
 	{#if vulnSeverityColumn}
-		<DataTableFacetedFilter column={vulnSeverityColumn} title={m.events_col_severity()} options={vulnerabilitySeverityFilters} />
+		<DataTableFacetedFilter
+			column={vulnSeverityColumn}
+			title={m.events_col_severity()}
+			options={vulnerabilitySeverityFilters}
+		/>
 	{:else if severityColumn}
 		<DataTableFacetedFilter column={severityColumn} title={m.events_col_severity()} options={severityFilters} />
 	{/if}
 	{#if imageNameColumn && imageNameFilterOptionsFormatted.length > 0}
-		<DataTableFacetedFilter column={imageNameColumn} title={m.common_image()} options={imageNameFilterOptionsFormatted} />
+		<DataTableFacetedFilter
+			column={imageNameColumn}
+			title={m.common_image()}
+			options={imageNameFilterOptionsFormatted}
+		/>
 	{/if}
 	{#if statusColumn && statusFilterOptions.length > 0}
 		<DataTableFacetedFilter column={statusColumn} title={m.common_status()} options={statusFilterOptions} />
