@@ -1,4 +1,6 @@
-import type { FormInput } from '#lib/types/ui/form.js';
+import type { FormInputs } from '#lib/types/ui/form.js';
+
+import type { BuildFormValues } from '../build-request';
 
 export type SelectOption = {
 	label: string;
@@ -7,31 +9,7 @@ export type SelectOption = {
 };
 
 export type BuildProviderOption = SelectOption & {
-	value: 'local' | 'depot';
+	value: BuildFormValues['provider'];
 };
 
-export type BuildFormInputs = {
-	dockerfile: FormInput<string>;
-	tags: FormInput<string>;
-	registryId: FormInput<string>;
-	repositoryName: FormInput<string>;
-	pushTag: FormInput<string>;
-	target: FormInput<string>;
-	buildArgs: FormInput<string>;
-	labels: FormInput<string>;
-	cacheFrom: FormInput<string>;
-	cacheTo: FormInput<string>;
-	network: FormInput<string>;
-	isolation: FormInput<string>;
-	shmSize: FormInput<string>;
-	ulimits: FormInput<string>;
-	entitlements: FormInput<string>;
-	privileged: FormInput<boolean>;
-	extraHosts: FormInput<string>;
-	platforms: FormInput<string>;
-	noCache: FormInput<boolean>;
-	pull: FormInput<boolean>;
-	provider: FormInput<'local' | 'depot'>;
-	push: FormInput<boolean>;
-	load: FormInput<boolean>;
-};
+export type BuildFormInputs = FormInputs<BuildFormValues>;

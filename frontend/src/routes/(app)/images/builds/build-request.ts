@@ -1,36 +1,108 @@
+import { z } from 'zod/v4';
+
 import { m } from '#lib/paraglide/messages.js';
 import type { ContainerRegistry } from '#lib/types/containerregistry.js';
 import type { ImageBuildRequest } from '#lib/types/image.js';
 import { parseList } from '#lib/utils/form-parsers.js';
-import { buildImageReference } from '#lib/utils/registry.js';
 
-export type BuildFormValues = {
-	dockerfile: string;
-	tags: string;
-	registryId: string;
-	repositoryName: string;
-	pushTag: string;
-	target: string;
-	buildArgs: string;
-	labels: string;
-	cacheFrom: string;
-	cacheTo: string;
-	network: string;
-	isolation: string;
-	shmSize: string;
-	ulimits: string;
-	entitlements: string;
-	privileged: boolean;
-	extraHosts: string;
-	platforms: string;
-	noCache: boolean;
-	pull: boolean;
-	provider: 'local' | 'depot';
-	push: boolean;
-	load: boolean;
+const buildFields = z.object({
+	contextMode: z.enum(['workspace', 'remote']),
+	remoteContext: z.string().trim(),
+	dockerfile: z.string().trim(),
+	tags: z.string(),
+	registryId: z.string(),
+	repositoryName: z.string().trim(),
+	pushTag: z.string().trim(),
+	target: z.string().trim(),
+	buildArgs: z.string(),
+	labels: z.string(),
+	cacheFrom: z.string(),
+	cacheTo: z.string(),
+	network: z.string().trim(),
+	isolation: z.string().trim(),
+	shmSize: z
+		.string()
+		.trim()
+		.regex(/^\d*$/, { error: () => m.non_negative_integer() }),
+	ulimits: z.string(),
+	entitlements: z.string(),
+	privileged: z.boolean(),
+	extraHosts: z.string(),
+	platforms: z.string(),
+	noCache: z.boolean(),
+	pull: z.boolean(),
+	provider: z.enum(['local', 'depot']),
+	push: z.boolean(),
+	load: z.boolean()
+});
+
+export type BuildFormValues = z.infer<typeof buildFields>;
+type BuildProvider = BuildFormValues['provider'];
+
+export const emptyBuildForm: BuildFormValues = {
+	contextMode: 'workspace',
+	remoteContext: '',
+	dockerfile: '',
+	tags: '',
+	registryId: '',
+	repositoryName: '',
+	pushTag: '',
+	target: '',
+	buildArgs: '',
+	labels: '',
+	cacheFrom: '',
+	cacheTo: '',
+	network: '',
+	isolation: '',
+	shmSize: '',
+	ulimits: '',
+	entitlements: '',
+	privileged: false,
+	extraHosts: '',
+	platforms: '',
+	noCache: false,
+	pull: false,
+	provider: 'local',
+	push: false,
+	load: true
 };
 
-type BuildRequestResult = { request: ImageBuildRequest; error?: undefined } | { request?: undefined; error: string };
+/** `current` is read on every validation, because the available provider and registries change while the form is open. */
+export function createBuildFormSchema(current: () => { provider: BuildProvider; registries: ContainerRegistry[] }) {
+	return buildFields.superRefine((data, ctx) => {
+		const { provider, registries } = current();
+		const addIssue = (field: keyof BuildFormValues, message: string) =>
+			ctx.addIssue({ code: 'custom', path: [field], message });
+
+		if (data.contextMode === 'remote' && !data.remoteContext) {
+			addIssue('remoteContext', m.build_remote_context_required());
+		}
+
+		if (provider === 'depot' || data.push) {
+			const registry = registries.find((item) => item.id === data.registryId);
+			if (!registry) addIssue('registryId', m.select_a_registry());
+			if (!data.repositoryName) {
+				addIssue('repositoryName', m.select_a_repository_name());
+			} else if (registry && !registry.repositoryNames?.includes(data.repositoryName)) {
+				addIssue('repositoryName', m.repository_name_not_configured());
+			}
+			if (!data.pushTag) addIssue('pushTag', m.tag_required());
+		} else if (parseList(data.tags).length === 0) {
+			addIssue('tags', m.image_tags_required());
+		}
+
+		const unsupported = unsupportedProviderFields(provider, data);
+		const fields = unsupported.join(', ');
+		for (const field of unsupported) {
+			addIssue(
+				field,
+				provider === 'local'
+					? m.build_provider_unsupported_local({ fields })
+					: m.build_provider_unsupported_depot({ fields })
+			);
+		}
+	});
+}
 
 function parseKeyValueLines(raw: string): Record<string, string> {
 	const result: Record<string, string> = {};
@@ -46,84 +118,44 @@ function parseKeyValueLines(raw: string): Record<string, string> {
 	return result;
 }
 
-function parseOptionalBytes(raw: string): number | undefined {
-	const parsed = Number.parseInt(raw.trim(), 10);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-function resolveBuildTags(
-	data: BuildFormValues,
-	push: boolean,
-	registries: ContainerRegistry[]
-): { tags: string[]; error?: undefined } | { tags?: undefined; error: string } {
-	if (!push) {
-		const tags = parseList(data.tags);
-		return tags.length > 0 ? { tags } : { error: m.image_tags_required() };
-	}
-
-	const registry = registries.find((item) => item.id === data.registryId);
-	if (!registry) return { error: m.select_a_registry() };
-
-	const repositoryName = data.repositoryName.trim();
-	if (!repositoryName) return { error: m.select_a_repository_name() };
-	if (!registry.repositoryNames?.includes(repositoryName)) return { error: m.repository_name_not_configured() };
-
-	const reference = buildImageReference(registry.host, registry.namespace, repositoryName, data.pushTag);
-	if (!reference) return { error: m.tag_required() };
-
-	return { tags: [reference] };
-}
-
-function unsupportedProviderFields(provider: 'local' | 'depot', request: ImageBuildRequest): string | null {
-	let unsupportedFields: Record<string, boolean>;
-	if (provider === 'local') {
-		unsupportedFields = {
-			cacheTo: (request.cacheTo?.length ?? 0) > 0,
-			entitlements: (request.entitlements?.length ?? 0) > 0,
-			privileged: request.privileged === true,
-			platforms: (request.platforms?.length ?? 0) > 1
-		};
-	} else {
-		unsupportedFields = {
-			network: Boolean(request.network),
-			isolation: Boolean(request.isolation),
-			shmSize: Boolean(request.shmSize),
-			ulimits: Object.keys(request.ulimits ?? {}).length > 0,
-			extraHosts: (request.extraHosts?.length ?? 0) > 0
-		};
-	}
-	const unsupported = Object.entries(unsupportedFields)
-		.filter(([, present]) => present)
-		.map(([field]) => field);
-	if (unsupported.length === 0) return null;
-	const fields = unsupported.sort().join(', ');
-	return provider === 'local'
-		? m.build_provider_unsupported_local({ fields })
-		: m.build_provider_unsupported_depot({ fields });
+function unsupportedProviderFields(provider: BuildProvider, data: BuildFormValues) {
+	const present: Partial<Record<keyof BuildFormValues, boolean>> =
+		provider === 'local'
+			? {
+					cacheTo: parseList(data.cacheTo).length > 0,
+					entitlements: parseList(data.entitlements).length > 0,
+					privileged: data.privileged,
+					platforms: parseList(data.platforms).length > 1
+				}
+			: {
+					network: Boolean(data.network),
+					isolation: Boolean(data.isolation),
+					shmSize: Number(data.shmSize) > 0,
+					ulimits: Object.keys(parseKeyValueLines(data.ulimits)).length > 0,
+					extraHosts: parseList(data.extraHosts).length > 0
+				};
+	return (Object.keys(present) as (keyof BuildFormValues)[]).filter((field) => present[field]).sort();
 }
 
 export function createBuildRequest(
 	data: BuildFormValues,
-	options: { contextDir: string; provider: 'local' | 'depot'; registries: ContainerRegistry[] }
-): BuildRequestResult {
-	const push = options.provider === 'depot' ? true : data.push;
-	const resolvedTags = resolveBuildTags(data, push, options.registries);
-	if (resolvedTags.error) return { error: resolvedTags.error };
-
-	const request: ImageBuildRequest = {
+	options: { contextDir: string; provider: BuildProvider; imageReference: string }
+): ImageBuildRequest {
+	const push = options.provider === 'depot' || data.push;
+	return {
 		contextDir: options.contextDir,
-		dockerfile: data.dockerfile.trim() || undefined,
-		tags: resolvedTags.tags,
-		target: data.target.trim() || undefined,
+		dockerfile: data.dockerfile || undefined,
+		tags: push ? [options.imageReference] : parseList(data.tags),
+		target: data.target || undefined,
 		buildArgs: parseKeyValueLines(data.buildArgs),
 		labels: parseKeyValueLines(data.labels),
 		cacheFrom: parseList(data.cacheFrom),
 		cacheTo: parseList(data.cacheTo),
 		noCache: data.noCache,
 		pull: data.pull,
-		network: data.network.trim() || undefined,
-		isolation: data.isolation.trim() || undefined,
-		shmSize: parseOptionalBytes(data.shmSize),
+		network: data.network || undefined,
+		isolation: data.isolation || undefined,
+		shmSize: Number(data.shmSize) || undefined,
 		ulimits: parseKeyValueLines(data.ulimits),
 		entitlements: parseList(data.entitlements),
 		privileged: data.privileged,
@@ -133,7 +165,4 @@ export function createBuildRequest(
 		push,
 		load: options.provider === 'depot' ? false : data.load
 	};
-
-	const providerError = unsupportedProviderFields(options.provider, request);
-	return providerError ? { error: providerError } : { request };
 }

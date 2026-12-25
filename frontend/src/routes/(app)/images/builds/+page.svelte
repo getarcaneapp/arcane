@@ -2,7 +2,6 @@
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
@@ -29,7 +28,7 @@
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import { createBuildRequest } from './build-request';
+	import { createBuildFormSchema, createBuildRequest, emptyBuildForm, type BuildFormValues } from './build-request';
 	import { BuildRun } from './build-run.svelte';
 	import { BuildWorkspaceDraft } from './build-workspace-draft.svelte';
 	import BuildConfigPanel from './components/build-config-panel.svelte';
@@ -58,6 +57,17 @@
 		pagination: { page: 1, limit: 100 },
 		sort: { column: 'url', direction: 'asc' }
 	} satisfies SearchPaginationSortRequest;
+
+	const runtimeOptionFields = [
+		'cacheTo',
+		'network',
+		'isolation',
+		'shmSize',
+		'ulimits',
+		'entitlements',
+		'extraHosts',
+		'privileged'
+	] as const;
 
 	// Held once resolved: a global filter change would otherwise move the build to another environment and drop unsaved workspace edits.
 	let pickedEnvironmentId = $state(untrack(() => destinationEnvironmentId('', 'images:build')));
@@ -98,8 +108,6 @@
 	useUnsavedChangesGuard(() => workspace.hasChanges);
 	const run = new BuildRun();
 
-	let contextMode = $state<'workspace' | 'remote'>('workspace');
-	let remoteContextSource = $state('');
 	// Snapshot defaults once per destination. A background refetch must not replace edits.
 	let restoredFor = $state('');
 	const defaultsFor = $derived(
@@ -109,41 +117,11 @@
 	let showBuildOptions = $derived(Boolean(defaults?.buildDefaultPlatforms));
 	let showRuntimeOptions = $derived(Boolean(defaults?.buildDefaultPull));
 
-	const contextDir = $derived.by(() => {
-		if (contextMode === 'remote') return remoteContextSource.trim();
-		const root = buildsRoot.endsWith('/') ? buildsRoot.slice(0, -1) : buildsRoot;
-		return workspace.contextPath ? `${root}/${workspace.contextPath}` : root;
-	});
+	const formSchema = createBuildFormSchema(() => ({ provider: resolvedProvider, registries }));
 
-	const formSchema = z.object({
-		dockerfile: z.string().optional().default(''),
-		tags: z.string().optional().default(''),
-		registryId: z.string().default(''),
-		repositoryName: z.string().default(''),
-		pushTag: z.string().default(''),
-		target: z.string().optional().default(''),
-		buildArgs: z.string().optional().default(''),
-		labels: z.string().optional().default(''),
-		cacheFrom: z.string().optional().default(''),
-		cacheTo: z.string().optional().default(''),
-		network: z.string().optional().default(''),
-		isolation: z.string().optional().default(''),
-		shmSize: z.string().optional().default(''),
-		ulimits: z.string().optional().default(''),
-		entitlements: z.string().optional().default(''),
-		privileged: z.boolean().default(false),
-		extraHosts: z.string().optional().default(''),
-		platforms: z.string().optional().default(''),
-		noCache: z.boolean().default(false),
-		pull: z.boolean().default(false),
-		provider: z.enum(['local', 'depot']).default('local'),
-		push: z.boolean().default(false),
-		load: z.boolean().default(true)
-	});
-
-	let draft = $state.raw(formSchema.parse({}));
+	let draft = $state.raw(emptyBuildForm);
 	const form = $derived(
-		createForm<typeof formSchema>(formSchema, {
+		createForm(formSchema, {
 			...draft,
 			platforms: defaults?.buildDefaultPlatforms ?? '',
 			noCache: defaults?.buildDefaultNoCache ?? false,
@@ -152,6 +130,12 @@
 		})
 	);
 	let inputs = $derived(form.inputs);
+
+	const contextDir = $derived.by(() => {
+		if (inputs.contextMode.value === 'remote') return inputs.remoteContext.value.trim();
+		const root = buildsRoot.endsWith('/') ? buildsRoot.slice(0, -1) : buildsRoot;
+		return workspace.contextPath ? `${root}/${workspace.contextPath}` : root;
+	});
 
 	const resolvedProvider = $derived(depotAvailable ? inputs.provider.value : 'local');
 	const isPushMode = $derived(resolvedProvider === 'depot' ? true : inputs.push.value);
@@ -229,10 +213,17 @@
 		}
 	}));
 
+	/** What the fields hold now, valid or not, so a half-filled form survives an environment switch. */
+	function currentValues() {
+		return Object.fromEntries(
+			Object.entries(form.inputs).map(([field, input]) => [field, input.value])
+		) as BuildFormValues;
+	}
+
 	function selectEnvironment(environmentId: string) {
 		if (environmentId === buildEnvironmentId) return;
 		latestApply++;
-		draft = form.data();
+		draft = currentValues();
 		restoredFor = '';
 		pickedEnvironmentId = environmentId;
 	}
@@ -252,7 +243,7 @@
 			return;
 		}
 		// History doesn't contain the user's push destination.
-		draft = form.data();
+		draft = currentValues();
 		restoredFor = environmentId;
 		pickedEnvironmentId = environmentId;
 		for (const key of ['dockerfile', 'target', 'network', 'isolation'] as const) form.setValue(key, build[key] ?? '');
@@ -267,7 +258,7 @@
 		form.setValue('ulimits', formatKeyValueMap(build.ulimits));
 		form.setValue('entitlements', formatStringList(build.entitlements));
 		form.setValue('extraHosts', formatStringList(build.extraHosts));
-		form.setValue('provider', (build.provider as 'local' | 'depot') ?? 'local');
+		form.setValue('provider', build.provider === 'depot' ? 'depot' : 'local');
 		form.setValue('load', build.load ?? true);
 
 		showBuildOptions =
@@ -282,15 +273,21 @@
 			Object.keys(build.ulimits ?? {}).length > 0 ||
 			(build.shmSize ?? 0) > 0;
 
-		contextMode = remote ? 'remote' : 'workspace';
-		remoteContextSource = remote ? build.contextDir : '';
+		form.setValue('contextMode', remote ? 'remote' : 'workspace');
+		form.setValue('remoteContext', remote ? build.contextDir : '');
 		workspace.contextPath = remote ? '' : getContextPathFromBuild(build, buildsRootOf(settings?.data ?? undefined));
 		mainUrlTab.select('build');
 	}
 
+	function showInvalidFields() {
+		// The build button is on every tab, so the message can't only be at a field.
+		const [issue] = form.errors?.issues ?? [];
+		if (issue) toast.error(issue.message);
+		if (inputs.platforms.error) showBuildOptions = true;
+		if (runtimeOptionFields.some((field) => inputs[field].error)) showRuntimeOptions = true;
+	}
+
 	async function handleSubmit() {
-		const data = form.validate();
-		if (!data) return;
 		if (!buildSettingsQuery.data && buildSettingsQuery.error) {
 			toast.error(m.common_load_failed({ resource: m.settings() }), {
 				description: extractApiErrorMessage(buildSettingsQuery.error)
@@ -301,25 +298,26 @@
 			toast.info(m.common_loading());
 			return;
 		}
+		const data = form.validate();
+		if (!data) {
+			showInvalidFields();
+			return;
+		}
 		if (!contextDir) {
-			toast.error(contextMode === 'remote' ? m.build_remote_context_required() : m.build_context_required());
+			toast.error(m.build_context_required());
 			return;
 		}
 
-		const built = createBuildRequest(data, {
+		const request = createBuildRequest(data, {
 			contextDir,
-			provider: depotAvailable ? data.provider : 'local',
-			registries
+			provider: resolvedProvider,
+			imageReference: fullImageReference
 		});
-		if (!built.request) {
-			toast.error(built.error);
-			return;
-		}
 
-		if (contextMode === 'workspace' && workspace.hasChanges && !(await workspace.save())) return;
+		if (data.contextMode === 'workspace' && workspace.hasChanges && !(await workspace.save())) return;
 
 		run.start(contextDir);
-		const result = await tryCatch(buildMutation.mutateAsync({ envId: buildEnvironmentId, ...built.request }));
+		const result = await tryCatch(buildMutation.mutateAsync({ envId: buildEnvironmentId, ...request }));
 		run.isBuilding = false;
 		if (result.error === null) {
 			toast.success(m.build_completed());
@@ -409,8 +407,8 @@
 									{contextDir}
 									{buildsRoot}
 									loading={workspaceQuery.isPending}
-									bind:contextMode
-									bind:remoteContext={remoteContextSource}
+									bind:contextMode={inputs.contextMode.value}
+									bind:remoteContext={inputs.remoteContext}
 									onEditFiles={() => mainUrlTab.select('files')}
 								>
 									{#snippet history()}

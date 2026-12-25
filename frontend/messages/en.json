@@ -5475,5 +5475,7 @@
   "create_federated_credential_for_ci": "Create a credential to let CI jobs sign in without a stored token.",
   "create_api_key_for_scripts": "Create an API key to use Arcane from scripts and other tools.",
   "volume_backups_empty_description": "Back up this volume to keep a copy of its data.",
-  "federated_credential_subject_too_broad": "A glob pattern cannot be only *"
+  "federated_credential_subject_too_broad": "A glob pattern cannot be only *",
+  "http_url_invalid": "Enter a full URL that starts with http:// or https://.",
+  "https_url_invalid": "Enter a full URL that starts with https://."
 }

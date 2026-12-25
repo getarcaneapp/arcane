@@ -19,13 +19,16 @@
 	let { open = $bindable(false), onPullFinished = () => {} }: ImagePullFormProps = $props();
 
 	const formSchema = z.object({
-		imageRef: z.string().min(1, m.images_image_required()),
-		tag: z.string().optional().default('latest')
+		imageRef: z.string().trim().min(1, m.images_image_required()),
+		tag: z
+			.string()
+			.trim()
+			.transform((tag) => tag || 'latest')
 	});
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, {
+		return createForm(formSchema, {
 			imageRef: '',
 			tag: 'latest'
 		});
@@ -41,8 +44,8 @@
 		const data = form.validate();
 		if (!data) return;
 
-		let imageName = data.imageRef.trim();
-		let imageTag = data.tag?.trim() || 'latest';
+		let imageName = data.imageRef;
+		let imageTag = data.tag;
 
 		if (imageName.includes(':')) {
 			const lastColonIndex = imageName.lastIndexOf(':');

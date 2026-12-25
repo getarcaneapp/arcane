@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
@@ -25,12 +26,17 @@
 		onSubmit: (input: { url: string; enabled: boolean }) => Promise<void>;
 	} = $props();
 
+	// The server only downloads plugin registries over HTTPS. Template registries can also use HTTP.
+	const urlFormat = untrack(() => plugins)
+		? z.url({ protocol: /^https$/, error: m.https_url_invalid() })
+		: z.url({ protocol: /^https?$/, error: m.http_url_invalid() });
+
 	const formSchema = z.object({
-		url: z.url().min(1, m.registry_url_is_required()),
-		enabled: z.boolean().default(true)
+		url: z.string().trim().min(1, m.registry_url_is_required()).pipe(urlFormat),
+		enabled: z.boolean()
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
+	const form = createForm(formSchema, {
 		url: '',
 		enabled: true
 	});
@@ -45,7 +51,7 @@
 	function handleSubmit() {
 		if (save.isPending) return;
 		const data = form.validate();
-		if (data) save.mutate({ url: data.url.trim(), enabled: data.enabled });
+		if (data) save.mutate(data);
 	}
 </script>
 
