@@ -82,12 +82,15 @@
 
 	let { containers, requestOptions = $bindable(), onRetry, onAutoUpdateChanged, onActivityAccepted }: Props = $props();
 
-	let selectedIds = $state<string[]>([]);
-	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
-	let updatingContainerIds = $state<Record<string, boolean>>({});
-	let togglingAutoUpdateIds = $state<Record<string, boolean>>({});
+	let selectedIds = $derived.by<string[]>(() => {
+		void environmentStore.shownKey;
+		return [];
+	});
+	let mobileFieldVisibility = $state.raw<MobileFieldVisibility>({});
+	let updatingContainerIds = $state.raw<Record<string, boolean>>({});
+	let togglingAutoUpdateIds = $state.raw<Record<string, boolean>>({});
 	let bulkUpdating = $state(false);
-	let releaseNotesTarget = $state<ContainerUpdateRow | null>(null);
+	let releaseNotesTarget = $state.raw<ContainerUpdateRow | null>(null);
 	let releaseNotesOpen = $state(false);
 	let updateTableMounted = false;
 	const queryClient = useQueryClient();
