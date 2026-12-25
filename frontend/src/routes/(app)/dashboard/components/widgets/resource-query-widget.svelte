@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import { createQuery, keepPreviousData, skipToken, useQueryClient } from '@tanstack/svelte-query';
 
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
@@ -40,7 +41,7 @@
 		name: string;
 		status: string;
 		variant: BadgeVariant;
-		href: string;
+		href: ResolvedPathname;
 		environmentId: string;
 	};
 	type ResourceResult = { total: number; rows: ResourceRow[]; failedEnvironments: EnvironmentFailure[] };
@@ -184,7 +185,7 @@
 			<ul>
 				{#each resourcesQuery.data?.rows ?? [] as row (row.key)}
 					<li>
-						<!-- oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Each resource resolves its row URL. -->
+						<!-- oxvelte-disable svelte/no-navigation-without-resolve -- Each resource resolves its row URL. -->
 						<a
 							href={row.href}
 							class="-mx-2 grid grid-cols-content-action items-center gap-3 rounded-md hover-glow px-2 py-2.5"

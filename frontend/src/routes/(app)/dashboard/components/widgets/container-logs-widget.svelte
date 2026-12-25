@@ -13,9 +13,7 @@
 
 	let { widget }: { widget: DashboardWidget } = $props();
 
-	let viewer = $state<ReturnType<typeof LogViewer>>();
 	let autoScroll = $state(true);
-	let startedViewer: ReturnType<typeof LogViewer> | undefined;
 
 	const config = $derived(widget.config ?? {});
 	const environmentId = $derived(config.environmentIds?.[0] ?? '');
@@ -26,13 +24,6 @@
 		...containerDetailQuery(environmentId, resourceId),
 		enabled: target.status === 'ready'
 	}));
-
-	$effect(() => {
-		if (viewer && viewer !== startedViewer) {
-			startedViewer = viewer;
-			viewer.startLogStream();
-		}
-	});
 </script>
 
 {#snippet containerLink()}
@@ -44,7 +35,7 @@
 		{#snippet children(container)}
 			<div class="h-full min-h-48 overflow-hidden rounded-xl bg-table-head">
 				<LogViewer
-					bind:this={viewer}
+					bind:this={() => undefined, (viewer) => void viewer?.startLogStream()}
 					bind:autoScroll
 					type="container"
 					containerId={container.id}
