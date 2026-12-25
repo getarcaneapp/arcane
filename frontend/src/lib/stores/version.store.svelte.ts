@@ -15,6 +15,7 @@ function createVersionStore() {
 	let loaded: VersionInfo | undefined;
 	let snapshots = 0;
 	let started = false;
+	let buildReported = false;
 	let unsubscribeChannel: (() => void) | null = null;
 	let onBuildChanged: (() => void) | null = null;
 
@@ -40,7 +41,8 @@ function createVersionStore() {
 		},
 		watchBuild(listener: () => void) {
 			onBuildChanged = listener;
-			if (buildChanged()) listener();
+			buildReported = buildChanged();
+			if (buildReported) listener();
 			return () => {
 				if (onBuildChanged === listener) onBuildChanged = null;
 			};
@@ -60,9 +62,10 @@ function createVersionStore() {
 						return;
 					}
 					snapshots++;
-					const changedBefore = buildChanged();
 					streamed = toAppVersionInformation(event.info);
-					if (buildChanged() && !changedBefore) onBuildChanged?.();
+					const changed = buildChanged();
+					if (changed && !buildReported) onBuildChanged?.();
+					buildReported = changed;
 				}
 			});
 		},
