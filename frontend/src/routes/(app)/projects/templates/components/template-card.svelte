@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -68,15 +67,13 @@
 		</div>
 		<div class="relative z-10 -mt-1 -mr-1 shrink-0">
 			<RowActionsMenu name={template.name}>
-				<DropdownMenu.Item onclick={() => goto(resolve('/(app)/projects/templates/[id]', { id: template.id }))}>
+				<DropdownMenu.Item href={resolve('/(app)/projects/templates/[id]', { id: template.id })}>
 					<InspectIcon class="size-4" />
 					{m.common_view_details()}
 				</DropdownMenu.Item>
 
 				<IfPermitted perm="projects:create">
-					<DropdownMenu.Item
-						onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}
-					>
+					<DropdownMenu.Item href={resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)}>
 						<MoveToFolderIcon class="size-4" />
 						{m.compose_create_project()}
 					</DropdownMenu.Item>

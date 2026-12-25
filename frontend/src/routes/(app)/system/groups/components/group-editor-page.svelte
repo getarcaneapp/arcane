@@ -311,13 +311,7 @@
 			{/if}
 
 			<div class="flex items-center justify-end gap-2">
-				<ArcaneButton
-					action="cancel"
-					tone="outline"
-					type="button"
-					disabled={isLoading}
-					onclick={() => goto(resolve('/(app)/system/groups'))}
-				/>
+				<ArcaneButton action="cancel" tone="outline" disabled={isLoading} href={resolve('/(app)/system/groups')} />
 				<ArcaneButton
 					action={group ? 'save' : 'create'}
 					type="submit"

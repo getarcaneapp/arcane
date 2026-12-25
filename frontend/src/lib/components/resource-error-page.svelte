@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 
@@ -34,7 +33,7 @@
 		</Empty.Header>
 		<Empty.Content>
 			<div class="flex flex-col items-center gap-3">
-				<ArcaneButton action="base" customLabel={backLabel} onclick={() => goto(backHref)} />
+				<ArcaneButton action="base" customLabel={backLabel} href={backHref} />
 			</div>
 		</Empty.Content>
 	</Empty.Root>

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, untrack } from 'svelte';
@@ -319,13 +318,12 @@
 			></div>
 		</div>
 		<div class="flex flex-col gap-0.5 leading-tight">
-			<button
-				type="button"
-				class="h-auto min-h-0 cursor-pointer p-0 text-left text-sm leading-tight font-medium text-foreground hover:underline"
-				onclick={() => goto(resolve('/(app)/agents/[id]', { id: item.id }))}
+			<a
+				class="text-sm leading-tight font-medium text-foreground hover:underline"
+				href={resolve('/(app)/agents/[id]', { id: item.id })}
 			>
 				{item.name}
-			</button>
+			</a>
 			<!-- Long manager URLs truncate so they do not widen every row. -->
 			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
 				{item.apiUrl}
@@ -516,7 +514,7 @@
 
 {#snippet RowActions({ item }: { item: Environment })}
 	<RowActionsMenu name={item.name || item.id}>
-		<DropdownMenu.Item onclick={() => goto(resolve('/(app)/agents/[id]', { id: item.id }))}>
+		<DropdownMenu.Item href={resolve('/(app)/agents/[id]', { id: item.id })}>
 			<InspectIcon class="size-4" />
 			{m.common_view_details()}
 		</DropdownMenu.Item>

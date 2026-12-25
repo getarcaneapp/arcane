@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { mode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
@@ -168,14 +167,13 @@
 					/>
 					{#if item.containerId}
 						{const containerId = $derived(item.containerId)}
-						<button
-							type="button"
-							class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
+						<a
+							class="min-w-0 flex-1 truncate text-sm hover:underline"
 							title={item.containerName || item.name}
-							onclick={() => goto(resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId }))}
+							href={resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId })}
 						>
 							{item.name}
-						</button>
+						</a>
 					{:else}
 						<span class="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={m.compose_service_not_created()}>
 							{item.name}
@@ -191,7 +189,7 @@
 							triggerClass="size-6 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
 						>
 							<DropdownMenu.Item
-								onclick={() => goto(resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId }))}
+								href={resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId })}
 								disabled={isAnyLoading}
 							>
 								<InspectIcon class="size-4" />

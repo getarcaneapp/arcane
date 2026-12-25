@@ -560,7 +560,7 @@ test.concurrent(
 				await expect(restrictedPage.getByRole('link', { name: 'Containers', exact: true })).toBeVisible();
 				await expect(restrictedPage.getByRole('link', { name: 'Projects', exact: true })).toBeVisible();
 				await expect(restrictedPage.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
-				await expect(restrictedPage.getByRole('button', { name: 'Create Container', exact: true })).toHaveCount(0);
+				await expect(restrictedPage.getByRole('link', { name: 'Create Container', exact: true })).toHaveCount(0);
 
 				const containerRow = restrictedPage
 					.getByRole('row')
@@ -613,7 +613,7 @@ test.concurrent(
 				await expect(
 					noAccessPage.getByRole('heading', { name: "You don't have access to anything yet" })
 				).toBeVisible();
-				await expect(noAccessPage.getByRole('link')).toHaveCount(0);
+				await expect(noAccessPage.getByRole('link')).toHaveText(['Logout']);
 			} finally {
 				noAccessErrors.stop();
 				expect(

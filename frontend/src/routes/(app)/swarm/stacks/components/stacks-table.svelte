@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -46,14 +45,6 @@
 	type StackPage = EnvironmentPage<SwarmStacksPaginatedResponse>;
 
 	let isLoading = $state(false);
-
-	function inspectStack(stack: StackRow) {
-		goto(
-			resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(stack.environmentId)}`, {
-				name: encodeURIComponent(stack.name)
-			})
-		);
-	}
 
 	function handleDelete(stack: StackRow) {
 		openConfirmDialog({
@@ -163,7 +154,11 @@
 
 {#snippet RowActions({ item }: { item: StackRow })}
 	<RowActionsMenu name={item.name} triggerClass="relative size-8 p-0" iconClass="">
-		<DropdownMenu.Item onclick={() => inspectStack(item)}>
+		<DropdownMenu.Item
+			href={resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(item.environmentId)}`, {
+				name: encodeURIComponent(item.name)
+			})}
+		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>

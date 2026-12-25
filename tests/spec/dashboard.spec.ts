@@ -191,7 +191,7 @@ test.describe('Dashboard environment actions', () => {
 		await page.goto(defaultDashboardPath);
 		await page.getByRole('button', { name: 'Card view', exact: true }).click();
 
-		await page.locator('main').getByRole('button', { name: 'View Details', exact: true }).first().click();
+		await page.locator('main').getByRole('link', { name: 'View Details', exact: true }).first().click();
 		await expect(page).toHaveURL(/\/agents\/0(?:\?.*)?$/);
 	});
 
@@ -201,11 +201,11 @@ test.describe('Dashboard environment actions', () => {
 		await page.goto(defaultDashboardPath);
 		await page.getByRole('button', { name: 'Card view', exact: true }).click();
 
-		const detailsButton = page.locator('main').getByRole('button', { name: 'View Details', exact: true }).first();
-		await expect(detailsButton).toBeVisible();
+		const detailsLink = page.locator('main').getByRole('link', { name: 'View Details', exact: true }).first();
+		await expect(detailsLink).toBeVisible();
 
-		await detailsButton.focus();
-		await expect(detailsButton).toBeFocused();
+		await detailsLink.focus();
+		await expect(detailsLink).toBeFocused();
 
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(/\/agents\/0(?:\?.*)?$/);

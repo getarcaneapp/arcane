@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -116,7 +115,7 @@
 					class="gap-2 bg-transparent"
 					icon={ArrowLeftIcon}
 					customLabel={m.common_back()}
-					onclick={() => goto(resolve('/(app)/projects/templates'))}
+					href={resolve('/(app)/projects/templates')}
 				/>
 				<div class="hidden h-4 w-px bg-border sm:block"></div>
 				<h1 class="truncate text-sm font-semibold">{m.templates_defaults_title()}</h1>

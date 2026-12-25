@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import type { ResolvedPathname } from '$app/types';
 	import { flushSync } from 'svelte';
 
 	import {
@@ -109,15 +107,6 @@
 		return button.icon ?? (actionConfigs[button.action] as ActionConfig).IconComponent;
 	}
 
-	function activate(target: { onclick?: () => void; href?: ResolvedPathname }) {
-		if (target.href) {
-			// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Actions supply a ResolvedPathname.
-			void goto(target.href);
-			return;
-		}
-		target.onclick?.();
-	}
-
 	function buttonProps(button: ActionButton) {
 		return {
 			action: button.action,
@@ -155,7 +144,8 @@
 		<DropdownMenu.Item
 			variant={item.destructive ? 'destructive' : 'default'}
 			disabled={parentDisabled || item.disabled}
-			onclick={() => activate(item)}
+			onclick={item.onclick}
+			href={item.href}
 		>
 			{#if ItemIcon}
 				<ItemIcon class="size-4" />
@@ -172,7 +162,8 @@
 			variant={button.destructive ? 'destructive' : 'default'}
 			disabled={button.disabled || button.loading}
 			title={button.disabledReason}
-			onclick={() => activate(button)}
+			onclick={button.onclick}
+			href={button.href}
 		>
 			{@render itemBody(button)}
 		</DropdownMenu.Item>

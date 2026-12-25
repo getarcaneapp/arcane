@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
@@ -140,10 +139,9 @@
 					<ArcaneButton
 						action="cancel"
 						tone="outline"
-						type="button"
 						class="flex-1"
 						disabled={isLoading}
-						onclick={() => goto(resolve('/(app)/system/roles'))}
+						href={resolve('/(app)/system/roles')}
 					/>
 					<ArcaneButton
 						action={role ? 'save' : 'create'}

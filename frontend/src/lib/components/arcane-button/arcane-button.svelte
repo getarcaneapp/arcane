@@ -135,11 +135,11 @@
 			data-slot="arcane-button"
 			data-action={action}
 			type={href ? undefined : type}
-			href={href && !disabled ? href : undefined}
+			href={isDisabled ? undefined : href}
 			disabled={href ? undefined : isDisabled && !isSoftDisabled}
-			aria-disabled={href ? disabled : isSoftDisabled || undefined}
-			role={href && disabled ? 'link' : role}
-			tabindex={href && disabled ? -1 : tabindex}
+			aria-disabled={href ? isDisabled : isSoftDisabled || undefined}
+			role={href && isDisabled ? 'link' : role}
+			tabindex={href && isDisabled ? -1 : tabindex}
 			class={cn(
 				'relative',
 				arcaneButtonVariants({ tone: tone ?? config.tone, size, hoverEffect }),

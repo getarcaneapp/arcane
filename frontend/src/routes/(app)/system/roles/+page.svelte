@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -34,7 +33,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.common_create_button({ resource: m.common_role() }),
-				onclick: () => goto(resolve('/(app)/system/roles/new'))
+				href: resolve('/(app)/system/roles/new')
 			}
 		];
 	});

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -73,7 +72,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.common_create_button({ resource: m.container() }),
-				onclick: () => goto(resolve('/(app)/containers/new')),
+				href: resolve('/(app)/containers/new'),
 				disabled: !resourcesReady
 			});
 		}

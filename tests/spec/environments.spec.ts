@@ -74,7 +74,7 @@ test.describe('Settings', () => {
 		await expect(dialog.getByText(deployment.enrollmentToken, { exact: true })).toBeVisible();
 		await expect(dialog.locator('pre code').filter({ hasText: 'ARCANE_AGENT_TOKEN=' }).first()).toBeVisible();
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
-		await expect(page.getByRole('button', { name: environmentName, exact: true })).toBeVisible();
+		await expect(page.getByRole('link', { name: environmentName, exact: true })).toBeVisible();
 		return { id: created.data.id, enrollmentToken: deployment.enrollmentToken };
 	}
 
@@ -208,7 +208,7 @@ test.describe('Settings', () => {
 			await expect.poll(() => activityStatuses.get(environmentId)).toBe(200);
 			expect((await page.request.get('/api/auth/me', { timeout: 5_000 })).status()).toBe(200);
 			await expect(page).toHaveURL('/agents?tab=environments');
-			await page.getByRole('button', { name: envName, exact: true }).click();
+			await page.getByRole('link', { name: envName, exact: true }).click();
 			await expect(page).toHaveURL(/\/agents\/[^/?]+\?tab=[a-z]+$/);
 			await expect(page.getByText(/^agent:\/\/settings-ui-/).first()).toBeVisible();
 
@@ -334,7 +334,7 @@ test.describe('Settings', () => {
 			await leaveDialog.getByRole('button', { name: 'Leave without saving', exact: true }).click();
 			await expect(page).toHaveURL('/agents?tab=environments');
 			await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
-			await page.getByRole('button', { name: envName, exact: true }).click();
+			await page.getByRole('link', { name: envName, exact: true }).click();
 			await expect(page).toHaveURL(new RegExp(`/agents/${environmentId}(?:\\?|$)`));
 			await expect(environmentTitleButton(page)).toHaveText(envName);
 		});
@@ -837,14 +837,14 @@ test.describe.concurrent('Agents', () => {
 
 			await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-			await expect(page.getByRole('button', { name: environmentName, exact: true })).toBeVisible();
+			await expect(page.getByRole('link', { name: environmentName, exact: true })).toBeVisible();
 			const environmentRow = page.locator('tr').filter({
-				has: page.getByRole('button', { name: environmentName, exact: true })
+				has: page.getByRole('link', { name: environmentName, exact: true })
 			});
 			await expect(environmentRow.getByText('agent://agent-').first()).toBeVisible();
 			await expect(environmentRow.getByText('Agent', { exact: true })).toBeVisible();
 
-			await page.getByRole('button', { name: environmentName, exact: true }).click();
+			await page.getByRole('link', { name: environmentName, exact: true }).click();
 			if (createdEnvironmentId) {
 				await expect(page).toHaveURL(new RegExp(`/agents/${createdEnvironmentId}`));
 			}

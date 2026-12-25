@@ -599,7 +599,7 @@ test.describe('Disabled vulnerability management', () => {
 			).toBeVisible();
 			await expect(page.getByRole('tab', { name: 'Vulnerabilities', exact: true })).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Scan all images', exact: true })).toHaveCount(0);
-			await expect(page.getByRole('button', { name: 'Features', exact: true })).toBeVisible();
+			await expect(page.getByRole('link', { name: 'Features', exact: true })).toBeVisible();
 			expect(vulnerabilityRequests).toEqual([]);
 		});
 	}

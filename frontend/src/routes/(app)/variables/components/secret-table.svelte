@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
@@ -12,6 +14,7 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, LockIcon, RefreshIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GlobalVariable } from '#lib/types/env.js';
@@ -64,7 +67,6 @@
 		refreshingIds,
 		onEditVariable,
 		onDeleteVariable,
-		onEditProvider,
 		onRefreshProvider
 	}: {
 		variables: GlobalVariable[];
@@ -73,7 +75,6 @@
 		refreshingIds: Record<string, boolean>;
 		onEditVariable: (variable: GlobalVariable) => void;
 		onDeleteVariable: (variable: GlobalVariable) => void;
-		onEditProvider: (provider: Provider) => void;
 		onRefreshProvider: (provider: Provider) => void;
 	} = $props();
 
@@ -287,7 +288,10 @@
 				</IfPermitted>
 			{:else}
 				<IfPermitted perm="variables:providers:update" envId={GLOBAL_SCOPE}>
-					<ActionMenuItem icon={EditIcon} label={m.edit_provider()} onclick={() => onEditProvider(item.provider)} />
+					<DropdownMenu.Item href={resolve(`/(app)/variables/providers?edit=${encodeURIComponent(item.provider.id)}`)}>
+						<EditIcon class="size-4" />
+						{m.edit_provider()}
+					</DropdownMenu.Item>
 				</IfPermitted>
 				<IfPermitted perm="variables:providers:refresh" envId={GLOBAL_SCOPE}>
 					<ActionMenuItem
