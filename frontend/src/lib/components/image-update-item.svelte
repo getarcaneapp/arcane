@@ -155,7 +155,7 @@
 	const isChecking = $derived(updateCheckMutation.isPending);
 	let isOpen = $state(false);
 	let releaseNotesOpen = $state(false);
-	let releaseNotesTarget = $state<{ imageRef: string; version?: string; digest?: string } | null>(null);
+	let releaseNotesTarget = $state.raw<{ imageRef: string; version?: string; digest?: string } | null>(null);
 	const isLocalImage = $derived(
 		effectiveUpdateInfo?.updateType !== 'source' && (!!isLocal || effectiveUpdateInfo?.updateType === 'local')
 	);

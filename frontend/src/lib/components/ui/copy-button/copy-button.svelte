@@ -3,7 +3,7 @@
 -->
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import { scale } from 'svelte/transition';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -34,12 +34,7 @@
 
 	const resolvedSize = $derived(size === 'icon' && children ? 'default' : size);
 
-	let isSecure = $state(true);
-
-	onMount(() => {
-		isSecure =
-			window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-	});
+	const isSecure = window.isSecureContext || page.url.hostname === 'localhost' || page.url.hostname === '127.0.0.1';
 </script>
 
 {#snippet idleIcon()}
