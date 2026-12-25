@@ -66,16 +66,16 @@
 		removing: false,
 		renaming: false
 	});
-	let volumeToRename = $state<VolumeRow | null>(null);
+	let volumeToRename = $state.raw<VolumeRow | null>(null);
 	let renameDialogOpen = $state(false);
 	let renameSession = $state(0);
-	let renameEnvironmentId = $state('0');
+	let renameEnvironmentId = '0';
 
 	const scope = $derived(environmentStore.shownKey);
 	const canDeleteVolume = $derived(hasShownPermission('volumes:delete'));
 	const canRenameVolume = $derived(hasShownPermission('volumes:rename'));
 	let tablePreferences = $state<{ persistCustomSettings(settings: Record<string, unknown>): void }>();
-	let customSettings = $state<Record<string, unknown>>({});
+	let customSettings = $state.raw<Record<string, unknown>>({});
 	let showInternal = $derived((customSettings['showInternalVolumes'] as boolean) ?? false);
 
 	async function invalidateVolumes() {
@@ -112,7 +112,7 @@
 		};
 	}
 
-	let columnVisibility = $state<ColumnVisibilityState>({});
+	let columnVisibility = $state.raw<ColumnVisibilityState>({});
 	let tablePreferencesReady = $state(false);
 	const queryClient = useQueryClient();
 
@@ -284,7 +284,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet NameCell({ item }: { item: VolumeRow })}

@@ -98,7 +98,7 @@
 	const canPatchImage = $derived(hasShownPermission('images:patch'));
 	const canReadImage = $derived(hasShownPermission('images:read'));
 
-	let tagDialogImage = $state<ImageRow | null>(null);
+	let tagDialogImage = $state.raw<ImageRow | null>(null);
 
 	function invalidateImages() {
 		return queryClient.invalidateQueries({ queryKey: queryKeys.images.listPrefix(environmentStore.shownKey) });
@@ -389,7 +389,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet RepoCell({ item }: { item: ImageRow })}

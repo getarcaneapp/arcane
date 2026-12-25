@@ -205,7 +205,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet UrlCell({ item }: { item: ContainerRegistry })}

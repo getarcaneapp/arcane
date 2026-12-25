@@ -28,7 +28,7 @@
 	let isRegistryDialogOpen = $state(false);
 	let isInfoDialogOpen = $state(false);
 	let isRefreshing = $state(false);
-	let registryToEdit = $state<ContainerRegistry | null>(null);
+	let registryToEdit = $state.raw<ContainerRegistry | null>(null);
 	const registriesQuery = createQuery(() => ({
 		...containerRegistryListQuery(pageState.requestOptions),
 		placeholderData: (previous) => previous

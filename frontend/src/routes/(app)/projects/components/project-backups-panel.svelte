@@ -109,13 +109,13 @@
 	// Destinations are a global resource; an environment-scoped grant does not cover them.
 	const canListS3Destinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
 
-	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 10 } });
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 10 } });
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	let dialogOpen = $state(false);
-	let options = $state<ProjectExportOptions | null>(null);
+	let options = $state.raw<ProjectExportOptions | null>(null);
 	let optionsError = $state<string | null>(null);
-	let checkedOverrides = $state<Record<string, boolean>>({});
+	let checkedOverrides = $state.raw<Record<string, boolean>>({});
 	let stopContainers = $state(true);
 	let destination = $state<SystemBackupDestination>('local');
 	let s3DestinationId = $state('');
@@ -123,9 +123,9 @@
 
 	let restoreOpen = $state(false);
 	let restoreAsNewOpen = $state(false);
-	let restoreItem = $state<ProjectBackup | null>(null);
+	let restoreItem = $state.raw<ProjectBackup | null>(null);
 	let restoreFiles = $state(true);
-	let restoreOverrides = $state<Record<string, boolean>>({});
+	let restoreOverrides = $state.raw<Record<string, boolean>>({});
 	let redeploy = $state(true);
 	let restoring = $state(false);
 
@@ -133,8 +133,8 @@
 	let scheduleSession = $state(0);
 	let editingPolicyId = $state<string | undefined>();
 	// The edited policy's volumes; undefined follows the volumes a manual backup includes by default.
-	let scheduleBaseVolumes = $state<string[] | undefined>();
-	let scheduleOverrides = $state<Record<string, boolean>>({});
+	let scheduleBaseVolumes = $state.raw<string[] | undefined>();
+	let scheduleOverrides = $state.raw<Record<string, boolean>>({});
 	const scheduleOptionsQuery = createQuery(() => ({
 		...projectBackupOptionsQuery(environmentId, projectId),
 		enabled: scheduleOpen
@@ -288,7 +288,7 @@
 		});
 	}
 
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $state.raw<string[]>([]);
 	let deletingSelected = $state(false);
 
 	function handleDeleteSelected(ids: string[]) {
