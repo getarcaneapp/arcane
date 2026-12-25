@@ -8,6 +8,7 @@
 	} from '@simplewebauthn/browser';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
@@ -22,7 +23,7 @@
 	import { authService, MFARequiredError } from '#lib/services/auth-service.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { AuthenticationResponse, MFAChallenge as MFAChallengeData } from '#lib/types/auth.js';
+	import type { AuthenticationResponse, AuthLogin, MFAChallenge as MFAChallengeData } from '#lib/types/auth.js';
 	import { cn } from '#lib/utils.js';
 	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { logoBranding } from '#lib/utils/branding.js';
@@ -35,8 +36,17 @@
 	let { data }: PageProps = $props();
 
 	let error = $state<string | null>(null);
-	let username = $state('');
-	let password = $state('');
+	// The server matches both exactly as typed, so neither is trimmed.
+	const loginSchema = z.object({
+		username: z.string().min(1, { error: () => m.common_field_required({ field: m.username_or_email() }) }),
+		password: z.string().min(1, { error: () => m.common_field_required({ field: m.common_password() }) })
+	});
+	let credentials = $state<AuthLogin>({ username: '', password: '' });
+	let showFieldErrors = $state(false);
+	const validation = $derived(loginSchema.safeParse(credentials));
+	const fieldErrors = $derived(
+		showFieldErrors && validation.error ? z.flattenError(validation.error).fieldErrors : undefined
+	);
 	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
 	const showPasskeyLoginButton = $derived(browserSupportsWebAuthn() && data.passkeyLoginAvailable === true);
 	const queryClient = useQueryClient();
@@ -81,7 +91,7 @@
 	}));
 
 	const loginMutation = createMutation(() => ({
-		mutationFn: () => authService.login({ username, password }),
+		mutationFn: (login: AuthLogin) => authService.login(login),
 		onSuccess: async (user) => {
 			await userStore.setUser(user);
 			await finishLogin();
@@ -133,16 +143,17 @@
 		});
 	}
 
-	function handleLogin(event: Event) {
+	function handleLogin(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		event.preventDefault();
 
-		if (!username || !password) {
-			error = m.auth_credentials_required();
+		error = null;
+		showFieldErrors = !validation.success;
+		if (!validation.success) {
+			event.currentTarget.querySelector<HTMLInputElement>(`#${String(validation.error.issues[0]?.path[0])}`)?.focus();
 			return;
 		}
 
-		error = null;
-		loginMutation.mutate();
+		loginMutation.mutate(validation.data);
 	}
 
 	async function completeAuthentication(response: AuthenticationResponse) {
@@ -262,6 +273,7 @@
 									onsubmit={handleLogin}
 									class="space-y-4"
 									autocomplete="on"
+									novalidate
 								>
 									<div class="space-y-2">
 										<Label for="username">{m.username_or_email()}</Label>
@@ -276,11 +288,16 @@
 												autocomplete="username"
 												aria-label={m.username_or_email()}
 												required
-												bind:value={username}
+												bind:value={credentials.username}
 												placeholder={m.auth_username_placeholder()}
 												disabled={isAnyLoading}
+												aria-invalid={!!fieldErrors?.username}
+												aria-describedby={fieldErrors?.username ? 'username-error' : undefined}
 											/>
 										</InputGroup.Root>
+										{#if fieldErrors?.username}
+											<p id="username-error" class="text-xs font-medium text-destructive">{fieldErrors.username[0]}</p>
+										{/if}
 									</div>
 									<div class="space-y-2">
 										<Label for="password">{m.common_password()}</Label>
@@ -295,11 +312,16 @@
 												autocomplete="current-password"
 												aria-label={m.common_password()}
 												required
-												bind:value={password}
+												bind:value={credentials.password}
 												placeholder={m.auth_password_placeholder()}
 												disabled={isAnyLoading}
+												aria-invalid={!!fieldErrors?.password}
+												aria-describedby={fieldErrors?.password ? 'password-error' : undefined}
 											/>
 										</InputGroup.Root>
+										{#if fieldErrors?.password}
+											<p id="password-error" class="text-xs font-medium text-destructive">{fieldErrors.password[0]}</p>
+										{/if}
 									</div>
 									<ArcaneButton
 										type="submit"

@@ -2,6 +2,7 @@
 	import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -14,6 +15,7 @@
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import type { MFAStatus, Passkey, PasskeyCapabilities, StepUpGrant } from '#lib/types/auth.js';
 	import { formatDate, parseInstant } from '#lib/utils/formatting.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import MFADialog from './mfa-dialog.svelte';
@@ -40,7 +42,19 @@
 	const passkeySupported = browserSupportsWebAuthn();
 	let adding = $state(false);
 	let editingId = $state<string | null>(null);
-	let editingName = $state('');
+	const nameMaxLength = 128;
+	const renameForm = createForm(
+		z.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, { error: () => m.account_passkey_name_required() })
+				.refine((name) => [...name].length <= nameMaxLength, {
+					error: () => m.common_max_length({ field: m.common_name(), maxLength: nameMaxLength })
+				})
+		}),
+		{ name: '' }
+	);
 	let recoveryCodes = $state.raw<string[]>([]);
 	let stepUpOpen = $state(false);
 	let mfaDialogOpen = $state(false);
@@ -174,21 +188,18 @@
 
 	function startRename(passkey: Passkey) {
 		editingId = passkey.id;
-		editingName = passkey.name;
+		renameForm.reset({ name: passkey.name });
 	}
 
 	function cancelRename() {
 		editingId = null;
-		editingName = '';
 	}
 
 	async function renamePasskey(passkey: Passkey) {
-		if (!editingName.trim()) {
-			toast.error(m.account_passkey_name_required());
-			return;
-		}
+		const data = renameForm.validate();
+		if (!data) return;
 		await runWithStepUp(async (stepUpToken) => {
-			const renameResult = await tryCatch(passkeyService.rename(passkey.id, editingName, stepUpToken));
+			const renameResult = await tryCatch(passkeyService.rename(passkey.id, data.name, stepUpToken));
 			if (renameResult.error !== null) {
 				showPasskeyError(
 					m.account_passkey_rename_failed(),
@@ -433,9 +444,21 @@
 										void renamePasskey(passkey);
 									}}
 								>
-									<Input class="min-w-0 flex-1" bind:value={editingName} aria-label={m.common_name()} />
-									<ArcaneButton action="save" type="submit" disabled={!editingName.trim()} />
+									<Input
+										class="min-w-0 flex-1"
+										bind:value={renameForm.inputs.name.value}
+										oninput={() => renameForm.validate()}
+										aria-label={m.common_name()}
+										aria-invalid={!!renameForm.inputs.name.error}
+										aria-describedby={renameForm.inputs.name.error ? 'passkey-name-error' : undefined}
+									/>
+									<ArcaneButton action="save" type="submit" disabled={!!renameForm.inputs.name.error} />
 									<ArcaneButton action="cancel" onclick={cancelRename} />
+									{#if renameForm.inputs.name.error}
+										<p id="passkey-name-error" class="w-full text-xs font-medium text-destructive">
+											{renameForm.inputs.name.error}
+										</p>
+									{/if}
 								</form>
 							{:else}
 								<div class="flex items-start justify-between gap-2">
