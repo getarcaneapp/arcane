@@ -87,8 +87,10 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
+		composeFilesSchema,
 		composeMayRenameManagedVolumes,
 		composeTreeSplitProps,
+		createProjectNameSchema,
 		extractComposeYamlName,
 		projectEditorLayoutPreference,
 		resolveProjectEditorLayout,
@@ -225,11 +227,9 @@
 		!!(lifecycleSync?.preDeployScriptPath && lifecycleSync.preDeployScriptPath.trim().length > 0)
 	);
 
-	const formSchema = z.object({
-		name: z.string().min(1, m.compose_project_name_required()),
-		composeContent: z.string().min(1, m.compose_content_is_required()),
-		envContent: z.string().optional().default(''),
-		overrideContent: z.string().optional().default('')
+	const formSchema = composeFilesSchema.extend({
+		name: createProjectNameSchema(() => serverName),
+		overrideContent: z.string()
 	});
 
 	const initialProjectDetail =
@@ -246,7 +246,7 @@
 		overrideContent: initialProjectDetail.overrideContent ?? ''
 	};
 
-	const form = createForm<typeof formSchema>(formSchema, initialFormData);
+	const form = createForm(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
 
 	function withLoadedProjectIncludeContent(details: Project | null | undefined): Project | null {
@@ -950,21 +950,22 @@
 			return false;
 		}
 
-		if (!gitOwnsFiles && !form.validate()) return false;
-
-		// The form trims strings, so file contents are read from the editors verbatim.
-		// Trimmed contents never match the server copy and resubmit unchanged files.
+		// File contents are sent exactly as edited, so an unchanged file still matches the server copy.
 		const composeContent = inputs.composeContent.value;
 		const envContent = inputs.envContent.value;
 		const overrideContent = inputs.overrideContent.value;
-		let editedFields: Pick<ProjectUpdate, ProjectWritable> = {
-			name: effectiveName,
-			composeContent,
-			envContent,
-			overrideContent
-		};
-		if (gitOwnsFiles) {
-			editedFields = { envContent };
+		let editedFields: Pick<ProjectUpdate, ProjectWritable> = { envContent };
+		if (!gitOwnsFiles) {
+			// The compose file's name replaces an unsaved rename, which is locked by now and could block the save.
+			if (composeYamlName) form.setValue('name', serverName);
+			const validated = form.validate();
+			if (!validated) return false;
+			editedFields = {
+				name: composeYamlName ?? (nameHasChanges ? validated.name : serverName),
+				composeContent,
+				envContent,
+				overrideContent
+			};
 		}
 		const projectUpdate: ProjectUpdate = changedFields<ProjectUpdate, ProjectWritable>(
 			{
@@ -1058,9 +1059,11 @@
 
 	function saveNameIfChanged() {
 		if (project?.isArchived) return;
-		if (!nameHasChanges) return;
-		const validated = form.validate();
-		if (!validated) return;
+		if (!nameHasChanges) {
+			inputs.name.error = null;
+			return;
+		}
+		if (!form.validate()) return;
 		handleSaveChanges();
 	}
 

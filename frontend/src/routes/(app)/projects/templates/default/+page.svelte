@@ -14,9 +14,9 @@
 	import { templateService } from '#lib/services/template-service.js';
 	import type { Template } from '#lib/types/template.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { composeFilesSchema } from '#lib/utils/compose-flow.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
-		createTemplateContentSchema,
 		hasTemplateEditorErrors,
 		resetTemplateEditorFields,
 		runTemplateEditorSave
@@ -44,9 +44,7 @@
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 
-	const formSchema = createTemplateContentSchema();
-
-	const form = createForm<typeof formSchema>(formSchema, {
+	const form = createForm(composeFilesSchema, {
 		composeContent: untrack(() => originalComposeContent),
 		envContent: untrack(() => originalEnvContent)
 	});

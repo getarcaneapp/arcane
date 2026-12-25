@@ -41,8 +41,8 @@
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
-		createNamedTemplateSchema,
 		hasTemplateEditorErrors,
+		namedTemplateSchema,
 		resetTemplateEditorFields,
 		runTemplateEditorSave
 	} from '#lib/utils/template-editor.js';
@@ -73,8 +73,6 @@
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 
-	const formSchema = createNamedTemplateSchema();
-
 	let originalName = $derived(template.name);
 	let originalDescription = $derived(template.description ?? '');
 	let originalCompose = $derived(data.templateData.content);
@@ -89,7 +87,7 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = createForm(namedTemplateSchema, untrack(formValues));
 
 	afterNavigate(() => form.reset(formValues()));
 
@@ -133,9 +131,11 @@
 			onSuccess: async (validated) => {
 				toast.success(m.templates_save_template_success({ name: validated.name }));
 				originalName = validated.name;
-				originalDescription = validated.description ?? '';
+				originalDescription = validated.description;
 				originalCompose = validated.composeContent;
-				originalEnv = validated.envContent ?? '';
+				originalEnv = validated.envContent;
+				// The schema trims the name and description, so the editors take over what was saved.
+				form.reset(validated);
 				await Promise.all([
 					queryClient.invalidateQueries({
 						queryKey: queryKeys.templates.content(template.id)

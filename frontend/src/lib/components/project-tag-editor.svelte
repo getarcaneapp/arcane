@@ -1,3 +1,20 @@
+<script lang="ts" module>
+	import { z } from 'zod/v4';
+
+	import { m } from '#lib/paraglide/messages.js';
+
+	const maxTagLength = 64;
+	// The backend counts whole characters and also refuses commas and control characters.
+	const tagSchema = z
+		.string()
+		.trim()
+		.toLowerCase()
+		.min(1)
+		.refine((tag) => Array.from(tag).length <= maxTagLength && !/[,\p{Cc}]/u.test(tag), {
+			error: () => m.project_tag_invalid()
+		});
+</script>
+
 <script lang="ts">
 	import { mergeProps } from 'bits-ui';
 	import { toast } from 'svelte-sonner';
@@ -7,7 +24,6 @@
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { AddIcon, CheckIcon, LockIcon } from '#lib/icons/index.js';
-	import { m } from '#lib/paraglide/messages.js';
 	import type { ProjectTag, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -34,24 +50,22 @@
 	let search = $state('');
 	let pending = $state<string | null>(null);
 	let selectedColor = $state<ProjectTagColor>('gray');
-	const normalizedSearch = $derived(normalizeTag(search));
+	const searchedTag = $derived(tagSchema.safeParse(search));
+	const searchError = $derived(search.trim() ? searchedTag.error?.issues[0]?.message : undefined);
 	const visibleTags = $derived(tags.slice(0, maxVisible));
 	const overflow = $derived(Math.max(tags.length - maxVisible, 0));
 	const options = $derived.by(() => {
 		const byName = new Map<string, ProjectTagOption>([
 			...availableTags.flatMap((tag): [string, ProjectTagOption][] => {
-				const name = normalizeTag(tag.name);
+				const name = tagSchema.safeParse(tag.name).data;
 				return name ? [[name, { name, color: tag.color ?? 'gray' }]] : [];
 			}),
 			...tags.map((tag): [string, ProjectTagOption] => [tag.name, { name: tag.name, color: tag.color ?? 'gray' }])
 		]);
 		return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
 	});
-	const canCreate = $derived(
-		canEdit &&
-			normalizedSearch.length > 0 &&
-			isValidTag(normalizedSearch) &&
-			!options.some((option) => option.name === normalizedSearch)
+	const newTag = $derived(
+		canEdit && !options.some((option) => option.name === searchedTag.data) ? searchedTag.data : undefined
 	);
 	const colorOptions = $derived([
 		{ value: 'gray' as const, label: m.project_tags_color_gray() },
@@ -63,14 +77,6 @@
 		{ value: 'red' as const, label: m.project_tags_color_red() },
 		{ value: 'pink' as const, label: m.project_tags_color_pink() }
 	]);
-
-	function normalizeTag(value: string): string {
-		return value.trim().toLowerCase();
-	}
-
-	function isValidTag(value: string): boolean {
-		return value.length > 0 && Array.from(value).length <= 64 && !value.includes(',');
-	}
 
 	function isComposeTag(tag: ProjectTag | undefined): boolean {
 		return tag?.sources.includes('compose') ?? false;
@@ -98,8 +104,8 @@
 	}
 
 	async function toggleTag(name: string, color: ProjectTagColor = 'gray') {
-		const normalized = normalizeTag(name);
-		if (!canEdit || !isValidTag(normalized) || pending) return;
+		const normalized = tagSchema.safeParse(name).data;
+		if (!canEdit || !normalized || pending) return;
 		const existing = tags.find((tag) => tag.name === normalized);
 		if (isComposeTag(existing)) return;
 
@@ -165,11 +171,11 @@
 			<Command.Input bind:value={search} placeholder={m.project_tags_search()} />
 			<Command.List>
 				<Command.Empty>
-					{#if canCreate}
+					{#if newTag}
 						<div class="flex flex-col items-center gap-4 px-4">
 							<p class="leading-snug">
 								{m.project_tags_create_prompt()}<br />
-								<span class="font-medium">“{normalizedSearch}”</span>
+								<span class="font-medium">“{newTag}”</span>
 							</p>
 							<div class="flex items-center gap-2">
 								<Select.Root type="single" bind:value={selectedColor}>
@@ -192,13 +198,15 @@
 									disabled={pending !== null}
 									onclick={(event) => {
 										event.stopPropagation();
-										void toggleTag(normalizedSearch, selectedColor);
+										void toggleTag(newTag, selectedColor);
 									}}
 								>
 									{m.common_create()}
 								</button>
 							</div>
 						</div>
+					{:else if canEdit && searchError}
+						<p class="px-4 text-destructive">{searchError}</p>
 					{:else}
 						{m.common_no_results_found()}
 					{/if}

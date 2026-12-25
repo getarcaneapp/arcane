@@ -10,9 +10,9 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
-		createNamedTemplateSchema,
 		getTemplateEditorValidationState,
 		hasTemplateEditorErrors,
+		namedTemplateSchema,
 		validateTemplateEditorForm
 	} from '#lib/utils/template-editor.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
@@ -32,8 +32,6 @@
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 
-	const formSchema = createNamedTemplateSchema();
-
 	const initialValues = {
 		name: '',
 		description: '',
@@ -41,7 +39,7 @@
 		envContent: ''
 	};
 
-	const form = createForm<typeof formSchema>(formSchema, initialValues);
+	const form = createForm(namedTemplateSchema, initialValues);
 	let inputs = $derived(form.inputs);
 	const hasChanges = $derived(
 		inputs.name.value !== initialValues.name ||
@@ -61,7 +59,7 @@
 			)
 		)
 	);
-	const canCreate = $derived(!!inputs.name.value && !!inputs.composeContent.value && !hasEditorErrors && !saving);
+	const canCreate = $derived(namedTemplateSchema.safeParse(form.data()).success && !hasEditorErrors && !saving);
 
 	async function handleCreate() {
 		const validated = validateTemplateEditorForm(
