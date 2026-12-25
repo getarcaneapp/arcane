@@ -25,7 +25,9 @@
 </script>
 
 <div class={cn('flex flex-col gap-3', fill && 'min-h-0 flex-1')}>
-	{#if liveActivity.type === 'job_run' && liveActivity.latestMessage && liveActivity.latestMessage !== liveActivity.error}
+	{#if
+		liveActivity.type === 'job_run' && liveActivity.latestMessage && liveActivity.latestMessage !== liveActivity.error
+	}
 		<p class="text-sm text-muted-foreground">{liveActivity.latestMessage}</p>
 	{/if}
 	{#if liveActivity.type !== 'job_run'}

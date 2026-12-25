@@ -16,7 +16,14 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ArrowDownIcon, ArrowRightIcon, DownloadIcon, RegistryIcon, ShieldAlertIcon, LayersIcon } from '#lib/icons/index.js';
+	import {
+		ArrowDownIcon,
+		ArrowRightIcon,
+		DownloadIcon,
+		RegistryIcon,
+		ShieldAlertIcon,
+		LayersIcon
+	} from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -45,7 +52,9 @@
 	let adding = $state(false);
 	let selectedPlugin = $state('');
 	const plugins = $derived.by(() => {
-		const installed = data.values.flatMap(({ environment, data: list }) => list.map((plugin) => ({ environment, plugin })));
+		const installed = data.values.flatMap(({ environment, data: list }) =>
+			list.map((plugin) => ({ environment, plugin }))
+		);
 		return [...new Set(installed.map(({ plugin }) => plugin.id))].map((id) => {
 			const copies = installed.filter(({ plugin }) => plugin.id === id);
 			const manager = copies.find(({ environment }) => environment.id === '0')?.plugin;
@@ -236,7 +245,8 @@
 											</p>
 											{#if copies.some((copy) => copy.plugin.permissions.length)}
 												<p class="text-xs wrap-anywhere text-muted-foreground">
-													{m.permissions()} · {[...new Set(copies.flatMap((copy) => copy.plugin.permissions))].join(', ')}
+													{m.permissions()} ·
+													{[...new Set(copies.flatMap((copy) => copy.plugin.permissions))].join(', ')}
 												</p>
 											{/if}
 											<div class="flex flex-wrap items-center gap-2 pt-1">
@@ -262,7 +272,9 @@
 												<ArcaneButton
 													action="base"
 													customLabel={
-														active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })
+														active
+															? m.stop_using_for_sign_in({ name: plugin.name })
+															: m.use_for_sign_in({ name: plugin.name })
 													}
 													disabled={saving}
 													onclick={() => changeProvider(plugin.id, plugin.name, !active)}
@@ -318,7 +330,10 @@
 								{/each}
 							</ul>
 						{:else}
-							<EmptyState icon={LayersIcon} title={data.values.length ? m.no_plugins_installed() : m.common_no_results_found()} />
+							<EmptyState
+								icon={LayersIcon}
+								title={data.values.length ? m.no_plugins_installed() : m.common_no_results_found()}
+							/>
 						{/if}
 					</div>
 				</Tabs.Content>

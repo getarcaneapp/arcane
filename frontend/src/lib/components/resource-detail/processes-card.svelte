@@ -76,7 +76,11 @@
 			onAction={onRefresh}
 		/>
 	{:else if isPending}
-		<div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground" role="status" aria-live="polite">
+		<div
+			class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+			role="status"
+			aria-live="polite"
+		>
 			<Spinner tone="muted" />
 			<span>{m.common_loading()}</span>
 		</div>

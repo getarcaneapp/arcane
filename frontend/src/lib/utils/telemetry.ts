@@ -86,7 +86,8 @@ const initializers: Record<Signal, (resource: Resource) => Promise<void>> = {
 					// The SSE stream never ends, and tracing it would keep the connection open after the app cancels it.
 					ignoreUrls: [/\/api\/telemetry\//, /\/api\/stream(\?|$)/],
 					applyCustomAttributesOnSpan: (span, _request, result) => {
-						if (result instanceof Response || (result instanceof Error && CANCELLED_ERRORS.includes(result.name))) return;
+						if (result instanceof Response || (result instanceof Error && CANCELLED_ERRORS.includes(result.name)))
+							return;
 						span.setAttribute('error.type', result instanceof Error ? result.name : 'Error');
 						span.setStatus({ code: api.SpanStatusCode.ERROR, message: stripUrlQuery(result.message) });
 					}
@@ -155,7 +156,8 @@ const initializers: Record<Signal, (resource: Resource) => Promise<void>> = {
 		});
 		providers.push(provider);
 		const logger = provider.getLogger(SERVICE_NAME);
-		emitErrorLog = (record) => logger.emit({ ...record, severityNumber: api.SeverityNumber.ERROR, severityText: 'ERROR' });
+		emitErrorLog = (record) =>
+			logger.emit({ ...record, severityNumber: api.SeverityNumber.ERROR, severityText: 'ERROR' });
 		window.addEventListener('error', (event) => recordError(event.error ?? event.message, 'window.error'));
 		window.addEventListener('unhandledrejection', (event) => recordError(event.reason, 'window.unhandledrejection'));
 	}
@@ -236,7 +238,8 @@ export function recordError(error: unknown, source: string): void {
 			attributes: {
 				'exception.type': error instanceof Error ? error.name : typeof error,
 				'exception.message': message,
-				'exception.stacktrace': error instanceof Error && error.stack ? stripUrlQuery(error.stack).slice(0, 4_000) : undefined,
+				'exception.stacktrace':
+					error instanceof Error && error.stack ? stripUrlQuery(error.stack).slice(0, 4_000) : undefined,
 				'http.route': route,
 				'error.source': source
 			}

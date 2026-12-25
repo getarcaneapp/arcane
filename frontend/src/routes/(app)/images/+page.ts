@@ -20,7 +20,10 @@ export const load: PageLoad = async ({ parent }) => {
 	void queryClient.prefetchQuery(imageUsageCountsQuery(scope, environments));
 	const result = await tryCatch(
 		Promise.all([
-			queryClient.ensureQueryData({ ...imageListQuery(scope, environments, imageRequestOptions), revalidateIfStale: true }),
+			queryClient.ensureQueryData({
+				...imageListQuery(scope, environments, imageRequestOptions),
+				revalidateIfStale: true
+			}),
 			featureStore.load(environments.map((env) => env.id))
 		])
 	);

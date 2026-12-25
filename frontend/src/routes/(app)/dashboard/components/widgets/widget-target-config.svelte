@@ -47,7 +47,11 @@
 	);
 	const environment = $derived(environments.find((entry) => entry.id === inputs.environmentIds.value[0]));
 
-	async function loadResources(resourceKind: TargetKind, target: EnvironmentRef, term: string): Promise<ResourceItem[]> {
+	async function loadResources(
+		resourceKind: TargetKind,
+		target: EnvironmentRef,
+		term: string
+	): Promise<ResourceItem[]> {
 		const request = { search: term || undefined, pagination: { page: 1, limit: PICKER_LIMIT } };
 		if (resourceKind === 'projects') {
 			const page = await queryClient.fetchQuery(projectListQuery(target.id, [target], request));

@@ -76,12 +76,22 @@
 							{@render stageLabel(entry)}
 						</span>
 						{#if index === stageIndex && result.stageStartedAt}
-							<UpdateAllElapsed class="shrink-0 text-xs font-normal text-muted-foreground" since={result.stageStartedAt} />
+							<UpdateAllElapsed
+								class="shrink-0 text-xs font-normal text-muted-foreground"
+								since={result.stageStartedAt}
+							/>
 						{/if}
 					</li>
 				{/each}
 			</ol>
 		{/if}
 	</div>
-	<UpgradeLogViewer {logs} active={result.status === 'updating'} {expanded} {ontoggle} class="flex-1" contentClass="flex-1" />
+	<UpgradeLogViewer
+		{logs}
+		active={result.status === 'updating'}
+		{expanded}
+		{ontoggle}
+		class="flex-1"
+		contentClass="flex-1"
+	/>
 </div>

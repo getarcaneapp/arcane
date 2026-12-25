@@ -15,7 +15,11 @@ class VolumeWorkspaceService extends BaseAPIService {
 		);
 	}
 
-	async getWorkspaceFile(volumeName: string, relativePath: string, environmentId: string): Promise<WorkspaceFileContent> {
+	async getWorkspaceFile(
+		volumeName: string,
+		relativePath: string,
+		environmentId: string
+	): Promise<WorkspaceFileContent> {
 		return this.handleResponse(
 			this.api.get(`/agents/${environmentId}/volumes/${volumeName}/workspace/file`, {
 				cache: 'no-store',

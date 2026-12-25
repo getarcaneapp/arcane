@@ -41,7 +41,10 @@
 
 	const upgradeCheckEnvironments = $derived(
 		environmentStore.available.filter(
-			(env) => shouldLoadEnvironment(env) && hasPermission('environments:update', env.id) && hasPermission('system:read', env.id)
+			(env) =>
+				shouldLoadEnvironment(env) &&
+				hasPermission('environments:update', env.id) &&
+				hasPermission('system:read', env.id)
 		)
 	);
 
@@ -78,7 +81,8 @@
 	});
 
 	const shouldShowUpgrade = $derived(
-		canUpgradePermission && (debug || (versionInfo.updateAvailable && !!upgradeCheck?.canUpgrade && !upgradeCheck.error))
+		canUpgradePermission &&
+			(debug || (versionInfo.updateAvailable && !!upgradeCheck?.canUpgrade && !upgradeCheck.error))
 	);
 
 	const upgradeButtonText = $derived.by(() => {

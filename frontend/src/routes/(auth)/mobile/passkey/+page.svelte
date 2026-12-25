@@ -164,7 +164,9 @@
 			</div>
 		{:else if status === 'returning'}
 			<div class="flex min-h-64 flex-col items-center justify-center text-center">
-				<div class="flex size-14 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
+				<div
+					class="flex size-14 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary"
+				>
 					<SuccessIcon class="size-7" />
 				</div>
 				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold tracking-tight">

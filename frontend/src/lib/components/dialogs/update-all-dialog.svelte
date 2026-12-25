@@ -285,7 +285,11 @@
 	const checkingManager = $derived(checkManager && (managerCheck.isPending || managerCheck.isFetching));
 	const managerUpdatesManually = $derived(
 		!debugDemo &&
-			(!checkManager || checkingManager || managerCheck.isError || !managerCheck.data?.canUpgrade || managerCheck.data.error)
+			(!checkManager ||
+				checkingManager ||
+				managerCheck.isError ||
+				!managerCheck.data?.canUpgrade ||
+				managerCheck.data.error)
 	);
 	const managerMessage = $derived.by(() => {
 		if (localDockerDisabled) return m.manager_update_manually();
@@ -310,7 +314,9 @@
 	const failedPlanEnvironments = $derived(
 		versionQueries.failedIndices
 			.map((index) => onlineEnvironments[index])
-			.filter((env): env is NonNullable<typeof env> => !!env && (env.id !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
+			.filter(
+				(env): env is NonNullable<typeof env> => !!env && (env.id !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually)
+			)
 	);
 
 	const results = $derived(job?.results ?? []);
@@ -416,7 +422,9 @@
 			row.percent = percent;
 			const manager = row.environmentId === MANAGER_ENVIRONMENT_ID;
 			const message =
-				stage === 'reconnecting' && manager ? m.environments_update_all_stage_manager_restart() : upgradeStageLabels[stage]();
+				stage === 'reconnecting' && manager
+					? m.environments_update_all_stage_manager_restart()
+					: upgradeStageLabels[stage]();
 			let context = '';
 			if (stage === 'checking') context = ` version=${row.fromVersion}`;
 			const repository = manager ? 'arcane' : 'arcane-agent';
@@ -499,7 +507,10 @@
 			const level = entry.error ? 'ERROR' : 'INFO';
 			const outcome = upgradeStatusDisplay[entry.outcome].label();
 			const detail = entry.error ? ` error=${JSON.stringify(entry.error)}` : '';
-			row.logs = [...(row.logs ?? []), `time=${nowInstantString()} level=${level} msg=${JSON.stringify(outcome)}${detail}`];
+			row.logs = [
+				...(row.logs ?? []),
+				`time=${nowInstantString()} level=${level} msg=${JSON.stringify(outcome)}${detail}`
+			];
 			return true;
 		};
 		const parallelAgents = Number(settingsStore.current?.upgradeMaxParallelAgents) || 4;
@@ -553,7 +564,9 @@
 						onclick={() => (foldToggles = { ...foldToggles, plan: !planOpen })}
 					>
 						<span class="font-medium">{m.all_environments_count({ count: planEnvironments.length })}</span>
-						<ArrowRightIcon class={cn('ml-auto size-3.5 text-muted-foreground transition-transform', planOpen && 'rotate-90')} />
+						<ArrowRightIcon
+							class={cn('ml-auto size-3.5 text-muted-foreground transition-transform', planOpen && 'rotate-90')}
+						/>
 					</button>
 					{#if planOpen}
 						<div class="max-h-56 overflow-y-auto px-6 pb-1" transition:slide={{ duration: 200 }}>
@@ -571,7 +584,9 @@
 												<span class="flex items-center gap-1.5">
 													<span class="truncate">{env.name}</span>
 													{#if env.id === MANAGER_ENVIRONMENT_ID}
-														<span class="shrink-0 rounded-xl border px-1 text-3xs text-muted-foreground">{m.manager()}</span>
+														<span class="shrink-0 rounded-xl border px-1 text-3xs text-muted-foreground">
+															{m.manager()}
+														</span>
 													{/if}
 												</span>
 											</td>
@@ -602,7 +617,9 @@
 			{/if}
 
 			{#if failedPlanEnvironments.length > 0 && !debugDemo}
-				<div class="flex items-center justify-between gap-3 border-t border-border/60 px-6 py-3 text-sm text-destructive">
+				<div
+					class="flex items-center justify-between gap-3 border-t border-border/60 px-6 py-3 text-sm text-destructive"
+				>
 					<div class="flex min-w-0 items-center gap-2">
 						<AlertIcon class="size-4 shrink-0" />
 						<span class="truncate">
@@ -703,7 +720,9 @@
 			</div>
 
 			{#if totalCount > 0}
-				<div class={cn('flex min-h-0 flex-col border-t border-border/60 md:flex-row', logsExpanded ? 'h-dvh' : 'h-148')}>
+				<div
+					class={cn('flex min-h-0 flex-col border-t border-border/60 md:flex-row', logsExpanded ? 'h-dvh' : 'h-148')}
+				>
 					<!-- Native scroller: ScrollArea's percentage-height viewport resolves to auto
 					     under a max-height-only parent, so it never clips (#3655). -->
 					<div

@@ -121,7 +121,11 @@
 		</div>
 	</section>
 
-	<BuildConfigSection title={m.build_options()} description={m.build_options_description()} bind:open={showBuildOptions}>
+	<BuildConfigSection
+		title={m.build_options()}
+		description={m.build_options_description()}
+		bind:open={showBuildOptions}
+	>
 		<div class="grid gap-4 sm:grid-cols-2">
 			<FormInput
 				label={m.dockerfile()}

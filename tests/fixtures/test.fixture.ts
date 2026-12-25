@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+
 import {
 	chromium,
 	type Browser,
@@ -12,6 +13,7 @@ import {
 } from 'playwright';
 import { expect } from 'playwright/test';
 import { afterAll, inject, test as base } from 'vite-plus/test';
+
 import { baseURL, reportDirectory } from '../utils/report';
 
 declare module 'vite-plus/test' {
@@ -42,9 +44,7 @@ type TestFixtures = {
 
 function pageErrorMatches(error: PageErrorRecord, matcher: string | RegExp): boolean {
 	const value = `${error.name}: ${error.message}`;
-	return typeof matcher === 'string'
-		? value.includes(matcher)
-		: new RegExp(matcher.source, matcher.flags).test(value);
+	return typeof matcher === 'string' ? value.includes(matcher) : new RegExp(matcher.source, matcher.flags).test(value);
 }
 
 export function installPageErrorCollector(page: Page) {
@@ -166,9 +166,7 @@ export const test = base.extend<TestFixtures>({
 							for (const argument of message.args()) {
 								try {
 									const details = await argument.evaluate((value) =>
-										value instanceof Error
-											? { name: value.name, message: value.message, stack: value.stack }
-											: null
+										value instanceof Error ? { name: value.name, message: value.message, stack: value.stack } : null
 									);
 									if (details) diagnostics.push(JSON.stringify(details));
 								} catch {
@@ -224,13 +222,4 @@ export const test = base.extend<TestFixtures>({
 });
 
 export { expect };
-export type {
-	APIResponse,
-	Browser,
-	BrowserContext,
-	Locator,
-	Page,
-	Request,
-	Response,
-	Route
-} from 'playwright';
+export type { APIResponse, Browser, BrowserContext, Locator, Page, Request, Response, Route } from 'playwright';

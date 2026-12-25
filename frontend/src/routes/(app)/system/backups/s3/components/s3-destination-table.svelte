@@ -150,7 +150,13 @@
 	</RowActionsMenu>
 {/snippet}
 
-{#snippet MobileCard({ item, mobileFieldVisibility }: { item: S3Destination; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet MobileCard({
+	item,
+	mobileFieldVisibility
+}: {
+	item: S3Destination;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: AgentIcon, variant: 'blue' }}

@@ -48,9 +48,19 @@
 	const loading = $state({ play: false, down: false, generate: false });
 
 	type PickerItem = { value: string; label: string; hint?: string };
-	type EnvironmentSelection = { environmentId: string; networks: string[]; generateNames: string[]; resultLines: string[] };
+	type EnvironmentSelection = {
+		environmentId: string;
+		networks: string[];
+		generateNames: string[];
+		resultLines: string[];
+	};
 
-	let storedSelection = $state<EnvironmentSelection>({ environmentId: '', networks: [], generateNames: [], resultLines: [] });
+	let storedSelection = $state<EnvironmentSelection>({
+		environmentId: '',
+		networks: [],
+		generateNames: [],
+		resultLines: []
+	});
 	const selection = $derived.by<EnvironmentSelection>(() => {
 		if (storedSelection.environmentId === environmentId) {
 			return storedSelection;
@@ -144,7 +154,9 @@
 				action: async (checkboxStates) => {
 					loading.down = true;
 					await handleApiResultWithCallbacks({
-						result: await tryCatch(podmanService.kubeDown({ yaml: downYaml, force: checkboxStates['force'] === true }, targetId)),
+						result: await tryCatch(
+							podmanService.kubeDown({ yaml: downYaml, force: checkboxStates['force'] === true }, targetId)
+						),
 						message: m.podman_kube_down_failed(),
 						setLoadingState: (value) => (loading.down = value),
 						onSuccess: async (report) => {
@@ -152,7 +164,9 @@
 							await invalidatePods(targetId);
 							if (targetId !== environmentId) return;
 							updateSelection({
-								resultLines: (report.rmReport ?? []).map((pod) => m.podman_kube_pod_removed({ id: pod.id.slice(0, 12) }))
+								resultLines: (report.rmReport ?? []).map((pod) =>
+									m.podman_kube_pod_removed({ id: pod.id.slice(0, 12) })
+								)
 							});
 						}
 					});

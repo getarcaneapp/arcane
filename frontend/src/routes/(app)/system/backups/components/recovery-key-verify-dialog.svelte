@@ -4,7 +4,14 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { AlertIcon, CloudStorageIcon, InfoIcon, ShieldCheckIcon, ShieldXIcon, VolumesIcon } from '#lib/icons/index.js';
+	import {
+		AlertIcon,
+		CloudStorageIcon,
+		InfoIcon,
+		ShieldCheckIcon,
+		ShieldXIcon,
+		VolumesIcon
+	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import type { RecoveryKeyCheckStatus, SystemBackupRecoveryKeyCheck } from '#lib/types/backup.js';

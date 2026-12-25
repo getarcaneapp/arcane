@@ -97,7 +97,9 @@ function unsupportedProviderFields(provider: 'local' | 'depot', request: ImageBu
 		.map(([field]) => field);
 	if (unsupported.length === 0) return null;
 	const fields = unsupported.sort().join(', ');
-	return provider === 'local' ? m.build_provider_unsupported_local({ fields }) : m.build_provider_unsupported_depot({ fields });
+	return provider === 'local'
+		? m.build_provider_unsupported_local({ fields })
+		: m.build_provider_unsupported_depot({ fields });
 }
 
 export function createBuildRequest(

@@ -208,13 +208,18 @@
 									<p class="text-sm break-words text-muted-foreground">{firstLine(plugin.description)}</p>
 								{/if}
 								<p class="text-xs break-all text-muted-foreground">
-									{[plugin.author, sources.find((r) => r.url === plugin.registryUrl)?.name || plugin.registryUrl || m.local()]
+									{[
+										plugin.author,
+										sources.find((r) => r.url === plugin.registryUrl)?.name || plugin.registryUrl || m.local()
+									]
 										.filter(Boolean)
 										.join(' · ')}
 								</p>
 							</div>
 							{#if plugin.unsupportedPlatform}
-								<p class="text-sm text-warning">{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}</p>
+								<p class="text-sm text-warning">
+									{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}
+								</p>
 							{:else}
 								<ArcaneButton
 									action={active ? 'sync' : 'base'}

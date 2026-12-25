@@ -1,7 +1,11 @@
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
-import { joinWorkspaceFilePath, validateWorkspaceFileName, workspaceFileParentPath } from '#lib/utils/workspace-files.js';
+import {
+	joinWorkspaceFilePath,
+	validateWorkspaceFileName,
+	workspaceFileParentPath
+} from '#lib/utils/workspace-files.js';
 
 const reservedRootNames = new Set([
 	'.env',
@@ -37,7 +41,11 @@ function isReservedProjectFileName(name: string, composeFileName = 'compose.yaml
 	return lower === composeFileName.toLowerCase() || reservedRootNames.has(lower);
 }
 
-function requireValidProjectWorkspaceFileName(name: string, parentPath: string, composeFileName: string): string | null {
+function requireValidProjectWorkspaceFileName(
+	name: string,
+	parentPath: string,
+	composeFileName: string
+): string | null {
 	const normalized = validateProjectWorkspaceFileName(name, parentPath, composeFileName);
 	if (!normalized) toast.error(m.workspace_file_invalid_name());
 	return normalized;

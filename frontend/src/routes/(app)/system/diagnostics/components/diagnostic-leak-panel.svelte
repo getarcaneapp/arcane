@@ -84,7 +84,9 @@
 		<div
 			class={cn(
 				'rounded-lg border px-3 py-2 text-sm',
-				hasScan && count > 0 ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-border/70 bg-card/10'
+				hasScan && count > 0
+					? 'border-destructive/40 bg-destructive/10 text-destructive'
+					: 'border-border/70 bg-card/10'
 			)}
 		>
 			{#if !hasScan}

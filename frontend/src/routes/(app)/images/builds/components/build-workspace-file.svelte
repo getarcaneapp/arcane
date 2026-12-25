@@ -4,7 +4,11 @@
 	import { FileTextIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { bytes } from '#lib/utils/formatting.js';
-	import { workspaceFileBasename, workspaceFileLanguage, workspaceReadOnlyMessage } from '#lib/utils/workspace-files.js';
+	import {
+		workspaceFileBasename,
+		workspaceFileLanguage,
+		workspaceReadOnlyMessage
+	} from '#lib/utils/workspace-files.js';
 
 	import type { BuildWorkspaceDraft } from '../build-workspace-draft.svelte';
 

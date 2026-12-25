@@ -10,7 +10,9 @@ export const load: PageLoad = async ({ parent }) => {
 	const scope = environmentStore.shownKey;
 	const webhookRequestOptions: SearchPaginationSortRequest = { pagination: { page: 1, limit: 20 } };
 
-	const webhooks = await queryClient.query(webhookListQuery(scope, readableEnvironments('webhooks:list'), webhookRequestOptions));
+	const webhooks = await queryClient.query(
+		webhookListQuery(scope, readableEnvironments('webhooks:list'), webhookRequestOptions)
+	);
 
 	return {
 		webhooks,

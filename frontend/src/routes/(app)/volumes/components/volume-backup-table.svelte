@@ -5,7 +5,11 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import {
+		backupRunCardFields,
+		backupRunColumns,
+		backupRunMobileFields
+	} from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
@@ -103,7 +107,9 @@
 	const s3Destinations = $derived<S3Destination[]>(
 		canBackupVolume && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
 	);
-	const s3DestinationsError = $derived(s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null);
+	const s3DestinationsError = $derived(
+		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	);
 	let showBackupPolicy = $state(false);
 	let policySession = $state(0);
 	let editingBackupPolicyId = $state<string | undefined>();
@@ -166,7 +172,8 @@
 		(activity) => {
 			const action = activity.metadata?.['action'];
 			return (
-				((action === 'create_volume_backup' || action === 'scheduled_volume_backup') && activity.resourceName === volumeName) ||
+				((action === 'create_volume_backup' || action === 'scheduled_volume_backup') &&
+					activity.resourceName === volumeName) ||
 				(action === 'run_system_volume_backups' &&
 					Array.isArray(activity.metadata?.['volumeNames']) &&
 					activity.metadata['volumeNames'].includes(volumeName))
@@ -511,7 +518,11 @@
 {/snippet}
 
 {#snippet BackupsEmptyState()}
-	<EmptyState icon={BackupIcon} title={m.system_backups_empty_title()} description={m.volume_backups_empty_description()} />
+	<EmptyState
+		icon={BackupIcon}
+		title={m.system_backups_empty_title()}
+		description={m.volume_backups_empty_description()}
+	/>
 {/snippet}
 
 {#snippet BackupsLoadingState()}
@@ -770,7 +781,9 @@
 			defaultSchedule="0 2 * * *"
 			showStopContainers
 			destinations={canListS3Destinations && !s3DestinationsError ? s3Destinations : undefined}
-			updatePolicies={async (policies) => (await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies}
+			updatePolicies={async (policies) =>
+				(await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies
+			}
 			messages={{
 				saved: m.volume_backup_policy_saved(),
 				saveFailed: m.volume_backup_policy_save_failed(),

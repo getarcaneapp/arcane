@@ -19,8 +19,16 @@
 		onExpandedChange: (open: boolean) => void;
 	}
 
-	let { displayLog, mobile, type, showTimestamps, showParsedJson, showStreamLabels, expanded, onExpandedChange }: Props =
-		$props();
+	let {
+		displayLog,
+		mobile,
+		type,
+		showTimestamps,
+		showParsedJson,
+		showStreamLabels,
+		expanded,
+		onExpandedChange
+	}: Props = $props();
 
 	const SERVICE_COLORS = [
 		'text-cyan',

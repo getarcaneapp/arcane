@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '../fixtures/test.fixture';
-import { createTestApiKeys, deleteTestApiKeys, waitForDialogReady } from '../utils/playwright.util';
 import { fetchApiKeysWithRetry } from '../utils/fetch.util';
+import { createTestApiKeys, deleteTestApiKeys, waitForDialogReady } from '../utils/playwright.util';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 
 test.describe('API keys', () => {
@@ -21,9 +21,7 @@ test.describe('API keys', () => {
 			await expect
 				.poll(
 					async () =>
-						(await fetchApiKeysWithRetry(page)).data.filter((key) =>
-							key.name.startsWith('test-api-key-')
-						).length
+						(await fetchApiKeysWithRetry(page)).data.filter((key) => key.name.startsWith('test-api-key-')).length
 				)
 				.toBe(0);
 		});
@@ -55,18 +53,13 @@ test.describe('API keys', () => {
 			await descInput.fill('E2E test API key');
 
 			// Select at least one permission (form requires min 1)
-			await createDialog
-				.getByPlaceholder('Filter permissions…', { exact: true })
-				.fill('containers:list');
+			await createDialog.getByPlaceholder('Filter permissions…', { exact: true }).fill('containers:list');
 			await createDialog.getByRole('checkbox', { name: 'Select all' }).check();
 
 			await createDialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
 
 			await expect(
-				page
-					.getByRole('region', { name: 'Notifications alt+T', exact: true })
-					.getByRole('listitem')
-					.first()
+				page.getByRole('region', { name: 'Notifications alt+T', exact: true }).getByRole('listitem').first()
 			).toBeVisible({ timeout: 10000 });
 
 			await expect(page.getByText('API Key Created')).toBeVisible();
@@ -80,9 +73,7 @@ test.describe('API keys', () => {
 
 			await page.getByRole('button', { name: 'Done' }).click();
 
-			await expect(
-				page.getByRole('row').filter({ has: page.getByText(apiKeyName, { exact: true }) })
-			).toBeVisible();
+			await expect(page.getByRole('row').filter({ has: page.getByText(apiKeyName, { exact: true }) })).toBeVisible();
 		});
 
 		test('should delete an API key', async ({ page }) => {
@@ -95,9 +86,7 @@ test.describe('API keys', () => {
 			await createDialog.getByLabel('Name', { exact: true }).fill(apiKeyName);
 
 			// Select at least one permission (form requires min 1)
-			await createDialog
-				.getByPlaceholder('Filter permissions…', { exact: true })
-				.fill('containers:list');
+			await createDialog.getByPlaceholder('Filter permissions…', { exact: true }).fill('containers:list');
 			await createDialog.getByRole('checkbox', { name: 'Select all' }).check();
 
 			await createDialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
@@ -108,22 +97,18 @@ test.describe('API keys', () => {
 
 			await expect(createdDialog).toBeHidden();
 
-			const keyRow = page
-				.getByRole('row')
-				.filter({ has: page.getByText(apiKeyName, { exact: true }) });
+			const keyRow = page.getByRole('row').filter({ has: page.getByText(apiKeyName, { exact: true }) });
 			await expect(keyRow).toBeVisible();
 
 			const menu = await openRowActionsMenu(page, keyRow);
 			await menu.getByRole('menuitem', { name: 'Delete' }).click();
 
-			await expect(
-				page.getByRole('heading', { name: `Delete API Key "${apiKeyName}"?`, exact: true })
-			).toBeVisible();
+			await expect(page.getByRole('heading', { name: `Delete API Key "${apiKeyName}"?`, exact: true })).toBeVisible();
 			await page.getByRole('button', { name: 'Delete', exact: true }).click();
 
-			await expect(
-				page.getByText(`API key "${apiKeyName}" deleted successfully`, { exact: true })
-			).toBeVisible({ timeout: 10000 });
+			await expect(page.getByText(`API key "${apiKeyName}" deleted successfully`, { exact: true })).toBeVisible({
+				timeout: 10000
+			});
 
 			await expect(keyRow).toBeHidden();
 		});
@@ -148,9 +133,7 @@ test.describe('API keys', () => {
 
 			await removeSelectedBtn.click();
 
-			await expect(
-				page.getByRole('heading', { name: 'Delete 2 API Key(s)?', exact: true })
-			).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Delete 2 API Key(s)?', exact: true })).toBeVisible();
 
 			await page.getByRole('button', { name: 'Cancel' }).click();
 		});
@@ -201,9 +184,7 @@ test.describe('Environment settings pages', () => {
 
 	test('shows automation settings without job status', async ({ page }) => {
 		await page.goto('/settings/automations?env=0');
-		await expect(
-			page.getByRole('switch', { name: 'Image Update Watcher', exact: true })
-		).toBeVisible();
+		await expect(page.getByRole('switch', { name: 'Image Update Watcher', exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Run Now' })).toHaveCount(0);
 
 		await page
@@ -219,8 +200,7 @@ test.describe('Notifications', () => {
 	test.describe('Notification settings', () => {
 		const notificationsPanel = (page: Page) => page.locator('main');
 
-		const providerPanel = (page: Page) =>
-			page.getByRole('tabpanel').filter({ visible: true }).last();
+		const providerPanel = (page: Page) => page.getByRole('tabpanel').filter({ visible: true }).last();
 
 		const openProviderTab = async (page: Page, name: string) => {
 			const tab = page.getByRole('tab', { name });
@@ -232,9 +212,7 @@ test.describe('Notifications', () => {
 
 		// The email provider also has a template preview menu, so pick the test menu by its label.
 		const testMenuTrigger = (page: Page) =>
-			providerPanel(page)
-				.locator('[data-dropdown-menu-trigger]')
-				.filter({ hasText: 'Test Provider' });
+			providerPanel(page).locator('[data-dropdown-menu-trigger]').filter({ hasText: 'Test Provider' });
 
 		const enableCurrentProvider = async (page: Page) => {
 			const panel = providerPanel(page);
@@ -278,9 +256,7 @@ test.describe('Notifications', () => {
 			const savedProviders: string[] = [];
 			// Saved settings are kept in memory and served back on GET so that a
 			// reload round-trips them through the form like the real backend would.
-			const persistedSettings: Array<Record<string, unknown>> = [
-				...(options.initialSettings ?? [])
-			];
+			const persistedSettings: Array<Record<string, unknown>> = [...(options.initialSettings ?? [])];
 			const savedPayloads: Array<Record<string, unknown>> = [];
 
 			await page.route('**/api/notifications/settings', async (route) => {
@@ -342,10 +318,7 @@ test.describe('Notifications', () => {
 			return {
 				getErrorCheck: () => {
 					const stateUnsafe = observedErrors.filter((e) => e.includes('state_unsafe_mutation'));
-					expect(
-						stateUnsafe,
-						`Unexpected state_unsafe_mutation errors: ${stateUnsafe.join('\n')}`
-					).toHaveLength(0);
+					expect(stateUnsafe, `Unexpected state_unsafe_mutation errors: ${stateUnsafe.join('\n')}`).toHaveLength(0);
 				},
 				wasTestEndpointCalled: () => testEndpointCalled,
 				wasSaveEndpointCalled: () => saveEndpointCalled,
@@ -373,8 +346,7 @@ test.describe('Notifications', () => {
 			}
 		});
 
-		const telegramChatIds = (payload: Record<string, unknown>) =>
-			(payload.config as { chatIds: string[] }).chatIds;
+		const telegramChatIds = (payload: Record<string, unknown>) => (payload.config as { chatIds: string[] }).chatIds;
 
 		const telegramRow = (page: Page, index: number) => ({
 			chatId: page.locator(`#telegram-chat-id-${index}`),
@@ -382,13 +354,9 @@ test.describe('Notifications', () => {
 		});
 
 		test('saves only changed providers and retains failed providers as dirty', async ({ page }) => {
-			const { getAttemptedProviders, getSavedProviders } = await setupNotificationTest(
-				page,
-				'discord',
-				{
-					failProviders: new Set(['email'])
-				}
-			);
+			const { getAttemptedProviders, getSavedProviders } = await setupNotificationTest(page, 'discord', {
+				failProviders: new Set(['email'])
+			});
 
 			await openProviderTab(page, 'Discord');
 			await enableCurrentProvider(page);
@@ -415,9 +383,7 @@ test.describe('Notifications', () => {
 			await expect.poll(getAttemptedProviders).toEqual(['email', 'discord', 'email']);
 		});
 
-		test('should allow testing email notifications without state_unsafe_mutation errors', async ({
-			page
-		}) => {
+		test('should allow testing email notifications without state_unsafe_mutation errors', async ({ page }) => {
 			const { getErrorCheck, wasTestEndpointCalled } = await setupNotificationTest(page, 'email');
 
 			await openProviderTab(page, 'Email');
@@ -478,18 +444,13 @@ test.describe('Notifications', () => {
 		});
 
 		test('should allow testing telegram notifications', async ({ page }) => {
-			const { getErrorCheck, wasTestEndpointCalled } = await setupNotificationTest(
-				page,
-				'telegram'
-			);
+			const { getErrorCheck, wasTestEndpointCalled } = await setupNotificationTest(page, 'telegram');
 
 			await openProviderTab(page, 'Telegram');
 			await enableCurrentProvider(page);
 
 			// Telegram fields (placeholders are hardcoded in component)
-			await page
-				.getByPlaceholder('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')
-				.fill('123456:TEST-TOKEN');
+			await page.getByPlaceholder('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11').fill('123456:TEST-TOKEN');
 			await telegramRow(page, 0).chatId.fill('123456789');
 
 			await openTestMenu(page);
@@ -503,13 +464,9 @@ test.describe('Notifications', () => {
 		});
 
 		test('loads, edits and saves telegram topic destinations', async ({ page }) => {
-			const { getSavedPayloads, wasSaveEndpointCalled } = await setupNotificationTest(
-				page,
-				'telegram',
-				{
-					initialSettings: [telegramSettings(['@channel', '-1001234567890:42'])]
-				}
-			);
+			const { getSavedPayloads, wasSaveEndpointCalled } = await setupNotificationTest(page, 'telegram', {
+				initialSettings: [telegramSettings(['@channel', '-1001234567890:42'])]
+			});
 
 			await openProviderTab(page, 'Telegram');
 			const saveButton = notificationsPanel(page).getByRole('button', {
@@ -533,9 +490,7 @@ test.describe('Notifications', () => {
 			await expect(saveButton).toBeEnabled();
 
 			// The redacted bot token stays blank and does not block saving.
-			await expect(page.getByPlaceholder('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')).toHaveValue(
-				''
-			);
+			await expect(page.getByPlaceholder('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')).toHaveValue('');
 			await saveButton.click();
 			await expect.poll(wasSaveEndpointCalled).toBe(true);
 			expect(telegramChatIds(getSavedPayloads()[0])).toEqual([
@@ -564,24 +519,15 @@ test.describe('Notifications', () => {
 			await expect(telegramRow(page, 1).topicId).toHaveValue('7');
 			await saveButton.click();
 			await expect.poll(() => getSavedPayloads().length).toBe(2);
-			expect(telegramChatIds(getSavedPayloads()[1])).toEqual([
-				'@channel',
-				'-1001234567890:7',
-				'123456789'
-			]);
+			expect(telegramChatIds(getSavedPayloads()[1])).toEqual(['@channel', '-1001234567890:7', '123456789']);
 		});
 
 		test('rejects invalid telegram destinations before saving or testing', async ({ page }) => {
-			const { wasSaveEndpointCalled, wasTestEndpointCalled } = await setupNotificationTest(
-				page,
-				'telegram'
-			);
+			const { wasSaveEndpointCalled, wasTestEndpointCalled } = await setupNotificationTest(page, 'telegram');
 
 			await openProviderTab(page, 'Telegram');
 			await enableCurrentProvider(page);
-			await page
-				.getByPlaceholder('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')
-				.fill('123456:TEST-TOKEN');
+			await page.getByPlaceholder('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11').fill('123456:TEST-TOKEN');
 
 			const saveButton = notificationsPanel(page).getByRole('button', {
 				name: 'Save',
@@ -618,9 +564,7 @@ test.describe('Notifications', () => {
 			await openProviderTab(page, 'Generic');
 			await enableCurrentProvider(page);
 
-			await page
-				.getByPlaceholder('https://example.com/webhook')
-				.fill('https://example.com/webhook');
+			await page.getByPlaceholder('https://example.com/webhook').fill('https://example.com/webhook');
 
 			await openTestMenu(page);
 			await page.getByRole('menuitem', { name: 'Simple', exact: true }).click();
@@ -638,9 +582,7 @@ test.describe('Notifications', () => {
 			await openProviderTab(page, 'Generic');
 			await enableCurrentProvider(page);
 
-			await page
-				.getByPlaceholder('https://example.com/webhook')
-				.fill('https://example.com/webhook');
+			await page.getByPlaceholder('https://example.com/webhook').fill('https://example.com/webhook');
 
 			const template = '{"receiveIdType":"chat_id","msgType":"text","text":"{{.message}}"}';
 			await page.locator('#generic-payload-template').fill(template);

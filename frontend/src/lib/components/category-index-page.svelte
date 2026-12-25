@@ -121,7 +121,9 @@
 							</span>
 							<span class="min-w-0 flex-1">
 								<span class="block truncate text-sm font-semibold">{category.title}</span>
-								<span class="mt-0.5 line-clamp-2 text-xs-plus leading-5 text-muted-foreground">{category.description}</span>
+								<span class="mt-0.5 line-clamp-2 text-xs-plus leading-5 text-muted-foreground">
+									{category.description}
+								</span>
 							</span>
 							<ArrowRightIcon class="size-4 shrink-0 text-muted-foreground" />
 						</a>
@@ -173,7 +175,13 @@
 										</p>
 									</div>
 								</div>
-								<ArcaneButton action="base" tone="outline" href={result.href} class="shrink-0" customLabel={goToPageLabel} />
+								<ArcaneButton
+									action="base"
+									tone="outline"
+									href={result.href}
+									class="shrink-0"
+									customLabel={goToPageLabel}
+								/>
 							</div>
 
 							{#if result.matchingItems && result.matchingItems.length > 0}

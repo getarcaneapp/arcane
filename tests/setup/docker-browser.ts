@@ -1,9 +1,11 @@
-import { expect } from 'playwright/test';
-import type { TestProject } from 'vite-plus/test/node';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { expect } from 'playwright/test';
+import type { TestProject } from 'vite-plus/test/node';
+
 import { baseURL, reportDirectory } from '../utils/report';
 
 export default async function dockerBrowserSetup(project: TestProject) {
@@ -14,8 +16,7 @@ export default async function dockerBrowserSetup(project: TestProject) {
 	)
 		return;
 	const version = createRequire(import.meta.url)('playwright/package.json').version as string;
-	const imageRepository =
-		process.env.PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY || 'mcr.microsoft.com/playwright';
+	const imageRepository = process.env.PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY || 'mcr.microsoft.com/playwright';
 	const name = `arcane-e2e-browser-${process.pid}-${Date.now()}`;
 	let created = false;
 	const cleanup = () => {
@@ -28,8 +29,7 @@ export default async function dockerBrowserSetup(project: TestProject) {
 					maxBuffer: 4 * 1024 * 1024
 				});
 				writeFileSync(path.join(directory, 'logs.txt'), `${logs.stdout ?? ''}${logs.stderr ?? ''}`);
-				if (logs.error || logs.status !== 0)
-					throw new Error(`Capture browser logs: ${logs.error ?? logs.stderr}`);
+				if (logs.error || logs.status !== 0) throw new Error(`Capture browser logs: ${logs.error ?? logs.stderr}`);
 				writeFileSync(
 					path.join(directory, 'state.json'),
 					execFileSync('docker', ['inspect', '--format', '{{json .State}}', name], {

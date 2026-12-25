@@ -36,7 +36,10 @@
 				isSubmitting = value;
 			},
 			async onSuccess(data) {
-				toast.success(m.containers_kill_success({ name: containerName }), activityToastOptions(extractActivityId(data)));
+				toast.success(
+					m.containers_kill_success({ name: containerName }),
+					activityToastOptions(extractActivityId(data))
+				);
 				open = false;
 				await onComplete?.();
 			}

@@ -77,12 +77,14 @@
 
 	function handleShellChange(shell: string) {
 		selectedShell = shell;
-		if (shellKey) void saveUserPreferences({ terminalShells: withSavedChoice(preferences.terminalShells, shellKey, shell) });
+		if (shellKey)
+			void saveUserPreferences({ terminalShells: withSavedChoice(preferences.terminalShells, shellKey, shell) });
 	}
 
 	function handleUserChange(user: string) {
 		selectedUser = user;
-		if (shellKey) void saveUserPreferences({ terminalUsers: withSavedChoice(preferences.terminalUsers, shellKey, user) });
+		if (shellKey)
+			void saveUserPreferences({ terminalUsers: withSavedChoice(preferences.terminalUsers, shellKey, user) });
 	}
 
 	function handleReconnect() {
@@ -105,7 +107,9 @@
 					{#if isConnected}
 						<div class="flex items-center gap-2">
 							<div class="size-2 animate-pulse rounded-full bg-success"></div>
-							<span class="text-xs font-semibold text-success sm:text-sm">{attachMode ? m.attached() : m.common_live()}</span>
+							<span class="text-xs font-semibold text-success sm:text-sm">
+								{attachMode ? m.attached() : m.common_live()}
+							</span>
 						</div>
 					{/if}
 				</div>

@@ -4,4 +4,5 @@ export type DropdownMenuContext = {
 	close: () => void;
 };
 
-export const [getDropdownMenuContext, setDropdownMenuContext, hasDropdownMenuContext] = createContext<DropdownMenuContext>();
+export const [getDropdownMenuContext, setDropdownMenuContext, hasDropdownMenuContext] =
+	createContext<DropdownMenuContext>();

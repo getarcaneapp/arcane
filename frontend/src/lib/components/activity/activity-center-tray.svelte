@@ -29,9 +29,13 @@
 
 	let showAll = $state(false);
 
-	const running = $derived(activityStore.allGroups.filter((group) => isActiveActivityStatus(activityGroupStatus(group))));
+	const running = $derived(
+		activityStore.allGroups.filter((group) => isActiveActivityStatus(activityGroupStatus(group)))
+	);
 	const recent = $derived(
-		activityStore.allGroups.filter((group) => !isActiveActivityStatus(activityGroupStatus(group))).slice(0, RECENT_LIMIT)
+		activityStore.allGroups
+			.filter((group) => !isActiveActivityStatus(activityGroupStatus(group)))
+			.slice(0, RECENT_LIMIT)
 	);
 
 	function viewAll() {

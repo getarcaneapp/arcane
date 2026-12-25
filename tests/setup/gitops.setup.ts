@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import { expect } from 'playwright/test';
 import type { TestProject } from 'vite-plus/test/node';
+
 import { authStateFile, baseURL } from '../utils/report';
 
 export default async function gitopsSetup(project: TestProject) {
@@ -14,9 +15,7 @@ export default async function gitopsSetup(project: TestProject) {
 		});
 		expect(response.status(), await response.text()).toBe(204);
 		await page.goto('/projects');
-		await expect(
-			page.getByRole('link', { name: 'gitops-test-project', exact: true })
-		).toBeVisible();
+		await expect(page.getByRole('link', { name: 'gitops-test-project', exact: true })).toBeVisible();
 	} finally {
 		await browser.close();
 	}

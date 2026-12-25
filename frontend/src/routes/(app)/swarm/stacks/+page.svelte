@@ -25,7 +25,9 @@
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 
 	const stacksScope = $derived(swarmStacksScope(swarm));
-	const stacksQuery = createQuery(() => scopedQueryOptions(stacksScope, swarmStackListQuery(swarm, pageState.requestOptions)));
+	const stacksQuery = createQuery(() =>
+		scopedQueryOptions(stacksScope, swarmStackListQuery(swarm, pageState.requestOptions))
+	);
 	const stacks = $derived(stacksQuery.data?.value ?? data.stacks);
 	const isRefreshing = $derived(stacksQuery.isFetching && !stacksQuery.isPending);
 

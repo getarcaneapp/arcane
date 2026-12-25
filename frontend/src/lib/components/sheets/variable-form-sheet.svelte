@@ -49,7 +49,8 @@
 	let entryMode = $state<'single' | 'bulk'>('single');
 	let scope = $state<'all' | 'specific'>(
 		untrack(() => {
-			if (variableToEdit && !variableToEdit.allEnvironments && variableToEdit.environmentIds.length > 0) return 'specific';
+			if (variableToEdit && !variableToEdit.allEnvironments && variableToEdit.environmentIds.length > 0)
+				return 'specific';
 			return 'all';
 		})
 	);

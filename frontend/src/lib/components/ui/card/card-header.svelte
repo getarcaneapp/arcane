@@ -62,7 +62,9 @@
 		icon && 'flex flex-row items-center space-y-0',
 		headerPaddingClasses[headerVariant],
 		divider && 'border-b',
-		icon && enableHover && 'transition-colors group-[&:not(:has(button:hover,a:hover,[role=button]:hover))]:hover:bg-muted/30',
+		icon &&
+			enableHover &&
+			'transition-colors group-[&:not(:has(button:hover,a:hover,[role=button]:hover))]:hover:bg-muted/30',
 		className
 	)}
 	{...restProps}

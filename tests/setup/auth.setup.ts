@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import type { TestProject } from 'vite-plus/test/node';
+
 import authUtil from '../utils/auth.util';
 import { authStateFile, baseURL } from '../utils/report';
 

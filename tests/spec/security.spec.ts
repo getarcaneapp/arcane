@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+
 import { test, expect, type Page } from '../fixtures/test.fixture';
 import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
 
@@ -109,16 +110,11 @@ test.describe('Security Page', () => {
 		await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible();
 	});
 
-	test('opens on the overview tab and shows the vulnerabilities and patches tabs', async ({
-		page
-	}) => {
+	test('opens on the overview tab and shows the vulnerabilities and patches tabs', async ({ page }) => {
 		await page.goto(ROUTES.page);
 		await page.waitForLoadState('load');
 
-		await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
-			'data-state',
-			'active'
-		);
+		await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('data-state', 'active');
 		await expect(page.getByRole('tab', { name: 'Vulnerabilities', exact: true })).toBeVisible();
 		await expect(page.getByRole('tab', { name: 'Patches', exact: true })).toBeVisible();
 	});
@@ -182,9 +178,7 @@ test.describe('Security Page', () => {
 
 		await page.getByRole('button', { name: 'Scan all images', exact: true }).first().click();
 
-		await expect(
-			page.getByText('Started 1 scans; 1 failed to start', { exact: true })
-		).toBeVisible();
+		await expect(page.getByText('Started 1 scans; 1 failed to start', { exact: true })).toBeVisible();
 		expect(scanRequests.sort()).toEqual(['scan-failure', 'scan-success']);
 	});
 
@@ -206,9 +200,7 @@ test.describe('Security Page', () => {
 		await page.route(/\/api\/agents\/0\/vulnerabilities\/all(?:\?.*)?$/, async (route) => {
 			const showIgnored = new URL(route.request().url()).searchParams.get('ignored') === 'true';
 			const rows =
-				ignored === showIgnored
-					? [{ ...vulnerability, ignored, ignoreId: ignored ? 'ignore-1' : undefined }]
-					: [];
+				ignored === showIgnored ? [{ ...vulnerability, ignored, ignoreId: ignored ? 'ignore-1' : undefined }] : [];
 			await route.fulfill({ json: paginated(rows) });
 		});
 		await page.route(/\/api\/agents\/0\/vulnerabilities\/images(?:\?.*)?$/, async (route) => {
@@ -240,9 +232,7 @@ test.describe('Security Page', () => {
 		let menu = await openRowActionsMenu(page, vulnerabilityRow);
 		await menu.getByRole('menuitem', { name: 'Ignore vulnerability' }).click();
 
-		await expect(
-			page.getByText(`Ignored ${vulnerability.vulnerabilityId}`, { exact: true })
-		).toBeVisible();
+		await expect(page.getByText(`Ignored ${vulnerability.vulnerabilityId}`, { exact: true })).toBeVisible();
 		await expect(vulnerabilityRow).toHaveCount(0);
 		expect(ignorePayload).toEqual({
 			imageId: vulnerability.imageId,
@@ -262,22 +252,17 @@ test.describe('Security Page', () => {
 		expect(unignoreRequestCount).toBe(1);
 	});
 
-	test('exports every matching vulnerability from any page through the backend', async ({
-		page,
-		outputPath
-	}) => {
+	test('exports every matching vulnerability from any page through the backend', async ({ page, outputPath }) => {
 		const image = 'example/security:latest';
-		const rows = ['CVE-2026-0001', 'CVE-2026-0002', 'CVE-2026-0003', 'CVE-2026-0004'].map(
-			(vulnerabilityId) => ({
-				vulnerabilityId,
-				pkgName: 'openssl',
-				installedVersion: '3.0.0',
-				fixedVersion: '3.0.1',
-				severity: 'HIGH',
-				imageId: 'security-image',
-				imageName: image
-			})
-		);
+		const rows = ['CVE-2026-0001', 'CVE-2026-0002', 'CVE-2026-0003', 'CVE-2026-0004'].map((vulnerabilityId) => ({
+			vulnerabilityId,
+			pkgName: 'openssl',
+			installedVersion: '3.0.0',
+			fixedVersion: '3.0.1',
+			severity: 'HIGH',
+			imageId: 'security-image',
+			imageName: image
+		}));
 		const listRequests: URLSearchParams[] = [];
 		const exportRequests: URLSearchParams[] = [];
 
@@ -329,9 +314,7 @@ test.describe('Security Page', () => {
 		await refreshed;
 		await page.keyboard.press('Escape');
 
-		refreshed = tableRequest(
-			(params) => params.get('sort') === 'imageName' && params.get('order') === 'desc'
-		);
+		refreshed = tableRequest((params) => params.get('sort') === 'imageName' && params.get('order') === 'desc');
 		await sortByColumn(panel, 'Image', 'desc');
 		await refreshed;
 
@@ -366,10 +349,7 @@ test.describe('Security Page', () => {
 		}
 	});
 
-	test('exports only ignored vulnerabilities when the ignored switch is on', async ({
-		page,
-		outputPath
-	}) => {
+	test('exports only ignored vulnerabilities when the ignored switch is on', async ({ page, outputPath }) => {
 		let exportRequest: URLSearchParams | undefined;
 
 		await mockSecurityPageData(page, []);
@@ -394,10 +374,7 @@ test.describe('Security Page', () => {
 		expect(exportRequest?.has('limit')).toBe(false);
 	});
 
-	test('blocks duplicate exports and recovers after a failed export', async ({
-		page,
-		outputPath
-	}) => {
+	test('blocks duplicate exports and recovers after a failed export', async ({ page, outputPath }) => {
 		let exportRequests = 0;
 		let mode: 'hold' | 'fail' | 'ok' = 'hold';
 		let releaseExport = () => {};
@@ -466,9 +443,7 @@ test.describe('Security Page', () => {
 		releaseExport();
 		const download = await downloadPromise;
 		expect(download).toBeNull();
-		await expect(page.getByText('Failed to export vulnerabilities', { exact: true })).toHaveCount(
-			0
-		);
+		await expect(page.getByText('Failed to export vulnerabilities', { exact: true })).toHaveCount(0);
 	});
 
 	test('starts a valid image patch and explains disabled patch actions', async ({ page }) => {
@@ -545,9 +520,7 @@ test.describe('Security Page', () => {
 		const localRow = page.getByRole('row').filter({ hasText: 'example/local:latest' });
 		let menu = await openRowActionsMenu(page, localRow);
 		await expect(menu.getByRole('menuitem', { name: /Patch/ })).toBeDisabled();
-		await expect(
-			menu.getByText('Locally built image — rebuild it to update its packages')
-		).toBeVisible();
+		await expect(menu.getByText('Locally built image — rebuild it to update its packages')).toBeVisible();
 		await page.keyboard.press('Escape');
 
 		const cleanRow = page.getByRole('row').filter({ hasText: 'example/clean:latest' });
@@ -590,9 +563,7 @@ test.describe('Disabled vulnerability management', () => {
 				runtime: {},
 				readOnly: false
 			};
-			const environmentIds = decodeURIComponent(
-				new URL(route.request().url()).pathname.split('/')[3]
-			).split(',');
+			const environmentIds = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3]).split(',');
 			await route.fulfill({
 				json:
 					environmentIds.length === 1
@@ -614,11 +585,7 @@ test.describe('Disabled vulnerability management', () => {
 		test(`blocks vulnerability data requests from ${path}`, async ({ page }) => {
 			const vulnerabilityRequests: string[] = [];
 			page.on('request', (request) => {
-				if (
-					/\/api\/agents\/[^/]+\/(?:images\/[^/]+\/)?vulnerabilities(?:\/|$)/.test(
-						new URL(request.url()).pathname
-					)
-				) {
+				if (/\/api\/agents\/[^/]+\/(?:images\/[^/]+\/)?vulnerabilities(?:\/|$)/.test(new URL(request.url()).pathname)) {
 					vulnerabilityRequests.push(request.url());
 				}
 			});
@@ -631,9 +598,7 @@ test.describe('Disabled vulnerability management', () => {
 				)
 			).toBeVisible();
 			await expect(page.getByRole('tab', { name: 'Vulnerabilities', exact: true })).toHaveCount(0);
-			await expect(page.getByRole('button', { name: 'Scan all images', exact: true })).toHaveCount(
-				0
-			);
+			await expect(page.getByRole('button', { name: 'Scan all images', exact: true })).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Features', exact: true })).toBeVisible();
 			expect(vulnerabilityRequests).toEqual([]);
 		});
@@ -661,9 +626,7 @@ test.describe('Disabled vulnerability management', () => {
 		await page.goto('/images');
 		const row = page.getByRole('row').filter({ hasText: 'example/feature-test' });
 		await expect(row).toBeVisible();
-		await expect(page.getByRole('columnheader').filter({ hasText: 'Vulnerabilities' })).toHaveCount(
-			0
-		);
+		await expect(page.getByRole('columnheader').filter({ hasText: 'Vulnerabilities' })).toHaveCount(0);
 		const menu = await openRowActionsMenu(page, row);
 		await expect(menu.getByRole('menuitem', { name: 'Scan', exact: true })).toHaveCount(0);
 		await expect(menu.getByRole('menuitem', { name: 'Patch', exact: true })).toBeVisible();

@@ -31,11 +31,13 @@ function createUpgradeJobStore() {
 
 	function apply(next: UpgradeJob) {
 		job = next;
-		if (next.id !== followedJobId || !followedActive || (next.status !== 'completed' && next.status !== 'failed')) return;
+		if (next.id !== followedJobId || !followedActive || (next.status !== 'completed' && next.status !== 'failed'))
+			return;
 		followedActive = false;
 		followsManager = (next.results ?? []).some(
 			(result) =>
-				result.environmentId === MANAGER_ENVIRONMENT_ID && (result.status === 'updated' || result.status === 'triggered')
+				result.environmentId === MANAGER_ENVIRONMENT_ID &&
+				(result.status === 'updated' || result.status === 'triggered')
 		);
 		settledAtSnapshot = versionStore.snapshots;
 		BaseAPIService.setUpgradeInProgress(false);

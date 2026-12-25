@@ -31,7 +31,11 @@ const setUser = async (user: User) => {
 	setCustomThemes(preferences.customThemes ?? []);
 	applyApplicationTheme(preferences.applicationTheme);
 	applyAccentColor(preferences.accentColor ?? 'default');
-	applyFonts({ interface: preferences.interfaceFont, monospace: preferences.monospaceFont, code: preferences.codeFont });
+	applyFonts({
+		interface: preferences.interfaceFont,
+		monospace: preferences.monospaceFont,
+		code: preferences.codeFont
+	});
 	applyOledMode(preferences.oledMode ?? false);
 	applyGlassEffects(preferences.glassEffectsEnabled ?? true);
 	applyInterfaceAnimations(preferences.animationsEnabled ?? true);

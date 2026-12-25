@@ -85,7 +85,9 @@ class ImageService extends BaseAPIService {
 	}
 
 	async tagImage(imageId: string, request: ImageTagRequest, environmentId: string): Promise<MessageResponse> {
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/images/${encodeURIComponent(imageId)}/tag`, request));
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/images/${encodeURIComponent(imageId)}/tag`, request)
+		);
 	}
 
 	async getImageHistory(imageId: string, environmentId: string): Promise<ImageHistoryItem[]> {
@@ -113,7 +115,9 @@ class ImageService extends BaseAPIService {
 		await readNdjsonStream(body, (parsed: OperationStreamFrame) => {
 			onLine?.(parsed);
 			if (parsed?.error) {
-				throw new Error(typeof parsed.error === 'string' ? parsed.error : parsed.error.message || m.images_pull_stream_failed());
+				throw new Error(
+					typeof parsed.error === 'string' ? parsed.error : parsed.error.message || m.images_pull_stream_failed()
+				);
 			}
 			// The terminal frame marks success; don't wait on the network EOF.
 			return parsed?.done === true;
@@ -141,7 +145,11 @@ class ImageService extends BaseAPIService {
 		return pulled.data;
 	}
 
-	async buildImageStream(request: ImageBuildRequest, environmentId: string, onLine: (line: string) => boolean): Promise<void> {
+	async buildImageStream(
+		request: ImageBuildRequest,
+		environmentId: string,
+		onLine: (line: string) => boolean
+	): Promise<void> {
 		const body = await this.postStream(`/api/agents/${environmentId}/images/build`, request, (status) =>
 			m.build_request_failed_http({ status })
 		);
@@ -202,7 +210,11 @@ class ImageService extends BaseAPIService {
 		return this.handleResponse(this.api.delete(`/agents/${environmentId}/images/${imageId}`, { params: options }));
 	}
 
-	async pruneImages(options: PruneImagesOptions, environmentId: string, config?: APIRequestConfig): Promise<ImagePruneReport> {
+	async pruneImages(
+		options: PruneImagesOptions,
+		environmentId: string,
+		config?: APIRequestConfig
+	): Promise<ImagePruneReport> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/images/prune`, options, config));
 	}
 
@@ -261,7 +273,9 @@ class ImageService extends BaseAPIService {
 	}
 
 	async getUpdaterOverview(environmentId: string, days: number, config?: APIRequestConfig): Promise<UpdaterOverview> {
-		return this.handleResponse(this.api.get(`/agents/${environmentId}/updater/overview`, { ...config, params: { days } }));
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/updater/overview`, { ...config, params: { days } })
+		);
 	}
 
 	async uploadImage(file: File, environmentId: string, onProgress?: UploadProgressCallback): Promise<ImageLoadResult> {
@@ -275,7 +289,10 @@ class ImageService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<Paginated<ImageBuildRecord>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<ImageBuildRecord>>(`/agents/${environmentId}/images/builds`, { ...config, params });
+		const res = await this.api.get<Paginated<ImageBuildRecord>>(`/agents/${environmentId}/images/builds`, {
+			...config,
+			params
+		});
 		return res.data;
 	}
 

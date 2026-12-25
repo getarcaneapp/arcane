@@ -54,7 +54,9 @@
 			onclick={() => void selectMode(option.value)}
 			class={cn(
 				'inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-				current === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+				current === option.value
+					? 'bg-background text-foreground shadow-sm'
+					: 'text-muted-foreground hover:text-foreground'
 			)}
 		>
 			<Icon class="size-3.5" />

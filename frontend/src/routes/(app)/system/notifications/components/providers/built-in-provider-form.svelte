@@ -1135,7 +1135,11 @@
 	{/if}
 
 	{#if provider === 'email' && 'bodyTemplate' in values}
-		<EmailTemplateEditor bind:subjectTemplate={values.subjectTemplate} bind:bodyTemplate={values.bodyTemplate} {disabled} />
+		<EmailTemplateEditor
+			bind:subjectTemplate={values.subjectTemplate}
+			bind:bodyTemplate={values.bodyTemplate}
+			{disabled}
+		/>
 	{/if}
 
 	<EventSubscriptions

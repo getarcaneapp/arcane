@@ -38,7 +38,9 @@ const createSections = (navigationItems: NavigationSections) => [
 	{
 		id: 'plugins',
 		label: m.plugins_preview,
-		items: navigationItems.adminItems.filter((item) => item.url === PLUGINS_URL).map((item) => ({ ...item, title: m.manage() }))
+		items: navigationItems.adminItems
+			.filter((item) => item.url === PLUGINS_URL)
+			.map((item) => ({ ...item, title: m.manage() }))
 	},
 	{
 		id: 'administration',
@@ -57,7 +59,9 @@ export function getSidebarSections(access: NavigationAccess): SidebarSection[] {
 	const runtimeItems = new Set([...navigationItems.swarmItems, ...navigationItems.podmanItems]);
 	const layout = userStore.current?.preferences?.sidebarLayout;
 	const savedHidden = new Set(layout?.hidden);
-	const saved = new Map((layout?.sections ?? []).map((section) => [section.id, section.items.map(withoutPluginEnvironment)]));
+	const saved = new Map(
+		(layout?.sections ?? []).map((section) => [section.id, section.items.map(withoutPluginEnvironment)])
+	);
 	const visible = new Set(
 		(layout?.sections ?? [])
 			.flatMap((section) => section.items)
@@ -90,7 +94,9 @@ export function getSidebarSections(access: NavigationAccess): SidebarSection[] {
 		});
 	}
 
-	const sectionByUrl = new Map(available.flatMap((section) => section.items.map((item) => [item.url as string, section.id])));
+	const sectionByUrl = new Map(
+		available.flatMap((section) => section.items.map((item) => [item.url as string, section.id]))
+	);
 	for (const { id } of sections) {
 		for (const url of saved.get(id) ?? []) sectionByUrl.set(url, id);
 	}
@@ -109,7 +115,9 @@ export function getSidebarSections(access: NavigationAccess): SidebarSection[] {
 	});
 }
 
-export function getShownSidebarSections(access: NavigationAccess): { id: string; label: string; items: NavigationItem[] }[] {
+export function getShownSidebarSections(
+	access: NavigationAccess
+): { id: string; label: string; items: NavigationItem[] }[] {
 	return getSidebarSections(access)
 		.map(({ id, label, entries }) => ({
 			id,

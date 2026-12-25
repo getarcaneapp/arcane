@@ -116,8 +116,10 @@
 				imageService.deleteImage(id, { force: !!checkboxStates['force'] }, environmentId),
 			messages: {
 				success: (count) => (count === 1 ? m.image_removed_successfully() : m.images_remove_success_many({ count })),
-				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.images() }),
-				failure: () => (ids.length === 1 ? m.failed_to_remove_image() : m.images_remove_failed_many({ count: ids.length }))
+				partial: (success, total, failed) =>
+					m.common_bulk_remove_partial({ success, total, failed, resource: m.images() }),
+				failure: () =>
+					ids.length === 1 ? m.failed_to_remove_image() : m.images_remove_failed_many({ count: ids.length })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async (result) => {
@@ -345,7 +347,9 @@
 		}
 	] satisfies ColumnSpec<ImageRow>[]);
 
-	const columns = $derived(allColumns.filter((column) => vulnerabilityManagementEnabled || column.id !== 'vulnerabilities'));
+	const columns = $derived(
+		allColumns.filter((column) => vulnerabilityManagementEnabled || column.id !== 'vulnerabilities')
+	);
 
 	const allMobileFields = [
 		{ id: 'id', label: m.common_id(), defaultVisible: false },
@@ -599,7 +603,8 @@
 				}
 				if (blockedUpdateTitle(item.updateInfo)) return { variant: 'amber' as const, text: m.blocked() };
 				if (item.updateInfo?.hasUpdate) return { variant: 'blue' as const, text: m.images_has_updates() };
-				if (item.updateInfo?.updateType === 'local') return { variant: 'gray' as const, text: m.image_update_local_title() };
+				if (item.updateInfo?.updateType === 'local')
+					return { variant: 'gray' as const, text: m.image_update_local_title() };
 				if (item.updateInfo?.error) return { variant: 'red' as const, text: m.common_error() };
 				if (item.updateInfo) return { variant: 'green' as const, text: m.images_no_updates() };
 				return { variant: 'gray' as const, text: m.common_unknown() };
@@ -634,7 +639,8 @@
 			(mobileFieldVisibility['created'] ?? true)
 				? {
 						label: m.common_created(),
-						getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
+						getValue: (item) =>
+							formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
 						icon: ClockIcon
 					}
 				: undefined
@@ -686,7 +692,11 @@
 			</DropdownMenu.Item>
 		{/if}
 
-		{#if canScanImage && featureStore.isEnabled('vulnerabilityManagement', envId) && hasPermission('vulnerabilities:scan', envId)}
+		{#if
+			canScanImage &&
+			featureStore.isEnabled('vulnerabilityManagement', envId) &&
+			hasPermission('vulnerabilities:scan', envId)
+		}
 			<DropdownMenu.Item onclick={() => handleInlineVulnerabilityScan(item)}>
 				<SearchIcon class="size-4" />
 				{m.vuln_scan()}
@@ -709,7 +719,11 @@
 		{#if canDeleteImage && hasPermission('images:delete', envId)}
 			<DropdownMenu.Separator />
 
-			<DropdownMenu.Item variant="destructive" onclick={() => deleteImage(item.id, envId)} disabled={isLoading.removing}>
+			<DropdownMenu.Item
+				variant="destructive"
+				onclick={() => deleteImage(item.id, envId)}
+				disabled={isLoading.removing}
+			>
 				{#if isLoading.removing}
 					<Spinner class="size-4" />
 				{:else}

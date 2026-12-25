@@ -42,7 +42,14 @@ export type GitOpsSyncMode = 'deploy' | 'backup' | 'bidirectional';
 
 export type GitOpsRedeployPolicy = 'running' | 'always' | 'never';
 
-export type GitOpsBackupState = 'never' | 'pending' | 'backing_up' | 'backed_up' | 'paused' | 'failed' | 'needs_attention';
+export type GitOpsBackupState =
+	| 'never'
+	| 'pending'
+	| 'backing_up'
+	| 'backed_up'
+	| 'paused'
+	| 'failed'
+	| 'needs_attention';
 
 export type GitOpsBackupFailureReason =
 	| 'repository'

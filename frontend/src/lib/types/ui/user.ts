@@ -15,7 +15,12 @@ export type BuiltinDashboardWidgetType =
 	| 'memory'
 	| 'network';
 
-export type CustomDashboardWidgetType = 'resourceQuery' | 'resource' | 'containerStats' | 'containerLogs' | 'environment';
+export type CustomDashboardWidgetType =
+	| 'resourceQuery'
+	| 'resource'
+	| 'containerStats'
+	| 'containerLogs'
+	| 'environment';
 
 export type DashboardWidgetType = BuiltinDashboardWidgetType | CustomDashboardWidgetType | 'plugin';
 

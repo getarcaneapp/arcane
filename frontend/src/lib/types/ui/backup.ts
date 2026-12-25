@@ -72,6 +72,10 @@ export type S3DestinationWritable =
 	| 'useSsl'
 	| 'forcePathStyle';
 
-export type S3DestinationCreate = CreateRequest<S3Destination, S3DestinationWritable, 'name' | 'bucket' | 'accessKeyId'>;
+export type S3DestinationCreate = CreateRequest<
+	S3Destination,
+	S3DestinationWritable,
+	'name' | 'bucket' | 'accessKeyId'
+>;
 
 export type S3DestinationUpdate = UpdateRequest<S3Destination, S3DestinationWritable>;

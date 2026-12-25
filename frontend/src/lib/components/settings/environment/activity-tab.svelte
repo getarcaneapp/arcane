@@ -26,7 +26,9 @@
 				<Input
 					id="activity-history-retention-days"
 					type="number"
-					placeholder={mixed('activityHistoryRetentionDays') ? m.mixed() : m.activity_history_retention_days_placeholder()}
+					placeholder={
+						mixed('activityHistoryRetentionDays') ? m.mixed() : m.activity_history_retention_days_placeholder()
+					}
 					bind:value={formInputs.activityHistoryRetentionDays.value}
 					aria-invalid={!!formInputs.activityHistoryRetentionDays.error}
 					aria-describedby={describedBy}

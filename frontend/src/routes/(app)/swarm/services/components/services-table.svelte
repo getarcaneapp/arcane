@@ -79,7 +79,9 @@
 
 	function inspectService(service: ServiceRow) {
 		goto(
-			resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(service.environmentId)}`, { serviceId: service.id })
+			resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(service.environmentId)}`, {
+				serviceId: service.id
+			})
 		);
 	}
 
@@ -127,7 +129,9 @@
 
 {#snippet NameCell({ item }: { item: ServiceRow })}
 	<a
-		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, { serviceId: item.id })}
+		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, {
+			serviceId: item.id
+		})}
 		class="text-sm font-medium text-primary-text hover:underline"
 	>
 		{getShortName(item.name, item.stackName)}
