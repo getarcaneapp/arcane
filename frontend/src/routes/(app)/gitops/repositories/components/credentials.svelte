@@ -2,12 +2,13 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ResponsiveDialog from '#lib/components/ui/responsive-dialog/responsive-dialog.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { DownloadIcon } from '#lib/icons/index.js';
+	import { DownloadIcon, LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
@@ -98,7 +99,7 @@
 {:else if credentials.isError}
 	<p class="text-destructive">{extractApiErrorMessage(credentials.error)}</p>
 {:else if !credentials.data?.length}
-	<p class="py-8 text-center text-muted-foreground">{m.no_saved_credentials()}</p>
+	<EmptyState icon={LockIcon} title={m.no_saved_credentials()} />
 {:else}
 	<Table.Root>
 		<Table.Header>

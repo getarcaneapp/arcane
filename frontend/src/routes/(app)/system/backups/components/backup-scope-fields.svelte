@@ -33,8 +33,8 @@
 	import * as Checkbox from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { LoadingSpinnerIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SystemBackupOption, SystemVolumeBackupOption, SystemVolumeSelectionMode } from '#lib/types/backup.js';
 	import type { GlobalProjectBackupOption } from '#lib/types/project.js';
@@ -225,7 +225,7 @@
 					<div class="h-56 overflow-hidden rounded-md border">
 						<ScrollArea class="h-full">
 							{#if loading}
-								<div class="flex h-24 items-center justify-center"><LoadingSpinnerIcon class="size-5 animate-spin" /></div>
+								<div class="flex h-24 items-center justify-center"><Spinner class="size-5" /></div>
 							{:else}
 								<div class="divide-y divide-border/50">
 									{#each filteredOptions as option, index (option.value)}

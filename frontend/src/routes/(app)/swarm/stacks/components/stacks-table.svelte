@@ -11,6 +11,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { LayersIcon, InspectIcon, TrashIcon, StopIcon, PlayIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -199,4 +200,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={StackMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={LayersIcon} title={m.no_stacks_yet()} description={m.deploy_stack_to_run_compose_on_swarm()} />
+	{/snippet}
+</ArcaneTable>

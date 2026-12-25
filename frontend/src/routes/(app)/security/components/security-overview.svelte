@@ -11,7 +11,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
-	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
+	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon, ShieldCheckIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { RiskDrivers, RiskImage } from '#lib/types/vulnerability.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
@@ -217,7 +217,7 @@
 						label={(from, to) => m.security_risk_trend_summary({ from, to, days: Number(trendDays) })}
 					/>
 				{:else}
-					<p class="py-6 text-center text-sm text-muted-foreground">{m.security_risk_trend_empty()}</p>
+					<EmptyState icon={StatsIcon} title={m.security_risk_trend_empty()} />
 				{/if}
 				<div class="grid gap-8 sm:grid-cols-2">
 					<div class="min-w-0">
@@ -276,7 +276,7 @@
 					/>
 				</div>
 				{#if topFindings.length === 0}
-					<p class="py-6 text-sm text-muted-foreground">{m.vuln_no_vulnerabilities()}</p>
+					<EmptyState icon={ShieldCheckIcon} title={m.vuln_no_vulnerabilities()} />
 				{:else}
 					<ol class="divide-y divide-border/40">
 						{#each topFindings as finding, index (`${finding.environmentId}:${finding.vulnerabilityId}`)}

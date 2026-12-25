@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { DetailMetaStrip, DetailSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import { AlertIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ContainerDetails, ContainerStats as ContainerStatsType } from '#lib/types/container.js';
 	import { bytes } from '#lib/utils/formatting.js';
@@ -127,9 +130,10 @@
 {/snippet}
 
 {#if loading && streamError}
-	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{upgradeRequired ? m.agent_upgrade_required_scoped_stream() : m.containers_stats_stream_failed()}</div>
-	</div>
+	<EmptyState
+		icon={AlertIcon}
+		title={upgradeRequired ? m.agent_upgrade_required_scoped_stream() : m.containers_stats_stream_failed()}
+	/>
 {:else if loading}
 	<div class="space-y-6">
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-muted/40 px-4 py-3">
@@ -265,11 +269,10 @@
 		{/if}
 	</div>
 {:else if !container.state?.running}
-	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{m.containers_stats_unavailable()}</div>
-	</div>
+	<EmptyState icon={StatsIcon} title={m.containers_stats_unavailable()} />
 {:else}
-	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{m.containers_stats_loading()}</div>
+	<div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+		<Spinner />
+		{m.containers_stats_loading()}
 	</div>
 {/if}

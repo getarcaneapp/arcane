@@ -271,9 +271,10 @@
 					selectionDisabled
 				>
 					{#snippet emptyState()}
-						<p class="py-10 text-center text-sm text-muted-foreground">
-							{projects ? m.no_project_updates() : m.no_updates_applied()}
-						</p>
+						<EmptyState
+							icon={projects ? ProjectsIcon : ContainersIcon}
+							title={projects ? m.no_project_updates() : m.no_updates_applied()}
+						/>
 					{/snippet}
 				</ArcaneTable>
 			{/if}
@@ -290,7 +291,7 @@
 				selectionDisabled
 			>
 				{#snippet emptyState()}
-					<p class="py-10 text-center text-sm text-muted-foreground">{m.no_updates_applied()}</p>
+					<EmptyState icon={UpdateIcon} title={m.no_updates_applied()} />
 				{/snippet}
 			</ArcaneTable>
 		</section>

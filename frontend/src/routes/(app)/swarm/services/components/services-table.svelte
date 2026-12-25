@@ -9,6 +9,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ContainersIcon, GlobeIcon, TrashIcon, NetworksIcon, InspectIcon } from '#lib/icons/index.js';
@@ -268,4 +269,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={ServiceMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={ContainersIcon} title={m.no_services_yet()} description={m.create_service_to_run_on_swarm()} />
+	{/snippet}
+</ArcaneTable>

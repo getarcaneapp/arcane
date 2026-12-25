@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import type { IconType } from '#lib/icons/index.js';
 
@@ -16,7 +17,7 @@
 		footer?: Snippet;
 	}
 
-	let { id, icon, title, description, empty, emptyMessage, emptyIcon: EmptyIcon, children, footer }: Props = $props();
+	let { id, icon, title, description, empty, emptyMessage, emptyIcon, children, footer }: Props = $props();
 </script>
 
 <Card.Root {id}>
@@ -32,14 +33,7 @@
 	</Card.Header>
 	<Card.Content>
 		{#if empty}
-			<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-				{#if EmptyIcon}
-					<div class="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-muted/30">
-						<EmptyIcon class="size-6" />
-					</div>
-				{/if}
-				<div class="text-sm">{emptyMessage}</div>
-			</div>
+			<EmptyState icon={emptyIcon ?? icon} title={emptyMessage} />
 		{:else}
 			{@render children()}
 		{/if}

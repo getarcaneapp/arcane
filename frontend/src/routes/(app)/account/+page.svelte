@@ -8,6 +8,7 @@
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
 	import * as ImageCropper from '#lib/components/ui/image-cropper/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { UserIcon, SettingsIcon } from '#lib/icons/index.js';
@@ -389,6 +390,9 @@
 			</Tabs.Content>
 		</Tabs.Root>
 	{:else}
-		<div class="py-12 text-center text-sm text-muted-foreground">{m.account_loading()}</div>
+		<div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+			<Spinner />
+			{m.account_loading()}
+		</div>
 	{/if}
 </div>

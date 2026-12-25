@@ -3,6 +3,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { JobsIcon, ConnectionIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -101,4 +102,8 @@
 	{columns}
 	{mobileFields}
 	mobileCard={TaskMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={JobsIcon} title={m.no_tasks_yet()} description={m.tasks_appear_when_services_run()} />
+	{/snippet}
+</ArcaneTable>

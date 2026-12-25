@@ -39,7 +39,6 @@
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
-		ArrowLeftIcon,
 		ArrowDownIcon,
 		ArrowRightIcon,
 		CreateFileIcon,
@@ -2798,30 +2797,6 @@
 			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>
-{:else}
-	<div class="flex min-h-screen items-center justify-center">
-		<div class="text-center">
-			<div class="mb-6 inline-flex rounded-full bg-muted/50 p-6">
-				<ProjectsIcon class="size-10 text-muted-foreground" />
-			</div>
-			<h2 class="mb-3 text-2xl font-medium">
-				{data.error ? m.common_action_failed() : m.common_not_found_title({ resource: m.project() })}
-			</h2>
-			<p class="mb-8 max-w-md text-center text-muted-foreground">
-				{data.error ||
-					m.common_not_found_description({
-						resource: m.project().toLowerCase()
-					})}
-			</p>
-			<ArcaneButton
-				action="base"
-				tone="outline"
-				href="/projects"
-				icon={ArrowLeftIcon}
-				customLabel={m.common_back_to({ resource: m.projects_title() })}
-			/>
-		</div>
-	</div>
 {/if}
 
 {#if project && historyOpen}

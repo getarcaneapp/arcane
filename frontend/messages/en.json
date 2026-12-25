@@ -5462,5 +5462,19 @@
   "common_destroy_title": "Destroy {resource}",
   "common_redeploy_title": "Redeploy {resource}",
   "resource_profile_picture": "profile picture",
-  "resource_background_image": "background image"
+  "resource_background_image": "background image",
+  "no_groups_yet": "No groups yet",
+  "create_group_to_share_roles": "Create a group to give several users the same roles.",
+  "no_stacks_yet": "No stacks yet",
+  "deploy_stack_to_run_compose_on_swarm": "Deploy a stack to run a Compose file on your Swarm.",
+  "no_services_yet": "No services yet",
+  "create_service_to_run_on_swarm": "Create a service to run containers on your Swarm.",
+  "no_tasks_yet": "No tasks yet",
+  "tasks_appear_when_services_run": "Tasks will appear here when Swarm services run.",
+  "no_ports_yet": "No ports yet",
+  "ports_appear_when_containers_use_them": "Ports that containers expose or publish will appear here.",
+  "no_federated_credentials_yet": "No federated credentials yet",
+  "create_federated_credential_for_ci": "Create a credential to let CI jobs sign in without a stored token.",
+  "create_api_key_for_scripts": "Create an API key to use Arcane from scripts and other tools.",
+  "volume_backups_empty_description": "Back up this volume to keep a copy of its data."
 }

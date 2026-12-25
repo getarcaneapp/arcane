@@ -5,9 +5,10 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SearchInput from '#lib/components/form/search-input.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { ArrowRightIcon } from '#lib/icons/index.js';
+	import { ArrowRightIcon, FolderXIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { goroutineProfileQuery } from '#lib/query/diagnostics.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
@@ -124,6 +125,6 @@
 			</Table.Root>
 		</div>
 	{:else}
-		<p class="py-8 text-sm text-muted-foreground">{m.common_no_results_found()}</p>
+		<EmptyState icon={FolderXIcon} title={m.common_no_results_found()} />
 	{/if}
 </div>

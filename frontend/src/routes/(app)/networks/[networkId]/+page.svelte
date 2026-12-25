@@ -4,7 +4,6 @@
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import {
 		DetailMetaStrip,
@@ -21,7 +20,6 @@
 		ClockIcon,
 		TagIcon,
 		LayersIcon,
-		NetworksIcon,
 		GlobeIcon,
 		SettingsIcon,
 		ContainersIcon,
@@ -385,21 +383,6 @@
 
 			{@render keyValueSection(m.common_labels(), TagIcon, network.labels)}
 			{@render keyValueSection(m.networks_options_title(), SettingsIcon, network.options)}
-		</div>
-	{:else}
-		<div class="flex flex-col items-center justify-center px-4 py-16 text-center">
-			<div class="mb-4 rounded-full bg-muted/30 p-4">
-				<NetworksIcon class="size-10 text-muted-foreground opacity-70" />
-			</div>
-			<h2 class="mb-2 text-xl font-medium">{m.common_not_found_title({ resource: m.resource_networks_cap() })}</h2>
-			<p class="mb-6 text-muted-foreground">
-				{m.common_not_found_description({ resource: m.resource_networks_cap().toLowerCase() })}
-			</p>
-			<ArcaneButton
-				action="cancel"
-				customLabel={m.common_back_to({ resource: m.resource_networks_cap() })}
-				onclick={() => goto(resolve('/(app)/networks'))}
-			/>
 		</div>
 	{/if}
 </ResourceDetailLayout>

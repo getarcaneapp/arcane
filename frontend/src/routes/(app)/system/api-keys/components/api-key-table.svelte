@@ -8,6 +8,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -296,4 +297,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={ApiKeyMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={ApiKeyIcon} title={m.api_keys_empty()} description={m.create_api_key_for_scripts()} />
+	{/snippet}
+</ArcaneTable>

@@ -9,6 +9,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, LockIcon, RefreshIcon } from '#lib/icons/index.js';
@@ -173,11 +174,7 @@
 </script>
 
 {#if rows.length === 0}
-	<div class="flex flex-col items-center justify-center py-12 text-sm text-muted-foreground">
-		<LockIcon class="mb-3 size-10 opacity-40" />
-		<p class="font-medium">{m.no_secrets_yet()}</p>
-		<p class="mt-1">{m.no_secrets_description()}</p>
-	</div>
+	<EmptyState icon={LockIcon} title={m.no_secrets_yet()} description={m.no_secrets_description()} />
 {:else}
 	<ArcaneTable
 		persistKey="arcane-secrets-table"
