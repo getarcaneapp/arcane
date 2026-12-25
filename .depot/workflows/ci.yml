@@ -157,7 +157,13 @@ jobs:
       - name: Build frontend
         run: just build single frontend
 
-      - name: Install Oxvelte
+      - name: Cache Oxvelte
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/oxvelte
+          key: arcane-oxvelte-${{ runner.os }}-${{ hashFiles('just/deps/install.just') }}
+
+      - name: Ensure Oxvelte is installed
         run: just deps install oxvelte
 
       - name: Run workspace type checks and lint
