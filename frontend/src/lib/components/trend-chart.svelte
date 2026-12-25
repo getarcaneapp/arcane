@@ -99,7 +99,7 @@
 	}
 </script>
 
-<div class="relative h-(--chart-height) w-full" bind:clientWidth={width} style="--chart-height: {height}px;">
+<div class="relative h-(--chart-height) w-full" bind:clientWidth={width} style:--chart-height="{height}px">
 	{#if width > 0}
 		<svg {width} {height} role="img" aria-label={summaryLabel} class="overflow-visible">
 			{#each ticks as band (band)}
@@ -205,7 +205,7 @@
 			<div
 				class="pointer-events-none absolute -top-2 left-(--tooltip-x) -translate-x-1/2 -translate-y-full rounded-md border border-border/60 bg-popover px-2 py-1 text-xs whitespace-nowrap shadow-sm"
 				bind:offsetWidth={tooltipWidth}
-				style="--tooltip-x: {Math.min(Math.max(xFor(hovered.day), tooltipWidth / 2), width - tooltipWidth / 2)}px;"
+				style:--tooltip-x="{Math.min(Math.max(xFor(hovered.day), tooltipWidth / 2), width - tooltipWidth / 2)}px"
 			>
 				{#if hovered.tooltip}
 					{hovered.tooltip}

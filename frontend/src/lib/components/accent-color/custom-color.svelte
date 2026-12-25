@@ -60,7 +60,7 @@
 							'h-9 w-9': isValidColor(customColorInput),
 							'h-0 w-0': !isValidColor(customColorInput)
 						}}
-						style="--swatch: {customColorInput}"
+						style:--swatch={customColorInput}
 					></div>
 				</div>
 			</div>
