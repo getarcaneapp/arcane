@@ -1,7 +1,8 @@
+import { resolve } from '$app/paths';
 import { redirect } from '@sveltejs/kit';
 
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async () => {
-	return redirect(302, '/login');
+	redirect(302, resolve('/(auth)/login/[[mode]]', {}));
 };

@@ -5,7 +5,6 @@
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import { SvelteQueryDevtools } from '@tanstack/svelte-query-devtools';
 	import { ModeWatcher } from 'mode-watcher';
-	import { onMount } from 'svelte';
 
 	import ButtonTooltip from '#lib/components/arcane-button/button-tooltip.svelte';
 	import ConfirmDialog from '#lib/components/confirm-dialog/confirm-dialog.svelte';
@@ -34,12 +33,6 @@
 	import './layout.css';
 
 	let { data, children }: LayoutProps = $props();
-
-	onMount(() => {
-		if (!dev && 'serviceWorker' in navigator) {
-			navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
-		}
-	});
 
 	$effect(() => {
 		void setTelemetry(
