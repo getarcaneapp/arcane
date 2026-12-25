@@ -140,47 +140,24 @@ async function expectProjectCreateResponse(responsePromise: Promise<Response>) {
 	throw new Error(`Create project request failed with ${response.status()} ${response.statusText()}: ${body}`);
 }
 
-async function createProjectViaUI(page: Page, projectName: string, composeContent = TEST_COMPOSE_YAML) {
-	createdProjectNames.add(projectName);
-	const containerName = `test-nginx-container-${Date.now()}`;
-	const envFile = TEST_ENV_FILE.replace(/CONTAINER_NAME=.*/m, `CONTAINER_NAME=${containerName}`);
-
-	await page.goto(ROUTES.newProject);
-	await page.waitForLoadState('load');
-
-	await page.getByRole('button', { name: 'My New Project' }).click();
-	await page.getByRole('textbox', { name: 'My New Project' }).fill(projectName);
-	await page.getByRole('textbox', { name: 'My New Project' }).press('Enter');
-
-	const composeEditor = page.locator('.cm-editor').filter({ visible: true }).first();
-	await expect(composeEditor).toBeVisible();
-
-	await setCodeMirrorValue(composeEditor, composeContent);
-	await expect
-		.poll(async () => (await getCodeMirrorValue(composeEditor)).trimEnd(), {
-			message: 'Expected compose editor to contain the exact test compose fixture before creation'
-		})
-		.toBe(composeContent.trimEnd());
-
-	const createButton = createProjectButton(page);
-	await expect(createButton).toBeEnabled();
-
-	const envEditor = await addEnvFile(page);
-	await setCodeMirrorValue(envEditor, envFile);
-	await expect(envEditor).toContainText(containerName);
-
-	await expect(createButton).toBeEnabled();
-	const createResponsePromise = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'POST' && /\/api\/agents\/[^/]+\/projects$/.test(getPathname(response.url()))
+async function createProjectViaApi(page: Page, projectName: string, composeContent = TEST_COMPOSE_YAML) {
+	createdProjectNames.get(page)?.push(projectName);
+	const created = await readApiData<Project>(
+		await page.request.post(ROUTES.apiProjects, {
+			multipart: {
+				project: JSON.stringify({ name: projectName, composeContent, envContent: TEST_ENV_FILE }),
+				manifest: JSON.stringify({ fileChanges: [] })
+			}
+		}),
+		`Create project ${projectName}`
 	);
-	await createButton.click();
-	await expectProjectCreateResponse(createResponsePromise);
+	expect(created.id).toBeTruthy();
+	return created.id!;
+}
 
-	await page.waitForURL(/\/projects\/(?!new$).+/, { timeout: 10000 });
-	await expect(page.getByRole('button', { name: projectName })).toBeVisible();
-
-	return getProjectIdFromPageUrl(page.url());
+async function openProject(page: Page, projectId: string) {
+	await page.goto(`/projects/${projectId}?env=0`);
+	await page.waitForLoadState('load');
 }
 
 async function destroyProjectByNameViaAPI(page: Page, projectName: string) {
@@ -241,21 +218,17 @@ function buildExitServiceCompose(marker: string) {
 
 async function createExitedMarkerProject(page: Page, projectName: string) {
 	const marker = `ARCANE_LOGS_MARKER_${Date.now()}`;
-	const projectId = await createProjectViaUI(page, projectName, buildExitServiceCompose(marker));
+	const projectId = await createProjectViaApi(page, projectName, buildExitServiceCompose(marker));
 
-	const deployResponsePromise = page.waitForResponse(
-		(response) => response.request().method() === 'POST' && isProjectDeployAction(response.url(), 'up')
-	);
-	await page.getByRole('button', { name: 'Up', exact: true }).filter({ visible: true }).first().click();
-	const deployResponse = await deployResponsePromise;
-	expect(deployResponse.ok()).toBe(true);
+	const deploy = await page.request.post(`${ROUTES.apiProjects}/${projectId}/deploy?action=up`, { timeout: 60_000 });
+	expect(deploy.ok(), await deploy.text()).toBe(true);
 
 	await expectProjectStopped(page, projectId);
 
 	return { projectId, marker };
 }
 
-const createdProjectNames = new Set<string>();
+const createdProjectNames = new WeakMap<Page, string[]>();
 let realProjects: Project[] = [];
 
 async function fetchSetupProjects(page: Page) {
@@ -272,15 +245,15 @@ function getRequiredGitOpsProject(): Project & { id: string } {
 }
 
 test.beforeEach(async ({ page, registerCleanup }) => {
-	createdProjectNames.clear();
+	const names: string[] = [];
+	createdProjectNames.set(page, names);
 	registerCleanup(async () => {
-		for (const name of createdProjectNames) await destroyProjectByNameViaAPI(page, name);
+		for (const name of names) await destroyProjectByNameViaAPI(page, name);
 	});
 });
 
 test.describe('Projects Page', () => {
 	test.beforeEach(async ({ page }) => {
-		await navigateToProjects(page);
 		realProjects = await fetchSetupProjects(page);
 		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(0);
 	});
@@ -323,7 +296,8 @@ test.describe('Projects Page', () => {
 		let projectId = '';
 
 		try {
-			projectId = await createProjectViaUI(page, projectName);
+			projectId = await createProjectViaApi(page, projectName);
+			await openProject(page, projectId);
 
 			await page.getByRole('button', { name: 'More actions', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
@@ -360,7 +334,7 @@ test.describe('Projects Page', () => {
 	test('should navigate to project details when project name is clicked', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for navigation test').toBeGreaterThan(0);
 
-		await page.waitForLoadState('load');
+		await navigateToProjects(page);
 		const projectName = realProjects[0].name;
 		const firstProjectLink = page.getByRole('link', { name: projectName, exact: true }).first();
 
@@ -371,6 +345,7 @@ test.describe('Projects Page', () => {
 
 	test('should allow searching/filtering projects', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for search test').toBeGreaterThan(0);
+		await navigateToProjects(page);
 
 		const searchInput = page.getByPlaceholder('Search…');
 		await expect(searchInput).toBeVisible();
@@ -408,6 +383,7 @@ test.describe('Projects Page', () => {
 			});
 		});
 
+		await navigateToProjects(page);
 		await clickProjectsPageUpdateAction(page);
 
 		// The check only starts once the confirmation dialog is accepted
@@ -423,7 +399,7 @@ test.describe('Projects Page', () => {
 	test('should display project status badges', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for status badge test').toBeGreaterThan(0);
 
-		await page.waitForLoadState('load');
+		await navigateToProjects(page);
 
 		const runningProjects = realProjects.filter((p) => p.status === 'running');
 		const stoppedProjects = realProjects.filter((p) => p.status === 'stopped');
@@ -438,7 +414,7 @@ test.describe('Projects Page', () => {
 	});
 });
 
-test.describe('New Compose Project Page', () => {
+test.describe.concurrent('New Compose Project Page', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.goto(ROUTES.newProject);
 		await page.waitForLoadState('load');
@@ -643,14 +619,16 @@ test.describe('New Compose Project Page', () => {
 			await destroyProjectByNameViaAPI(page, projectName);
 		}
 	});
+});
 
+test.describe('Project deploy options', () => {
 	test('should send selected deploy split-button options in the up request', async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 
 		const projectName = `test-deploy-options-${Date.now()}`;
 
 		try {
-			await createProjectViaUI(page, projectName);
+			await openProject(page, await createProjectViaApi(page, projectName));
 
 			// Reset scroll so the floating header doesn't appear from stale scroll state
 			await page.mouse.wheel(0, -100000);
@@ -745,7 +723,7 @@ test.describe('New Compose Project Page', () => {
 					userOverrodePullPolicy: false
 				}
 			});
-			await createProjectViaUI(page, projectName);
+			await openProject(page, await createProjectViaApi(page, projectName));
 
 			// Reset scroll so the floating header doesn't appear from stale scroll state
 			await page.mouse.wheel(0, -100000);
@@ -840,9 +818,8 @@ test.describe('New Compose Project Page', () => {
 		});
 
 		try {
-			await createProjectViaUI(page, projectName);
-			await page.goto(ROUTES.page);
-			await page.waitForLoadState('load');
+			await createProjectViaApi(page, projectName);
+			await navigateToProjects(page);
 
 			await page.route(
 				(url) => isProjectDeployAction(url.href, 'redeploy'),
@@ -1084,7 +1061,7 @@ test.describe('Project Detail Page', () => {
 		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(0);
 	});
 
-	test('should navigate back to projects by default', async ({ page }) => {
+	test.concurrent('should navigate back to projects by default', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for back navigation test').toBeGreaterThan(0);
 
 		const firstProject = realProjects[0];
@@ -1099,7 +1076,7 @@ test.describe('Project Detail Page', () => {
 		await expect(page).toHaveURL(ROUTES.page);
 	});
 
-	test('should display project details for existing project', async ({ page }) => {
+	test.concurrent('should display project details for existing project', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for detail page test').toBeGreaterThan(0);
 
 		const firstProject = realProjects[0];
@@ -1118,9 +1095,9 @@ test.describe('Project Detail Page', () => {
 		await expect(page.getByRole('tab', { name: 'Logs', exact: true })).toHaveCount(0);
 	});
 
-	test('should check updates for the current project without deploying it', async ({ page }) => {
+	test.concurrent('should check updates for the current project without deploying it', async ({ page }) => {
 		const projectName = `test-project-update-check-${Date.now()}`;
-		const projectID = await createProjectViaUI(page, projectName);
+		const projectID = await createProjectViaApi(page, projectName);
 		const project = await readApiData<Project>(
 			await page.request.get(`/api/agents/0/projects/${projectID}/updates`),
 			`Get project ${projectID} update metadata`
@@ -1162,7 +1139,7 @@ test.describe('Project Detail Page', () => {
 		expect(updaterRunRequests).toBe(0);
 	});
 
-	test('should display the configured service port host IP', { timeout: 90_000 }, async ({ page }) => {
+	test.concurrent('should display the configured service port host IP', { timeout: 90_000 }, async ({ page }) => {
 		const projectName = `test-project-port-host-${Date.now()}`;
 		const composeContent = [
 			'services:',
@@ -1175,7 +1152,8 @@ test.describe('Project Detail Page', () => {
 		let projectId = '';
 
 		try {
-			projectId = await createProjectViaUI(page, projectName, composeContent);
+			projectId = await createProjectViaApi(page, projectName, composeContent);
+			await openProject(page, projectId);
 			const servicesTab = page.getByRole('tab', { name: 'Services 1', exact: true });
 			await servicesTab.click();
 			await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('services');
@@ -1361,7 +1339,7 @@ test.describe('Project Detail Page', () => {
 
 	test('should keep saved compose edits visible without a page refresh', async ({ page }) => {
 		const projectName = `save-persist-${Date.now()}`;
-		await createProjectViaUI(page, projectName);
+		await openProject(page, await createProjectViaApi(page, projectName));
 
 		try {
 			const configTab = page.getByRole('tab', { name: 'Configuration', exact: true });
@@ -1436,24 +1414,10 @@ test.describe('Project Detail Page', () => {
 		// Created through the API: the new project page trims file contents, and the
 		// regression only shows when the files on disk end in a newline.
 		const projectName = `env-only-save-${Date.now()}`;
-		createdProjectNames.add(projectName);
-		const created = await readApiData<Project>(
-			await page.request.post(ROUTES.apiProjects, {
-				multipart: {
-					project: JSON.stringify({
-						name: projectName,
-						composeContent: TEST_COMPOSE_YAML,
-						envContent: TEST_ENV_FILE
-					}),
-					manifest: JSON.stringify({ fileChanges: [] })
-				}
-			}),
-			`Create project ${projectName}`
-		);
-		expect(created.id).toBeTruthy();
-		expect((await fetchProjectDetail(page, created.id!, '/compose')).composeContent).toBe(TEST_COMPOSE_YAML);
+		const projectId = await createProjectViaApi(page, projectName);
+		expect((await fetchProjectDetail(page, projectId, '/compose')).composeContent).toBe(TEST_COMPOSE_YAML);
 
-		await page.goto(`/projects/${created.id}?env=0`);
+		await page.goto(`/projects/${projectId}?env=0`);
 		await page.waitForLoadState('load');
 
 		const configTab = page.getByRole('tab', { name: 'Configuration', exact: true });
@@ -1475,7 +1439,7 @@ test.describe('Project Detail Page', () => {
 		await setCodeMirrorValue(envEditor, updatedEnv);
 
 		const saveRequestPromise = page.waitForRequest(
-			(request) => request.method() === 'PATCH' && getPathname(request.url()) === `${ROUTES.apiProjects}/${created.id}`
+			(request) => request.method() === 'PATCH' && getPathname(request.url()) === `${ROUTES.apiProjects}/${projectId}`
 		);
 		const saveButton = page.getByRole('button', { name: 'Save', exact: true }).first();
 		await expect(saveButton).toBeEnabled();
@@ -1485,7 +1449,7 @@ test.describe('Project Detail Page', () => {
 		await expect(saveButton).toBeDisabled();
 	});
 
-	test(
+	test.concurrent(
 		'should show retained logs for a stopped project and reload them on refresh',
 		{ timeout: 90_000 },
 		async ({ page }) => {
@@ -1506,6 +1470,7 @@ test.describe('Project Detail Page', () => {
 					}
 				});
 
+				await page.clock.install();
 				await page.goto(`/projects/${projectId}?tab=services&env=0`);
 				await page.waitForLoadState('load');
 				await expect(page.getByRole('heading', { name: 'Logs', exact: true })).toBeVisible();
@@ -1528,7 +1493,7 @@ test.describe('Project Detail Page', () => {
 				await expect(logViewer).toContainText(marker);
 
 				const socketsAfterStop = logSocketCount;
-				await page.waitForTimeout(2000);
+				await page.clock.runFor(10_000);
 				expect(logSocketCount, 'Manual stop must not resubscribe to the log stream').toBe(socketsAfterStop);
 			} finally {
 				await destroyProjectByNameViaAPI(page, projectName);
@@ -1536,49 +1501,55 @@ test.describe('Project Detail Page', () => {
 		}
 	);
 
-	test('should apply the auto-start preference to stopped projects', { timeout: 90_000 }, async ({ page }) => {
-		const projectName = `test-log-autostart-${Date.now()}`;
-		let projectId = '';
+	test.concurrent(
+		'should apply the auto-start preference to stopped projects',
+		{ timeout: 90_000 },
+		async ({ page }) => {
+			const projectName = `test-log-autostart-${Date.now()}`;
+			let projectId = '';
 
-		try {
-			let autoStart = false;
-			await page.route('**/api/auth/bootstrap', async (route) => {
-				const response = await route.fetch();
-				const body = await response.json();
-				body.data.user.preferences = {
-					...body.data.user.preferences,
-					logPreferences: { ...body.data.user.preferences?.logPreferences, autoStart }
-				};
-				await route.fulfill({ response, json: body });
-			});
-			const created = await createExitedMarkerProject(page, projectName);
-			projectId = created.projectId;
+			try {
+				let autoStart = false;
+				await page.route('**/api/auth/bootstrap', async (route) => {
+					const response = await route.fetch();
+					const body = await response.json();
+					body.data.user.preferences = {
+						...body.data.user.preferences,
+						logPreferences: { ...body.data.user.preferences?.logPreferences, autoStart }
+					};
+					await route.fulfill({ response, json: body });
+				});
+				const created = await createExitedMarkerProject(page, projectName);
+				projectId = created.projectId;
 
-			await page.goto(`/projects/${projectId}?tab=services&env=0`);
-			await page.waitForLoadState('load');
+				await page.clock.install();
+				await page.goto(`/projects/${projectId}?tab=services&env=0`);
+				await page.waitForLoadState('load');
 
-			const logViewer = page.getByRole('log');
-			await page.waitForTimeout(2000);
-			await expect(logViewer, 'With auto-start disabled the viewer must wait for Start').toHaveAttribute(
-				'data-is-streaming',
-				'false'
-			);
+				const logViewer = page.getByRole('log');
+				await expect(logViewer).toBeVisible();
+				await page.clock.runFor(10_000);
+				await expect(logViewer, 'With auto-start disabled the viewer must wait for Start').toHaveAttribute(
+					'data-is-streaming',
+					'false'
+				);
 
-			autoStart = true;
-			await page.reload();
-			await page.waitForLoadState('load');
+				autoStart = true;
+				await page.reload();
+				await page.waitForLoadState('load');
 
-			const reloadedViewer = page.getByRole('log');
-			await expect(reloadedViewer).toHaveAttribute('data-is-streaming', 'true', {
-				timeout: 15000
-			});
-			await expect(reloadedViewer).toContainText(created.marker, { timeout: 20000 });
-		} finally {
-			await destroyProjectByIdViaAPI(page, projectId);
+				const reloadedViewer = page.getByRole('log');
+				await expect(reloadedViewer).toHaveAttribute('data-is-streaming', 'true', {
+					timeout: 15000
+				});
+				await expect(reloadedViewer).toContainText(created.marker, { timeout: 20000 });
+			} finally {
+				await destroyProjectByIdViaAPI(page, projectId);
+			}
 		}
-	});
+	);
 
-	test('should surface a project log stream connection failure inline', async ({ page }) => {
+	test.concurrent('should surface a project log stream connection failure inline', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for log stream failure test').toBeGreaterThan(0);
 
 		const targetProject = realProjects[0];
