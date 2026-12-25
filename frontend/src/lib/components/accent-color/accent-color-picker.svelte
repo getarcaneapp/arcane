@@ -109,7 +109,7 @@
 								'group-hover/item:z-(--arcane-z-sticky) group-hover/item:scale-110': !isDisabled,
 								'opacity-30': isDisabled
 							}}
-							style={`--swatch: ${color === 'theme' ? themePrimary : color}`}
+							style:--swatch={color === 'theme' ? themePrimary : color}
 						>
 							{#if isCustomColorSelection}
 								<div
