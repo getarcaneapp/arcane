@@ -202,6 +202,7 @@
 
 	let desktopScrollEl = $state<HTMLElement>();
 	let gridScrollEl = $state<HTMLElement>();
+	let layoutWidth = $state(0);
 	let overflow = $state.raw<ScrollOverflow>({ below: false, left: false, right: false, scrollable: false });
 	let mobileScrollEl = $state<HTMLElement>();
 	const isMobile = new IsMobile();
@@ -230,6 +231,16 @@
 			cancelAnimationFrame(frame);
 			node.removeEventListener('scroll', savePosition);
 		};
+	}
+
+	function trackLayoutWidth(node: HTMLElement) {
+		const update = () => {
+			layoutWidth = node.clientWidth;
+		};
+		update();
+		const observer = new ResizeObserver(update);
+		observer.observe(node);
+		return () => observer.disconnect();
 	}
 
 	function fitToViewport(node: HTMLElement) {
@@ -937,6 +948,7 @@
 		{#if !isMobile.current && viewMode === 'grid'}
 			<div
 				{@attach (node) => restoreScroll(node, 'grid')}
+				{@attach trackLayoutWidth}
 				{@attach trackOverflow((value) => (overflow = value))}
 				bind:this={gridScrollEl}
 				data-table-scroll="grid"
@@ -944,6 +956,7 @@
 			>
 				<ArcaneTableGridView
 					scrollElement={gridScrollEl}
+					{layoutWidth}
 					initialScrollTop={scrollPositions.grid.top}
 					{table}
 					{selectedIdSet}
@@ -965,6 +978,7 @@
 		{:else if !isMobile.current}
 			<div
 				{@attach (node) => restoreScroll(node, 'desktop')}
+				{@attach trackLayoutWidth}
 				{@attach trackOverflow((value) => (overflow = value))}
 				bind:this={desktopScrollEl}
 				data-table-scroll="desktop"
@@ -989,6 +1003,7 @@
 					{expandedRows}
 					onToggleRowExpanded={toggleRowExpanded}
 					scrollElement={desktopScrollEl}
+					{layoutWidth}
 					loading={showSkeleton}
 					{wrapText}
 					empty={EmptySnippet}
