@@ -21,7 +21,11 @@ import {
 } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
-export function volumeListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function volumeListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.volumes.table(scope, requestOptions),
 		queryFn: () =>
@@ -31,7 +35,11 @@ export function volumeListQuery(scope: string, environments: EnvironmentRef[], r
 	});
 }
 
-export function volumeBackupListQuery(environmentId: string, volumeName: string, requestOptions: SearchPaginationSortRequest) {
+export function volumeBackupListQuery(
+	environmentId: string,
+	volumeName: string,
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.volumes.backupList(environmentId, volumeName, requestOptions),
 		queryFn: async () => {

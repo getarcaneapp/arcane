@@ -289,7 +289,11 @@ function dateTimeFormatter(
 	return formatter;
 }
 
-function formatAbsoluteDateTime(value: InstantInput, options: AbsoluteDateTimeFormatOptions, includeTime: boolean): string {
+function formatAbsoluteDateTime(
+	value: InstantInput,
+	options: AbsoluteDateTimeFormatOptions,
+	includeTime: boolean
+): string {
 	const instant = parseInstant(value);
 	if (!instant) return '';
 

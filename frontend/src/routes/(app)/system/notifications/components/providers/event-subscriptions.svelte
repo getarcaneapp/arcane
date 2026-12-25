@@ -18,7 +18,11 @@
 			label: m.notifications_event_container_update_label(),
 			description: m.notifications_event_container_update_description()
 		},
-		{ key: 'eventDeploymentSuccessful', label: m.deployment_successful(), description: m.deployment_successful_description() },
+		{
+			key: 'eventDeploymentSuccessful',
+			label: m.deployment_successful(),
+			description: m.deployment_successful_description()
+		},
 		{ key: 'eventDeploymentFailed', label: m.progress_deploy_failed(), description: m.deployment_failed_description() },
 		{
 			key: 'eventPruneReport',
@@ -61,13 +65,18 @@
 		values,
 		disabled,
 		onApply
-	}: { values: Record<EventKey, boolean>; disabled: boolean; onApply: (selected: ReadonlySet<EventKey>) => void } = $props();
+	}: { values: Record<EventKey, boolean>; disabled: boolean; onApply: (selected: ReadonlySet<EventKey>) => void } =
+		$props();
 	let open = $state(false);
 	const selected = new SvelteSet<EventKey>();
 	const enabled = $derived(events.filter((event) => values[event.key]));
 </script>
 
-<SettingsRow label={m.notifications_events_title()} description={m.selected_count({ count: enabled.length })} layout="switch">
+<SettingsRow
+	label={m.notifications_events_title()}
+	description={m.selected_count({ count: enabled.length })}
+	layout="switch"
+>
 	<ArcaneButton
 		action="base"
 		customLabel={m.choose_events()}

@@ -34,7 +34,9 @@
 	}
 
 	async function createApiKey(
-		submission: { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate } | { isEditMode: false; apiKey: PersonalApiKeyCreate }
+		submission:
+			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate }
+			| { isEditMode: false; apiKey: PersonalApiKeyCreate }
 	) {
 		if (submission.isEditMode) return;
 		const apiKey = submission.apiKey;
@@ -109,7 +111,12 @@
 					icon={CopyIcon}
 					onclick={() => copyKeyToClipboard(createdKey!.key)}
 				/>
-				<ArcaneButton action="cancel" tone="ghost" customLabel={m.common_ive_saved_it()} onclick={() => (createdKey = null)} />
+				<ArcaneButton
+					action="cancel"
+					tone="ghost"
+					customLabel={m.common_ive_saved_it()}
+					onclick={() => (createdKey = null)}
+				/>
 			</div>
 		</div>
 	{/if}

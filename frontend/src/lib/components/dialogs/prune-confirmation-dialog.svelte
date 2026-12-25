@@ -50,7 +50,12 @@
 		{#if environments.length > 1}
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 				<span class="text-sm font-medium">{m.resource_environment_cap()}</span>
-				<Select.Root type="single" value={environmentId ?? 'all'} disabled={isPruning} onValueChange={onEnvironmentChange}>
+				<Select.Root
+					type="single"
+					value={environmentId ?? 'all'}
+					disabled={isPruning}
+					onValueChange={onEnvironmentChange}
+				>
 					<Select.Trigger class="h-8 min-w-48">
 						<span class="truncate">{selectedEnvironmentName}</span>
 					</Select.Trigger>

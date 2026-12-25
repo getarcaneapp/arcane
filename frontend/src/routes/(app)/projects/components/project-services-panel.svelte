@@ -154,7 +154,9 @@
 		{#each servicesWithIds as item (item.id)}
 			{const status = $derived(actionStatus[item.id])}
 			{const running = $derived(item.status?.toLowerCase() === 'running')}
-			<div class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7">
+			<div
+				class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7"
+			>
 				<div class="flex items-center gap-2">
 					<span class={cn('size-2 shrink-0 rounded-full', statusDotClass(item.status))} title={item.status}></span>
 					<IconImage
@@ -256,7 +258,9 @@
 						{#if item.serviceConfig?.ports?.length}
 							<div class="min-w-0"><PortBadge ports={item.serviceConfig.ports} {environmentId} wrap={false} /></div>
 						{:else if item.ports?.length}
-							<div class="min-w-0"><PortBadge ports={parseRuntimePorts(item.ports)} {environmentId} wrap={false} /></div>
+							<div class="min-w-0">
+								<PortBadge ports={parseRuntimePorts(item.ports)} {environmentId} wrap={false} />
+							</div>
 						{/if}
 					</div>
 				{/if}

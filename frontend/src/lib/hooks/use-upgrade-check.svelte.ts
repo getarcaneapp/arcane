@@ -19,7 +19,8 @@ export function useUpgradeCheck({ getVersionInformation, getDebug = () => false 
 	const queryClient = useQueryClient();
 	const agentEnvironments = $derived(
 		environmentStore.available.filter(
-			(env) => env.id !== LOCAL_DOCKER_ENVIRONMENT_ID && isEnvironmentOnline(env) && hasPermission('environments:read', env.id)
+			(env) =>
+				env.id !== LOCAL_DOCKER_ENVIRONMENT_ID && isEnvironmentOnline(env) && hasPermission('environments:read', env.id)
 		)
 	);
 	const agentVersionsQuery = createQuery(() => {

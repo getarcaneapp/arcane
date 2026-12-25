@@ -26,8 +26,12 @@
 	} = $props();
 
 	const isActive = $derived(isActiveActivityStatus(status));
-	const environment = $derived(activity.sourceEnvironmentName || activity.sourceEnvironmentId || activity.environmentId);
-	const statusLabel = $derived(activity.type === 'job_run' ? activityRunStatusLabel(activity) : activityStatusLabel(status));
+	const environment = $derived(
+		activity.sourceEnvironmentName || activity.sourceEnvironmentId || activity.environmentId
+	);
+	const statusLabel = $derived(
+		activity.type === 'job_run' ? activityRunStatusLabel(activity) : activityStatusLabel(status)
+	);
 	const startedBy = $derived(activity.startedBy?.displayName || activity.startedBy?.username);
 </script>
 

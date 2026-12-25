@@ -15,7 +15,14 @@ export type EnvironmentLabelStyle = 'name' | 'dot';
 
 export type EditorTabWidth = 2 | 4 | 8;
 
-export type ToastPosition = 'auto' | 'top-left' | 'top-right' | 'top-center' | 'bottom-left' | 'bottom-right' | 'bottom-center';
+export type ToastPosition =
+	| 'auto'
+	| 'top-left'
+	| 'top-right'
+	| 'top-center'
+	| 'bottom-left'
+	| 'bottom-right'
+	| 'bottom-center';
 
 export type DashboardResourceKind = 'containers' | 'projects' | 'images' | 'volumes' | 'networks';
 

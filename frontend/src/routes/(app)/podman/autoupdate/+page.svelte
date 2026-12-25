@@ -158,7 +158,11 @@
 								<KeyValueGrid>
 									<KeyValueCard label={m.podman_unit()}>{result.unit.name}</KeyValueCard>
 									<KeyValueCard label={m.common_status()}>
-										{#if !result.errors?.length && result.unit.activeState === 'inactive' && result.unit.subState === 'dead'}
+										{#if
+											!result.errors?.length &&
+											result.unit.activeState === 'inactive' &&
+											result.unit.subState === 'dead'
+										}
 											<Badge variant="green" size="sm">{m.completed()}</Badge>
 										{:else}
 											{result.unit.activeState} ({result.unit.subState})
@@ -187,7 +191,9 @@
 													<Table.Cell>{report.policy}</Table.Cell>
 													<Table.Cell><span class="font-mono text-xs">{report.systemdUnit}</span></Table.Cell>
 													<Table.Cell>
-														<Badge variant={report.updated === 'true' ? 'green' : 'gray'} size="sm">{report.updated}</Badge>
+														<Badge variant={report.updated === 'true' ? 'green' : 'gray'} size="sm">
+															{report.updated}
+														</Badge>
 													</Table.Cell>
 												</Table.Row>
 											{/each}

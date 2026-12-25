@@ -5,7 +5,10 @@ import {
 	containerRegistryTagsQuery
 } from '#lib/query/container-registries.js';
 import type { Paginated } from '#lib/types/base.js';
-import type { ContainerRegistryRepositoryRow, ContainerRegistryRepositoryTagRow } from '#lib/types/ui/containerregistry.js';
+import type {
+	ContainerRegistryRepositoryRow,
+	ContainerRegistryRepositoryTagRow
+} from '#lib/types/ui/containerregistry.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { extractApiErrorMessage, throwPageLoadError } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -38,7 +41,9 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 		};
 		const [, catalogResult] = await Promise.all([
 			registryRequest,
-			tryCatch(queryClient.query({ ...containerRegistryRepositoriesQuery(params.id, catalogRequest), staleTime: 30_000 }))
+			tryCatch(
+				queryClient.query({ ...containerRegistryRepositoriesQuery(params.id, catalogRequest), staleTime: 30_000 })
+			)
 		]);
 		if (catalogResult.error === null) {
 			catalog = catalogResult.data;

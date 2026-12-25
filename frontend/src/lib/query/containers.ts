@@ -24,7 +24,11 @@ export function invalidateContainerUpdateQueries(queryClient: QueryClient, view:
 	});
 }
 
-export function containerListQuery(scope: string, environments: EnvironmentRef[], requestOptions: ContainerListRequestOptions) {
+export function containerListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: ContainerListRequestOptions
+) {
 	return queryOptions({
 		queryKey: queryKeys.containers.list(scope, requestOptions),
 		// Deep structural sharing would copy changed rows separately in data and groups on refetch.

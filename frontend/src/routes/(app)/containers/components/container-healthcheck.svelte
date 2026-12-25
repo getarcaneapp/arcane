@@ -245,10 +245,16 @@
 										<span class="text-xs text-muted-foreground" title={formatProbeDate(probe.start)}>
 											{probe.start ? formatRelativeTime(probe.start) : '—'}
 										</span>
-										<span class="text-xs text-muted-foreground">{m.duration()}: {probeDuration(probe.start, probe.end)}</span>
+										<span class="text-xs text-muted-foreground">
+											{m.duration()}: {probeDuration(probe.start, probe.end)}
+										</span>
 									</div>
 									{#if probe.output}
-										<button type="button" class="text-xs text-primary-text hover:underline" onclick={() => toggleExpanded(key)}>
+										<button
+											type="button"
+											class="text-xs text-primary-text hover:underline"
+											onclick={() => toggleExpanded(key)}
+										>
 											{expanded[key] ? m.common_hide() : m.common_show()}
 										</button>
 									{/if}

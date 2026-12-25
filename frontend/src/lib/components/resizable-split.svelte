@@ -77,10 +77,14 @@
 						syncTabs: false
 					});
 		if (initialPreferences.storage === 'session') {
-			persistedCollapsedState = new PersistedState<'first' | 'second' | null>(`${initialPreferences.key}:collapsed`, null, {
-				storage: 'session',
-				syncTabs: false
-			});
+			persistedCollapsedState = new PersistedState<'first' | 'second' | null>(
+				`${initialPreferences.key}:collapsed`,
+				null,
+				{
+					storage: 'session',
+					syncTabs: false
+				}
+			);
 		}
 	}
 	const storedSize = persistedState?.current;
@@ -96,7 +100,8 @@
 	let resizeStartX = 0;
 	let resizeStartWidth = 0;
 
-	const clampSize = (value: number, minValue: number, maxValue: number) => Math.min(Math.max(value, minValue), maxValue);
+	const clampSize = (value: number, minValue: number, maxValue: number) =>
+		Math.min(Math.max(value, minValue), maxValue);
 
 	const layoutHandleSize = $derived.by(() => {
 		if (variant === 'flush') return 1;

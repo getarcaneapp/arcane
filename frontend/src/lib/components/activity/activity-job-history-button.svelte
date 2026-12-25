@@ -21,8 +21,18 @@
 
 {#if activity.type === 'job_run' && jobId && runId}
 	<IfPermitted perm="jobs:read" envId={environmentId}>
-		<ArcaneButton action="base" icon={ClockIcon} customLabel={m.jobs_run_history()} onclick={() => (historyOpen = true)} />
-		<ResponsiveDialog bind:open={historyOpen} title={m.jobs_run_history()} description={jobId} contentClass="sm:max-w-2xl">
+		<ArcaneButton
+			action="base"
+			icon={ClockIcon}
+			customLabel={m.jobs_run_history()}
+			onclick={() => (historyOpen = true)}
+		/>
+		<ResponsiveDialog
+			bind:open={historyOpen}
+			title={m.jobs_run_history()}
+			description={jobId}
+			contentClass="sm:max-w-2xl"
+		>
 			{#if historyOpen}
 				<div class="md:pb-6">
 					<JobRunHistory {jobId} {environmentId} initialRunId={runId} onOpenActivity={() => (historyOpen = false)} />

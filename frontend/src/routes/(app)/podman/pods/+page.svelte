@@ -31,7 +31,10 @@
 	const pruneEnvironments = $derived(podmanEnvironments.filter((env) => hasPermission('podman-pods:prune', env.id)));
 
 	const podsQuery = createQuery(() =>
-		scopedQueryOptions(pageState.scope, podmanPodListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions))
+		scopedQueryOptions(
+			pageState.scope,
+			podmanPodListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions)
+		)
 	);
 
 	const resourcesReady = $derived(podsQuery.data?.envId === pageState.scope);

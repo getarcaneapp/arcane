@@ -47,7 +47,10 @@
 	};
 
 	const secretsQuery = createQuery(() =>
-		scopedQueryOptions(pageState.scope, podmanSecretListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions))
+		scopedQueryOptions(
+			pageState.scope,
+			podmanSecretListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions)
+		)
 	);
 
 	const resourcesReady = $derived(secretsQuery.data?.envId === pageState.scope);

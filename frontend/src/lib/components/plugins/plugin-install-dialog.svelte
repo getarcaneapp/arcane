@@ -14,7 +14,8 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	let { plugin, onClose, onInstalled }: { plugin: PluginInfo; onClose: () => void; onInstalled: () => Promise<void> } = $props();
+	let { plugin, onClose, onInstalled }: { plugin: PluginInfo; onClose: () => void; onInstalled: () => Promise<void> } =
+		$props();
 	let saving = $state(false);
 	let trustPlugin = $state(false);
 	let allowRoles = $state(false);
@@ -90,7 +91,9 @@
 					</li>
 				{/each}
 			</ul>
-			{#if result.some((agent) => agent.status === 'error')}<p class="text-muted-foreground">{m.retry_failed_installs()}</p>{/if}
+			{#if result.some((agent) => agent.status === 'error')}
+				<p class="text-muted-foreground">{m.retry_failed_installs()}</p>
+			{/if}
 		{:else}
 			{#if plugin.description}
 				<MarkdownContent markdown={plugin.description} />
@@ -117,7 +120,11 @@
 					{#if plugin.permissions.length}
 						<div class="flex flex-wrap gap-1">
 							{#each plugin.permissions as permission (permission)}
-								<Badge variant={permission === '*' ? 'destructive' : 'outline'} size="xs" class="max-w-full whitespace-normal">
+								<Badge
+									variant={permission === '*' ? 'destructive' : 'outline'}
+									size="xs"
+									class="max-w-full whitespace-normal"
+								>
 									{permission === '*' ? m.all_permitted_operations() : permission}
 								</Badge>
 							{/each}
@@ -147,9 +154,11 @@
 						<span>
 							{m.allow_background_access_to_the_arcane_api()}
 							<span class="block text-muted-foreground">
-								{[...(plugin.worker ? [m.worker()] : []), ...(plugin.http ? [m.http_routes()] : []), ...backgroundHooks].join(
-									', '
-								)}
+								{[
+									...(plugin.worker ? [m.worker()] : []),
+									...(plugin.http ? [m.http_routes()] : []),
+									...backgroundHooks
+								].join(', ')}
 							</span>
 						</span>
 					</label>

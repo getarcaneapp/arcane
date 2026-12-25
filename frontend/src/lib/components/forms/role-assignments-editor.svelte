@@ -54,7 +54,9 @@
 	const envOptions = $derived(buildGlobalEnvironmentOptions(environments, m.global_org_wide()));
 	const selectedLabel = $derived(createRoleEnvironmentLabelers(roles, envOptions, m.common_select_option()));
 
-	const quickPresetRoles = $derived(roles.filter((role) => role.id === BUILT_IN_ROLE_EDITOR || role.id === BUILT_IN_ROLE_ADMIN));
+	const quickPresetRoles = $derived(
+		roles.filter((role) => role.id === BUILT_IN_ROLE_EDITOR || role.id === BUILT_IN_ROLE_ADMIN)
+	);
 
 	function getRoleVariant(roleId: string) {
 		switch (roleId) {
@@ -194,7 +196,9 @@
 								value={option.id}
 								label={option.name}
 								disabled={
-									option.id !== envValue && !assignment.resourceType && takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)
+									option.id !== envValue &&
+									!assignment.resourceType &&
+									takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)
 								}
 							>
 								{option.name}
@@ -251,7 +255,10 @@
 							if (v === ALL_RESOURCES_OPTION) {
 								updateAssignment(index, { resourceType: undefined, resourceId: undefined });
 							} else {
-								updateAssignment(index, { resourceType: v as ResourceScopeType, resourceId: assignment.resourceId ?? '' });
+								updateAssignment(index, {
+									resourceType: v as ResourceScopeType,
+									resourceId: assignment.resourceId ?? ''
+								});
 							}
 						}}
 					>

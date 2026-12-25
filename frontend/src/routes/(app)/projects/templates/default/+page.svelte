@@ -168,4 +168,8 @@
 	</div>
 </div>
 
-<TemplateSelectionDialog bind:open={ui.showTemplateDialog} templates={data.templates || []} onSelect={handleTemplateSelect} />
+<TemplateSelectionDialog
+	bind:open={ui.showTemplateDialog}
+	templates={data.templates || []}
+	onSelect={handleTemplateSelect}
+/>

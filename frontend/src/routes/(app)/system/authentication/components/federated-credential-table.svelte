@@ -110,7 +110,12 @@
 	const columns = [
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'issuerUrl', title: m.federated_credential_issuer_label(), sortable: true, cell: IssuerCell },
-		{ accessorKey: 'subjectMatch', title: m.federated_credential_subject_match_label(), sortable: true, cell: SubjectCell },
+		{
+			accessorKey: 'subjectMatch',
+			title: m.federated_credential_subject_match_label(),
+			sortable: true,
+			cell: SubjectCell
+		},
 		{ accessorKey: 'roleId', title: m.federated_credential_role_scope_column(), sortable: false, cell: RoleScopeCell },
 		{ accessorKey: 'enabled', title: m.common_status(), sortable: true, cell: StatusCell },
 		{ accessorKey: 'lastUsedAt', title: m.last_used(), sortable: true, cell: LastUsedCell }
@@ -248,6 +253,10 @@
 	mobileCard={FederatedCredentialMobileCardSnippet}
 >
 	{#snippet emptyState()}
-		<EmptyState icon={LockIcon} title={m.no_federated_credentials_yet()} description={m.create_federated_credential_for_ci()} />
+		<EmptyState
+			icon={LockIcon}
+			title={m.no_federated_credentials_yet()}
+			description={m.create_federated_credential_for_ci()}
+		/>
 	{/snippet}
 </ArcaneTable>

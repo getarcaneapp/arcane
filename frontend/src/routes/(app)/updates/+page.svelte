@@ -86,11 +86,13 @@
 		const scopes = new Set(listScopes(environmentIds));
 		await Promise.all([
 			queryClient.invalidateQueries({
-				predicate: ({ queryKey: [domain, scope] }) => domain === 'containers' && typeof scope === 'string' && scopes.has(scope),
+				predicate: ({ queryKey: [domain, scope] }) =>
+					domain === 'containers' && typeof scope === 'string' && scopes.has(scope),
 				refetchType: 'none'
 			}),
 			queryClient.invalidateQueries({
-				predicate: ({ queryKey: [domain, scope] }) => domain === 'container' && typeof scope === 'string' && ids.has(scope)
+				predicate: ({ queryKey: [domain, scope] }) =>
+					domain === 'container' && typeof scope === 'string' && ids.has(scope)
 			})
 		]);
 	}
@@ -231,7 +233,11 @@
 </script>
 
 {#snippet loadingState()}
-	<div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground" role="status" aria-live="polite">
+	<div
+		class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+		role="status"
+		aria-live="polite"
+	>
 		<Spinner tone="muted" />
 		<span>{m.common_loading()}</span>
 	</div>

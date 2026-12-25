@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { DetailMetaStrip, DetailSection, KeyValueSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
+	import {
+		DetailMetaStrip,
+		DetailSection,
+		KeyValueSection,
+		type DetailMetaItem
+	} from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
@@ -51,10 +56,20 @@
 		<Badge variant={podmanStateVariant(pod.state)} minWidth="20">{pod.state}</Badge>
 	</DetailMetaStrip>
 
-	<KeyValueSection title={m.common_overview()} icon={InfoIcon} entries={details} valueTitle={m.common_click_to_select()} />
+	<KeyValueSection
+		title={m.common_overview()}
+		icon={InfoIcon}
+		entries={details}
+		valueTitle={m.common_click_to_select()}
+	/>
 
 	{#if labels.length > 0}
-		<KeyValueSection title={m.common_labels()} icon={TagIcon} entries={labels} valueTitle={m.common_click_to_select()} />
+		<KeyValueSection
+			title={m.common_labels()}
+			icon={TagIcon}
+			entries={labels}
+			valueTitle={m.common_click_to_select()}
+		/>
 	{/if}
 
 	{#if createCommand}

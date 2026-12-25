@@ -180,7 +180,10 @@
 	<div class="w-full max-w-sm md:max-w-3xl">
 		<Card.Root variant="glass">
 			<div
-				class={cn('pointer-events-none border-beam absolute inset-0 z-1 rounded-xl', animationsEnabled && 'animate-border-beam')}
+				class={cn(
+					'pointer-events-none border-beam absolute inset-0 z-1 rounded-xl',
+					animationsEnabled && 'animate-border-beam'
+				)}
 			></div>
 			<div class="grid md:grid-cols-2">
 				<div class="p-6 md:p-8">
@@ -375,7 +378,9 @@
 					</div>
 				</div>
 
-				<div class="relative hidden flex-col items-center justify-center gap-3 border-l border-border/60 bg-muted/20 md:flex">
+				<div
+					class="relative hidden flex-col items-center justify-center gap-3 border-l border-border/60 bg-muted/20 md:flex"
+				>
 					<img class="size-32 object-contain" src={markUrl} alt={m.layout_title()} />
 					{#if data.versionInformation?.displayVersion}
 						<span class="font-mono text-xs text-muted-foreground">{data.versionInformation.displayVersion}</span>

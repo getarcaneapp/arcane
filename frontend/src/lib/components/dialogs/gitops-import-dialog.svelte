@@ -102,6 +102,11 @@
 	</div>
 
 	{#snippet footer()}
-		<SheetFooterActions bind:open submitLabel={m.git_sync_import_button()} loading={isLoading} onSubmit={handleSubmit} />
+		<SheetFooterActions
+			bind:open
+			submitLabel={m.git_sync_import_button()}
+			loading={isLoading}
+			onSubmit={handleSubmit}
+		/>
 	{/snippet}
 </ResponsiveDialog>

@@ -177,7 +177,10 @@
 </script>
 
 {#snippet SummaryCell({ item }: { item: Event })}
-	<p class="line-clamp-1 max-w-event-summary min-w-48 text-sm font-medium break-words whitespace-normal" title={item.title}>
+	<p
+		class="line-clamp-1 max-w-event-summary min-w-48 text-sm font-medium break-words whitespace-normal"
+		title={item.title}
+	>
 		{item.title}
 	</p>
 {/snippet}
@@ -254,7 +257,9 @@
 		})}
 		title={(item: Event) => item.title}
 		href={(item: Event) => resourceHref(item) ?? undefined}
-		subtitle={(item: Event) => ((mobileFieldVisibility['timestamp'] ?? true) ? formatRelativeTime(item.timestamp) : null)}
+		subtitle={(item: Event) =>
+			(mobileFieldVisibility['timestamp'] ?? true) ? formatRelativeTime(item.timestamp) : null
+		}
 		badges={[
 			(item: Event) =>
 				(mobileFieldVisibility['severity'] ?? true)

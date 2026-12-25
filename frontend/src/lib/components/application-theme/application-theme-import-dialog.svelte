@@ -59,7 +59,9 @@
 		}
 		if (value.startsWith('#')) {
 			return (
-				value.length >= 4 && value.length <= 9 && [...value].slice(1).every((character) => HEX_CHARACTERS.includes(character))
+				value.length >= 4 &&
+				value.length <= 9 &&
+				[...value].slice(1).every((character) => HEX_CHARACTERS.includes(character))
 			);
 		}
 		const colorFunction = COLOR_FUNCTIONS.find((prefix) => value.startsWith(prefix));
@@ -106,7 +108,8 @@
 
 		const { id: rawId, name: rawName, description, light, dark } = parsed.data;
 		const name = typeof rawName === 'string' ? rawName.trim() : '';
-		const id = typeof rawId === 'string' && rawId.startsWith('custom-') ? rawId : `custom-${slugify(name)}`.slice(0, MAX_LENGTH);
+		const id =
+			typeof rawId === 'string' && rawId.startsWith('custom-') ? rawId : `custom-${slugify(name)}`.slice(0, MAX_LENGTH);
 		const idErrors: string[] = [];
 		if (id.length > MAX_LENGTH || id.split('').some((character) => !ID_CHARACTERS.includes(character))) {
 			idErrors.push(m.theme_id_invalid());

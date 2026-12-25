@@ -175,7 +175,9 @@ class AuthService extends BaseAPIService {
 		const coordinated = typeof navigator !== 'undefined' && 'locks' in navigator;
 		let refreshRequest: Promise<string | null>;
 		if (coordinated) {
-			refreshRequest = navigator.locks.request(REFRESH_LOCK_NAME, () => this.requestTokenRefresh(expiryBefore, session));
+			refreshRequest = navigator.locks.request(REFRESH_LOCK_NAME, () =>
+				this.requestTokenRefresh(expiryBefore, session)
+			);
 		} else {
 			refreshRequest = this.requestTokenRefresh(expiryBefore, session);
 		}
@@ -199,7 +201,10 @@ class AuthService extends BaseAPIService {
 
 		const error = refreshResult.error;
 		const rejected = error instanceof APIError && error.status === 401;
-		if (rejected && (coordinated ? this.refreshedElsewhere(expiryBefore) : await this.refreshedElsewhereSoon(expiryBefore))) {
+		if (
+			rejected &&
+			(coordinated ? this.refreshedElsewhere(expiryBefore) : await this.refreshedElsewhereSoon(expiryBefore))
+		) {
 			subscribers.forEach((callback) => callback(null));
 			return null;
 		}
@@ -314,10 +319,12 @@ class AuthService extends BaseAPIService {
 		this.refreshGeneration++;
 		this.resetAuthenticatedState(queryClient);
 
-		const request: Promise<boolean> = tryCatch(this.api.post('/auth/logout', undefined, { timeout: 10_000 })).then((result) => {
-			if (this.logoutRequest === request) this.logoutRequest = null;
-			return result.error === null;
-		});
+		const request: Promise<boolean> = tryCatch(this.api.post('/auth/logout', undefined, { timeout: 10_000 })).then(
+			(result) => {
+				if (this.logoutRequest === request) this.logoutRequest = null;
+				return result.error === null;
+			}
+		);
 		this.logoutRequest = request;
 		return request;
 	}

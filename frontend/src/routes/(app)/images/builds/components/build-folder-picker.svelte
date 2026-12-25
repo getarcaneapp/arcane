@@ -5,7 +5,11 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { FolderOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { flattenWorkspaceRows, groupWorkspaceFileEntries, workspaceFileParentPath } from '#lib/utils/workspace-files.js';
+	import {
+		flattenWorkspaceRows,
+		groupWorkspaceFileEntries,
+		workspaceFileParentPath
+	} from '#lib/utils/workspace-files.js';
 
 	import type { BuildWorkspaceDraft } from '../build-workspace-draft.svelte';
 
@@ -28,7 +32,11 @@
 
 	function show() {
 		const expanded: Record<string, boolean> = {};
-		for (let folder = workspaceFileParentPath(workspace.contextPath); folder; folder = workspaceFileParentPath(folder)) {
+		for (
+			let folder = workspaceFileParentPath(workspace.contextPath);
+			folder;
+			folder = workspaceFileParentPath(folder)
+		) {
 			expanded[folder] = true;
 		}
 		openFolders = expanded;
@@ -48,7 +56,14 @@
 	{/if}
 {/snippet}
 
-<ArcaneButton action="base" tone="outline" icon={FolderOpenIcon} customLabel={m.choose_folder()} {disabled} onclick={show} />
+<ArcaneButton
+	action="base"
+	tone="outline"
+	icon={FolderOpenIcon}
+	customLabel={m.choose_folder()}
+	{disabled}
+	onclick={show}
+/>
 
 <ResponsiveDialog.Root
 	bind:open

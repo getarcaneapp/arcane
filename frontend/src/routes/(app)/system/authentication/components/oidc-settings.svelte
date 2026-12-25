@@ -138,14 +138,22 @@
 	{#if hasStoredClientSecret && !settingsStore.isLocked('oidcClientSecret')}
 		<SettingsRow for="clearOidcClientSecret" label={m.security_oidc_clear_client_secret()} layout="switch">
 			{#snippet children({ describedBy })}
-				<Switch id="clearOidcClientSecret" bind:checked={formInputs.oidcClearClientSecret.value} aria-describedby={describedBy} />
+				<Switch
+					id="clearOidcClientSecret"
+					bind:checked={formInputs.oidcClearClientSecret.value}
+					aria-describedby={describedBy}
+				/>
 			{/snippet}
 		</SettingsRow>
 	{/if}
 	<SettingsTextRows fields={providerFields} {formInputs} />
 	<details
 		class="group"
-		open={formInputs.oidcMergeAccounts.value || formInputs.oidcSkipTlsVerify.value || formInputs.oidcAutoRedirectToProvider.value}
+		open={
+			formInputs.oidcMergeAccounts.value ||
+			formInputs.oidcSkipTlsVerify.value ||
+			formInputs.oidcAutoRedirectToProvider.value
+		}
 	>
 		<summary class="cursor-pointer px-5 py-4 text-sm font-semibold">{m.common_advanced()}</summary>
 		<SettingsRow
@@ -172,7 +180,11 @@
 			lock={settingsStore.lock('oidcSkipTlsVerify')}
 		>
 			{#snippet children({ describedBy })}
-				<Switch id="oidcSkipTlsVerifySwitch" bind:checked={formInputs.oidcSkipTlsVerify.value} aria-describedby={describedBy} />
+				<Switch
+					id="oidcSkipTlsVerifySwitch"
+					bind:checked={formInputs.oidcSkipTlsVerify.value}
+					aria-describedby={describedBy}
+				/>
 			{/snippet}
 		</SettingsRow>
 		<SettingsRow

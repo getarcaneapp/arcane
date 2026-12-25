@@ -40,7 +40,9 @@
 	} = $props();
 
 	const isSecret = $derived(resource.kind === 'secrets');
-	const canManage = $derived(hasPermission(existing ? resource.permissions.update : resource.permissions.create, environmentId));
+	const canManage = $derived(
+		hasPermission(existing ? resource.permissions.update : resource.permissions.create, environmentId)
+	);
 
 	const initial = untrack(() => existing?.spec);
 	let name = $state(initial?.Name ?? '');

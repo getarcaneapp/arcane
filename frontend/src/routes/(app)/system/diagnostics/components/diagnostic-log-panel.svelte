@@ -43,7 +43,8 @@
 		const text = filterText.toLowerCase();
 		if (level === 'all' && !text) return null;
 		return ({ entry }: DisplayLogEntry) =>
-			(level === 'all' || entry.level.toLowerCase().startsWith(level)) && (!text || entry.message.toLowerCase().includes(text));
+			(level === 'all' || entry.level.toLowerCase().startsWith(level)) &&
+			(!text || entry.message.toLowerCase().includes(text));
 	});
 	// Only filter changes rebuild the view; each frame appends its own matches.
 	let filtered = $derived(matches ? logs.filter(matches) : logs);
@@ -113,7 +114,9 @@
 
 <div class="overflow-hidden rounded-xl border border-border/60">
 	<div class="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/30 px-3 py-2">
-		<span class="text-xs text-muted-foreground tabular-nums">{m.diagnostics_logs_count({ count: filtered.length })}</span>
+		<span class="text-xs text-muted-foreground tabular-nums">
+			{m.diagnostics_logs_count({ count: filtered.length })}
+		</span>
 
 		<div class="ml-auto flex flex-wrap items-center gap-2">
 			<SelectWithLabel

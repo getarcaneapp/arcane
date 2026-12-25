@@ -210,13 +210,18 @@
 			<div class="divide-y rounded-lg border">
 				{#each Object.entries(network.services) as [name, service] (name)}
 					<div class="flex flex-col gap-2 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-						<code class="cursor-pointer font-mono text-sm font-medium break-all select-all" title={m.common_click_to_select()}>
+						<code
+							class="cursor-pointer font-mono text-sm font-medium break-all select-all"
+							title={m.common_click_to_select()}
+						>
 							{name}
 						</code>
 						{#if service.VIP}
 							<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
 								{m.networks_service_vip_label()}
-								<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono text-xs break-all select-all">{service.VIP}</code>
+								<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono text-xs break-all select-all">
+									{service.VIP}
+								</code>
 							</span>
 						{/if}
 						{#if service.Ports && service.Ports.length > 0}

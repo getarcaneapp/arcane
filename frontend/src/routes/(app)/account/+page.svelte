@@ -61,7 +61,9 @@
 	const isOidcUser = $derived(Boolean(currentUser?.oidcSubjectId));
 
 	const settings = settingsStore;
-	const isProfileManaged = $derived(isOidcUser || (Boolean(currentUser?.ldapId) && settings.current?.ldapEnabled === true));
+	const isProfileManaged = $derived(
+		isOidcUser || (Boolean(currentUser?.ldapId) && settings.current?.ldapEnabled === true)
+	);
 	const gravatarEnabled = $derived(Boolean(settings.current?.enableGravatar));
 	const avatarMaxUploadSizeMb = $derived(
 		Number(settings.current?.avatarMaxUploadSizeMb) > 0 ? Number(settings.current?.avatarMaxUploadSizeMb) : 2
@@ -141,7 +143,9 @@
 	async function handleCroppedAvatar(url: string) {
 		avatarUploading = true;
 		try {
-			const preparedFile = await tryCatch(prepareAvatarUploadFile(url, avatarMaxUploadSizeBytes, ImageCropper.getFileFromUrl));
+			const preparedFile = await tryCatch(
+				prepareAvatarUploadFile(url, avatarMaxUploadSizeBytes, ImageCropper.getFileFromUrl)
+			);
 			if (preparedFile.error !== null) {
 				toast.error(preparedFile.error.message || m.account_avatar_upload_failed());
 				return;
@@ -245,7 +249,11 @@
 
 							<div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
 								<div class="flex min-w-0 items-center gap-4">
-									<ImageCropper.UploadTrigger aria-label={m.account_upload_photo()} class="size-16" disabled={avatarUploading}>
+									<ImageCropper.UploadTrigger
+										aria-label={m.account_upload_photo()}
+										class="size-16"
+										disabled={avatarUploading}
+									>
 										{#key avatarCacheBuster}
 											<Avatar.Root size="lg">
 												{#if avatarSrc}
@@ -350,7 +358,9 @@
 							</h3>
 							{#if currentUser.roleAssignments && currentUser.roleAssignments.length > 0}
 								<ul class="flex flex-wrap gap-2">
-									{#each currentUser.roleAssignments as ra (`${ra.source}-${ra.roleId}-${ra.environmentId ?? 'global'}`)}
+									{#each
+										currentUser.roleAssignments as ra (`${ra.source}-${ra.roleId}-${ra.environmentId ?? 'global'}`)
+									}
 										<li class="rounded-lg border border-border/60 bg-muted/20 px-3 py-1.5">
 											<span class="text-sm font-medium">{prettyRoleName(ra)}</span>
 											<span class="ml-2 text-xs text-muted-foreground">

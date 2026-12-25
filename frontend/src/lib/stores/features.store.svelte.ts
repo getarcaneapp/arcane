@@ -7,7 +7,12 @@ import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.s
 import type { FeatureID } from '#lib/types/features.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
-import { environmentName, limitEnvironments, sumAcrossEnvironments, type EnvironmentSum } from '#lib/utils/environments.js';
+import {
+	environmentName,
+	limitEnvironments,
+	sumAcrossEnvironments,
+	type EnvironmentSum
+} from '#lib/utils/environments.js';
 import { isFeatureEnabled, isSwarmFeatureEnabled, isVulnerabilityQuery, resolveFeatures } from '#lib/utils/features.js';
 
 let environments = $state.raw<Record<string, EnvironmentFeatures>>({});
@@ -72,7 +77,9 @@ async function apply(environmentIds: string[]): Promise<void> {
 		appliedAt.set(id, updatedAt);
 		next ??= { ...environments };
 		next[id] =
-			state.status === 'error' || !state.data ? { status: 'unavailable', features: {} } : resolveFeatures(state.data.values);
+			state.status === 'error' || !state.data
+				? { status: 'unavailable', features: {} }
+				: resolveFeatures(state.data.values);
 		if (!isFeatureEnabled(next[id], 'vulnerabilityManagement')) disabled.push(id);
 	}
 	if (next) environments = next;
@@ -113,11 +120,16 @@ function watch(client: QueryClient) {
 	}).subscribe(() => undefined);
 }
 
-async function pick(aggregate: Promise<EnvironmentSum<ResolvedSettings>>, environmentId: string): Promise<ResolvedSettings> {
+async function pick(
+	aggregate: Promise<EnvironmentSum<ResolvedSettings>>,
+	environmentId: string
+): Promise<ResolvedSettings> {
 	const { byEnvironment, failedEnvironments } = await aggregate;
 	const entry = byEnvironment.find(({ environment }) => environment.id === environmentId);
 	if (entry) return entry.data;
-	throw new Error(failedEnvironments.find(({ environment }) => environment.id === environmentId)?.message ?? environmentId);
+	throw new Error(
+		failedEnvironments.find(({ environment }) => environment.id === environmentId)?.message ?? environmentId
+	);
 }
 
 async function fetchFeatures(client: QueryClient, environmentIds: string[], force: boolean): Promise<void> {
@@ -159,7 +171,9 @@ async function load(environmentIds: string[], force = false): Promise<void> {
 	if (unknown.length > 0) {
 		environments = {
 			...environments,
-			...Object.fromEntries(unknown.map((id): [string, EnvironmentFeatures] => [id, { status: 'loading', features: {} }]))
+			...Object.fromEntries(
+				unknown.map((id): [string, EnvironmentFeatures] => [id, { status: 'loading', features: {} }])
+			)
 		};
 	}
 	await fetchFeatures(client, pending, force);

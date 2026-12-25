@@ -21,10 +21,15 @@ export const load: PageLoad = async ({ url, parent }) => {
 	const unit = url.searchParams.get('unit');
 	if (unit) {
 		const envId = await resolveDetailEnvironmentId(url);
-		const match = await tryCatch(podmanService.getQuadlets(envId, { search: unit, pagination: { page: 1, limit: -1 } }));
+		const match = await tryCatch(
+			podmanService.getQuadlets(envId, { search: unit, pagination: { page: 1, limit: -1 } })
+		);
 		const quadlet = match.data?.data.find((item) => item.unitName === unit);
 		if (quadlet) {
-			redirect(307, environmentHref(resolve('/(app)/podman/quadlets/[name]', { name: encodeURIComponent(quadlet.name) }), envId));
+			redirect(
+				307,
+				environmentHref(resolve('/(app)/podman/quadlets/[name]', { name: encodeURIComponent(quadlet.name) }), envId)
+			);
 		}
 	}
 

@@ -28,9 +28,28 @@
 	const LEVEL_KEYS = ['level', 'severity', 'log.level', 'loglevel', 'lvl', 'levelname', 'priority'];
 	const MESSAGE_KEYS = ['message', 'msg', 'text', 'body', 'event', 'log', 'content'];
 	const TIMESTAMP_KEYS = ['timestamp', 'time', 'ts', '@timestamp', 'datetime', 'date', 'created', 'time_local'];
-	const TARGET_KEYS = ['target', 'logger', 'name', 'source', 'component', 'module', 'log.logger', 'logger_name', 'category'];
+	const TARGET_KEYS = [
+		'target',
+		'logger',
+		'name',
+		'source',
+		'component',
+		'module',
+		'log.logger',
+		'logger_name',
+		'category'
+	];
 	const ERROR_KEYS = ['error', 'err', 'exception', 'stack', 'stacktrace', 'error.message'];
-	const TRACE_KEYS = ['trace_id', 'traceId', 'correlation_id', 'correlationId', 'request_id', 'requestId', 'spanId', 'span_id'];
+	const TRACE_KEYS = [
+		'trace_id',
+		'traceId',
+		'correlation_id',
+		'correlationId',
+		'request_id',
+		'requestId',
+		'spanId',
+		'span_id'
+	];
 	const NESTED_MESSAGE_PATHS = [
 		['fields', 'message'],
 		['fields', 'msg'],

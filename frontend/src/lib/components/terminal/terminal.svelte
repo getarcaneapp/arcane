@@ -97,7 +97,8 @@
 			cursorStyle: 'underline',
 			fontSize: 14,
 			fontFamily:
-				getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim() || 'Mona Sans Mono, monospace',
+				getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim() ||
+				'Mona Sans Mono, monospace',
 			theme: mode.current === 'dark' ? darkTheme : lightTheme
 		});
 
@@ -240,7 +241,11 @@
 
 <svelte:window onresize={handleResize} />
 
-<div {@attach attachTerminal} class="terminal-container h-(--terminal-height) w-full" style="--terminal-height: {height}"></div>
+<div
+	{@attach attachTerminal}
+	class="terminal-container h-(--terminal-height) w-full"
+	style="--terminal-height: {height}"
+></div>
 
 {#if !tty && !readOnly}
 	<form class="flex items-center gap-2 border-t p-2" onsubmit={sendLine}>

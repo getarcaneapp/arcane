@@ -33,7 +33,8 @@ export function createMergeHostAttachment(
 	options: CreateMergeHostAttachmentOptions,
 	getParams: () => MergeAttachmentParams
 ): Attachment<HTMLDivElement> {
-	const { getTheme, getLanguageExtension, loadLanguageExtension, onValueChange, onPrimaryViewReady, onLoadError } = options;
+	const { getTheme, getLanguageExtension, loadLanguageExtension, onValueChange, onPrimaryViewReady, onLoadError } =
+		options;
 
 	return (node) => {
 		let currentParams = untrack(getParams);
@@ -84,7 +85,10 @@ export function createMergeHostAttachment(
 			let MergeViewCtor: typeof MergeView;
 			let languageExtensions: Extension[];
 			try {
-				const [mergeModule, loadedLanguage] = await Promise.all([import('@codemirror/merge'), loadLanguageExtension(language)]);
+				const [mergeModule, loadedLanguage] = await Promise.all([
+					import('@codemirror/merge'),
+					loadLanguageExtension(language)
+				]);
 				MergeViewCtor = mergeModule.MergeView;
 				languageExtensions = loadedLanguage;
 			} catch (error) {

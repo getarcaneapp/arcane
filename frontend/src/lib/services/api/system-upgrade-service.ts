@@ -9,7 +9,10 @@ type ApiResponse<T> = {
 	message?: string;
 };
 
-async function checkUpgradeAvailable(environmentId: string = '0', config?: APIRequestConfig): Promise<UpgradeCheckResult> {
+async function checkUpgradeAvailable(
+	environmentId: string = '0',
+	config?: APIRequestConfig
+): Promise<UpgradeCheckResult> {
 	const res = await apiClient.get<UpgradeCheckResult>(`/agents/${environmentId}/system/upgrade/check`, config);
 	return res.data;
 }

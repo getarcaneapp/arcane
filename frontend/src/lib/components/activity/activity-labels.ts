@@ -123,7 +123,8 @@ export function activityRunStatusLabel(activity: Activity): string {
 
 export function activityDurationLabel(activity: Activity | null | undefined): string {
 	const startedAt = parseInstant(activity?.startedAt);
-	const durationMs = activity?.durationMs ?? (startedAt ? startedAt.until(Temporal.Now.instant()).total('milliseconds') : 0);
+	const durationMs =
+		activity?.durationMs ?? (startedAt ? startedAt.until(Temporal.Now.instant()).total('milliseconds') : 0);
 	if (!durationMs || Number.isNaN(durationMs)) {
 		return m.common_na();
 	}

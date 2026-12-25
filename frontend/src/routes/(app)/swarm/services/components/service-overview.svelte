@@ -11,7 +11,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmServiceInspect } from '#lib/types/swarm.js';
 	import { SWARM_STACK_LABEL } from '#lib/utils/docker.js';
-	import { capitalizeFirstLetter, formatDateTimeShort, formatRelativeTime, truncateImageDigest } from '#lib/utils/formatting.js';
+	import {
+		capitalizeFirstLetter,
+		formatDateTimeShort,
+		formatRelativeTime,
+		truncateImageDigest
+	} from '#lib/utils/formatting.js';
 
 	interface Props {
 		service: SwarmServiceInspect;
@@ -28,7 +33,9 @@
 	const updateStatus = $derived(service?.updateStatus);
 	const updateState = $derived(typeof updateStatus?.['State'] === 'string' ? updateStatus['State'] : '');
 	const updateMessage = $derived(typeof updateStatus?.['Message'] === 'string' ? updateStatus['Message'] : '');
-	const updateCompletedAt = $derived(typeof updateStatus?.['CompletedAt'] === 'string' ? updateStatus['CompletedAt'] : '');
+	const updateCompletedAt = $derived(
+		typeof updateStatus?.['CompletedAt'] === 'string' ? updateStatus['CompletedAt'] : ''
+	);
 	const updateStatusVariant = $derived.by(() => {
 		switch (updateState) {
 			case 'completed':
@@ -59,12 +66,16 @@
 
 			<KeyValueCard label={m.common_created()} valueFormat="text">
 				{formatRelativeTime(service.createdAt) || m.common_na()}
-				<div class="text-xs font-normal text-muted-foreground">{formatDateTimeShort(service.createdAt) || m.common_na()}</div>
+				<div class="text-xs font-normal text-muted-foreground">
+					{formatDateTimeShort(service.createdAt) || m.common_na()}
+				</div>
 			</KeyValueCard>
 
 			<KeyValueCard label={m.common_updated()} valueFormat="text">
 				{formatRelativeTime(service.updatedAt) || m.common_na()}
-				<div class="text-xs font-normal text-muted-foreground">{formatDateTimeShort(service.updatedAt) || m.common_na()}</div>
+				<div class="text-xs font-normal text-muted-foreground">
+					{formatDateTimeShort(service.updatedAt) || m.common_na()}
+				</div>
 			</KeyValueCard>
 
 			<KeyValueCard label={m.nodes()} valueFormat="text">

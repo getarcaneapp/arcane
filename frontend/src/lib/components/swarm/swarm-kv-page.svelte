@@ -85,7 +85,8 @@
 			create: {
 				allowed: swarm.managers.some((env) => hasPermission(resource.permissions.create, env.id)),
 				label: resource.createLabel(),
-				onclick: () => openSheet(null, destinationEnvironmentId(sheetEnvironmentId, resource.permissions.create, swarm.managers))
+				onclick: () =>
+					openSheet(null, destinationEnvironmentId(sheetEnvironmentId, resource.permissions.create, swarm.managers))
 			},
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,

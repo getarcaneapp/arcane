@@ -56,8 +56,9 @@
 	const uid = $props.id();
 	const isReadOnly = hasSettingsReadOnly() ? getSettingsReadOnly() : undefined;
 	const describedBy = $derived(
-		[description && `${uid}-description`, helpText && `${uid}-help`, error && `${uid}-error`].filter(Boolean).join(' ') ||
-			undefined
+		[description && `${uid}-description`, helpText && `${uid}-help`, error && `${uid}-error`]
+			.filter(Boolean)
+			.join(' ') || undefined
 	);
 </script>
 
@@ -124,7 +125,10 @@
 				{/if}
 			</div>
 			{#if description}
-				<p id="{uid}-description" class="mt-0.5 max-w-settings-description text-xs-plus leading-5 text-muted-foreground">
+				<p
+					id="{uid}-description"
+					class="mt-0.5 max-w-settings-description text-xs-plus leading-5 text-muted-foreground"
+				>
 					{description}
 				</p>
 			{/if}

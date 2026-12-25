@@ -80,10 +80,20 @@
 			{/snippet}
 			{#if workspace.activeTab}
 				{#key workspace.activeTab}
-					<BuildWorkspaceFile {workspace} relativePath={workspace.activeTab.slice(5)} readOnly={!canEdit} {maxFileSizeMb} />
+					<BuildWorkspaceFile
+						{workspace}
+						relativePath={workspace.activeTab.slice(5)}
+						readOnly={!canEdit}
+						{maxFileSizeMb}
+					/>
 				{/key}
 			{:else}
-				<EmptyState class="flex-1" icon={FileTextIcon} title={m.no_file_open()} description={m.volumes_workspace_select_file()} />
+				<EmptyState
+					class="flex-1"
+					icon={FileTextIcon}
+					title={m.no_file_open()}
+					description={m.volumes_workspace_select_file()}
+				/>
 			{/if}
 		</EditorTabStrip>
 	{/snippet}

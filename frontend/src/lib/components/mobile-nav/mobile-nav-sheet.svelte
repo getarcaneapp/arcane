@@ -112,7 +112,13 @@
 	</div>
 {/snippet}
 
-<Drawer.Root {open} onOpenChange={(nextOpen) => (open = nextOpen)} shouldScaleBackground direction="bottom" modal={true}>
+<Drawer.Root
+	{open}
+	onOpenChange={(nextOpen) => (open = nextOpen)}
+	shouldScaleBackground
+	direction="bottom"
+	modal={true}
+>
 	<Drawer.Overlay />
 	<Drawer.Content data-testid="mobile-nav-sheet" class="flex max-h-(--max-height-screen-85) flex-col">
 		<div class="px-6 pt-4">

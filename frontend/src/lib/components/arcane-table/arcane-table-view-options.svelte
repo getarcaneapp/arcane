@@ -42,7 +42,9 @@
 		return table.getAllColumns().filter((col) => col.getCanSort() && isSortVisible(col.id, col.getIsVisible()));
 	});
 	const activeSort = $derived(table?.atoms.sorting.get()[0]);
-	const activeSortColumn = $derived(activeSort ? sortableColumns.find((col) => col.id === String(activeSort.id)) : undefined);
+	const activeSortColumn = $derived(
+		activeSort ? sortableColumns.find((col) => col.id === String(activeSort.id)) : undefined
+	);
 	const activeSortDirection = $derived.by(() => {
 		if (!activeSortColumn) return '';
 		if (activeSort?.desc) return 'desc';
@@ -154,7 +156,9 @@
 					{/each}
 				{:else if table}
 					{#each
-						table.getAllColumns().filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column)
+						table
+							.getAllColumns()
+							.filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column)
 					}
 						{const headerText = $derived(column.columnDef.meta?.title ?? column.id)}
 						<DropdownMenu.CheckboxItem

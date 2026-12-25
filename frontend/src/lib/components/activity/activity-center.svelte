@@ -16,7 +16,9 @@
 	const TRIGGER_SELECTOR = '[data-activity-center-trigger]';
 	const TITLE_ID = 'activity-center-title';
 	// Used when no trigger is on screen (e.g. opened from a toast with the mobile nav closed).
-	const FALLBACK_ANCHOR: Anchor = { getBoundingClientRect: () => DOMRect.fromRect({ x: 12, y: 12, width: 0, height: 0 }) };
+	const FALLBACK_ANCHOR: Anchor = {
+		getBoundingClientRect: () => DOMRect.fromRect({ x: 12, y: 12, width: 0, height: 0 })
+	};
 
 	const isMobile = new IsMobile();
 

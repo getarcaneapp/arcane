@@ -274,7 +274,12 @@ export const actionConfigs = {
 		tone: 'outline-primary',
 		loadingLabel: m.common_action_confirming
 	},
-	save: { defaultLabel: m.common_save, IconComponent: SaveIcon, tone: 'outline-primary', loadingLabel: m.common_saving },
+	save: {
+		defaultLabel: m.common_save,
+		IconComponent: SaveIcon,
+		tone: 'outline-primary',
+		loadingLabel: m.common_saving
+	},
 	create: {
 		defaultLabel: m.common_create,
 		IconComponent: AddIcon,

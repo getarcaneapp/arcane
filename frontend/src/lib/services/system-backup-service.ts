@@ -32,7 +32,9 @@ import BaseAPIService, { type APIRequestConfig } from './api-service';
 
 class SystemBackupService extends BaseAPIService {
 	async list(options?: SearchPaginationSortRequest): Promise<Paginated<SystemBackupRun>> {
-		const response = await this.api.get<Paginated<SystemBackupRun>>('/backups', { params: transformPaginationParams(options) });
+		const response = await this.api.get<Paginated<SystemBackupRun>>('/backups', {
+			params: transformPaginationParams(options)
+		});
 		return response.data;
 	}
 
@@ -52,10 +54,13 @@ class SystemBackupService extends BaseAPIService {
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
 	): Promise<Paginated<SystemVolumeBackupHistoryEntry>> {
-		const response = await this.api.get<Paginated<SystemVolumeBackupHistoryEntry>>(`/agents/${environmentId}/backups/history`, {
-			...config,
-			params: transformPaginationParams(options)
-		});
+		const response = await this.api.get<Paginated<SystemVolumeBackupHistoryEntry>>(
+			`/agents/${environmentId}/backups/history`,
+			{
+				...config,
+				params: transformPaginationParams(options)
+			}
+		);
 		return response.data;
 	}
 
@@ -71,7 +76,9 @@ class SystemBackupService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/backups/volumes/config'));
 	}
 
-	async updateSystemVolumeConfig(policies: UpdateSystemVolumeBackupPolicy[]): Promise<SystemVolumeBackupPolicyCollection> {
+	async updateSystemVolumeConfig(
+		policies: UpdateSystemVolumeBackupPolicy[]
+	): Promise<SystemVolumeBackupPolicyCollection> {
 		return this.handleResponse(this.api.put('/backups/volumes/config', { policies }));
 	}
 
@@ -169,8 +176,15 @@ class SystemBackupService extends BaseAPIService {
 		);
 	}
 
-	async upload(environmentId: string, id: string, s3DestinationId: string, recoveryKey: string): Promise<SystemBackupRun> {
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/backups/${id}/upload`, { s3DestinationId, recoveryKey }));
+	async upload(
+		environmentId: string,
+		id: string,
+		s3DestinationId: string,
+		recoveryKey: string
+	): Promise<SystemBackupRun> {
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/backups/${id}/upload`, { s3DestinationId, recoveryKey })
+		);
 	}
 
 	async delete(environmentId: string, id: string, recoveryKey: string): Promise<void> {

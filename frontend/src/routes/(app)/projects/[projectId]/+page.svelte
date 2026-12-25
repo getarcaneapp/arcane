@@ -17,7 +17,9 @@
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ProjectExportDialog from '#lib/components/dialogs/project-export-dialog.svelte';
-	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
+	import ProjectTransferDialog, {
+		projectTransferTargets
+	} from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
@@ -236,7 +238,8 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialProjectDetail =
+		queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
 	// A background refresh must not advance the hash of an unsaved draft.
 	let expectedComposeHash = $state(initialProjectDetail.composeHash);
 	let historyOpen = $state(false);
@@ -291,7 +294,9 @@
 			uid: configurationError.uid,
 			gid: configurationError.gid
 		};
-		return configurationError.blocksOperations ? m.env_file_unreadable_blocked(params) : m.env_file_unreadable_ignored(params);
+		return configurationError.blocksOperations
+			? m.env_file_unreadable_blocked(params)
+			: m.env_file_unreadable_ignored(params);
 	});
 	const serverOverrideContent = $derived(project?.overrideContent ?? '');
 	const serverIncludeFiles = $derived.by(() =>
@@ -356,7 +361,9 @@
 	let composeFiles = $derived(project?.composeFiles ?? []);
 	let overrideEditorRequested = $state(false);
 	let overrideExists = $derived(!!project?.overrideFileName);
-	let overrideFileName = $derived(restoredRevision?.overrideFileName || project?.overrideFileName || 'compose.override.yaml');
+	let overrideFileName = $derived(
+		restoredRevision?.overrideFileName || project?.overrideFileName || 'compose.override.yaml'
+	);
 	let overrideActive = $derived((overrideExists && !removeOverride) || overrideEditorRequested);
 	const canRestore = $derived(canEditCompose && !isLoading.saving && !!expectedComposeHash);
 	const gitProjectUrl = $derived(gitOpsProjectUrl(lifecycleSync));
@@ -367,7 +374,10 @@
 	let envActive = $derived(envExists || envEditorRequested);
 	let canRemoveEnv = $derived(canEditEnv && !gitOwnsFiles);
 	const creatableManagedRootNames = $derived(
-		new Set([...(canEditEnv && !envActive ? ['.env'] : []), ...(canEditOverride && !overrideActive ? [overrideFileName] : [])])
+		new Set([
+			...(canEditEnv && !envActive ? ['.env'] : []),
+			...(canEditOverride && !overrideActive ? [overrideFileName] : [])
+		])
 	);
 
 	const overrideWorkspaceRows = $derived.by(() => {
@@ -560,11 +570,15 @@
 	let overrideHasChanges = $derived(
 		removeOverride ||
 			inputs.overrideContent.value !== serverOverrideContent ||
-			(overrideActive && !!restoredRevision?.overrideFileName && restoredRevision.overrideFileName !== project?.overrideFileName)
+			(overrideActive &&
+				!!restoredRevision?.overrideFileName &&
+				restoredRevision.overrideFileName !== project?.overrideFileName)
 	);
 	let envHasChanges = $derived(!configurationError && inputs.envContent.value !== serverEnvContent);
 	let changedIncludeFilePaths = $derived.by(() =>
-		Object.keys(includeFilesState).filter((relativePath) => includeFilesState[relativePath] !== serverIncludeFiles[relativePath])
+		Object.keys(includeFilesState).filter(
+			(relativePath) => includeFilesState[relativePath] !== serverIncludeFiles[relativePath]
+		)
 	);
 	const dirtyFileKeys = $derived(
 		new Set([
@@ -589,7 +603,9 @@
 			)
 	);
 
-	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
+	let canSave = $derived(
+		canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked
+	);
 
 	const tabItems: TabItem[] = $derived([
 		{ value: 'compose', label: m.common_configuration(), icon: SettingsIcon },
@@ -707,7 +723,9 @@
 
 	function getDirtyIncludeDrafts(): Record<string, string> {
 		return Object.fromEntries(
-			Object.entries(includeFilesState).filter(([relativePath, content]) => content !== serverIncludeFiles[relativePath])
+			Object.entries(includeFilesState).filter(
+				([relativePath, content]) => content !== serverIncludeFiles[relativePath]
+			)
 		);
 	}
 
@@ -734,7 +752,9 @@
 		const normalizedProject = withLoadedProjectIncludeContent(details);
 		if (!normalizedProject) return;
 		const savedProjectWorkspaceContents =
-			options.preserveProjectWorkspaceContents === true ? { ...projectWorkspaceContents } : { ...loadedProjectWorkspaceContents };
+			options.preserveProjectWorkspaceContents === true
+				? { ...projectWorkspaceContents }
+				: { ...loadedProjectWorkspaceContents };
 
 		expectedComposeHash = normalizedProject.composeHash;
 		restoredRevision = undefined;
@@ -784,12 +804,15 @@
 
 		// The save response is slim (no directory walks), so merge it into the
 		// cached detail instead of replacing it wholesale.
-		queryClient.setQueryData(queryKeys.projects.detail(currentEnvId, updatedProject.id), (old: Project | undefined) => ({
-			...old,
-			...updatedProject,
-			overrideFileName: updatedProject.overrideFileName,
-			overrideContent: updatedProject.overrideContent
-		}));
+		queryClient.setQueryData(
+			queryKeys.projects.detail(currentEnvId, updatedProject.id),
+			(old: Project | undefined) => ({
+				...old,
+				...updatedProject,
+				overrideFileName: updatedProject.overrideFileName,
+				overrideContent: updatedProject.overrideContent
+			})
+		);
 		await invalidateProjectListQueries(currentEnvId);
 	}
 
@@ -913,7 +936,10 @@
 		});
 		await syncProjectQueries(updatedProject);
 		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.revisions(envId, projectId) });
-		toast.success(m.common_update_success({ resource: m.project() }), activityToastOptions(extractActivityId(updatedProject)));
+		toast.success(
+			m.common_update_success({ resource: m.project() }),
+			activityToastOptions(extractActivityId(updatedProject))
+		);
 	}
 
 	async function handleSaveChanges(): Promise<boolean> {
@@ -1053,7 +1079,9 @@
 		isLoading.archiving = true;
 		try {
 			const result = await tryCatch(
-				archiving ? projectService.archiveProject(project.id, envId) : projectService.unarchiveProject(project.id, envId)
+				archiving
+					? projectService.archiveProject(project.id, envId)
+					: projectService.unarchiveProject(project.id, envId)
 			);
 			await handleApiResultWithCallbacks({
 				result,
@@ -1188,7 +1216,8 @@
 					mimeType: workspaceTarget.mimeType ?? 'text/plain',
 					content: workspaceTarget.content ?? '',
 					editable: workspaceTarget.editable !== false,
-					readOnlyReason: workspaceTarget.readOnlyReason === 'restore_pending' ? undefined : workspaceTarget.readOnlyReason
+					readOnlyReason:
+						workspaceTarget.readOnlyReason === 'restore_pending' ? undefined : workspaceTarget.readOnlyReason
 				};
 			} else {
 				updateLoadedProjectWorkspaceSource(kind, relativePath, targetFile.content ?? '');
@@ -1196,7 +1225,8 @@
 			return targetFile;
 		}
 
-		const serverPath = kind === 'workspace' ? workspaceFileServerPath(projectWorkspaceChanges, relativePath) : relativePath;
+		const serverPath =
+			kind === 'workspace' ? workspaceFileServerPath(projectWorkspaceChanges, relativePath) : relativePath;
 		if (serverPath === null) {
 			throw new Error(m.workspace_file_not_found());
 		}
@@ -1388,7 +1418,11 @@
 				};
 			}
 		} finally {
-			if (requestedProjectId === projectId && requestedEnvId === envId && pendingFiles === projectWorkspaceFilePromises) {
+			if (
+				requestedProjectId === projectId &&
+				requestedEnvId === envId &&
+				pendingFiles === projectWorkspaceFilePromises
+			) {
 				projectWorkspaceLoading = removeWorkspaceFileRecord(projectWorkspaceLoading, relativePath);
 			}
 		}
@@ -1408,7 +1442,8 @@
 			void loadProjectWorkspaceFile('workspace', relativePath);
 		}
 		const sourcePath = selectedIncludeTab;
-		if (!sourcePath || projectWorkspaceLoading[sourcePath] || projectWorkspaceLoadErrors[sourcePath] !== undefined) return;
+		if (!sourcePath || projectWorkspaceLoading[sourcePath] || projectWorkspaceLoadErrors[sourcePath] !== undefined)
+			return;
 		if (includeFilePaths.has(sourcePath)) {
 			if (includeFilesState[sourcePath] === undefined) void loadProjectWorkspaceFile('include', sourcePath);
 		} else if (loadedDirectoryFileContents[sourcePath] === undefined) {
@@ -1548,7 +1583,12 @@
 		if (result.error) return result.error;
 		if (result.binary) {
 			if (!(await projectWorkspaceFolders.load(parentPath))) return;
-			const relativePath = planProjectWorkspaceFileCreate(projectWorkspacePaths, parentPath, file.name, composeFileName);
+			const relativePath = planProjectWorkspaceFileCreate(
+				projectWorkspacePaths,
+				parentPath,
+				file.name,
+				composeFileName
+			);
 			if (!relativePath) return;
 			projectWorkspaceChanges = [...projectWorkspaceChanges, { operation: 'create_file', relativePath }];
 			projectWorkspaceStagedFiles = {
@@ -1594,7 +1634,10 @@
 	function renameProjectWorkspaceFile(relativePath: string, newName: string) {
 		const plan = planProjectWorkspaceFileRename(projectWorkspacePaths, relativePath, newName, composeFileName);
 		if (!plan) return;
-		projectWorkspaceChanges = [...projectWorkspaceChanges, { operation: 'rename', relativePath, newName: plan.newName }];
+		projectWorkspaceChanges = [
+			...projectWorkspaceChanges,
+			{ operation: 'rename', relativePath, newName: plan.newName }
+		];
 		remapProjectWorkspaceState(relativePath, plan.newPath);
 	}
 
@@ -1617,7 +1660,10 @@
 					(entry.pending || workspaceFilePathMatches(change.relativePath, relativePath))
 			)
 		) {
-			projectWorkspaceChanges = [...projectWorkspaceChanges, { operation: 'delete', relativePath, recursive: entry.isDirectory }];
+			projectWorkspaceChanges = [
+				...projectWorkspaceChanges,
+				{ operation: 'delete', relativePath, recursive: entry.isDirectory }
+			];
 			removeProjectWorkspaceState(relativePath);
 			return;
 		}
@@ -2015,7 +2061,12 @@
 								{/snippet}
 
 								{#snippet second()}
-									<EditorTabStrip tabs={treeTabs} activeKey={activeTreeTab} onSelect={openFileTab} onClose={closeFileTab}>
+									<EditorTabStrip
+										tabs={treeTabs}
+										activeKey={activeTreeTab}
+										onSelect={openFileTab}
+										onClose={closeFileTab}
+									>
 										{#snippet actions()}
 											{#if activeTreeTab === 'compose' || activeTreeTab === 'override'}
 												{@render historyAction()}
@@ -2100,7 +2151,9 @@
 		<div class="flex h-full min-h-0 items-center justify-center px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[relativePath]}
 		</div>
-	{:else if selectedProjectWorkspaceMetadata?.editable === false && selectedProjectWorkspaceMetadata.content === undefined}
+	{:else if
+		selectedProjectWorkspaceMetadata?.editable === false && selectedProjectWorkspaceMetadata.content === undefined
+	}
 		<div class="flex h-full min-h-0 items-center justify-center px-4 text-center text-sm text-muted-foreground">
 			{workspaceReadOnlyMessage(selectedProjectWorkspaceMetadata.readOnlyReason, projectWorkspaceMaxFileSizeMb)}
 		</div>
@@ -2180,10 +2233,16 @@
 			<FileTextIcon class="size-4 shrink-0 text-muted-foreground" />
 			<span class="truncate">{overrideFileName}</span>
 			{#if overrideHasChanges}
-				<span class="size-1.5 shrink-0 rounded-full bg-primary" role="img" aria-label={m.common_unsaved_changes()}></span>
+				<span
+					class="size-1.5 shrink-0 rounded-full bg-primary"
+					role="img"
+					aria-label={m.common_unsaved_changes()}
+				></span>
 			{/if}
 			{#if !overrideOpen}
-				<span class="hidden truncate text-xs font-normal text-muted-foreground sm:inline">{m.compose_override_hint()}</span>
+				<span class="hidden truncate text-xs font-normal text-muted-foreground sm:inline">
+					{m.compose_override_hint()}
+				</span>
 			{/if}
 		</button>
 		{#if overrideExpanded}
@@ -2300,7 +2359,11 @@
 							{#snippet second()}
 								<div class="flex h-full min-h-0 flex-col overflow-hidden">
 									{#key project.id}
-										<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
+										<ProjectsLogsPanel
+											projectId={project.id}
+											environmentId={envId}
+											bind:autoScroll={autoScrollProjectLogs}
+										/>
 									{/key}
 								</div>
 							{/snippet}
@@ -2585,7 +2648,11 @@
 				<CodeIcon class="size-4 shrink-0 text-muted-foreground" />
 				<span class="truncate">{composeFileName}</span>
 				{#if composeHasChanges}
-					<span class="size-1.5 shrink-0 rounded-full bg-primary" role="img" aria-label={m.common_unsaved_changes()}></span>
+					<span
+						class="size-1.5 shrink-0 rounded-full bg-primary"
+						role="img"
+						aria-label={m.common_unsaved_changes()}
+					></span>
 				{/if}
 			</button>
 		{:else}
@@ -2702,7 +2769,13 @@
 			{#if project.lastSyncCommit}
 				{const commitUrl = $derived(
 					project.gitRepositoryURL
-						? toGitRouteUrl(project.gitRepositoryURL, 'commit', project.lastSyncCommit, '', project.gitRepositoryProvider)
+						? toGitRouteUrl(
+								project.gitRepositoryURL,
+								'commit',
+								project.lastSyncCommit,
+								'',
+								project.gitRepositoryProvider
+							)
 						: null
 				)}
 				<div class="mt-1 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
@@ -2804,7 +2877,13 @@
 {/if}
 
 {#if project && historyOpen}
-	<ProjectHistorySheet bind:open={historyOpen} {project} environmentId={envId} {canRestore} onRestore={restoreToEditor} />
+	<ProjectHistorySheet
+		bind:open={historyOpen}
+		{project}
+		environmentId={envId}
+		{canRestore}
+		onRestore={restoreToEditor}
+	/>
 {/if}
 <ProjectTransferDialog bind:open={transferOpen} {project} environmentId={envId} />
 <ProjectExportDialog bind:open={exportOpen} {project} environmentId={envId} />
