@@ -25,7 +25,7 @@
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { LoadingState } from '#lib/components/states/index.js';
+	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -510,6 +510,10 @@
 	</RowActionsMenu>
 {/snippet}
 
+{#snippet BackupsEmptyState()}
+	<EmptyState icon={BackupIcon} title={m.system_backups_empty_title()} description={m.volume_backups_empty_description()} />
+{/snippet}
+
 {#snippet BackupsLoadingState()}
 	<LoadingState icon={BackupIcon} title={m.loading_backups()} description={m.loading_backups_description()} />
 {/snippet}
@@ -655,6 +659,7 @@
 		customToolbarActions={ToolbarActions}
 		loadingState={BackupsLoadingState}
 		loading={backupsQuery.isPending}
+		emptyState={backupsQuery.isError ? undefined : BackupsEmptyState}
 	/>
 </div>
 

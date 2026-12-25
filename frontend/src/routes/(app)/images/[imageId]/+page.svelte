@@ -7,11 +7,11 @@
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
 	import { DetailMetaStrip, DetailSection, KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
@@ -489,15 +489,12 @@
 			</div>
 		</Tabs.Root>
 	{:else}
-		<div class="py-12 text-center">
-			<p class="text-lg font-medium text-muted-foreground">{m.common_not_found_title({ resource: m.images() })}</p>
-			<ArcaneButton
-				action="cancel"
-				customLabel={m.common_back_to({ resource: m.images() })}
-				onclick={() => goto(resolve('/(app)/images'))}
-				class="mt-4"
-			/>
-		</div>
+		<ResourceNotFound
+			resource={m.common_image()}
+			resourceListTitle={m.images()}
+			backHref="/images"
+			onRetry={() => detailQuery.refetch()}
+		/>
 	{/if}
 </ResourceDetailLayout>
 

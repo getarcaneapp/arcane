@@ -4,8 +4,10 @@
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
 	import SearchInput from '#lib/components/form/search-input.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import { FolderXIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -105,7 +107,7 @@
 				{@render row(item, id)}
 			</div>
 		{:else}
-			<p class="py-8 text-center text-sm text-muted-foreground">{m.common_no_results_found()}</p>
+			<EmptyState icon={FolderXIcon} title={m.common_no_results_found()} />
 		{/each}
 	</div>
 </div>

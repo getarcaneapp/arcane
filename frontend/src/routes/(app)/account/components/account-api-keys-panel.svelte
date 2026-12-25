@@ -4,6 +4,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ApiKeyFormSheet from '#lib/components/sheets/api-key-form-sheet.svelte';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AddIcon, ApiKeyIcon, CopyIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeysMineQuery } from '#lib/query/api-keys.js';
@@ -119,7 +120,10 @@
 
 	<div class="overflow-hidden rounded-xl border border-border/70 bg-card/10">
 		{#if apiKeysQuery.isPending}
-			<div class="p-6 text-center text-sm text-muted-foreground">{m.common_loading()}</div>
+			<div class="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+				<Spinner />
+				{m.common_loading()}
+			</div>
 		{:else if apiKeysQuery.isError && apiKeys.length === 0}
 			<div class="p-6 text-center text-sm text-destructive">{extractApiErrorMessage(apiKeysQuery.error)}</div>
 		{:else if apiKeys.length === 0}

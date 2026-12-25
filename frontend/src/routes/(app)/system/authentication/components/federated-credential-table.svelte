@@ -6,6 +6,7 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { LockIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
@@ -245,4 +246,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={FederatedCredentialMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={LockIcon} title={m.no_federated_credentials_yet()} description={m.create_federated_credential_for_ci()} />
+	{/snippet}
+</ArcaneTable>

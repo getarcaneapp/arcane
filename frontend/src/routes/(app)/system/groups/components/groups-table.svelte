@@ -9,6 +9,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { EditIcon, ShieldAlertIcon, TrashIcon, UsersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -199,4 +200,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={GroupMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={UsersIcon} title={m.no_groups_yet()} description={m.create_group_to_share_roles()} />
+	{/snippet}
+</ArcaneTable>

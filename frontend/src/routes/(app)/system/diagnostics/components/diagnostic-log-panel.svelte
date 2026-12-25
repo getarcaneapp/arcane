@@ -2,7 +2,8 @@
 	import { onMount, tick } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { TrashIcon } from '#lib/icons/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
+	import { FileTextIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { LogEntry } from '#lib/types/system.js';
 	import { cn } from '#lib/utils.js';
@@ -143,7 +144,9 @@
 		aria-live={connected ? 'polite' : 'off'}
 	>
 		{#if filtered.length === 0}
-			<div class="py-6 text-center text-muted-foreground">{m.diagnostics_logs_empty()}</div>
+			<div class="font-sans">
+				<EmptyState icon={FileTextIcon} title={m.diagnostics_logs_empty()} />
+			</div>
 		{:else}
 			{#each filtered as item (item.id)}
 				{const entry = $derived(item.entry)}

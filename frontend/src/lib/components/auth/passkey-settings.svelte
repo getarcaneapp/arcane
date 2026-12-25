@@ -8,6 +8,7 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AddIcon, AlertIcon, ApiKeyIcon, CopyIcon, EditIcon, ShieldCheckIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { mfaStatusQuery, passkeyCapabilitiesQuery, passkeysQuery } from '#lib/query/auth.js';
@@ -364,7 +365,10 @@
 
 		<div class="overflow-hidden rounded-xl border border-border/70 bg-card/10">
 			{#if loading}
-				<div class="p-6 text-center text-sm text-muted-foreground">{m.common_loading()}</div>
+				<div class="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+					<Spinner />
+					{m.common_loading()}
+				</div>
 			{:else if passkeys.length === 0}
 				<div class="p-6 text-center text-sm text-muted-foreground">
 					<ApiKeyIcon class="mx-auto mb-2 size-8 opacity-40" />

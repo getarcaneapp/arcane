@@ -6,8 +6,10 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import FederatedCredentialFormSheet from '#lib/components/sheets/federated-credential-form-sheet.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { Snippet } from '#lib/components/ui/snippet/index.js';
+	import { LockIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { federatedCredentialListQuery } from '#lib/query/federated-credentials.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -191,8 +193,6 @@ steps:
 	</ResponsiveDialog.Root>
 
 	{#snippet fallback()}
-		<div class="rounded-lg border border-dashed border-border/40 bg-muted/20 p-6 text-center">
-			<p class="text-sm text-muted-foreground">{m.no_access_page_body()}</p>
-		</div>
+		<EmptyState icon={LockIcon} title={m.common_access_denied()} description={m.no_access_page_body()} />
 	{/snippet}
 </IfPermitted>

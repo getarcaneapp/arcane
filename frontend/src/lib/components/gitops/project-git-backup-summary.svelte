@@ -8,8 +8,8 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import MetricRing from '#lib/components/metric-ring.svelte';
 	import StatCard from '#lib/components/stat-card.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import {
 		ClockIcon,
@@ -182,30 +182,21 @@
 </script>
 
 {#if !sync}
-	<div class="rounded-xl border border-dashed border-border/70">
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon">
-					<GitBranchIcon />
-				</Empty.Media>
-				<Empty.Title>{canCreateBidirectional ? m.not_synced_with_git() : m.not_backed_up_to_git()}</Empty.Title>
-				<Empty.Description>
-					{canCreateBidirectional ? m.git_sync_project_description() : m.back_up_to_git_description()}
-				</Empty.Description>
-			</Empty.Header>
-			{#if canCreate}
-				<Empty.Content>
-					<ArcaneButton
-						action="base"
-						tone="outline-primary"
-						href={createHref}
-						icon={canCreateBidirectional ? RefreshIcon : UploadIcon}
-						customLabel={canCreateBidirectional ? m.git_sync_add_title() : m.back_up_to_git()}
-					/>
-				</Empty.Content>
-			{/if}
-		</Empty.Root>
-	</div>
+	{#snippet createAction()}
+		<ArcaneButton
+			action="base"
+			tone="outline-primary"
+			href={createHref}
+			icon={canCreateBidirectional ? RefreshIcon : UploadIcon}
+			customLabel={canCreateBidirectional ? m.git_sync_add_title() : m.back_up_to_git()}
+		/>
+	{/snippet}
+	<EmptyState
+		icon={GitBranchIcon}
+		title={canCreateBidirectional ? m.not_synced_with_git() : m.not_backed_up_to_git()}
+		description={canCreateBidirectional ? m.git_sync_project_description() : m.back_up_to_git_description()}
+		children={canCreate ? createAction : undefined}
+	/>
 {:else}
 	{const StateIcon = $derived(stateVisual.icon)}
 	<div class="space-y-4">

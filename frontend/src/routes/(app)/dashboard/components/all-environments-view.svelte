@@ -13,12 +13,21 @@
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
-	import { AddIcon, AlertIcon, InspectIcon, LayoutGridIcon, LayoutListIcon, ResetIcon } from '#lib/icons/index.js';
+	import {
+		AddIcon,
+		AlertIcon,
+		EnvironmentsIcon,
+		InspectIcon,
+		LayoutGridIcon,
+		LayoutListIcon,
+		ResetIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeyListQuery } from '#lib/query/api-keys.js';
 	import { containerListQuery } from '#lib/query/containers.js';
@@ -1054,14 +1063,16 @@
 						{/if}
 					{/snippet}
 					{#if environmentCards.length === 0}
-						<div class="rounded-xl border border-dashed border-border/60 px-4 py-8 text-center">
-							<p class="text-sm text-muted-foreground">{m.dashboard_all_no_visible_environments()}</p>
-							{#if isLocalDockerDisabled(environmentStore.getLocalEnvironment())}
-								<a href={resolve('/(app)/agents')} class="mt-2 inline-block text-sm underline underline-offset-4">
-									{m.local_docker_disabled_add_agent()}
-								</a>
-							{/if}
-						</div>
+						{#snippet addAgentLink()}
+							<a href={resolve('/(app)/agents')} class="text-sm underline underline-offset-4">
+								{m.local_docker_disabled_add_agent()}
+							</a>
+						{/snippet}
+						<EmptyState
+							icon={EnvironmentsIcon}
+							title={m.dashboard_all_no_visible_environments()}
+							children={isLocalDockerDisabled(environmentStore.getLocalEnvironment()) ? addAgentLink : undefined}
+						/>
 					{:else if boardView === 'table'}
 						<EnvironmentsTable
 							rows={environmentTableRows}

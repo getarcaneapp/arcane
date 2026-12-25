@@ -1094,11 +1094,11 @@
 					if (item.state !== 'running') return m.common_na();
 					if (resourceSortActive) {
 						const usage = item.resourceSample?.memoryUsageBytes;
-						return usage === undefined ? m.common_unavailable() : `${(usage / 1024 / 1024).toFixed(0)} MB`;
+						return usage === undefined ? m.common_unavailable() : bytes.format(usage);
 					}
 					const memData = statsManager.getMemoryUsage(rowKey(item));
 					if (!memData?.usage) return statsManager.hasError(rowKey(item)) ? m.common_unavailable() : '...';
-					return `${(memData.usage / 1024 / 1024).toFixed(0)} MB`;
+					return bytes.format(memData.usage);
 				},
 				icon: ClockIcon,
 				iconVariant: 'purple' as const,

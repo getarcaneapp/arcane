@@ -5,6 +5,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ContainersIcon, ConnectionIcon, GlobeIcon, HashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -170,4 +171,8 @@
 	{columns}
 	{mobileFields}
 	mobileCard={PortMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={ConnectionIcon} title={m.no_ports_yet()} description={m.ports_appear_when_containers_use_them()} />
+	{/snippet}
+</ArcaneTable>
