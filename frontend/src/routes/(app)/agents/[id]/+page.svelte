@@ -140,7 +140,7 @@
 	);
 	let headerActions = $derived.by((): ActionButton[] => {
 		const actions: ActionButton[] = [];
-		if (settingsForm.hasChanges) {
+		if (hasChanges) {
 			actions.push({
 				id: 'reset',
 				action: 'base',
@@ -157,8 +157,8 @@
 			placement: 'primary',
 			label: m.common_save(),
 			loadingLabel: m.common_saving(),
-			onclick: onSubmit,
-			disabled: !settingsForm.hasChanges || settingsForm.isLoading,
+			onclick: saveForm,
+			disabled: !hasChanges || settingsForm.isLoading,
 			loading: settingsForm.isLoading
 		});
 		if (showSettingsAction) {
@@ -274,9 +274,18 @@
 		metricsEnabled: Boolean(settings?.values.metricsEnabled),
 		dockerDiskUsageEnabled: Boolean(settings?.values.dockerDiskUsageEnabled),
 		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
-		name: loadedEnvironment.name,
-		enabled: loadedEnvironment.enabled
+		name: environment.name,
+		enabled: environment.enabled
 	} as EnvironmentFormValues);
+
+	let edits = $state.raw<Partial<EnvironmentFormValues>>({});
+	const formValues = $derived<EnvironmentFormValues>({ ...currentSettings, ...edits });
+	const hasChanges = $derived(JSON.stringify(formValues) !== JSON.stringify(currentSettings));
+
+	function setField<K extends keyof EnvironmentFormValues>(key: K, value: EnvironmentFormValues[K]) {
+		const { [key]: _, ...otherEdits } = edits;
+		edits = value === currentSettings[key] ? otherEdits : { ...edits, [key]: value };
+	}
 
 	async function saveEnvironmentSettings(formData: EnvironmentFormValues) {
 		const environmentId = environment.id;
@@ -344,15 +353,11 @@
 		);
 	}
 
-	let { formInputs, settingsForm, resetForm, onSubmit } = $derived(
+	const { form, formInputs, settingsForm, resetForm, onSubmit } = untrack(() =>
 		createSettingsForm({
 			schema: environmentFormSchema,
 			currentSettings,
-			getCurrentSettings: () => ({
-				...currentSettings,
-				name: environment.name,
-				enabled: environment.enabled
-			}),
+			getCurrentSettings: () => currentSettings,
 			onSave: saveEnvironmentSettings,
 			successMessage: m.common_update_success({
 				resource: m.resource_environment_cap()
@@ -360,11 +365,22 @@
 			errorMessage: m.common_update_failed({
 				resource: m.resource_environment()
 			}),
-			onReset: () => toast.info(m.changes_reset())
+			onSuccess: () => {
+				edits = {};
+			},
+			onReset: () => {
+				edits = {};
+				toast.info(m.changes_reset());
+			}
 		})
 	);
 
-	useUnsavedChangesGuard(() => settingsForm.hasChanges);
+	function saveForm() {
+		form.reset(formValues);
+		return onSubmit();
+	}
+
+	useUnsavedChangesGuard(() => hasChanges);
 
 	async function reloadEnvironmentData() {
 		await featureStore.refresh([environment.id]);
@@ -499,8 +515,8 @@
 
 {#snippet enabledIndicator()}
 	<label for="env-enabled-header" class="flex shrink-0 cursor-pointer items-center gap-2 text-sm">
-		<span class="hidden sm:inline">{formInputs.enabled.value ? m.common_enabled() : m.common_disabled()}</span>
-		<Switch id="env-enabled-header" bind:checked={formInputs.enabled.value} />
+		<span class="hidden sm:inline">{formValues.enabled ? m.common_enabled() : m.common_disabled()}</span>
+		<Switch id="env-enabled-header" bind:checked={() => formValues.enabled, (value) => setField('enabled', value)} />
 	</label>
 {/snippet}
 
@@ -508,7 +524,7 @@
 	<div class="flex min-w-0 flex-col gap-1">
 		<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 			<EditableName
-				bind:value={formInputs.name.value}
+				bind:value={() => formValues.name, (value) => setField('name', value)}
 				bind:ref={nameInputRef}
 				variant="inline"
 				error={formInputs.name.error ?? undefined}
@@ -537,7 +553,7 @@
 {/snippet}
 
 {#snippet environmentHeaderActions()}
-	{#if settingsForm.hasChanges}
+	{#if hasChanges}
 		<span class="hidden text-xs text-warning md:inline">{m.common_unsaved_changes()}</span>
 	{/if}
 	{#if environment.id !== '0'}
@@ -645,7 +661,10 @@
 						{#snippet children({ describedBy, errorId })}
 							<Switch
 								id="vulnerability-management"
-								bind:checked={formInputs.featureVulnerabilityManagementEnabled.value}
+								bind:checked={
+									() => formValues.featureVulnerabilityManagementEnabled,
+									(value) => setField('featureVulnerabilityManagementEnabled', value)
+								}
 								disabled={featureSwitchDisabled('vulnerabilityManagement')}
 								aria-invalid={!!formInputs.featureVulnerabilityManagementEnabled.error}
 								aria-describedby={describedBy}
@@ -663,7 +682,7 @@
 						{#snippet children({ describedBy, errorId })}
 							<Switch
 								id="metrics-enabled"
-								bind:checked={formInputs.metricsEnabled.value}
+								bind:checked={() => formValues.metricsEnabled, (value) => setField('metricsEnabled', value)}
 								disabled={featureSwitchDisabled('metricsHistory')}
 								aria-invalid={!!formInputs.metricsEnabled.error}
 								aria-describedby={describedBy}
@@ -676,7 +695,6 @@
 							(feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats'
 						) as feature (feature.id)
 					}
-						{const input = $derived(formInputs[feature.settingKey])}
 						<SettingsRow
 							for={feature.id}
 							label={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage() : m.container_stats()}
@@ -684,15 +702,15 @@
 								feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()
 							}
 							lock={settings?.meta[feature.settingKey]}
-							error={input.error}
+							error={formInputs[feature.settingKey].error}
 							layout="switch"
 						>
 							{#snippet children({ describedBy, errorId })}
 								<Switch
 									id={feature.id}
-									bind:checked={input.value}
+									bind:checked={() => formValues[feature.settingKey], (value) => setField(feature.settingKey, value)}
 									disabled={featureSwitchDisabled(feature.id)}
-									aria-invalid={!!input.error}
+									aria-invalid={!!formInputs[feature.settingKey].error}
 									aria-describedby={describedBy}
 									aria-errormessage={errorId}
 								/>
@@ -717,7 +735,7 @@
 							{#snippet children({ describedBy, errorId })}
 								<Switch
 									id="swarm"
-									bind:checked={formInputs.featureSwarmEnabled.value}
+									bind:checked={() => formValues.featureSwarmEnabled, (value) => setField('featureSwarmEnabled', value)}
 									disabled={featureSwitchDisabled('swarm')}
 									aria-invalid={!!formInputs.featureSwarmEnabled.error}
 									aria-describedby={describedBy}
