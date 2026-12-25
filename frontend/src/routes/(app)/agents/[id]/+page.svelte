@@ -278,13 +278,26 @@
 		enabled: environment.enabled
 	} as EnvironmentFormValues);
 
-	let edits = $state.raw<Partial<EnvironmentFormValues>>({});
+	let lastEdits: Partial<EnvironmentFormValues> = {};
+	let edits = $derived.by(() => {
+		const pending = { ...lastEdits };
+		if (pending.name === currentSettings.name) delete pending.name;
+		if (pending.enabled === currentSettings.enabled) delete pending.enabled;
+		if (settings) {
+			for (const { settingKey } of featureDefinitions) {
+				if (pending[settingKey] === currentSettings[settingKey]) delete pending[settingKey];
+			}
+		}
+		lastEdits = pending;
+		return pending;
+	});
 	const formValues = $derived<EnvironmentFormValues>({ ...currentSettings, ...edits });
 	const hasChanges = $derived(JSON.stringify(formValues) !== JSON.stringify(currentSettings));
 
 	function setField<K extends keyof EnvironmentFormValues>(key: K, value: EnvironmentFormValues[K]) {
 		const { [key]: _, ...otherEdits } = edits;
-		edits = value === currentSettings[key] ? otherEdits : { ...edits, [key]: value };
+		lastEdits = value === currentSettings[key] ? otherEdits : { ...edits, [key]: value };
+		edits = lastEdits;
 	}
 
 	async function saveEnvironmentSettings(formData: EnvironmentFormValues) {
@@ -366,10 +379,13 @@
 				resource: m.resource_environment()
 			}),
 			onSuccess: () => {
-				edits = {};
+				const { name: _, ...unsavedEdits } = edits;
+				lastEdits = unsavedEdits;
+				edits = lastEdits;
 			},
 			onReset: () => {
-				edits = {};
+				lastEdits = {};
+				edits = lastEdits;
 				toast.info(m.changes_reset());
 			}
 		})
