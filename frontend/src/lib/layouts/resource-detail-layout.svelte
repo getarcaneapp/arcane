@@ -76,7 +76,7 @@
 				{/if}
 				<div class="min-w-0 flex-1">
 					<div class="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-						<div class="flex min-w-0 items-center">
+						<div class="flex min-w-0 items-baseline">
 							{#if environmentId}
 								<EnvironmentDestinationSelect value={environmentId} variant="prefix" readonly />
 							{/if}
