@@ -28,8 +28,7 @@
 
 	const queryClient = useQueryClient();
 	// The form is intentionally seeded once from the load-time snapshot.
-	// svelte-ignore state_referenced_locally
-	const initialValues = formValuesFromEditConfig(data.editConfig);
+	const initialValues = untrack(() => formValuesFromEditConfig(data.editConfig));
 	const containerForm = useContainerForm(
 		initialValues,
 		untrack(() => rowsFromEditConfig(data.editConfig))
