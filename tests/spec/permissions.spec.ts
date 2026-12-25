@@ -613,7 +613,7 @@ test.concurrent(
 				await expect(
 					noAccessPage.getByRole('heading', { name: "You don't have access to anything yet" })
 				).toBeVisible();
-				await expect(noAccessPage.getByRole('link')).toHaveCount(0);
+				await expect(noAccessPage.getByRole('link')).toHaveText(['Logout']);
 			} finally {
 				noAccessErrors.stop();
 				expect(
