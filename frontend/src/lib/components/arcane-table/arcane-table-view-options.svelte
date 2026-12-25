@@ -158,7 +158,7 @@
 					{#each
 						table
 							.getAllColumns()
-							.filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column)
+							.filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column.id)
 					}
 						{const headerText = $derived(column.columnDef.meta?.title ?? column.id)}
 						<DropdownMenu.CheckboxItem
