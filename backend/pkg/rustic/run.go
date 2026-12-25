@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,13 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("rustic exited with code %d: %s", e.Code, e.Message)
 }
 
+// Run executes one Rustic command in an ephemeral container built from
+// Image() and returns its trimmed stdout. It is the single Rustic
+// invocation contract, shared by the backup engine and the detached recovery
+// helper; the image must already be present. The standard RUSTIC_* variables
+// are appended to environment, and networkMode is applied verbatim ("" keeps
+// the default network); extraNetworks are joined as additional endpoints.
+// Every run mounts the shared CacheVolume.
 func Run(
 	ctx context.Context,
 	dockerClient *mobyClient.Client,
@@ -89,39 +97,46 @@ func Run(
 			time.Sleep(5 * time.Second)
 		}
 	}
+	image := Image()
 	// Some Docker 29 releases cannot copy into a container that has a file mounted inside a read-only mount,
 	// as system backups do, so the secrets are copied into a volume through a holder with no other mounts.
-	secretsVolume := SecretsVolumePrefix + uuid.New().String()
-	if _, volumeCreateErr := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: secretsVolume, Labels: volumes.Labels()}); volumeCreateErr != nil {
-		return "", fmt.Errorf("failed to create Rustic secrets volume: %w", volumeCreateErr)
-	}
-	// Deferred first so it runs last, once neither container uses the volume.
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
-		defer cancel()
-		if _, volumeRemoveErr := dockerClient.VolumeRemove(cleanupCtx, secretsVolume, mobyClient.VolumeRemoveOptions{Force: true}); volumeRemoveErr != nil {
-			slog.WarnContext(cleanupCtx, "failed to remove Rustic secrets volume", "volume", secretsVolume, "error", volumeRemoveErr)
+	// Windows cannot copy into a volume of a stopped container, so there the secrets are copied into
+	// the Rustic container itself before it starts.
+	var secretsVolume string
+	if runtime.GOOS != "windows" {
+		secretsVolume = SecretsVolumePrefix + uuid.New().String()
+		if _, volumeCreateErr := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: secretsVolume, Labels: volumes.Labels()}); volumeCreateErr != nil {
+			return "", fmt.Errorf("failed to create Rustic secrets volume: %w", volumeCreateErr)
 		}
-	}()
-	holder, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
-		Config: &mobyContainer.Config{Image: DefaultImage, NetworkDisabled: true, Labels: volumes.Labels()},
-		HostConfig: &mobyContainer.HostConfig{
-			Mounts: []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir}},
-		},
-	})
-	if err != nil {
-		return "", fmt.Errorf("failed to create Rustic secrets holder: %w", err)
-	}
-	defer remove(holder.ID)
-	// Podman resolves the volume from the copy destination, not the paths inside the archive.
-	if copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/"+secretsDir, secrets); copyErr != nil {
-		return "", fmt.Errorf("failed to provide Rustic secrets: %w", copyErr)
+		// Deferred first so it runs last, once neither container uses the volume.
+		defer func() {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+			defer cancel()
+			if _, volumeRemoveErr := dockerClient.VolumeRemove(cleanupCtx, secretsVolume, mobyClient.VolumeRemoveOptions{Force: true}); volumeRemoveErr != nil {
+				slog.WarnContext(cleanupCtx, "failed to remove Rustic secrets volume", "volume", secretsVolume, "error", volumeRemoveErr)
+			}
+		}()
+		holderMounts := []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir}}
+		holder, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+			Config:     &mobyContainer.Config{Image: image, NetworkDisabled: true, Labels: volumes.Labels()},
+			HostConfig: &mobyContainer.HostConfig{Mounts: holderMounts},
+		})
+		if err != nil {
+			return "", fmt.Errorf("failed to create Rustic secrets holder: %w", err)
+		}
+		defer remove(holder.ID)
+		// Podman resolves the volume from the copy destination, not the paths inside the archive.
+		if copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/"+secretsDir, secrets); copyErr != nil {
+			return "", fmt.Errorf("failed to provide Rustic secrets: %w", copyErr)
+		}
 	}
 	allMounts := append([]mobyMount.Mount{}, mounts...)
 	allMounts = append(allMounts,
 		mobyMount.Mount{Type: mobyMount.TypeVolume, Source: CacheVolume, Target: "/cache"},
-		mobyMount.Mount{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir, ReadOnly: true},
 	)
+	if secretsVolume != "" {
+		allMounts = append(allMounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir, ReadOnly: true})
+	}
 	var networking *mobyNetwork.NetworkingConfig
 	if len(extraNetworks) > 0 {
 		endpoints := map[string]*mobyNetwork.EndpointSettings{string(networkMode): {}}
@@ -130,16 +145,19 @@ func Run(
 		}
 		networking = &mobyNetwork.NetworkingConfig{EndpointsConfig: endpoints}
 	}
+	if runtime.GOOS == "windows" {
+		command, env, allMounts = windowsContainerPaths(command, env, allMounts)
+	}
 	created, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 		NetworkingConfig: networking,
 		Config: &mobyContainer.Config{
-			Image:  DefaultImage,
+			Image:  image,
 			Cmd:    command,
 			Env:    env,
 			Labels: volumes.Labels(),
 		},
 		HostConfig: volumes.HostConfig(volumes.HelperHost{
-			Image:       DefaultImage,
+			Image:       image,
 			Mounts:      allMounts,
 			NetworkMode: networkMode,
 			Keep:        true,
@@ -149,6 +167,16 @@ func Run(
 		return "", fmt.Errorf("failed to create Rustic container: %w", err)
 	}
 	defer remove(created.ID)
+	if secretsVolume == "" {
+		// The env and command keep /arcane-secrets, which Windows resolves on the C: drive.
+		files := make(map[string][]byte, len(secrets))
+		for name, content := range secrets {
+			files[secretsDir+"/"+name] = content
+		}
+		if copyErr := docker.CopyToContainer(ctx, dockerClient, created.ID, `C:\`, files); copyErr != nil {
+			return "", fmt.Errorf("failed to provide Rustic secrets: %w", copyErr)
+		}
+	}
 	if _, containerStartErr := dockerClient.ContainerStart(ctx, created.ID, mobyClient.ContainerStartOptions{}); containerStartErr != nil {
 		return "", fmt.Errorf("failed to start Rustic container: %w", containerStartErr)
 	}
