@@ -82,7 +82,10 @@
 
 	let { containers, requestOptions = $bindable(), onRetry, onAutoUpdateChanged, onActivityAccepted }: Props = $props();
 
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $derived.by<string[]>(() => {
+		void environmentStore.shownKey;
+		return [];
+	});
 	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
 	let updatingContainerIds = $state<Record<string, boolean>>({});
 	let togglingAutoUpdateIds = $state<Record<string, boolean>>({});

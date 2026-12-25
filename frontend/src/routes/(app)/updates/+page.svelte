@@ -40,8 +40,8 @@
 	let { data } = $props();
 	const queryClient = useQueryClient();
 
-	let containerRequestOptions = $state<ContainerListRequestOptions>(untrack(() => data.containerRequestOptions));
-	let projectRequestOptions = $state<SearchPaginationSortRequest>(untrack(() => data.projectRequestOptions));
+	let containerRequestOptions = $state.raw<ContainerListRequestOptions>(untrack(() => data.containerRequestOptions));
+	let projectRequestOptions = $state.raw<SearchPaginationSortRequest>(untrack(() => data.projectRequestOptions));
 	const scope = $derived(environmentStore.shownKey);
 
 	// The page loader already populated these keys, so no initialData is needed.
@@ -273,49 +273,45 @@
 				</Tabs.Content>
 
 				<Tabs.Content value="containers" class="mt-4">
-					{#key `${scope}-containers`}
-						{#if containersQuery.isError}
-							<EmptyState
-								icon={ContainersIcon}
-								title={m.common_load_failed({ resource: m.standalone_containers() })}
-								description={extractApiErrorMessage(containersQuery.error)}
-								actionLabel={m.common_retry()}
-								onAction={() => containersQuery.refetch()}
-							/>
-						{:else if containers}
-							<ContainerUpdatesTable
-								{containers}
-								bind:requestOptions={containerRequestOptions}
-								onAutoUpdateChanged={invalidateContainerQueries}
-								onActivityAccepted={updateActivities.accept}
-								onRetry={() => containersQuery.refetch()}
-							/>
-						{:else}
-							{@render loadingState()}
-						{/if}
-					{/key}
+					{#if containersQuery.isError}
+						<EmptyState
+							icon={ContainersIcon}
+							title={m.common_load_failed({ resource: m.standalone_containers() })}
+							description={extractApiErrorMessage(containersQuery.error)}
+							actionLabel={m.common_retry()}
+							onAction={() => containersQuery.refetch()}
+						/>
+					{:else if containers}
+						<ContainerUpdatesTable
+							{containers}
+							bind:requestOptions={containerRequestOptions}
+							onAutoUpdateChanged={invalidateContainerQueries}
+							onActivityAccepted={updateActivities.accept}
+							onRetry={() => containersQuery.refetch()}
+						/>
+					{:else}
+						{@render loadingState()}
+					{/if}
 				</Tabs.Content>
 
 				<Tabs.Content value="projects" class="mt-4">
-					{#key `${scope}-projects`}
-						{#if projectsQuery.isError}
-							<EmptyState
-								icon={ProjectsIcon}
-								title={m.common_load_failed({ resource: m.projects_title() })}
-								description={extractApiErrorMessage(projectsQuery.error)}
-								actionLabel={m.common_retry()}
-								onAction={() => projectsQuery.refetch()}
-							/>
-						{:else if projects}
-							<ProjectUpdatesTable
-								{projects}
-								bind:requestOptions={projectRequestOptions}
-								onRetry={() => projectsQuery.refetch()}
-							/>
-						{:else}
-							{@render loadingState()}
-						{/if}
-					{/key}
+					{#if projectsQuery.isError}
+						<EmptyState
+							icon={ProjectsIcon}
+							title={m.common_load_failed({ resource: m.projects_title() })}
+							description={extractApiErrorMessage(projectsQuery.error)}
+							actionLabel={m.common_retry()}
+							onAction={() => projectsQuery.refetch()}
+						/>
+					{:else if projects}
+						<ProjectUpdatesTable
+							{projects}
+							bind:requestOptions={projectRequestOptions}
+							onRetry={() => projectsQuery.refetch()}
+						/>
+					{:else}
+						{@render loadingState()}
+					{/if}
 				</Tabs.Content>
 			</Tabs.Root>
 		</div>

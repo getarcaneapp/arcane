@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { watch } from 'runed';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -81,8 +80,12 @@
 	}));
 	const overview = $derived<MergedRiskOverview | null>(overviewQuery.data ?? null);
 
-	let requestOptions = $state<SearchPaginationSortRequest>(untrack(() => data.vulnerabilityRequestOptions));
-	let selectedVulnerabilityIds = $state<string[]>([]);
+	let requestOptions = $state.raw<SearchPaginationSortRequest>(untrack(() => data.vulnerabilityRequestOptions));
+	// A pick must not carry over to environments the list no longer shows.
+	let selectedVulnerabilityIds = $derived.by<string[]>(() => {
+		void [scope, requestOptions, vulnerabilityManagementEnabled];
+		return [];
+	});
 	let vulnerabilitySession = $state(0);
 	let showIgnored = $state(false);
 	let fixAvailable = $state(false);
@@ -138,7 +141,7 @@
 	const activeTab = $derived(urlTab.value);
 	let destroyed = false;
 
-	let patchRequestOptions = $state<SearchPaginationSortRequest>(untrack(() => data.patchRequestOptions));
+	let patchRequestOptions = $state.raw<SearchPaginationSortRequest>(untrack(() => data.patchRequestOptions));
 	const patchTargetsQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
@@ -212,8 +215,7 @@
 		urlTab.select('vulnerabilities');
 	}
 
-	// reset drops retained data first so a failed reload leaves the page empty rather than stale.
-	async function refreshAll(reset = false) {
+	async function refreshAll() {
 		const requestedScope = scopeKey();
 		selectedVulnerabilityIds = [];
 		await featureStore.refresh(environmentStore.shown.map((env) => env.id));
@@ -229,34 +231,12 @@
 		await parallelRefresh(
 			{
 				vulnerabilities: {
-					fetch: () => {
-						if (!reset) {
-							return vulnerabilitiesQuery.refetch({ throwOnError: true });
-						}
-						return queryClient.resetQueries(
-							{
-								queryKey: queryKeys.vulnerabilities.allByEnvironment(
-									requestedScope,
-									vulnerabilityRequest(requestOptions)
-								),
-								exact: true
-							},
-							{ throwOnError: true }
-						);
-					},
+					fetch: () => vulnerabilitiesQuery.refetch({ throwOnError: true }),
 					onSuccess: () => {},
 					errorMessage: m.common_refresh_failed({ resource: m.vuln_title() })
 				},
 				patches: {
-					fetch: () => {
-						if (!reset) {
-							return patchTargetsQuery.refetch({ throwOnError: true });
-						}
-						return queryClient.resetQueries(
-							{ queryKey: queryKeys.images.patchTargets(requestedScope, patchRequestOptions), exact: true },
-							{ throwOnError: true }
-						);
-					},
+					fetch: () => patchTargetsQuery.refetch({ throwOnError: true }),
 					onSuccess: () => {},
 					errorMessage: m.common_refresh_failed({ resource: m.patches() })
 				}
@@ -408,20 +388,6 @@
 	}
 
 	const scopeKey = () => environmentStore.shownKey;
-	// A pick must not carry over to environments the list no longer shows.
-	watch(
-		scopeKey,
-		() => {
-			selectedVulnerabilityIds = [];
-		},
-		{ lazy: true }
-	);
-	watch(
-		() => vulnerabilityManagementEnabled,
-		(enabled, wasEnabled) => {
-			if (enabled && wasEnabled === false) void refreshAll(true);
-		}
-	);
 	const canScanVuln = $derived(
 		vulnerabilityManagementEnabled &&
 			vulnerabilityEnvironments().some(
@@ -564,9 +530,7 @@
 					/>
 				</Tabs.Content>
 				<Tabs.Content value="deployments" class="mt-4">
-					{#key scope}
-						<PatchDeployments environments={deploymentEnvironments} />
-					{/key}
+					<PatchDeployments environments={deploymentEnvironments} />
 				</Tabs.Content>
 			</Tabs.Root>
 		{/if}

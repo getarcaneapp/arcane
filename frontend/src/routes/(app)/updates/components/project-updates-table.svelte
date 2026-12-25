@@ -62,7 +62,10 @@
 		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(environmentStore.shownKey) });
 	}
 
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $derived.by<string[]>(() => {
+		void environmentStore.shownKey;
+		return [];
+	});
 	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
 	let updatingProjectIds = $state<Record<string, boolean>>({});
 	let bulkUpdating = $state(false);
