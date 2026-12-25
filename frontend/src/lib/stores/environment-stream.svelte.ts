@@ -1,5 +1,4 @@
 import { browser } from '$app/env';
-import { untrack } from 'svelte';
 
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
@@ -44,7 +43,7 @@ export interface EnvStreamCoreConfig<TState extends StreamEnvStateBase, TEvent e
 	refreshOnStart?: boolean;
 	/** Limits aggregate stream state and REST snapshots to caller-authorized environments. */
 	includeEnvironment?(environment: Pick<Environment, 'id' | 'name'>): boolean;
-	watchEnvironmentFilter?(): unknown;
+	subscribeFilter?(listener: () => void): () => void;
 	/** Extra cleanup when an environment disappears (core already dropped its state). */
 	onEnvironmentRemoved?(environmentId: string): void;
 	/** Replaces the default rename handling (which just updates state.name). */
@@ -227,17 +226,12 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 					const unsubscribers = [
 						clientStream.subscribe(config.channel, channelHandlers),
 						environmentStore.subscribeAvailable(() => reconcileEnvironments()),
-						$effect.root(() => {
-							$effect(() => {
-								config.watchEnvironmentFilter?.();
-								untrack(() => reconcileEnvironments());
-							});
-						})
+						config.subscribeFilter?.(() => reconcileEnvironments())
 					];
 					signal.addEventListener(
 						'abort',
 						() => {
-							for (const unsubscribe of unsubscribers) unsubscribe();
+							for (const unsubscribe of unsubscribers) unsubscribe?.();
 						},
 						{ once: true }
 					);

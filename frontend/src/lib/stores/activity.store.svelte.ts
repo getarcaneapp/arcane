@@ -259,7 +259,7 @@ function createActivityStore() {
 	const core = createEnvironmentStreamStore<ActivityEnvironmentState, ActivityStreamEvent>({
 		label: 'Activity',
 		includeEnvironment: (environment) => userStore.hasPermission('activities:list', environment.id),
-		watchEnvironmentFilter: () => userStore.current,
+		subscribeFilter: userStore.subscribe,
 		createEnvironmentState(environment: Pick<Environment, 'id' | 'name'>): ActivityEnvironmentState {
 			return {
 				id: environment.id || LOCAL_DOCKER_ENVIRONMENT_ID,
