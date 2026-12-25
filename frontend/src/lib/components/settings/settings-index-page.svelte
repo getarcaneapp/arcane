@@ -68,7 +68,7 @@
 	}: Props = $props();
 
 	const queryClient = useQueryClient();
-	let settingsCategories = $state<Category[]>([]);
+	let settingsCategories = $state.raw<Category[]>([]);
 	const categorySearch = useCategorySearch<Category>({
 		search: (query) => settingsSearchService.search(query),
 		filter: isAccessibleCategory
@@ -165,7 +165,7 @@
 			result: await tryCatch(queryClient.fetchQuery(settingsCategoriesQuery())),
 			message: m.common_load_failed({ resource: title }),
 			onSuccess: (categories) => {
-				settingsCategories = categories.filter(isAccessibleCategory);
+				settingsCategories = categories;
 			}
 		});
 	});
@@ -204,7 +204,11 @@
 	);
 
 	const groupedCategories = $derived.by((): CategoryGroup[] => {
-		const categories = [...settingsCategories.map(normalize), ...navOnlyCategories, ...extraCategories];
+		const categories = [
+			...settingsCategories.filter(isAccessibleCategory).map(normalize),
+			...navOnlyCategories,
+			...extraCategories
+		];
 		return groups
 			.map((group) => ({
 				id: group.id,

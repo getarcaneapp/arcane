@@ -237,7 +237,7 @@ export async function handleUnauthorizedResponse(
 	serverMsg?: string | null
 ): Promise<UnauthorizedAction> {
 	const session = sessionController.signal;
-	if (typeof window === 'undefined' || retry || session.aborted) {
+	if (retry || session.aborted) {
 		return 'none';
 	}
 
@@ -437,7 +437,7 @@ class APIClient {
 			}
 		}
 
-		if (errorResponse.status === 403 && typeof window !== 'undefined' && !config.suppressAccessDeniedToast) {
+		if (errorResponse.status === 403 && !config.suppressAccessDeniedToast) {
 			const reason = extractServerMessage(parsed) ?? 'You do not have permission to perform this action.';
 			toast.error(m.common_access_denied(), { description: reason });
 		}
