@@ -10,7 +10,6 @@ import {
 	runInSource,
 	seedFixture,
 	waitForCompletion,
-	type FixtureSource,
 	type Manifest
 } from '../../utils/backup.util';
 import { readApiData, removeApiResource } from '../../utils/fetch.util';
@@ -43,12 +42,6 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 		return volume as string;
 	}
 
-	function seedReadableFixture(fixture: FixtureSource) {
-		seedFixture(fixture);
-		runInSource(fixture, 'chmod 755 . deep');
-		return readManifest(fixture);
-	}
-
 	function ownedByArcane(manifest: Manifest): Manifest {
 		return Object.fromEntries(
 			Object.entries(manifest).map(([entry, value]) => [
@@ -62,8 +55,8 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 		);
 	}
 
-	function removeFixture(volume: string) {
-		runInSource(volume, `rm -rf ${FIXTURE}`);
+	async function removeFixture(volume: string) {
+		await runInSource(volume, `rm -rf ${FIXTURE}`);
 	}
 
 	async function ensureRecoveryKey(page: Page) {
@@ -138,13 +131,13 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 			let snapshotId: string | undefined;
 			try {
 				await ensureRecoveryKey(page);
-				const original = seedReadableFixture(fixture);
+				const original = await seedFixture(fixture, 'chmod 755 . deep');
 				kept = (await createDestinationViaApi(page, { name: `e2e-kept-${Date.now()}` })).id;
 
 				const snapshot = await backup(page, { destination: 's3', s3DestinationId: kept });
 				snapshotId = snapshot.id;
 				dropped = (await createDestinationViaApi(page, { name: `e2e-dropped-${Date.now()}` })).id;
-				mutate(fixture);
+				await mutate(fixture);
 
 				const restore = await page.request.post(`/api/agents/0/backups/${snapshot.id}?action=restore`, {
 					data: { recoveryKey: '' },
@@ -155,13 +148,13 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 				await expect
 					.poll(async () => (await destinationIds(page))?.includes(dropped as string), {
 						timeout: 300_000,
-						intervals: [250, 500, 1000]
+						intervals: [100, 250]
 					})
 					.toBe(false);
 				expect(await destinationIds(page)).toContain(kept);
-				expect(readManifest(fixture)).toEqual(ownedByArcane(original));
+				expect(await readManifest(fixture)).toEqual(ownedByArcane(original));
 			} finally {
-				removeFixture(volume);
+				await removeFixture(volume);
 				if (snapshotId) {
 					await removeApiResource(page, `/api/agents/0/backups/${snapshotId}`, { data: {} });
 				}

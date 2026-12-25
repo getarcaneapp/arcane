@@ -1,5 +1,3 @@
-import { browser } from '$app/env';
-
 import { currentSessionSignal } from '#lib/services/api-service.js';
 import type { SSEEventBase, SSEStreamConfig } from '#lib/types/ui/stream.js';
 import { createAbortLifecycle } from '#lib/utils/abort-lifecycle.js';
@@ -31,37 +29,35 @@ export function createSSEStream<TEvent extends SSEEventBase>(config: SSEStreamCo
 	}
 
 	function runSession(sessionSignal: AbortSignal) {
-		if (browser) {
-			window.addEventListener('pagehide', () => abortStream(), { signal: sessionSignal });
-			window.addEventListener(
-				'pageshow',
-				(event: PageTransitionEvent) => {
-					if (event.persisted && !streamAbortController) {
-						void connectStream(sessionSignal);
-					}
-				},
-				{ signal: sessionSignal }
-			);
-			document.addEventListener(
-				'visibilitychange',
-				() => {
-					if (document.hidden) {
-						abortStream();
-						return;
-					}
-					if (!streamAbortController && !_streamFailed) {
-						void connectStream(sessionSignal);
-					}
-				},
-				{ signal: sessionSignal }
-			);
-		}
+		window.addEventListener('pagehide', () => abortStream(), { signal: sessionSignal });
+		window.addEventListener(
+			'pageshow',
+			(event: PageTransitionEvent) => {
+				if (event.persisted && !streamAbortController) {
+					void connectStream(sessionSignal);
+				}
+			},
+			{ signal: sessionSignal }
+		);
+		document.addEventListener(
+			'visibilitychange',
+			() => {
+				if (document.hidden) {
+					abortStream();
+					return;
+				}
+				if (!streamAbortController && !_streamFailed) {
+					void connectStream(sessionSignal);
+				}
+			},
+			{ signal: sessionSignal }
+		);
 		void connectStream(sessionSignal);
 		return abortStream;
 	}
 
 	async function connectStream(sessionSignal: AbortSignal) {
-		if (!browser || sessionSignal.aborted) {
+		if (sessionSignal.aborted) {
 			return;
 		}
 		if (document.hidden) {
@@ -181,7 +177,7 @@ export function createSSEStream<TEvent extends SSEEventBase>(config: SSEStreamCo
 	}
 
 	function scheduleReconnect(sessionSignal: AbortSignal) {
-		if (!browser || sessionSignal.aborted) {
+		if (sessionSignal.aborted) {
 			return;
 		}
 

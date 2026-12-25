@@ -21,8 +21,8 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let error = $state('');
-	let mfaChallenge = $state<MFAChallengeData | null>(null);
-	let pendingRedirect = $state<ResolvedPathname | null>(null);
+	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
+	let pendingRedirect: ResolvedPathname | null = null;
 	const queryClient = useQueryClient();
 
 	const buildLoginQuery = (errorCode: string, message?: string) =>

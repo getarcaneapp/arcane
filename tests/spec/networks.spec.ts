@@ -21,10 +21,10 @@ async function ensureAuthenticated(page: Page) {
 
 test.beforeEach(async ({ page }) => {
 	await ensureAuthenticated(page);
-	await navigateToNetworks(page);
 });
 
 async function openCreateNetworkDialog(page: Page, networkName: string) {
+	if (new URL(page.url()).pathname !== '/networks') await navigateToNetworks(page);
 	await page.getByRole('button', { name: 'Create Network' }).first().click();
 	const dialog = page.getByRole('dialog');
 	await waitForDialogReady(dialog);
