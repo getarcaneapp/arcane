@@ -282,6 +282,7 @@
 			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			editing={isEditMode}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 			onSubmit={handleSubmit}
 		/>
 	{/snippet}
