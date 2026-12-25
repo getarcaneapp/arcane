@@ -29,7 +29,7 @@
 	import {
 		PlayIcon,
 		StopIcon,
-		RefreshIcon,
+		RestartIcon,
 		TrashIcon,
 		ContainersIcon,
 		ClockIcon,
@@ -597,7 +597,7 @@
 				onclick: handleBulkRestart,
 				loading: isBulkLoading.restart,
 				disabled: !resourcesCurrent || isAnyLoading,
-				icon: RefreshIcon
+				icon: RestartIcon
 			});
 		}
 		if (canDeleteContainers) {
@@ -1217,7 +1217,7 @@
 
 				<IfPermitted perm="containers:restart" {envId}>
 					<ActionMenuItem
-						icon={RefreshIcon}
+						icon={RestartIcon}
 						label={m.common_restart()}
 						onclick={() => performContainerAction('restart', item.id, envId)}
 						loading={status === 'restarting'}

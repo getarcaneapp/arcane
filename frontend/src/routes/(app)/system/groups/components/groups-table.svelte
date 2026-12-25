@@ -120,9 +120,11 @@
 </script>
 
 {#snippet NameCell({ item }: { item: Group })}
-	<div class="flex items-center gap-2">
+	{#if isAdmin}
+		<a class="font-medium hover:underline" href={resolve('/(app)/system/groups/[id]', { id: item.id })}>{item.name}</a>
+	{:else}
 		<span class="font-medium">{item.name}</span>
-	</div>
+	{/if}
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: Group })}
@@ -164,6 +166,7 @@
 			}
 		]}
 		rowActions={RowActions}
+		href={isAdmin ? (item: Group) => resolve('/(app)/system/groups/[id]', { id: item.id }) : undefined}
 	/>
 {/snippet}
 

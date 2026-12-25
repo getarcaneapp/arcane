@@ -493,11 +493,11 @@
 										/>
 										<div class="grid gap-3 sm:grid-cols-2">
 											<label class="flex items-center gap-2 text-sm">
-												<input type="checkbox" bind:checked={initForm.autoLockManagers} />
+												<Switch bind:checked={initForm.autoLockManagers} />
 												{m.swarm_cluster_auto_lock_managers()}
 											</label>
 											<label class="flex items-center gap-2 text-sm">
-												<input type="checkbox" bind:checked={initForm.forceNewCluster} />
+												<Switch bind:checked={initForm.forceNewCluster} />
 												{m.swarm_cluster_force_new_cluster()}
 											</label>
 										</div>
@@ -590,7 +590,7 @@
 
 			<div class="space-y-3 border-t pt-4">
 				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" bind:checked={leaveForce} />
+					<Switch bind:checked={leaveForce} />
 					{m.swarm_cluster_force_leave()}
 				</label>
 				<ArcaneButton

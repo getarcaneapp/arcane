@@ -2,7 +2,11 @@
 	import { onMount, tick } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import { FileTextIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { LogEntry } from '#lib/types/system.js';
@@ -31,7 +35,7 @@
 	let connected = $state(false);
 	let autoScroll = $state(true);
 	let filterText = $state('');
-	let levelFilter = $state<'all' | 'error' | 'warn' | 'info' | 'debug'>('all');
+	let levelFilter = $state('all');
 	let viewport = $state<HTMLElement>();
 
 	const matches = $derived.by(() => {
@@ -111,27 +115,26 @@
 	<div class="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/30 px-3 py-2">
 		<span class="text-xs text-muted-foreground tabular-nums">{m.diagnostics_logs_count({ count: filtered.length })}</span>
 
-		<div class="ml-auto flex items-center gap-2">
-			<select
+		<div class="ml-auto flex flex-wrap items-center gap-2">
+			<SelectWithLabel
+				id="diagnostics-log-level"
+				label={m.diagnostics_logs_all_levels()}
+				hideLabel
+				compact
 				bind:value={levelFilter}
-				class="h-7 rounded-md border border-border/60 bg-background px-2 text-xs"
-				aria-label={m.diagnostics_logs_all_levels()}
-			>
-				<option value="all">{m.diagnostics_logs_all_levels()}</option>
-				<option value="error">{m.common_error()}</option>
-				<option value="warn">{m.diagnostics_logs_level_warn()}</option>
-				<option value="info">{m.info()}</option>
-				<option value="debug">{m.diagnostics_logs_level_debug()}</option>
-			</select>
-			<input
-				bind:value={filterText}
-				placeholder={m.diagnostics_logs_filter_placeholder()}
-				class="h-7 w-32 rounded-md border border-border/60 bg-background px-2 text-xs"
+				options={[
+					{ value: 'all', label: m.diagnostics_logs_all_levels() },
+					{ value: 'error', label: m.common_error() },
+					{ value: 'warn', label: m.diagnostics_logs_level_warn() },
+					{ value: 'info', label: m.info() },
+					{ value: 'debug', label: m.diagnostics_logs_level_debug() }
+				]}
 			/>
-			<label class="flex items-center gap-1 text-xs text-muted-foreground">
-				<input type="checkbox" bind:checked={autoScroll} class="size-3.5" />
-				{m.common_autoscroll()}
-			</label>
+			<Input bind:value={filterText} placeholder={m.diagnostics_logs_filter_placeholder()} class="w-40" />
+			<div class="flex items-center gap-2">
+				<Checkbox id="diagnostics-autoscroll" bind:checked={autoScroll} />
+				<Label for="diagnostics-autoscroll" weight="normal">{m.common_autoscroll()}</Label>
+			</div>
 			<ArcaneButton action="base" tone="ghost" icon={TrashIcon} customLabel={m.common_clear()} onclick={clearLogs} />
 		</div>
 	</div>

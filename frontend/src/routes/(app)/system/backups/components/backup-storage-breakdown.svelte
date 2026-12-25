@@ -45,13 +45,7 @@
 <ResponsiveDialog bind:open variant="sheet" title={m.storage_by_repository()} description={m.storage_by_repository_description()}>
 	<div class="space-y-5 pt-1 pb-6">
 		<div class="flex items-center gap-2">
-			<ArcaneButton
-				action="refresh"
-				size="sm"
-				loading={refreshing}
-				onclick={onRefresh}
-				data-testid="backup-storage-breakdown-refresh"
-			/>
+			<ArcaneButton action="refresh" loading={refreshing} onclick={onRefresh} data-testid="backup-storage-breakdown-refresh" />
 			{#if updatedAt}
 				<span class="text-xs text-muted-foreground">{m.updated_time({ time: formatRelativeTime(updatedAt) })}</span>
 			{/if}

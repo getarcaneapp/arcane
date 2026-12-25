@@ -10,6 +10,7 @@
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import {
 		UniversalMobileCard,
 		type BulkAction,
@@ -430,10 +431,11 @@
 				</DropdownMenu.Item>
 			{/if}
 			{#if canBackup}
-				<DropdownMenu.Item variant="destructive" disabled={item.status === 'running'} onclick={() => handleDelete(item)}>
-					<TrashIcon class="size-4" />
-					{m.common_remove()}
-				</DropdownMenu.Item>
+				<RemoveMenuItem
+					onclick={() => handleDelete(item)}
+					disabled={item.status === 'running'}
+					withSeparator={canRestore || (canRestoreAsNew && item.files)}
+				/>
 			{/if}
 		</RowActionsMenu>
 	{/if}
@@ -515,7 +517,6 @@
 			{#if canBackup}
 				<ArcaneButton
 					action="create"
-					size="sm"
 					customLabel={m.volume_backup_add_schedule()}
 					icon={AddIcon}
 					disabled={!policiesLoaded}

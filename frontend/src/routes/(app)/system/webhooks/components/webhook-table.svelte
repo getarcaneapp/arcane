@@ -13,7 +13,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { TrashIcon, GlobeIcon } from '#lib/icons/index.js';
+	import { EditIcon, EyeOffIcon, EyeOnIcon, TrashIcon, GlobeIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { webhookService } from '#lib/services/webhook-service.js';
@@ -305,10 +305,19 @@
 	<RowActionsMenu name={item.name}>
 		<IfPermitted perm="webhooks:update" envId={item.environmentId}>
 			{#if item.targetType === 'project' || item.targetType === 'gitops'}
-				<DropdownMenu.Item onclick={() => onEdit(item)}>{m.edit_webhook_targets()}</DropdownMenu.Item>
+				<DropdownMenu.Item onclick={() => onEdit(item)}>
+					<EditIcon class="size-4" />
+					{m.edit_webhook_targets()}
+				</DropdownMenu.Item>
 			{/if}
 			<DropdownMenu.Item onclick={() => handleToggleWebhook(item)} disabled={isLoading.toggling}>
-				{item.enabled ? m.common_disable() : m.common_enable()}
+				{#if item.enabled}
+					<EyeOffIcon class="size-4" />
+					{m.common_disable()}
+				{:else}
+					<EyeOnIcon class="size-4" />
+					{m.common_enable()}
+				{/if}
 			</DropdownMenu.Item>
 		</IfPermitted>
 		<IfPermitted perm="webhooks:delete" envId={item.environmentId}>

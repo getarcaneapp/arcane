@@ -161,9 +161,11 @@
 </script>
 
 {#snippet NameCell({ item }: { item: Role })}
-	<div class="flex items-center gap-2">
+	{#if isAdmin}
+		<a class="font-medium hover:underline" href={resolve('/(app)/system/roles/[id]', { id: item.id })}>{item.name}</a>
+	{:else}
 		<span class="font-medium">{item.name}</span>
-	</div>
+	{/if}
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: Role })}
@@ -222,6 +224,7 @@
 			}
 		]}
 		rowActions={RowActions}
+		href={isAdmin ? (item: Role) => resolve('/(app)/system/roles/[id]', { id: item.id }) : undefined}
 	/>
 {/snippet}
 

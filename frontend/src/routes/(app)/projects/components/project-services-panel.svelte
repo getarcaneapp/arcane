@@ -13,7 +13,7 @@
 	import {
 		PlayIcon,
 		StopIcon,
-		RefreshIcon,
+		RestartIcon,
 		TrashIcon,
 		InspectIcon,
 		LayersIcon,
@@ -208,7 +208,7 @@
 								{/if}
 								{#if canRestartProject}
 									<ActionMenuItem
-										icon={RefreshIcon}
+										icon={RestartIcon}
 										label={m.common_restart()}
 										onclick={() => performServiceRestart(item)}
 										loading={status === 'restarting'}

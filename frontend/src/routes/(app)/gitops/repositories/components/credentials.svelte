@@ -2,6 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -167,10 +168,17 @@
 		<form class="grid gap-4 pb-4 text-sm" onsubmit={save}>
 			<label>{m.common_name()}<Input name="name" required value={current?.name ?? ''} /></label>
 			<label>{m.allowed_git_host()}<Input name="host" required readonly={!!current} value={current?.host ?? ''} /></label>
-			<fieldset class="flex gap-4" disabled={!!current}>
+			<fieldset class="flex disabled:opacity-50" disabled={!!current}>
 				<legend class="mb-1">{m.authentication()}</legend>
-				<label><input type="radio" bind:group={method} value="http" /> {m.https()}</label>
-				<label><input type="radio" bind:group={method} value="ssh" /> {m.ssh()}</label>
+				<SegmentToggle
+					label={m.authentication()}
+					options={[
+						{ value: 'http', label: m.https() },
+						{ value: 'ssh', label: m.ssh() }
+					]}
+					current={method}
+					onSelect={(value) => (method = value === 'ssh' ? 'ssh' : 'http')}
+				/>
 			</fieldset>
 			{#if method === 'http'}
 				<label>
