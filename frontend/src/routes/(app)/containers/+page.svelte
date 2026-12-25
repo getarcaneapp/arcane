@@ -9,7 +9,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerStatusCounts } from '#lib/types/container.js';
+	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';
 	import {
 		ENVIRONMENT_FILTER,
@@ -17,18 +19,24 @@
 		hasShownPermission,
 		readableEnvironments
 	} from '#lib/utils/environments.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { confirmAndApplyAllUpdates } from '#lib/utils/update-actions.js';
 
-	import ContainerEnvironmentSync from './components/container-environment-sync.svelte';
 	import ContainerTable from './components/container-table.svelte';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
 
-	const pageState = new ResourceListPageState(untrack(() => data.containerRequestOptions));
+	const scope = $derived(environmentStore.shownKey);
+	let request = $state.raw(untrack(() => ({ scope, options: data.containerRequestOptions })));
+	const requestOptions = $derived.by(() => {
+		if (request.scope === scope) return request.options;
+		return { ...request.options, pagination: { page: 1, limit: request.options.pagination?.limit ?? 20 } };
+	});
+	let selectedIds = $derived.by<string[]>(() => {
+		void scope;
+		return [];
+	});
 	let containerTable: { retryHostnames(): Promise<void> } | undefined = $state();
-	let hasSeenEnvironmentSync = $state(false);
 	let isApplyingUpdates = $state(false);
 
 	const countsFallback: ContainerStatusCounts = {
@@ -40,42 +48,30 @@
 	};
 
 	const containersQuery = createQuery(() => {
-		const scope = pageState.scope;
-		const options = pageState.requestOptions;
+		const queryScope = scope;
+		const options = requestOptions;
 		return {
-			...containerListQuery(scope, readableEnvironments('containers:list'), options),
+			...containerListQuery(queryScope, readableEnvironments('containers:list'), options),
 			placeholderData: (previous, query) => {
-				if (query?.queryKey[1] !== scope || !previous) return undefined;
+				if (query?.queryKey[1] !== queryScope || !previous) return undefined;
 				const picked = environmentFilterIds(options.filters?.[ENVIRONMENT_FILTER]);
 				if (picked.length === 0 || previous.data.every((row) => picked.includes(row.environmentId))) return previous;
 				return { ...previous, data: [], groups: [] };
 			},
-			select: (value) => ({ envId: scope, value })
+			select: (value) => ({ envId: queryScope, value })
 		};
 	});
 
 	const containers = $derived(containersQuery.data?.value ?? data.containers);
-	const resourcesReady = $derived(containersQuery.data?.envId === pageState.scope);
+	const resourcesReady = $derived(containersQuery.data?.envId === scope);
 	const isRefreshing = $derived(containersQuery.isFetching && !containersQuery.isPending);
 
 	async function refreshContainers() {
 		await Promise.all([containersQuery.refetch(), containerTable?.retryHostnames()]);
 	}
 
-	function handleEnvironmentChange() {
-		if (!hasSeenEnvironmentSync) {
-			hasSeenEnvironmentSync = true;
-			return;
-		}
-
-		pageState.selectedIds = [];
-		pageState.requestOptions = {
-			...pageState.requestOptions,
-			pagination: {
-				page: 1,
-				limit: pageState.requestOptions.pagination?.limit ?? containers.pagination?.itemsPerPage ?? 20
-			}
-		};
+	function setRequestOptions(options: ContainerListRequestOptions) {
+		request = { scope, options };
 	}
 
 	const containerStatusCounts = $derived(resourcesReady ? (containers.counts ?? countsFallback) : countsFallback);
@@ -103,14 +99,13 @@
 				onclick: () =>
 					confirmAndApplyAllUpdates({
 						setLoading: (loading) => (isApplyingUpdates = loading),
-						onRefresh: () =>
-							queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(pageState.scope) })
+						onRefresh: () => queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(scope) })
 					}),
 				loading: isApplyingUpdates,
 				disabled: !resourcesReady || isApplyingUpdates
 			});
 		}
-		buttons.push(pinViewAction('containers', pageState.requestOptions, readableEnvironments('containers:list')), {
+		buttons.push(pinViewAction('containers', requestOptions, readableEnvironments('containers:list')), {
 			id: 'refresh',
 			action: 'refresh',
 			placement: 'secondary',
@@ -124,20 +119,20 @@
 	});
 
 	function statusFilterCard(status: string): Pick<StatCardConfig, 'onclick' | 'active'> {
-		const active = [pageState.requestOptions.filters?.['status']].flat().join() === status;
+		const active = [requestOptions.filters?.['status']].flat().join() === status;
 		return {
 			active,
 			onclick: () => {
-				const { status: _, ...filters } = pageState.requestOptions.filters ?? {};
-				pageState.selectedIds = [];
-				pageState.requestOptions = {
-					...pageState.requestOptions,
+				const { status: _, ...filters } = requestOptions.filters ?? {};
+				selectedIds = [];
+				setRequestOptions({
+					...requestOptions,
 					filters: active ? filters : { ...filters, status: [status] },
 					pagination: {
 						page: 1,
-						limit: pageState.requestOptions.pagination?.limit ?? containers.pagination?.itemsPerPage ?? 20
+						limit: requestOptions.pagination?.limit ?? containers.pagination?.itemsPerPage ?? 20
 					}
-				};
+				});
 			}
 		};
 	}
@@ -166,19 +161,15 @@
 	]);
 </script>
 
-{#key pageState.scope}
-	<ContainerEnvironmentSync onActivate={handleEnvironmentChange} />
-{/key}
-
 <ResourcePageLayout title={m.containers()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
 			<ContainerTable
 				bind:this={containerTable}
-				scope={pageState.scope}
+				{scope}
 				{containers}
-				bind:selectedIds={pageState.selectedIds}
-				bind:requestOptions={pageState.requestOptions}
+				bind:selectedIds
+				bind:requestOptions={() => requestOptions, setRequestOptions}
 				loading={containersQuery.isPlaceholderData}
 				onRetry={refreshContainers}
 				refreshError={containersQuery.error}

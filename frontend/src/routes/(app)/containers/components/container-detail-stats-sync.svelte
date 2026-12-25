@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { onDestroy } from 'svelte';
+	import { untrack } from 'svelte';
 
 	import type { ContainerStats as ContainerStatsType, ContainerStatsHistorySample } from '#lib/types/container.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { createContainerStatsWebSocket, type ReconnectingWebSocket } from '#lib/utils/ws.js';
+	import { createContainerStatsWebSocket } from '#lib/utils/ws.js';
 
 	let {
 		containerId,
@@ -15,7 +14,7 @@
 		hasInitialStatsLoaded = $bindable(false),
 		statsError = $bindable(false)
 	}: {
-		containerId?: string;
+		containerId: string;
 		environmentId: string;
 		enabled: boolean;
 		stats?: ContainerStatsType | null;
@@ -27,21 +26,19 @@
 	hasInitialStatsLoaded = false;
 	statsError = false;
 
-	let statsWebSocket: ReconnectingWebSocket<ContainerStatsType> | null = null;
-	let isConnecting = false;
-	let generation = 0;
 	let history: ContainerStatsHistorySample[] = [];
 	let lastStatsRead: string | null = null;
+	const streaming = $derived(enabled && !scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read'));
 
-	async function connectStatsStream(requestGeneration: number, requestedContainerId: string) {
+	function openStatsStream(signal: AbortSignal) {
 		const envId = environmentId;
-		if (requestGeneration !== generation || !enabled || requestedContainerId !== containerId) return;
+		hasInitialStatsLoaded = false;
 
 		const ws = createContainerStatsWebSocket({
 			getEnvId: () => envId,
-			containerId: requestedContainerId,
+			containerId,
 			onMessage: (statsData) => {
-				if (requestGeneration !== generation) return;
+				if (signal.aborted) return;
 				if (statsData.removed) {
 					void refreshAll();
 					return;
@@ -58,67 +55,25 @@
 				statsError = false;
 			},
 			onOpen: () => {
-				isConnecting = false;
 				statsError = false;
 			},
 			onError: () => {
-				isConnecting = false;
+				if (signal.aborted) return;
 				stats = null;
 				hasInitialStatsLoaded = false;
 				statsError = true;
 			},
-			onClose: () => {
-				isConnecting = false;
-			},
-			maxBackoff: 5000,
-			shouldReconnect: () => enabled
+			maxBackoff: 5000
 		});
 
-		ws.connect();
-		statsWebSocket = ws;
-	}
-
-	async function startStatsStream() {
-		if (!enabled || isConnecting || statsWebSocket || !containerId) {
-			return;
-		}
-		if (scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read')) {
-			statsError = true;
-			return;
-		}
-
-		hasInitialStatsLoaded = false;
-		isConnecting = true;
-		const requestGeneration = generation;
-		const requestedContainerId = containerId;
-		const connected = await tryCatch(connectStatsStream(requestGeneration, requestedContainerId));
-		if (requestGeneration !== generation) return;
-		if (connected.error !== null) {
-			isConnecting = false;
-			statsError = true;
-		}
-	}
-
-	function closeStatsStream() {
-		generation += 1;
-		if (statsWebSocket) {
-			statsWebSocket.close();
-			statsWebSocket = null;
-		}
-
-		isConnecting = false;
+		signal.addEventListener('abort', () => ws.close(), { once: true });
+		void ws.connect();
 	}
 
 	$effect(() => {
-		if (enabled) {
-			void startStatsStream();
-			return;
-		}
-
-		closeStatsStream();
-	});
-
-	onDestroy(() => {
-		closeStatsStream();
+		if (!streaming) return;
+		const controller = new AbortController();
+		untrack(() => openStatsStream(controller.signal));
+		return () => controller.abort();
 	});
 </script>

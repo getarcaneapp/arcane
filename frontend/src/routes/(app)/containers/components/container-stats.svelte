@@ -119,7 +119,7 @@
 		<Skeleton class="h-3 w-full" />
 		<div class="grid grid-cols-2 gap-x-4 gap-y-2">
 			<!-- Skeleton slots have fixed positions and no resource identity. -->
-			{#each Array(4) as _, i (i)}
+			{#each { length: 4 }, i (i)}
 				<div class="flex justify-between">
 					<Skeleton class="h-3 w-24" />
 					<Skeleton class="h-3 w-16" />
@@ -137,11 +137,11 @@
 {:else if loading}
 	<div class="space-y-6">
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-muted/40 px-4 py-3">
-			{#each Array(3) as _, i (i)}
+			{#each { length: 3 }, i (i)}
 				<Skeleton class="h-4 w-32" />
 			{/each}
 		</div>
-		{#each Array(2) as _, i (i)}
+		{#each { length: 2 }, i (i)}
 			<div class="space-y-4 border-t pt-6">
 				{@render progressBarSkeleton()}
 			</div>
@@ -149,7 +149,7 @@
 		<div class="space-y-4 border-t pt-6">
 			<Skeleton class="h-4 w-36" />
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-				{#each Array(4) as _, i (i)}
+				{#each { length: 4 }, i (i)}
 					<div class="space-y-2 rounded-lg border border-border/50 p-3">
 						<Skeleton class="h-4 w-16" />
 						<Skeleton class="h-3 w-full" />

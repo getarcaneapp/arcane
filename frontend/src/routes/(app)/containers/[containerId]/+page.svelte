@@ -4,7 +4,6 @@
 	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { watch } from 'runed';
 	import { onMount, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { parse as parseYaml } from 'yaml';
@@ -19,11 +18,13 @@
 	import { runPluginAction } from '#lib/components/plugins/actions.js';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
+		AlertIcon,
 		VolumesIcon,
 		FileTextIcon,
 		SettingsIcon,
@@ -94,7 +95,7 @@
 	const container = $derived(
 		containerQuery.error instanceof APIError && containerQuery.error.status === 404 ? undefined : containerQuery.data
 	);
-	let stats = $state(null as ContainerStatsType | null);
+	let stats = $state.raw<ContainerStatsType | null>(null);
 
 	let autoScrollLogs = $state(true);
 	let hasInitialStatsLoaded = $state(false);
@@ -305,6 +306,7 @@
 		});
 	}
 	const showStats = $derived(!!container?.state?.running);
+	const statsUpgradeRequired = $derived(scopedStreamNeedsAgentUpgrade(currentEnvId, 'containers:read'));
 	const showShell = $derived(containerStatus === 'running' && canExecShell);
 	const hasHealthcheck = $derived(
 		!!(container?.config?.healthcheck?.test && container.config.healthcheck.test.length > 0) ||
@@ -339,15 +341,8 @@
 				(projectSearchQuery.isEnabled && projectSearchQuery.isPending) ||
 				(!!matchedProjectId && projectQuery.isPending))
 	);
-	watch(
-		() => projectNameQuery.error ?? projectSearchQuery.error ?? projectQuery.error,
-		(error) => {
-			if (error) {
-				toast.error(m.common_load_failed({ resource: m.resource_project() }), {
-					description: extractApiErrorMessage(error)
-				});
-			}
-		}
+	const projectError = $derived(
+		project ? null : (projectNameQuery.error ?? projectSearchQuery.error ?? projectQuery.error)
 	);
 	const quadletHref = $derived(quadletUnitHref(container?.labels, currentEnvId));
 	const composeServiceName = $derived(composeInfo?.serviceName ?? '');
@@ -406,7 +401,7 @@
 		resolveServiceComposeSource(projectId, projectComposeContent, projectIncludeFiles, composeServiceName, composeInfo)
 	);
 
-	const showComposeTab = $derived(!!composeInfo && !!project);
+	const showComposeTab = $derived(!!composeInfo && (!!project || !!projectError));
 
 	const hooks = usePluginHooks(() => currentEnvId);
 	const pluginTabs = $derived(hooks.at('container.tab'));
@@ -471,7 +466,7 @@
 			return environmentHref(`/projects/${projectId}`, currentEnvId);
 		}
 
-		return '/containers';
+		return resolve('/(app)/containers');
 	});
 
 	const containerExtraActions = $derived.by((): ActionButton[] => {
@@ -527,7 +522,7 @@
 				label: m.compose_convert_action(),
 				icon: ProjectsIcon,
 				group: 'manage',
-				href: `/projects/new?fromContainers=${container.id}&fromEnv=${encodeURIComponent(currentEnvId)}`
+				href: resolve(`/(app)/projects/new?fromContainers=${container.id}&fromEnv=${encodeURIComponent(currentEnvId)}`)
 			});
 		}
 		if (canUpdateContainer && updateInfo?.hasUpdate) {
@@ -655,6 +650,15 @@
 {/snippet}
 
 {#snippet containerComposeTab()}
+	{#if projectError}
+		<Tabs.Content value="compose" class="h-full">
+			<EmptyState
+				icon={AlertIcon}
+				title={m.common_load_failed({ resource: m.resource_project() })}
+				description={extractApiErrorMessage(projectError)}
+			/>
+		</Tabs.Content>
+	{/if}
 	{#await serviceComposeSourcePromise then serviceComposeSource}
 		{#if project && serviceComposeSource}
 			<Tabs.Content value="compose" class="h-full min-h-0">
@@ -702,8 +706,8 @@
 						{memoryLimitFormatted}
 						{memoryUsagePercent}
 						loading={!hasInitialStatsLoaded}
-						streamError={statsError}
-						upgradeRequired={scopedStreamNeedsAgentUpgrade(currentEnvId, 'containers:read')}
+						streamError={statsError || statsUpgradeRequired}
+						upgradeRequired={statsUpgradeRequired}
 					/>
 				{/if}
 				<MetricsHistoryPanel environmentId={currentEnvId} target={{ kind: 'container', containerId: container.id }} />
