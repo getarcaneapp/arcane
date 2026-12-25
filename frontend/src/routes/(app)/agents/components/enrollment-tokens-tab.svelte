@@ -44,7 +44,6 @@
 					.min(1, m.common_name_required())
 					.max(100, m.common_max_length({ field: m.common_name(), maxLength: 100 })),
 				unlimited: z.boolean(),
-				// The input is empty at first and holds null once cleared. Its limits only apply when it is shown.
 				maxUses: z
 					.number()
 					.nullish()

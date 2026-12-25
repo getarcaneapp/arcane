@@ -20,7 +20,6 @@
 
 	const skipped = z.object({ mode: z.literal('none') }).transform(() => undefined);
 	const olderThan = z.object({ mode: z.literal('olderThan'), until: z.string().trim().min(1) });
-	// Unknown keys are dropped, so an age only reaches the request with the mode that uses it.
 	const requestSchema = z
 		.object({
 			containers: z.discriminatedUnion('mode', [skipped, z.object({ mode: z.literal('stopped') }), olderThan]),

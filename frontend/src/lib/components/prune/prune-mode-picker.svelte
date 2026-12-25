@@ -1,5 +1,4 @@
 <script module lang="ts">
-	/** Shown for an empty age. */
 	export const defaultPruneDuration = '24h';
 </script>
 

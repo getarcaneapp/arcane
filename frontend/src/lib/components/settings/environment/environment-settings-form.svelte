@@ -59,8 +59,7 @@
 			key !== 'trivyNetwork' &&
 			!(environmentSettingsSchema.shape[key] instanceof z.ZodEnum)
 	);
-	// These fields start as null, shown as "Mixed" or as an unset Git limit, and null leaves each saved value alone.
-	// Clearing one puts it back in that state. Any other number field rejects null, because there it was cleared.
+	// In these fields null leaves the saved value alone. Every other number field rejects it.
 	// An empty Git limit leaves per-sync values in control. Entering the placeholder makes it agent-wide.
 	const nullableKeys = untrack(() =>
 		formKeys.filter((key) => {

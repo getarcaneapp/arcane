@@ -2,7 +2,6 @@ import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
 
-/** A cleared number input holds null, which z.int() rejects instead of reading it as 0. */
 function wholeNumber(min: number, max?: number) {
 	const error = () => (max === undefined ? m.whole_number_min({ min }) : m.whole_number_range({ min, max }));
 	const schema = z.int({ error }).min(min, { error });
