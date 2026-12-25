@@ -56,7 +56,6 @@
 				.min(1, m.common_field_required({ field: m.common_name() })),
 			description: z.string().trim(),
 			enabled: z.boolean(),
-			// The server only accepts HTTPS issuers
 			issuerUrl: z
 				.string()
 				.trim()

@@ -79,7 +79,6 @@
 		}))
 	);
 
-	// Submit stays disabled until the form is valid, so errors show before a submit.
 	const validation = $derived(formSchema.safeParse(form.data()));
 	let nameTouched = $state(false);
 	const nameError = $derived(nameTouched ? fieldError('name') : undefined);

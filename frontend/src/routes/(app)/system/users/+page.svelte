@@ -181,7 +181,6 @@
 	);
 	const avatarSizeRange = { error: () => m.general_avatar_upload_size_help() };
 	const avatarSizeSchema = z.int(avatarSizeRange).min(1, avatarSizeRange).max(50, avatarSizeRange);
-	// A cleared number input holds null
 	let avatarSizeInput = $derived<number | null>(avatarMaxUploadSizeMb);
 	let avatarSizeError = $state<string | null>(null);
 

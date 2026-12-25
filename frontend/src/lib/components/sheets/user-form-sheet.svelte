@@ -100,7 +100,6 @@
 			),
 		// The server accepts addresses z.email() rejects, such as user@localdomain
 		email: z.string().trim(),
-		// Only global admins see and save role assignments
 		roleAssignments: roleAssignmentsSchema.refine(
 			(assignments) => !isGlobalAdmin() || isExternallyManaged || userGroups.length > 0 || assignments.length >= 1,
 			m.users_role_assignments_required()
