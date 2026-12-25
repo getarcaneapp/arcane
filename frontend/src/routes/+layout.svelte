@@ -25,6 +25,7 @@
 	import { isAuthPagePath } from '#lib/services/api-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import { environmentName } from '#lib/utils/environments.js';
 	import { finishNavigation, setTelemetry, startPageView } from '#lib/utils/telemetry.js';
 
@@ -58,6 +59,7 @@
 
 	afterNavigate((navigation) => {
 		clearNavigationBypass();
+		versionStore.trackLoadedBuild(data.versionInformation);
 		finishNavigation(navigation.to?.route.id, navigation.type);
 	});
 

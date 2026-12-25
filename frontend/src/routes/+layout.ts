@@ -28,7 +28,6 @@ import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { SWARM_STATUS_DEPENDENCY } from '#lib/types/ui/swarm.js';
 import type { User } from '#lib/types/user.js';
-import type { VersionInfo } from '#lib/types/version.js';
 import { extractApiErrorStatus, isAuthRejectionError } from '#lib/utils/api.js';
 import { getAuthRedirectPath } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
@@ -73,7 +72,6 @@ let knownSwarmScope = '';
 let appliedUser: User | undefined;
 let appliedEnvironments: Environment[] | undefined;
 let appliedSettings: ResolvedSettings | undefined;
-let appliedVersion: VersionInfo | undefined;
 let seededBootstrap: SessionBootstrap | undefined;
 let rootRevalidated = false;
 
@@ -319,7 +317,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			(await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })));
 	}
 
-	// Settings saves and the version stream update the stores directly, so only new results replace them.
+	// Settings saves update the store directly, so only new results replace it.
 	if (settings && settings !== appliedSettings) {
 		settingsStore.set(settings);
 		appliedSettings = settings;
@@ -330,10 +328,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			gcTime: (Number(settingsStore.current?.frontendCacheMinutes) || DEFAULT_CACHE_MINUTES) * 60_000
 		}
 	});
-	if (versionInformation !== appliedVersion) {
-		versionStore.seed(versionInformation);
-		appliedVersion = versionInformation;
-	}
 
 	const redirectPath = getAuthRedirectPath(
 		url.pathname,
