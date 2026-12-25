@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { createSubscriber } from 'svelte/reactivity';
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -193,7 +194,7 @@
 	</div>
 
 	<div class={cn('flex items-start gap-1 sm:gap-3', listenerPort && 'flow-dedicated')}>
-		{@render endpoint(EnvironmentsIcon, window.location.host)}
+		{@render endpoint(EnvironmentsIcon, page.url.host)}
 		<div class={cn('flow-track flow-track-manager mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
 		{#if listenerPort}
 			{@render endpoint(NetworksIcon, m.dedicated_listener_port({ port: listenerPort }), true)}

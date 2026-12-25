@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -52,8 +53,7 @@
 			return '';
 		}
 
-		const origin = globalThis.location?.origin ?? '';
-		return `${origin}/api/webhooks/trigger/${encodeURIComponent(newlyCreatedWebhook.token)}`;
+		return `${page.url.origin}/api/webhooks/trigger/${encodeURIComponent(newlyCreatedWebhook.token)}`;
 	});
 
 	async function handleSaveWebhook(webhook: WebhookCreate, environmentId: string) {

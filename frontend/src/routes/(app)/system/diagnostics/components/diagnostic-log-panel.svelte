@@ -145,7 +145,7 @@
 	<div
 		bind:this={viewport}
 		class="h-(--panel-height) overflow-y-auto bg-background px-3 py-2 font-mono text-xs leading-relaxed"
-		style="--panel-height: {height}"
+		style:--panel-height={height}
 		role="log"
 		aria-live={connected ? 'polite' : 'off'}
 	>

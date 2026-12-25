@@ -327,7 +327,7 @@
 		});
 	}
 
-	const columns = [
+	const columns = $derived([
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },
 		...environmentColumns<NodeRow>(),
 		{ accessorKey: 'hostname', title: m.hostname(), sortable: true },
@@ -342,7 +342,7 @@
 			cell: AgentCell
 		},
 		{ accessorKey: 'engineVersion', title: m.swarm_engine_version(), sortable: true }
-	] satisfies ColumnSpec<NodeRow>[];
+	] satisfies ColumnSpec<NodeRow>[]);
 
 	const mobileFields = [
 		{ id: 'role', label: m.common_role(), defaultVisible: true },

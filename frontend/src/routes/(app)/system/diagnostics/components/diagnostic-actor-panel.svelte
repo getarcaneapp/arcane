@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { slide } from 'svelte/transition';
 
@@ -11,11 +11,10 @@
 	import type { ActorDiagnostics, ActorTypeInfo } from '#lib/types/system.js';
 	import { cn } from '#lib/utils.js';
 	import { formatTime } from '#lib/utils/formatting.js';
-	import { createActorDiagnosticsWebSocket, ReconnectingWebSocket } from '#lib/utils/ws.js';
+	import { createActorDiagnosticsWebSocket } from '#lib/utils/ws.js';
 
 	let environments = $state.raw<ActorDiagnostics[]>([]);
 	const expanded = new SvelteSet<string>();
-	let ws: ReconnectingWebSocket<ActorDiagnostics[]> | null = null;
 
 	function toggle(key: string) {
 		if (expanded.has(key)) expanded.delete(key);
@@ -27,11 +26,10 @@
 	}
 
 	onMount(() => {
-		ws = createActorDiagnosticsWebSocket({ onMessage: (data) => (environments = data) });
+		const ws = createActorDiagnosticsWebSocket({ onMessage: (data) => (environments = data) });
 		ws.connect();
+		return () => ws.close();
 	});
-
-	onDestroy(() => ws?.close());
 </script>
 
 <div class="divide-y divide-border/60">

@@ -315,7 +315,7 @@
 </script>
 
 <TabbedPageLayout
-	backUrl="/swarm/stacks"
+	backUrl={resolve('/(app)/swarm/stacks')}
 	backLabel={m.common_back()}
 	{tabItems}
 	selectedTab={urlTab.value}

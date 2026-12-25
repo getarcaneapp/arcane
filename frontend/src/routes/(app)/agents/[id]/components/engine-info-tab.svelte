@@ -43,7 +43,7 @@
 	{#if entry.kind === 'info'}
 		<div class="grid grid-cols-label-value items-baseline gap-x-4 py-2">
 			<span class="text-sm text-muted-foreground">{entry.label}</span>
-			<span class="text-right text-sm wrap-anywhere {entry.mono ? 'font-mono' : ''}">
+			<span class={['text-right text-sm wrap-anywhere', entry.mono && 'font-mono']}>
 				{entry.value === undefined || entry.value === null || entry.value === '' ? '-' : entry.value}
 			</span>
 		</div>
@@ -52,7 +52,7 @@
 			{#if entry.label}
 				<span class="text-sm text-muted-foreground">{entry.label}</span>
 			{/if}
-			<div class="flex flex-wrap gap-1.5 {entry.label ? 'justify-end' : ''}">
+			<div class={['flex flex-wrap gap-1.5', entry.label && 'justify-end']}>
 				{#each withOccurrenceKeys(entry.items) as { value: item, key } (key)}
 					<Badge variant="outline">{item}</Badge>
 				{:else}

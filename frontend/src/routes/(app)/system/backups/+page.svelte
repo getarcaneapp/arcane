@@ -763,7 +763,7 @@
 				action: 'edit',
 				icon: CloudStorageIcon,
 				label: m.s3_destinations_title(),
-				href: '/system/backups/s3'
+				href: resolve('/(app)/system/backups/s3')
 			});
 		}
 		if (canDiscoverBackups && !policyCollection.recoveryKeyStored) {

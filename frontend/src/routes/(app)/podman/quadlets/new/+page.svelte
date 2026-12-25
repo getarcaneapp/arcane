@@ -198,7 +198,7 @@
 				<ArcaneButton
 					action="base"
 					tone="ghost"
-					href="/podman/quadlets"
+					href={resolve('/(app)/podman/quadlets')}
 					class="gap-2 bg-transparent"
 					icon={ArrowLeftIcon}
 					customLabel={m.common_back()}

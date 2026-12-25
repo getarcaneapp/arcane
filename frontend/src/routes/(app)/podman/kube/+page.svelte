@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -250,7 +251,7 @@
 				<ArcaneButton
 					action="base"
 					tone="ghost"
-					href="/podman/pods"
+					href={resolve('/(app)/podman/pods')}
 					class="gap-2 bg-transparent"
 					icon={ArrowLeftIcon}
 					customLabel={m.common_back()}
