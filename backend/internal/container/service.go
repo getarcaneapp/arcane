@@ -1717,8 +1717,11 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 
 func (s *ContainerService) GetContainerProcesses(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
 	// Windows containers reject any arguments to top.
-	info, _ := s.GetContainerByReference(ctx, containerID)
-	psArgsAttempts := kit.Ternary(strings.EqualFold(kit.FromPtr(info).Platform, "windows"), [][]string{nil}, containerProcessesPsArgs)
+	info, inspectErr := s.GetContainerByReference(ctx, containerID)
+	if inspectErr != nil {
+		return types.ContainerProcesses{}, common.ClassifyDockerError(inspectErr)
+	}
+	psArgsAttempts := kit.Ternary(strings.EqualFold(info.Platform, "windows"), [][]string{nil}, containerProcessesPsArgs)
 	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerTopResult, error) {
 		var result mobyClient.ContainerTopResult
 		var err error
@@ -2704,10 +2707,13 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, o
 	}
 
 	shell := strings.TrimSpace(opts.Shell)
-	info, _ := s.GetContainerByReference(ctx, containerID)
+	info, err := s.GetContainerByReference(ctx, containerID)
+	if err != nil {
+		return "", err
+	}
 	cmd := func() []string {
 		switch {
-		case strings.EqualFold(kit.FromPtr(info).Platform, "windows"):
+		case strings.EqualFold(info.Platform, "windows"):
 			if shell == "" || shell == AutoShell || strings.HasPrefix(shell, "/") || strings.EqualFold(shell, "sh") || strings.EqualFold(shell, "bash") {
 				return []string{"cmd.exe"}
 			}

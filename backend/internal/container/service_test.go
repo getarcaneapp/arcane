@@ -912,6 +912,8 @@ func TestContainerServiceGetContainerProcessesPodmanFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case dockerTestPath(r.URL.Path) == "/containers/container-1/json":
+			_, _ = io.WriteString(w, `{"Id":"container-1","Platform":"linux","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
 		case dockerTestPath(r.URL.Path) == "/containers/container-1/top":
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"executing ps(1) in container: crun: executable file 'ps' not found in $PATH"}`)
