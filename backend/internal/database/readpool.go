@@ -28,6 +28,14 @@ type (
 const (
 	sqliteWriteConns      = 2
 	sqliteConnMaxIdleTime = 5 * time.Minute
+	// sqliteReadConnMaxLifetime bounds how long a reader connection may live.
+	// With a zero lifetime and continuous load (idle below
+	// sqliteConnMaxIdleTime) connections are never recycled, so a stale
+	// per-connection WAL snapshot could be served indefinitely. Observed
+	// 2026-12-24: freshly committed api_keys rows were invisible to auth
+	// validation for ~2h before self-resolving. 30min caps worst-case
+	// staleness; reconnects are cheap.
+	sqliteReadConnMaxLifetime = 30 * time.Minute
 )
 
 func (r *sqliteReadRouter) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -96,7 +104,7 @@ func attachSQLiteReadPool(ctx context.Context, gormDB *gorm.DB, writer *sql.DB, 
 	readConns := min(max(runtime.NumCPU(), 2), 4)
 	reader.SetMaxIdleConns(readConns)
 	reader.SetMaxOpenConns(readConns)
-	reader.SetConnMaxLifetime(0)
+	reader.SetConnMaxLifetime(sqliteReadConnMaxLifetime)
 	reader.SetConnMaxIdleTime(sqliteConnMaxIdleTime)
 	metrics.ReportDBStatsMetrics(reader, metric.WithAttributes(attribute.String("db.pool", "read")))
 	writerPool, err := newStmtCachePool(ctx, writer)
