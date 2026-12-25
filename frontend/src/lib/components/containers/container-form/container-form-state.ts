@@ -17,6 +17,7 @@ import type {
 } from '#lib/types/container.js';
 import type { ContainerCreate } from '#lib/types/ui/container.js';
 import type { FormInputs } from '#lib/types/ui/form.js';
+import { portText } from '#lib/utils/port-schema.js';
 
 export const LINUX_CAPABILITIES = [
 	'AUDIT_CONTROL',
@@ -135,6 +136,69 @@ export type ContainerFormRows = {
 	capDrop: string[];
 };
 
+const rowText = z.string().trim();
+const incompleteRow = { error: () => m.incomplete_rows() };
+const keyValueRow = z.object({ key: rowText, value: rowText }).refine((row) => row.key || !row.value, incompleteRow);
+
+// Docker also takes a host port range such as 8000-8010 and publishes on a free port from it.
+function isHostPort(value: string): boolean {
+	const [first = '', last, ...rest] = value.split('-');
+	if (last === undefined) return portText(0).safeParse(value).success;
+	const isPort = (port: string) => port !== '' && portText(1).safeParse(port).success;
+	return rest.length === 0 && isPort(first) && isPort(last) && Number(first) <= Number(last);
+}
+
+const containerRowsSchema = z.object({
+	env: z.array(keyValueRow),
+	labels: z.array(keyValueRow),
+	ports: z.array(
+		z
+			.object({
+				hostIp: rowText.pipe(z.union([z.literal(''), z.ipv4(), z.ipv6()], { error: () => m.invalid_ip_address() })),
+				hostPort: rowText.refine(isHostPort, { error: () => m.whole_number_range({ min: 0, max: 65535 }) }),
+				containerPort: portText(1)
+			})
+			.refine((row) => row.containerPort || !(row.hostIp || row.hostPort), incompleteRow)
+	),
+	volumes: z.array(
+		z.object({ kind: z.enum(['bind', 'volume', 'mount']), source: rowText, target: rowText }).refine((row) => {
+			// Mount rows only come from Docker, and their paths can't be edited here.
+			if (row.kind === 'mount') return true;
+			if (!row.target) return !row.source;
+			// A volume without a source is an anonymous volume.
+			return row.source || row.kind === 'volume';
+		}, incompleteRow)
+	),
+	networks: z.array(
+		z
+			.object({
+				network: rowText,
+				aliases: rowText,
+				ipv4Address: rowText.pipe(z.union([z.literal(''), z.ipv4({ error: () => m.invalid_ipv4_address() })]))
+			})
+			.refine((row) => row.network || !(row.aliases || row.ipv4Address), incompleteRow)
+	)
+});
+
+export type ContainerRowErrors = Partial<Record<keyof z.infer<typeof containerRowsSchema>, string[]>>;
+
+// Rows still as they were loaded are skipped, so a container Docker already runs can always be saved.
+export function containerRowErrors(rows: ContainerFormRows, loaded: ContainerFormRows): ContainerRowErrors {
+	function edited<T>(current: T[], original: T[]): T[] {
+		const known = new Set(original.map((row) => JSON.stringify(row)));
+		return current.filter((row) => !known.has(JSON.stringify(row)));
+	}
+
+	const { error } = containerRowsSchema.safeParse({
+		env: edited(rows.env, loaded.env),
+		labels: edited(rows.labels, loaded.labels),
+		ports: edited(rows.ports, loaded.ports),
+		volumes: edited(rows.volumes, loaded.volumes),
+		networks: edited(rows.networks, loaded.networks)
+	});
+	return error ? z.flattenError(error).fieldErrors : {};
+}
+
 function splitShellWords(input: string): string[] {
 	const words: string[] = [];
 	const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -226,6 +290,8 @@ export function formValuesFromEditConfig(cfg: ContainerEditConfig): ContainerFor
 
 export function parseBindString(bind: string): VolumeMountRow {
 	const parts = bind.split(':');
+	// A lone path is where an anonymous volume is mounted.
+	if (parts.length === 1) return { kind: 'volume', source: '', target: bind, readOnly: false };
 	const source = parts[0] ?? '';
 	const target = parts[1] ?? '';
 	const optionTokens = (parts[2] ?? '').split(',').filter(Boolean);
@@ -355,7 +421,7 @@ export function buildBinds(rows: ContainerFormRows): string[] {
 }
 
 function buildMounts(rows: ContainerFormRows): ContainerMountCreate[] {
-	return rows.volumes
+	const mounts = rows.volumes
 		.filter((row) => row.kind === 'mount')
 		.map((row) => ({
 			type: row.mountType ?? 'volume',
@@ -363,6 +429,11 @@ function buildMounts(rows: ContainerFormRows): ContainerMountCreate[] {
 			target: row.target,
 			readOnly: row.readOnly
 		}));
+	// A volume without a source is an anonymous volume. Docker Desktop refuses those as binds.
+	const anonymousVolumes = rows.volumes
+		.filter((row) => row.kind === 'volume' && !row.source.trim() && row.target.trim())
+		.map((row) => ({ type: 'volume', source: '', target: row.target.trim(), readOnly: row.readOnly }));
+	return [...mounts, ...anonymousVolumes];
 }
 
 function buildEndpoints(rows: ContainerFormRows): Record<string, ContainerEndpointSettingsCreate> {
@@ -393,10 +464,12 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 	const labels = buildLabels(rows);
 	const portBindings = buildPortBindings(rows);
 	const binds = buildBinds(rows);
+	const mounts = buildMounts(rows);
 	const endpoints = buildEndpoints(rows);
 
 	const hostConfig: ContainerHostConfigCreate = {
 		binds: binds.length > 0 ? binds : undefined,
+		mounts: mounts.length > 0 ? mounts : undefined,
 		portBindings: Object.keys(portBindings).length > 0 ? portBindings : undefined,
 		restartPolicy: values.restartPolicy !== 'no' ? buildRestartPolicy(values) : undefined,
 		privileged: values.privileged || undefined,

@@ -33,12 +33,18 @@
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import { LINUX_CAPABILITIES, containerFormSchema, type ContainerFormRows } from './container-form-state';
+	import {
+		LINUX_CAPABILITIES,
+		containerFormSchema,
+		type ContainerFormRows,
+		type ContainerRowErrors
+	} from './container-form-state';
 
 	let {
 		mode,
 		form,
 		rows = $bindable(),
+		rowErrors,
 		submitting = false,
 		cancelHref = resolve('/(app)/containers'),
 		environmentId,
@@ -49,6 +55,7 @@
 		environmentId: string;
 		form: ReturnType<typeof createForm<typeof containerFormSchema>>;
 		rows: ContainerFormRows;
+		rowErrors: ContainerRowErrors;
 		submitting?: boolean;
 		cancelHref?: string;
 		hostnamePlaceholder?: string;
@@ -129,7 +136,13 @@
 		onSubmit();
 		if (inputs.name.error || inputs.image.error) {
 			selectedTab = 'general';
-		} else if (inputs.hostname.error) {
+		} else if (rowErrors.env || rowErrors.labels) {
+			selectedTab = 'environment';
+		} else if (rowErrors.ports) {
+			selectedTab = 'ports';
+		} else if (rowErrors.volumes) {
+			selectedTab = 'volumes';
+		} else if (rowErrors.networks || inputs.hostname.error) {
 			selectedTab = 'networks';
 		} else if (Object.values(inputs).some((input) => input.error)) {
 			// Every other field that can fail validation is on this tab.
@@ -173,6 +186,12 @@
 			}}
 		/>
 	</div>
+{/snippet}
+
+{#snippet rowsError(errors: string[] | undefined)}
+	{#if errors?.[0]}
+		<p class="text-xs font-medium text-destructive">{errors[0]}</p>
+	{/if}
 {/snippet}
 
 {#snippet groupTitle(title: string, description?: string)}
@@ -288,6 +307,7 @@
 					<div class="space-y-4">
 						{@render groupTitle(m.common_environment_variables())}
 						<KeyValueEditor bind:rows={rows.env} disabled={submitting} />
+						{@render rowsError(rowErrors.env)}
 					</div>
 					<div class="space-y-4">
 						{@render groupTitle(m.common_labels())}
@@ -297,6 +317,7 @@
 							keyPlaceholder="com.example.key"
 							valuePlaceholder="value"
 						/>
+						{@render rowsError(rowErrors.labels)}
 					</div>
 				</div>
 			</Tabs.Content>
@@ -305,6 +326,7 @@
 				<div class="space-y-4">
 					{@render groupTitle(m.common_port_mappings())}
 					<PortMappingEditor bind:rows={rows.ports} disabled={submitting} />
+					{@render rowsError(rowErrors.ports)}
 				</div>
 			</Tabs.Content>
 
@@ -312,6 +334,7 @@
 				<div class="space-y-4">
 					{@render groupTitle(m.resource_volumes_cap(), mode === 'edit' ? m.mount_options_note() : undefined)}
 					<VolumeMountEditor bind:rows={rows.volumes} volumes={volumeNames} disabled={submitting} />
+					{@render rowsError(rowErrors.volumes)}
 				</div>
 			</Tabs.Content>
 
@@ -319,6 +342,7 @@
 				<div class="space-y-4">
 					{@render groupTitle(m.resource_networks_cap(), m.aliases_note())}
 					<NetworkAttachmentEditor bind:rows={rows.networks} networks={networkNames} disabled={submitting} />
+					{@render rowsError(rowErrors.networks)}
 					<FormInput
 						label={m.hostname()}
 						type="text"
