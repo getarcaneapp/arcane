@@ -141,9 +141,7 @@
 <ResourcePageLayout title={m.podman_pods_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<PodsTable {pods} bind:requestOptions={pageState.requestOptions} onRetry={() => podsQuery.refetch()} />
-			{/key}
+			<PodsTable {pods} bind:requestOptions={pageState.requestOptions} onRetry={() => podsQuery.refetch()} />
 		{/if}
 	{/snippet}
 

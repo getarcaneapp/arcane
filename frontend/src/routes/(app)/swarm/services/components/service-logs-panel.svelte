@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount } from 'svelte';
 
 	import LogsPanel from '#lib/components/logs/logs-panel.svelte';
 	import { UseLogPreferences } from '#lib/hooks/use-log-preferences.svelte.js';
@@ -12,24 +12,18 @@
 		serviceId: string | undefined;
 	} = $props();
 
-	let isStreaming = $state(false);
 	let panel = $state<ReturnType<typeof LogsPanel>>();
 	let autoScroll = $state(true);
 	const preferences = new UseLogPreferences();
-	let hasAutoStarted = false;
 
-	$effect(() => {
-		if (preferences.autoStartLogs && !hasAutoStarted && !isStreaming && serviceId && panel) {
-			hasAutoStarted = true;
-			untrack(panel.start);
-		}
+	onMount(() => {
+		if (preferences.autoStartLogs && serviceId) panel?.start();
 	});
 </script>
 
 <LogsPanel
 	bind:this={panel}
 	bind:autoScroll
-	bind:isStreaming
 	class="min-w-0"
 	{preferences}
 	type="service"

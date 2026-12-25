@@ -79,14 +79,12 @@
 			{/if}
 
 			{#if resourcesReady}
-				{#key pageState.scope}
-					<QuadletsTable
-						{quadlets}
-						bind:requestOptions={pageState.requestOptions}
-						podmanStatuses={data.podmanStatuses}
-						onRetry={() => quadletsQuery.refetch()}
-					/>
-				{/key}
+				<QuadletsTable
+					{quadlets}
+					bind:requestOptions={pageState.requestOptions}
+					podmanStatuses={data.podmanStatuses}
+					onRetry={() => quadletsQuery.refetch()}
+				/>
 			{/if}
 		</div>
 	{/snippet}
