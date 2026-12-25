@@ -3,7 +3,7 @@
 
 	import type { ErrorProps } from './$types';
 
-	let { error }: ErrorProps = $props();
+	const props: ErrorProps = $props();
 </script>
 
-<ErrorView status={error.status} message={error.message} />
+<ErrorView status={props.error.status} message={props.error.message} />
