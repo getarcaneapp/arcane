@@ -58,13 +58,13 @@
 		pagination: { totalPages: 1, totalItems: 0, currentPage: 1, itemsPerPage: 20 }
 	};
 
-	let requestOptions = $state<SearchPaginationSortRequest>({
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 20 },
 		sort: { column: 'createdAt', direction: 'desc' }
 	});
-	let selectedIds = $state<string[]>([]);
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
-	let selectedOptimistic = $state<BuildRow | null>(null);
+	let selectedIds = $state.raw<string[]>([]);
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
+	let selectedOptimistic = $state.raw<BuildRow | null>(null);
 	const currentUrl = $derived(new URL((page.shallow?.url ?? page.url).href));
 	const selectedId = $derived(currentUrl.searchParams.get('build'));
 	const selectedEnvironmentId = $derived(currentUrl.searchParams.get('env'));

@@ -173,7 +173,7 @@
 		{ id: 'username', label: m.common_user(), defaultVisible: true }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet SummaryCell({ item }: { item: Event })}

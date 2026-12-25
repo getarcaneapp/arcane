@@ -97,9 +97,9 @@
 	} = $props();
 
 	const actionStatus = $state<Record<string, ActionStatus>>({});
-	let checkingProjectIds = $state<Record<string, boolean>>({});
+	let checkingProjectIds = $state.raw<Record<string, boolean>>({});
 	let transferOpen = $state(false);
-	let transferProject = $state<ProjectRow | null>(null);
+	let transferProject = $state.raw<ProjectRow | null>(null);
 	let tagCatalog = $derived(availableTags);
 
 	const isBulkLoading = $state({
@@ -177,7 +177,7 @@
 		);
 	}
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	const canDeployProject = $derived(hasShownPermission('projects:deploy'));
 	const canDownProject = $derived(hasShownPermission('projects:down'));
 	const canArchiveProject = $derived(hasShownPermission('projects:archive'));

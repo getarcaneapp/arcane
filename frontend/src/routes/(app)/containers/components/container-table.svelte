@@ -225,12 +225,12 @@
 	const isAnyLoading = $derived(hasAnyLoadingState(actionStatus, isBulkLoading));
 	const isBulkActionRunning = $derived(Object.values(isBulkLoading).some(Boolean));
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	let tablePreferences = $state<{
 		persistCustomSettings(settings: Record<string, unknown>): void;
 		persistSort(sort: SortState | undefined): void;
 	}>();
-	let customSettings = $state<Record<string, unknown>>({});
+	let customSettings = $state.raw<Record<string, unknown>>({});
 	const groupByProject = $derived(requestOptions.groupByProject === true);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
 	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
@@ -239,7 +239,7 @@
 	});
 	const collapsedGroupsState = userPreferenceState('containerGroupsCollapsed', {});
 	let collapsedGroups = $derived(collapsedGroupsState.current);
-	let columnVisibility = $state<Record<string, boolean>>({});
+	let columnVisibility = $state.raw<Record<string, boolean>>({});
 	let viewMode = $state<TableViewMode>('list');
 	const backendGroupedRows = $derived(
 		containers.groups?.map((group) => ({
@@ -366,7 +366,7 @@
 	}
 
 	// Mounted only while a row is targeted, so each open gets fresh state.
-	let killTarget = $state<ContainerRow | null>(null);
+	let killTarget = $state.raw<ContainerRow | null>(null);
 
 	function openKillDialog(container: ContainerRow) {
 		killTarget = container;

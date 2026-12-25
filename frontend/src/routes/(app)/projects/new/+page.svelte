@@ -127,7 +127,7 @@
 		planRename: planProjectWorkspaceFileRename,
 		planMove: planWorkspaceFileMove
 	});
-	let newProjectTags = $state<ProjectTag[]>([]);
+	let newProjectTags = $state.raw<ProjectTag[]>([]);
 	const projectDirectories = createQuery(() => projectDirectoriesQuery(currentEnvId, 'projects'));
 	const tagsQuery = createQuery(() =>
 		projectTagsQuery(currentEnvId, [{ id: currentEnvId, name: environmentName(currentEnvId) }])

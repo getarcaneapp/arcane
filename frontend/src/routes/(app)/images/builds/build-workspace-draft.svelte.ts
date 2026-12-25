@@ -33,13 +33,13 @@ type BuildWorkspaceDraftOptions = {
 };
 
 export class BuildWorkspaceDraft {
-	changes = $state<WorkspaceFileChange[]>([]);
+	changes = $state.raw<WorkspaceFileChange[]>([]);
 	contents = $state<Record<string, string>>({});
-	loadedContents = $state<Record<string, string>>({});
-	metadata = $state<Record<string, WorkspaceFileContent>>({});
-	loadErrors = $state<Record<string, string>>({});
-	loading = $state<Record<string, boolean>>({});
-	openTabs = $state<string[]>([]);
+	loadedContents = $state.raw<Record<string, string>>({});
+	metadata = $state.raw<Record<string, WorkspaceFileContent>>({});
+	loadErrors = $state.raw<Record<string, string>>({});
+	loading = $state.raw<Record<string, boolean>>({});
+	openTabs = $state.raw<string[]>([]);
 	selectedKey = $state('');
 	contextPath = $state('');
 	saving = $state(false);

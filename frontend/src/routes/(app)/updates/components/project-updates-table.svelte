@@ -63,10 +63,10 @@
 	}
 
 	let selectedIds = $state<string[]>([]);
-	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
-	let updatingProjectIds = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<MobileFieldVisibility>({});
+	let updatingProjectIds = $state.raw<Record<string, boolean>>({});
 	let bulkUpdating = $state(false);
-	let releaseNotesTarget = $state<ProjectUpdateRow | null>(null);
+	let releaseNotesTarget = $state.raw<ProjectUpdateRow | null>(null);
 	let releaseNotesOpen = $state(false);
 
 	function mapProjectRow(project: ProjectRow): ProjectUpdateRow {

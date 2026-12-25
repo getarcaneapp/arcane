@@ -55,8 +55,8 @@
 	let isRegistrySearchDialogOpen = $state(false);
 	let isUploadDialogOpen = $state(false);
 	let isConfirmPruneDialogOpen = $state(false);
-	let uploadedFiles = $state<File[]>([]);
-	let uploadProgress = $state<ChunkedUploadProgress | null>(null);
+	let uploadedFiles = $state.raw<File[]>([]);
+	let uploadProgress = $state.raw<ChunkedUploadProgress | null>(null);
 	let imagePruneMode = $state<'dangling' | 'all' | 'olderThan'>('dangling');
 	let imagePruneUntil = $state('');
 	const imageUsageFallback: ImageUsageCounts = {

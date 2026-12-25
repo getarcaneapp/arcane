@@ -28,8 +28,8 @@
 
 	// The page and the selection only hold under the environment filter they were made in:
 	// an old page can lie past the end of the new filter, and old selected rows are not shown.
-	let request = $state(untrack(() => ({ environmentKey, options: data.eventRequestOptions })));
-	let selection = $state<{ environmentKey: string; ids: string[] }>({ environmentKey: '', ids: [] });
+	let request = $state.raw(untrack(() => ({ environmentKey, options: data.eventRequestOptions })));
+	let selection = $state.raw<{ environmentKey: string; ids: string[] }>({ environmentKey: '', ids: [] });
 
 	const requestOptions = $derived.by(() => {
 		if (request.environmentKey === environmentKey) return request.options;

@@ -109,18 +109,18 @@
 	const queryClient = useQueryClient();
 
 	let workspaceRequested = $state(false);
-	let workspaceFileChanges = $state<VolumeWorkspaceFileChange[]>([]);
+	let workspaceFileChanges = $state.raw<VolumeWorkspaceFileChange[]>([]);
 	let workspaceFileContents = $state<Record<string, string>>({});
-	let loadedWorkspaceFileContents = $state<Record<string, string>>({});
-	let workspaceFileMetadata = $state<Record<string, VolumeWorkspaceFileContent>>({});
-	let workspaceFileLoadErrors = $state<Record<string, string>>({});
-	let workspaceFileLoading = $state<Record<string, boolean>>({});
-	let workspaceRestoreRecords = $state<Record<string, true>>({});
-	let workspaceStagedFiles = $state<Record<string, File>>({});
-	let workspaceStagedUploadedText = $state<Record<string, string>>({});
+	let loadedWorkspaceFileContents = $state.raw<Record<string, string>>({});
+	let workspaceFileMetadata = $state.raw<Record<string, VolumeWorkspaceFileContent>>({});
+	let workspaceFileLoadErrors = $state.raw<Record<string, string>>({});
+	let workspaceFileLoading = $state.raw<Record<string, boolean>>({});
+	let workspaceRestoreRecords: Record<string, true> = {};
+	let workspaceStagedFiles: Record<string, File> = {};
+	let workspaceStagedUploadedText: Record<string, string> = {};
 	const workspaceFileLoadVersions = new SvelteMap<string, number>();
 	let selectedWorkspaceFile = $state('');
-	let openWorkspaceTabs = $state<string[]>([]);
+	let openWorkspaceTabs = $state.raw<string[]>([]);
 	let workspaceTreePaneWidth = $state(420);
 	type VolumeWorkspaceUIPrefs = { selectedFile: string; openTabs: string[] };
 	let workspacePrefs: PersistedState<VolumeWorkspaceUIPrefs> | null = null;
@@ -128,7 +128,7 @@
 
 	let showWorkspaceRestore = $state(false);
 	let workspaceRestorePath = $state('');
-	let workspaceBackups = $state<VolumeBackupEntry[]>([]);
+	let workspaceBackups = $state.raw<VolumeBackupEntry[]>([]);
 	let selectedWorkspaceBackupId = $state('');
 	let loadingWorkspaceBackups = $state(false);
 	const workspaceBackupPathQuery = createQuery(() => {

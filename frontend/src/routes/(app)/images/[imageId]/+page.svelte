@@ -103,7 +103,7 @@
 	let tagDialogOpen = $state(false);
 	let releaseNotesOpen = $state(false);
 
-	let scanRequest = $state<{ scope: string; time: string } | null>(null);
+	let scanRequest = $state.raw<{ scope: string; time: string } | null>(null);
 	let completionToastScope = $state<string | null>(null);
 
 	const scanQuery = createQuery(() => {

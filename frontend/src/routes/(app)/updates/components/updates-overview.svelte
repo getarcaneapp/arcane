@@ -32,11 +32,11 @@
 
 	let { overview, days, onDaysChange, onRetry }: Props = $props();
 	let ranking = $state('containers');
-	let rankedOptions = $state<SearchPaginationSortRequest>({
+	let rankedOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 20 },
 		sort: { column: 'updates', direction: 'desc' }
 	});
-	let recentOptions = $state<SearchPaginationSortRequest>({
+	let recentOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 20 },
 		sort: { column: 'updatedAt', direction: 'desc' }
 	});

@@ -160,16 +160,16 @@
 	let exportOpen = $state(false);
 
 	let includeFilesState = $state<Record<string, string>>({});
-	let loadedIncludeFileContents = $state<Record<string, string>>({});
-	let loadedDirectoryFileContents = $state<Record<string, string>>({});
-	let projectWorkspaceChanges = $state<WorkspaceFileChange[]>([]);
+	let loadedIncludeFileContents = $state.raw<Record<string, string>>({});
+	let loadedDirectoryFileContents = $state.raw<Record<string, string>>({});
+	let projectWorkspaceChanges = $state.raw<WorkspaceFileChange[]>([]);
 	let projectWorkspaceContents = $state<Record<string, string>>({});
-	let loadedProjectWorkspaceContents = $state<Record<string, string>>({});
-	let projectWorkspaceLoadErrors = $state<Record<string, string>>({});
-	let projectWorkspaceLoading = $state<Record<string, boolean>>({});
-	let projectWorkspaceFileMetadata = $state<Record<string, WorkspaceFileContent>>({});
-	let projectWorkspaceStagedFiles = $state<Record<string, File>>({});
-	let projectWorkspaceStagedUploadedText = $state<Record<string, string>>({});
+	let loadedProjectWorkspaceContents = $state.raw<Record<string, string>>({});
+	let projectWorkspaceLoadErrors = $state.raw<Record<string, string>>({});
+	let projectWorkspaceLoading = $state.raw<Record<string, boolean>>({});
+	let projectWorkspaceFileMetadata = $state.raw<Record<string, WorkspaceFileContent>>({});
+	let projectWorkspaceStagedFiles: Record<string, File> = {};
+	let projectWorkspaceStagedUploadedText: Record<string, string> = {};
 	let projectWorkspaceFilePromises: Record<string, Promise<ProjectIncludeFile | WorkspaceFileContent> | undefined> = {};
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 	const projectSettings = useEnvironmentSettings(() => envId);
@@ -243,7 +243,7 @@
 	// A background refresh must not advance the hash of an unsaved draft.
 	let expectedComposeHash = $state(initialProjectDetail.composeHash);
 	let historyOpen = $state(false);
-	let restoredRevision = $state<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
+	let restoredRevision = $state.raw<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
 	let removeOverride = $state(false);
 	const initialFormData = {
 		name: initialProjectDetail.name ?? '',
@@ -478,7 +478,7 @@
 	let overrideCommandPaletteOpen = $state(false);
 	let includeFilesPanelStates = $state<Record<string, boolean>>({});
 	let selectedFilePreference = $state<'compose' | 'env' | 'override' | string>('compose');
-	let openTabsPreference = $state<string[]>(['compose']);
+	let openTabsPreference = $state.raw<string[]>(['compose']);
 	let treeOutlineOpen = $state(false);
 	let treeDiffOpen = $state(false);
 	let treeCommandPaletteOpen = $state(false);
