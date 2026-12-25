@@ -28,7 +28,7 @@ function createEnvironmentStatusStore() {
 				return;
 			}
 			lifecycle.start((signal) => {
-				void environmentStore.ready.then(() => {
+				queueMicrotask(() => {
 					if (signal.aborted) {
 						return;
 					}

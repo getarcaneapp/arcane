@@ -21,7 +21,6 @@ export const load: PageLoad = async ({ parent }) => {
 		}
 	} satisfies SearchPaginationSortRequest);
 
-	await environmentStore.ready;
 	const environmentIds = environmentStore.filter;
 
 	const eventData = await tryCatch(

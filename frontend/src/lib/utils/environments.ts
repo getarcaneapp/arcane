@@ -94,8 +94,7 @@ export function environmentHref(path: string, environmentId: string): string {
 	return `${path}${path.includes('?') ? '&' : '?'}env=${encodeURIComponent(environmentId)}`;
 }
 
-export async function resolveDetailEnvironmentId(url: URL): Promise<string> {
-	await environmentStore.ready;
+export function resolveDetailEnvironmentId(url: URL): string {
 	const requested = url.searchParams.get('env');
 	if (!requested || !environmentStore.available.some((env) => env.id === requested))
 		error(404, m.common_not_found_title({ resource: m.resource_environment_cap() }));

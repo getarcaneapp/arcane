@@ -18,7 +18,8 @@ type ImageDetailData = {
 };
 
 export const load: PageLoad = async ({ params, parent, url }): Promise<ImageDetailData> => {
-	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
+	const { queryClient } = await parent();
+	const envId = resolveDetailEnvironmentId(url);
 
 	const imageLoad = await tryCatch(
 		Promise.all([

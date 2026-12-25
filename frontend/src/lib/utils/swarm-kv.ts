@@ -5,7 +5,6 @@ import { m } from '#lib/paraglide/messages.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { swarmEnvironmentsQuery, swarmKvListQuery } from '#lib/query/swarm.js';
 import { swarmService } from '#lib/services/swarm-service.js';
-import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SwarmKvKind, SwarmKvSummary } from '#lib/types/ui/swarm.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';
@@ -129,7 +128,7 @@ export function encodeTextToBase64(value: string): string {
 }
 
 export async function loadSwarmKvPage(parent: () => Promise<{ queryClient: QueryClient }>, kind: SwarmKvKind) {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const resource = swarmKvResources[kind];
 	const requestOptions = resolveInitialListPageRequest(resource.persistKey, {
 		column: 'name',

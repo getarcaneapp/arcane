@@ -42,7 +42,7 @@
 		mutationFn: (variables: { dto: EnvironmentCreate; useMTLS: boolean }) =>
 			environmentManagementService.create(variables.dto),
 		onSuccess: async (created, variables) => {
-			await environmentStore.initialize([...environmentStore.available, created]);
+			environmentStore.setAvailable([...environmentStore.available, created]);
 			await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 			createdEnvironment = { id: created.id, useMTLS: variables.useMTLS };
 			snippetsMutation.mutate(created.id);

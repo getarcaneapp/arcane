@@ -19,7 +19,7 @@ async function loadGlobalVariables(queryClient: QueryClient, canList: boolean) {
 
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const { queryClient, user } = await parent();
-	const envId = await resolveDetailEnvironmentId(url);
+	const envId = resolveDetailEnvironmentId(url);
 
 	const [projectLoad, { globalVariables, globalVariablesError }] = await Promise.all([
 		tryCatch(queryClient.query(projectDetailQuery(envId, params.projectId))),

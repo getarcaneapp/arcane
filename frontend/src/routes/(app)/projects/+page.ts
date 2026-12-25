@@ -10,7 +10,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent, url }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const environments = readableEnvironments('projects:list');
 	const scope = environmentStore.shownKey;
 	const showArchived = url.searchParams.get('archived') === 'true';

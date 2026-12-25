@@ -106,7 +106,7 @@
 			setLoading: (loading) => (isDeleting = loading),
 			onComplete: async ({ success }) => {
 				if (success === 0) return;
-				await environmentStore.initialize(
+				environmentStore.setAvailable(
 					environmentStore.available.filter((environment) => !removedIds.has(environment.id))
 				);
 				await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });

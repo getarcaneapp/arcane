@@ -4,6 +4,7 @@ import type { QueryClient } from '@tanstack/svelte-query';
 
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import { environmentStatusStore } from '#lib/stores/environment-status.store.svelte.js';
+import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
@@ -295,11 +296,13 @@ class AuthService extends BaseAPIService {
 		const restartVersionStore = versionStore.stop();
 		userStore.clearUser();
 
-		if (options?.restartMountedStores) {
-			if (restartActivityStore) activityStore.start();
-			if (restartEnvironmentStatusStore) environmentStatusStore.start();
-			if (restartVersionStore) versionStore.start();
+		if (!options?.restartMountedStores) {
+			environmentStore.clear();
+			return;
 		}
+		if (restartActivityStore) activityStore.start();
+		if (restartEnvironmentStatusStore) environmentStatusStore.start();
+		if (restartVersionStore) versionStore.start();
 	}
 
 	/** Ends the local session, then revokes the server session. Resolves false when revocation is unconfirmed. */

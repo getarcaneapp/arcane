@@ -8,7 +8,6 @@
 	import { TerminalIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerConfig } from '#lib/types/container.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
@@ -144,17 +143,15 @@
 	{:else if websocketUrl}
 		<div class="overflow-hidden p-2">
 			<div class="h-full overflow-hidden rounded-lg border">
-				{#await environmentStore.ready then}
-					{#key `${attachMode}:${reconnectKey}`}
-						<Terminal
-							{websocketUrl}
-							tty={!attachMode || !!config.tty}
-							readOnly={attachMode && !config.openStdin}
-							height="calc(100vh - 320px)"
-							bind:connected={isConnected}
-						/>
-					{/key}
-				{/await}
+				{#key `${attachMode}:${reconnectKey}`}
+					<Terminal
+						{websocketUrl}
+						tty={!attachMode || !!config.tty}
+						readOnly={attachMode && !config.openStdin}
+						height="calc(100vh - 320px)"
+						bind:connected={isConnected}
+					/>
+				{/key}
 			</div>
 		</div>
 	{/if}

@@ -14,7 +14,7 @@ import { resolveInitialTableRequest } from '#lib/utils/tables.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	const [{ queryClient, user }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient, user } = await parent();
 	const canReadBackups = userHasPermission(user, 'system-backups:read', GLOBAL_SCOPE);
 	const requestOptions = resolveInitialTableRequest('arcane-system-backups-table', {
 		pagination: { page: 1, limit: 20 },

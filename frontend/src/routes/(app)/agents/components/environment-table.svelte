@@ -141,9 +141,7 @@
 						setLoadingState: () => {},
 						onSuccess: async () => {
 							toast.success(m.common_delete_success({ resource: `${m.resource_environment()} "${hostname}"` }));
-							await environmentStore.initialize(
-								environmentStore.available.filter((environment) => environment.id !== id)
-							);
+							environmentStore.setAvailable(environmentStore.available.filter((environment) => environment.id !== id));
 							await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 						}
 					});
@@ -192,7 +190,7 @@
 						resource: `${m.resource_environment()} "${environment.name}"`
 					})
 				);
-				await environmentStore.initialize(
+				environmentStore.setAvailable(
 					environmentStore.available.map((available) => (available.id === updated.id ? updated : available))
 				);
 				await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
