@@ -705,8 +705,6 @@
 		}
 	}
 
-	let lastPersistedSettings: string | null = null;
-
 	export function persistSort(sort: SortState | undefined) {
 		if (!enablePersist || !prefs) return;
 		prefs.current = { ...prefs.current, sort: encodeSort(sort) };
@@ -714,10 +712,8 @@
 
 	export function persistCustomSettings(settings: Record<string, unknown>) {
 		if (!preferencesReady || !prefs) return;
-		const settingsJson = JSON.stringify(settings);
-		if (settingsJson === lastPersistedSettings) return;
+		if (JSON.stringify(settings) === JSON.stringify(prefs.current.custom ?? {})) return;
 		prefs.current = { ...prefs.current, custom: settings };
-		lastPersistedSettings = settingsJson;
 	}
 
 	function restorePreferences() {
@@ -762,7 +758,6 @@
 		}
 
 		preferencesReady = true;
-		lastPersistedSettings = JSON.stringify(customSettings);
 	}
 
 	untrack(restorePreferences);
