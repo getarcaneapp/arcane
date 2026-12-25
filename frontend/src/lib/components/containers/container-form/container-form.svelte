@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -38,7 +39,7 @@
 		form,
 		rows = $bindable(),
 		submitting = false,
-		cancelHref = '/containers',
+		cancelHref = resolve('/(app)/containers'),
 		environmentId,
 		hostnamePlaceholder = m.container_hostname_placeholder(),
 		onSubmit
@@ -53,10 +54,7 @@
 		onSubmit: () => void;
 	} = $props();
 
-	// The form instance is created once by the page and never swapped.
-	// svelte-ignore state_referenced_locally
-	const inputs = form.inputs;
-	const envId = $derived(environmentId);
+	const inputs = $derived(form.inputs);
 
 	let selectedTab = $state('general');
 
@@ -83,8 +81,8 @@
 	];
 
 	const listOptions = { pagination: { page: 1, limit: 500 } };
-	const volumesQuery = createQuery(() => volumeListForEnvironmentQuery(envId, listOptions));
-	const networksQuery = createQuery(() => networkListForEnvironmentQuery(envId, listOptions));
+	const volumesQuery = createQuery(() => volumeListForEnvironmentQuery(environmentId, listOptions));
+	const networksQuery = createQuery(() => networkListForEnvironmentQuery(environmentId, listOptions));
 
 	const volumeNames = $derived((volumesQuery.data?.data ?? []).map((volume) => volume.name));
 	const networkNames = $derived(
@@ -101,7 +99,7 @@
 			return;
 		}
 		imageSearchTimer = setTimeout(async () => {
-			const found = await tryCatch(imageService.searchImages(term, envId));
+			const found = await tryCatch(imageService.searchImages(term, environmentId));
 			if (found.error !== null) {
 				imageSuggestions = [];
 				return;
