@@ -15,7 +15,7 @@ import (
 
 func TestGitCloneCleanupJob_RunPurgesStaleCloneDirs(t *testing.T) {
 	workDir := t.TempDir()
-	_, settingsService, _ := setupAnalyticsStateServices(t)
+	settingsService, _ := setupAnalyticsStateServices(t)
 	job := NewGitCloneCleanupJob(&gitrepoInternal.GitRepositoryService{Client: git.NewClient(workDir)}, settingsService)
 
 	stale := filepath.Join(workDir, "gitops-stale")

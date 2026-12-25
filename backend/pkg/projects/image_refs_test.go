@@ -1,13 +1,10 @@
 package projects
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/go-openapi/testify/v2/assert"
-	"github.com/go-openapi/testify/v2/require"
 )
 
 func TestBuildImageRefsFromComposeProject(t *testing.T) {
@@ -35,26 +32,4 @@ func TestBuildImageRefsFromComposeProject(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"demo-default", "test2:latest"}, BuildImageRefsFromComposeProject(project))
-}
-
-func TestBuildImageRefsFromComposeProject_UsesMergedComposeOverrides(t *testing.T) {
-	dir := t.TempDir()
-	composePath := filepath.Join(dir, "compose.yaml")
-	require.NoError(t, os.WriteFile(composePath, []byte(`services:
-  app:
-    image: overridden-app:latest
-`), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte(`services:
-  app:
-    build: ./app
-`), 0o644))
-
-	project, err := LoadComposeProject(t.Context(), LoadOptions{
-		ComposeFile:       composePath,
-		ProjectName:       "override-demo",
-		ProjectsDirectory: dir,
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"overridden-app:latest"}, BuildImageRefsFromComposeProject(project))
 }

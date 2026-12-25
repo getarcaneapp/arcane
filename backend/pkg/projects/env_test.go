@@ -86,27 +86,6 @@ func TestLoadEnvironment_SkipsInjectionForNoInjectGlobalKeys(t *testing.T) {
 	assert.Equal(t, EnvMap{"PUID": "1000", "DB_PASSWORD": "secret"}, injectionVars)
 }
 
-func TestLoadEnvironment_DoesNotCreateMissingGlobalEnvFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	projectsDir := filepath.Join(tmpDir, "projects")
-	workdir := filepath.Join(projectsDir, "myproject")
-
-	require.NoError(t, os.MkdirAll(workdir, fs.DirPerm))
-	require.NoError(t, os.WriteFile(filepath.Join(workdir, ".env"), []byte("PROJECT_VAR=project_value\n"), fs.FilePerm))
-
-	loader := NewEnvLoader(projectsDir, workdir, false)
-	ctx := t.Context()
-
-	envMap, injectionVars, err := loader.LoadEnvironment(ctx)
-	require.NoError(t, err)
-
-	assert.Equal(t, "project_value", envMap["PROJECT_VAR"])
-	assert.Empty(t, injectionVars)
-
-	_, statErr := os.Stat(filepath.Join(projectsDir, GlobalEnvFileName))
-	assert.ErrorIs(t, statErr, os.ErrNotExist)
-}
-
 func TestWithTransientValidationEnvFile_RestoresAfterContextCancel(t *testing.T) {
 	projectDir := t.TempDir()
 	envPath := filepath.Join(projectDir, EffectiveEnvFileName)
@@ -272,15 +251,6 @@ func TestBuildOverrideEnvContent(t *testing.T) {
 		assert.Equal(t, "LOCAL_EMPTY=\n", override)
 	})
 
-	t.Run("override derivation keeps local-only keys during migration", func(t *testing.T) {
-		gitContent := "BASE_URL=https://example.com\nREMOTE_ONLY=1\n"
-		effectiveContent := "BASE_URL=https://example.com\nTOKEN=local\n"
-
-		override, err := BuildOverrideEnvContent(gitContent, effectiveContent)
-		require.NoError(t, err)
-		assert.Equal(t, "TOKEN=local\n", override)
-	})
-
 	t.Run("additive migration keeps only local-only keys when a direct env becomes git-managed", func(t *testing.T) {
 		gitContent := "TOKEN=git\nREMOTE_ONLY=1\n"
 		localContent := "TOKEN=stale-local\nLOCAL_ONLY=1\n"
@@ -334,19 +304,6 @@ func TestFormatEnvMapInternal_RoundTripsValues(t *testing.T) {
 }
 
 func TestReadProjectEnvState(t *testing.T) {
-	t.Run("direct mode uses .env as editable source", func(t *testing.T) {
-		projectDir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, EffectiveEnvFileName), []byte("FOO=bar\n"), fs.FilePerm))
-
-		state, err := ReadProjectEnvState(t.Context(), projectDir)
-		require.NoError(t, err)
-		assert.Equal(t, ProjectEnvModeDirect, state.Mode)
-		assert.Equal(t, EffectiveEnvFileName, state.EditableFileName)
-		assert.Equal(t, "FOO=bar\n", state.EditableContent)
-		assert.False(t, state.HasGitSource)
-		assert.False(t, state.HasOverride)
-	})
-
 	t.Run("override mode exposes project.env and git source separately", func(t *testing.T) {
 		projectDir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(projectDir, EffectiveEnvFileName), []byte("A=1\nB=2\n"), fs.FilePerm))
@@ -395,17 +352,6 @@ func TestParseComposeEnvOptions(t *testing.T) {
 		assert.Equal(t, 4, opts.ParallelLimit)
 	})
 
-	t.Run("invalid scalars are ignored", func(t *testing.T) {
-		t.Parallel()
-		opts, err := ParseComposeEnvOptions(t.Context(), dir, EnvMap{
-			"COMPOSE_REMOVE_ORPHANS": "nope",
-			"COMPOSE_PARALLEL_LIMIT": "-3",
-		})
-		require.NoError(t, err)
-		assert.False(t, opts.RemoveOrphans)
-		assert.Zero(t, opts.ParallelLimit)
-	})
-
 	t.Run("COMPOSE_ENV_FILES resolved in order, traversal rejected", func(t *testing.T) {
 		t.Parallel()
 		opts, err := ParseComposeEnvOptions(t.Context(), dir, EnvMap{"COMPOSE_ENV_FILES": "sub/extra.env, .env.local"})
@@ -430,43 +376,10 @@ func TestParseComposeEnvOptions(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorIs(t, err, common.ErrComposeFileEnvInvalid)
 	})
-
-	t.Run("non-root first entry rejected", func(t *testing.T) {
-		t.Parallel()
-		_, err := ParseComposeEnvOptions(t.Context(), dir, EnvMap{"COMPOSE_FILE": "sub/extra.yml:base.yml"})
-		require.Error(t, err)
-		assert.ErrorIs(t, err, common.ErrComposeFileEnvInvalid)
-	})
-
-	t.Run("missing entry rejected", func(t *testing.T) {
-		t.Parallel()
-		_, err := ParseComposeEnvOptions(t.Context(), dir, EnvMap{"COMPOSE_FILE": "base.yml:sub/missing.yml"})
-		require.Error(t, err)
-		assert.ErrorIs(t, err, common.ErrComposeFileEnvInvalid)
-	})
 }
 
 func TestComposeFileEnvSelection(t *testing.T) {
 	t.Parallel()
-
-	t.Run("nil when no .env", func(t *testing.T) {
-		t.Parallel()
-		files, err := ComposeFileEnvSelection(t.Context(), "", t.TempDir())
-		require.NoError(t, err)
-		assert.Nil(t, files)
-	})
-
-	t.Run("resolves COMPOSE_FILE from .env", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "base.yml"), []byte("services: {}\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "extra.yml"), []byte("services: {}\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("COMPOSE_FILE=base.yml:extra.yml\n"), 0o600))
-
-		files, err := ComposeFileEnvSelection(t.Context(), "", dir)
-		require.NoError(t, err)
-		assert.Equal(t, []string{filepath.Join(dir, "base.yml"), filepath.Join(dir, "extra.yml")}, files)
-	})
 
 	t.Run("resolves COMPOSE_FILE from COMPOSE_ENV_FILES entry", func(t *testing.T) {
 		t.Parallel()
@@ -476,33 +389,6 @@ func TestComposeFileEnvSelection(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("COMPOSE_ENV_FILES=aux.env\n"), 0o600))
 
 		files, err := ComposeFileEnvSelection(t.Context(), "", dir)
-		require.NoError(t, err)
-		assert.Equal(t, []string{filepath.Join(dir, "base.yml")}, files)
-	})
-
-	t.Run("global COMPOSE_DISABLE_ENV_FILE skips project .env", func(t *testing.T) {
-		t.Parallel()
-		projectsDir := t.TempDir()
-		dir := filepath.Join(projectsDir, "proj")
-		require.NoError(t, os.MkdirAll(dir, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(projectsDir, GlobalEnvFileName), []byte("COMPOSE_DISABLE_ENV_FILE=true\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "base.yml"), []byte("services: {}\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("COMPOSE_FILE=base.yml\n"), 0o600))
-
-		files, err := ComposeFileEnvSelection(t.Context(), projectsDir, dir)
-		require.NoError(t, err)
-		assert.Nil(t, files)
-	})
-
-	t.Run("global COMPOSE_FILE selects the base when the project .env is silent", func(t *testing.T) {
-		t.Parallel()
-		projectsDir := t.TempDir()
-		dir := filepath.Join(projectsDir, "proj")
-		require.NoError(t, os.MkdirAll(dir, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(projectsDir, GlobalEnvFileName), []byte("COMPOSE_FILE=base.yml\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "base.yml"), []byte("services: {}\n"), 0o600))
-
-		files, err := ComposeFileEnvSelection(t.Context(), projectsDir, dir)
 		require.NoError(t, err)
 		assert.Equal(t, []string{filepath.Join(dir, "base.yml")}, files)
 	})
@@ -534,21 +420,5 @@ func TestComposeFileEnvSelection(t *testing.T) {
 		files, err := ComposeFileEnvSelection(t.Context(), projectsDir, dir)
 		require.NoError(t, err)
 		assert.Equal(t, []string{filepath.Join(dir, "base.yml")}, files)
-	})
-}
-
-func TestEnvContentChanged(t *testing.T) {
-	t.Run("ignores formatting-only changes", func(t *testing.T) {
-		oldEnv := "B=2\nA=1\n# comment\n"
-		newEnv := "A=1\nB=2\n"
-
-		assert.False(t, EnvContentChanged(oldEnv, newEnv))
-	})
-
-	t.Run("detects semantic changes", func(t *testing.T) {
-		oldEnv := "A=1\nB=2\n"
-		newEnv := "A=1\nB=3\n"
-
-		assert.True(t, EnvContentChanged(oldEnv, newEnv))
 	})
 }

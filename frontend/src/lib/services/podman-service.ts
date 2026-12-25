@@ -49,7 +49,11 @@ class PodmanService extends BaseAPIService {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/podman/autoupdate`, options));
 	}
 
-	async getPods(scope: string, options?: SearchPaginationSortRequest, config?: APIRequestConfig): Promise<Paginated<Pod>> {
+	async getPods(
+		scope: string,
+		options?: SearchPaginationSortRequest,
+		config?: APIRequestConfig
+	): Promise<Paginated<Pod>> {
 		const res = await this.api.get<Paginated<Pod>>(`/agents/${scope}/podman/pods`, {
 			...config,
 			params: transformPaginationParams(options)
@@ -73,9 +77,16 @@ class PodmanService extends BaseAPIService {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/podman/pods/prune`, {}, config));
 	}
 
-	async podAction(podId: string, action: PodmanPodAction, environmentId: string, request: PodActionRequest = {}): Promise<void> {
+	async podAction(
+		podId: string,
+		action: PodmanPodAction,
+		environmentId: string,
+		request: PodActionRequest = {}
+	): Promise<void> {
 		await this.handleResponse(
-			this.api.post(`/agents/${environmentId}/podman/pods/${encodeURIComponent(podId)}`, request, { params: { action } })
+			this.api.post(`/agents/${environmentId}/podman/pods/${encodeURIComponent(podId)}`, request, {
+				params: { action }
+			})
 		);
 	}
 
@@ -102,7 +113,9 @@ class PodmanService extends BaseAPIService {
 	}
 
 	async getQuadletFile(name: string, environmentId: string): Promise<QuadletFile> {
-		return this.handleResponse(this.api.get(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}/file`));
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}/file`)
+		);
 	}
 
 	async previewQuadlet(
@@ -116,15 +129,23 @@ class PodmanService extends BaseAPIService {
 	}
 
 	async getQuadletJournal(name: string, environmentId: string): Promise<string> {
-		return this.handleResponse(this.api.get(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}/journal`));
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}/journal`)
+		);
 	}
 
 	async installQuadlet(request: QuadletInstallRequest, environmentId: string): Promise<QuadletInstallReport> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/podman/quadlets`, request));
 	}
 
-	async updateQuadlet(name: string, request: QuadletUpdateRequest, environmentId: string): Promise<QuadletInstallReport> {
-		return this.handleResponse(this.api.put(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}`, request));
+	async updateQuadlet(
+		name: string,
+		request: QuadletUpdateRequest,
+		environmentId: string
+	): Promise<QuadletInstallReport> {
+		return this.handleResponse(
+			this.api.put(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}`, request)
+		);
 	}
 
 	async removeQuadlet(name: string, environmentId: string): Promise<QuadletRemoveReport> {
@@ -170,11 +191,15 @@ class PodmanService extends BaseAPIService {
 	}
 
 	async updateSecret(name: string, request: PodmanSecretUpdateRequest, environmentId: string): Promise<PodmanSecret> {
-		return this.handleResponse(this.api.put(`/agents/${environmentId}/podman/secrets/${encodeURIComponent(name)}`, request));
+		return this.handleResponse(
+			this.api.put(`/agents/${environmentId}/podman/secrets/${encodeURIComponent(name)}`, request)
+		);
 	}
 
 	async removeSecret(secretId: string, environmentId: string): Promise<void> {
-		await this.handleResponse(this.api.delete(`/agents/${environmentId}/podman/secrets/${encodeURIComponent(secretId)}`));
+		await this.handleResponse(
+			this.api.delete(`/agents/${environmentId}/podman/secrets/${encodeURIComponent(secretId)}`)
+		);
 	}
 }
 

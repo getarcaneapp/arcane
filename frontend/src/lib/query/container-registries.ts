@@ -41,7 +41,11 @@ export function containerRegistryRepositoriesQuery(registryId: string, requestOp
 	});
 }
 
-export function containerRegistryTagsQuery(registryId: string, repository: string, requestOptions: SearchPaginationSortRequest) {
+export function containerRegistryTagsQuery(
+	registryId: string,
+	repository: string,
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.containerRegistries.tags(registryId, repository, requestOptions),
 		queryFn: () => containerRegistryService.getTags(registryId, repository, requestOptions)

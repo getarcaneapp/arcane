@@ -164,10 +164,14 @@ export type BulkConfirmAndRunOptions<T> = Omit<RunBulkOperationOptions<T>, 'run'
 		message: string;
 		confirmLabel: string;
 		destructive?: boolean;
+		button?: ConfirmDialogOptions['confirm']['button'];
 		checkboxes?: BulkConfirmCheckbox[];
 	};
 
-function rowRunner<T>(options: BulkConfirmRun<T>, checkboxStates: Record<string, boolean>): (key: string) => Promise<T> {
+function rowRunner<T>(
+	options: BulkConfirmRun<T>,
+	checkboxStates: Record<string, boolean>
+): (key: string) => Promise<T> {
 	if ('runInEnvironment' in options) {
 		return (key) => {
 			const { id, environmentId } = parseEnvironmentRowKey(key);
@@ -188,7 +192,8 @@ export function bulkRemoveOptions(ids: string[], resource: string) {
 		destructive: true,
 		messages: {
 			success: (count: number) => m.common_delete_success({ resource: `${count} ${resource}(s)` }),
-			partial: (_success: number, _total: number, failed: number) => m.common_delete_failed({ resource: `${failed} items` }),
+			partial: (_success: number, _total: number, failed: number) =>
+				m.common_delete_failed({ resource: `${failed} items` }),
 			failure: () => m.common_delete_failed({ resource: `${ids.length} items` })
 		},
 		sequential: true
@@ -202,6 +207,7 @@ export function bulkConfirmAndRun<T>(options: BulkConfirmAndRunOptions<T>): void
 		message,
 		confirmLabel,
 		destructive = false,
+		button,
 		checkboxes,
 		messages,
 		setLoading,
@@ -222,6 +228,7 @@ export function bulkConfirmAndRun<T>(options: BulkConfirmAndRunOptions<T>): void
 		confirm: {
 			label: confirmLabel,
 			destructive,
+			button,
 			action: async (checkboxStates) => {
 				await runBulkOperation({
 					ids,
@@ -270,6 +277,7 @@ export interface ConfirmAndRunOptions<T> {
 	message: string;
 	confirmLabel: string;
 	destructive?: boolean;
+	button?: ConfirmDialogOptions['confirm']['button'];
 	setLoading?: (loading: boolean) => void;
 	run: (checkboxStates: Record<string, boolean>) => Promise<T>;
 	failureMessage: string;
@@ -282,6 +290,7 @@ export function confirmAndRun<T>({
 	message,
 	confirmLabel,
 	destructive = false,
+	button,
 	setLoading,
 	run,
 	failureMessage,
@@ -295,6 +304,7 @@ export function confirmAndRun<T>({
 		confirm: {
 			label: confirmLabel,
 			destructive,
+			button,
 			action: async (checkboxStates) => {
 				// Flip loading before awaiting `run`, not after: these back row
 				// spinners, and the request is the part worth showing progress for.

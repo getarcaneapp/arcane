@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { redirect } from '@sveltejs/kit';
 
 import { containerEditConfigQuery } from '#lib/query/containers.js';
@@ -14,7 +15,7 @@ export const load: PageLoad = async (event) => {
 	// Compose-managed containers are edited via their project; the running
 	// Arcane server or agent container cannot be edited at all.
 	if (editConfig.isCompose || editConfig.editDisabled) {
-		redirect(302, environmentHref(`/containers/${containerId}`, envId));
+		redirect(302, environmentHref(resolve('/(app)/containers/[containerId]', { containerId }), envId));
 	}
 
 	return { editConfig, envId, containerId };

@@ -1,4 +1,4 @@
-import { Context } from 'runed';
+import { createContext } from 'svelte';
 import type { CropArea, DispatchEvents } from 'svelte-easy-crop';
 import type { ReadableBoxedValues, WritableBoxedValues } from 'svelte-toolbelt';
 
@@ -19,10 +19,10 @@ type ImageCropperRootStateProps = WritableBoxedValues<{
 	}>;
 
 class ImageCropperRootState {
-	#createdUrls = $state<string[]>([]);
+	#createdUrls: string[] = [];
 	open = $state(false);
 	tempUrl = $state<string>();
-	pixelCrop = $state<CropArea>();
+	pixelCrop = $state.raw<CropArea>();
 
 	constructor(readonly opts: ImageCropperRootStateProps) {
 		this.onUpload = this.onUpload.bind(this);
@@ -115,33 +115,33 @@ class ImageCropperCancelState {
 	}
 }
 
-const ImageCropperRootContext = new Context<ImageCropperRootState>('ImageCropper.Root');
+const [getImageCropperRoot, setImageCropperRoot] = createContext<ImageCropperRootState>();
 
 export const useImageCropperRoot = (props: ImageCropperRootStateProps) => {
-	return ImageCropperRootContext.set(new ImageCropperRootState(props));
+	return setImageCropperRoot(new ImageCropperRootState(props));
 };
 
 export const useImageCropperTrigger = () => {
-	const rootState = ImageCropperRootContext.get();
+	const rootState = getImageCropperRoot();
 	return new ImageCropperTriggerState(rootState);
 };
 
 export const useImageCropperDialog = () => {
-	const rootState = ImageCropperRootContext.get();
+	const rootState = getImageCropperRoot();
 	return new ImageCropperDialogState(rootState);
 };
 
 export const useImageCropperCropper = () => {
-	const rootState = ImageCropperRootContext.get();
+	const rootState = getImageCropperRoot();
 	return new ImageCropperCropperState(rootState);
 };
 
 export const useImageCropperCrop = () => {
-	const rootState = ImageCropperRootContext.get();
+	const rootState = getImageCropperRoot();
 	return new ImageCropperCropState(rootState);
 };
 
 export const useImageCropperCancel = () => {
-	const rootState = ImageCropperRootContext.get();
+	const rootState = getImageCropperRoot();
 	return new ImageCropperCancelState(rootState);
 };

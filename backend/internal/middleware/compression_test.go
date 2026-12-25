@@ -32,9 +32,10 @@ func TestCompressionMiddlewareMatchesContentLengthOverHTTP2(t *testing.T) {
 			body: `{}`,
 		},
 		{
-			name:   "event stream request",
-			body:   large,
-			header: http.Header{"Accept": {"text/event-stream"}},
+			name:       "event stream request",
+			body:       large,
+			header:     http.Header{"Accept": {"text/event-stream"}},
+			compressed: true,
 		},
 	}
 	for _, tt := range tests {

@@ -51,14 +51,21 @@
 		const db = value === 'db';
 		image = db ? 'docker.io/library/redis:alpine' : 'docker.io/library/nginx:alpine';
 		rows.ports = [
-			{ hostIp: db ? '127.0.0.1' : '', hostPort: db ? '6379' : '8080', containerPort: db ? '6379' : '80', protocol: 'tcp' }
+			{
+				hostIp: db ? '127.0.0.1' : '',
+				hostPort: db ? '6379' : '8080',
+				containerPort: db ? '6379' : '80',
+				protocol: 'tcp'
+			}
 		];
 	}
 	const invalid = $derived(
 		rows.ports.some(
 			({ containerPort, hostPort }) =>
 				!containerPort ||
-				[containerPort, hostPort].some((port) => port !== '' && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
+				[containerPort, hostPort].some(
+					(port) => port !== '' && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
+				)
 		) ||
 			rows.volumes.some(
 				(row) =>
@@ -85,7 +92,12 @@
 	});
 </script>
 
-<ResponsiveDialog bind:open title={m.guided_setup()} description={m.guided_setup_description()} contentClass="sm:max-w-5xl">
+<ResponsiveDialog
+	bind:open
+	title={m.guided_setup()}
+	description={m.guided_setup_description()}
+	contentClass="sm:max-w-5xl"
+>
 	<div class="grid max-h-120 gap-5 overflow-auto px-1 lg:grid-cols-2">
 		<div class="min-w-0 space-y-4">
 			<SelectWithLabel
@@ -116,7 +128,9 @@
 					allowNewVolumes
 				/>
 			</div>
-			<div class="space-y-2"><Label>{m.common_environment_variables()}</Label><KeyValueEditor bind:rows={rows.env} /></div>
+			<div class="space-y-2">
+				<Label>{m.common_environment_variables()}</Label><KeyValueEditor bind:rows={rows.env} />
+			</div>
 			<SelectWithLabel
 				id="quadlet-restart"
 				label={m.common_restart_policy()}
@@ -131,7 +145,9 @@
 		</div>
 		<div class="min-w-0 space-y-2 self-start lg:sticky lg:top-0">
 			<h3 class="text-sm font-medium">{m.preview()}</h3>
-			<pre class="max-h-96 overflow-auto rounded-md bg-muted p-4 font-mono text-xs break-all whitespace-pre-wrap">{preview}</pre>
+			<pre class="max-h-96 overflow-auto rounded-md bg-muted p-4 font-mono text-xs break-all whitespace-pre-wrap">{
+				preview
+			}</pre>
 			{#if invalid}<p role="alert" class="text-sm text-destructive">{m.invalid_setup_line()}</p>{/if}
 		</div>
 	</div>

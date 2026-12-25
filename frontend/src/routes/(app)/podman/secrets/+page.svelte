@@ -28,7 +28,7 @@
 	const canCreate = $derived(podmanEnvironments.some((env) => hasPermission('podman-secrets:create', env.id)));
 	let isSheetOpen = $state(false);
 	let sheetSession = $state(0);
-	let secretToEdit = $state<EnvironmentRow<PodmanSecret> | null>(null);
+	let secretToEdit = $state.raw<EnvironmentRow<PodmanSecret> | null>(null);
 
 	const secretResource: KvTableResource<PodmanSecret> = {
 		persistKey: 'arcane-podman-secrets-table',
@@ -47,7 +47,10 @@
 	};
 
 	const secretsQuery = createQuery(() =>
-		scopedQueryOptions(pageState.scope, podmanSecretListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions))
+		scopedQueryOptions(
+			pageState.scope,
+			podmanSecretListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions)
+		)
 	);
 
 	const resourcesReady = $derived(secretsQuery.data?.envId === pageState.scope);
@@ -112,20 +115,18 @@
 <ResourcePageLayout title={m.podman_secrets_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<SwarmKvTable
-					resource={secretResource}
-					items={secrets}
-					scope={pageState.scope}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={() => secretsQuery.refetch()}
-					onEdit={openEditSheet}
-				>
-					{#snippet emptyState()}
-						<EmptyState icon={LockIcon} title={m.no_secrets_yet()} description={m.podman_secrets_subtitle()} />
-					{/snippet}
-				</SwarmKvTable>
-			{/key}
+			<SwarmKvTable
+				resource={secretResource}
+				items={secrets}
+				scope={pageState.scope}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => secretsQuery.refetch()}
+				onEdit={openEditSheet}
+			>
+				{#snippet emptyState()}
+					<EmptyState icon={LockIcon} title={m.no_secrets_yet()} description={m.podman_secrets_subtitle()} />
+				{/snippet}
+			</SwarmKvTable>
 		{/if}
 	{/snippet}
 

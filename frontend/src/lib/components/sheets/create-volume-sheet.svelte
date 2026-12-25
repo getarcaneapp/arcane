@@ -22,7 +22,10 @@
 
 	let { open = $bindable(false), onSubmit, isLoading }: CreateVolumeFormProps = $props();
 
-	let pickedEnvironmentId = $state('');
+	let pickedEnvironmentId = $derived.by(() => {
+		void open;
+		return '';
+	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'volumes:create'));
 
 	const drivers = [
@@ -40,11 +43,14 @@
 		volumeLabels: z.string().optional().default('')
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
-		volumeName: '',
-		volumeDriver: 'local',
-		volumeOptText: '',
-		volumeLabels: ''
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, {
+			volumeName: '',
+			volumeDriver: 'local',
+			volumeOptText: '',
+			volumeLabels: ''
+		});
 	});
 
 	function handleSubmit() {
@@ -63,19 +69,10 @@
 
 		onSubmit(volumeOptions, environmentId);
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			pickedEnvironmentId = '';
-			form.reset();
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={m.create_volume_title()}
 	description={m.create_volume_description()}

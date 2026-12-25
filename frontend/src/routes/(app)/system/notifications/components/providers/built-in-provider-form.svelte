@@ -237,6 +237,7 @@
 				clearPassword: z.boolean(),
 				title: z.string(),
 				priority: z.string(),
+				autoPriority: z.boolean(),
 				tags: z.string(),
 				icon: z.string(),
 				cache: z.boolean(),
@@ -259,6 +260,7 @@
 				user: z.string(),
 				devices: z.string(),
 				priority: z.coerce.number().int().min(-2).max(2),
+				autoPriority: z.boolean(),
 				title: z.string(),
 				...eventSubscriptionSchemaFields
 			})
@@ -275,6 +277,7 @@
 				token: z.string(),
 				path: z.string(),
 				priority: z.coerce.number().int().min(-2).max(10),
+				autoPriority: z.boolean(),
 				title: z.string(),
 				disableTls: z.boolean(),
 				insecureSkipVerify: z.boolean(),
@@ -291,6 +294,7 @@
 				username: z.string(),
 				password: z.string(),
 				disableTlsVerification: z.boolean(),
+				insecureSkipVerify: z.boolean(),
 				...eventSubscriptionSchemaFields
 			})
 			.superRefine(validateHostCredentialProvider('password')),
@@ -735,6 +739,13 @@
 				]
 			},
 			{
+				kind: 'switch',
+				key: 'autoPriority',
+				id: 'ntfy-auto-priority',
+				label: m.notifications_auto_priority_label(),
+				description: m.notifications_auto_priority_help()
+			},
+			{
 				kind: 'textarea',
 				key: 'tags',
 				id: 'ntfy-tags',
@@ -829,6 +840,13 @@
 				]
 			},
 			{
+				kind: 'switch',
+				key: 'autoPriority',
+				id: 'pushover-auto-priority',
+				label: m.notifications_auto_priority_label(),
+				description: m.notifications_auto_priority_help()
+			},
+			{
 				kind: 'input',
 				key: 'title',
 				id: 'pushover-title',
@@ -902,6 +920,13 @@
 					{ value: '9', label: '9' },
 					{ value: '10', label: `10 (${m.notifications_priority_max()})` }
 				]
+			},
+			{
+				kind: 'switch',
+				key: 'autoPriority',
+				id: 'gotify-auto-priority',
+				label: m.notifications_auto_priority_label(),
+				description: m.notifications_auto_priority_help()
 			},
 			{
 				kind: 'input',
@@ -990,6 +1015,13 @@
 				id: 'matrix-disable-tls',
 				label: m.disable_tls(),
 				description: m.use_http_instead_of_https_not_recommended_for_production()
+			},
+			{
+				kind: 'switch',
+				key: 'insecureSkipVerify',
+				id: 'matrix-insecure-skip-verify',
+				label: m.skip_tls_verification(),
+				description: m.skip_tls_verification_help()
 			}
 		],
 		googlechat: [
@@ -1103,7 +1135,11 @@
 	{/if}
 
 	{#if provider === 'email' && 'bodyTemplate' in values}
-		<EmailTemplateEditor bind:subjectTemplate={values.subjectTemplate} bind:bodyTemplate={values.bodyTemplate} {disabled} />
+		<EmailTemplateEditor
+			bind:subjectTemplate={values.subjectTemplate}
+			bind:bodyTemplate={values.bodyTemplate}
+			{disabled}
+		/>
 	{/if}
 
 	<EventSubscriptions

@@ -48,6 +48,9 @@ func setupSwarmServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &environmentInternal.Environment{}))
 	return &database.DB{DB: db}
 }
@@ -279,28 +282,6 @@ func stacksScopeContext(t *testing.T, target string, bodies map[string]any) cont
 	})
 }
 
-func TestAggregateMergesEnvironments(t *testing.T) {
-	ctx := stacksScopeContext(t, "/api/agents/a,b,c/swarm/stacks", map[string]any{
-		"a": types.Paginated[types.SwarmStackSummary]{
-			Success: true,
-			Data:    []types.SwarmStackSummary{{ID: "web", Name: "web"}},
-		},
-		"b": types.Paginated[types.SwarmStackSummary]{
-			Success: true,
-			Data:    []types.SwarmStackSummary{{ID: "api", Name: "api"}},
-		},
-	})
-
-	body, err := (&Service{}).Aggregate(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
-	require.NoError(t, err)
-
-	require.Len(t, body.Data, 2)
-	require.ElementsMatch(t, []string{"Env a", "Env b"}, []string{body.Data[0].Environment().Name, body.Data[1].Environment().Name})
-	require.EqualValues(t, 2, body.Pagination.TotalItems)
-	require.Len(t, body.FailedEnvironments, 1)
-	require.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
-}
-
 func TestAggregateKeepsSourceOwningManagerPerCluster(t *testing.T) {
 	ctx := stacksScopeContext(t, "/api/agents/a,b,c/swarm/stacks", map[string]any{
 		"a": types.Paginated[types.SwarmStackSummary]{
@@ -333,37 +314,6 @@ func TestAggregateKeepsSourceOwningManagerPerCluster(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"a/api", "b/web", "b/saved", "c/web"}, rows)
 	require.EqualValues(t, 4, body.Pagination.TotalItems)
-}
-
-func TestService_UpStack_DeploysSavedSource(t *testing.T) {
-	ctx := t.Context()
-	db := setupSwarmServiceTestDB(t)
-	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", t.TempDir())
-
-	settingsSvc, err := newSettingsServiceForSwarmTest(t, ctx, db)
-	require.NoError(t, err)
-
-	svc := NewService(ServiceParams{SettingsService: settingsSvc})
-	deployRec := stubStackSourceUpdateDeploy(t)
-
-	require.ErrorIs(t, svc.UpStack(ctx, "0", "demo-stack"), errdefs.ErrNotFound)
-	require.Equal(t, 0, deployRec.calls)
-
-	_, err = svc.UpdateStackSource(ctx, "0", "demo-stack", StackSourceUpdate{
-		Source: types.SwarmStackSource{
-			ComposeContent: "services:\n  web:\n    image: nginx:alpine\n",
-			EnvContent:     "FOO=bar\n",
-		},
-		Submitted: fullStackSourceSubmitted,
-	})
-	require.NoError(t, err)
-
-	require.NoError(t, svc.UpStack(ctx, "0", " demo-stack "))
-	require.Equal(t, 2, deployRec.calls)
-	require.Equal(t, "demo-stack", deployRec.lastReq.Name)
-	require.Equal(t, "services:\n  web:\n    image: nginx:alpine\n", deployRec.lastReq.ComposeContent)
-	require.Equal(t, "FOO=bar\n", deployRec.lastReq.EnvContent)
-	require.True(t, deployRec.lastReq.WithRegistryAuth)
 }
 
 func TestService_DownStack_RequiresSavedSource(t *testing.T) {

@@ -40,7 +40,10 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+	});
 
 	function handleSubmit() {
 		const data = form.validate();
@@ -51,18 +54,10 @@
 			environmentId: data.environmentId === GLOBAL_ENVIRONMENT_OPTION_ID ? null : data.environmentId
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset(formValues());
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
-	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.oidc_mappings_edit_title() : m.oidc_mappings_create_title()}
 	description={m.oidc_mappings_subtitle()}
@@ -92,9 +87,9 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			editing={isEditMode}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 			submitForm="oidc-mapping-form"
 		/>
 	{/snippet}

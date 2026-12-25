@@ -6,7 +6,11 @@ import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { fetchAcrossEnvironments } from '#lib/utils/environments.js';
 
-export function gitOpsSyncListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function gitOpsSyncListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.gitOpsSyncs.list(scope, requestOptions),
 		queryFn: () =>

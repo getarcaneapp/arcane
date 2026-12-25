@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -66,7 +65,8 @@
 	}
 
 	const updateRegistryMutation = createMutation(() => ({
-		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryUpdate }) => templateService.updateRegistry(id, updates),
+		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryUpdate }) =>
+			templateService.updateRegistry(id, updates),
 		onMutate: ({ id }) => {
 			isLoading.updating[id] = true;
 		},
@@ -161,7 +161,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.templates_create_template(),
-				onclick: () => goto(resolve('/(app)/projects/templates/create'))
+				href: resolve('/(app)/projects/templates/create')
 			});
 		}
 		if (canUpdateTemplate) {
@@ -169,7 +169,7 @@
 				id: 'default',
 				action: 'edit',
 				label: m.templates_edit_default(),
-				onclick: () => goto(resolve('/(app)/projects/templates/default'))
+				href: resolve('/(app)/projects/templates/default')
 			});
 		}
 		buttons.push({

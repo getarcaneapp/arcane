@@ -108,35 +108,35 @@
 			)
 	});
 
-	const form = createForm<typeof formSchema>(
-		formSchema,
-		untrack(() => ({
-			username: userToEdit?.username || '',
-			password: '',
-			displayName: userToEdit?.displayName || '',
-			email: userToEdit?.email || '',
-			roleAssignments: availableRoleAssignments
-		}))
-	);
-
-	async function submitUser(data: UserFormSubmission) {
-		if (await onSubmit(data)) {
-			form.reset();
-		}
-	}
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(
+			formSchema,
+			untrack(() => ({
+				username: userToEdit?.username || '',
+				password: '',
+				displayName: userToEdit?.displayName || '',
+				email: userToEdit?.email || '',
+				roleAssignments: availableRoleAssignments
+			}))
+		);
+	});
 
 	async function handleSubmit() {
 		const data = form.validate();
 		// Form validation trims strings, but spaces count toward password length.
 		const password = form.inputs.password.value;
-		if ((!isEditMode || password !== '') && [...password].length < (settingsStore.current?.authPasswordMinLength ?? 12)) {
+		if (
+			(!isEditMode || password !== '') &&
+			[...password].length < (settingsStore.current?.authPasswordMinLength ?? 12)
+		) {
 			form.inputs.password.error = passwordRequirements();
 			return;
 		}
 		if (!data) return;
 
 		if (isExternallyManaged) {
-			await submitUser({
+			await onSubmit({
 				user: { roleAssignments: data.roleAssignments },
 				isEditMode,
 				userId: userToEdit?.id
@@ -145,7 +145,7 @@
 		}
 
 		if (!userToEdit) {
-			await submitUser({
+			await onSubmit({
 				user: {
 					username: data.username,
 					password,
@@ -172,7 +172,7 @@
 			}
 		);
 
-		await submitUser({
+		await onSubmit({
 			user: {
 				...profile,
 				...(password ? { password } : {}),
@@ -182,18 +182,10 @@
 			userId: userToEdit.id
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset();
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
-	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.users_edit_title() : m.users_create_new_title()}
 	description={sheetDescription}
@@ -259,7 +251,9 @@
 							</a>
 						</p>
 						<div class="mt-2 flex flex-wrap gap-2">
-							{#each oidcAssignments as assignment (`${assignment.source}-${assignment.roleId}-${assignment.environmentId ?? 'global'}`)}
+							{#each
+								oidcAssignments as assignment (`${assignment.source}-${assignment.roleId}-${assignment.environmentId ?? 'global'}`)
+							}
 								<Badge variant="outline">
 									{roles.find((r) => r.id === assignment.roleId)?.name ?? assignment.roleId}
 									·
@@ -280,7 +274,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			editing={isEditMode}
 			submitDisabled={isLoading}

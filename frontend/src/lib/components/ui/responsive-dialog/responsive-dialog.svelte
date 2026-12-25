@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	// Close convention: the component that owns `open` must close it in the
 	// success path. Dialogs delegate closing to their parent and never self-close on submit.
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 
 	import type { ResponsiveDialogProps } from './responsive-dialog.type.js';
@@ -122,6 +124,16 @@
 			</Drawer.Trigger>
 		{/if}
 		<Drawer.Content class="flex max-h-screen-85 flex-col overflow-hidden">
+			{#if !footer && showCloseButton && dismissible}
+				<ArcaneButton
+					action="cancel"
+					tone="ghost"
+					size="icon"
+					class="absolute top-3 right-3"
+					customLabel={m.common_close()}
+					onclick={() => handleOpenChange(false)}
+				/>
+			{/if}
 			{#if title || description}
 				<Drawer.Header class="shrink-0 text-left">
 					{#if title}

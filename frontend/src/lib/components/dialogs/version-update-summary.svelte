@@ -31,7 +31,9 @@
 			<span class="text-muted-foreground/60">→</span>
 		{/if}
 		{#if semverNew}
-			<span class="inline-flex items-center rounded-xl bg-primary/10 px-2 py-0.5 font-mono text-xs font-medium text-primary">
+			<span
+				class="inline-flex items-center rounded-xl bg-primary/10 px-2 py-0.5 font-mono text-xs font-medium text-primary"
+			>
 				{semverNew}
 			</span>
 		{/if}
@@ -52,7 +54,9 @@
 		{#if currentDigest}
 			<div class="flex items-baseline gap-2">
 				<span class="w-16 shrink-0 tracking-wide text-muted-foreground/70 uppercase">{m.common_current()}</span>
-				<code class="min-w-0 flex-1 rounded-md bg-muted/50 px-2 py-1 font-mono text-2xs break-all text-muted-foreground">
+				<code
+					class="min-w-0 flex-1 rounded-md bg-muted/50 px-2 py-1 font-mono text-2xs break-all text-muted-foreground"
+				>
 					{currentDigest}
 				</code>
 			</div>
@@ -60,7 +64,9 @@
 		{#if newDigest}
 			<div class="flex items-baseline gap-2">
 				<span class="w-16 shrink-0 tracking-wide text-primary/80 uppercase">{m.update_center_new_label()}</span>
-				<code class="min-w-0 flex-1 rounded-md bg-primary/10 px-2 py-1 font-mono text-2xs font-medium break-all text-primary">
+				<code
+					class="min-w-0 flex-1 rounded-md bg-primary/10 px-2 py-1 font-mono text-2xs font-medium break-all text-primary"
+				>
 					{newDigest}
 				</code>
 			</div>

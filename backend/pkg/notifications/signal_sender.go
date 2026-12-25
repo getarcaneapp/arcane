@@ -54,5 +54,5 @@ func SendSignal(ctx context.Context, config SignalConfig, message string) error 
 		return fmt.Errorf("failed to build shoutrrr Signal URL: %w", err)
 	}
 
-	return sendShoutrrr("Signal", shoutrrrURL, message, nil)
+	return sendShoutrrr(ctx, "Signal", shoutrrrURL, message, nil)
 }

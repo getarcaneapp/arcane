@@ -44,7 +44,7 @@
 	} = $props();
 
 	let grid = $state<HTMLElement | null>(null);
-	let pointer = $state<{
+	let pointer = $state.raw<{
 		mode: 'move' | 'resize';
 		origin: DashboardWidget;
 		startX: number;
@@ -159,12 +159,19 @@
 			style:--widget-y={cell.y}
 			style:--widget-w={cell.w}
 			style:--widget-h={cell.h}
-			style:--widget-dx={moving && pointer ? `${(pointer.origin.x - cell.x) * pointer.columnPitch + pointer.dx}px` : undefined}
-			style:--widget-dy={moving && pointer ? `${(pointer.origin.y - cell.y) * pointer.rowPitch + pointer.dy}px` : undefined}
+			style:--widget-dx={
+				moving && pointer ? `${(pointer.origin.x - cell.x) * pointer.columnPitch + pointer.dx}px` : undefined
+			}
+			style:--widget-dy={
+				moving && pointer ? `${(pointer.origin.y - cell.y) * pointer.rowPitch + pointer.dy}px` : undefined
+			}
 		>
 			<div
 				inert={editing}
-				class={cn('grid min-h-0 min-w-0', editing ? 'pointer-events-none widget-scaled shrink-0 select-none' : 'flex-1')}
+				class={cn(
+					'grid min-h-0 min-w-0',
+					editing ? 'pointer-events-none widget-scaled shrink-0 select-none' : 'flex-1'
+				)}
 			>
 				{@render widget(item)}
 			</div>
@@ -211,7 +218,9 @@
 								class={CONTROL_CLASS}
 								aria-label={m.hide_name({ name })}
 								title={m.hide_name({ name })}
-								onclick={() => onChange(layout.map((entry) => (entry.id === item.id ? { ...entry, hidden: true } : entry)))}
+								onclick={() =>
+									onChange(layout.map((entry) => (entry.id === item.id ? { ...entry, hidden: true } : entry)))
+								}
 							>
 								<EyeOffIcon class="size-3.5" />
 							</button>

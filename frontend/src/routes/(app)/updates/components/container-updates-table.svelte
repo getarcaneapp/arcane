@@ -22,12 +22,11 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { invalidateContainerUpdateQueries } from '#lib/query/containers.js';
 	import { refetchEnvironmentSettings } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
-	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { Activity } from '#lib/types/activity.js';
 	import type { PaginatedWithCounts } from '#lib/types/base.js';
 	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
 	import type { ImageUpdateInfo } from '#lib/types/image.js';
@@ -38,7 +37,6 @@
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { bulkContainerUpdateOptions, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
-	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { hasShownPermission, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
@@ -79,33 +77,28 @@
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 		onAutoUpdateChanged?: () => Promise<unknown> | unknown;
+		onActivityAccepted: (activity: Activity) => void;
 	}
 
-	let { containers, requestOptions = $bindable(), onRetry, onAutoUpdateChanged }: Props = $props();
+	let { containers, requestOptions = $bindable(), onRetry, onAutoUpdateChanged, onActivityAccepted }: Props = $props();
 
-	let selectedIds = $state<string[]>([]);
-	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
-	let updatingContainerIds = $state<Record<string, boolean>>({});
-	let togglingAutoUpdateIds = $state<Record<string, boolean>>({});
+	let selectedIds = $derived.by<string[]>(() => {
+		void environmentStore.shownKey;
+		return [];
+	});
+	let mobileFieldVisibility = $state.raw<MobileFieldVisibility>({});
+	let updatingContainerIds = $state.raw<Record<string, boolean>>({});
+	let togglingAutoUpdateIds = $state.raw<Record<string, boolean>>({});
 	let bulkUpdating = $state(false);
-	let releaseNotesTarget = $state<ContainerUpdateRow | null>(null);
+	let releaseNotesTarget = $state.raw<ContainerUpdateRow | null>(null);
 	let releaseNotesOpen = $state(false);
 	let updateTableMounted = false;
 	const queryClient = useQueryClient();
 	const scope = $derived(environmentStore.shownKey);
-	const updateActivities = createContainerUpdateActivityTracker(
-		() => environmentStore.shown.map((env) => env.id),
-		() => {
-			if (!updateTableMounted) return;
-			void invalidateContainerUpdateQueries(queryClient, 'updates');
-		}
-	);
 	onMount(() => {
 		updateTableMounted = true;
-		const unsubscribe = activityStore.subscribeActivities(updateActivities.observe);
 		return () => {
 			updateTableMounted = false;
-			unsubscribe();
 		};
 	});
 
@@ -190,7 +183,7 @@
 			},
 			onRefresh: () => (updateTableMounted ? refreshRows() : undefined),
 			onAccepted: (activity) => {
-				if (updateTableMounted) updateActivities.accept(activity);
+				if (updateTableMounted) onActivityAccepted(activity);
 			}
 		});
 	}
@@ -234,7 +227,7 @@
 			message: m.updates_bulk_update_confirm_message({ count: ids.length }),
 			confirmLabel: m.common_update(),
 			...bulkContainerUpdateOptions((activity) => {
-				if (updateTableMounted) updateActivities.accept(activity);
+				if (updateTableMounted) onActivityAccepted(activity);
 			}),
 			setLoading: (loading) => (bulkUpdating = loading),
 			onComplete: () => (updateTableMounted && updateScope === scope && !tracksActivities ? refreshRows() : undefined),
@@ -373,7 +366,8 @@
 		href={(item: ContainerUpdateRow) =>
 			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
 				containerId: item.containerId
-			})}
+			})
+		}
 	/>
 {/snippet}
 
@@ -398,7 +392,9 @@
 		bind:open={releaseNotesOpen}
 		environmentId={releaseNotesTarget.environmentId}
 		imageRef={releaseNotesTarget.imageRef}
-		version={releaseNotesTarget.updateInfo?.updateType === 'tag' ? releaseNotesTarget.updateInfo.latestVersion : undefined}
+		version={
+			releaseNotesTarget.updateInfo?.updateType === 'tag' ? releaseNotesTarget.updateInfo.latestVersion : undefined
+		}
 		digest={releaseNotesTarget.updateInfo?.latestDigest}
 	/>
 {/if}

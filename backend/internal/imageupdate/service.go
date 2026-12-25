@@ -429,6 +429,9 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	}()
 	ctx = s.activityService.Track(ctx, activityID)
 	activity.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
+	if cleanupErr := s.CleanupOrphanedRecords(ctx); cleanupErr != nil {
+		slog.WarnContext(ctx, "failed to cleanup orphaned image update records before check", "error", cleanupErr.Error())
+	}
 
 	if result, ok := digestPinnedImageUpdateResult(imageRef, activityID, int(time.Since(startTime).Milliseconds())).Get(); ok {
 		s.recordDigestPinnedSkip(ctx, activityID, imageRef, result, new(100))
@@ -799,6 +802,9 @@ func filterImageSummariesByContainerOptOut(images []mobyImage.Summary, container
 }
 
 func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imageRef string, composeBuildRefs map[string]struct{}) (*localImageSnapshot, error) {
+	if common.HasDotSegment(imageRef) {
+		return nil, common.ErrDotSegmentReference
+	}
 	inspectResponse, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageRef)
 	})
@@ -933,6 +939,9 @@ func (s *ImageUpdateService) saveUpdateResultWithSnapshot(ctx context.Context, i
 	local, err := func() (*localImageSnapshot, error) {
 		if kit.FromPtr(snapshot).ImageID != "" {
 			return snapshot, nil
+		}
+		if common.HasDotSegment(imageRef) {
+			return nil, common.ErrDotSegmentReference
 		}
 		inspectResponse, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, imageRef)
@@ -1940,9 +1949,9 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 		}
 	}
 	targets = append(targets, tagged.Failures...)
-	if request.All && (!request.Report || !t.Recovered()) {
+	if !request.Report || !t.Recovered() {
 		if cleanupErr := s.CleanupOrphanedRecords(ctx); cleanupErr != nil {
-			slog.WarnContext(ctx, "failed to cleanup orphaned image update records after check-all", "error", cleanupErr.Error())
+			slog.WarnContext(ctx, "failed to cleanup orphaned image update records after check", "error", cleanupErr.Error())
 		}
 	}
 	s.changePending.Store(false)
@@ -2149,6 +2158,10 @@ func (s *ImageUpdateService) DeleteRecordsForImages(ctx context.Context, imageID
 }
 
 func (s *ImageUpdateService) CleanupOrphanedRecords(ctx context.Context) error {
+	var tagRecords []ImageUpdateRecord
+	if tagErr := s.db.WithContext(ctx).Where("id LIKE 'tag::%'").Find(&tagRecords).Error; tagErr != nil {
+		return fmt.Errorf("failed to load image tag records: %w", tagErr)
+	}
 	dockerImages, err := s.dockerService.ListImages(ctx)
 	if err != nil {
 		return err
@@ -2184,7 +2197,38 @@ func (s *ImageUpdateService) CleanupOrphanedRecords(ctx context.Context) error {
 		return fmt.Errorf("failed to delete orphaned container records: %w", containerResult.Error)
 	}
 
-	if deleted := imageResult.RowsAffected + containerResult.RowsAffected; deleted > 0 {
+	deleted := imageResult.RowsAffected + containerResult.RowsAffected
+	configuredImages := map[string]string{}
+	for _, record := range tagRecords {
+		ref := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
+		tagged := slices.ContainsFunc(dockerImages, func(img mobyImage.Summary) bool {
+			return img.ID == record.ImageID && slices.ContainsFunc(img.RepoTags, func(repoTag string) bool {
+				return refs.NormalizeImageUpdateRef(repoTag) == ref
+			})
+		})
+		if tagged || slices.ContainsFunc(containers, func(cnt mobyContainer.Summary) bool {
+			if cnt.ImageID != record.ImageID {
+				return false
+			}
+			configured, resolved := configuredImages[cnt.ID]
+			if !resolved {
+				configured, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+					return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
+				})
+				configuredImages[cnt.ID] = configured
+			}
+			return configured == "" || refs.IsImageIDLikeReference(configured) || refs.NormalizeImageUpdateRef(configured) == ref
+		}) {
+			continue
+		}
+		tagResult := s.db.WithContext(ctx).Where("id = ? AND check_time = ?", record.ID, record.CheckTime).Delete(&ImageUpdateRecord{})
+		if tagResult.Error != nil {
+			return fmt.Errorf("failed to delete moved image tag record: %w", tagResult.Error)
+		}
+		deleted += tagResult.RowsAffected
+	}
+
+	if deleted > 0 {
 		slog.InfoContext(ctx, "Cleaned up orphaned image update records", "deletedCount", deleted)
 	} else {
 		slog.InfoContext(ctx, "No orphaned image update records found")

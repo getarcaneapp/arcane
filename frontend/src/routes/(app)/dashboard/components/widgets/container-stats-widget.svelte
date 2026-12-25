@@ -8,6 +8,7 @@
 	import { containerDetailQuery } from '#lib/query/containers.js';
 	import type { ContainerResourceSample } from '#lib/types/container.js';
 	import { cn } from '#lib/utils.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { rowKey } from '#lib/utils/environments.js';
 	import { bytes, formatElapsedTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
@@ -60,7 +61,8 @@
 		return samples.slice(1).map((current, index) => {
 			const previous = samples[index]!;
 			const seconds =
-				((instantEpochMilliseconds(current.sampleTime) ?? 0) - (instantEpochMilliseconds(previous.sampleTime) ?? 0)) / 1000;
+				((instantEpochMilliseconds(current.sampleTime) ?? 0) - (instantEpochMilliseconds(previous.sampleTime) ?? 0)) /
+				1000;
 			return seconds > 0 ? Math.max(0, (current[field] - previous[field]) / seconds) : 0;
 		});
 	}
@@ -101,7 +103,10 @@
 		{#each series as line (line.class)}
 			{#if line.values.length > 1}
 				{const points = $derived(sparkPoints(line.values, max))}
-				<polygon points="0,{SPARK_HEIGHT} {points} 100,{SPARK_HEIGHT}" class={cn('fill-current opacity-10', line.class)} />
+				<polygon
+					points="0,{SPARK_HEIGHT} {points} 100,{SPARK_HEIGHT}"
+					class={cn('fill-current opacity-10', line.class)}
+				/>
 				<polyline
 					{points}
 					fill="none"
@@ -173,13 +178,18 @@
 							</span>
 						</span>
 					{/if}
-					<span class="min-w-0 flex-1 truncate text-right font-mono text-xs text-muted-foreground" title={container.image}>
+					<span
+						class="min-w-0 flex-1 truncate text-right font-mono text-xs text-muted-foreground"
+						title={container.image}
+					>
 						{container.image}
 					</span>
 				</div>
 
 				{#if !container.state.running}
 					<p class="py-2 text-sm text-muted-foreground">{m.containers_stats_unavailable()}</p>
+				{:else if !sample && scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read')}
+					<p class="py-2 text-sm text-muted-foreground">{m.agent_upgrade_required_scoped_stream()}</p>
 				{:else if !sample && statsManager.hasError(key)}
 					<p class="py-2 text-sm text-muted-foreground">{m.containers_stats_stream_failed()}</p>
 				{:else if !sample}

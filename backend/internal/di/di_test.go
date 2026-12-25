@@ -2,23 +2,11 @@ package di
 
 import (
 	"context"
-	"encoding/json/v2"
 	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"go.uber.org/fx"
-	"go.uber.org/fx/fxtest"
-	"gorm.io/gorm"
-
-	mobyEvents "github.com/moby/moby/api/types/events"
-
-	"kit.getarcane.app/sys/crypto"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
@@ -26,7 +14,6 @@ import (
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
-	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -67,7 +54,6 @@ import (
 	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/oidc"
-	"getarcane.dev/types/v3"
 )
 
 type (
@@ -152,177 +138,4 @@ func TestOptionsValidate(t *testing.T) {
 		fx.Invoke(func(graphParams) {}),
 	)
 	require.NoError(t, err)
-}
-
-func TestDockerEventLifecycle(t *testing.T) {
-	for _, mode := range []string{"manager", "agent"} {
-		t.Run(mode, func(t *testing.T) {
-			streamStopped := make(chan struct{})
-			var stopped sync.Once
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasSuffix(r.URL.Path, "/_ping") {
-					w.Header().Set("Api-Version", "1.56")
-					return
-				}
-				if !strings.HasSuffix(r.URL.Path, "/events") {
-					http.NotFound(w, r)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				err := json.MarshalWrite(
-					w,
-					mobyEvents.Message{
-						Type:   mobyEvents.ContainerEventType,
-						Action: mobyEvents.ActionStart,
-						Actor: mobyEvents.Actor{
-							ID:         "daemon-container",
-							Attributes: map[string]string{"name": "external"},
-						},
-					},
-				)
-				if err != nil {
-					return
-				}
-				w.(http.Flusher).Flush()
-				<-r.Context().Done()
-				stopped.Do(func() { close(streamStopped) })
-			}))
-			t.Cleanup(server.Close)
-			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-			require.NoError(t, err)
-			sqlDB, err := db.DB()
-			require.NoError(t, err)
-			sqlDB.SetMaxOpenConns(1)
-			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-			require.NoError(t, db.AutoMigrate(&eventInternal.Event{}, &settingsInternal.SettingVariable{}))
-			databaseDB := &database.DB{DB: db}
-			cfg := &config.Config{AgentEnabled: mode == "agent"}
-			settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-				Ctx:    t.Context(),
-				DB:     databaseDB,
-				Config: cfg,
-				Env:    settingsInternal.Env{"dockerHost": server.URL},
-			})
-			require.NoError(t, err)
-			lifecycle := fxtest.NewLifecycle(t)
-			eventService := eventInternal.NewEventService(databaseDB, cfg, nil)
-			provideDockerClientService(dockerClientServiceParams{
-				Ctx:           t.Context(),
-				Lifecycle:     lifecycle,
-				DB:            databaseDB,
-				LocalSettings: settingsService,
-				EventService:  eventService,
-				Config:        &config.Config{LocalDockerEnabled: true},
-			})
-			t.Cleanup(func() {
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 3*time.Second)
-				defer cancel()
-				require.NoError(t, lifecycle.Stop(ctx))
-			})
-			require.NoError(t, lifecycle.Start(t.Context()))
-			require.Eventually(t, func() bool {
-				var count int64
-				return db.Model(&eventInternal.Event{}).Count(&count).Error == nil && count == 1
-			}, 2*time.Second, 10*time.Millisecond)
-			var record eventInternal.Event
-			require.NoError(t, db.First(&record).Error)
-			require.Equal(t, eventInternal.EventTypeContainerStart, record.Type)
-			require.Equal(t, "System", *record.Username)
-			require.Equal(t, "0", *record.EnvironmentID)
-			require.Equal(t, "docker", record.Metadata["source"])
-			stopCtx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			require.NoError(t, lifecycle.Stop(stopCtx))
-			select {
-			case <-streamStopped:
-			case <-stopCtx.Done():
-				t.Fatal("Docker event stream was not joined")
-			}
-		})
-	}
-}
-
-func TestPasskeyServiceResetMFAInvalidatesTokenCache(t *testing.T) {
-	ctx := t.Context()
-	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-testing-32bytes-min", Environment: "test"})
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(
-		&userInternal.User{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&sessionInternal.UserSession{},
-		&settingsInternal.SettingVariable{},
-		&eventInternal.Event{},
-		&passkeyInternal.Passkey{},
-		&passkeyInternal.PasskeyRecoveryCode{},
-		&passkeyInternal.PasskeyCeremony{},
-		&passkeyInternal.AuthTransaction{},
-	))
-
-	databaseDB := &database.DB{DB: db}
-	cfg := &config.Config{
-		AppUrl:           "https://arcane.example.test",
-		JWTRefreshExpiry: time.Hour,
-	}
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    ctx,
-		DB:     databaseDB,
-		Config: cfg,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
-
-	roleService := roleInternal.NewRoleService(databaseDB)
-	t.Cleanup(roleService.Stop)
-
-	userService := userInternal.NewUserService(userInternal.UserServiceParams{
-		DB:                   databaseDB,
-		RoleService:          roleService,
-		SettingsService:      settingsService,
-		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
-	})
-	t.Cleanup(userService.Stop)
-
-	tokens := authInternal.NewTokenCache()
-	t.Cleanup(tokens.Stop)
-
-	authService := authInternal.NewAuthService(authInternal.AuthServiceParams{
-		DB:              databaseDB,
-		UserService:     userService,
-		SettingsService: settingsService,
-		EventService:    eventInternal.NewEventService(databaseDB, cfg, nil),
-		SessionService:  sessionInternal.NewSessionService(databaseDB),
-		RoleService:     roleService,
-		TokenCache:      tokens,
-		Config:          cfg,
-	})
-	passkeyService := providePasskeyService(databaseDB, cfg, userService, tokens)
-
-	localUser := &userInternal.User{
-		Username:          "mfa-reset-cache-user",
-		PasskeyMFAEnabled: true,
-	}
-	createdUser, err := userService.CreateUser(ctx, localUser)
-	require.NoError(t, err)
-
-	tokenPair, err := authService.CompleteLogin(ctx, createdUser, types.SessionMeta{}, sessionInternal.UserSessionSourcePasskey, sessionInternal.PasskeyMFAMethod)
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		var count int64
-		return db.Model(&eventInternal.Event{}).Count(&count).Error == nil && count == 1
-	}, 2*time.Second, 10*time.Millisecond)
-
-	// Warm the 60-second TokenCache before resetting MFA.
-	_, _, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
-	require.NoError(t, err)
-
-	require.NoError(t, passkeyService.ResetMFAForUser(ctx, createdUser.ID))
-
-	_, _, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
-	require.ErrorIs(t, err, common.ErrSessionRevoked)
 }

@@ -1,10 +1,8 @@
 <script lang="ts">
-	import GitopsDialogFooter from '#lib/components/dialogs/gitops-dialog-footer.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { FileDropZone, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
@@ -32,7 +30,7 @@
 	} = $props();
 
 	let jsonContent = $state('');
-	let errors = $state<Partial<Record<ThemeField, string[]>>>({});
+	let errors = $state.raw<Partial<Record<ThemeField, string[]>>>({});
 	let isLoading = $state(false);
 
 	const atLimit = $derived(customThemes.length >= MAX_CUSTOM_THEMES);
@@ -61,7 +59,9 @@
 		}
 		if (value.startsWith('#')) {
 			return (
-				value.length >= 4 && value.length <= 9 && [...value].slice(1).every((character) => HEX_CHARACTERS.includes(character))
+				value.length >= 4 &&
+				value.length <= 9 &&
+				[...value].slice(1).every((character) => HEX_CHARACTERS.includes(character))
 			);
 		}
 		const colorFunction = COLOR_FUNCTIONS.find((prefix) => value.startsWith(prefix));
@@ -108,7 +108,8 @@
 
 		const { id: rawId, name: rawName, description, light, dark } = parsed.data;
 		const name = typeof rawName === 'string' ? rawName.trim() : '';
-		const id = typeof rawId === 'string' && rawId.startsWith('custom-') ? rawId : `custom-${slugify(name)}`.slice(0, MAX_LENGTH);
+		const id =
+			typeof rawId === 'string' && rawId.startsWith('custom-') ? rawId : `custom-${slugify(name)}`.slice(0, MAX_LENGTH);
 		const idErrors: string[] = [];
 		if (id.length > MAX_LENGTH || id.split('').some((character) => !ID_CHARACTERS.includes(character))) {
 			idErrors.push(m.theme_id_invalid());
@@ -223,15 +224,12 @@
 	</div>
 
 	{#snippet footer()}
-		<GitopsDialogFooter cancelLabel={m.common_cancel()} {isLoading} onCancel={close}>
-			{#snippet primary()}
-				<Button onclick={handleSubmit} class="flex-1" disabled={atLimit || isLoading}>
-					{#if isLoading}
-						<Spinner class="mr-2 size-4" />
-					{/if}
-					{m.import()}
-				</Button>
-			{/snippet}
-		</GitopsDialogFooter>
+		<SheetFooterActions
+			onCancel={close}
+			submitLabel={m.import()}
+			submitDisabled={atLimit}
+			loading={isLoading}
+			onSubmit={handleSubmit}
+		/>
 	{/snippet}
 </ResponsiveDialog>

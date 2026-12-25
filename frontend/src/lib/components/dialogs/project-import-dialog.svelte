@@ -5,7 +5,11 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SelectedFileRow from '#lib/components/selected-file-row.svelte';
-	import { FileDropZone, fileRejectedMessage, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
+	import {
+		FileDropZone,
+		fileRejectedMessage,
+		type FileDropZoneProps
+	} from '#lib/components/ui/file-drop-zone/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -30,11 +34,11 @@
 
 	const archiveSuffixes = ['.arcane.tar.gz', '.tar.gz', '.tgz'];
 
-	let file = $state<File | null>(null);
+	let file = $state.raw<File | null>(null);
 	let nameOverride = $state<string | null>(null);
 	let start = $state(false);
 	let importing = $state(false);
-	let progress = $state<ChunkedUploadProgress | null>(null);
+	let progress = $state.raw<ChunkedUploadProgress | null>(null);
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'projects:create'));
 	const canStart = $derived(hasPermission('projects:deploy', environmentId));
@@ -118,7 +122,14 @@
 		{#if file}
 			<SelectedFileRow {file} disabled={importing} onRemove={() => (file = null)} />
 		{:else}
-			<FileDropZone onUpload={onFile} {onFileRejected} accept=".tar.gz,.tgz" maxFiles={1} fileCount={0} disabled={importing} />
+			<FileDropZone
+				onUpload={onFile}
+				{onFileRejected}
+				accept=".tar.gz,.tgz"
+				maxFiles={1}
+				fileCount={0}
+				disabled={importing}
+			/>
 		{/if}
 		<div class="space-y-2">
 			<Label for="import-project-name">{m.project_name()}</Label>

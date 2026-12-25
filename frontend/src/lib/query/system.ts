@@ -23,6 +23,15 @@ export function latestReleaseQuery() {
 	});
 }
 
+export function releaseNotesQuery(environmentId: string, releaseUrl: string) {
+	return queryOptions({
+		queryKey: queryKeys.system.releaseNotes(environmentId, releaseUrl),
+		queryFn: async () => (await systemUpgradeService.getVersionInfo(environmentId, true)).releaseNotes?.trim() ?? '',
+		staleTime: 5 * 60_000,
+		retry: false
+	});
+}
+
 export function upgradeVersionInfoQuery(environmentId: string) {
 	return queryOptions({
 		queryKey: queryKeys.system.versionInfo(environmentId),
@@ -57,7 +66,8 @@ export function environmentVersionsQuery(queryClient: QueryClient, environments:
 export function upgradeAvailableQuery() {
 	return queryOptions({
 		queryKey: queryKeys.system.upgradeAvailable(),
-		queryFn: ({ signal }) => systemUpgradeService.checkUpgradeAvailable(LOCAL_DOCKER_ENVIRONMENT_ID, { signal, timeout: 5000 }),
+		queryFn: ({ signal }) =>
+			systemUpgradeService.checkUpgradeAvailable(LOCAL_DOCKER_ENVIRONMENT_ID, { signal, timeout: 5000 }),
 		retry: false
 	});
 }

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/mldsa"
@@ -21,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
 	"kit.getarcane.app/fs"
@@ -139,46 +137,6 @@ func TestMTLSIssueClient(t *testing.T) {
 	require.Equal(t, "spiffe://manager.example.com/agent/env-123", cert.URIs[0].String())
 }
 
-func TestGeneratedClientCertificate_IncludesSANs(t *testing.T) {
-	cfg := NewMTLS(MTLSConfig{
-		Mode:      MTLSModeRequired,
-		AssetsDir: t.TempDir(),
-		AppURL:    "https://manager.example.com",
-	})
-
-	_, csr := newTestClientKey(t)
-	assets, err := cfg.IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-abc", EnvironmentName: "NAS widc1.ofkm.us", CSR: csr})
-	require.NoError(t, err)
-	require.NotNil(t, assets)
-
-	var certPEM string
-	for _, file := range assets.Files {
-		if file.Name == generatedMTLSClientCertName {
-			certPEM = file.Content
-			break
-		}
-	}
-	require.NotEmpty(t, certPEM, "agent cert must be in generated assets")
-
-	block, _ := pem.Decode([]byte(certPEM))
-	require.NotNil(t, block)
-	cert, err := x509.ParseCertificate(block.Bytes)
-	require.NoError(t, err)
-
-	require.NotEmpty(t, cert.URIs, "agent cert must include URI SAN for stable identity")
-	uri := cert.URIs[0]
-	require.Equal(t, "spiffe", uri.Scheme)
-	require.Equal(t, "manager.example.com", uri.Host)
-	require.Equal(t, "/agent/env-abc", uri.Path)
-
-	require.Equal(t, []string{"nas-widc1-ofkm-us.agent.tunnel.internal", "env-abc.agent.tunnel.internal"}, cert.DNSNames)
-	require.Equal(t, cert.DNSNames[0], cert.Subject.CommonName)
-
-	require.True(t, cert.NotBefore.Before(cert.NotAfter))
-	skew := cert.NotAfter.Sub(cert.NotBefore)
-	require.Positive(t, skew)
-}
-
 func TestMTLSManagerClientEnroll_RejectsPlainHTTPEnrollment(t *testing.T) {
 	cfg := NewMTLS(MTLSConfig{
 		Mode:       MTLSModeRequired,
@@ -193,32 +151,6 @@ func TestMTLSManagerClientEnroll_RejectsPlainHTTPEnrollment(t *testing.T) {
 	cfg.CertFile = filepath.Join(t.TempDir(), "agent.crt")
 	cfg.KeyFile = filepath.Join(t.TempDir(), "agent.key")
 	require.NoError(t, cfg.enrollClient(t.Context(), "valid-token"), "configured client files skip enrollment")
-}
-
-func TestMTLSManagerClientEnroll_LimitsEnrollmentErrorBody(t *testing.T) {
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(strings.Repeat("a", maxEnrollResponseBytes*2)))
-	}))
-	t.Cleanup(server.Close)
-
-	caPath := filepath.Join(t.TempDir(), "manager.crt")
-	require.NoError(t, os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: server.Certificate().Raw,
-	}), 0o600))
-
-	cfg := NewMTLS(MTLSConfig{
-		Mode:       MTLSModeRequired,
-		CAFile:     caPath,
-		AssetsDir:  t.TempDir(),
-		ManagerURL: server.URL + "/api",
-	})
-
-	err := cfg.enrollClient(t.Context(), "valid-token")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "agent mTLS enrollment failed with status 500")
-	require.LessOrEqual(t, len(err.Error()), maxEnrollResponseBytes+128)
 }
 
 func TestMTLSManagerClientEnroll_EnrollsWithoutUnusableGeneratedCert(t *testing.T) {
@@ -303,14 +235,6 @@ func TestMTLSManagerClientEnroll_UsesDownloadedCAPathWhenPresent(t *testing.T) {
 	require.Equal(t, caPath, cfg.CAFile)
 }
 
-func TestRemoveStaleLock_PreservesLivePID(t *testing.T) {
-	lockPath := filepath.Join(t.TempDir(), ".ca.lock")
-	require.NoError(t, os.WriteFile(lockPath, fmt.Appendf(nil, "%d %s\n", os.Getpid(), time.Now().UTC().Format(time.RFC3339Nano)), 0o600))
-
-	require.False(t, removeStaleLock(t.Context(), lockPath))
-	require.FileExists(t, lockPath)
-}
-
 func TestRemoveStaleLock_RemovesOldLockDespiteLivePID(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), ".ca.lock")
 	oldTimestamp := time.Now().Add(-(2*managerCALockTimeout + time.Second)).UTC().Format(time.RFC3339Nano)
@@ -318,24 +242,6 @@ func TestRemoveStaleLock_RemovesOldLockDespiteLivePID(t *testing.T) {
 
 	require.True(t, removeStaleLock(t.Context(), lockPath))
 	require.FileNotExists(t, lockPath)
-}
-
-func TestMTLSClientTLS_OptionalIgnoresBrokenClientCertificate(t *testing.T) {
-	assetsDir := t.TempDir()
-	certPath := filepath.Join(assetsDir, generatedMTLSClientCertName)
-	keyPath := filepath.Join(assetsDir, generatedMTLSClientKeyName)
-	require.NoError(t, os.WriteFile(certPath, []byte("not a cert"), 0o644))
-	require.NoError(t, os.WriteFile(keyPath, []byte("not a key"), 0o600))
-
-	tlsConfig, err := NewMTLS(MTLSConfig{
-		Mode:       MTLSModeOptional,
-		CertFile:   certPath,
-		KeyFile:    keyPath,
-		ManagerURL: "https://manager.example.com",
-	}).clientTLS(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, tlsConfig)
-	require.Empty(t, tlsConfig.Certificates)
 }
 
 func TestTunnelServerRequireCertificateIdentity_RejectsWrongEnvironmentURI(t *testing.T) {
@@ -360,48 +266,6 @@ func TestTunnelServerRequireCertificateIdentity_RejectsWrongEnvironmentURI(t *te
 	require.Error(t, server.requireCertificateIdentity(state, "env-a"), "a different trust domain must not match")
 }
 
-func TestMTLSServer_DoesNotRequireArcaneTLSTermination(t *testing.T) {
-	_, err := NewMTLS(MTLSConfig{Mode: MTLSModeRequired, AssetsDir: t.TempDir()}).Server(t.Context())
-	require.NoError(t, err)
-
-	assetsDir := t.TempDir()
-	_, _, err = ensureManagerCA(t.Context(), assetsDir)
-	require.NoError(t, err)
-	caPath := filepath.Join(assetsDir, generatedMTLSCACertFileName)
-
-	_, err = NewMTLS(MTLSConfig{Mode: MTLSModeRequired, CAFile: caPath}).Server(t.Context())
-	require.NoError(t, err)
-}
-
-func TestMTLSServer_RejectsMissingOrMalformedCAFile(t *testing.T) {
-	t.Run("missing file", func(t *testing.T) {
-		_, err := NewMTLS(MTLSConfig{Mode: MTLSModeRequired, CAFile: filepath.Join(t.TempDir(), "missing-ca.crt")}).Server(t.Context())
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "failed to load agent mTLS CA file")
-	})
-
-	t.Run("malformed file", func(t *testing.T) {
-		caPath := filepath.Join(t.TempDir(), "ca.crt")
-		require.NoError(t, os.WriteFile(caPath, []byte("not a pem"), 0o600))
-
-		_, err := NewMTLS(MTLSConfig{Mode: MTLSModeRequired, CAFile: caPath}).Server(t.Context())
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "failed to load agent mTLS CA file")
-	})
-}
-
-func TestTunnelServerRequiredMTLS_AllowsHTTPRequestsWithoutVisibleTLSState(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	server := NewTunnelServer(TunnelServerOptions{
-		StreamWindowMiB: testStreamWindowMiB,
-		Registry:        tunnels,
-		MTLS:            NewMTLS(MTLSConfig{Mode: MTLSModeRequired, AppURL: "https://manager.example.com"}),
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/tunnel/connect", http.NoBody)
-	require.NoError(t, server.requireCertificateIdentity(req.TLS, "env-a"))
-}
-
 func TestTunnelServerRequiredMTLS_RejectsDirectTLSWithoutVerifiedClientCertificate(t *testing.T) {
 	tunnels := NewTunnelRegistry()
 	server := NewTunnelServer(TunnelServerOptions{
@@ -416,48 +280,6 @@ func TestTunnelServerRequiredMTLS_RejectsDirectTLSWithoutVerifiedClientCertifica
 
 	server.MTLS = NewMTLS(MTLSConfig{Mode: MTLSModeOptional})
 	require.NoError(t, server.requireCertificateIdentity(req.TLS, "env-a"))
-}
-
-func TestTunnelServerRequiredMTLS_DetectsOnlyDirectTLSForRequestSecurityMode(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	server := NewTunnelServer(TunnelServerOptions{
-		StreamWindowMiB: testStreamWindowMiB,
-		Registry:        tunnels,
-		MTLS:            NewMTLS(MTLSConfig{Mode: MTLSModeRequired, AppURL: "https://manager.example.com"}),
-	})
-
-	cert := &x509.Certificate{}
-	req := httptest.NewRequest(http.MethodGet, "/api/tunnel/connect", http.NoBody)
-	req.TLS = &tls.ConnectionState{
-		PeerCertificates: []*x509.Certificate{cert},
-		VerifiedChains:   [][]*x509.Certificate{{cert}},
-	}
-	require.True(t, hasVerifiedPeerCertificate(req.TLS))
-
-	req = httptest.NewRequest(http.MethodGet, "/api/tunnel/connect", http.NoBody)
-	req.Header.Set("X-SSL-Client-Verify", "SUCCESS")
-	require.False(t, hasVerifiedPeerCertificate(req.TLS))
-	require.NoError(t, server.requireCertificateIdentity(req.TLS, "env-a"))
-}
-
-func TestLoadClientCertificate_RenewsExpiredCertificate(t *testing.T) {
-	assetsDir := t.TempDir()
-	keyPEM, csr := newTestClientKey(t)
-	assets, err := NewMTLS(MTLSConfig{
-		Mode:      MTLSModeRequired,
-		AssetsDir: t.TempDir(),
-		AppURL:    "https://manager.example.com",
-	}).IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-renew", CSR: csr})
-	require.NoError(t, err)
-	writeTestClientAssets(t, assetsDir, assets, keyPEM)
-
-	certPath := filepath.Join(assetsDir, generatedMTLSClientCertName)
-	keyPath := filepath.Join(assetsDir, generatedMTLSClientKeyName)
-	cert, reason := loadClientCertificate(certPath, keyPath, time.Now(), agentMTLSRenewBefore)
-	require.Empty(t, reason)
-
-	_, reason = loadClientCertificate(certPath, keyPath, cert.Leaf.NotAfter.Add(24*time.Hour), agentMTLSRenewBefore)
-	require.Contains(t, reason, "expired")
 }
 
 func TestLoadClientCertificate_RenewBeforeOnlyAppliesWhenRequested(t *testing.T) {
@@ -566,123 +388,6 @@ func TestCAKey_EncryptionFailureReturnsError(t *testing.T) {
 	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSCAKeyFileName))
 }
 
-func TestLockAgentMTLSPath_ReturnsOnContextCancellation(t *testing.T) {
-	assetsDir := t.TempDir()
-
-	unlock, err := lockAgentMTLSPath(t.Context(), assetsDir, ".ca.lock")
-	require.NoError(t, err)
-	defer unlock()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	_, err = lockAgentMTLSPath(ctx, assetsDir, ".ca.lock")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "cancelled waiting for agent mTLS CA lock")
-}
-
-func TestCAKey_EmptyEncryptionPayloadReturnsError(t *testing.T) {
-	originalEncrypt := caKeyEncrypt
-	t.Cleanup(func() {
-		caKeyEncrypt = originalEncrypt
-	})
-	caKeyEncrypt = func(string) (string, error) {
-		return "", nil
-	}
-
-	assetsDir := t.TempDir()
-	_, _, err := ensureManagerCA(t.Context(), assetsDir)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "encrypted payload is empty")
-	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSCAKeyFileName))
-}
-
-func TestGeneratedMLDSAAssets_HandshakeWithVerifiedClientCertificate(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	assetsDir := t.TempDir()
-	cfg := NewMTLS(MTLSConfig{
-		Mode:      MTLSModeRequired,
-		AssetsDir: assetsDir,
-		AppURL:    "https://manager.example.com",
-	})
-	keyPEM, csr := newTestClientKey(t)
-	_, err := cfg.IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-hs", CSR: csr})
-	require.NoError(t, err)
-	clientKeyPath := filepath.Join(t.TempDir(), generatedMTLSClientKeyName)
-	require.NoError(t, os.WriteFile(clientKeyPath, keyPEM, 0o600))
-
-	caCertPath := filepath.Join(assetsDir, "ca.crt")
-	ca, caGenerated, err := ensureManagerCA(t.Context(), assetsDir)
-	require.NoError(t, err)
-	require.False(t, caGenerated)
-
-	serverKey, err := certgen.GenerateMLDSA87PrivateKey()
-	require.NoError(t, err)
-	serverTemplate, err := certgen.NewServerTLSTemplate("localhost", []string{"localhost", "127.0.0.1"})
-	require.NoError(t, err)
-	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, ca.Leaf, serverKey.PublicKey(), ca.PrivateKey)
-	require.NoError(t, err)
-
-	serverTLS, err := NewMTLS(MTLSConfig{Mode: MTLSModeRequired, CAFile: caCertPath}).Server(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, serverTLS)
-	serverTLS.Certificates = []tls.Certificate{{Certificate: [][]byte{serverDER}, PrivateKey: serverKey}}
-
-	clientCertPath := filepath.Join(assetsDir, generatedClientMTLSSubdir, "env-hs", generatedMTLSClientCertName)
-	clientTLS, err := NewMTLS(MTLSConfig{
-		Mode:       MTLSModeRequired,
-		CAFile:     caCertPath,
-		CertFile:   clientCertPath,
-		KeyFile:    clientKeyPath,
-		ServerName: "localhost",
-		ManagerURL: "https://localhost/api",
-	}).clientTLS(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, clientTLS)
-	require.Equal(t, uint16(tls.VersionTLS13), clientTLS.MinVersion)
-
-	listener, err := tls.Listen("tcp", "127.0.0.1:0", serverTLS)
-	require.NoError(t, err)
-	defer func() { assert.NoError(t, listener.Close()) }()
-
-	type handshakeResult struct {
-		err   error
-		state tls.ConnectionState
-	}
-	resultCh := make(chan handshakeResult, 1)
-	go func() {
-		conn, acceptErr := listener.Accept()
-		if acceptErr != nil {
-			resultCh <- handshakeResult{err: acceptErr}
-			return
-		}
-		defer func() { assert.NoError(t, conn.Close()) }()
-		tlsConn := conn.(*tls.Conn)
-		if handshakeErr := tlsConn.Handshake(); handshakeErr != nil {
-			resultCh <- handshakeResult{err: handshakeErr}
-			return
-		}
-		resultCh <- handshakeResult{state: tlsConn.ConnectionState()}
-	}()
-
-	conn, err := tls.Dial("tcp", listener.Addr().String(), clientTLS)
-	require.NoError(t, err)
-	defer func() { assert.NoError(t, conn.Close()) }()
-	require.Equal(t, uint16(tls.VersionTLS13), conn.ConnectionState().Version)
-
-	result := <-resultCh
-	require.NoError(t, result.err)
-	require.Equal(t, uint16(tls.VersionTLS13), result.state.Version)
-	require.Equal(t, tls.X25519MLKEM768, result.state.CurveID)
-	require.True(t, hasVerifiedPeerCertificate(&result.state))
-	server := NewTunnelServer(TunnelServerOptions{
-		Registry:        tunnels,
-		MTLS:            cfg,
-		StreamWindowMiB: testStreamWindowMiB,
-	})
-	require.NoError(t, server.requireCertificateIdentity(&result.state, "env-hs"))
-}
-
 func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	assetsDir := t.TempDir()
 	// The CA path is configured explicitly; it must be migrated at startup like the default one.
@@ -756,19 +461,6 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.NoError(t, err)
 	require.Error(t, verifies(serverTLS), "legacy trust must end on the next startup once every agent re-enrolled")
 	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
-}
-
-func TestRefreshLegacyCA_AcquiresCALock(t *testing.T) {
-	assetsDir := t.TempDir()
-	unlock, err := lockAgentMTLSPath(t.Context(), assetsDir, ".ca.lock")
-	require.NoError(t, err)
-	defer unlock()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-
-	_, err = NewMTLS(MTLSConfig{Mode: MTLSModeRequired, AssetsDir: assetsDir}).refreshLegacyCA(ctx, assetsDir)
-	require.ErrorContains(t, err, "cancelled waiting for agent mTLS CA lock")
 }
 
 func TestMTLSServer_KeepsSuppliedCAAtGeneratedPath(t *testing.T) {

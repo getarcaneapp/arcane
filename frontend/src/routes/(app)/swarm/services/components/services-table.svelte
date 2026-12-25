@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient, type QueryKey } from '@tanstack/svelte-query';
 
@@ -9,6 +8,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ContainersIcon, GlobeIcon, TrashIcon, NetworksIcon, InspectIcon } from '#lib/icons/index.js';
@@ -76,12 +76,6 @@
 
 	const isAnyLoading = $derived(Object.values(isLoading).some(Boolean));
 
-	function inspectService(service: ServiceRow) {
-		goto(
-			resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(service.environmentId)}`, { serviceId: service.id })
-		);
-	}
-
 	function handleDelete(service: ServiceRow) {
 		confirmDeleteService(
 			service,
@@ -121,12 +115,14 @@
 		{ id: 'ports', label: m.common_ports(), defaultVisible: false }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet NameCell({ item }: { item: ServiceRow })}
 	<a
-		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, { serviceId: item.id })}
+		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, {
+			serviceId: item.id
+		})}
 		class="text-sm font-medium text-primary-text hover:underline"
 	>
 		{getShortName(item.name, item.stackName)}
@@ -243,7 +239,11 @@
 
 {#snippet RowActions({ item }: { item: ServiceRow })}
 	<RowActionsMenu name={item.name} triggerClass="relative size-8 p-0" iconClass="">
-		<DropdownMenu.Item onclick={() => inspectService(item)}>
+		<DropdownMenu.Item
+			href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, {
+				serviceId: item.id
+			})}
+		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>
@@ -268,4 +268,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={ServiceMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={ContainersIcon} title={m.no_services_yet()} description={m.create_service_to_run_on_swarm()} />
+	{/snippet}
+</ArcaneTable>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import LogsPanel from '#lib/components/logs/logs-panel.svelte';
@@ -39,10 +40,8 @@
 		onStop?: () => void;
 	} = $props();
 
-	let isStreaming = $state(false);
 	let panel = $state<ReturnType<typeof LogsPanel>>();
 	const preferences = new UseLogPreferences();
-	let hasAutoStarted = $state(false);
 	const cpuHistory = $derived((stats?.statsHistory ?? []).map(toCPUHistoryPoint));
 	const memoryHistory = $derived((stats?.statsHistory ?? []).map(toMemoryHistoryPoint));
 
@@ -111,11 +110,8 @@
 		}
 	}
 
-	$effect(() => {
-		if (preferences.autoStartLogs && !hasAutoStarted && !isStreaming && containerId && panel) {
-			hasAutoStarted = true;
-			panel.start();
-		}
+	onMount(() => {
+		if (preferences.autoStartLogs && containerId) panel?.start();
 	});
 </script>
 
@@ -147,7 +143,6 @@
 	<LogsPanel
 		bind:this={panel}
 		bind:autoScroll
-		bind:isStreaming
 		class="min-h-0 flex-1"
 		viewerClass="min-h-0 flex-1"
 		{preferences}

@@ -1,24 +1,39 @@
 import type { CreateQueryOptions, QueryKey } from '@tanstack/svelte-query';
-import { watch } from 'runed';
 
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
-export class ResourceListPageState<TReq> {
-	requestOptions = $state() as TReq;
-	selectedIds = $state<string[]>([]);
+export class ResourceListPageState<TReq extends SearchPaginationSortRequest> {
 	isCreateDialogOpen = $state(false);
 	scope = $derived(environmentStore.shownKey);
+	// A pick must not carry over to environments the list no longer shows.
+	selectedIds = $derived.by<string[]>(() => {
+		void this.scope;
+		return [];
+	});
+
+	#options = $state.raw() as TReq;
+	#page = $derived.by(() => {
+		void this.scope;
+		return 1;
+	});
+	#requestOptions = $derived.by((): TReq => {
+		const options = this.#options;
+		if (!options.pagination || options.pagination.page === this.#page) return options;
+		return { ...options, pagination: { ...options.pagination, page: this.#page } };
+	});
 
 	constructor(requestOptions: TReq) {
 		this.requestOptions = requestOptions;
-		// A pick must not carry over to environments the list no longer shows.
-		watch(
-			() => this.scope,
-			() => {
-				this.selectedIds = [];
-			},
-			{ lazy: true }
-		);
+	}
+
+	get requestOptions(): TReq {
+		return this.#requestOptions;
+	}
+
+	set requestOptions(options: TReq) {
+		this.#options = options;
+		this.#page = options.pagination?.page ?? 1;
 	}
 }
 

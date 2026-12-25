@@ -15,9 +15,14 @@ export type BuiltinDashboardWidgetType =
 	| 'memory'
 	| 'network';
 
-export type CustomDashboardWidgetType = 'resourceQuery' | 'resource' | 'containerStats' | 'containerLogs' | 'environment';
+export type CustomDashboardWidgetType =
+	| 'resourceQuery'
+	| 'resource'
+	| 'containerStats'
+	| 'containerLogs'
+	| 'environment';
 
-export type DashboardWidgetType = BuiltinDashboardWidgetType | CustomDashboardWidgetType;
+export type DashboardWidgetType = BuiltinDashboardWidgetType | CustomDashboardWidgetType | 'plugin';
 
 export type UserWritable = 'username' | 'password' | 'displayName' | 'email' | 'locale' | 'timeFormat';
 

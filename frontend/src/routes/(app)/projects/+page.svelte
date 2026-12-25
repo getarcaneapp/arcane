@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { watch } from 'runed';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -18,7 +17,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ProjectStatusCounts } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
@@ -32,7 +30,7 @@
 		settleAcrossEnvironments,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 
@@ -52,21 +50,14 @@
 		};
 	}
 
-	let baseProjectRequestOptions = $state(untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived)));
-	let selectedIds = $state<string[]>([]);
+	const pageState = new ResourceListPageState(
+		untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived))
+	);
 	let isManualRefreshing = $state(false);
 	const queryClient = useQueryClient();
-	const scope = $derived(environmentStore.shownKey);
-	// A pick must not carry over to environments the list no longer shows.
-	watch(
-		() => scope,
-		() => {
-			selectedIds = [];
-		},
-		{ lazy: true }
-	);
+	const scope = $derived(pageState.scope);
 	const showArchived = $derived(page.url.searchParams.get('archived') === 'true');
-	const projectRequestOptions = $derived(withArchivedFilter(baseProjectRequestOptions, showArchived));
+	const projectRequestOptions = $derived(withArchivedFilter(pageState.requestOptions, showArchived));
 	const countsFallback: ProjectStatusCounts = {
 		runningProjects: 0,
 		stoppedProjects: 0,
@@ -103,7 +94,9 @@
 	});
 	const projectTags = $derived(tagsQuery.data?.envId === scope ? tagsQuery.data.value.tags : []);
 	const relatedFailures = $derived(
-		[statusCountsQuery.data, tagsQuery.data].flatMap((result) => (result?.envId === scope ? result.value.failedEnvironments : []))
+		[statusCountsQuery.data, tagsQuery.data].flatMap((result) =>
+			result?.envId === scope ? result.value.failedEnvironments : []
+		)
 	);
 	const resourcesReady = $derived(projects !== null);
 	// Tags change rarely, so a refresh reloads them only after an environment failed to return them.
@@ -174,7 +167,9 @@
 		}
 	}));
 
-	const projectStatusCounts = $derived(statusCountsQuery.data?.envId === scope ? statusCountsQuery.data.value : countsFallback);
+	const projectStatusCounts = $derived(
+		statusCountsQuery.data?.envId === scope ? statusCountsQuery.data.value : countsFallback
+	);
 	const totalCompose = $derived(projectStatusCounts.totalProjects);
 	const runningCompose = $derived(projectStatusCounts.runningProjects);
 	const stoppedCompose = $derived(projectStatusCounts.stoppedProjects);
@@ -241,7 +236,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.compose_create_project(),
-				onclick: () => goto(resolve('/(app)/projects/new'))
+				href: resolve('/(app)/projects/new')
 			});
 			buttons.push({
 				id: 'import',
@@ -316,9 +311,10 @@
 			<ProjectsTable
 				projects={withFailedEnvironments(projects, relatedFailures)}
 				emptyState={projectsEmptyState}
-				bind:selectedIds
+				bind:selectedIds={pageState.selectedIds}
 				bind:requestOptions={
-					() => projectRequestOptions, (options) => (baseProjectRequestOptions = withArchivedFilter(options, showArchived))
+					() => projectRequestOptions,
+					(options) => (pageState.requestOptions = withArchivedFilter(options, showArchived))
 				}
 				{showArchived}
 				availableTags={projectTags}

@@ -33,7 +33,7 @@
 	const rows = $derived(statusQuery.data?.rows ?? []);
 	const failedEnvironments = $derived(statusQuery.data?.failedEnvironments ?? []);
 
-	let panelEnvironment = $state<EnvironmentRef | null>(null);
+	let panelEnvironment = $state.raw<EnvironmentRef | null>(null);
 	let panelOpen = $state(false);
 	let easyJoinManagerId = $state<string | undefined>(undefined);
 	let easyJoinDialogOpen = $state(false);
@@ -76,7 +76,9 @@
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<Alert.Description>
 							{m.all_environments_unavailable({
-								environments: failedEnvironments.map(({ environment, message }) => `${environment.name} (${message})`).join(', ')
+								environments: failedEnvironments
+									.map(({ environment, message }) => `${environment.name} (${message})`)
+									.join(', ')
 							})}
 						</Alert.Description>
 						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={refresh} />
@@ -105,14 +107,22 @@
 									{:else}
 										<Badge variant="gray">{m.swarm_cluster_not_initialized()}</Badge>
 									{/if}
-									{#if row.status?.clusterId && hasPermission('swarm:join', row.environment.id) && hasPermission('swarm:unlock', row.environment.id)}
+									{#if
+										row.status?.clusterId &&
+										hasPermission('swarm:join', row.environment.id) &&
+										hasPermission('swarm:unlock', row.environment.id)
+									}
 										<ArcaneButton
 											action="create"
 											customLabel={m.swarm_easy_join_action()}
 											onclick={() => openEasyJoin(row.environment.id)}
 										/>
 									{/if}
-									<ArcaneButton action="inspect" customLabel={m.common_inspect()} onclick={() => openPanel(row.environment)} />
+									<ArcaneButton
+										action="inspect"
+										customLabel={m.common_inspect()}
+										onclick={() => openPanel(row.environment)}
+									/>
 								</div>
 							</div>
 						{/each}

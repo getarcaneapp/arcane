@@ -33,8 +33,8 @@
 	import * as Checkbox from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { LoadingSpinnerIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SystemBackupOption, SystemVolumeBackupOption, SystemVolumeSelectionMode } from '#lib/types/backup.js';
 	import type { GlobalProjectBackupOption } from '#lib/types/project.js';
@@ -56,7 +56,11 @@
 		ignoreAnonymous?: boolean;
 		options: SystemBackupOption[] | SystemVolumeBackupOption[] | GlobalProjectBackupOption[];
 		loading?: boolean;
-		onChange: (values: { selectionMode?: SystemVolumeSelectionMode; selected?: string[]; ignoreAnonymous?: boolean }) => void;
+		onChange: (values: {
+			selectionMode?: SystemVolumeSelectionMode;
+			selected?: string[];
+			ignoreAnonymous?: boolean;
+		}) => void;
 	} = $props();
 
 	let search = $state('');
@@ -119,7 +123,11 @@
 	});
 	const selectionOptions = $derived([
 		{ label: text.all, value: 'all', description: text.allDescription },
-		{ label: m.system_volume_backups_selection_allowlist(), value: 'allowlist', description: text.allowlistDescription },
+		{
+			label: m.system_volume_backups_selection_allowlist(),
+			value: 'allowlist',
+			description: text.allowlistDescription
+		},
 		{ label: m.system_volume_backups_selection_blocklist(), value: 'blocklist', description: text.blocklistDescription }
 	]);
 	type ScopeItem = {
@@ -178,7 +186,13 @@
 					available: option.available
 				};
 			}
-			return { value: option.name, label: option.name, anonymous: option.anonymous, missing: false, available: option.available };
+			return {
+				value: option.name,
+				label: option.name,
+				anonymous: option.anonymous,
+				missing: false,
+				available: option.available
+			};
 		});
 	});
 	const filteredOptions = $derived.by(() => {
@@ -225,7 +239,7 @@
 					<div class="h-56 overflow-hidden rounded-md border">
 						<ScrollArea class="h-full">
 							{#if loading}
-								<div class="flex h-24 items-center justify-center"><LoadingSpinnerIcon class="size-5 animate-spin" /></div>
+								<div class="flex h-24 items-center justify-center"><Spinner class="size-5" /></div>
 							{:else}
 								<div class="divide-y divide-border/50">
 									{#each filteredOptions as option, index (option.value)}
@@ -240,11 +254,15 @@
 											/>
 											<span class="min-w-0 flex-1 truncate text-sm">
 												{option.label}
-												{#if option.detail}<span class="text-muted-foreground"> · {option.detail}</span>{/if}
+												{#if option.detail}<span class="text-muted-foreground">· {option.detail}</span>{/if}
 											</span>
 											{#if option.missing}<Badge variant="gray" size="sm">{m.compose_service_not_created()}</Badge>{/if}
-											{#if option.anonymous}<Badge variant="amber" size="sm">{m.system_volume_backups_anonymous()}</Badge>{/if}
-											{#if !option.available}<Badge variant="gray" size="sm">{m.system_volume_backups_unavailable()}</Badge>{/if}
+											{#if option.anonymous}
+												<Badge variant="amber" size="sm">{m.system_volume_backups_anonymous()}</Badge>
+											{/if}
+											{#if !option.available}
+												<Badge variant="gray" size="sm">{m.system_volume_backups_unavailable()}</Badge>
+											{/if}
 										</label>
 									{/each}
 									{#if filteredOptions.length === 0}

@@ -41,6 +41,7 @@ import (
 
 type (
 	Dependencies struct {
+		DB             *database.DB
 		Engine         *backupInternal.Engine
 		Policies       *backupInternal.Policies
 		S3Destinations *s3Internal.S3DestinationService
@@ -517,9 +518,13 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 		return types.GlobalProjectBackupPolicyCollection{}, err
 	}
 	destinations := s.deps.S3Destinations.DestinationsByID(ctx)
+	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
+	if s.deps.DB.Name() == "sqlite" {
+		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
+	}
 	dtos := make([]types.GlobalProjectBackupPolicy, 0, len(policies))
 	for _, policy := range policies {
-		lastRun, latestErr := s.deps.LatestRun(ctx, "policy_id LIKE ?", seriesID(policy.ID, "%"))
+		lastRun, latestErr := s.deps.LatestRun(ctx, latestRunQuery, seriesID(policy.ID, wildcard))
 		if latestErr != nil {
 			return types.GlobalProjectBackupPolicyCollection{}, latestErr
 		}

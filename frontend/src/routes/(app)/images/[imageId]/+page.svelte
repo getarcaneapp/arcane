@@ -7,11 +7,11 @@
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
 	import { DetailMetaStrip, DetailSection, KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
@@ -61,7 +61,9 @@
 	const queryClient = useQueryClient();
 	const detailQuery = createQuery(() => imageDetailQuery(data.envId, data.imageId));
 	const image = $derived(
-		detailQuery.error instanceof APIError && detailQuery.error.status === 404 ? undefined : (detailQuery.data ?? data.image)
+		detailQuery.error instanceof APIError && detailQuery.error.status === 404
+			? undefined
+			: (detailQuery.data ?? data.image)
 	);
 
 	const currentEnvId = $derived(data.envId);
@@ -73,7 +75,12 @@
 			{ value: 'history', label: m.images_history_title(), icon: LayersIcon },
 			{ value: 'attestations', label: m.images_attestations_title(), icon: InspectIcon },
 			{ value: 'hardened', label: m.docker_hardened_image(), icon: ShieldCheckIcon, visible: !!image?.hardened },
-			{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldCheckIcon, visible: vulnerabilityManagementEnabled }
+			{
+				value: 'vulnerabilities',
+				label: m.vuln_title(),
+				icon: ShieldCheckIcon,
+				visible: vulnerabilityManagementEnabled
+			}
 		],
 		defaultTab: () => 'overview'
 	});
@@ -96,7 +103,7 @@
 	let tagDialogOpen = $state(false);
 	let releaseNotesOpen = $state(false);
 
-	let scanRequest = $state<{ scope: string; time: string } | null>(null);
+	let scanRequest = $state.raw<{ scope: string; time: string } | null>(null);
 	let completionToastScope = $state<string | null>(null);
 
 	const scanQuery = createQuery(() => {
@@ -131,12 +138,16 @@
 				.map((activity) => `${activity.id}:${activity.status}:${activity.updatedAt}:${activity.latestMessage}`)
 				.join('|');
 			if (seen !== undefined && next !== seen) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.vulnerabilities.scanResult(currentEnvId, image?.id ?? '') });
+				void queryClient.invalidateQueries({
+					queryKey: queryKeys.vulnerabilities.scanResult(currentEnvId, image?.id ?? '')
+				});
 			}
 			seen = next;
 		});
 	});
-	const scanReportError = $derived(scanQuery.isError && scanQuery.data ? extractApiErrorMessage(scanQuery.error) : null);
+	const scanReportError = $derived(
+		scanQuery.isError && scanQuery.data ? extractApiErrorMessage(scanQuery.error) : null
+	);
 
 	const scanMutation = createMutation(() => ({
 		mutationFn: ({ imageId, environmentId }: { imageId: string; environmentId: string }) =>
@@ -217,7 +228,7 @@
 				}
 			],
 			confirm: {
-				label: m.common_delete(),
+				label: m.common_remove(),
 				destructive: true,
 				action: async (checkboxStates) => {
 					const force = !!checkboxStates['force'];
@@ -363,7 +374,13 @@
 	});
 </script>
 
-<ResourceDetailLayout backUrl="/images" backLabel={m.images()} environmentId={currentEnvId} title={detailTitle} {actions}>
+<ResourceDetailLayout
+	backUrl="/images"
+	backLabel={m.images()}
+	environmentId={currentEnvId}
+	title={detailTitle}
+	{actions}
+>
 	{#if image}
 		{#snippet kvTile(label: string, value: string, wide = false)}
 			<KeyValueCard {label} class={wide ? 'sm:col-span-2 lg:col-span-3' : undefined} valueTitle={value}>
@@ -393,14 +410,17 @@
 									tag={image.tag}
 									isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
 									onUpdated={() =>
-										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })}
+										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })
+									}
 								/>
 							{/if}
 						</DetailMetaStrip>
 
 						{#if hasPinnedRefs}
 							<div class="space-y-2">
-								<span class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+								<span
+									class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+								>
 									<TagIcon class="size-4" />
 									{m.images_pinned_references()}
 								</span>
@@ -409,7 +429,10 @@
 										<div
 											class="flex max-w-2xl items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/40 p-2.5"
 										>
-											<span class="font-mono text-xs break-all text-foreground select-all" title={m.common_click_to_select()}>
+											<span
+												class="font-mono text-xs break-all text-foreground select-all"
+												title={m.common_click_to_select()}
+											>
 												{pin}
 											</span>
 											<CopyButton text={pin} size="icon" class="size-7 shrink-0" />
@@ -421,7 +444,9 @@
 
 						{#if hasTags}
 							<div class="flex flex-wrap items-center gap-2">
-								<span class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+								<span
+									class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+								>
 									<TagIcon class="size-4" />
 									{m.common_tags()}
 								</span>
@@ -489,15 +514,12 @@
 			</div>
 		</Tabs.Root>
 	{:else}
-		<div class="py-12 text-center">
-			<p class="text-lg font-medium text-muted-foreground">{m.common_not_found_title({ resource: m.images() })}</p>
-			<ArcaneButton
-				action="cancel"
-				customLabel={m.common_back_to({ resource: m.images() })}
-				onclick={() => goto(resolve('/(app)/images'))}
-				class="mt-4"
-			/>
-		</div>
+		<ResourceNotFound
+			resource={m.common_image()}
+			resourceListTitle={m.images()}
+			backHref="/images"
+			onRetry={() => detailQuery.refetch()}
+		/>
 	{/if}
 </ResourceDetailLayout>
 

@@ -8,6 +8,7 @@
 	import SettingsSidebar, { sidebarItem } from '#lib/components/settings/settings-sidebar.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { getSettingsFormContext } from '#lib/hooks/settings-form-context.js';
 	import { NotificationsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -46,9 +47,9 @@
 	type ProviderFormRef = { isValid: () => boolean };
 
 	const providerFormRefs = $state<Partial<Record<NotificationProviderKey, ProviderFormRef>>>({});
-	let savedSettings = $state<NotificationSettingsByProvider>(createNotificationSettingsByProvider());
+	let savedSettings = $state.raw<NotificationSettingsByProvider>(createNotificationSettingsByProvider());
 	let providerValues = $state<NotificationProviderFormState>(createNotificationProviderFormState());
-	let providerBaselines = $state<NotificationProviderFormState>(createNotificationProviderFormState());
+	let providerBaselines = $state.raw<NotificationProviderFormState>(createNotificationProviderFormState());
 	const changedProviders = $derived.by(() =>
 		NOTIFICATION_PROVIDER_KEYS.filter(
 			(provider) => JSON.stringify(providerValues[provider]) !== JSON.stringify(providerBaselines[provider])
@@ -82,7 +83,9 @@
 
 	async function loadSettings() {
 		loadError = null;
-		const result = await tryCatch(queryClient.fetchQuery({ ...notificationSettingsQuery(), staleTime: 0, retry: false }));
+		const result = await tryCatch(
+			queryClient.fetchQuery({ ...notificationSettingsQuery(), staleTime: 0, retry: false })
+		);
 		if (result.error !== null) {
 			loadError = extractApiErrorMessage(result.error);
 			return;
@@ -174,18 +177,32 @@
 	}
 </script>
 
-<Tabs.Root bind:value={providerTab} orientation="vertical" class="flex w-full min-w-0 flex-col gap-6 xl:flex-row xl:items-start">
+<Tabs.Root
+	bind:value={providerTab}
+	orientation="vertical"
+	class="flex w-full min-w-0 flex-col gap-6 xl:flex-row xl:items-start"
+>
 	<SettingsSidebar label={m.notifications_title()}>
 		<Tabs.List class="contents" aria-label={m.notifications_title()}>
-			<Tabs.Trigger value="general" class={sidebarItem} aria-current={providerTab === 'general' ? 'location' : undefined}>
+			<Tabs.Trigger
+				value="general"
+				class={sidebarItem}
+				aria-current={providerTab === 'general' ? 'location' : undefined}
+			>
 				<span class="text-sm font-semibold">{m.common_general()}</span>
 			</Tabs.Trigger>
 			{#each NOTIFICATION_PROVIDER_KEYS as provider (provider)}
-				<Tabs.Trigger value={provider} class={sidebarItem} aria-current={providerTab === provider ? 'location' : undefined}>
+				<Tabs.Trigger
+					value={provider}
+					class={sidebarItem}
+					aria-current={providerTab === provider ? 'location' : undefined}
+				>
 					<span class="text-sm font-semibold">{getNotificationProviderDefinition(provider).label()}</span>
-					{#if isLoaded && providerValues[provider].enabled}<span class="text-xs text-muted-foreground">
+					{#if isLoaded && providerValues[provider].enabled}
+						<span class="text-xs text-muted-foreground">
 							{m.common_enabled()}
-						</span>{/if}
+						</span>
+					{/if}
 				</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
@@ -210,9 +227,11 @@
 							bind:values={providerValues[provider]}
 							{disabled}
 							{isTesting}
-							hasExistingCredentials={provider === 'matrix'
-								? hasSavedCredential(savedSettings.matrix, 'password')
-								: savedSettings[provider] !== null}
+							hasExistingCredentials={
+								provider === 'matrix'
+									? hasSavedCredential(savedSettings.matrix, 'password')
+									: savedSettings[provider] !== null
+							}
 							hasExistingPassword={hasSavedCredential(savedSettings[provider], 'password')}
 							hasExistingToken={provider === 'signal' && hasSavedCredential(savedSettings.signal, 'token')}
 							onTest={canTestNotifications ? (testType) => testNotification(provider, testType) : undefined}
@@ -224,17 +243,19 @@
 	</div>
 </Tabs.Root>
 
-<Dialog.Root bind:open={showUnsavedDialog}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>{m.notifications_unsaved_changes_title()}</Dialog.Title>
-			<Dialog.Description>
-				{m.notifications_unsaved_changes_description()}
-			</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Footer>
-			<ArcaneButton action="cancel" onclick={() => (showUnsavedDialog = false)} />
-			<ArcaneButton action="confirm" onclick={handleSaveAndTest} customLabel={m.notifications_unsaved_changes_save_and_test()} />
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<ResponsiveDialog.Root
+	bind:open={showUnsavedDialog}
+	title={m.notifications_unsaved_changes_title()}
+	contentClass="sm:max-w-lg"
+>
+	<Dialog.Description>{m.notifications_unsaved_changes_description()}</Dialog.Description>
+
+	{#snippet footer()}
+		<ArcaneButton action="cancel" onclick={() => (showUnsavedDialog = false)} />
+		<ArcaneButton
+			action="confirm"
+			onclick={handleSaveAndTest}
+			customLabel={m.notifications_unsaved_changes_save_and_test()}
+		/>
+	{/snippet}
+</ResponsiveDialog.Root>

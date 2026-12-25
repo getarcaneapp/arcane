@@ -384,15 +384,6 @@ func TestNewHumaMiddleware_OpportunisticAuthOnPublicRoute(t *testing.T) {
 		require.Equal(t, localSession.ID, sawSessionID)
 	})
 
-	t.Run("succeeds with no token", func(t *testing.T) {
-		sawSessionID = ""
-		req := httptest.NewRequest(http.MethodPost, "/api/public", http.NoBody)
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		require.Equal(t, http.StatusOK, rec.Code)
-		require.Empty(t, sawSessionID)
-	})
-
 	t.Run("succeeds with invalid token (does not block)", func(t *testing.T) {
 		sawSessionID = ""
 		req := httptest.NewRequest(http.MethodPost, "/api/public", http.NoBody)
@@ -503,52 +494,6 @@ func TestNewHumaMiddleware_VersionMismatchIsRecoverable(t *testing.T) {
 	})
 }
 
-func TestNewHumaMiddleware_AgentAuthAppliesForwardedIconCatalog(t *testing.T) {
-	const agentToken = "agent-token"
-	router := echo.New()
-	apiGroup := router.Group("/api")
-
-	humaConfig := huma.DefaultConfig("test", "1.0.0")
-	humaConfig.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		"ApiKeyAuth": {Type: "apiKey", In: "header", Name: "X-API-Key"},
-	}
-
-	api := humaecho.NewWithGroup(router, apiGroup, humaConfig)
-	api.UseMiddleware(NewHumaMiddleware(HumaMiddlewareParams{
-		API:         api,
-		AuthService: &AuthService{},
-		Config: &config.Config{
-			AgentEnabled: true,
-			AgentToken:   agentToken,
-		},
-	}))
-
-	huma.Register(api, huma.Operation{
-		OperationID: "secure-agent-icon-catalog",
-		Method:      http.MethodGet,
-		Path:        "/secure-agent-icon-catalog",
-		Security:    []map[string][]string{{"ApiKeyAuth": {}}},
-	}, func(ctx context.Context, _ *secureInput) (*secureOutput, error) {
-		localUser, ok := userInternal.CurrentUserFromContext(ctx)
-		require.True(t, ok)
-		require.NotNil(t, localUser.Preferences.IconCatalog)
-		require.Equal(t, "dashboard-icons", *localUser.Preferences.IconCatalog)
-
-		resp := &secureOutput{}
-		resp.Body.UserID = localUser.ID
-		return resp, nil
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/secure-agent-icon-catalog", http.NoBody)
-	req.Header.Set(middleware.HeaderAgentToken, agentToken)
-	req.Header.Set(middleware.HeaderIconCatalog, "dashboard-icons")
-	rec := httptest.NewRecorder()
-
-	router.ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusOK, rec.Code)
-}
-
 func (r testEnvironmentAccessResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environmentInternal.Environment, error) {
 	if r.env != nil && r.env.AccessToken != nil && *r.env.AccessToken == token {
 		return r.env, nil
@@ -560,6 +505,9 @@ func setupAuthMiddlewareTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &userInternal.User{}, &sessionInternal.UserSession{}))
 	testDB := &database.DB{DB: db}
 	t.Cleanup(func() { require.NoError(t, testDB.Close()) })

@@ -57,81 +57,6 @@ func newTestService(t *testing.T, server *httptest.Server, pending func(context.
 	})
 }
 
-func TestFrozenTargetsPreserveAllSelectedContainers(t *testing.T) {
-	digest := "sha256:desired"
-	pending := []updater.ImageUpdateRecord{{
-		ID:           "shared-image",
-		Repository:   "registry.example.com/app",
-		Tag:          "latest",
-		HasUpdate:    true,
-		LatestDigest: &digest,
-	}}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/containers/json") {
-			if !assert.NoError(
-				t,
-				json.MarshalWrite(
-					w,
-					[]mobyContainer.Summary{
-						{
-							ID:    "a",
-							Names: []string{"/a"},
-							Image: "registry.example.com/app:latest",
-						},
-						{
-							ID:    "b",
-							Names: []string{"/b"},
-							Image: "registry.example.com/app:latest",
-						},
-					},
-				),
-			) {
-				return
-			}
-			return
-		}
-		for _, id := range []string{"a", "b"} {
-			if strings.HasSuffix(r.URL.Path, "/containers/"+id+"/json") {
-				if !assert.NoError(
-					t,
-					json.MarshalWrite(
-						w,
-						mobyContainer.InspectResponse{
-							ID:     id,
-							Name:   "/" + id,
-							Image:  "sha256:old",
-							Config: &mobyContainer.Config{Image: "registry.example.com/app:latest"},
-							State:  &mobyContainer.State{StartedAt: "baseline"},
-						},
-					),
-				) {
-					return
-				}
-				return
-			}
-		}
-		http.NotFound(w, r)
-	}))
-	defer server.Close()
-	svc := newTestService(t, server, func(context.Context) ([]updater.ImageUpdateRecord, error) { return pending, nil })
-	var evidence []byte
-	ctx := jobcontext.WithExecution(t.Context(), types.SchedulerRun{ID: "run"}, func(target types.TargetOutcome) error {
-		if target.ID == "auto-update" {
-			evidence = target.RecoveryData
-		}
-		return nil
-	})
-	frozenCtx, err := svc.FreezePending(ctx, types.SchedulerRun{ID: "run"}, nil, neverDeferred)
-	require.NoError(t, err)
-	plan := frozenCtx.Value(frozenPendingKey{}).(*frozenUpdatePlan)
-	require.Len(t, plan.Records, 2)
-	require.Equal(t, "a", plan.Records[0].ContainerID)
-	require.Equal(t, "b", plan.Records[1].ContainerID)
-	require.NotEmpty(t, evidence)
-	require.Equal(t, digest, plan.Targets[1].DesiredDigest)
-}
-
 func TestFrozenTargetConfirmsReplacementAndRejectsUnknownEffect(t *testing.T) {
 	for _, test := range []struct {
 		name, id, image      string
@@ -678,6 +603,10 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{

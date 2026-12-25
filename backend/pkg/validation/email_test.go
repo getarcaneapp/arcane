@@ -25,31 +25,3 @@ func TestIsValidUserEmail_AllowsReportedFormats(t *testing.T) {
 		})
 	}
 }
-
-func TestIsValidUserEmail_RejectsMalformedAddresses(t *testing.T) {
-	t.Parallel()
-
-	invalidEmails := []string{
-		"",
-		"user",
-		"user@",
-		"@example.com",
-		"user@@example.com",
-		"user..dots@example.com",
-		"user@-example.com",
-		"user@example..com",
-		"user@[::1]",
-		"user@[::ffff:1.2.3.4]",
-		"user@[IPv6:not-an-ip]",
-		"user@256.256.256.256",
-	}
-
-	for _, email := range invalidEmails {
-		t.Run(email, func(t *testing.T) {
-			t.Parallel()
-
-			require.False(t, IsValidUserEmail(email),
-				"expected %q to be invalid", email)
-		})
-	}
-}

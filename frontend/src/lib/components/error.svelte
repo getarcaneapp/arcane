@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
@@ -78,7 +77,7 @@
 		<Empty.Content>
 			<div class="flex flex-col gap-3">
 				{#if showButton}
-					<ArcaneButton action="base" customLabel={actionLabel} onclick={() => goto(actionHref)} />
+					<ArcaneButton action="base" customLabel={actionLabel} href={actionHref} />
 				{/if}
 			</div>
 		</Empty.Content>

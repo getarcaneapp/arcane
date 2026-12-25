@@ -895,20 +895,34 @@ func (s *TemplateService) FetchTemplateContent(ctx context.Context, template *Co
 	))
 	defer func() { logging.EndSpan(span, err) }()
 
-	composeBody, err := s.FetchRaw(ctx, remoteURL)
-	if err != nil {
+	var (
+		composeBody, envBody []byte
+		envErr               error
+	)
+	envURL := kit.FromPtr(template.Metadata.EnvURL)
+	g, groupCtx := errgroup.WithContext(ctx)
+	g.Go(func() (workerErr error) {
+		defer concurrency.RecoverToError(&workerErr, "template compose fetch")
+
+		composeBody, workerErr = s.FetchRaw(groupCtx, remoteURL)
+		return workerErr
+	})
+	if envURL != "" {
+		g.Go(func() error {
+			defer concurrency.RecoverToError(&envErr, "template env fetch")
+
+			envBody, envErr = s.FetchRaw(groupCtx, envURL)
+			return nil
+		})
+	}
+	if err = g.Wait(); err != nil {
 		return "", "", fmt.Errorf("failed to fetch compose content from %s: %w", remoteURL, err)
 	}
-
-	if envURL := kit.FromPtr(template.Metadata.EnvURL); envURL != "" {
-		envBody, envErr := s.FetchRaw(ctx, envURL)
-		if envErr != nil {
-			slog.WarnContext(ctx, "failed to fetch env content", "url", envURL, "error", envErr)
-		}
-		envContent = string(envBody)
+	if envErr != nil {
+		slog.WarnContext(ctx, "failed to fetch env content", "url", envURL, "error", envErr)
 	}
 
-	return string(composeBody), envContent, nil
+	return string(composeBody), string(envBody), nil
 }
 
 func (s *TemplateService) newSafeRequest(ctx context.Context, method, rawURL string) (*http.Client, *http.Request, error) {

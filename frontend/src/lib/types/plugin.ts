@@ -23,12 +23,15 @@ export interface PluginInfo {
 	unsupportedPlatform?: string;
 	activities?: Record<string, string>;
 	hooks?: Record<string, string>;
+	hookOptions?: Record<string, { timeoutSeconds?: number; body?: boolean }>;
 	form?: PluginForm;
 	id: string;
 	distributed: boolean;
 	registryUrl?: string;
 	sha256?: string;
 	roleNames: string[];
+	publicRoutes: string[];
+	approvedRoutes: string[];
 	backgroundChoices: string[];
 	backgroundPermissions?: string[];
 	name: string;
@@ -42,6 +45,7 @@ export interface PluginInfo {
 	available: boolean;
 	frontend: boolean;
 	worker?: boolean;
+	http?: boolean;
 }
 
 export type PluginEnvironment = EnvironmentRef & { form: PluginForm | undefined };

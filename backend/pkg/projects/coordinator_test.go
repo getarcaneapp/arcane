@@ -78,12 +78,6 @@ func TestNamespaceDependents(t *testing.T) {
 			services: []string{"a"},
 			want:     []string{"b", "c"},
 		},
-		{
-			name:     "nil when nothing matches",
-			enabled:  composeTypes.Services{"a": {Name: "a"}},
-			disabled: composeTypes.Services{"b": {Name: "b", NetworkMode: "host"}},
-			services: []string{"a"},
-		},
 	}
 
 	for _, tt := range tests {

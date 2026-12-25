@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -254,7 +255,7 @@ func (h *JobSchedulesHandler) acknowledgeRun(ctx context.Context, environmentID,
 
 func (h *JobSchedulesHandler) restartWorker(ctx context.Context, input *JobActionInput) (*RunJobOutput, error) {
 	if input.ID != "0" {
-		result, err := h.proxyRemoteJSON.JSON[types.JobRunResponse](ctx, input.ID, http.MethodPost, "/api/agents/0/jobs/"+input.JobID+"?action=restart", nil)
+		result, err := h.proxyRemoteJSON.JSON[types.JobRunResponse](ctx, input.ID, http.MethodPost, "/api/agents/0/jobs/"+url.PathEscape(input.JobID)+"?action=restart", nil)
 		if err != nil {
 			return nil, err
 		}

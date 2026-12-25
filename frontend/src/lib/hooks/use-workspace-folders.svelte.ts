@@ -35,7 +35,7 @@ export function useWorkspaceFolders<TQueryKey extends QueryKey>({
 }: UseWorkspaceFoldersOptions<TQueryKey>) {
 	const queryClient = useQueryClient();
 	const scope = $derived(hashKey(folderQuery('').queryKey));
-	let opened = $state({ scope: '', paths: [''] });
+	let opened = $state.raw({ scope: '', paths: [''] });
 	const paths = $derived(opened.scope === scope ? opened.paths : ['']);
 	const queries = createQueries(() => ({
 		queries: paths.map((path) => ({ ...folderQuery(path), enabled: enabled() }))
@@ -84,14 +84,21 @@ export function useWorkspaceFolders<TQueryKey extends QueryKey>({
 		async load(relativePath: string): Promise<boolean> {
 			if (!enabled()) return false;
 			const serverPath = changes ? workspaceFileServerPath(changes(), relativePath) : relativePath;
-			if (serverPath === null || (serverPath && !files.some((file) => file.relativePath === serverPath && file.isDirectory)))
+			if (
+				serverPath === null ||
+				(serverPath && !files.some((file) => file.relativePath === serverPath && file.isDirectory))
+			)
 				return true;
 			const requestedScope = scope;
 			setPaths([...paths, serverPath]);
-			const result = await tryCatch(queryClient.ensureQueryData({ ...folderQuery(serverPath), revalidateIfStale: true }));
+			const result = await tryCatch(
+				queryClient.ensureQueryData({ ...folderQuery(serverPath), revalidateIfStale: true })
+			);
 			if (requestedScope !== scope) return false;
 			if (result.error !== null) {
-				toast.error(m.common_load_failed({ resource: relativePath }), { description: extractApiErrorMessage(result.error) });
+				toast.error(m.common_load_failed({ resource: relativePath }), {
+					description: extractApiErrorMessage(result.error)
+				});
 				return false;
 			}
 			await tick();

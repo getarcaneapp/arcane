@@ -318,6 +318,9 @@ func (m *dockerProjectVolumeRenameMigration) rollbackCreatedTargetsPreserving(ct
 }
 
 func EnsureRenameTargetAbsent(ctx context.Context, dockerClient *mobyClient.Client, newName string) error {
+	if common.HasDotSegment(newName) {
+		return common.Classify(common.ErrBadRequest, common.ErrDotSegmentReference)
+	}
 	_, err := dockerClient.VolumeInspect(ctx, newName, mobyClient.VolumeInspectOptions{})
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {

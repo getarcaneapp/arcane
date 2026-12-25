@@ -48,20 +48,37 @@ func (s *Service) request(ctx context.Context, id string, input plugin.Request, 
 			return map[string]any{"status": 200, "body": nil}
 		}
 	}
-	op := s.api.ByID[input.Operation]
-	if perm, actions := ActionPermissions(op); input.Operation == "syncEnvironment" || (perm == "" && len(actions) == 0) {
-		return failure(403, "operation unavailable to plugins")
-	}
-	for code, res := range op.Responses {
-		if strings.HasPrefix(code, "2") && len(res.Content) > 0 && res.Content["application/json"] == nil {
-			return failure(415, "only JSON responses are supported")
+	if op := s.api.ByID[input.Operation]; op != nil {
+		for code, res := range op.Responses {
+			if strings.HasPrefix(code, "2") && len(res.Content) > 0 && res.Content["application/json"] == nil {
+				return failure(415, "only JSON responses are supported, use web.Open")
+			}
 		}
 	}
+	req, problem := s.operationRequest(ctx, input)
+	if problem != nil {
+		return problem
+	}
+	writer := &httpx.BoundedResponseWriter{Headers: make(http.Header), Limit: 1 << 20}
+	s.api.Adapter().ServeHTTP(writer, req)
+	var payload any
+	if writer.Overflow || (writer.Body.Len() > 0 && json.Unmarshal(writer.Body.Bytes(), &payload) != nil) {
+		return failure(502, "expected a JSON response up to 1 MiB, use web.Open for others")
+	}
+	return map[string]any{"status": cmp.Or(writer.Status, http.StatusOK), "body": payload}
+}
+
+// operationRequest builds an in-process request that carries the grants in ctx.
+func (s *Service) operationRequest(ctx context.Context, input plugin.Request) (*http.Request, map[string]any) {
+	op := s.api.ByID[input.Operation]
+	if perm, actions := ActionPermissions(op); input.Operation == "syncEnvironment" || (perm == "" && len(actions) == 0) {
+		return nil, failure(403, "operation unavailable to plugins")
+	}
 	if op.RequestBody != nil && len(op.RequestBody.Content) > 0 && op.RequestBody.Content["application/json"] == nil {
-		return failure(415, "only JSON bodies are supported")
+		return nil, failure(415, "only JSON bodies are supported")
 	}
 	if !s.manager && !strings.HasPrefix(op.Path, "/agents/{id}/") {
-		return failure(403, "manager operation unavailable on an agent")
+		return nil, failure(403, "manager operation unavailable on an agent")
 	}
 	parts := strings.Split(op.Path, "/")
 	for i, part := range parts {
@@ -73,7 +90,7 @@ func (s *Service) request(ctx context.Context, id string, input plugin.Request, 
 			value = types.LocalDockerEnvironmentID
 		}
 		if value == "" || value == "." || value == ".." || strings.ContainsAny(value, "/\\%\x00") {
-			return failure(400, "invalid path parameter "+part)
+			return nil, failure(400, "invalid path parameter "+part)
 		}
 		parts[i] = url.PathEscape(value)
 	}
@@ -84,23 +101,17 @@ func (s *Service) request(ctx context.Context, id string, input plugin.Request, 
 	var body bytes.Buffer
 	if input.Body != nil {
 		if err := json.MarshalWrite(&body, input.Body); err != nil {
-			return failure(400, "invalid operation body")
+			return nil, failure(400, "invalid operation body")
 		}
 	}
 	ctx = context.WithValue(ctx, middleware.ContextKeyPluginOperation, input.Operation)
 	req, err := http.NewRequestWithContext(ctx, op.Method, "/api"+strings.Join(parts, "/")+"?"+query.Encode(), &body)
 	if err != nil {
-		return failure(400, "invalid operation")
+		return nil, failure(400, "invalid operation")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	writer := &httpx.BoundedResponseWriter{Headers: make(http.Header), Limit: 1 << 20}
-	s.api.Adapter().ServeHTTP(writer, req)
-	var payload any
-	if writer.Overflow || (writer.Body.Len() > 0 && json.Unmarshal(writer.Body.Bytes(), &payload) != nil) {
-		return failure(502, "expected a JSON response up to 1 MiB")
-	}
-	return map[string]any{"status": cmp.Or(writer.Status, http.StatusOK), "body": payload}
+	return req, nil
 }
 
 func (s *Service) storage(ctx context.Context, id string, input plugin.Request) map[string]any {

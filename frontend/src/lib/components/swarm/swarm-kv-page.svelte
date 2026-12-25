@@ -42,7 +42,7 @@
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => initialRequestOptions));
 	let isSheetOpen = $state(false);
 	let sheetSession = $state(0);
-	let itemToEdit = $state<SwarmKvSummary | null>(null);
+	let itemToEdit = $state.raw<SwarmKvSummary | null>(null);
 	let sheetEnvironmentId = $state('');
 
 	const itemsQuery = createQuery(() =>
@@ -85,7 +85,8 @@
 			create: {
 				allowed: swarm.managers.some((env) => hasPermission(resource.permissions.create, env.id)),
 				label: resource.createLabel(),
-				onclick: () => openSheet(null, destinationEnvironmentId(sheetEnvironmentId, resource.permissions.create, swarm.managers))
+				onclick: () =>
+					openSheet(null, destinationEnvironmentId(sheetEnvironmentId, resource.permissions.create, swarm.managers))
 			},
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,
@@ -103,7 +104,7 @@
 	]);
 </script>
 
-<ResourcePageLayout title={resource.title()} subtitle={resource.subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={resource.title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		<SwarmKvTable
 			{resource}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -37,6 +38,8 @@ var (
 		"/etc/ssl/cert.pem",
 	}
 	defaultCertDirs = []string{"/etc/ssl/certs", "/etc/pki/tls/certs"}
+
+	trustBundleMu sync.Mutex
 )
 
 func trustBundle(ctx context.Context) []byte {
@@ -103,6 +106,8 @@ func TrustMounts(ctx context.Context, dockerClient *mobyClient.Client, directory
 	if err != nil {
 		return nil, fmt.Errorf("failed to write CA certificates for Rustic container: %w", err)
 	}
+	trustBundleMu.Lock()
+	defer trustBundleMu.Unlock()
 	if current, readErr := (acfs.Host{}).ReadFile(ctx, bundlePath); readErr != nil || !bytes.Equal(current, bundle) {
 		if err = (acfs.Host{}).MkdirAll(ctx, filepath.Dir(bundlePath), fs.DirPerm); err != nil {
 			return nil, fmt.Errorf("failed to write CA certificates for Rustic container: %w", err)

@@ -4,12 +4,17 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import {
+		backupRunCardFields,
+		backupRunColumns,
+		backupRunMobileFields
+	} from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import {
 		UniversalMobileCard,
 		type BulkAction,
@@ -47,9 +52,12 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { s3DestinationAllQuery } from '#lib/query/backups.js';
-	import { projectBackupListQuery, projectBackupOptionsQuery, projectBackupPoliciesQuery } from '#lib/query/projects.js';
+	import {
+		projectBackupListQuery,
+		projectBackupOptionsQuery,
+		projectBackupPoliciesQuery
+	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { activityService } from '#lib/services/activity-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import type { S3Destination, SystemBackupDestination } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
@@ -81,14 +89,15 @@
 		projectId,
 		environmentId,
 		running,
-		onRestored
+		restoreRunning,
+		onRestoreStarted
 	}: {
 		projectId: string;
 		environmentId: string;
 		// Whether the project runs decides if the restore stops it and offers to deploy it again.
 		running: boolean;
-		// Reload after a restore. The files flag indicates whether project files were restored.
-		onRestored?: (restored: { files: boolean; succeeded: boolean }) => Promise<unknown>;
+		restoreRunning: boolean;
+		onRestoreStarted: (activityId: string | undefined, files: boolean) => void;
 	} = $props();
 
 	const canBackup = $derived(hasPermission('projects:backup', environmentId));
@@ -100,13 +109,13 @@
 	// Destinations are a global resource; an environment-scoped grant does not cover them.
 	const canListS3Destinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
 
-	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 10 } });
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 10 } });
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	let dialogOpen = $state(false);
-	let options = $state<ProjectExportOptions | null>(null);
+	let options = $state.raw<ProjectExportOptions | null>(null);
 	let optionsError = $state<string | null>(null);
-	let checkedOverrides = $state<Record<string, boolean>>({});
+	let checkedOverrides = $state.raw<Record<string, boolean>>({});
 	let stopContainers = $state(true);
 	let destination = $state<SystemBackupDestination>('local');
 	let s3DestinationId = $state('');
@@ -114,9 +123,9 @@
 
 	let restoreOpen = $state(false);
 	let restoreAsNewOpen = $state(false);
-	let restoreItem = $state<ProjectBackup | null>(null);
+	let restoreItem = $state.raw<ProjectBackup | null>(null);
 	let restoreFiles = $state(true);
-	let restoreOverrides = $state<Record<string, boolean>>({});
+	let restoreOverrides = $state.raw<Record<string, boolean>>({});
 	let redeploy = $state(true);
 	let restoring = $state(false);
 
@@ -124,13 +133,15 @@
 	let scheduleSession = $state(0);
 	let editingPolicyId = $state<string | undefined>();
 	// The edited policy's volumes; undefined follows the volumes a manual backup includes by default.
-	let scheduleBaseVolumes = $state<string[] | undefined>();
-	let scheduleOverrides = $state<Record<string, boolean>>({});
+	let scheduleBaseVolumes = $state.raw<string[] | undefined>();
+	let scheduleOverrides = $state.raw<Record<string, boolean>>({});
 	const scheduleOptionsQuery = createQuery(() => ({
 		...projectBackupOptionsQuery(environmentId, projectId),
 		enabled: scheduleOpen
 	}));
-	const scheduleFollowsProject = $derived(scheduleBaseVolumes === undefined && Object.keys(scheduleOverrides).length === 0);
+	const scheduleFollowsProject = $derived(
+		scheduleBaseVolumes === undefined && Object.keys(scheduleOverrides).length === 0
+	);
 	const policiesQuery = createQuery(() => projectBackupPoliciesQuery(environmentId, projectId));
 	const policies = $derived<ProjectBackupPolicy[]>(policiesQuery.data?.policies ?? []);
 	// Saving sends the whole list, so schedules are only edited once the current list has loaded.
@@ -144,7 +155,9 @@
 		external: m.external_volume_not_backed_up()
 	};
 	const selectedVolumes = $derived(
-		(options?.volumes ?? []).filter((volume) => backupSelectable(volume) && (checkedOverrides[volume.key] ?? volume.included))
+		(options?.volumes ?? []).filter(
+			(volume) => backupSelectable(volume) && (checkedOverrides[volume.key] ?? volume.included)
+		)
 	);
 	const needsS3Destination = $derived(destination !== 'local');
 	const restoreVolumes = $derived(restorableVolumes(restoreItem?.volumes ?? []));
@@ -195,42 +208,18 @@
 		() => 'global-project-backups'
 	);
 
-	const restoreActivity = useBackupActivity(
-		() => environmentId,
-		(activity) => activity.metadata?.['action'] === 'restore_project_backup' && activity.resourceId === projectId,
-		invalidateBackups,
-		() => `project-restore:${projectId}`
-	);
-
-	// Plain variables, so the effect only reads state: it notices a restore that was running and no longer is. Only a
-	// restore started here is known to have restored the project files.
-	let restoreWasRunning = false;
-	let restoringFiles = false;
-	let restoreActivityId: string | undefined;
-	$effect(() => {
-		const restoring = restoreActivity.activeIds.length > 0;
-		if (restoreWasRunning && !restoring) {
-			void finishRestore(restoreActivityId, restoringFiles);
-			restoringFiles = false;
-		}
-		if (restoring) restoreActivityId = restoreActivity.activeIds[0];
-		restoreWasRunning = restoring;
-	});
-
-	async function finishRestore(activityId: string | undefined, files: boolean) {
-		const result =
-			activityId && canReadActivities ? await tryCatch(activityService.getActivity(activityId, environmentId, 1)) : undefined;
-		await onRestored?.({ files, succeeded: result?.data?.activity.status === 'success' });
-	}
-
 	const s3DestinationsQuery = createQuery(() => ({
 		...s3DestinationAllQuery(),
 		enabled: canBackup && canListS3Destinations,
 		retry: false,
 		refetchOnWindowFocus: false
 	}));
-	const s3Destinations = $derived<S3Destination[]>(canBackup && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []);
-	const s3DestinationsError = $derived(s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null);
+	const s3Destinations = $derived<S3Destination[]>(
+		canBackup && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
+	);
+	const s3DestinationsError = $derived(
+		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	);
 
 	async function openDialog() {
 		dialogOpen = true;
@@ -269,7 +258,10 @@
 			onSuccess: (data) => {
 				dialogOpen = false;
 				backupActivity.accepted(data.activityId);
-				toast.success(m.backups_started(), canReadActivities ? activityToastOptions(data.activityId, false) : undefined);
+				toast.success(
+					m.backups_started(),
+					canReadActivities ? activityToastOptions(data.activityId, false) : undefined
+				);
 				void invalidateBackups();
 			}
 		});
@@ -296,7 +288,7 @@
 		});
 	}
 
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $state.raw<string[]>([]);
 	let deletingSelected = $state(false);
 
 	function handleDeleteSelected(ids: string[]) {
@@ -359,10 +351,12 @@
 			setLoadingState: (value) => (restoring = value),
 			onSuccess: (data) => {
 				restoreOpen = false;
-				restoringFiles = restoreFiles;
 				// Only activities say when a restore ends; without them the server still refuses a second one.
-				restoreActivity.accepted(canTrackActivities ? data.activityId : undefined);
-				toast.success(m.restore_started(), canReadActivities ? activityToastOptions(data.activityId, false) : undefined);
+				onRestoreStarted(canTrackActivities ? data.activityId : undefined, restoreFiles);
+				toast.success(
+					m.restore_started(),
+					canReadActivities ? activityToastOptions(data.activityId, false) : undefined
+				);
 			}
 		});
 	}
@@ -447,10 +441,7 @@
 	{#if canBackup || canRestore || canRestoreAsNew}
 		<RowActionsMenu openMenuLabel={m.actions_for_name({ name: formatDateTimeShort(item.createdAt) })}>
 			{#if canRestore}
-				<DropdownMenu.Item
-					disabled={item.status !== 'succeeded' || restoreActivity.activeIds.length > 0}
-					onclick={() => openRestore(item)}
-				>
+				<DropdownMenu.Item disabled={item.status !== 'succeeded' || restoreRunning} onclick={() => openRestore(item)}>
 					<RestartIcon class="size-4" />
 					{m.volumes_backups_restore()}
 				</DropdownMenu.Item>
@@ -462,10 +453,11 @@
 				</DropdownMenu.Item>
 			{/if}
 			{#if canBackup}
-				<DropdownMenu.Item variant="destructive" disabled={item.status === 'running'} onclick={() => handleDelete(item)}>
-					<TrashIcon class="size-4" />
-					{m.common_remove()}
-				</DropdownMenu.Item>
+				<RemoveMenuItem
+					onclick={() => handleDelete(item)}
+					disabled={item.status === 'running'}
+					withSeparator={canRestore || (canRestoreAsNew && item.files)}
+				/>
 			{/if}
 		</RowActionsMenu>
 	{/if}
@@ -519,7 +511,11 @@
 {/snippet}
 
 {#snippet BackupsEmptyState()}
-	<EmptyState icon={BackupIcon} title={m.system_backups_empty_title()} description={m.project_backups_empty_description()} />
+	<EmptyState
+		icon={BackupIcon}
+		title={m.system_backups_empty_title()}
+		description={m.project_backups_empty_description()}
+	/>
 {/snippet}
 
 <div class="min-w-0 space-y-4" data-testid="project-backups-panel">
@@ -547,7 +543,6 @@
 			{#if canBackup}
 				<ArcaneButton
 					action="create"
-					size="sm"
 					customLabel={m.volume_backup_add_schedule()}
 					icon={AddIcon}
 					disabled={!policiesLoaded}
@@ -726,7 +721,8 @@
 				queryClient.setQueryData(projectBackupPoliciesQuery(environmentId, projectId).queryKey, (current) => ({
 					s3Available: current?.s3Available ?? false,
 					policies: saved
-				}))}
+				}))
+			}
 		/>
 	{/key}
 {/if}

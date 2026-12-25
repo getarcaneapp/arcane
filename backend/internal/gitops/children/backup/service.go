@@ -313,7 +313,7 @@ func (s *Service) branchContainsLastSync(ctx context.Context, current *projectIn
 		return true, nil
 	}
 
-	checkout, err := s.repoService.CheckoutForWrite(checkCtx, current.Repository.URL, branch, authConfig)
+	checkout, err := s.repoService.CheckoutForWrite(checkCtx, current.Repository.URL, branch, authConfig, 0)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to clone target branch for history check", "syncId", current.ID, "branch", branch, "error", err)
 		return false, classifyBranchCheckError(checkCtx, branch, err)
@@ -456,7 +456,7 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (plan *PullPlan, er
 	if err != nil {
 		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureAuth, "Failed to get authentication config", err, false)
 	}
-	checkout, err := s.repoService.CheckoutForWrite(ctx, req.Sync.Repository.URL, req.Sync.Branch, authConfig)
+	checkout, err := s.repoService.CheckoutForWrite(ctx, req.Sync.Repository.URL, req.Sync.Branch, authConfig, 1)
 	if err != nil {
 		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, backupFailureReason(err), "Failed to prepare repository checkout", err, false)
 	}
@@ -667,7 +667,7 @@ func (
 	checkout := kit.FromPtr(opts.Plan).Checkout
 	if checkout == nil {
 		var err error
-		checkout, err = s.repoService.CheckoutForWrite(ctx, localSync.Repository.URL, localSync.Branch, authConfig)
+		checkout, err = s.repoService.CheckoutForWrite(ctx, localSync.Repository.URL, localSync.Branch, authConfig, 1)
 		if err != nil {
 			return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to prepare repository checkout", err, false)
 		}
@@ -924,7 +924,7 @@ func (s *Service) Preview(previewCtx context.Context, syncRecord *projectInterna
 	if err != nil {
 		return nil, err
 	}
-	checkout, err := s.repoService.CheckoutForWrite(previewCtx, syncRecord.Repository.URL, syncRecord.Branch, authConfig)
+	checkout, err := s.repoService.CheckoutForWrite(previewCtx, syncRecord.Repository.URL, syncRecord.Branch, authConfig, 1)
 	if err != nil {
 		return nil, fmt.Errorf("failed to clone repository: %w", err)
 	}
@@ -1151,7 +1151,7 @@ func (s *Service) cloneBackupBranch(ctx context.Context, syncRecord *projectInte
 	if err != nil {
 		return "", func() {}, err
 	}
-	checkout, err := s.repoService.CheckoutForWrite(ctx, syncRecord.Repository.URL, syncRecord.Branch, authConfig)
+	checkout, err := s.repoService.CheckoutForWrite(ctx, syncRecord.Repository.URL, syncRecord.Branch, authConfig, 0)
 	if err != nil {
 		return "", func() {}, fmt.Errorf("failed to clone repository: %w", err)
 	}

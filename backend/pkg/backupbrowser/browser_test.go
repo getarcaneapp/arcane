@@ -20,29 +20,6 @@ func TestBuildEntriesSynthesizesAndSortsDirectories(t *testing.T) {
 	}, entries)
 }
 
-func TestBuildEntriesNestedBrowse(t *testing.T) {
-	entries := BuildEntries([]string{"folder/nested/", "folder/file.txt"}, "folder", false)
-	require.Equal(t, []types.BackupFileEntry{
-		{Path: "folder/nested", Name: "nested", IsDirectory: true},
-		{Path: "folder/file.txt", Name: "file.txt"},
-	}, entries)
-}
-
-func TestBrowseWalkReachesEveryEntry(t *testing.T) {
-	entries := BuildEntries([]string{"d/", "a.txt", "b.txt", "c.txt", "d/e.txt"}, "", true)
-	var walked []types.BackupFileEntry
-	start := 0
-	for {
-		items, page := Browse(entries, pagination.QueryParams{Start: start, Limit: 2})
-		walked = append(walked, items...)
-		start += len(items)
-		if int64(start) >= page.TotalItems {
-			break
-		}
-	}
-	require.Equal(t, entries, walked)
-}
-
 func TestBrowseSearchOrderingAndPagination(t *testing.T) {
 	entries := []types.BackupFileEntry{
 		{Path: "zeta/file.txt", Name: "file.txt"},

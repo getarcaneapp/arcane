@@ -1,16 +1,17 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { PersistedState } from 'runed';
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import PluginStore from '#lib/components/plugins/plugin-store.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
@@ -18,12 +19,10 @@
 	import {
 		ArrowDownIcon,
 		ArrowRightIcon,
-		CloseIcon,
 		DownloadIcon,
 		RegistryIcon,
 		ShieldAlertIcon,
-		LayersIcon,
-		TrashIcon
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -53,7 +52,9 @@
 	let adding = $state(false);
 	let selectedPlugin = $state('');
 	const plugins = $derived.by(() => {
-		const installed = data.values.flatMap(({ environment, data: list }) => list.map((plugin) => ({ environment, plugin })));
+		const installed = data.values.flatMap(({ environment, data: list }) =>
+			list.map((plugin) => ({ environment, plugin }))
+		);
 		return [...new Set(installed.map(({ plugin }) => plugin.id))].map((id) => {
 			const copies = installed.filter(({ plugin }) => plugin.id === id);
 			const manager = copies.find(({ environment }) => environment.id === '0')?.plugin;
@@ -89,7 +90,7 @@
 				client.invalidateQueries({ queryKey })
 			)
 		);
-		await invalidateAll();
+		await refreshAll();
 	}
 
 	function uninstall(plugin: PluginInfo, environment: { id: string; name: string }) {
@@ -140,6 +141,7 @@
 			confirm: {
 				label: enabled ? m.common_enable() : m.common_disable(),
 				destructive: enabled,
+				button: 'confirm',
 				action: async () => {
 					saving = true;
 					await handleApiResultWithCallbacks({
@@ -166,15 +168,14 @@
 						<Alert.Title>{m.only_install_plugins_you_trust()}</Alert.Title>
 						<Alert.Description>{m.code_execution_warning()}</Alert.Description>
 					</div>
-					<Button
-						variant="ghost"
+					<ArcaneButton
+						action="cancel"
+						tone="ghost"
 						size="icon"
 						class="-mt-2 -mr-2 size-8"
-						aria-label={m.common_dismiss()}
+						customLabel={m.common_dismiss()}
 						onclick={() => (warningDismissed.current = true)}
-					>
-						<CloseIcon />
-					</Button>
+					/>
 				</div>
 			</Alert.Root>
 		{/if}
@@ -221,7 +222,8 @@
 											{#each copies as copy (copy.environment.id)}
 												{#if copy.plugin.unsupportedPlatform}
 													<p class="text-sm text-warning">
-														{copy.environment.name} · {m.unsupported_plugin_platform({
+														{copy.environment.name} ·
+														{m.unsupported_plugin_platform({
 															platform: copy.plugin.unsupportedPlatform
 														})}
 													</p>
@@ -243,7 +245,8 @@
 											</p>
 											{#if copies.some((copy) => copy.plugin.permissions.length)}
 												<p class="text-xs wrap-anywhere text-muted-foreground">
-													{m.permissions()} · {[...new Set(copies.flatMap((copy) => copy.plugin.permissions))].join(', ')}
+													{m.permissions()} ·
+													{[...new Set(copies.flatMap((copy) => copy.plugin.permissions))].join(', ')}
 												</p>
 											{/if}
 											<div class="flex flex-wrap items-center gap-2 pt-1">
@@ -266,38 +269,44 @@
 										<div class="flex flex-wrap items-center gap-2 empty:hidden">
 											{#if admin && manager?.enabled && manager.available && manager.hooks?.['auth.signIn']}
 												{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
-												<Button
-													variant="outline"
-													size="sm"
+												<ArcaneButton
+													action="base"
+													customLabel={
+														active
+															? m.stop_using_for_sign_in({ name: plugin.name })
+															: m.use_for_sign_in({ name: plugin.name })
+													}
 													disabled={saving}
 													onclick={() => changeProvider(plugin.id, plugin.name, !active)}
-												>
-													{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
-												</Button>
+												/>
 											{:else if admin && manager?.version && (!manager.enabled || !manager.available)}
-												<Button
-													variant="outline"
-													size="sm"
+												<ArcaneButton
+													action="base"
+													customLabel={m.view_in_store()}
 													onclick={() => {
 														selectedPlugin = plugin.id;
 														tab.select('store');
 													}}
 												>
-													{m.view_in_store()}<ArrowRightIcon class="size-4" />
-												</Button>
+													<ArrowRightIcon class="size-4" />
+												</ArcaneButton>
 											{/if}
 											{#if page}
-												<Button variant="outline" size="sm" href={resolve('/(app)/plugins/[id]', { id: plugin.id })}>
-													{m.open()}<ArrowRightIcon class="size-4" />
-												</Button>
+												<ArcaneButton
+													action="base"
+													customLabel={m.open()}
+													href={resolve('/(app)/plugins/[id]', { id: plugin.id })}
+												>
+													<ArrowRightIcon class="size-4" />
+												</ArcaneButton>
 											{/if}
 											{#if admin && !distributed && copies.length > 1}
 												<DropdownMenu.Root>
 													<DropdownMenu.Trigger>
 														{#snippet child({ props })}
-															<Button {...props} variant="destructive" size="sm" disabled={saving}>
-																<TrashIcon class="size-4" />{m.uninstall()}<ArrowDownIcon class="size-4" />
-															</Button>
+															<ArcaneButton {...props} action="remove" customLabel={m.uninstall()} disabled={saving}>
+																<ArrowDownIcon class="size-4" />
+															</ArcaneButton>
 														{/snippet}
 													</DropdownMenu.Trigger>
 													<DropdownMenu.Content align="end">
@@ -309,23 +318,22 @@
 													</DropdownMenu.Content>
 												</DropdownMenu.Root>
 											{:else if admin}
-												<Button
-													variant="destructive"
-													size="sm"
+												<ArcaneButton
+													action="remove"
+													customLabel={distributed ? m.uninstall_everywhere() : m.uninstall()}
 													disabled={saving}
 													onclick={() => uninstall(plugin, copies[0]!.environment)}
-												>
-													<TrashIcon class="size-4" />{distributed ? m.uninstall_everywhere() : m.uninstall()}
-												</Button>
+												/>
 											{/if}
 										</div>
 									</li>
 								{/each}
 							</ul>
 						{:else}
-							<p class="text-sm text-muted-foreground">
-								{data.values.length ? m.no_plugins_installed() : m.common_no_results_found()}
-							</p>
+							<EmptyState
+								icon={LayersIcon}
+								title={data.values.length ? m.no_plugins_installed() : m.common_no_results_found()}
+							/>
 						{/if}
 					</div>
 				</Tabs.Content>

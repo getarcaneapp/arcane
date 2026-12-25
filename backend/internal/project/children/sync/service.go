@@ -24,6 +24,8 @@ type (
 		ComposeContent      *string
 		EnvContent          *string
 		OverrideContent     *string
+		SyncEnvContent      *string
+		AppliedSyncEnv      *string
 		ProjectPath         string
 		ProjectName         string
 		ProjectsDirectory   string
@@ -72,7 +74,7 @@ func persistEffectiveEnvContent(ctx context.Context, req ProjectFilesUpdate) err
 	if req.BeforeEnvWrite != nil {
 		paths := []string{projects.EffectiveEnvFileName}
 		if state.HasGitSource || state.HasOverride {
-			paths = append(paths, projects.OverrideEnvFileName)
+			paths = append(paths, projects.GitSourceEnvFileName, projects.OverrideEnvFileName)
 		}
 		if checkErr := req.BeforeEnvWrite(paths...); checkErr != nil {
 			return checkErr
@@ -85,6 +87,11 @@ func persistEffectiveEnvContent(ctx context.Context, req ProjectFilesUpdate) err
 			}
 		}
 		return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, envContent)
+	}
+
+	storedGitContent := state.GitContent
+	if dropErr := state.DropRemovedSyncEnv(req.SyncEnvContent, req.AppliedSyncEnv, envContent); dropErr != nil {
+		return fmt.Errorf("drop removed sync variables: %w", dropErr)
 	}
 
 	overrideContent, err := projects.BuildOverrideEnvContent(state.GitContent, envContent)
@@ -106,6 +113,11 @@ func persistEffectiveEnvContent(ctx context.Context, req ProjectFilesUpdate) err
 		effectiveContent,
 	); writeManagedEnvFileErr != nil {
 		return writeManagedEnvFileErr
+	}
+	if state.GitContent != storedGitContent {
+		if writeGitEnvErr := projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.GitSourceEnvFileName, state.GitSourceUnreadable, state.GitContent); writeGitEnvErr != nil {
+			return writeGitEnvErr
+		}
 	}
 
 	return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName, state.OverrideUnreadable, overrideContent)

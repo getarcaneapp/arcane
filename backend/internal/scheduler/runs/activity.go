@@ -75,6 +75,9 @@ func (q *Coordinator) retryActivitySync(ctx context.Context, states []coordinato
 
 func (q *Coordinator) compactActivity(ctx context.Context, id string, pending map[string]time.Time) (map[string]time.Time, error) {
 	acknowledged := map[string]time.Time{}
+	if len(pending) == 0 {
+		return acknowledged, nil
+	}
 	if err := q.service.GetState(ctx, activityAckType, id, &acknowledged); err != nil && !errors.Is(err, actor.ErrStateNotFound) {
 		return nil, err
 	}

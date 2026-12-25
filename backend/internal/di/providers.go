@@ -215,7 +215,7 @@ func projectGrantsVolume(ctx context.Context, p backupEngineParams, permissions 
 	if err != nil {
 		return false
 	}
-	return middleware.RequireComposeResourcePermission(context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions), p.DB, middleware.ComposeResourceAccessInput{
+	return middleware.RequireComposeResourcePermission(context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions), p.DB, p.Docker.ListContainers, middleware.ComposeResourceAccessInput{
 		Labels:       inspected.Volume.Labels,
 		EnvID:        requester.EnvironmentID,
 		Permission:   requester.Permission,

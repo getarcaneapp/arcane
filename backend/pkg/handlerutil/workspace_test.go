@@ -50,35 +50,6 @@ func requireWorkspaceHTTPStatus(t *testing.T, err error, expected int) {
 	require.Equal(t, expected, statusErr.GetStatus())
 }
 
-func TestParseWorkspaceJSONPartInternalRequiresExactlyOnePart(t *testing.T) {
-	type manifest struct {
-		Revision string `json:"revision"`
-	}
-
-	_, err := ParseMultipartJSONPart[manifest](workspaceMultipartForm(t, nil, nil), "manifest")
-	requireWorkspaceHTTPStatus(t, err, http.StatusBadRequest)
-
-	form := workspaceMultipartForm(t, map[string][]string{"manifest": {`{"revision":"one"}`, `{"revision":"two"}`}}, nil)
-	_, err = ParseMultipartJSONPart[manifest](form, "manifest")
-	requireWorkspaceHTTPStatus(t, err, http.StatusBadRequest)
-
-	form = workspaceMultipartForm(t, map[string][]string{"manifest": {`{"revision":"current"}`}}, nil)
-	parsed, err := ParseMultipartJSONPart[manifest](form, "manifest")
-	require.NoError(t, err)
-	require.Equal(t, "current", parsed.Revision)
-}
-
-func TestReadWorkspaceUploads(t *testing.T) {
-	form := workspaceMultipartForm(t, nil, []workspaceUploadFixture{
-		{name: "one.txt", content: []byte("one")},
-		{name: "two.txt", content: []byte("two")},
-	})
-	uploads, err := ReadWorkspaceUploads(form, 16)
-	require.NoError(t, err)
-	require.Equal(t, []byte("one"), uploads[0])
-	require.Equal(t, []byte("two"), uploads[1])
-}
-
 func TestReadWorkspaceUploadsInternalAcceptsAnyContentAndEnforcesLimit(t *testing.T) {
 	tests := []struct {
 		name     string

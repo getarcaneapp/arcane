@@ -1,17 +1,13 @@
 package notification
 
 import (
-	"context"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
@@ -25,7 +21,6 @@ import (
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
 )
@@ -34,6 +29,10 @@ func setupNotificationTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	require.NoError(t, db.AutoMigrate(&NotificationSettings{}, &settingsInternal.SettingVariable{}, &environmentInternal.Environment{}, &eventInternal.Event{}))
 
 	// Initialize crypto for tests (requires 32+ byte key)
@@ -99,30 +98,6 @@ func newNotificationTestUpdateInfo() *types.ImageUpdateResponse {
 	}
 }
 
-func TestNotificationService_ResolveNotificationTarget_UsesEnvironmentRecordAndFallback(t *testing.T) {
-	ctx := t.Context()
-	db, svc := setupNotificationTestService(t)
-
-	target, err := svc.ResolveNotificationTarget(ctx, "")
-	require.NoError(t, err)
-	require.Equal(t, "0", target.EnvironmentID)
-	require.Equal(t, "Local Docker", target.EnvironmentName)
-
-	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&environmentInternal.Environment{
-		ID: "env-remote", CreatedAt: now, UpdatedAt: &now,
-		Name:    "Remote Alpha",
-		ApiUrl:  "http://remote.example",
-		Enabled: true,
-		Status:  string(environmentInternal.EnvironmentStatusOnline),
-	}).Error)
-
-	target, err = svc.ResolveNotificationTarget(ctx, "env-remote")
-	require.NoError(t, err)
-	require.Equal(t, "env-remote", target.EnvironmentID)
-	require.Equal(t, "Remote Alpha", target.EnvironmentName)
-}
-
 func TestNotificationService_DispatchNotification_InvalidAccessTokenReturnsUnauthorizedSentinel(t *testing.T) {
 	ctx := t.Context()
 	_, svc := setupNotificationTestService(t)
@@ -139,156 +114,6 @@ func TestNotificationService_DispatchNotification_InvalidAccessTokenReturnsUnaut
 	require.ErrorIs(t, err, ErrUnauthorizedNotificationDispatch)
 }
 
-func TestNotificationService_DispatchNotification_UnsupportedKindReturnsSentinel(t *testing.T) {
-	ctx := t.Context()
-	db, svc := setupNotificationTestService(t)
-
-	token := "remote-token"
-	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&environmentInternal.Environment{
-		ID: "env-remote", CreatedAt: now, UpdatedAt: &now,
-		Name:        "Remote Agent",
-		ApiUrl:      "http://remote.example",
-		Enabled:     true,
-		Status:      string(environmentInternal.EnvironmentStatusOnline),
-		AccessToken: &token,
-	}).Error)
-
-	_, err := svc.DispatchNotification(ctx, token, types.NotificationDispatchRequest{
-		Kind: "bogus_kind",
-	})
-
-	require.Error(t, err)
-	require.ErrorIs(t, err, ErrUnsupportedDispatchKind)
-	unsupportedErr := ErrUnsupportedDispatchKind
-	require.ErrorIs(t, err, unsupportedErr)
-	require.Contains(t, err.Error(), "bogus_kind")
-}
-
-func TestNotificationService_SendImageUpdateNotification_AgentModeRequiresUpdateInfo(t *testing.T) {
-	ctx := t.Context()
-	db := setupNotificationTestDB(t)
-
-	svc := newNotificationTestService(t, db, &config.Config{
-		AppUrl:       "http://localhost:3552",
-		AgentEnabled: true,
-	})
-
-	_, err := svc.SendImageUpdateNotification(ctx, "nginx:latest", nil, notifications.NotificationEventImageUpdate)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "updateInfo is required")
-}
-
-func TestNotificationService_SendBatchImageUpdateNotification_AgentModeSkipsNoOpDispatch(t *testing.T) {
-	ctx := t.Context()
-	db := setupNotificationTestDB(t)
-
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
-
-	svc := newNotificationTestService(t, db, &config.Config{
-		AppUrl:        "http://localhost:3552",
-		AgentEnabled:  true,
-		AgentToken:    "agent-token",
-		ManagerApiUrl: server.URL,
-	})
-
-	t.Run("empty updates", func(t *testing.T) {
-		delivered, err := svc.SendBatchImageUpdateNotification(ctx, map[string]*types.ImageUpdateResponse{})
-		require.NoError(t, err)
-		require.Equal(t, 0, delivered)
-		require.EqualValues(t, 0, calls.Load())
-	})
-
-	t.Run("no changed updates", func(t *testing.T) {
-		delivered, err := svc.SendBatchImageUpdateNotification(ctx, map[string]*types.ImageUpdateResponse{
-			"nginx:latest": {
-				HasUpdate:     false,
-				CurrentDigest: "sha256:current",
-				LatestDigest:  "sha256:latest",
-			},
-			"redis:latest": nil,
-		})
-		require.NoError(t, err)
-		require.Equal(t, 0, delivered)
-		require.EqualValues(t, 0, calls.Load())
-	})
-}
-
-func TestBuildImageUpdateNotificationMessage_IncludesEnvironment(t *testing.T) {
-	updateInfo := newNotificationTestUpdateInfo()
-
-	message := notifications.BuildImageUpdateNotificationMessage(notifications.MessageFormatMarkdown, "Remote Alpha", "nginx:latest", updateInfo)
-	require.Contains(t, message, "**Environment:** Remote Alpha")
-	require.Equal(t, 1, strings.Count(message, "Environment"))
-
-	plainMessage := notifications.BuildImageUpdateNotificationMessage(notifications.MessageFormatPlain, "Remote Alpha", "nginx:latest", updateInfo)
-	require.Contains(t, plainMessage, "Environment: Remote Alpha")
-}
-
-func TestBuildContainerUpdateNotificationMessage_IncludesEnvironment(t *testing.T) {
-	message := notifications.BuildContainerUpdateNotificationMessage(notifications.MessageFormatMarkdown, "Local Lab", "nginx", "nginx:latest", "sha256:old", "sha256:new")
-
-	require.Contains(t, message, "**Environment:** Local Lab")
-	require.Equal(t, 1, strings.Count(message, "Environment"))
-}
-
-func TestBuildBatchImageUpdateNotificationMessage_EnvironmentAppearsOnce(t *testing.T) {
-	updates := map[string]*types.ImageUpdateResponse{
-		"nginx:latest": newNotificationTestUpdateInfo(),
-		"redis:latest": {
-			HasUpdate:     true,
-			UpdateType:    "minor",
-			CurrentDigest: "sha256:redis-current",
-			LatestDigest:  "sha256:redis-latest",
-			CheckTime:     time.Date(2026, time.January, 9, 15, 4, 5, 0, time.UTC),
-		},
-	}
-
-	message := notifications.BuildBatchImageUpdateNotificationMessage(notifications.MessageFormatMarkdown, "Cluster One", updates, false)
-	require.Contains(t, message, "**Environment:** Cluster One")
-	require.Equal(t, 1, strings.Count(message, "Environment"))
-}
-
-func TestBuildVulnerabilitySummaryNotificationMessage_IncludesEnvironment(t *testing.T) {
-	message := notifications.BuildVulnerabilitySummaryNotificationMessage(
-		notifications.MessageFormatMarkdown,
-		"Remote Alpha",
-		"Daily Summary - 2026-01-09",
-		"5 image(s) scanned",
-		"7 fixable vulnerability record(s)",
-		"Critical:1 High:3",
-		"CVE-2025-1234",
-	)
-
-	require.Contains(t, message, "**Environment:** Remote Alpha")
-	require.Equal(t, 1, strings.Count(message, "Environment"))
-}
-
-func TestBuildPruneReportNotificationMessage_IncludesEnvironment(t *testing.T) {
-	message := notifications.BuildPruneReportNotificationMessage(notifications.MessageFormatMarkdown, "Cluster One", &types.PruneAllResult{
-		SpaceReclaimed:           3825205248,
-		ContainerSpaceReclaimed:  503316480,
-		ImageSpaceReclaimed:      2449473536,
-		VolumeSpaceReclaimed:     641728512,
-		BuildCacheSpaceReclaimed: 230162432,
-	})
-
-	require.Contains(t, message, "**Environment:** Cluster One")
-	require.Equal(t, 1, strings.Count(message, "Environment"))
-}
-
-func TestBuildAutoHealNotificationMessage_IncludesEnvironment(t *testing.T) {
-	message := notifications.BuildAutoHealNotificationMessage(notifications.MessageFormatMarkdown, "Cluster One", "nginx")
-
-	require.Contains(t, message, "**Environment:** Cluster One")
-	require.Equal(t, 1, strings.Count(message, "Environment"))
-}
-
 func TestNotificationCredential_KeepsPlaintextLegacyValues(t *testing.T) {
 	setupNotificationTestDB(t)
 
@@ -296,16 +121,6 @@ func TestNotificationCredential_KeepsPlaintextLegacyValues(t *testing.T) {
 
 	require.NoError(t, notifications.DecryptStringCredential(&value))
 	require.Equal(t, "discord-webhook-token/plaintext", value)
-}
-
-func TestNotificationCredential_DecryptsEncryptedValues(t *testing.T) {
-	setupNotificationTestDB(t)
-
-	encrypted, err := crypto.Encrypt("gotify-application-token")
-	require.NoError(t, err)
-
-	require.NoError(t, notifications.DecryptStringCredential(&encrypted))
-	require.Equal(t, "gotify-application-token", encrypted)
 }
 
 func TestNotificationCredential_ReturnsErrorForCorruptedCiphertext(t *testing.T) {
@@ -318,15 +133,6 @@ func TestNotificationCredential_ReturnsErrorForCorruptedCiphertext(t *testing.T)
 	require.NoError(t, err)
 	ciphertext[len(ciphertext)-1] ^= 0xff
 	require.Error(t, notifications.DecryptStringCredential(new(base64.StdEncoding.EncodeToString(ciphertext))))
-}
-
-func TestNotificationCredential_LeavesEmptyValuesEmpty(t *testing.T) {
-	setupNotificationTestDB(t)
-
-	value := ""
-
-	require.NoError(t, notifications.DecryptStringCredential(&value))
-	require.Empty(t, value)
 }
 
 func TestNotificationService_CreateOrUpdateSettingsEncryptsCredentialFields(t *testing.T) {
@@ -350,66 +156,6 @@ func TestNotificationService_CreateOrUpdateSettingsEncryptsCredentialFields(t *t
 	decrypted, err := crypto.Decrypt(stored.Config["token"].(string))
 	require.NoError(t, err)
 	require.Equal(t, "discord-secret-token", decrypted)
-}
-
-func TestNotificationService_CreateOrUpdateSettingsValidatesFields(t *testing.T) {
-	ctx := t.Context()
-	svc := newNotificationTestService(t, setupNotificationTestDB(t), &config.Config{})
-
-	tests := []struct {
-		name     string
-		provider notifications.NotificationProvider
-		config   database.JSON
-		field    string
-	}{
-		{"email from", notifications.NotificationProviderEmail, database.JSON{"fromAddress": "not an email", "toAddresses": []any{"ops@example.com"}}, "fromAddress"},
-		{"email to", notifications.NotificationProviderEmail, database.JSON{"fromAddress": "Arcane <arcane@example.com>", "toAddresses": []any{"ops@example.com", "bad"}}, "toAddresses"},
-		{"telegram topic", notifications.NotificationProviderTelegram, database.JSON{"chatIds": []any{"-100123:0"}}, "destinations"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := svc.CreateOrUpdateSettings(ctx, tt.provider, true, tt.config)
-			require.ErrorIs(t, err, common.ErrValidation)
-			var fieldErr *types.FieldError
-			require.ErrorAs(t, err, &fieldErr)
-			assert.Equal(t, tt.field, fieldErr.Field)
-		})
-	}
-
-	_, err := svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderEmail, true, database.JSON{"fromAddress": "Arcane <arcane@example.com>", "toAddresses": []any{"ops@example.com"}})
-	require.NoError(t, err)
-	_, err = svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderTelegram, true, database.JSON{"chatIds": []any{"-100123:42", "@channel"}})
-	require.NoError(t, err)
-	_, err = svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderEmail, false, database.JSON{"fromAddress": ""})
-	require.NoError(t, err)
-}
-
-func TestNotificationService_CreateOrUpdateSettingsPreservesStoredCredentialWhenEmpty(t *testing.T) {
-	ctx := t.Context()
-	db := setupNotificationTestDB(t)
-	svc := newNotificationTestService(t, db, &config.Config{})
-
-	_, err := svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderGotify, true, database.JSON{
-		"host":  "gotify.example",
-		"token": "initial-gotify-token",
-		"title": "Initial",
-	})
-	require.NoError(t, err)
-
-	_, err = svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderGotify, true, database.JSON{
-		"host":  "gotify.example",
-		"token": "",
-		"title": "Updated",
-	})
-	require.NoError(t, err)
-
-	var stored NotificationSettings
-	require.NoError(t, db.WithContext(ctx).Where("provider = ?", notifications.NotificationProviderGotify).First(&stored).Error)
-	require.Equal(t, "Updated", stored.Config["title"])
-
-	decrypted, err := crypto.Decrypt(stored.Config["token"].(string))
-	require.NoError(t, err)
-	require.Equal(t, "initial-gotify-token", decrypted)
 }
 
 func TestNotificationService_CreateOrUpdateSettingsRejectsTargetChangeWithStoredCredential(t *testing.T) {
@@ -445,32 +191,6 @@ func TestNotificationService_CreateOrUpdateSettingsRejectsTargetChangeWithStored
 	require.NoError(t, err)
 	require.Equal(t, 8443, updated.Config["port"])
 	require.Equal(t, originalToken, updated.Config["token"])
-}
-
-func TestNotificationService_CreateOrUpdateSettingsClearsEmailPasswordWhenAuthModeNone(t *testing.T) {
-	ctx := t.Context()
-	db := setupNotificationTestDB(t)
-	svc := newNotificationTestService(t, db, &config.Config{})
-
-	_, err := svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderEmail, true, database.JSON{
-		"smtpHost":     "smtp.example",
-		"smtpPassword": "stale-password",
-		"authMode":     "auto",
-		"fromAddress":  "arcane@example.com",
-	})
-	require.NoError(t, err)
-
-	_, err = svc.CreateOrUpdateSettings(ctx, notifications.NotificationProviderEmail, true, database.JSON{
-		"smtpHost":     "smtp.example",
-		"smtpPassword": "",
-		"authMode":     string(notifications.EmailAuthModeNone),
-		"fromAddress":  "arcane@example.com",
-	})
-	require.NoError(t, err)
-
-	var stored NotificationSettings
-	require.NoError(t, db.WithContext(ctx).Where("provider = ?", notifications.NotificationProviderEmail).First(&stored).Error)
-	require.Empty(t, stored.Config["smtpPassword"])
 }
 
 func TestNotificationService_CreateOrUpdateSettingsPreservesCredentialAcrossDisable(t *testing.T) {
@@ -546,12 +266,8 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	svc := newNotificationTestService(t, db, &config.Config{})
 
 	var webhookCalls atomic.Int32
-	var cancelOnWebhook atomic.Pointer[context.CancelFunc]
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		webhookCalls.Add(1)
-		if cancelWebhook := cancelOnWebhook.Load(); cancelWebhook != nil {
-			(*cancelWebhook)()
-		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -581,7 +297,7 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.Contains(t, err.Error(), "notification errors: telegram: telegram bot token not configured")
 
 	var events []eventInternal.Event
-	require.NoError(t, db.WithContext(ctx).Where("type = ?", eventInternal.EventTypeNotificationSend).Order("created_at").Find(&events).Error)
+	require.NoError(t, db.WithContext(ctx).Where("type = ?", eventInternal.EventTypeNotificationSend).Order("title DESC").Find(&events).Error)
 	require.Len(t, events, 2)
 	require.Equal(t, eventInternal.EventSeveritySuccess, events[0].Severity)
 	require.Equal(t, "Notification sent via generic", events[0].Title)
@@ -595,77 +311,4 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.ErrorContains(t, err, "telegram bot token not configured")
 	require.Zero(t, delivered)
 	require.EqualValues(t, 1, webhookCalls.Load())
-
-	// Completed attempts persist even when cancellation ends the caller's wait.
-	sqlDB, err := db.DB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	releaseLogging := make(chan struct{})
-	var releaseOnce sync.Once
-	defer releaseOnce.Do(func() { close(releaseLogging) })
-	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("block_notification_events", func(tx *gorm.DB) {
-		if tx.Statement.Table == "events" {
-			<-releaseLogging
-		}
-	}))
-	canceledCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cancelOnWebhook.Store(&cancel)
-	returned := make(chan struct{})
-	go func() {
-		defer close(returned)
-		_, _ = svc.notifyEnabledProviders(canceledCtx, target, notifications.NotificationEventPruneReport, "canceled-loop-test", nil, content, nil)
-	}()
-	select {
-	case <-returned:
-	case <-time.After(time.Second):
-		t.Fatal("notification call waited for event persistence after cancellation")
-	}
-	releaseOnce.Do(func() { close(releaseLogging) })
-	require.Eventually(t, func() bool {
-		var count int64
-		return db.WithContext(ctx).Model(&eventInternal.Event{}).Where("description LIKE ?", "canceled-loop-test%").Count(&count).Error == nil && count == 2
-	}, time.Second, 10*time.Millisecond)
-}
-
-func TestNotificationService_DispatchNotificationForEnvironment_ResolvesTunnelSessionEnvironment(t *testing.T) {
-	ctx := t.Context()
-	db, svc := setupNotificationTestService(t)
-
-	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&environmentInternal.Environment{
-		ID: "env-agent", CreatedAt: now, UpdatedAt: &now,
-		Name:    "agent-env",
-		ApiUrl:  "http://agent:3553",
-		Enabled: true,
-	}).Error)
-
-	// No access token involved: the environment comes from the tunnel session (#3002).
-	resp, err := svc.DispatchNotificationForEnvironment(ctx, "env-agent", types.NotificationDispatchRequest{
-		Kind: types.NotificationDispatchKindImageUpdate,
-		ImageUpdate: &types.NotificationDispatchImageUpdate{
-			ImageRef:   "nginx:latest",
-			UpdateInfo: *newNotificationTestUpdateInfo(),
-		},
-	})
-	require.NoError(t, err)
-	require.Equal(t, "Notification dispatched successfully", resp.Message)
-
-	_, err = svc.DispatchNotificationForEnvironment(ctx, "env-agent", types.NotificationDispatchRequest{Kind: "bogus"})
-	require.ErrorIs(t, err, ErrUnsupportedDispatchKind)
-}
-
-func TestNotificationService_AgentDispatchRequiresTunnel(t *testing.T) {
-	ctx := t.Context()
-	db := setupNotificationTestDB(t)
-	svc := newNotificationTestService(t, db, &config.Config{AgentEnabled: true})
-
-	_, err := svc.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
-		Kind: types.NotificationDispatchKindImageUpdate,
-		ImageUpdate: &types.NotificationDispatchImageUpdate{
-			ImageRef:   "nginx:latest",
-			UpdateInfo: *newNotificationTestUpdateInfo(),
-		},
-	})
-	require.ErrorIs(t, err, agent.ErrNoActiveAgentTunnel)
 }

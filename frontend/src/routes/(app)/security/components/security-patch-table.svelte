@@ -48,7 +48,10 @@
 			toast.error(m.images_patch_failed(), { description: extractApiErrorMessage(record.error) });
 			return;
 		}
-		toast.info(m.images_patch_started({ patchedRef: record.data.patchedRef }), activityToastOptions(record.data.activityId));
+		toast.info(
+			m.images_patch_started({ patchedRef: record.data.patchedRef }),
+			activityToastOptions(record.data.activityId)
+		);
 		await queryClient.invalidateQueries({ queryKey: queryKeys.images.patchTargetsPrefix(environmentStore.shownKey) });
 	}
 

@@ -14,7 +14,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		EditIcon as PencilIcon,
+		EditIcon,
 		TestIcon as TestTubeIcon,
 		TrashIcon as Trash2Icon,
 		GitBranchIcon,
@@ -67,7 +67,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	async function handleDeleteSelected(ids: string[]) {
 		bulkConfirmAndRun({
@@ -229,7 +229,7 @@
 
 		<IfPermitted perm="git-repositories:update">
 			<DropdownMenu.Item onclick={() => onEditRepository(item)}>
-				<PencilIcon class="size-4" />
+				<EditIcon class="size-4" />
 				{m.common_edit()}
 			</DropdownMenu.Item>
 		</IfPermitted>

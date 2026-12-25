@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton, type Action } from '#lib/components/arcane-button/index.js';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
@@ -15,7 +14,8 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	let { plugin, onClose, onInstalled }: { plugin: PluginInfo; onClose: () => void; onInstalled: () => Promise<void> } = $props();
+	let { plugin, onClose, onInstalled }: { plugin: PluginInfo; onClose: () => void; onInstalled: () => Promise<void> } =
+		$props();
 	let saving = $state(false);
 	let trustPlugin = $state(false);
 	let allowRoles = $state(false);
@@ -23,15 +23,29 @@
 	const hooks = $derived(Object.keys(plugin.hooks ?? {}));
 	const backgroundHooks = $derived(hooks.filter((name) => name !== 'auth.signIn' && !name.startsWith('ui.')));
 	const updating = $derived(plugin.enabled && !!plugin.sha256);
+	const submit = $derived.by((): { action: Action; label: string } => {
+		if (updating) return { action: 'update', label: m.update_everywhere() };
+		if (plugin.distributed && plugin.enabled) return { action: 'sync', label: m.sync_to_all_agents() };
+		return { action: 'pull', label: m.install_everywhere() };
+	});
 	const granted = $derived(plugin.sha256 ? plugin.backgroundPermissions : undefined);
 	let allowBackground = $derived(!!granted);
 	let background = $derived((granted ?? []).filter((name) => plugin.backgroundChoices.includes(name)));
-	let result = $state<EnvironmentSyncStatus[]>();
+	let allowPublic = $derived(
+		plugin.publicRoutes.length > 0 && plugin.publicRoutes.every((route) => plugin.approvedRoutes.includes(route))
+	);
+	let result = $state.raw<EnvironmentSyncStatus[]>();
 	async function install() {
 		if (!trustPlugin) return;
 		saving = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(pluginService.install(plugin, allowRoles, allowBackground ? background : undefined)),
+			result: await tryCatch(
+				pluginService.install(plugin, {
+					allowRoles,
+					publicRoutes: allowPublic ? plugin.publicRoutes : [],
+					backgroundPermissions: allowBackground ? background : undefined
+				})
+			),
 			message: m.podman_quadlet_install_failed({ name: plugin.name }),
 			setLoadingState: (loading) => (saving = loading),
 			onSuccess: async (agents) => {
@@ -77,7 +91,9 @@
 					</li>
 				{/each}
 			</ul>
-			{#if result.some((agent) => agent.status === 'error')}<p class="text-muted-foreground">{m.retry_failed_installs()}</p>{/if}
+			{#if result.some((agent) => agent.status === 'error')}
+				<p class="text-muted-foreground">{m.retry_failed_installs()}</p>
+			{/if}
 		{:else}
 			{#if plugin.description}
 				<MarkdownContent markdown={plugin.description} />
@@ -104,7 +120,11 @@
 					{#if plugin.permissions.length}
 						<div class="flex flex-wrap gap-1">
 							{#each plugin.permissions as permission (permission)}
-								<Badge variant={permission === '*' ? 'destructive' : 'outline'} size="xs" class="max-w-full whitespace-normal">
+								<Badge
+									variant={permission === '*' ? 'destructive' : 'outline'}
+									size="xs"
+									class="max-w-full whitespace-normal"
+								>
 									{permission === '*' ? m.all_permitted_operations() : permission}
 								</Badge>
 							{/each}
@@ -124,19 +144,29 @@
 					</span>
 				</label>
 			{/if}
-			{#if (!plugin.enabled || updating) && (backgroundHooks.length || (plugin.worker && plugin.backgroundChoices.length))}
+			{#if
+				(!plugin.enabled || updating) &&
+				(backgroundHooks.length || ((plugin.worker || plugin.http) && plugin.backgroundChoices.length))
+			}
 				<div class="space-y-2">
 					<label class="flex cursor-pointer items-start gap-2">
 						<Checkbox class="mt-0.5" bind:checked={allowBackground} />
 						<span>
 							{m.allow_background_access_to_the_arcane_api()}
 							<span class="block text-muted-foreground">
-								{[...(plugin.worker ? [m.worker()] : []), ...backgroundHooks].join(', ')}
+								{[
+									...(plugin.worker ? [m.worker()] : []),
+									...(plugin.http ? [m.http_routes()] : []),
+									...backgroundHooks
+								].join(', ')}
 							</span>
 						</span>
 					</label>
 					{#if backgroundHooks.some((name) => name.startsWith('action.before.'))}
 						<p class="pl-6 text-warning">{m.action_hook_warning()}</p>
+					{/if}
+					{#if Object.values(plugin.hookOptions ?? {}).some((option) => option.body)}
+						<p class="pl-6 text-warning">{m.action_body_warning()}</p>
 					{/if}
 					{#if allowBackground && plugin.backgroundChoices.length}
 						<fieldset class="space-y-2 pl-6">
@@ -147,13 +177,28 @@
 										class="mt-0.5"
 										checked={background.includes(permission)}
 										onCheckedChange={(checked) =>
-											(background = checked ? [...background, permission] : background.filter((p) => p !== permission))}
+											(background = checked ? [...background, permission] : background.filter((p) => p !== permission))
+										}
 									/>
 									{permission}
 								</label>
 							{/each}
 						</fieldset>
 					{/if}
+				</div>
+			{/if}
+			{#if (!plugin.enabled || updating) && plugin.publicRoutes.length}
+				<div class="space-y-2">
+					<label class="flex cursor-pointer items-start gap-2">
+						<Checkbox class="mt-0.5" bind:checked={allowPublic} />
+						<span>
+							{m.allow_access_without_an_arcane_login()}
+							<span class="block font-mono text-xs text-muted-foreground">
+								{plugin.publicRoutes.map((route) => `/api/plugins/${plugin.id}${route}`).join(', ')}
+							</span>
+						</span>
+					</label>
+					<p class="pl-6 text-warning">{m.public_routes_warning()}</p>
 				</div>
 			{/if}
 			<label class="flex cursor-pointer items-center gap-2 py-1 font-medium">
@@ -163,20 +208,19 @@
 	</div>
 	{#snippet footer()}
 		{#if result}
-			<Button onclick={onClose}>{m.common_done()}</Button>
+			<ArcaneButton action="confirm" customLabel={m.common_done()} onclick={onClose} />
 		{:else}
 			<div class="flex flex-wrap justify-end gap-2">
-				<Button variant="outline" onclick={onClose} disabled={saving}>{m.common_cancel()}</Button>
-				<Button onclick={install} disabled={!trustPlugin || saving}>
-					{#if saving}<Spinner class="size-4" />{/if}
-					{#if updating}
-						{m.update_everywhere()}
-					{:else if plugin.distributed && plugin.enabled}
-						{m.sync_to_all_agents()}
-					{:else}
-						{m.install_everywhere()}
-					{/if}
-				</Button>
+				<ArcaneButton action="cancel" tone="outline" onclick={onClose} disabled={saving} />
+				<ArcaneButton
+					action={submit.action}
+					tone="outline-primary"
+					customLabel={submit.label}
+					loadingLabel={m.common_processing()}
+					onclick={install}
+					disabled={!trustPlugin}
+					loading={saving}
+				/>
 			</div>
 		{/if}
 	{/snippet}

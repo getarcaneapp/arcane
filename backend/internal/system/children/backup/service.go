@@ -720,6 +720,9 @@ func (summary remoteBackupSummary) outcome(local types.SchedulerOutcome) (types.
 		if summary.attempted > 0 {
 			message = fmt.Sprintf("%d of %d remote system backups failed", summary.failed, summary.attempted)
 		}
+	case summary.attempted == 0 && local.Status == "":
+		status = types.RunStatusSkipped
+		message = "No environment matched the backup selection"
 	}
 	return types.SchedulerOutcome{ //exhaustruct:enforce
 		Status:     status,

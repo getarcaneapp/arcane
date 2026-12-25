@@ -92,6 +92,7 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 	user, _ := handlerutil.CurrentUserFromContext(ctx)
 	var policies *types.VolumeBackupPolicyCollection
 	var remoteResponse *types.ApiResponse[types.VolumeBackupPolicyCollection]
+	var proxyErr error
 	errorStatus := http.StatusBadRequest
 	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	_, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
@@ -122,7 +123,6 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 				slog.WarnContext(activityCtx, "S3 destination sync failed before local-only volume backup policy write", "environmentId", input.EnvironmentID, "error", syncErr)
 			}
 			remotePath := fmt.Sprintf("/api/agents/0/volumes/%s/backups/policy", url.PathEscape(input.VolumeName))
-			var proxyErr error
 			remoteResponse, proxyErr = handlerutil.RemoteJSONProxy(
 				h.environmentService.ProxyJSONRequest,
 			).JSON[types.ApiResponse[types.VolumeBackupPolicyCollection]](
@@ -132,20 +132,17 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 				remotePath,
 				input.Body,
 			)
-			if proxyErr != nil {
-				errorStatus = http.StatusBadGateway
-				if statusErr, ok := errors.AsType[huma.StatusError](proxyErr); ok && statusErr.GetStatus() == http.StatusNotFound {
-					errorStatus = http.StatusNotFound
-				}
-			}
 			return proxyErr
 		}
 		var updateErr error
 		policies, updateErr = h.service.UpdateBackupPolicies(activityCtx, input.VolumeName, input.Body.Policies)
 		return updateErr
 	})
+	if proxyErr != nil {
+		return nil, proxyErr
+	}
 	if err != nil {
-		if errorStatus == http.StatusBadGateway || errorStatus == http.StatusNotFound {
+		if errorStatus == http.StatusBadGateway {
 			return nil, huma.NewError(errorStatus, err.Error())
 		}
 		if errors.Is(err, common.ErrValidation) {

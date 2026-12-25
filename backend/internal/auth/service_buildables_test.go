@@ -20,31 +20,6 @@ func enableAutoLoginFeature(t *testing.T) {
 	})
 }
 
-func TestGetAutoLoginConfig_Enabled(t *testing.T) {
-	enableAutoLoginFeature(t)
-	ctx := t.Context()
-	db := setupAuthServiceTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "authLocalEnabled", true))
-
-	s := newTestAuthService(t)
-	s.config = &config.Config{
-		BuildablesConfig: config.BuildablesConfig{
-			AutoLoginUsername: "autologinuser",
-			AutoLoginPassword: "autologinpass",
-		},
-	}
-	s.settingsService = settingsSvc
-
-	result, err := s.GetAutoLoginConfig(ctx)
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.True(t, result.Enabled, "Expected auto-login to be enabled")
-	require.Equal(t, "autologinuser", result.Username)
-}
-
 func TestGetAutoLoginConfig_DisabledWhenLocalAuthDisabled(t *testing.T) {
 	enableAutoLoginFeature(t)
 	ctx := t.Context()

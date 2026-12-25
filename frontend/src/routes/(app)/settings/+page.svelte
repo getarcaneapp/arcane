@@ -10,7 +10,7 @@
 
 	let { data }: PageProps = $props();
 
-	const accountPreferencesUrl = '/account?tab=preferences';
+	const accountPreferencesUrl = resolve('/(app)/account?tab=preferences');
 </script>
 
 <SettingsIndexPage

@@ -115,9 +115,14 @@
 				preferences.showTimestamps = checked;
 			})}
 			{#if serviceLabels}
-				{@render displayOption(m.log_stream_labels(), m.log_stream_labels_tooltip(), preferences.showStreamLabels, (checked) => {
-					preferences.showStreamLabels = checked;
-				})}
+				{@render displayOption(
+					m.log_stream_labels(),
+					m.log_stream_labels_tooltip(),
+					preferences.showStreamLabels,
+					(checked) => {
+						preferences.showStreamLabels = checked;
+					}
+				)}
 			{/if}
 			{@render displayOption(m.log_raw_output(), m.log_raw_output_tooltip(), !preferences.showParsedJson, (checked) => {
 				preferences.setParsedMode(!checked);

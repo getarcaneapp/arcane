@@ -40,14 +40,23 @@
 		environments: Environment[];
 	};
 
-	let { title, group, members = [], roleAssignments = [], idpMappings = [], users, roles, environments }: Props = $props();
+	let {
+		title,
+		group,
+		members = [],
+		roleAssignments = [],
+		idpMappings = [],
+		users,
+		roles,
+		environments
+	}: Props = $props();
 
 	const queryClient = useQueryClient();
 
 	let name = $state(untrack(() => group?.name ?? ''));
 	let description = $state(untrack(() => group?.description ?? ''));
 	let userSearch = $state('');
-	let mappings = $state<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
+	let mappings = $state.raw<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
 	let newClaimValue = $state('');
 	let isUpdatingMappings = $state(false);
 	let isLoading = $state(false);
@@ -97,7 +106,7 @@
 		});
 	}
 
-	let selectedUserIds = $state<string[]>(
+	let selectedUserIds = $state.raw<string[]>(
 		untrack(() => members.filter((member) => member.source === 'manual').map((member) => member.userId))
 	);
 
@@ -213,7 +222,9 @@
 						<div class="max-h-64 space-y-1 overflow-y-auto">
 							{#each filteredUsers as user (user.id)}
 								{const synced = $derived(syncedMemberIds.has(user.id))}
-								<label class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40">
+								<label
+									class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40"
+								>
 									<div class="flex min-w-0 items-center gap-3">
 										<Checkbox
 											checked={manualMemberIds.has(user.id)}
@@ -300,14 +311,14 @@
 			{/if}
 
 			<div class="flex items-center justify-end gap-2">
+				<ArcaneButton action="cancel" tone="outline" disabled={isLoading} href={resolve('/(app)/system/groups')} />
 				<ArcaneButton
-					action="cancel"
-					tone="outline"
-					type="button"
-					disabled={isLoading}
-					onclick={() => goto(resolve('/(app)/system/groups'))}
+					action={group ? 'save' : 'create'}
+					type="submit"
+					customLabel={group ? m.roles_save_changes() : undefined}
+					loading={isLoading}
+					disabled={isLoading || !name.trim()}
 				/>
-				<ArcaneButton action="save" type="submit" loading={isLoading} disabled={isLoading || !name.trim()} />
 			</div>
 		</form>
 	{/snippet}

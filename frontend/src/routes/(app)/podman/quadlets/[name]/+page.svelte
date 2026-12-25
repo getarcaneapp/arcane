@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ActionButtonGroup from '#lib/components/action-button-group/action-button-group.svelte';
@@ -86,14 +87,14 @@
 	const canViewLogs = $derived(hasPermission('containers:logs', envId));
 	const canViewJournal = $derived(canViewLogs && quadlet.journalAvailable === true && !quadlet.template);
 
-	let content = $derived(data.file.content);
-	let savedContent = $derived(data.file.content);
+	let content = $state(untrack(() => data.file.content));
+	let savedContent = $state(untrack(() => data.file.content));
 	let workspace = $state.raw(createQuadletWorkspace());
 	const dirty = $derived(content !== savedContent || workspace.files.length > 0);
 	const leaveGuard = useUnsavedChangesGuard(() => dirty);
 	let saving = $state(false);
 	let pendingAction = $state<PodmanQuadletAction | null>(null);
-	let previous = $state<{ name: string; env: string; content: string }>();
+	let previous = $state.raw<{ name: string; env: string; content: string }>();
 	const savedAnalysis = $derived(analyzeQuadlet(savedContent, quadlet.type));
 	const analysis = $derived(content === savedContent ? savedAnalysis : analyzeQuadlet(content, quadlet.type));
 	const canSave = $derived(
@@ -107,7 +108,9 @@
 	);
 	let selectedContainerId = $state('');
 	let autoScrollLogs = $state(true);
-	const selectedContainer = $derived(containers.find((container) => container.id === selectedContainerId) ?? containers[0]);
+	const selectedContainer = $derived(
+		containers.find((container) => container.id === selectedContainerId) ?? containers[0]
+	);
 
 	const urlTab = useUrlTab({
 		tabs: () => [
@@ -136,11 +139,7 @@
 	}));
 
 	// Once opened, logs stay mounted (hidden by Tabs.Content) so the search term and buffer survive tab switches.
-	const quadletName = $derived(quadlet.name);
-	let logsOpened = $derived.by(() => {
-		void [envId, quadletName];
-		return false;
-	});
+	let logsOpened = $state(false);
 
 	function onTabChange(value: string) {
 		// Leaving also counts, which covers direct links and the container row's Logs button.
@@ -213,7 +212,10 @@
 	const isActive = $derived(podmanStateVariant(quadlet.unitStatus?.activeState ?? quadlet.status) === 'green');
 
 	const actions: ActionButton[] = $derived.by(() => {
-		const buttons = [...lifecycleButton(isActive ? 'stop' : 'start', 'primary'), ...lifecycleButton('restart', 'secondary')];
+		const buttons = [
+			...lifecycleButton(isActive ? 'stop' : 'start', 'primary'),
+			...lifecycleButton('restart', 'secondary')
+		];
 		if (hasPermission('podman-quadlets:delete', envId)) {
 			buttons.push({
 				id: 'remove',
@@ -252,7 +254,7 @@
 </script>
 
 <TabbedPageLayout
-	backUrl="/podman/quadlets"
+	backUrl={resolve('/(app)/podman/quadlets')}
 	backLabel={m.common_back()}
 	tabItems={urlTab.items}
 	selectedTab={urlTab.value}
@@ -260,9 +262,12 @@
 >
 	{#snippet headerInfo()}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-			<div class="flex min-w-0 items-center">
+			<div class="flex min-h-9 min-w-0 items-center">
 				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-				<h1 class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={quadlet.name}>
+				<h1
+					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+					title={quadlet.name}
+				>
 					{quadlet.name}
 				</h1>
 			</div>
@@ -313,10 +318,19 @@
 							<KeyValueCard label={m.podman_quadlet_app()}>{quadlet.app}</KeyValueCard>
 						{/if}
 						<KeyValueCard label={m.common_type()}>.{quadlet.type}</KeyValueCard>
-						{#each [{ key: 'Image', label: m.common_image() }, { key: 'PublishPort', label: m.common_ports() }, { key: 'WantedBy', label: m.boot_target() }, { key: 'Restart', label: m.common_restart_policy() }] as field (field.key)}
-							{#if settings.has(field.key)}<KeyValueCard label={field.label}>
+						{#each
+							[
+								{ key: 'Image', label: m.common_image() },
+								{ key: 'PublishPort', label: m.common_ports() },
+								{ key: 'WantedBy', label: m.boot_target() },
+								{ key: 'Restart', label: m.common_restart_policy() }
+							] as field (field.key)
+						}
+							{#if settings.has(field.key)}
+								<KeyValueCard label={field.label}>
 									{settings.get(field.key)?.join(', ')}
-								</KeyValueCard>{/if}
+								</KeyValueCard>
+							{/if}
 						{/each}
 					</KeyValueGrid>
 				</DetailSection>
@@ -334,7 +348,8 @@
 									{const file = $derived(
 										value.match(/^([\w@.-]+\.(?:network|pod|volume|image|build|container|kube|artifact))(?::|$)/)?.[1]
 									)}
-									{#if file}<a
+									{#if file}
+										<a
 											class="block font-mono text-sm hover:underline"
 											href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(envId)}`, {
 												name: encodeURIComponent(file)
@@ -342,12 +357,16 @@
 										>
 											{value}
 										</a>
-									{:else}<span class="block font-mono text-sm break-all">{value}</span>{/if}
+									{:else}
+										<span class="block font-mono text-sm break-all">{value}</span>
+									{/if}
 								{/each}
 							</KeyValueCard>
 						{/each}
 					</KeyValueGrid>
-				{:else}<EmptyState icon={LayersIcon} title={m.no_dependencies()} />{/if}
+				{:else}
+					<EmptyState icon={LayersIcon} title={m.no_dependencies()} />
+				{/if}
 			</DetailSection>
 		</Tabs.Content>
 		<Tabs.Content value="inspect" class="h-full">
@@ -366,11 +385,15 @@
 							onclick={() => journal.refetch()}
 						/>
 					</div>
-					{#if journal.isError}<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(journal.error)}</p>
-					{:else if journal.isLoading}<p>{m.common_loading()}</p>
-					{:else}<pre
-							class="max-h-128 overflow-auto rounded-md bg-muted p-4 text-xs break-all whitespace-pre-wrap">{journal.data ||
-								m.environments_update_all_no_logs()}</pre>{/if}
+					{#if journal.isError}
+						<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(journal.error)}</p>
+					{:else if journal.isLoading}
+						<p>{m.common_loading()}</p>
+					{:else}
+						<pre class="max-h-128 overflow-auto rounded-md bg-muted p-4 text-xs break-all whitespace-pre-wrap">{
+							journal.data || m.environments_update_all_no_logs()
+						}</pre>
+					{/if}
 				</DetailSection>
 			</Tabs.Content>
 		{/if}
@@ -382,7 +405,13 @@
 						<p class="min-w-48 flex-1 text-sm text-muted-foreground">
 							{isActive ? m.restart_to_apply() : m.podman_quadlet_update_files_description()}
 						</p>
-						{#if previous && previous.env === envId && previous.name === quadlet.name && previous.content !== savedContent && !dirty}
+						{#if
+							previous &&
+							previous.env === envId &&
+							previous.name === quadlet.name &&
+							previous.content !== savedContent &&
+							!dirty
+						}
 							<ArcaneButton
 								action="base"
 								tone="ghost"

@@ -1,7 +1,11 @@
 <script lang="ts" module>
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import type { QuadletFile } from '#lib/types/podman.js';
-	import { planWorkspaceFileCreate, planWorkspaceFileMove, planWorkspaceFileRename } from '#lib/utils/workspace-files.js';
+	import {
+		planWorkspaceFileCreate,
+		planWorkspaceFileMove,
+		planWorkspaceFileRename
+	} from '#lib/utils/workspace-files.js';
 
 	export function createQuadletWorkspace(files: QuadletFile[] = []): WorkspaceDraftState {
 		return new WorkspaceDraftState({
@@ -45,7 +49,11 @@
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { composeTreeSplitProps } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { validateWorkspaceFileName, workspaceFileBasename, workspaceFileLanguage } from '#lib/utils/workspace-files.js';
+	import {
+		validateWorkspaceFileName,
+		workspaceFileBasename,
+		workspaceFileLanguage
+	} from '#lib/utils/workspace-files.js';
 
 	let {
 		workspace,
@@ -88,7 +96,10 @@
 		}))
 	);
 
-	const resources = createQuery(() => ({ ...quadletResourcesQuery(environmentId), enabled: !readOnly && !!environmentId }));
+	const resources = createQuery(() => ({
+		...quadletResourcesQuery(environmentId),
+		enabled: !readOnly && !!environmentId
+	}));
 	const activeName = $derived(activeTab === 'main' ? mainFileName : activeTab.slice(5));
 	const type = $derived(PODMAN_QUADLET_TYPES.find((t) => activeName.endsWith(`.${t}`)));
 	const activeAnalysis = $derived.by(() => {
@@ -141,7 +152,6 @@
 		<div class="mb-2 flex flex-wrap items-center gap-2">
 			<ArcaneButton
 				action="base"
-				size="sm"
 				tone="outline"
 				customLabel={m.validate()}
 				onclick={validate}
@@ -151,18 +161,21 @@
 			{#if originalValue !== undefined && activeTab === 'main'}
 				<ArcaneButton
 					action="base"
-					size="sm"
 					tone="ghost"
 					customLabel={diffOpen ? m.hide_diff() : m.show_diff()}
 					onclick={() => (diffOpen = !diffOpen)}
 				/>
 			{/if}
-			{#if resources.isError}<span class="text-xs text-destructive">
+			{#if resources.isError}
+				<span class="text-xs text-destructive">
 					{m.resource_suggestions_unavailable()}: {extractApiErrorMessage(resources.error)}
-				</span>{/if}
-			{#if !resources.data && resources.isFetching}<span role="status" class="text-xs text-muted-foreground">
+				</span>
+			{/if}
+			{#if !resources.data && resources.isFetching}
+				<span role="status" class="text-xs text-muted-foreground">
 					{m.common_loading()}
-				</span>{/if}
+				</span>
+			{/if}
 			<span class="ml-auto text-xs text-muted-foreground" title={m.local_checks_hint()}>{m.podman()} {version}</span>
 		</div>
 		{#if problems.length}
@@ -234,16 +247,22 @@
 	description={m.generator_preview_description()}
 	contentClass="sm:max-w-4xl"
 >
-	{#if checking}<p role="status">{m.common_loading()}</p>
-	{:else if previewError}<p role="alert" class="text-sm text-destructive">{previewError}</p>
+	{#if checking}
+		<p role="status">{m.common_loading()}</p>
+	{:else if previewError}
+		<p role="alert" class="text-sm text-destructive">{previewError}</p>
 	{:else if preview}
 		<div class="max-h-128 space-y-3 overflow-auto">
 			<p role="status" class={['text-sm font-medium', { 'text-destructive': !preview.valid }]}>
 				{preview.valid ? m.generator_passed() : m.generator_failed()}
 			</p>
-			{#if preview.diagnostics}<pre class="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">{preview.diagnostics}</pre>{/if}
-			{#if preview.generated}<h3 class="font-medium">{m.generated_service()}</h3>
-				<pre class="overflow-auto rounded-md bg-muted p-3 text-xs">{preview.generated}</pre>{/if}
+			{#if preview.diagnostics}
+				<pre class="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">{preview.diagnostics}</pre>
+			{/if}
+			{#if preview.generated}
+				<h3 class="font-medium">{m.generated_service()}</h3>
+				<pre class="overflow-auto rounded-md bg-muted p-3 text-xs">{preview.generated}</pre>
+			{/if}
 		</div>
 	{/if}
 </ResponsiveDialog>

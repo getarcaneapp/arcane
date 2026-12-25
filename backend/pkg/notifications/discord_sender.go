@@ -4,23 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 
-	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/discord"
+	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 func BuildDiscordURL(config DiscordConfig) (string, error) {
-	discordConfig := &discord.Config{
-		WebhookID: config.WebhookID,
-		Token:     config.Token,
-		Username:  config.Username,
-		Avatar:    config.AvatarURL,
+	q := url.Values{"splitlines": {"no"}}
+	if config.Username != "" {
+		q.Set("username", config.Username)
+	}
+	if config.AvatarURL != "" {
+		q.Set("avatar", config.AvatarURL)
 	}
 
-	url := discordConfig.GetURL()
-	return url.String(), nil
+	return (&url.URL{
+		Scheme:   "discord",
+		User:     url.User(config.Token),
+		Host:     config.WebhookID,
+		RawQuery: q.Encode(),
+	}).String(), nil
 }
 
-func SendDiscord(ctx context.Context, config DiscordConfig, message string) error {
+func SendDiscord(ctx context.Context, config DiscordConfig, title, message string, level shoutrrrTypes.MessageLevel) error {
 	if config.WebhookID == "" {
 		return errors.New("discord webhook ID is empty")
 	}
@@ -33,5 +40,9 @@ func SendDiscord(ctx context.Context, config DiscordConfig, message string) erro
 		return fmt.Errorf("failed to build shoutrrr Discord URL: %w", err)
 	}
 
-	return sendShoutrrr("Discord", shoutrrrURL, message, nil)
+	_, body, _ := strings.Cut(message, "\n")
+	return sendShoutrrr(ctx, "Discord", shoutrrrURL, strings.TrimSpace(body), &shoutrrrTypes.Params{
+		shoutrrrTypes.TitleKey: title,
+		shoutrrrTypes.LevelKey: level.String(),
+	})
 }

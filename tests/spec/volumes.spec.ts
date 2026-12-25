@@ -1,14 +1,6 @@
-import {
-	getUserPreferences,
-	patchUserPreferences,
-	waitForDialogReady
-} from '../utils/playwright.util';
 import { test, expect, type Page } from '../fixtures/test.fixture';
-import {
-	createVolumeViaApi,
-	fetchVolumeCountsWithRetry,
-	removeVolumeViaApi
-} from '../utils/fetch.util';
+import { createVolumeViaApi, fetchVolumeCountsWithRetry, removeVolumeViaApi } from '../utils/fetch.util';
+import { getUserPreferences, patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
 import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
 
 async function openCreateVolumeSheet(page: Page) {
@@ -41,19 +33,14 @@ async function createVolumeViaUI(page: Page, volumeName: string) {
 	const createRequest = page.waitForResponse(
 		(response) => {
 			const request = response.request();
-			return (
-				request.method() === 'POST' &&
-				/\/api\/agents\/[^/]+\/volumes$/.test(new URL(response.url()).pathname)
-			);
+			return request.method() === 'POST' && /\/api\/agents\/[^/]+\/volumes$/.test(new URL(response.url()).pathname);
 		},
 		{ timeout: 15000 }
 	);
 	await page.getByRole('dialog').getByRole('button', { name: 'Create Volume' }).click();
 	const createResponse = await createRequest;
 	if (!createResponse.ok()) {
-		throw new Error(
-			`Failed to create volume ${volumeName}: ${createResponse.status()} ${await createResponse.text()}`
-		);
+		throw new Error(`Failed to create volume ${volumeName}: ${createResponse.status()} ${await createResponse.text()}`);
 	}
 	await expect(
 		page.getByRole('region', { name: 'Notifications alt+T', exact: true }).getByRole('listitem')
@@ -203,9 +190,7 @@ test.describe('Volumes Page', () => {
 		const volumeName = `test-volume-${Date.now()}`;
 		try {
 			await createVolumeViaUI(page, volumeName);
-			const response = await page.request.get(
-				`/api/agents/0/volumes/${encodeURIComponent(volumeName)}`
-			);
+			const response = await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(volumeName)}`);
 			expect(response.ok()).toBe(true);
 		} finally {
 			await removeVolumeViaApi(page, volumeName);
@@ -222,9 +207,7 @@ test.describe('Volumes Page', () => {
 			const search = page.getByPlaceholder('Search…');
 			await search.fill(sourceName);
 
-			const row = page
-				.getByRole('row')
-				.filter({ has: page.getByRole('link', { name: sourceName, exact: true }) });
+			const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: sourceName, exact: true }) });
 			const menu = await openRowActionsMenu(page, row);
 			await menu.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 
@@ -237,9 +220,7 @@ test.describe('Volumes Page', () => {
 				const request = response.request();
 				return (
 					request.method() === 'POST' &&
-					new URL(response.url()).pathname.endsWith(
-						`/volumes/${encodeURIComponent(sourceName)}/rename`
-					)
+					new URL(response.url()).pathname.endsWith(`/volumes/${encodeURIComponent(sourceName)}/rename`)
 				);
 			});
 			await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
@@ -248,12 +229,8 @@ test.describe('Volumes Page', () => {
 
 			await search.fill(targetName);
 			await expect(page.getByRole('link', { name: targetName, exact: true })).toBeVisible();
-			expect(
-				(await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(sourceName)}`)).status()
-			).toBe(404);
-			expect(
-				(await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(targetName)}`)).ok()
-			).toBe(true);
+			expect((await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(sourceName)}`)).status()).toBe(404);
+			expect((await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(targetName)}`)).ok()).toBe(true);
 		} finally {
 			await removeVolumeViaApi(page, sourceName);
 			await removeVolumeViaApi(page, targetName);
@@ -372,10 +349,7 @@ function rowCheckbox(page: Page, index: number) {
 
 async function expectSelected(page: Page, indexes: number[], selected: boolean) {
 	for (const index of indexes) {
-		await expect(rowCheckbox(page, index)).toHaveAttribute(
-			'aria-checked',
-			selected ? 'true' : 'false'
-		);
+		await expect(rowCheckbox(page, index)).toHaveAttribute('aria-checked', selected ? 'true' : 'false');
 		if (selected) await expect(volumeRow(page, index)).toHaveAttribute('data-state', 'selected');
 		else await expect(volumeRow(page, index)).not.toHaveAttribute('data-state', 'selected');
 	}
@@ -577,8 +551,7 @@ test.describe('Volumes shift-select', () => {
 			});
 		});
 		await page.context().route(/\/api\/stream(?:\?.*)?$/, async (route) => {
-			const channels =
-				new URL(route.request().url()).searchParams.get('channels')?.split(',') ?? [];
+			const channels = new URL(route.request().url()).searchParams.get('channels')?.split(',') ?? [];
 			const timestamp = new Date().toISOString();
 			await route.fulfill({
 				status: 200,
@@ -668,9 +641,7 @@ test.describe('Volumes shift-select', () => {
 
 			const scrollContainer = page.locator('[data-table-scroll="desktop"]');
 			await expect
-				.poll(() =>
-					scrollContainer.evaluate((container) => container.scrollHeight > container.clientHeight)
-				)
+				.poll(() => scrollContainer.evaluate((container) => container.scrollHeight > container.clientHeight))
 				.toBe(true);
 			const scrollToRow = async (index: number) => {
 				await scrollContainer.evaluate((container, rowIndex) => {

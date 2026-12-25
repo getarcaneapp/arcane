@@ -28,8 +28,7 @@
 
 	const queryClient = useQueryClient();
 	// The form is intentionally seeded once from the load-time snapshot.
-	// svelte-ignore state_referenced_locally
-	const initialValues = formValuesFromEditConfig(data.editConfig);
+	const initialValues = untrack(() => formValuesFromEditConfig(data.editConfig));
 	const containerForm = useContainerForm(
 		initialValues,
 		untrack(() => rowsFromEditConfig(data.editConfig))
@@ -44,7 +43,9 @@
 			queryClient.removeQueries({ queryKey: queryKeys.containers.detail(data.envId, data.containerId) });
 			queryClient.removeQueries({ queryKey: queryKeys.containers.editConfig(data.envId, data.containerId) });
 			if (leaveGuard.allowLeave()) {
-				goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(data.envId)}`, { containerId: details.id }));
+				goto(
+					resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(data.envId)}`, { containerId: details.id })
+				);
 			}
 		},
 		onError: (error) => {

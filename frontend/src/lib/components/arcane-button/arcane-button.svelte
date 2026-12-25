@@ -86,8 +86,8 @@
 	}: ArcaneButtonProps = $props();
 
 	let config = $derived(actionConfigs[action] as ActionConfig);
-	let displayLabel = $derived(customLabel ?? config.defaultLabel);
-	let displayLoadingLabel = $derived(loadingLabel ?? config.loadingLabel ?? m.common_processing());
+	let displayLabel = $derived(customLabel ?? config.defaultLabel?.());
+	let displayLoadingLabel = $derived(loadingLabel ?? config.loadingLabel?.() ?? m.common_processing());
 	let isIconOnlyButton = $derived(size === 'icon' || !showLabel);
 
 	let accessibleName = $derived.by(() => {
@@ -127,21 +127,24 @@
 			{...mergeProps(props, rest as Record<string, unknown>)}
 			data-disabled={rest['data-disabled']}
 			title={hasOwnTooltip ? title : undefined}
-			aria-describedby={[rest['aria-describedby'], tooltipText !== accessibleName && props['aria-describedby']]
-				.filter(Boolean)
-				.join(' ') || undefined}
+			aria-describedby={
+				[rest['aria-describedby'], tooltipText !== accessibleName && props['aria-describedby']]
+					.filter(Boolean)
+					.join(' ') || undefined
+			}
 			data-slot="arcane-button"
 			data-action={action}
 			type={href ? undefined : type}
-			href={href && !disabled ? href : undefined}
+			href={isDisabled ? undefined : href}
 			disabled={href ? undefined : isDisabled && !isSoftDisabled}
-			aria-disabled={href ? disabled : isSoftDisabled || undefined}
-			role={href && disabled ? 'link' : role}
-			tabindex={href && disabled ? -1 : tabindex}
+			aria-disabled={href ? isDisabled : isSoftDisabled || undefined}
+			role={href && isDisabled ? 'link' : role}
+			tabindex={href && isDisabled ? -1 : tabindex}
 			class={cn(
 				'relative',
 				arcaneButtonVariants({ tone: tone ?? config.tone, size, hoverEffect }),
-				isSoftDisabled && 'aria-disabled:pointer-events-auto aria-disabled:cursor-not-allowed aria-disabled:active:scale-100',
+				isSoftDisabled &&
+					'aria-disabled:pointer-events-auto aria-disabled:cursor-not-allowed aria-disabled:active:scale-100',
 				className
 			)}
 			aria-label={accessibleName}
@@ -167,7 +170,10 @@
 			}}
 		>
 			{#if type !== undefined && loading}
-				<div class="absolute inset-0 flex items-center justify-center rounded-inherit bg-background/80" aria-hidden="true">
+				<div
+					class="absolute inset-0 flex items-center justify-center rounded-inherit bg-background/80"
+					aria-hidden="true"
+				>
 					<Spinner class="size-4" />
 				</div>
 				<span class="sr-only">{m.common_loading_label({ label: displayLoadingLabel })}</span>

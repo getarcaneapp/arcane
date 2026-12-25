@@ -110,8 +110,12 @@ var (
 		},
 		SortBindings: []pagination.SortBinding[types.SwarmTaskSummary]{
 			{Key: "service", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.ServiceName, b.ServiceName) }},
+			{Key: "name", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.Name, b.Name) }},
 			{Key: "node", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.NodeName, b.NodeName) }},
+			{Key: "nodeName", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.NodeName, b.NodeName) }},
 			{Key: "state", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.CurrentState, b.CurrentState) }},
+			{Key: "currentState", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.CurrentState, b.CurrentState) }},
+			{Key: "desiredState", Fn: func(a, b types.SwarmTaskSummary) int { return strings.Compare(a.DesiredState, b.DesiredState) }},
 			{Key: "created", Fn: func(a, b types.SwarmTaskSummary) int { return a.CreatedAt.Compare(b.CreatedAt) }},
 			{Key: "updated", Fn: func(a, b types.SwarmTaskSummary) int { return a.UpdatedAt.Compare(b.UpdatedAt) }},
 		},

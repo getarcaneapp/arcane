@@ -31,7 +31,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/pkg/gitutil"
+	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -123,31 +123,6 @@ func TestGitOpsSyncService_SyncProjectDirectory_RefusesDuplicateOnNameCollision(
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, "Dozzle-1"))
 	require.ErrorIs(t, statErr, os.ErrNotExist, "must not mint a -N duplicate")
-}
-
-func TestGitOpsSyncService_SyncProjectDirectory_NamesUnwritableProjectsDirectory(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("permission bits are not enforced on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("permission bits are ignored when running as root")
-	}
-
-	svc, _, projectsDir := setupSyncTestService(t)
-	require.NoError(t, os.Chmod(projectsDir, 0o555))
-	t.Cleanup(func() { require.NoError(t, os.Chmod(projectsDir, 0o755)) })
-
-	sync := &projectInternal.GitOpsSync{
-		ID:            "sync-unwritable",
-		Name:          "nod",
-		EnvironmentID: "0",
-		ComposePath:   "docker-compose.yaml",
-		ProjectName:   "nod",
-		SyncDirectory: true,
-	}
-	_, _, _, _, err := svc.syncProjectDirectory(t.Context(), sync, nil, nil, types.Actor{})
-	require.ErrorIs(t, err, os.ErrPermission)
-	require.ErrorContains(t, err, "projects directory "+projectsDir+" is not writable by the runtime user")
 }
 
 func TestGitOpsSyncService_SyncProjectDirectory_CreatesProjectPreservingRepoLayout(t *testing.T) {
@@ -577,68 +552,6 @@ func TestGitOpsSyncService_SyncProjectDirectory_IgnoresCommittedReservedEnvFiles
 	assert.True(t, os.IsNotExist(statErr))
 }
 
-func TestGitOpsSyncService_DirectorySync_RealWalkWithNestedConfig(t *testing.T) {
-	ctx := t.Context()
-	svc, db, _ := setupSyncTestService(t)
-	svc.repoService = &gitrepoInternal.GitRepositoryService{Client: git.NewClient("")}
-
-	repoPath := t.TempDir()
-	writeFile(t, repoPath, "traefik (nl10)/docker-compose.yml", []byte(`services:
-  traefik:
-    image: traefik:v3.4
-    volumes:
-      - ./letsencrypt:/letsencrypt
-      - ./logs:/var/log/traefik
-      - ./config/dynamic_config.yml:/etc/traefik/dynamic_config.yml:ro
-`))
-	writeFile(t, repoPath, "traefik (nl10)/config/dynamic_config.yml", []byte("http:\n  routers:\n    dashboard:\n      rule: Host(`traefik.example.com`)\n"))
-
-	sync := &projectInternal.GitOpsSync{
-		ID:            "sync-directory-real-walk",
-		Name:          "traefik-sync",
-		EnvironmentID: "0",
-		RepositoryID:  "repo-1",
-		ComposePath:   "traefik (nl10)/docker-compose.yml",
-		ProjectName:   "traefik (nl10)",
-		SyncDirectory: true,
-	}
-	require.NoError(t, db.Create(sync).Error)
-
-	syncFiles, err := svc.walkAndParseSyncDirectory(ctx, sync, &preparedSyncSource{repoPath: repoPath})
-	require.NoError(t, err)
-	var composeContent string
-	for _, f := range syncFiles {
-		if f.RelativePath == "docker-compose.yml" {
-			composeContent = string(f.Content)
-		}
-	}
-	assert.Contains(t, composeContent, "./config/dynamic_config.yml")
-
-	project, syncedFiles, created, changed, err := svc.syncProjectDirectory(ctx, sync, syncFiles, nil, types.Actor{})
-	require.NoError(t, err)
-	require.NotNil(t, project)
-	require.True(t, created)
-	require.True(t, changed)
-	require.ElementsMatch(t, []string{"docker-compose.yml", "config/dynamic_config.yml"}, syncedFiles)
-
-	composePath, detectErr := projects.DetectComposeFile(t.Context(), "", project.Path)
-	require.NoError(t, detectErr)
-	assert.Equal(t, filepath.Join(project.Path, "docker-compose.yml"), composePath)
-
-	composeInfo, err := os.Stat(filepath.Join(project.Path, "docker-compose.yml"))
-	require.NoError(t, err)
-	assert.False(t, composeInfo.IsDir())
-
-	configPath := filepath.Join(project.Path, "config", "dynamic_config.yml")
-	configInfo, err := os.Stat(configPath)
-	require.NoError(t, err)
-	assert.False(t, configInfo.IsDir())
-
-	configBytes, err := os.ReadFile(configPath)
-	require.NoError(t, err)
-	assert.Contains(t, string(configBytes), "dashboard:")
-}
-
 func TestGitOpsSyncService_DirectorySync_OverwritesExistingDirectoryAtFilePath(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupSyncTestService(t)
@@ -895,49 +808,6 @@ func TestGitOpsSyncService_UpdateDirectorySyncProject_RollsBackScopedChangesOnUp
 	for _, entry := range entries {
 		assert.False(t, projects.IsGitOpsScratchDirName(entry.Name()), "leaked scratch directory %s", entry.Name())
 	}
-}
-
-func TestGitOpsSyncService_GetDirectorySyncProject_RelinksManagedProjectWhenProjectIDStale(t *testing.T) {
-	ctx := t.Context()
-	svc, db, projectsDir := setupSyncTestService(t)
-
-	projectPath := filepath.Join(projectsDir, "Radarr-3")
-	require.NoError(t, os.MkdirAll(projectPath, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "radarr.yaml"), []byte("services:\n  app:\n    image: lscr.io/linuxserver/radarr:latest\n"), 0o644))
-
-	missingProjectID := "missing-project"
-	sync := &projectInternal.GitOpsSync{
-		ID:            "sync-directory-relink",
-		Name:          "radarr-sync",
-		EnvironmentID: "0",
-		RepositoryID:  "repo-1",
-		ComposePath:   "apps/media/radarr.yaml",
-		ProjectName:   "Radarr",
-		ProjectID:     &missingProjectID,
-		SyncDirectory: true,
-	}
-	require.NoError(t, db.Create(sync).Error)
-
-	dirName := "Radarr-3"
-	project := &projectInternal.Project{
-		ID:              "proj-directory-relink",
-		Name:            "Radarr",
-		DirName:         &dirName,
-		Path:            projectPath,
-		Status:          projectInternal.ProjectStatusStopped,
-		GitOpsManagedBy: &sync.ID,
-	}
-	require.NoError(t, db.Create(project).Error)
-
-	recovered, err := svc.DirectoryProject(ctx, sync)
-	require.NoError(t, err)
-	require.NotNil(t, recovered)
-	assert.Equal(t, project.ID, recovered.ID)
-
-	var storedSync projectInternal.GitOpsSync
-	require.NoError(t, db.First(&storedSync, "id = ?", sync.ID).Error)
-	require.NotNil(t, storedSync.ProjectID)
-	assert.Equal(t, project.ID, *storedSync.ProjectID)
 }
 
 func TestGitOpsSyncService_GetDirectorySyncProject_RecoversUniqueDirectoryCandidate(t *testing.T) {

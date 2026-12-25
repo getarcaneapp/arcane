@@ -36,7 +36,7 @@
 				tone === 'warning' && 'bg-warning',
 				tone === 'destructive' && 'bg-destructive'
 			)}
-			style={`--progress-offset: -${100 - (100 * (value ?? 0)) / (max ?? 1)}%`}
+			style:--progress-offset="-{100 - (100 * (value ?? 0)) / (max ?? 1)}%"
 		></div>
 	{/if}
 </ProgressPrimitive.Root>

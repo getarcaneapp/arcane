@@ -6,6 +6,7 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { LockIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
@@ -109,7 +110,12 @@
 	const columns = [
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'issuerUrl', title: m.federated_credential_issuer_label(), sortable: true, cell: IssuerCell },
-		{ accessorKey: 'subjectMatch', title: m.federated_credential_subject_match_label(), sortable: true, cell: SubjectCell },
+		{
+			accessorKey: 'subjectMatch',
+			title: m.federated_credential_subject_match_label(),
+			sortable: true,
+			cell: SubjectCell
+		},
 		{ accessorKey: 'roleId', title: m.federated_credential_role_scope_column(), sortable: false, cell: RoleScopeCell },
 		{ accessorKey: 'enabled', title: m.common_status(), sortable: true, cell: StatusCell },
 		{ accessorKey: 'lastUsedAt', title: m.last_used(), sortable: true, cell: LastUsedCell }
@@ -137,7 +143,7 @@
 		];
 	});
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet NameCell({ item }: { item: FederatedCredential })}
@@ -245,4 +251,12 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={FederatedCredentialMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState
+			icon={LockIcon}
+			title={m.no_federated_credentials_yet()}
+			description={m.create_federated_credential_for_ci()}
+		/>
+	{/snippet}
+</ArcaneTable>

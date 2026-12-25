@@ -25,7 +25,9 @@ class VolumeBackupService extends BaseAPIService {
 		policies: UpdateBackupPolicy[],
 		environmentId: string
 	): Promise<VolumeBackupPolicyCollection> {
-		return this.handleResponse(this.api.put(`/agents/${environmentId}/volumes/${volumeName}/backups/policy`, { policies }));
+		return this.handleResponse(
+			this.api.put(`/agents/${environmentId}/volumes/${volumeName}/backups/policy`, { policies })
+		);
 	}
 
 	async createBackup(
@@ -118,7 +120,9 @@ class VolumeBackupService extends BaseAPIService {
 	}
 
 	async uploadBackup(backupId: string, s3DestinationId: string, environmentId: string): Promise<VolumeBackupEntry> {
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/volumes/backups/${backupId}/upload`, { s3DestinationId }));
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/volumes/backups/${backupId}/upload`, { s3DestinationId })
+		);
 	}
 }
 

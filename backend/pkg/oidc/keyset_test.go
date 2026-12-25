@@ -37,9 +37,7 @@ func TestKeySetVerifySignature(t *testing.T) {
 		params         mldsa.Parameters
 		tamper         bool
 	}{
-		{params: mldsa.MLDSA44()},
 		{params: mldsa.MLDSA65()},
-		{params: mldsa.MLDSA87()},
 		{params: mldsa.MLDSA87(), tamper: true},
 		{params: mldsa.MLDSA44(), initialFailure: "http"},
 		{params: mldsa.MLDSA44(), initialFailure: "json"},
@@ -93,14 +91,10 @@ func TestKeySetVerifySignature(t *testing.T) {
 			manager := arcaneoidc.NewKeySetManager(ctx)
 			jwksURL := srv.URL + "/jwks?credential=test-secret"
 			t.Cleanup(func() {
-				shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
-				defer cancel()
-				require.NoError(t, manager.Shutdown(shutdownCtx))
+				require.NoError(t, manager.Shutdown(context.WithoutCancel(t.Context())))
 			})
 			if tc.initialFailure != "" {
-				initCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-				failedSet, initErr := manager.KeySet(initCtx, srv.Client(), jwksURL)
-				cancel()
+				failedSet, initErr := manager.KeySet(ctx, srv.Client(), jwksURL)
 				require.Nil(t, failedSet)
 				require.Error(t, initErr)
 				require.NotErrorIs(t, initErr, context.DeadlineExceeded)

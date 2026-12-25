@@ -121,7 +121,11 @@
 								{#if groupExpanded}
 									{#each item.items ?? [] as subItem (subItem.url)}
 										{#snippet subItemTooltipContent()}
-											<SidebarItemTooltipContent title={subItem.title} shortcut={subItem.shortcut} includeTitle={true} />
+											<SidebarItemTooltipContent
+												title={subItem.title}
+												shortcut={subItem.shortcut}
+												includeTitle={true}
+											/>
 										{/snippet}
 										{@render menuEntry(subItem, subItemTooltipContent)}
 									{/each}

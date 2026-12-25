@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { onDestroy } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
@@ -15,7 +17,14 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { CloseIcon, ContainersIcon, NetworksIcon, SettingsIcon, VariableIcon, VolumesIcon } from '#lib/icons/index.js';
+	import {
+		CloseIcon,
+		ContainersIcon,
+		NetworksIcon,
+		SettingsIcon,
+		VariableIcon,
+		VolumesIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { volumeListForEnvironmentQuery } from '#lib/query/volumes.js';
@@ -31,7 +40,7 @@
 		form,
 		rows = $bindable(),
 		submitting = false,
-		cancelHref = '/containers',
+		cancelHref = resolve('/(app)/containers'),
 		environmentId,
 		hostnamePlaceholder = m.container_hostname_placeholder(),
 		onSubmit
@@ -46,10 +55,7 @@
 		onSubmit: () => void;
 	} = $props();
 
-	// The form instance is created once by the page and never swapped.
-	// svelte-ignore state_referenced_locally
-	const inputs = form.inputs;
-	const envId = $derived(environmentId);
+	const inputs = $derived(form.inputs);
 
 	let selectedTab = $state('general');
 
@@ -76,8 +82,8 @@
 	];
 
 	const listOptions = { pagination: { page: 1, limit: 500 } };
-	const volumesQuery = createQuery(() => volumeListForEnvironmentQuery(envId, listOptions));
-	const networksQuery = createQuery(() => networkListForEnvironmentQuery(envId, listOptions));
+	const volumesQuery = createQuery(() => volumeListForEnvironmentQuery(environmentId, listOptions));
+	const networksQuery = createQuery(() => networkListForEnvironmentQuery(environmentId, listOptions));
 
 	const volumeNames = $derived((volumesQuery.data?.data ?? []).map((volume) => volume.name));
 	const networkNames = $derived(
@@ -86,6 +92,7 @@
 
 	let imageSuggestions = $state.raw<ImageSearchResult[]>([]);
 	let imageSearchTimer: ReturnType<typeof setTimeout> | undefined;
+	onDestroy(() => clearTimeout(imageSearchTimer));
 	function onImageInput() {
 		clearTimeout(imageSearchTimer);
 		const term = inputs.image.value.trim();
@@ -94,7 +101,7 @@
 			return;
 		}
 		imageSearchTimer = setTimeout(async () => {
-			const found = await tryCatch(imageService.searchImages(term, envId));
+			const found = await tryCatch(imageService.searchImages(term, environmentId));
 			if (found.error !== null) {
 				imageSuggestions = [];
 				return;
@@ -134,7 +141,11 @@
 			{#each rows[field] as cap (cap)}
 				<Badge variant="secondary">
 					{cap}
-					<button type="button" onclick={() => (rows[field] = rows[field].filter((c) => c !== cap))} disabled={submitting}>
+					<button
+						type="button"
+						onclick={() => (rows[field] = rows[field].filter((c) => c !== cap))}
+						disabled={submitting}
+					>
 						<CloseIcon class="size-3" />
 					</button>
 				</Badge>
@@ -169,9 +180,7 @@
 				<div class="space-y-6">
 					<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 						<div class="space-y-2">
-							<Label for="container-name">
-								{m.container_name_label()} <span class="text-destructive">*</span>
-							</Label>
+							<Label for="container-name">{m.container_name_label()} <span class="text-destructive">*</span></Label>
 							<Input
 								id="container-name"
 								type="text"
@@ -185,9 +194,7 @@
 							{/if}
 						</div>
 						<div class="relative space-y-2">
-							<Label for="container-image">
-								{m.common_image()} <span class="text-destructive">*</span>
-							</Label>
+							<Label for="container-image">{m.common_image()} <span class="text-destructive">*</span></Label>
 							<Input
 								id="container-image"
 								type="text"
@@ -328,7 +335,13 @@
 								disabled={submitting}
 								bind:input={inputs.memorySwapMb}
 							/>
-							<FormInput label={m.common_cpus()} type="number" placeholder="0" disabled={submitting} bind:input={inputs.cpus} />
+							<FormInput
+								label={m.common_cpus()}
+								type="number"
+								placeholder="0"
+								disabled={submitting}
+								bind:input={inputs.cpus}
+							/>
 							<FormInput
 								label={m.cpu_shares()}
 								type="number"

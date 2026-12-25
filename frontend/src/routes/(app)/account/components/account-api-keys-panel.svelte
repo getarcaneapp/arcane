@@ -4,6 +4,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ApiKeyFormSheet from '#lib/components/sheets/api-key-form-sheet.svelte';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AddIcon, ApiKeyIcon, CopyIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeysMineQuery } from '#lib/query/api-keys.js';
@@ -23,7 +24,7 @@
 	let showCreateKeyForm = $state(false);
 	let creatingKey = $state(false);
 	let deletingKeyId = $state<string | null>(null);
-	let createdKey = $state<ApiKeyCreatedDto | null>(null);
+	let createdKey = $state.raw<ApiKeyCreatedDto | null>(null);
 
 	async function refreshApiKeys() {
 		const refreshed = await apiKeysQuery.refetch();
@@ -33,7 +34,9 @@
 	}
 
 	async function createApiKey(
-		submission: { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate } | { isEditMode: false; apiKey: PersonalApiKeyCreate }
+		submission:
+			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate }
+			| { isEditMode: false; apiKey: PersonalApiKeyCreate }
 	) {
 		if (submission.isEditMode) return;
 		const apiKey = submission.apiKey;
@@ -108,7 +111,12 @@
 					icon={CopyIcon}
 					onclick={() => copyKeyToClipboard(createdKey!.key)}
 				/>
-				<ArcaneButton action="cancel" tone="ghost" customLabel={m.common_ive_saved_it()} onclick={() => (createdKey = null)} />
+				<ArcaneButton
+					action="cancel"
+					tone="ghost"
+					customLabel={m.common_ive_saved_it()}
+					onclick={() => (createdKey = null)}
+				/>
 			</div>
 		</div>
 	{/if}
@@ -119,7 +127,10 @@
 
 	<div class="overflow-hidden rounded-xl border border-border/70 bg-card/10">
 		{#if apiKeysQuery.isPending}
-			<div class="p-6 text-center text-sm text-muted-foreground">{m.common_loading()}</div>
+			<div class="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+				<Spinner />
+				{m.common_loading()}
+			</div>
 		{:else if apiKeysQuery.isError && apiKeys.length === 0}
 			<div class="p-6 text-center text-sm text-destructive">{extractApiErrorMessage(apiKeysQuery.error)}</div>
 		{:else if apiKeys.length === 0}

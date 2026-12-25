@@ -158,7 +158,7 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 	if !ok {
 		return err
 	}
-	if ps, hasPerms := middleware.PermissionsFromContext(c.Request().Context()); hasPerms && !ps.AllowsResource(authz.PermProjectsLogs, c.Param("id"), authz.ResourceTypeProject, projectID) {
+	if ps, _ := middleware.PermissionsFromContext(c.Request().Context()); !ps.AllowsResource(authz.PermProjectsLogs, c.Param("id"), authz.ResourceTypeProject, projectID) {
 		return c.JSON(http.StatusForbidden, map[string]any{"success": false, "error": "permission denied: " + authz.PermProjectsLogs})
 	}
 

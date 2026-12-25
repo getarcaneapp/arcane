@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+
 import {
 	chromium,
 	type Browser,
@@ -12,6 +13,7 @@ import {
 } from 'playwright';
 import { expect } from 'playwright/test';
 import { afterAll, inject, test as base } from 'vite-plus/test';
+
 import { baseURL, reportDirectory } from '../utils/report';
 
 declare module 'vite-plus/test' {
@@ -42,9 +44,7 @@ type TestFixtures = {
 
 function pageErrorMatches(error: PageErrorRecord, matcher: string | RegExp): boolean {
 	const value = `${error.name}: ${error.message}`;
-	return typeof matcher === 'string'
-		? value.includes(matcher)
-		: new RegExp(matcher.source, matcher.flags).test(value);
+	return typeof matcher === 'string' ? value.includes(matcher) : new RegExp(matcher.source, matcher.flags).test(value);
 }
 
 export function installPageErrorCollector(page: Page) {
@@ -77,9 +77,7 @@ export function formatPageErrors(pageErrors: PageErrorRecord[]): string {
 }
 
 const endpoint = inject('browserEndpoint');
-const browser = await (endpoint
-	? chromium.connect(endpoint, { exposeNetwork: '<loopback>' })
-	: chromium.launch());
+const browser = await (endpoint ? chromium.connect(endpoint, { exposeNetwork: '<loopback>' }) : chromium.launch());
 afterAll(() => browser.close());
 
 export const test = base.extend<TestFixtures>({
@@ -102,6 +100,11 @@ export const test = base.extend<TestFixtures>({
 			...inject('contextOptions')
 		});
 		context.setDefaultTimeout(15_000);
+		await context.addInitScript(() => {
+			const styles = new CSSStyleSheet();
+			styles.replaceSync('*, ::before, ::after, ::backdrop { backdrop-filter: none !important; }');
+			document.adoptedStyleSheets.push(styles);
+		});
 		const traceEnabled = (task.result?.retryCount ?? 0) > 0 || process.env.E2E_TRACE === '1';
 		if (traceEnabled) {
 			await context.tracing.start({ screenshots: true, snapshots: true });
@@ -168,9 +171,7 @@ export const test = base.extend<TestFixtures>({
 							for (const argument of message.args()) {
 								try {
 									const details = await argument.evaluate((value) =>
-										value instanceof Error
-											? { name: value.name, message: value.message, stack: value.stack }
-											: null
+										value instanceof Error ? { name: value.name, message: value.message, stack: value.stack } : null
 									);
 									if (details) diagnostics.push(JSON.stringify(details));
 								} catch {
@@ -226,13 +227,4 @@ export const test = base.extend<TestFixtures>({
 });
 
 export { expect };
-export type {
-	APIResponse,
-	Browser,
-	BrowserContext,
-	Locator,
-	Page,
-	Request,
-	Response,
-	Route
-} from 'playwright';
+export type { APIResponse, Browser, BrowserContext, Locator, Page, Request, Response, Route } from 'playwright';

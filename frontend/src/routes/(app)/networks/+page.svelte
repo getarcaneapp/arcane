@@ -38,8 +38,15 @@
 
 	const createNetworkMutation = createMutation(() => ({
 		mutationKey: ['networks', 'create', pageState.scope],
-		mutationFn: ({ name, options, requestedEnvId }: { name: string; options: NetworkCreateOptions; requestedEnvId: string }) =>
-			networkService.createNetwork(name, options, requestedEnvId),
+		mutationFn: ({
+			name,
+			options,
+			requestedEnvId
+		}: {
+			name: string;
+			options: NetworkCreateOptions;
+			requestedEnvId: string;
+		}) => networkService.createNetwork(name, options, requestedEnvId),
 		onSuccess: async (data, variables) => {
 			toast.success(
 				m.common_create_success({ resource: `${m.resource_network()} "${variables.name}"` }),
@@ -115,15 +122,13 @@
 <ResourcePageLayout title={m.resource_networks_cap()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<NetworkTable
-					{networks}
-					bind:selectedIds={pageState.selectedIds}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={() => networksQuery.refetch()}
-					refreshError={networksQuery.error}
-				/>
-			{/key}
+			<NetworkTable
+				{networks}
+				bind:selectedIds={pageState.selectedIds}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => networksQuery.refetch()}
+				refreshError={networksQuery.error}
+			/>
 		{/if}
 	{/snippet}
 

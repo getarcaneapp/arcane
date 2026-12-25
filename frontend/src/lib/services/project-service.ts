@@ -199,12 +199,18 @@ class ProjectService extends BaseAPIService {
 		await this.readProjectStream(res.body, onLine, messages.streamFailed);
 	}
 
-	async getProjectStatusCountsForEnvironment(environmentId: string, config?: APIRequestConfig): Promise<ProjectStatusCounts> {
+	async getProjectStatusCountsForEnvironment(
+		environmentId: string,
+		config?: APIRequestConfig
+	): Promise<ProjectStatusCounts> {
 		const res = await this.api.get<{ data: ProjectStatusCounts }>(`/agents/${environmentId}/projects/counts`, config);
 		return res.data.data;
 	}
 
-	async getProjectDirectories(environmentId: string, view: 'projects' | 'settings'): Promise<ProjectsDirectoryStatus[]> {
+	async getProjectDirectories(
+		environmentId: string,
+		view: 'projects' | 'settings'
+	): Promise<ProjectsDirectoryStatus[]> {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/directories`, { params: { view } }));
 	}
 
@@ -219,14 +225,20 @@ class ProjectService extends BaseAPIService {
 		color: ProjectTagColor | undefined,
 		environmentId: string
 	): Promise<{ tags: ProjectTag[]; activityId?: string }> {
-		return this.handleResponse(this.api.patch(`/agents/${environmentId}/projects/${projectId}/tags`, { name, attached, color }));
+		return this.handleResponse(
+			this.api.patch(`/agents/${environmentId}/projects/${projectId}/tags`, { name, attached, color })
+		);
 	}
 
 	async updateProject(projectId: string, project: ProjectUpdate, environmentId: string): Promise<Project> {
 		return this.handleResponse(this.api.patch(`/agents/${environmentId}/projects/${projectId}`, project));
 	}
 
-	async restartProject(projectId: string, services: string[] | undefined, environmentId: string): Promise<MessageResponse> {
+	async restartProject(
+		projectId: string,
+		services: string[] | undefined,
+		environmentId: string
+	): Promise<MessageResponse> {
 		const params = new URLSearchParams({ action: 'restart' });
 		for (const service of services ?? []) {
 			params.append('services', service);
@@ -257,7 +269,12 @@ class ProjectService extends BaseAPIService {
 		await this.readProjectStream(res.body, onLine, () => m.images_pull_failed());
 	}
 
-	async runProjectJob(projectId: string, jobName: string, onLine: (data: unknown) => void, environmentId: string): Promise<void> {
+	async runProjectJob(
+		projectId: string,
+		jobName: string,
+		onLine: (data: unknown) => void,
+		environmentId: string
+	): Promise<void> {
 		const url = `/api/agents/${environmentId}/projects/${projectId}/jobs/${encodeURIComponent(jobName)}/run`;
 
 		const res = await fetch(url, { method: 'POST', signal: withSessionSignal() });
@@ -287,7 +304,9 @@ class ProjectService extends BaseAPIService {
 		request: ProjectTransferRequest,
 		environmentId: string
 	): Promise<ProjectTransferPreflight> {
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer/preflight`, request));
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer/preflight`, request)
+		);
 	}
 
 	async startTransfer(
@@ -298,8 +317,14 @@ class ProjectService extends BaseAPIService {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer`, request));
 	}
 
-	async createTransferResource(projectId: string, resource: ProjectTransferResource, environmentId: string): Promise<void> {
-		await this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer/resources`, resource));
+	async createTransferResource(
+		projectId: string,
+		resource: ProjectTransferResource,
+		environmentId: string
+	): Promise<void> {
+		await this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer/resources`, resource)
+		);
 	}
 
 	async getExportOptions(projectId: string, environmentId: string): Promise<ProjectExportOptions> {
@@ -311,9 +336,12 @@ class ProjectService extends BaseAPIService {
 	}
 
 	async listRevisions(environmentId: string, projectId: string, page: number): Promise<Paginated<ProjectRevision>> {
-		const res = await this.api.get<Paginated<ProjectRevision>>(`/agents/${environmentId}/projects/${projectId}/revisions`, {
-			params: transformPaginationParams({ pagination: { page, limit: 10 } })
-		});
+		const res = await this.api.get<Paginated<ProjectRevision>>(
+			`/agents/${environmentId}/projects/${projectId}/revisions`,
+			{
+				params: transformPaginationParams({ pagination: { page, limit: 10 } })
+			}
+		);
 		return res.data;
 	}
 
@@ -336,7 +364,11 @@ class ProjectService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/backups/${backupId}`));
 	}
 
-	async createBackup(projectId: string, request: CreateProjectBackupRequest, environmentId: string): Promise<ProjectBackup> {
+	async createBackup(
+		projectId: string,
+		request: CreateProjectBackupRequest,
+		environmentId: string
+	): Promise<ProjectBackup> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/backups`, request));
 	}
 
@@ -349,7 +381,9 @@ class ProjectService extends BaseAPIService {
 		policies: UpdateProjectBackupPolicy[],
 		environmentId: string
 	): Promise<ProjectBackupPolicyCollection> {
-		return this.handleResponse(this.api.put(`/agents/${environmentId}/projects/${projectId}/backups/policies`, { policies }));
+		return this.handleResponse(
+			this.api.put(`/agents/${environmentId}/projects/${projectId}/backups/policies`, { policies })
+		);
 	}
 
 	async deleteBackup(projectId: string, backupId: string, environmentId: string): Promise<MessageResponse> {

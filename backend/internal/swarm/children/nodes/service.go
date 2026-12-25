@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
+	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
@@ -86,7 +88,8 @@ type (
 )
 
 const (
-	swarmNodeIdentityProbeConcurrency = 5
+	swarmNodeIdentityProbeConcurrency = 32
+	swarmJoinConcurrency              = 5
 	swarmNodeIdentityCacheTTL         = 30 * time.Second
 )
 
@@ -167,7 +170,7 @@ func (s *Service) inspectNode(ctx context.Context, environmentID, nodeID string)
 			Data    types.SwarmNode `json:"data"`
 			Success bool            `json:"success"`
 		}
-		remotePath := "/api/agents/0/swarm/nodes/" + nodeID
+		remotePath := "/api/agents/0/swarm/nodes/" + url.PathEscape(nodeID)
 		if err := s.environmentService.ProxyJSONRequest(ctx, environmentID, http.MethodGet, remotePath, nil, &remote); err != nil {
 			return nil, fmt.Errorf("failed to inspect remote swarm node: %w", err)
 		}
@@ -562,7 +565,7 @@ func (s *Service) JoinEnvironments(ctx context.Context, managerEnvironmentID str
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(swarmNodeIdentityProbeConcurrency)
+	group.SetLimit(swarmJoinConcurrency)
 	for index, target := range request.Targets {
 		if target.Role != types.SwarmJoinEnvironmentRoleWorker {
 			continue
@@ -839,6 +842,7 @@ func (s *Service) buildNodePaginationConfig() pagination.Config[types.SwarmNode]
 			{Key: "role", Fn: func(a, b types.SwarmNode) int { return strings.Compare(a.Role, b.Role) }},
 			{Key: "status", Fn: func(a, b types.SwarmNode) int { return strings.Compare(a.Status, b.Status) }},
 			{Key: "availability", Fn: func(a, b types.SwarmNode) int { return strings.Compare(a.Availability, b.Availability) }},
+			{Key: "engineVersion", Fn: func(a, b types.SwarmNode) int { return semver.Compare(a.EngineVersion, b.EngineVersion) }},
 			{Key: "created", Fn: func(a, b types.SwarmNode) int { return a.CreatedAt.Compare(b.CreatedAt) }},
 			{Key: "updated", Fn: func(a, b types.SwarmNode) int { return a.UpdatedAt.Compare(b.UpdatedAt) }},
 		},

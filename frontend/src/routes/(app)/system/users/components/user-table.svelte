@@ -17,7 +17,12 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Role } from '#lib/types/role.js';
-	import { BUILT_IN_ROLE_ADMIN, BUILT_IN_ROLE_EDITOR, BUILT_IN_ROLE_DEPLOYER, BUILT_IN_ROLE_VIEWER } from '#lib/types/role.js';
+	import {
+		BUILT_IN_ROLE_ADMIN,
+		BUILT_IN_ROLE_EDITOR,
+		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_VIEWER
+	} from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { User } from '#lib/types/user.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -75,7 +80,8 @@
 			run: (userId) => userService.delete(userId),
 			messages: {
 				success: (count) => m.common_bulk_delete_success({ count, resource: m.users_title() }),
-				partial: (success, total, failed) => m.common_bulk_delete_partial({ success, total, failed, resource: m.users_title() }),
+				partial: (success, total, failed) =>
+					m.common_bulk_delete_partial({ success, total, failed, resource: m.users_title() }),
 				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.users_title() })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
@@ -178,7 +184,7 @@
 		})
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet UsernameCell({ item }: { item: User })}
@@ -220,7 +226,13 @@
 	</div>
 {/snippet}
 
-{#snippet UserMobileCardSnippet({ item, mobileFieldVisibility }: { item: User; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet UserMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: User;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: UserIcon, variant: 'blue' }}

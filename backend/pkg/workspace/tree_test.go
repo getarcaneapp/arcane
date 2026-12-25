@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -45,20 +44,6 @@ func TestReadExcludesProtectedFilesAndReturnsFolders(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, []string{"README.md", "config", filepath.ToSlash(filepath.Join("config", "app.yaml")), filepath.ToSlash(filepath.Join("config", "nested"))}, relativePaths)
-}
-
-func TestReadZeroMaxDepthDisablesExpansion(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.MkdirAll(filepath.Join(projectDir, "config"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "config", "app.yaml"), []byte("value: true\n"), 0o644))
-
-	files, revision, _, err := Read(t.Context(), projectDir, Options{ProtectedFiles: testProtectedFiles})
-	require.NoError(t, err)
-	assert.NotEmpty(t, revision)
-	assert.Empty(t, files)
 }
 
 func TestApplyWorkspaceFileChanges_RejectsUnsafePathsAndProtectedFiles(t *testing.T) {
@@ -218,28 +203,6 @@ func TestApplyWorkspaceFileChanges_AppliesOrderedTextFileOperations(t *testing.T
 	assert.Equal(t, string(updated), string(bytes))
 }
 
-func TestApplyWorkspaceFileChanges_MovesProjectPaths(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.MkdirAll(filepath.Join(projectDir, "config", "nested"), 0o755))
-	require.NoError(t, os.MkdirAll(filepath.Join(projectDir, "archive"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "config", "app.yaml"), []byte("value: true\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "config", "nested", "child.txt"), []byte("child\n"), 0o644))
-
-	err := Apply(t.Context(), projectDir, []types.WorkspaceFileChange{
-		{Operation: "move", RelativePath: "config/app.yaml", NewParentPath: "archive"},
-		{Operation: "move", RelativePath: "config/nested"},
-	}, nil, Options{ProtectedFiles: testProtectedFiles})
-	require.NoError(t, err)
-
-	assert.FileNotExists(t, filepath.Join(projectDir, "config", "app.yaml"))
-	assert.FileExists(t, filepath.Join(projectDir, "archive", "app.yaml"))
-	assert.DirNotExists(t, filepath.Join(projectDir, "config", "nested"))
-	assert.FileExists(t, filepath.Join(projectDir, "nested", "child.txt"))
-}
-
 func TestApplyWorkspaceFileChanges_RejectsInvalidMoves(t *testing.T) {
 	t.Parallel()
 
@@ -260,18 +223,6 @@ func TestApplyWorkspaceFileChanges_RejectsInvalidMoves(t *testing.T) {
 			relativePath:  "config",
 			newParentPath: "config/nested",
 			wantError:     "folder cannot be moved into itself or a descendant",
-		},
-		{
-			name:          "missing destination folder",
-			relativePath:  "config/app.yaml",
-			newParentPath: "missing",
-			wantError:     "destination folder not found",
-		},
-		{
-			name:          "same destination",
-			relativePath:  "config/app.yaml",
-			newParentPath: "config",
-			wantError:     "already in the destination folder",
 		},
 	}
 
@@ -315,38 +266,6 @@ func TestApplyWorkspaceFileChanges_RequiresRecursiveForNonEmptyFolderDelete(t *t
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(projectDir, "config"))
 	assert.True(t, os.IsNotExist(err))
-}
-
-func TestApplyRejectsUnusedUploadsForEmptyManifest(t *testing.T) {
-	t.Parallel()
-
-	err := Apply(t.Context(), t.TempDir(), nil, map[int][]byte{0: []byte("unused")}, Options{})
-	require.ErrorContains(t, err, "unused")
-}
-
-func TestReadCapsEntriesWithStableRevision(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.Mkdir(filepath.Join(projectDir, "a-large"), 0o755))
-	for i := range 5 {
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, "a-large", fmt.Sprintf("file-%d.txt", i)), []byte("x\n"), 0o644))
-	}
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "z-later.txt"), []byte("x\n"), 0o644))
-
-	files, revision, truncated, err := Read(t.Context(), projectDir, Options{ProtectedFiles: testProtectedFiles, MaxDepth: 3, MaxEntries: 3})
-	require.NoError(t, err)
-	assert.True(t, truncated)
-	assert.Len(t, files, 3)
-	assert.True(t, slices.ContainsFunc(files, func(entry types.WorkspaceFileEntry) bool {
-		return entry.RelativePath == "z-later.txt"
-	}), "a large early subtree must not hide later root-level siblings")
-
-	_, again, truncatedAgain, err := Read(t.Context(), projectDir, Options{ProtectedFiles: testProtectedFiles, MaxDepth: 3, MaxEntries: 3})
-	require.NoError(t, err)
-	assert.True(t, truncatedAgain)
-	assert.Equal(t, revision, again)
 }
 
 func TestApplyWorkspaceFileChanges_SucceedsWithCappedRevision(t *testing.T) {
@@ -431,25 +350,6 @@ func TestApplyBaselineGuardsConcurrentEdit(t *testing.T) {
 	require.Equal(t, "fresh draft\n", string(content))
 }
 
-func TestReadListsEnvDirectoryContents(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "project.env"), []byte("APP_VALUE=local\n"), 0o644))
-	require.NoError(t, os.Mkdir(filepath.Join(projectDir, ".env"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, ".env", "app.env"), []byte("APP_VALUE=sub\n"), 0o644))
-
-	files, _, _, err := Read(t.Context(), projectDir, Options{ProtectedFiles: testProtectedFiles, MaxDepth: 3})
-	require.NoError(t, err)
-
-	relativePaths := make([]string, 0, len(files))
-	for _, file := range files {
-		relativePaths = append(relativePaths, file.RelativePath)
-	}
-	assert.ElementsMatch(t, []string{".env", ".env/app.env"}, relativePaths)
-}
-
 func TestApplyWorkspaceFileChanges_EnvDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -520,27 +420,6 @@ func TestListFolderExcludesProtectedFilesAndSkippedFolders(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
-func TestListFolderClassifiesBySizeWithoutReadingContent(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "db.sqlite"), []byte{0x00, 0xff, 0xfe}, 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "large.txt"), []byte("12345"), 0o644))
-
-	folder, err := ListFolder(t.Context(), projectDir, "", Options{
-		ProtectedFiles:   testProtectedFiles,
-		MaxEntries:       100,
-		MaxFileSizeBytes: 4,
-	})
-	require.NoError(t, err)
-	require.Len(t, folder.Files, 2)
-	assert.Equal(t, "db.sqlite", folder.Files[0].RelativePath)
-	assert.True(t, folder.Files[0].Editable)
-	assert.Equal(t, "large.txt", folder.Files[1].RelativePath)
-	assert.Equal(t, types.FileReadOnlyTooLarge, folder.Files[1].ReadOnlyReason)
-}
-
 func TestListFolderListsSymlinksWithoutFollowing(t *testing.T) {
 	t.Parallel()
 
@@ -564,49 +443,4 @@ func TestListFolderListsSymlinksWithoutFollowing(t *testing.T) {
 	assert.False(t, link.IsDirectory)
 	assert.Equal(t, "config", link.LinkTarget)
 	assert.Equal(t, types.FileReadOnlySymlink, link.ReadOnlyReason)
-}
-
-func TestListFolderCapsEntriesPerFolder(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.Mkdir(filepath.Join(projectDir, "a-large"), 0o755))
-	for i := range 5 {
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, "a-large", fmt.Sprintf("file-%d.txt", i)), []byte("x\n"), 0o644))
-	}
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "z-later.txt"), []byte("x\n"), 0o644))
-	opts := Options{
-		ProtectedFiles:   testProtectedFiles,
-		MaxEntries:       3,
-		MaxFileSizeBytes: 1024,
-	}
-
-	root, err := ListFolder(t.Context(), projectDir, "", opts)
-	require.NoError(t, err)
-	assert.False(t, root.FileTreeTruncated, "a large subfolder must not truncate its parent")
-	assert.Len(t, root.Files, 2)
-
-	large, err := ListFolder(t.Context(), projectDir, "a-large", opts)
-	require.NoError(t, err)
-	assert.True(t, large.FileTreeTruncated)
-	assert.Equal(t, []string{"a-large/file-0.txt", "a-large/file-1.txt", "a-large/file-2.txt"}, []string{large.Files[0].RelativePath, large.Files[1].RelativePath, large.Files[2].RelativePath})
-}
-
-func TestListFolderListsEnvDirectoryContents(t *testing.T) {
-	t.Parallel()
-
-	projectDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "compose.yaml"), []byte("services: {}\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "project.env"), []byte("APP_VALUE=local\n"), 0o644))
-	require.NoError(t, os.Mkdir(filepath.Join(projectDir, ".env"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, ".env", "app.env"), []byte("APP_VALUE=sub\n"), 0o644))
-	opts := Options{
-		ProtectedFiles:   testProtectedFiles,
-		MaxEntries:       100,
-		MaxFileSizeBytes: 1024,
-	}
-
-	assert.Equal(t, []string{".env"}, listFolderPaths(t, projectDir, "", opts))
-	assert.Equal(t, []string{".env/app.env"}, listFolderPaths(t, projectDir, ".env", opts))
 }

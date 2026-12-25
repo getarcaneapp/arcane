@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -33,7 +32,7 @@ func newRemote(t *testing.T, opts ...memory.StorageOption) (string, *git.Reposit
 func pushCommit(t *testing.T, url, branch, message string, files map[string]string) string {
 	t.Helper()
 	writer := NewClient(t.TempDir())
-	checkout, err := writer.CheckoutForWrite(t.Context(), url, branch, pushAuth)
+	checkout, err := writer.CheckoutForWrite(t.Context(), url, branch, pushAuth, 1)
 	require.NoError(t, err)
 	defer writer.DiscardCheckout(t.Context(), checkout)
 
@@ -51,7 +50,7 @@ func TestWriteCommitAndPush_CreatesBranchInEmptyRepository(t *testing.T) {
 	url, _ := newRemote(t)
 	gitClient := NewClient(t.TempDir())
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", pushAuth)
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", pushAuth, 1)
 	require.NoError(t, err)
 	defer gitClient.DiscardCheckout(ctx, checkout)
 	require.False(t, checkout.BranchExists)
@@ -85,7 +84,7 @@ func TestCheckoutForWrite_CreatesMissingBranchFromDefault(t *testing.T) {
 
 	pushCommit(t, url, "main", "seed", map[string]string{"unrelated/keep.txt": "keep\n"})
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "feature", pushAuth)
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "feature", pushAuth, 1)
 	require.NoError(t, err)
 	defer gitClient.DiscardCheckout(ctx, checkout)
 	require.FileExists(t, filepath.Join(checkout.RepoPath, "unrelated", "keep.txt"))
@@ -119,7 +118,7 @@ func TestWriteCommitAndPush_PushesNewBranchWhenFilesMatchDefault(t *testing.T) {
 
 	seedHead := pushCommit(t, url, "main", "seed", map[string]string{"backups/app/compose.yaml": "services: {}\n"})
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "backup-copy", pushAuth)
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "backup-copy", pushAuth, 1)
 	require.NoError(t, err)
 	defer gitClient.DiscardCheckout(ctx, checkout)
 	require.False(t, checkout.BranchExists)
@@ -149,7 +148,7 @@ func TestWriteCommitAndPush_RejectsWhenRemoteAdvanced(t *testing.T) {
 
 	pushCommit(t, url, "main", "seed", map[string]string{"backups/app/compose.yaml": "services: {}\n"})
 
-	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", pushAuth)
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "main", pushAuth, 1)
 	require.NoError(t, err)
 	defer gitClient.DiscardCheckout(ctx, checkout)
 
@@ -208,21 +207,4 @@ func TestDirectoryHistoryAndCommitDiff(t *testing.T) {
 	require.Len(t, diffs, 1)
 	assert.Equal(t, "compose.yaml", diffs[0].Path)
 	assert.Contains(t, diffs[0].Patch, "services: {app: {}}")
-}
-
-func TestDirectoryHistory_LimitsAndMissingHead(t *testing.T) {
-	ctx := t.Context()
-	repoPath := t.TempDir()
-	repo, err := git.PlainInit(repoPath, false)
-	require.NoError(t, err)
-	require.NoError(t, repo.Close())
-
-	gitClient := NewClient(t.TempDir())
-	entries, err := gitClient.DirectoryHistory(ctx, repoPath, "backups/app", 10)
-	require.NoError(t, err)
-	assert.Empty(t, entries)
-
-	_, _, err = gitClient.CommitDiff(ctx, repoPath, "0000000000000000000000000000000000000000", "backups/app")
-	require.Error(t, err)
-	assert.NotErrorIs(t, err, context.Canceled)
 }

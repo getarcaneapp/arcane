@@ -8,6 +8,7 @@ import { userService } from '#lib/services/user-service.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import type { AutoUpdateResourceType, UpdaterResult } from '#lib/types/updater.js';
 import { activityToastOptions } from '#lib/utils/activity-toast.js';
+import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { acrossEnvironmentsNote, actAcrossEnvironments, actionEnvironments } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -56,7 +57,8 @@ export function summarizeUpdateResults(results: UpdaterResult[]) {
 	const blocked = items.find((item) => item.status === 'blocked');
 	const failed = Math.max(
 		0,
-		results.reduce((total, result) => total + (result.failed ?? 0), 0) - items.filter((item) => item.status === 'blocked').length
+		results.reduce((total, result) => total + (result.failed ?? 0), 0) -
+			items.filter((item) => item.status === 'blocked').length
 	);
 
 	const blockedOptions = { ...options, description: blocked?.error || m.update_blocked_by_vulnerability_limits() };
@@ -117,14 +119,14 @@ export function confirmAndApplyAllUpdates({ setLoading, onRefresh }: ConfirmAndA
 					);
 					if (results.error !== null) {
 						console.error('Update all failed:', results.error);
-						toast.error(m.updates_apply_all_failed());
+						toast.error(m.updates_apply_all_failed(), { description: extractApiErrorMessage(results.error) });
 						return;
 					}
 					summarizeUpdateResults(results.data.map(({ value }) => value));
 					const refreshed = await tryCatch(Promise.resolve(onRefresh?.()));
 					if (refreshed.error !== null) {
 						console.error('Update all failed:', refreshed.error);
-						toast.error(m.updates_apply_all_failed());
+						toast.error(m.updates_apply_all_failed(), { description: extractApiErrorMessage(refreshed.error) });
 					}
 				} finally {
 					if (restartsThisBackend) void disarmWhenBackendResponds();

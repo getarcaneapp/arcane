@@ -29,13 +29,6 @@ export function autoLoginAttemptQuery() {
 	});
 }
 
-export function passkeyLoginAvailabilityQuery() {
-	return queryOptions({
-		queryKey: queryKeys.auth.passkeyLoginAvailability(),
-		queryFn: () => passkeyService.getLoginAvailability()
-	});
-}
-
 export function passkeysQuery() {
 	return queryOptions({
 		queryKey: queryKeys.auth.passkeys(),

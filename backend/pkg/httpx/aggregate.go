@@ -68,7 +68,7 @@ const (
 	environmentsPathPrefix    = "/api/agents/"
 	environmentRequestTimeout = 20 * time.Second
 	environmentResponseLimit  = 64 << 20
-	EnvironmentConcurrency    = 8
+	EnvironmentConcurrency    = 32
 	FailedEnvironmentsHeader  = "X-Arcane-Failed-Environments"
 )
 

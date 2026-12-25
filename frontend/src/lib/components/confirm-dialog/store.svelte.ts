@@ -7,7 +7,9 @@ export function openConfirmDialog({ title, message, confirm, onCancel, checkboxe
 	if (confirmDialogState.current?.open) confirmDialogState.current.onCancel?.();
 	confirmDialogState.current = {
 		open: true,
-		checkboxStates: Object.fromEntries((checkboxes ?? []).map((checkbox) => [checkbox.id, Boolean(checkbox.initialState)])),
+		checkboxStates: Object.fromEntries(
+			(checkboxes ?? []).map((checkbox) => [checkbox.id, Boolean(checkbox.initialState)])
+		),
 		title,
 		message,
 		confirm: {

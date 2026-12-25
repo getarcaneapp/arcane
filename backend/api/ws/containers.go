@@ -63,7 +63,7 @@ func (h *WebSocketHandler) ContainersStats(c *echo.Context) error {
 	for ctx.Err() == nil {
 		want := kit.FromPtr(ids.Load())
 		want = want[:min(len(want), containerInternal.ResourceSampleLimit)]
-		if ps, hasPerms := middleware.PermissionsFromContext(ctx); hasPerms && !ps.Allows(authz.PermContainersRead, c.Param("id")) {
+		if ps, _ := middleware.PermissionsFromContext(ctx); !ps.Allows(authz.PermContainersRead, c.Param("id")) {
 			filtered := make([]string, 0, len(want))
 			for _, cid := range want {
 				if h.containerService.CheckContainerAccess(ctx, c.Param("id"), authz.PermContainersRead, cid) == nil {

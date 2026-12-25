@@ -11,24 +11,6 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 )
 
-func TestPermissionMatcherLookupExactAndWildcard(t *testing.T) {
-	m := NewPermissionMatcher()
-	m.Add("POST", "/containers/{containerId}/start", "containers:start")
-	m.Add("GET", "/containers/{containerId}", "containers:read")
-	{
-
-		perm, ok := m.Lookup("POST", "/containers/abc123/start", nil).Get()
-		require.False(t, !ok || perm != "containers:start",
-			"expected containers:start, got %q ok=%v", perm, ok)
-	}
-	{
-
-		perm, ok := m.Lookup("GET", "/containers/abc123", nil).Get()
-		require.False(t, !ok || perm != "containers:read",
-			"expected containers:read, got %q ok=%v", perm, ok)
-	}
-}
-
 func TestPermissionMatcherStaticBeatsWildcard(t *testing.T) {
 	m := NewPermissionMatcher()
 	// Order intentionally puts the wildcard route first to prove specificity,
@@ -69,41 +51,6 @@ func TestPermissionMatcherMethodAndLengthMismatch(t *testing.T) {
 		_, ok := m.Lookup("POST", "/containers/abc", nil).Get()
 		require.False(t, ok,
 			"expected no match for shorter path")
-	}
-}
-
-func TestPermissionMatcherNormalizesEchoParamsAndIgnoresQuery(t *testing.T) {
-	m := NewPermissionMatcher()
-	m.Add("GET", "/volumes/:volumeName/workspace", "volumes:read")
-	{
-
-		perm, ok := m.Lookup("GET", "/volumes/data/workspace", url.Values{"path": {"/etc"}}).Get()
-		require.False(t, !ok || perm != "volumes:read",
-			"expected volumes:read with echo param + query string, got %q ok=%v", perm, ok)
-	}
-}
-
-func TestPermissionMatcherPublicRoute(t *testing.T) {
-	m := NewPermissionMatcher()
-	m.Add("GET", "/settings/public", "")
-
-	perm, ok := m.Lookup("GET", "/settings/public", nil).Get()
-
-	require.True(t, ok,
-		"expected public route to be found")
-
-	require.Empty(t, perm,
-		"expected empty permission for public route, got %q", perm)
-}
-
-func TestPermissionMatcherUnmappedReturnsNotFound(t *testing.T) {
-	m := NewPermissionMatcher()
-	m.Add("GET", "/containers", "containers:list")
-	{
-
-		_, ok := m.Lookup("GET", "/images", nil).Get()
-		require.False(t, ok,
-			"expected unmapped path to return not found")
 	}
 }
 

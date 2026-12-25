@@ -1,10 +1,16 @@
+import { acceptCompletion } from '@codemirror/autocomplete';
 import { getIndentUnit, indentString } from '@codemirror/language';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import type { CodeLanguage } from './analysis/types';
 
-function getYamlIndent(state: EditorState, textBeforeCursor: string, currentIndent: string, isCursorAtLineEnd: boolean): string {
+function getYamlIndent(
+	state: EditorState,
+	textBeforeCursor: string,
+	currentIndent: string,
+	isCursorAtLineEnd: boolean
+): string {
 	if (!isCursorAtLineEnd) return currentIndent;
 
 	const trimmedBeforeCursor = textBeforeCursor.trimEnd();
@@ -35,6 +41,9 @@ export function createEnterIndentKeymap(language: CodeLanguage): Extension {
 				) {
 					return false;
 				}
+
+				// This handler runs before CodeMirror's keymaps, so an open completion has to be accepted here.
+				if (!event.shiftKey && acceptCompletion(view)) return true;
 
 				const selection = view.state.selection.main;
 				if (!selection) return false;

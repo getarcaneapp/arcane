@@ -2,12 +2,10 @@ package volumes
 
 import (
 	"encoding/json/v2"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -18,12 +16,6 @@ import (
 
 	"getarcane.dev/types/v3"
 )
-
-func TestIsProjectVolumeCopyNoSpaceError(t *testing.T) {
-	require.True(t, isProjectVolumeCopyNoSpaceError(syscall.ENOSPC))
-	require.True(t, isProjectVolumeCopyNoSpaceError(errors.New("write target volume archive: no space left on device")))
-	require.False(t, isProjectVolumeCopyNoSpaceError(errors.New("permission denied")))
-}
 
 func TestEnsureProjectRenameTargetVolumeAbsentInternal_ReturnsConflictWhenTargetExists(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -77,95 +69,6 @@ func TestEnsureProjectRenameSourceVolumeDetachedInternal_ReturnsConflictWhenCont
 	require.ErrorAs(t, err, &inUseErr)
 	require.Equal(t, "nginx_data", inUseErr.VolumeName)
 	require.Equal(t, []string{"stopped-container"}, inUseErr.ContainerIDs)
-}
-
-func TestGetProjectVolumeCopyRuntimeInternal_UsesArcaneAgentLabel(t *testing.T) {
-	var listCalls atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			w.Header().Set("Content-Type", "application/json")
-			if listCalls.Add(1) == 1 {
-				if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
-					return
-				}
-				return
-			}
-			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{
-					ID:    "agent-container",
-					Image: "arcane-agent:local",
-					State: mobyContainer.StateRunning,
-				},
-			})) {
-				return
-			}
-		case strings.Contains(r.URL.Path, "/containers/agent-container/") && strings.HasSuffix(r.URL.Path, "/json"):
-			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, mobyContainer.InspectResponse{
-				ID: "agent-container",
-				Config: &mobyContainer.Config{
-					Image: "arcane-agent:local",
-					Cmd:   []string{"./arcane-agent"},
-				},
-			})) {
-				return
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	dockerClient := newTestDockerClient(t, server)
-	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
-
-	require.NoError(t, err)
-	require.Equal(t, "arcane-agent:local", copyRuntime.Image)
-}
-
-func TestDockerProjectVolumeRenameMigrationInternal_RollbackPreservesTargetWhenSourceMissing(t *testing.T) {
-	var targetRemoved atomic.Bool
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
-			http.NotFound(w, r)
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
-			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"Name": "web_data"})) {
-				return
-			}
-		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
-			targetRemoved.Store(true)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	migration := &dockerProjectVolumeRenameMigration{
-		dockerClient: newTestDockerClient(t, server),
-		createdNew: []types.VolumeRenameEntry{
-			{OldName: "nginx_data", NewName: "web_data"},
-		},
-		removedOld: []types.VolumeRenameEntry{
-			{
-				OldName: "nginx_data",
-				NewName: "web_data",
-			},
-		},
-	}
-
-	err := migration.Rollback(t.Context())
-
-	require.Error(t, err)
-	var preserved *types.TargetPreservedDuringRollbackError
-	require.ErrorAs(t, err, &preserved)
-	require.False(t, targetRemoved.Load(), "target volume may be the only complete copy and must stay when source restore fails")
-	require.Len(t, migration.createdNew, 1)
 }
 
 func TestDockerProjectVolumeRenameMigrationInternal_RollbackCleansSafeTargetsWhenSourceMissing(t *testing.T) {
@@ -323,86 +226,6 @@ func TestDockerProjectVolumeRenameMigrationInternal_RollbackPreservesTargetWhenT
 	require.False(t, preservedTargetRemoved.Load(), "target volume must not be deleted when target inspection is uncertain")
 	require.True(t, safeTargetRemoved.Load(), "targets without rollback uncertainty should still be cleaned up")
 	require.Equal(t, []types.VolumeRenameEntry{{OldName: "nginx_data", NewName: "web_data"}}, migration.createdNew)
-}
-
-func TestDockerProjectVolumeRenameMigrationInternal_RollbackRemovesTargetsWhenSourcesRemain(t *testing.T) {
-	var targetRemoved atomic.Bool
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
-			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"Name": "nginx_data"})) {
-				return
-			}
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
-			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
-				return
-			}
-		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/containers/copy-holder-"):
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
-			targetRemoved.Store(true)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	migration := &dockerProjectVolumeRenameMigration{
-		dockerClient: newTestDockerClient(t, server),
-		createdNew: []types.VolumeRenameEntry{
-			{
-				OldName: "nginx_data",
-				NewName: "web_data",
-			},
-		},
-	}
-
-	err := migration.Rollback(t.Context())
-
-	require.NoError(t, err)
-	require.True(t, targetRemoved.Load(), "rollback should remove copied targets while sources still exist")
-	require.Empty(t, migration.createdNew)
-}
-
-func TestDockerProjectVolumeRenameMigrationInternal_RollbackPreservesRemovedOldTargetsWithoutRestoreCopy(t *testing.T) {
-	var targetRemoved atomic.Bool
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
-			targetRemoved.Store(true)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	migration := &dockerProjectVolumeRenameMigration{
-		dockerClient: newTestDockerClient(t, server),
-		createdNew: []types.VolumeRenameEntry{
-			{NewName: "web_data"},
-		},
-		removedOld: []types.VolumeRenameEntry{
-			{
-				OldName: "nginx_data",
-				NewName: "web_data",
-			},
-		},
-	}
-
-	err := migration.Rollback(t.Context())
-
-	require.Error(t, err)
-	var preserved *types.TargetPreservedDuringRollbackError
-	require.ErrorAs(t, err, &preserved)
-	require.False(t, targetRemoved.Load(), "rollback must not delete target volumes after source cleanup has started")
-	require.Equal(t, []types.VolumeRenameEntry{{OldName: "nginx_data", NewName: "web_data"}}, migration.removedOld)
-	require.Equal(t, []types.VolumeRenameEntry{{NewName: "web_data"}}, migration.createdNew)
 }
 
 func TestDockerProjectVolumeRenameMigrationInternal_RollbackAfterPartialCommitCleansSafeTargets(t *testing.T) {

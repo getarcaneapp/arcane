@@ -145,7 +145,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
         with:
           node-version: 26
           cache: false
@@ -157,7 +157,13 @@ jobs:
       - name: Build frontend
         run: just build single frontend
 
-      - name: Install Oxvelte
+      - name: Cache Oxvelte
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/oxvelte
+          key: arcane-oxvelte-${{ runner.os }}-${{ hashFiles('just/deps/install.just') }}
+
+      - name: Ensure Oxvelte is installed
         run: just deps install oxvelte
 
       - name: Run workspace type checks and lint
@@ -168,7 +174,7 @@ jobs:
     env:
       PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY: g7r5wqb57k.registry.depot.dev/mirrors/playwright
     runs-on:
-      size: 4x16
+      size: 8x32
       image: g7r5wqb57k.registry.depot.dev/ci:latest
     timeout-minutes: 45
     permissions:
@@ -201,7 +207,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
         with:
           node-version: 26
           cache: false
@@ -282,7 +288,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
         with:
           node-version: 26
           cache: false

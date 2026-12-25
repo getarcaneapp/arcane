@@ -58,7 +58,7 @@
 	let nameOverride = $state<string | null>(null);
 	let includeVolumesOverride = $state<boolean | null>(null);
 	let startOverride = $state<boolean | null>(null);
-	let preflight = $state<ProjectTransferPreflight | null>(null);
+	let preflight = $state.raw<ProjectTransferPreflight | null>(null);
 	let preflightKey = $state('');
 	let preflightLoading = $state(false);
 	let preflightError = $state<string | null>(null);
@@ -90,7 +90,9 @@
 	const sortedChecks = $derived(
 		[...(preflight?.checks ?? [])].sort((a, b) => Number(a.severity !== 'error') - Number(b.severity !== 'error'))
 	);
-	const canSubmit = $derived(!!preflight && preflight.allowed && preflightKey === requestKey && !preflightLoading && !submitting);
+	const canSubmit = $derived(
+		!!preflight && preflight.allowed && preflightKey === requestKey && !preflightLoading && !submitting
+	);
 
 	async function runPreflight() {
 		const seq = ++preflightSeq;
@@ -248,7 +250,12 @@
 			onCheckedChange={handleIncludeVolumesChange}
 		/>
 
-		<LabeledSwitch id="transfer-start" checked={start} label={m.start_on_target()} onCheckedChange={handleStartChange} />
+		<LabeledSwitch
+			id="transfer-start"
+			checked={start}
+			label={m.start_on_target()}
+			onCheckedChange={handleStartChange}
+		/>
 
 		{#if preflightLoading}
 			<div class="flex items-center gap-2 text-sm text-muted-foreground">

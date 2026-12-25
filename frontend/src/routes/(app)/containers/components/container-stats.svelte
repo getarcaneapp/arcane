@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { DetailMetaStrip, DetailSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import { AlertIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ContainerDetails, ContainerStats as ContainerStatsType } from '#lib/types/container.js';
 	import { bytes } from '#lib/utils/formatting.js';
@@ -17,6 +20,7 @@
 		memoryUsagePercent: number;
 		loading?: boolean;
 		streamError?: boolean;
+		upgradeRequired?: boolean;
 	}
 
 	let {
@@ -28,7 +32,8 @@
 		memoryLimitFormatted,
 		memoryUsagePercent,
 		loading = false,
-		streamError = false
+		streamError = false,
+		upgradeRequired = false
 	}: Props = $props();
 
 	const networkInterfaces = $derived(stats?.networks ? Object.entries(stats.networks) : []);
@@ -114,7 +119,7 @@
 		<Skeleton class="h-3 w-full" />
 		<div class="grid grid-cols-2 gap-x-4 gap-y-2">
 			<!-- Skeleton slots have fixed positions and no resource identity. -->
-			{#each Array(4) as _, i (i)}
+			{#each { length: 4 }, i (i)}
 				<div class="flex justify-between">
 					<Skeleton class="h-3 w-24" />
 					<Skeleton class="h-3 w-16" />
@@ -125,17 +130,18 @@
 {/snippet}
 
 {#if loading && streamError}
-	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{m.containers_stats_stream_failed()}</div>
-	</div>
+	<EmptyState
+		icon={AlertIcon}
+		title={upgradeRequired ? m.agent_upgrade_required_scoped_stream() : m.containers_stats_stream_failed()}
+	/>
 {:else if loading}
 	<div class="space-y-6">
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-muted/40 px-4 py-3">
-			{#each Array(3) as _, i (i)}
+			{#each { length: 3 }, i (i)}
 				<Skeleton class="h-4 w-32" />
 			{/each}
 		</div>
-		{#each Array(2) as _, i (i)}
+		{#each { length: 2 }, i (i)}
 			<div class="space-y-4 border-t pt-6">
 				{@render progressBarSkeleton()}
 			</div>
@@ -143,7 +149,7 @@
 		<div class="space-y-4 border-t pt-6">
 			<Skeleton class="h-4 w-36" />
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-				{#each Array(4) as _, i (i)}
+				{#each { length: 4 }, i (i)}
 					<div class="space-y-2 rounded-lg border border-border/50 p-3">
 						<Skeleton class="h-4 w-16" />
 						<Skeleton class="h-3 w-full" />
@@ -159,9 +165,7 @@
 
 		<DetailSection title={m.cpu_usage()}>
 			<div class="space-y-3">
-				<div class="text-right text-sm font-semibold text-muted-foreground">
-					{cpuUsagePercent.toFixed(2)}%
-				</div>
+				<div class="text-right text-sm font-semibold text-muted-foreground">{cpuUsagePercent.toFixed(2)}%</div>
 				<Progress value={cpuUsagePercent} max={100} class="h-3" tone={getUsageTone(cpuUsagePercent)} />
 				{#if stats.cpu_stats}
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
@@ -173,9 +177,7 @@
 						{:else}
 							<span>{m.containers_stats_online_cpus()}: {stats.cpu_stats.online_cpus}</span>
 						{/if}
-						<span>
-							{m.system()}: {((stats.cpu_stats.system_cpu_usage || 0) / 1e9).toFixed(2)}s
-						</span>
+						<span>{m.system()}: {((stats.cpu_stats.system_cpu_usage || 0) / 1e9).toFixed(2)}s</span>
 					</div>
 				{/if}
 			</div>
@@ -207,12 +209,8 @@
 		<DetailSection title={m.memory_usage()}>
 			<div class="space-y-3">
 				<div class="text-right">
-					<div class="text-sm font-semibold text-muted-foreground">
-						{memoryUsagePercent.toFixed(1)}%
-					</div>
-					<div class="text-xs text-muted-foreground">
-						{memoryUsageFormatted} / {memoryLimitFormatted}
-					</div>
+					<div class="text-sm font-semibold text-muted-foreground">{memoryUsagePercent.toFixed(1)}%</div>
+					<div class="text-xs text-muted-foreground">{memoryUsageFormatted} / {memoryLimitFormatted}</div>
 				</div>
 				<Progress value={memoryUsagePercent} max={100} class="h-3" tone={getUsageTone(memoryUsagePercent)} />
 			</div>
@@ -222,13 +220,25 @@
 				{@render statRow(m.inactive(), bytes.format(memoryInactiveBytes))}
 				{#if stats.memory_stats?.stats}
 					{@render statRow(m.containers_stats_memory_rss(), bytes.format(stats.memory_stats.stats.anon || 0))}
-					{@render statRow(m.containers_stats_memory_active_file(), bytes.format(stats.memory_stats.stats.active_file || 0))}
-					{@render statRow(m.containers_stats_memory_inactive_file(), bytes.format(stats.memory_stats.stats.inactive_file || 0))}
+					{@render statRow(
+						m.containers_stats_memory_active_file(),
+						bytes.format(stats.memory_stats.stats.active_file || 0)
+					)}
+					{@render statRow(
+						m.containers_stats_memory_inactive_file(),
+						bytes.format(stats.memory_stats.stats.inactive_file || 0)
+					)}
 					{#if stats.memory_stats.stats.pgfault}
-						{@render statRow(m.containers_stats_memory_page_faults(), stats.memory_stats.stats.pgfault.toLocaleString())}
+						{@render statRow(
+							m.containers_stats_memory_page_faults(),
+							stats.memory_stats.stats.pgfault.toLocaleString()
+						)}
 					{/if}
 					{#if stats.memory_stats.stats.pgmajfault}
-						{@render statRow(m.containers_stats_memory_major_faults(), stats.memory_stats.stats.pgmajfault.toLocaleString())}
+						{@render statRow(
+							m.containers_stats_memory_major_faults(),
+							stats.memory_stats.stats.pgmajfault.toLocaleString()
+						)}
 					{/if}
 				{/if}
 			</div>
@@ -263,11 +273,10 @@
 		{/if}
 	</div>
 {:else if !container.state?.running}
-	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{m.containers_stats_unavailable()}</div>
-	</div>
+	<EmptyState icon={StatsIcon} title={m.containers_stats_unavailable()} />
 {:else}
-	<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-		<div class="text-sm">{m.containers_stats_loading()}</div>
+	<div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+		<Spinner />
+		{m.containers_stats_loading()}
 	</div>
 {/if}

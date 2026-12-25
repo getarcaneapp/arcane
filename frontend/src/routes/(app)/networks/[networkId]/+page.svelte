@@ -4,7 +4,6 @@
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import {
 		DetailMetaStrip,
@@ -21,7 +20,6 @@
 		ClockIcon,
 		TagIcon,
 		LayersIcon,
-		NetworksIcon,
 		GlobeIcon,
 		SettingsIcon,
 		ContainersIcon,
@@ -34,7 +32,7 @@
 	import { networkService } from '#lib/services/network-service.js';
 	import type { NetworkInspect, NetworkIPAMConfig } from '#lib/types/network.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -69,7 +67,7 @@
 			);
 			if (sorted.error !== null) {
 				console.error('Failed to sort network containers:', sorted.error);
-				toast.error(m.common_action_failed());
+				toast.error(m.common_action_failed(), { description: extractApiErrorMessage(sorted.error) });
 			} else {
 				network = sorted.data;
 			}
@@ -91,20 +89,20 @@
 		// The dialog outlives navigation, so it removes the network it was opened for.
 		const target = { id: network.id, environmentId: data.envId };
 		openConfirmDialog({
-			title: m.common_remove_title({ resource: m.resource_network() }),
-			message: m.networks_remove_confirm_message({ name: network?.name ?? shortId }),
+			title: m.common_delete_title({ resource: m.resource_network() }),
+			message: m.networks_delete_confirm_message({ name: network?.name ?? shortId }),
 			confirm: {
-				label: m.common_remove(),
+				label: m.common_delete(),
 				destructive: true,
 				action: async () => {
 					isRemoving = true;
 					await handleApiResultWithCallbacks({
 						result: await tryCatch(networkService.deleteNetwork(target.id, target.environmentId)),
-						message: m.networks_remove_failed({ name: network?.name ?? shortId }),
+						message: m.common_delete_failed({ resource: `${m.resource_network()} "${network?.name ?? shortId}"` }),
 						setLoadingState: (value) => (isRemoving = value),
 						onSuccess: async (data) => {
 							toast.success(
-								m.networks_remove_success({ name: network?.name ?? shortId }),
+								m.common_delete_success({ resource: `${m.resource_network()} "${network?.name ?? shortId}"` }),
 								activityToastOptions(extractActivityId(data))
 							);
 							goto(resolve('/(app)/networks'));
@@ -126,7 +124,7 @@
 			group: 'danger',
 			destructive: true,
 			placement: 'secondary',
-			label: m.common_remove(),
+			label: m.common_delete(),
 			loading: isRemoving,
 			disabled: isRemoving || isPredefined,
 			onclick: triggerRemove
@@ -212,13 +210,18 @@
 			<div class="divide-y rounded-lg border">
 				{#each Object.entries(network.services) as [name, service] (name)}
 					<div class="flex flex-col gap-2 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-						<code class="cursor-pointer font-mono text-sm font-medium break-all select-all" title={m.common_click_to_select()}>
+						<code
+							class="cursor-pointer font-mono text-sm font-medium break-all select-all"
+							title={m.common_click_to_select()}
+						>
 							{name}
 						</code>
 						{#if service.VIP}
 							<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
 								{m.networks_service_vip_label()}
-								<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono text-xs break-all select-all">{service.VIP}</code>
+								<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono text-xs break-all select-all">
+									{service.VIP}
+								</code>
 							</span>
 						{/if}
 						{#if service.Ports && service.Ports.length > 0}
@@ -385,21 +388,6 @@
 
 			{@render keyValueSection(m.common_labels(), TagIcon, network.labels)}
 			{@render keyValueSection(m.networks_options_title(), SettingsIcon, network.options)}
-		</div>
-	{:else}
-		<div class="flex flex-col items-center justify-center px-4 py-16 text-center">
-			<div class="mb-4 rounded-full bg-muted/30 p-4">
-				<NetworksIcon class="size-10 text-muted-foreground opacity-70" />
-			</div>
-			<h2 class="mb-2 text-xl font-medium">{m.common_not_found_title({ resource: m.resource_networks_cap() })}</h2>
-			<p class="mb-6 text-muted-foreground">
-				{m.common_not_found_description({ resource: m.resource_networks_cap().toLowerCase() })}
-			</p>
-			<ArcaneButton
-				action="cancel"
-				customLabel={m.common_back_to({ resource: m.resource_networks_cap() })}
-				onclick={() => goto(resolve('/(app)/networks'))}
-			/>
 		</div>
 	{/if}
 </ResourceDetailLayout>

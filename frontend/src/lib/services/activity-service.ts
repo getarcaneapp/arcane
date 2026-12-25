@@ -21,7 +21,9 @@ class ActivityService extends BaseAPIService {
 	}
 
 	async getActivity(activityId: string, environmentId: string, limit = 500): Promise<ActivityDetail> {
-		return this.handleResponse(this.api.get(`/agents/${environmentId}/activities/${activityId}`, { params: { limit } }));
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/activities/${activityId}`, { params: { limit } })
+		);
 	}
 
 	async cancelActivity(activityId: string, environmentId: string): Promise<Activity> {

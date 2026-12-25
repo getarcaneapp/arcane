@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -19,27 +18,12 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-var providerRef = cmdutil.ResourceRef[types.NotificationSettings, types.NotificationSettings]{
-	EnvironmentScoped: true,
-	Singular:          "provider", Plural: "providers",
-	IDHint: "the identifier", ListCmd: "arcane-cli admin notifications settings get",
-	GetPath:  func(_, identifier string) string { return clitypes.NotificationSettingsProvider(identifier) },
-	ListPath: func(string) string { return clitypes.NotificationsSettings() },
-	Matches: func(item types.NotificationSettings, lower, original string) bool {
-		return strings.EqualFold(string(item.Provider), original)
-	},
-	Label:        func(item types.NotificationSettings) string { return string(item.Provider) },
-	Promote:      func(item types.NotificationSettings) *types.NotificationSettings { return &item },
-	IdentifierOf: func(item types.NotificationSettings) string { return string(item.Provider) },
-}
-
 func Command() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "notifications",
 		Aliases: []string{"notif", "notify"},
 		Short:   "Manage notifications",
 	}
-	cmdutil.SetScope(cmdutil.ScopeResource, command)
 	command.AddCommand(newSettingsCmd())
 	command.AddCommand(newTestProviderCmd())
 	return command
@@ -98,7 +82,6 @@ func newSettingsGetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmdutil.SetScope(cmdutil.ScopeRead, command)
 	return command
 }
 
@@ -125,7 +108,6 @@ func newSettingsDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.SetResource(providerRef, command)
 	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
@@ -203,7 +185,6 @@ func newSettingsSetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmdutil.SetScope(cmdutil.ScopeAll, command)
 	cmdutil.EnumVarP(command, command.Flags(), &opts.provider, "provider", "", "", "Notification provider",
 		types.NotificationProviderDiscord, types.NotificationProviderEmail, types.NotificationProviderTelegram,
 		types.NotificationProviderSignal, types.NotificationProviderSlack, types.NotificationProviderNtfy,
@@ -238,6 +219,5 @@ func newTestProviderCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.SetResource(providerRef, command)
 	return command
 }

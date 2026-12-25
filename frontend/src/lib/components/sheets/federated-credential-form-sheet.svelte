@@ -84,7 +84,10 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+	});
 
 	const hasWildcardWarning = $derived(
 		String(form.inputs.subjectMatch.value ?? '')
@@ -144,23 +147,17 @@
 			)
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset(formValues());
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
-	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.federated_credential_edit_title() : m.create_federated_credential()}
-	description={isEditMode
-		? m.federated_credential_edit_description({ name: credentialToEdit?.name ?? m.common_unknown() })
-		: m.federated_credential_create_description()}
+	description={
+		isEditMode
+			? m.federated_credential_edit_description({ name: credentialToEdit?.name ?? m.common_unknown() })
+			: m.federated_credential_create_description()
+	}
 	contentClass="sm:max-w-140"
 >
 	<form onsubmit={preventDefault(handleSubmit)} novalidate class="grid gap-4 py-6">
@@ -279,9 +276,9 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			editing={isEditMode}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 			onSubmit={handleSubmit}
 		/>
 	{/snippet}

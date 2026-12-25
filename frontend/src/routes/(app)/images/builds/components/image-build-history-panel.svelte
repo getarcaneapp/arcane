@@ -28,12 +28,12 @@
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { imageBuildRecordQuery } from '#lib/query/images.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission, isInAppPath } from '#lib/utils/auth.js';
 	import { type EnvironmentRow, readableEnvironments } from '#lib/utils/environments.js';
+	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 
 	import {
 		buildHistoryStatusLabel,
@@ -58,21 +58,20 @@
 		pagination: { totalPages: 1, totalItems: 0, currentPage: 1, itemsPerPage: 20 }
 	};
 
-	let requestOptions = $state<SearchPaginationSortRequest>({
+	const pageState = new ResourceListPageState<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 20 },
 		sort: { column: 'createdAt', direction: 'desc' }
 	});
-	let selectedIds = $state<string[]>([]);
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
-	let selectedOptimistic = $state<BuildRow | null>(null);
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
+	let selectedOptimistic = $state.raw<BuildRow | null>(null);
 	const currentUrl = $derived(new URL((page.shallow?.url ?? page.url).href));
 	const selectedId = $derived(currentUrl.searchParams.get('build'));
 	const selectedEnvironmentId = $derived(currentUrl.searchParams.get('env'));
 
 	const historyQuery = createQuery(() => {
-		const scope = environmentStore.shownKey;
+		const scope = pageState.scope;
 		return {
-			...imageBuildListQuery(scope, readableEnvironments('images:list'), requestOptions),
+			...imageBuildListQuery(scope, readableEnvironments('images:list'), pageState.requestOptions),
 			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined)
 		};
 	});
@@ -89,7 +88,9 @@
 	});
 
 	const optimisticMatch = $derived(
-		selectedOptimistic && selectedOptimistic.id === selectedId && selectedOptimistic.environmentId === selectedEnvironmentId
+		selectedOptimistic &&
+			selectedOptimistic.id === selectedId &&
+			selectedOptimistic.environmentId === selectedEnvironmentId
 			? selectedOptimistic
 			: null
 	);
@@ -98,7 +99,8 @@
 		detailQuery.data ??
 			optimisticMatch ??
 			(selectedId && selectedEnvironmentId
-				? (historyItems.data.find((row) => row.id === selectedId && row.environmentId === selectedEnvironmentId) ?? null)
+				? (historyItems.data.find((row) => row.id === selectedId && row.environmentId === selectedEnvironmentId) ??
+					null)
 				: null)
 	);
 
@@ -125,7 +127,7 @@
 			if (event.type !== 'updated' && event.type !== 'observerResultsUpdated') return;
 			if (
 				event.query ===
-				cache.find({ queryKey: queryKeys.images.buildsList(environmentStore.shownKey, requestOptions), exact: true })
+				cache.find({ queryKey: queryKeys.images.buildsList(pageState.scope, pageState.requestOptions), exact: true })
 			) {
 				reportError(event.query.state.error, false);
 			} else if (
@@ -324,8 +326,8 @@
 		<ArcaneTable
 			persistKey="arcane-build-history-table"
 			items={historyItems}
-			bind:requestOptions
-			bind:selectedIds
+			bind:requestOptions={pageState.requestOptions}
+			bind:selectedIds={pageState.selectedIds}
 			bind:mobileFieldVisibility
 			onRetry={() => historyQuery.refetch()}
 			selectionDisabled={true}

@@ -48,26 +48,16 @@ allowBuilds:
   esbuild: true
 
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
-  vite-plus: 1.11.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
   vitest: 5.1.2
 minimumReleaseAgeExclude:
-  - '@tsrs/darwin-arm64@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/darwin-x64@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/linux-arm64-gnu@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/linux-arm64-musl@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/linux-x64-gnu@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/linux-x64-musl@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/win32-arm64@7.1.0-rc.5 || 7.1.0'
-  - '@tsrs/win32-x64@7.1.0-rc.5 || 7.1.0'
-  - '@voidzero-dev/vite-plus-core@8.4.4000 || 8.4.4001'
-  - '@voidzero-dev/vite-plus-darwin-arm64@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-darwin-x64@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-linux-arm64-gnu@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-linux-arm64-musl@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-linux-x64-gnu@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-linux-x64-musl@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-win32-arm64-msvc@1.11.0 || 1.11.1'
-  - '@voidzero-dev/vite-plus-win32-x64-msvc@1.11.0 || 1.11.1'
-  - tsrs@7.1.0
-  - vite-plus@1.11.1
+  - '@fallow-cli/darwin-arm64@4.0.1'
+  - '@fallow-cli/darwin-x64@4.0.1'
+  - '@fallow-cli/linux-arm64-gnu@4.0.1'
+  - '@fallow-cli/linux-arm64-musl@4.0.1'
+  - '@fallow-cli/linux-x64-gnu@4.0.1'
+  - '@fallow-cli/linux-x64-musl@4.0.1'
+  - '@fallow-cli/win32-arm64-msvc@4.0.1'
+  - '@fallow-cli/win32-x64-msvc@4.0.1'
+  - fallow@4.0.1

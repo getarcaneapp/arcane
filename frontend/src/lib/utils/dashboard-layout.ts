@@ -38,11 +38,38 @@ export type DashboardWidgetInput = DashboardWidgetLayout & { type: DashboardWidg
 export type DashboardWidget = DashboardWidgetInput & { id: string };
 
 export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidgetDefinition> = {
-	healthy: { label: m.online_environments, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
-	attentionCount: { label: m.attention_count, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
+	healthy: {
+		label: m.online_environments,
+		minW: 2,
+		minH: 2,
+		maxH: 4,
+		multi: false,
+		defaultW: 3,
+		defaultH: 2,
+		summary: true
+	},
+	attentionCount: {
+		label: m.attention_count,
+		minW: 2,
+		minH: 2,
+		maxH: 4,
+		multi: false,
+		defaultW: 3,
+		defaultH: 2,
+		summary: true
+	},
 	updates: { label: m.updates, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
 	risk: { label: m.risk_score, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
-	reclaimableTotal: { label: m.reclaimable, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
+	reclaimableTotal: {
+		label: m.reclaimable,
+		minW: 2,
+		minH: 2,
+		maxH: 4,
+		multi: false,
+		defaultW: 3,
+		defaultH: 2,
+		summary: true
+	},
 	environments: { label: m.environments_title, minW: 6, minH: 4, maxH: 12, multi: false, defaultW: 12, defaultH: 6 },
 	attention: { label: m.needs_attention, minW: 4, minH: 3, maxH: 12, multi: false, defaultW: 8, defaultH: 5 },
 	activity: { label: m.recent_activity, minW: 4, minH: 4, maxH: 12, multi: false, defaultW: 8, defaultH: 4 },
@@ -54,7 +81,8 @@ export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidget
 	resource: { label: m.resource, minW: 3, minH: 2, maxH: 6, multi: true, defaultW: 4, defaultH: 3 },
 	containerStats: { label: m.container_stats, minW: 4, minH: 5, maxH: 12, multi: true, defaultW: 6, defaultH: 7 },
 	containerLogs: { label: m.containers_logs_title, minW: 4, minH: 4, maxH: 12, multi: true, defaultW: 6, defaultH: 6 },
-	environment: { label: m.resource_environment_cap, minW: 3, minH: 3, maxH: 6, multi: true, defaultW: 4, defaultH: 4 }
+	environment: { label: m.resource_environment_cap, minW: 3, minH: 3, maxH: 6, multi: true, defaultW: 4, defaultH: 4 },
+	plugin: { label: m.docker_info_plugins_section, minW: 3, minH: 3, maxH: 12, multi: false, defaultW: 6, defaultH: 6 }
 };
 
 const WIDGET_TYPES = Object.keys(DASHBOARD_WIDGET_TYPES) as DashboardWidgetType[];
@@ -80,8 +108,8 @@ export function resolveEnvironmentsBoardView(
 
 function readPersistedEnvironmentsLayout(environmentCount: number): EnvironmentsLayoutOptions {
 	const pref: EnvironmentsBoardViewPref = userStore.current?.preferences?.dashboardEnvironmentsView ?? 'table';
-	const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-	const hasTwoCardColumns = typeof window !== 'undefined' && window.matchMedia('(width >= 80rem)').matches;
+	const isMobile = window.matchMedia('(max-width: 767px)').matches;
+	const hasTwoCardColumns = window.matchMedia('(width >= 80rem)').matches;
 	return {
 		view: resolveEnvironmentsBoardView(pref, environmentCount, isMobile),
 		cardColumns: hasTwoCardColumns ? 2 : 1
@@ -97,7 +125,7 @@ function defaultEnvironmentsHeight(environmentCount: number, options?: Environme
 	return Math.min(Math.max(environmentCount + 2, 4), 10);
 }
 
-export function defaultDashboardLayout(
+function defaultDashboardLayout(
 	environmentCount: number,
 	environmentsLayout?: EnvironmentsLayoutOptions
 ): DashboardWidget[] {
@@ -144,7 +172,9 @@ function clampWidget<T extends DashboardWidgetInput>(widget: T, environmentsView
 function settleLayout(layout: DashboardWidget[], pinnedId?: string): DashboardWidget[] {
 	const pinned = layout.find((widget) => widget.id === pinnedId && !widget.hidden);
 	const placed: DashboardWidget[] = pinned ? [pinned] : [];
-	for (const widget of layout.filter((entry) => !entry.hidden && entry !== pinned).toSorted((a, b) => a.y - b.y || a.x - b.x)) {
+	for (const widget of layout
+		.filter((entry) => !entry.hidden && entry !== pinned)
+		.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
 		let y = widget.y;
 		let blockers = placed.filter((other) => overlaps({ ...widget, y }, other));
 		while (blockers.length > 0) {
@@ -187,7 +217,10 @@ export function showWidget(layout: DashboardWidget[], id: string): DashboardWidg
 	return layout.map((entry) => (entry.id === id ? { ...entry, ...spot, hidden: false } : entry));
 }
 
-export function addDashboardWidget(layout: DashboardWidgetLayout[], instance: DashboardWidgetInput): DashboardWidgetLayout[] {
+export function addDashboardWidget(
+	layout: DashboardWidgetLayout[],
+	instance: DashboardWidgetInput
+): DashboardWidgetLayout[] {
 	if (
 		layout.length >= MAX_DASHBOARD_WIDGETS ||
 		(!DASHBOARD_WIDGET_TYPES[instance.type].multi && layout.some((widget) => widget.type === instance.type))
@@ -207,30 +240,42 @@ export function createDashboardWidget(
 	return { type, title, x: 0, y: 0, w: defaultW, h: defaultH, config };
 }
 
+export interface PluginWidget {
+	id: string;
+	title: string;
+}
+
+// Without `plugins`, saved plugin widgets are kept as they are.
 export function resolveDashboardLayout(
 	saved: DashboardWidgetLayout[] | undefined,
 	environmentCount: number,
-	environmentsLayout?: EnvironmentsLayoutOptions
+	environmentsLayout?: EnvironmentsLayoutOptions,
+	plugins?: PluginWidget[]
 ): DashboardWidget[] {
+	const { defaultW, defaultH } = DASHBOARD_WIDGET_TYPES.plugin;
 	const defaults = defaultDashboardLayout(environmentCount, environmentsLayout);
+	const pluginDefaults = (plugins ?? []).map(({ id, title }): DashboardWidget => {
+		const w = plugins?.length === 1 ? GRID_COLUMNS : defaultW;
+		return { id, type: 'plugin', title, x: 0, y: 0, w, h: defaultH };
+	});
 	const known = (saved ?? [])
 		.flatMap((widget) => {
 			const { id } = widget;
 			const type = WIDGET_TYPES.find((key) => key === (widget.type ?? id));
-			return type && id ? [clampWidget({ ...widget, id, type }, environmentsLayout?.view)] : [];
+			if (!type || !id) return [];
+			const plugin = type === 'plugin' ? plugins?.find((entry) => entry.id === id) : undefined;
+			if (type === 'plugin' && plugins && !plugin) return [];
+			return [clampWidget({ ...widget, id, type, title: plugin?.title ?? widget.title }, environmentsLayout?.view)];
 		})
-		.filter(
-			(widget, index, all) =>
-				all.findIndex(
-					(other) => other.id === widget.id || (!DASHBOARD_WIDGET_TYPES[widget.type].multi && other.type === widget.type)
-				) === index
-		);
-	if (known.length === 0) return defaults;
-	return defaults
-		.filter((widget) => !known.some((other) => other.type === widget.type))
+		.filter((widget, index, all) => all.findIndex((other) => other.id === widget.id) === index);
+	const base = known.length > 0 ? settleLayout(known) : defaults;
+	return [...defaults, ...pluginDefaults]
+		.filter((widget) => !base.some((other) => other.id === widget.id))
+		.slice(0, Math.max(MAX_DASHBOARD_WIDGETS - base.length, 0))
 		.reduce(
-			(layout, widget) => (widget.hidden ? [...layout, widget] : showWidget([...layout, { ...widget, hidden: true }], widget.id)),
-			settleLayout(known)
+			(layout, widget) =>
+				widget.hidden ? [...layout, widget] : showWidget([...layout, { ...widget, hidden: true }], widget.id),
+			base
 		);
 }
 
