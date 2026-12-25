@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ActionButtonGroup from '#lib/components/action-button-group/action-button-group.svelte';
@@ -86,14 +87,14 @@
 	const canViewLogs = $derived(hasPermission('containers:logs', envId));
 	const canViewJournal = $derived(canViewLogs && quadlet.journalAvailable === true && !quadlet.template);
 
-	let content = $derived(data.file.content);
-	let savedContent = $derived(data.file.content);
+	let content = $state(untrack(() => data.file.content));
+	let savedContent = $state(untrack(() => data.file.content));
 	let workspace = $state.raw(createQuadletWorkspace());
 	const dirty = $derived(content !== savedContent || workspace.files.length > 0);
 	const leaveGuard = useUnsavedChangesGuard(() => dirty);
 	let saving = $state(false);
 	let pendingAction = $state<PodmanQuadletAction | null>(null);
-	let previous = $state<{ name: string; env: string; content: string }>();
+	let previous = $state.raw<{ name: string; env: string; content: string }>();
 	const savedAnalysis = $derived(analyzeQuadlet(savedContent, quadlet.type));
 	const analysis = $derived(content === savedContent ? savedAnalysis : analyzeQuadlet(content, quadlet.type));
 	const canSave = $derived(
@@ -138,11 +139,7 @@
 	}));
 
 	// Once opened, logs stay mounted (hidden by Tabs.Content) so the search term and buffer survive tab switches.
-	const quadletName = $derived(quadlet.name);
-	let logsOpened = $derived.by(() => {
-		void [envId, quadletName];
-		return false;
-	});
+	let logsOpened = $state(false);
 
 	function onTabChange(value: string) {
 		// Leaving also counts, which covers direct links and the container row's Logs button.
