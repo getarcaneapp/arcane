@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 
@@ -161,13 +160,9 @@
 {#snippet RowActions({ item }: { item: QuadletRow })}
 	<RowActionsMenu name={item.name}>
 		<DropdownMenu.Item
-			onclick={() =>
-				goto(
-					resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
-						name: encodeURIComponent(item.name)
-					})
-				)
-			}
+			href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
+				name: encodeURIComponent(item.name)
+			})}
 		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}

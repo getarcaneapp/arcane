@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
@@ -91,20 +90,12 @@
 
 				<DropdownMenu.Separator class="my-1" />
 
-				<DropdownMenu.Item
-					onSelect={() => {
-						goto(resolve('/(app)/account'));
-					}}
-				>
+				<DropdownMenu.Item href={resolve('/(app)/account')}>
 					<UserIcon class="size-4 shrink-0 text-muted-foreground" />
 					<span>{m.common_account()}</span>
 				</DropdownMenu.Item>
 
-				<DropdownMenu.Item
-					onSelect={() => {
-						goto(resolve('/(app)/account?tab=preferences'));
-					}}
-				>
+				<DropdownMenu.Item href={resolve('/(app)/account?tab=preferences')}>
 					<SettingsIcon class="size-4 shrink-0 text-muted-foreground" />
 					<span>{m.account_preferences()}</span>
 				</DropdownMenu.Item>

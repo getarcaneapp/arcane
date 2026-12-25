@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQueries, createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -586,7 +585,7 @@
 			placement: 'primary',
 			iconOnly: true,
 			label: m.common_view_details(),
-			onclick: () => void goto(resolve('/(app)/agents/[id]', { id: item.environment.id })),
+			href: resolve('/(app)/agents/[id]', { id: item.environment.id }),
 			icon: InspectIcon
 		});
 

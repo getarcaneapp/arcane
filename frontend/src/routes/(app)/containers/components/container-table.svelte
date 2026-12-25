@@ -1169,9 +1169,7 @@
 			name={getContainerDisplayName(item)}
 		>
 			<DropdownMenu.Item
-				onclick={() =>
-					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))
-				}
+				href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id })}
 				disabled={isBulkActionRunning || !!status}
 			>
 				<InspectIcon class="size-4" />
@@ -1180,11 +1178,9 @@
 
 			{#if hasPermission('containers:update', envId) && !item.redeployDisabled && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
-					onclick={() =>
-						goto(
-							resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id })
-						)
-					}
+					href={resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, {
+						containerId: item.id
+					})}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<EditIcon class="size-4" />
@@ -1194,9 +1190,7 @@
 
 			{#if canConvertToCompose && hasPermission('projects:create', envId) && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
-					onclick={() =>
-						goto(resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`))
-					}
+					href={resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`)}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<ProjectsIcon class="size-4" />

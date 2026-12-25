@@ -229,7 +229,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.compose_create_project(),
-				onclick: () => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))
+				href: resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)
 			}
 		];
 		if (canDownload) {
@@ -249,7 +249,7 @@
 				action: 'base',
 				placement: 'secondary',
 				label: m.templates_view_local_version(),
-				onclick: () => goto(resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id }))
+				href: resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id })
 			});
 		}
 		return actions;
@@ -327,9 +327,7 @@
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
 					<IfPermitted perm="projects:create">
-						<DropdownMenu.Item
-							onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}
-						>
+						<DropdownMenu.Item href={resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)}>
 							<MoveToFolderIcon class="size-4" />
 							{m.compose_create_project()}
 						</DropdownMenu.Item>

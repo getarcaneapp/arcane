@@ -236,7 +236,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.compose_create_project(),
-				onclick: () => goto(resolve('/(app)/projects/new'))
+				href: resolve('/(app)/projects/new')
 			});
 			buttons.push({
 				id: 'import',

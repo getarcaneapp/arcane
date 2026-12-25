@@ -106,7 +106,7 @@
 	onSubmit={handleCreate}
 >
 	{#snippet toolbarActions()}
-		<ArcaneButton action="cancel" onclick={() => goto(resolve('/(app)/projects/templates'))} disabled={saving} />
+		<ArcaneButton action="cancel" href={resolve('/(app)/projects/templates')} disabled={saving} />
 		<ArcaneButton
 			action="create"
 			customLabel={m.templates_create_template()}

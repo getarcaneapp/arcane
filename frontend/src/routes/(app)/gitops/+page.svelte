@@ -237,7 +237,7 @@
 				action: 'edit',
 				label: m.git_repositories_title(),
 				icon: GitBranchIcon,
-				onclick: () => goto(resolve('/(app)/gitops/repositories'))
+				href: resolve('/(app)/gitops/repositories')
 			},
 			{
 				id: 'refresh',

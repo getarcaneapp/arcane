@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
@@ -49,11 +48,6 @@
 	setSettingsFormContext(formContext);
 	useUnsavedChangesGuard(() => Boolean(formState?.hasChanges));
 
-	function goBackToRoot() {
-		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- rootUrl is a ResolvedPathname.
-		goto(rootUrl);
-	}
-
 	async function handleSave() {
 		if (formState?.saveFunction) {
 			await formState.saveFunction();
@@ -76,7 +70,7 @@
 							<ArcaneButton
 								action="base"
 								tone="ghost"
-								onclick={goBackToRoot}
+								href={rootUrl}
 								class="shrink-0 gap-2 text-muted-foreground hover:text-foreground"
 								icon={ArrowLeftIcon}
 								customLabel={m.common_back()}
@@ -87,7 +81,7 @@
 								<ArcaneButton
 									action="base"
 									tone="ghost"
-									onclick={goBackToRoot}
+									href={rootUrl}
 									class="shrink-0 gap-2 text-muted-foreground hover:text-foreground"
 									icon={rootIcon}
 									customLabel={rootTitle}

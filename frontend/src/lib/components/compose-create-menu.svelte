@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ResolvedPathname } from '$app/types';
 	import { mergeProps } from 'bits-ui';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -34,7 +35,7 @@
 		showUseTemplate?: boolean;
 		templateOpen: boolean;
 		converterOpen: boolean;
-		onFromGit: () => void | Promise<void>;
+		fromGitHref: ResolvedPathname;
 
 		createTemplateDisabled: boolean;
 		createTemplateLoading: boolean;
@@ -56,7 +57,7 @@
 		showUseTemplate = true,
 		templateOpen = $bindable(),
 		converterOpen = $bindable(),
-		onFromGit,
+		fromGitHref,
 		createTemplateDisabled,
 		createTemplateLoading,
 		onCreateTemplate,
@@ -130,7 +131,7 @@
 					<TerminalIcon class="size-4" />
 					{m.compose_convert_from_docker_run()}
 				</DropdownMenu.Item>
-				<DropdownMenu.Item onclick={onFromGit}>
+				<DropdownMenu.Item href={fromGitHref}>
 					<GitBranchIcon class="size-4" />
 					{m.git_from_git_repo()}
 				</DropdownMenu.Item>

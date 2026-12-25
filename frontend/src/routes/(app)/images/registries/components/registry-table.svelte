@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
@@ -287,7 +286,7 @@
 {#snippet RowActions({ item }: { item: ContainerRegistry })}
 	<RowActionsMenu name={getRegistryDisplayName(item)}>
 		{#if canBrowseRegistry}
-			<DropdownMenu.Item onclick={() => goto(resolve('/(app)/images/registries/[id]', { id: item.id }))}>
+			<DropdownMenu.Item href={resolve('/(app)/images/registries/[id]', { id: item.id })}>
 				<FolderOpenIcon class="size-4" />
 				{m.registries_browse()}
 			</DropdownMenu.Item>

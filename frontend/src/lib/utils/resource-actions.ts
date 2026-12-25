@@ -1,10 +1,13 @@
+import type { ResolvedPathname } from '$app/types';
+
 import type { ActionButton } from '#lib/components/action-button-group/types.js';
 
 type CreateRefreshActionOptions = {
 	create?: {
 		allowed: boolean;
 		label: string;
-		onclick: () => void;
+		onclick?: () => void;
+		href?: ResolvedPathname;
 	};
 	refreshLabel: string;
 	onRefresh: () => void | Promise<void>;
@@ -24,7 +27,8 @@ export function createRefreshActionButtons({
 			action: 'create',
 			placement: 'primary',
 			label: create.label,
-			onclick: create.onclick
+			onclick: create.onclick,
+			href: create.href
 		});
 	}
 	buttons.push({

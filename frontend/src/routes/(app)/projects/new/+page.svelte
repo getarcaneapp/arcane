@@ -474,7 +474,7 @@
 					showUseTemplate={canUseTemplates}
 					bind:templateOpen={ui.showTemplateDialog}
 					bind:converterOpen={ui.showConverterDialog}
-					onFromGit={async () => goto(resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`))}
+					fromGitHref={resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`)}
 					createTemplateDisabled={
 						!inputs.name.value ||
 						!inputs.composeContent.value ||

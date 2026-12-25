@@ -431,9 +431,9 @@
 					itemsDisabled={ui.saving || ui.converting || ui.isLoadingTemplateContent}
 					bind:templateOpen={ui.showTemplateDialog}
 					bind:converterOpen={ui.showConverterDialog}
-					onFromGit={() =>
-						goto(resolve(`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`))
-					}
+					fromGitHref={resolve(
+						`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`
+					)}
 					createTemplateDisabled={!canSubmit || ui.creatingTemplate}
 					createTemplateLoading={ui.creatingTemplate}
 					onCreateTemplate={handleCreateTemplate}

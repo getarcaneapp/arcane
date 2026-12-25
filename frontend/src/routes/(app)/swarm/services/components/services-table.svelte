@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient, type QueryKey } from '@tanstack/svelte-query';
 
@@ -76,14 +75,6 @@
 	const isLoading = $state({ remove: false });
 
 	const isAnyLoading = $derived(Object.values(isLoading).some(Boolean));
-
-	function inspectService(service: ServiceRow) {
-		goto(
-			resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(service.environmentId)}`, {
-				serviceId: service.id
-			})
-		);
-	}
 
 	function handleDelete(service: ServiceRow) {
 		confirmDeleteService(
@@ -248,7 +239,11 @@
 
 {#snippet RowActions({ item }: { item: ServiceRow })}
 	<RowActionsMenu name={item.name} triggerClass="relative size-8 p-0" iconClass="">
-		<DropdownMenu.Item onclick={() => inspectService(item)}>
+		<DropdownMenu.Item
+			href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, {
+				serviceId: item.id
+			})}
+		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>

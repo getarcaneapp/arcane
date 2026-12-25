@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
@@ -579,9 +578,7 @@
 	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
 	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
-			onclick={() =>
-				goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))
-			}
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id })}
 			disabled={isBulkActionRunning || !!status}
 		>
 			<EditIcon class="size-4" />

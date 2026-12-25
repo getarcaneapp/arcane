@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	import AgentCommandBlock from '#lib/components/agent-command-block.svelte';
@@ -66,13 +65,6 @@
 				return m.swarm_node_agent_binding_none();
 		}
 	});
-
-	async function navigateToResource(navigate: () => Promise<void>, permissions: string[]) {
-		const environmentId = agentStatus.environmentId;
-		if (!environmentId || !hasAnyPermission(permissions, environmentId)) return;
-		await navigate();
-		open = false;
-	}
 </script>
 
 <ResponsiveDialog.Root
@@ -136,27 +128,18 @@
 							action="base"
 							tone="outline"
 							customLabel={m.containers()}
-							onclick={() =>
-								navigateToResource(() => goto(resolve('/(app)/containers')), ['containers:list', 'containers:read'])
-							}
+							href={resolve('/(app)/containers')}
 						/>
 					{/if}
 					{#if hasAnyPermission(['images:list', 'images:read'], agentStatus.environmentId)}
-						<ArcaneButton
-							action="base"
-							tone="outline"
-							customLabel={m.images()}
-							onclick={() => navigateToResource(() => goto(resolve('/(app)/images')), ['images:list', 'images:read'])}
-						/>
+						<ArcaneButton action="base" tone="outline" customLabel={m.images()} href={resolve('/(app)/images')} />
 					{/if}
 					{#if hasAnyPermission(['volumes:list', 'volumes:read'], agentStatus.environmentId)}
 						<ArcaneButton
 							action="base"
 							tone="outline"
 							customLabel={m.resource_volumes_cap()}
-							onclick={() =>
-								navigateToResource(() => goto(resolve('/(app)/volumes')), ['volumes:list', 'volumes:read'])
-							}
+							href={resolve('/(app)/volumes')}
 						/>
 					{/if}
 					{#if hasAnyPermission(['networks:list', 'networks:read'], agentStatus.environmentId)}
@@ -164,9 +147,7 @@
 							action="base"
 							tone="outline"
 							customLabel={m.resource_networks_cap()}
-							onclick={() =>
-								navigateToResource(() => goto(resolve('/(app)/networks')), ['networks:list', 'networks:read'])
-							}
+							href={resolve('/(app)/networks')}
 						/>
 					{/if}
 				</div>

@@ -560,7 +560,7 @@ test.concurrent(
 				await expect(restrictedPage.getByRole('link', { name: 'Containers', exact: true })).toBeVisible();
 				await expect(restrictedPage.getByRole('link', { name: 'Projects', exact: true })).toBeVisible();
 				await expect(restrictedPage.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
-				await expect(restrictedPage.getByRole('button', { name: 'Create Container', exact: true })).toHaveCount(0);
+				await expect(restrictedPage.getByRole('link', { name: 'Create Container', exact: true })).toHaveCount(0);
 
 				const containerRow = restrictedPage
 					.getByRole('row')

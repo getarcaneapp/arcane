@@ -228,12 +228,9 @@
 				placement: 'primary',
 				label: m.common_edit(),
 				icon: EditIcon,
-				onclick: () =>
-					goto(
-						resolve(
-							`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`
-						)
-					),
+				href: resolve(
+					`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`
+				),
 				disabled: isMutating
 			});
 		}
