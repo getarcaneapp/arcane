@@ -38,7 +38,7 @@
 	let nameOverride = $state<string | null>(null);
 	let start = $state(false);
 	let importing = $state(false);
-	let progress = $state<ChunkedUploadProgress | null>(null);
+	let progress = $state.raw<ChunkedUploadProgress | null>(null);
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'projects:create'));
 	const canStart = $derived(hasPermission('projects:deploy', environmentId));

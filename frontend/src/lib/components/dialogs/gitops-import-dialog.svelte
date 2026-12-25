@@ -16,8 +16,14 @@
 
 	let { open = $bindable(false), environmentId = $bindable(), onSubmit, isLoading }: GitOpsImportFormProps = $props();
 
-	let jsonContent = $state('');
-	let error = $state<string | null>(null);
+	let jsonContent = $derived.by(() => {
+		void open;
+		return '';
+	});
+	let error = $derived.by<string | null>(() => {
+		void open;
+		return null;
+	});
 
 	function handleSubmit() {
 		error = null;

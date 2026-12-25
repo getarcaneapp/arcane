@@ -57,7 +57,7 @@
 	let name = $state(untrack(() => providerToEdit?.name ?? ''));
 	let pickedChoice = $state('');
 	let customYaml = $state('');
-	let customDefinition = $state<ProviderDefinition | null>(null);
+	let customDefinition = $state.raw<ProviderDefinition | null>(null);
 	let definitionError = $state<string | null>(null);
 	let validating = $state(false);
 	let validationRun = 0;
@@ -82,7 +82,7 @@
 	let fieldErrors = $state<Record<string, string>>({});
 	let testRun = 0;
 	let testing = $state(false);
-	let testResult = $state<ProviderTestResult | null>(null);
+	let testResult = $state.raw<ProviderTestResult | null>(null);
 	let testError = $state<string | null>(null);
 
 	const choice = $derived.by(() => {

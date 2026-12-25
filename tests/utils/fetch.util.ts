@@ -199,7 +199,7 @@ export async function waitForActivity(page: Page, activityId: string, timeout: n
 				).activity;
 				return last.status;
 			},
-			{ timeout }
+			{ timeout, intervals: [100, 250] }
 		)
 		.toMatch(/^(success|failed|cancelled)$/);
 	expect(last?.status, `activity ${activityId} failed: ${last?.error ?? last?.latestMessage}`).toBe('success');

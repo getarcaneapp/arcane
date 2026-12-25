@@ -38,7 +38,10 @@
 		footerHint
 	}: FileBrowserDialogProps = $props();
 
-	let userPath = $state('');
+	let userPath = $derived.by(() => {
+		void [repositoryId, branch, rootPath];
+		return '';
+	});
 	const currentPath = $derived(joinPath(rootPath, userPath));
 	const pathSegments = $derived(userPath.split('/').filter(Boolean));
 	const fileTreeQuery = createQuery(() => ({

@@ -159,10 +159,7 @@
 {#snippet infoRow(label: string, value: string | undefined | null, mono: boolean = true)}
 	<div class="flex flex-col items-start gap-1 border-b border-border/50 py-3 last:border-0">
 		<span class="text-sm font-medium text-foreground">{label}</span>
-		<span
-			class="text-sm break-all {mono ? 'font-mono text-xs text-muted-foreground' : 'text-muted-foreground'}"
-			title={value ?? ''}
-		>
+		<span class={['break-all text-muted-foreground', mono ? 'font-mono text-xs' : 'text-sm']} title={value ?? ''}>
 			{value || '-'}
 		</span>
 	</div>

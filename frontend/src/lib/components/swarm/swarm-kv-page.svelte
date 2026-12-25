@@ -42,7 +42,7 @@
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => initialRequestOptions));
 	let isSheetOpen = $state(false);
 	let sheetSession = $state(0);
-	let itemToEdit = $state<SwarmKvSummary | null>(null);
+	let itemToEdit = $state.raw<SwarmKvSummary | null>(null);
 	let sheetEnvironmentId = $state('');
 
 	const itemsQuery = createQuery(() =>
