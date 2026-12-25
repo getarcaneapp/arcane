@@ -37,7 +37,7 @@
 	const logoUrl = $derived(getApplicationLogo(false, undefined, undefined, branding));
 	let status = $state<CeremonyStatus>('preparing');
 	let pageError = $state<PageError>('invalid_request');
-	let request = $state<MobilePasskeyBridgeRequest | null>(null);
+	let request: MobilePasskeyBridgeRequest | null = null;
 	let callbackTimer: number | undefined;
 
 	onMount(() => {
@@ -75,7 +75,7 @@
 		let credential: MobilePasskeyCredential;
 		if (ceremonyRequest.operation === 'authenticate') {
 			credential = await startAuthentication({
-				optionsJSON: $state.snapshot(ceremonyRequest.options) as unknown as PublicKeyCredentialRequestOptionsJSON
+				optionsJSON: ceremonyRequest.options as unknown as PublicKeyCredentialRequestOptionsJSON
 			});
 			if (ceremonyRequest.mobileLogin) {
 				const completion = await passkeyService.finishMobileLogin(
@@ -88,7 +88,7 @@
 			}
 		} else {
 			credential = await startRegistration({
-				optionsJSON: $state.snapshot(ceremonyRequest.options) as unknown as PublicKeyCredentialCreationOptionsJSON
+				optionsJSON: ceremonyRequest.options as unknown as PublicKeyCredentialCreationOptionsJSON
 			});
 		}
 
@@ -164,7 +164,9 @@
 			</div>
 		{:else if status === 'returning'}
 			<div class="flex min-h-64 flex-col items-center justify-center text-center">
-				<div class="flex size-14 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
+				<div
+					class="flex size-14 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary"
+				>
 					<SuccessIcon class="size-7" />
 				</div>
 				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold tracking-tight">

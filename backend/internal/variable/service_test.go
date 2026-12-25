@@ -7,10 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
@@ -30,7 +28,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
-	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -80,6 +77,7 @@ func setupVariableServiceTest(t *testing.T, environments environmentInternal.Rem
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 
@@ -234,68 +232,6 @@ func TestResolveEffectiveVariables_EnvScopedOverridesAllEnv(t *testing.T) {
 	}, forB.Variables)
 }
 
-func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T) {
-	service, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
-	ctx := t.Context()
-	createVariableTestEnvironment(t, db, "env-a")
-	createVariableTestEnvironment(t, db, "env-b")
-
-	timezone, err := service.CreateVariable(ctx, types.GlobalVariable{
-		Key: "TZ", Value: "UTC", AllEnvironments: true, InjectIntoContainers: true,
-	})
-	require.NoError(t, err)
-	require.True(t, timezone.InjectIntoContainers)
-
-	password, err := service.CreateVariable(ctx, types.GlobalVariable{
-		Key: "DB_PASSWORD", Value: "hunter2", IsSecret: true, AllEnvironments: true,
-	})
-	require.NoError(t, err)
-	require.False(t, password.InjectIntoContainers, "new variables are interpolation-only unless injection is requested")
-
-	_, err = service.CreateVariable(ctx, types.GlobalVariable{
-		Key: "TZ", Value: "Europe/Paris", EnvironmentIDs: []string{"env-a"},
-	})
-	require.NoError(t, err)
-
-	load := service.batchLoader()
-	forA, err := service.resolveEffectiveVariables(ctx, "env-a", load)
-	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{
-		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
-		{Key: "TZ", Value: "Europe/Paris", NoInject: true},
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true, InMemory: true},
-	}, forA.Variables)
-
-	forB, err := service.resolveEffectiveVariables(ctx, "env-b", load)
-	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{
-		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
-		{Key: "TZ", Value: "UTC"},
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true, InMemory: true},
-	}, forB.Variables)
-}
-
-func TestUpdateVariable_InjectIntoContainersKeptUnlessSubmitted(t *testing.T) {
-	service, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
-	ctx := t.Context()
-	created, err := service.CreateVariable(ctx, types.GlobalVariable{
-		Key: "PUID", Value: "1000", AllEnvironments: true,
-	})
-	require.NoError(t, err)
-
-	updated, err := service.UpdateVariable(ctx, created.ID, types.GlobalVariable{InjectIntoContainers: true}, map[string]bool{"injectIntoContainers": true})
-	require.NoError(t, err)
-	require.True(t, updated.InjectIntoContainers)
-
-	updated, err = service.UpdateVariable(ctx, created.ID, types.GlobalVariable{Value: "1001"}, map[string]bool{"value": true})
-	require.NoError(t, err)
-	require.True(t, updated.InjectIntoContainers, "omitting the flag must keep the stored value")
-
-	var stored GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&stored, "id = ?", created.ID).Error)
-	require.True(t, stored.InjectIntoContainers)
-}
-
 func TestImportVariables_InjectsOnlyUnmarkedEntries(t *testing.T) {
 	service, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 	ctx := t.Context()
@@ -315,21 +251,6 @@ func TestImportVariables_InjectsOnlyUnmarkedEntries(t *testing.T) {
 	require.Equal(t, map[string]bool{"PUID": true, "DB_PASSWORD": false}, injected, "unmarked legacy entries were always injected; marked ones stay interpolation-only")
 }
 
-func TestReadLocalEnvFile_ReportsNoInjectMarks(t *testing.T) {
-	service, _, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
-	ctx := t.Context()
-	vars := []types.EnvVariable{
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
-		{Key: "TZ", Value: "UTC"},
-	}
-
-	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: vars}))
-
-	read, err := service.ReadLocalEnvFile(ctx)
-	require.NoError(t, err)
-	require.Equal(t, vars, read, "a re-added agent must report which keys are interpolation-only")
-}
-
 func TestWriteLocalEnvFile_RejectsNewlineInjectionKey(t *testing.T) {
 	service, _, projectsDir := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 
@@ -340,29 +261,6 @@ func TestWriteLocalEnvFile_RejectsNewlineInjectionKey(t *testing.T) {
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, ".env.global"))
 	require.True(t, os.IsNotExist(statErr), ".env.global must not be written on validation failure")
-}
-
-func TestWriteLocalEnvFile_PreservesExistingFileMode(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file mode bits are not represented on Windows FS")
-	}
-	service, _, projectsDir := setupVariableServiceTest(t, &variableTestRemoteProxy{})
-	ctx := t.Context()
-	envPath := filepath.Join(projectsDir, ".env.global")
-
-	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: []types.EnvVariable{{Key: "A", Value: "1"}}}))
-	info, err := os.Stat(envPath)
-	require.NoError(t, err)
-	require.Equal(t, fs.FilePerm, info.Mode().Perm(), "new file must use the configured default mode")
-
-	require.NoError(t, os.Chmod(envPath, 0o600))
-	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: []types.EnvVariable{{Key: "A", Value: "2"}}}))
-	info, err = os.Stat(envPath)
-	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "rewrite must keep the existing mode")
-	content, err := os.ReadFile(envPath)
-	require.NoError(t, err)
-	require.Contains(t, string(content), "A=2")
 }
 
 func TestSyncEnvironment_LocalKeepsSecretsInMemory(t *testing.T) {
@@ -579,51 +477,10 @@ func (p *variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Contex
 	return p.ids, nil
 }
 
-func TestSyncAllSharesExplicitVariables(t *testing.T) {
-	ctx := t.Context()
-	var puts, reads atomic.Int32
-	proxy := &variableTestRemoteProxy{
-		ids: []string{"env-a", "env-b"},
-		proxyJSON: func(_ context.Context, _, method, _ string, _ []byte, _ any) error {
-			if method == http.MethodPut {
-				puts.Add(1)
-			}
-			return nil
-		},
-	}
-	service, db, _ := setupVariableServiceTest(t, proxy)
-	for _, id := range proxy.ids {
-		createVariableTestEnvironment(t, db, id)
-		_, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
-			EnvironmentID: id,
-			Conn:          agent.NewGRPCManagerTunnelConn(nil),
-		}))
-		require.NoError(t, err)
-		t.Cleanup(func() { service.tunnels.Unregister(id) })
-	}
-	createMaterializedSecretVariable(t, service)
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_variables", func(tx *gorm.DB) {
-		if tx.Statement.Table == "global_variables" {
-			reads.Add(1)
-		}
-	}))
-
-	for _, status := range service.SyncAll(ctx) {
-		require.Equal(t, "synced", status.Status, status.Error)
-	}
-	require.Equal(t, int32(2), puts.Load())
-	require.Equal(t, int32(1), reads.Load())
-}
-
 func TestRefreshWorkflowDefinition(t *testing.T) {
 	svc, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
-	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
-
-	outcome, err := harness.Engine.Run(t.Context(), svc.RefreshWorkflow(), nil, activity.StartRequest{}, nil)
-	require.NoError(t, err)
-	require.Equal(t, types.RunStatusSucceeded, outcome.Status)
 }

@@ -34,7 +34,17 @@
 		details?: string[];
 	}
 
-	let { percent, status, variant, title, view = 'list', usedBytes, totalBytes, disks, details: extraDetails }: Props = $props();
+	let {
+		percent,
+		status,
+		variant,
+		title,
+		view = 'list',
+		usedBytes,
+		totalBytes,
+		disks,
+		details: extraDetails
+	}: Props = $props();
 
 	// A single disk already reads as the total, so only a combined total lists its disks.
 	const details = $derived.by(() => {
@@ -69,7 +79,10 @@
 		<div class="flex items-baseline justify-between gap-2 text-xs">
 			<span class="truncate text-muted-foreground">{title}</span>
 			{#if status !== 'loading'}
-				<span class="font-medium text-foreground tabular-nums" title={value === undefined ? emptyTitle : details?.join('\n')}>
+				<span
+					class="font-medium text-foreground tabular-nums"
+					title={value === undefined ? emptyTitle : details?.join('\n')}
+				>
 					{text}
 				</span>
 			{/if}

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '../fixtures/test.fixture';
+import { ImageSummary, type ImageUpdateInfo, type ImageUpdateSummary } from '../types/image.type';
 import {
 	fetchImageCountsWithRetry,
 	fetchImagesWithRetry,
@@ -6,9 +7,8 @@ import {
 	readList,
 	waitForActivity
 } from '../utils/fetch.util';
-import { ImageSummary, type ImageUpdateInfo, type ImageUpdateSummary } from '../types/image.type';
-import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 import { patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
+import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 
 test.describe('Management', () => {
 	const ROUTES = {
@@ -23,9 +23,7 @@ test.describe('Management', () => {
 	}
 
 	function getImageRows(page: Page) {
-		return page
-			.getByRole('row')
-			.filter({ has: page.getByRole('checkbox', { name: 'Select row', exact: true }) });
+		return page.getByRole('row').filter({ has: page.getByRole('checkbox', { name: 'Select row', exact: true }) });
 	}
 
 	async function mockImageDeleteFlow(page: Page, failFirst = false) {
@@ -72,10 +70,7 @@ test.describe('Management', () => {
 				if (Array.isArray(body?.data)) {
 					body.data = body.data.filter((image: { id: string }) => !state.deletedIds.has(image.id));
 					if (body.pagination?.totalItems !== undefined) {
-						body.pagination.totalItems = Math.max(
-							0,
-							Number(body.pagination.totalItems) - state.deletedIds.size
-						);
+						body.pagination.totalItems = Math.max(0, Number(body.pagination.totalItems) - state.deletedIds.size);
 					}
 				}
 				await route.fulfill({ response, body: JSON.stringify(body) });
@@ -239,8 +234,7 @@ test.describe('Management', () => {
 						};
 					},
 					{
-						message:
-							'Expected image usage counts and the image list to describe the same Docker state',
+						message: 'Expected image usage counts and the image list to describe the same Docker state',
 						timeout: 30_000,
 						intervals: [500, 1_000, 2_000]
 					}
@@ -267,9 +261,7 @@ test.describe('Management', () => {
 			await page.keyboard.press('Escape');
 
 			await row.getByRole('link', { name: repository, exact: true }).click();
-			await expect
-				.poll(() => decodeURIComponent(new URL(page.url()).pathname))
-				.toBe(`/images/${imageId}`);
+			await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(`/images/${imageId}`);
 			await expect(page.getByRole('heading', { name: pinnedReference, exact: true })).toBeVisible();
 			await expect(page.getByText('Pinned References', { exact: true })).toBeVisible();
 			await expect(page.getByText(pinnedReference, { exact: true }).last()).toBeVisible();
@@ -277,17 +269,10 @@ test.describe('Management', () => {
 			await expect(page.getByRole('button', { name: 'Patch', exact: true })).toHaveCount(0);
 		});
 
-		test('shows affected projects and Swarm stacks grouped by the image ID in the Overview', async ({
-			page
-		}) => {
+		test('shows affected projects and Swarm stacks grouped by the image ID in the Overview', async ({ page }) => {
 			const imageTag = 'syncthing:stable';
 			const { imageId } = await mockPinnedImageFlow(page, [imageTag]);
-			const container = (
-				id: string,
-				state: string,
-				labels: Record<string, string>,
-				usedImageId = imageId
-			) => ({
+			const container = (id: string, state: string, labels: Record<string, string>, usedImageId = imageId) => ({
 				id: `container-${id}`,
 				names: [id],
 				image: imageTag,
@@ -320,19 +305,15 @@ test.describe('Management', () => {
 			];
 			await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, async (route) => {
 				const params = new URL(route.request().url()).searchParams;
-				const containers =
-					params.get('limit') === '-1' ? [...firstPage, ...matchingContainers] : firstPage;
+				const containers = params.get('limit') === '-1' ? [...firstPage, ...matchingContainers] : firstPage;
 				const data =
 					params.get('includeHidden') === 'true'
 						? containers
-						: containers.filter(
-								({ labels }) => labels['com.getarcaneapp.arcane.hidden'] !== 'true'
-							);
+						: containers.filter(({ labels }) => labels['com.getarcaneapp.arcane.hidden'] !== 'true');
 				await route.fulfill({ json: { data } });
 			});
 			await page.route(/\/api\/agents\/0\/projects(?:\?.*)?$/, (route) => {
-				const includeArchived =
-					new URL(route.request().url()).searchParams.get('archived') === 'all';
+				const includeArchived = new URL(route.request().url()).searchParams.get('archived') === 'all';
 				return route.fulfill({
 					json: {
 						data: includeArchived
@@ -372,9 +353,7 @@ test.describe('Management', () => {
 				'href',
 				'/projects/registered-project-id?env=0'
 			);
-			await expect(
-				media.getByRole('columnheader', { name: 'Container', exact: true })
-			).toBeVisible();
+			await expect(media.getByRole('columnheader', { name: 'Container', exact: true })).toBeVisible();
 			await expect(media.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
 			const web = media.getByRole('row', { name: 'media-web Running' });
 			const worker = media.getByRole('row', { name: 'media-worker Exited' });
@@ -392,30 +371,21 @@ test.describe('Management', () => {
 			await expect(swarm.getByRole('link', { name: 'swarm-web' })).toBeVisible();
 			const retired = usage.getByRole('group', { name: 'retired-stack (Swarm)' });
 			await expect(retired.getByRole('heading', { name: 'retired-stack' })).toBeVisible();
-			await expect(retired.getByRole('link', { name: 'retired-stack', exact: true })).toHaveCount(
-				0
-			);
+			await expect(retired.getByRole('link', { name: 'retired-stack', exact: true })).toHaveCount(0);
 			const custom = usage.getByRole('group', { name: 'custom-project (Compose)' });
-			await expect(
-				custom.getByRole('link', { name: 'custom-project', exact: true })
-			).toHaveAttribute('href', '/projects/custom-project-id?env=0');
+			await expect(custom.getByRole('link', { name: 'custom-project', exact: true })).toHaveAttribute(
+				'href',
+				'/projects/custom-project-id?env=0'
+			);
 			const external = usage.getByRole('group', { name: 'external-project (Compose)' });
 			await expect(external.getByText('Not registered in Arcane')).toBeVisible();
 			const shared = usage.getByRole('group', { name: 'shared-project (Compose)' });
 			await expect(shared.getByRole('link', { name: 'one-off-worker' })).toBeVisible();
-			await expect(shared.getByRole('link', { name: 'shared-project', exact: true })).toHaveCount(
-				0
-			);
+			await expect(shared.getByRole('link', { name: 'shared-project', exact: true })).toHaveCount(0);
 			await expect(shared.getByText('Not registered in Arcane')).toHaveCount(0);
-			await expect(
-				external.getByRole('link', { name: 'external-project', exact: true })
-			).toHaveCount(0);
-			await expect(usage.getByRole('link', { name: 'old-media-worker', exact: true })).toHaveCount(
-				0
-			);
-			await expect(usage.getByRole('link', { name: 'standalone-worker', exact: true })).toHaveCount(
-				0
-			);
+			await expect(external.getByRole('link', { name: 'external-project', exact: true })).toHaveCount(0);
+			await expect(usage.getByRole('link', { name: 'old-media-worker', exact: true })).toHaveCount(0);
+			await expect(usage.getByRole('link', { name: 'standalone-worker', exact: true })).toHaveCount(0);
 
 			await page.route('**/api/auth/bootstrap', async (route) => {
 				const response = await route.fetch();
@@ -474,10 +444,7 @@ test.describe('Management', () => {
 							...body.data,
 							environments: {
 								...body.data.environments,
-								data: [
-									...body.data.environments.data.filter(({ id }: { id: string }) => id === '0'),
-									...managers
-								]
+								data: [...body.data.environments.data.filter(({ id }: { id: string }) => id === '0'), ...managers]
 							}
 						}
 					}
@@ -538,14 +505,13 @@ test.describe('Management', () => {
 				'href',
 				'/swarm/stacks/shared-stack?env=own-manager'
 			);
-			await expect(
-				stack.getByRole('link', { name: 'worker-container', exact: true })
-			).toHaveAttribute('href', '/containers/worker-container?env=0');
+			await expect(stack.getByRole('link', { name: 'worker-container', exact: true })).toHaveAttribute(
+				'href',
+				'/containers/worker-container?env=0'
+			);
 		});
 
-		test('keeps affected projects and Swarm stacks visible when the project list is unavailable', async ({
-			page
-		}) => {
+		test('keeps affected projects and Swarm stacks visible when the project list is unavailable', async ({ page }) => {
 			const { imageId } = await mockPinnedImageFlow(page);
 			await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, (route) =>
 				route.fulfill({
@@ -577,8 +543,7 @@ test.describe('Management', () => {
 			);
 
 			const failedLookup = page.waitForResponse(
-				(response) =>
-					new URL(response.url()).pathname === '/api/agents/0/projects' && response.status() === 404
+				(response) => new URL(response.url()).pathname === '/api/agents/0/projects' && response.status() === 404
 			);
 			await page.goto(`/images/${imageId}?env=0`);
 			await failedLookup;
@@ -607,19 +572,18 @@ test.describe('Management', () => {
 
 				const inventory = page.waitForResponse((response) => {
 					const url = new URL(response.url());
-					return (
-						url.pathname === '/api/agents/0/containers' &&
-						url.searchParams.get('includeHidden') === 'true'
-					);
+					return url.pathname === '/api/agents/0/containers' && url.searchParams.get('includeHidden') === 'true';
 				});
+				await page.clock.install();
 				await page.goto(`/images/${imageId}?env=0`);
 				await inventory;
 				// A 500 is shown only after the query finishes its retries.
-				await expect(
-					page
-						.getByRole('region', { name: 'Affected Projects and Swarm Stacks' })
-						.getByText(result.message)
-				).toBeVisible({ timeout: 10_000 });
+				await expect(async () => {
+					await page.clock.runFor(2_000);
+					await expect(
+						page.getByRole('region', { name: 'Affected Projects and Swarm Stacks' }).getByText(result.message)
+					).toBeVisible({ timeout: 250 });
+				}).toPass({ timeout: 10_000 });
 			});
 		}
 
@@ -644,14 +608,11 @@ test.describe('Management', () => {
 			await navigateToImages(page);
 			await page.getByPlaceholder('Search…').first().fill(fixtures.data[0].id);
 
-			const row = page
-				.getByRole('row')
-				.filter({ has: page.locator(`a[href^="/images/${fixtures.data[0].id}?"]`) });
+			const row = page.getByRole('row').filter({ has: page.locator(`a[href^="/images/${fixtures.data[0].id}?"]`) });
 			const menu = await openRowActionsMenu(page, row);
 			const responsePromise = page.waitForResponse(
 				(response) =>
-					response.request().method() === 'POST' &&
-					new URL(response.url()).pathname === `${ROUTES.apiImages}/pull`
+					response.request().method() === 'POST' && new URL(response.url()).pathname === `${ROUTES.apiImages}/pull`
 			);
 			await menu.getByRole('menuitem', { name: 'Pull' }).click();
 			const response = await responsePromise;
@@ -730,23 +691,13 @@ test.describe('Management', () => {
 			).toBeVisible();
 		});
 
-		test('should remove selected images sequentially and refresh the list and usage counts', async ({
-			page
-		}) => {
-			expect(
-				realImages.length,
-				'At least two images are required for bulk remove test'
-			).toBeGreaterThanOrEqual(2);
+		test('should remove selected images sequentially and refresh the list and usage counts', async ({ page }) => {
+			expect(realImages.length, 'At least two images are required for bulk remove test').toBeGreaterThanOrEqual(2);
 			const initialListResponse = page.waitForResponse(
-				(response) =>
-					response.request().method() === 'GET' &&
-					new URL(response.url()).pathname === ROUTES.apiImages
+				(response) => response.request().method() === 'GET' && new URL(response.url()).pathname === ROUTES.apiImages
 			);
 			await navigateToImages(page);
-			const initialPage = await readList<ImageSummary>(
-				await initialListResponse,
-				'Load initial images page'
-			);
+			const initialPage = await readList<ImageSummary>(await initialListResponse, 'Load initial images page');
 			const initialRowCount = initialPage.data.length;
 
 			const rows = getImageRows(page);
@@ -755,9 +706,7 @@ test.describe('Management', () => {
 
 			await rows.nth(0).getByRole('checkbox', { name: 'Select row', exact: true }).check();
 			await rows.nth(1).getByRole('checkbox', { name: 'Select row', exact: true }).check();
-			await expect(
-				page.getByRole('button', { name: 'Remove Selected (2)', exact: true })
-			).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Remove Selected (2)', exact: true })).toBeVisible();
 			await page.getByRole('button', { name: 'Remove Selected (2)', exact: true }).click();
 
 			const dialog = page.getByRole('dialog');
@@ -775,23 +724,13 @@ test.describe('Management', () => {
 			await expect(page.getByRole('button', { name: /^Remove Selected/ })).toHaveCount(0);
 		});
 
-		test('should continue bulk removal after a failed image and refresh successful results', async ({
-			page
-		}) => {
-			expect(
-				realImages.length,
-				'At least two images are required for bulk remove test'
-			).toBeGreaterThanOrEqual(2);
+		test('should continue bulk removal after a failed image and refresh successful results', async ({ page }) => {
+			expect(realImages.length, 'At least two images are required for bulk remove test').toBeGreaterThanOrEqual(2);
 			const initialListResponse = page.waitForResponse(
-				(response) =>
-					response.request().method() === 'GET' &&
-					new URL(response.url()).pathname === ROUTES.apiImages
+				(response) => response.request().method() === 'GET' && new URL(response.url()).pathname === ROUTES.apiImages
 			);
 			await navigateToImages(page);
-			const initialPage = await readList<ImageSummary>(
-				await initialListResponse,
-				'Load initial images page'
-			);
+			const initialPage = await readList<ImageSummary>(await initialListResponse, 'Load initial images page');
 			const initialRowCount = initialPage.data.length;
 
 			const rows = getImageRows(page);
@@ -837,19 +776,13 @@ test.describe('Management', () => {
 			await pruneButton.click();
 
 			const dialog = page.getByRole('dialog');
-			await expect(
-				dialog.getByRole('heading', { name: 'Prune Unused Images', exact: true })
-			).toBeVisible();
+			await expect(dialog.getByRole('heading', { name: 'Prune Unused Images', exact: true })).toBeVisible();
 			const pruneResponsePromise = page.waitForResponse(
 				(response) =>
-					response.request().method() === 'POST' &&
-					new URL(response.url()).pathname === '/api/agents/0/images/prune'
+					response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/agents/0/images/prune'
 			);
 			await dialog.getByRole('button', { name: 'Prune Images', exact: true }).click();
-			await readApiData<Record<string, unknown>>(
-				await pruneResponsePromise,
-				'Prune dangling images'
-			);
+			await readApiData<Record<string, unknown>>(await pruneResponsePromise, 'Prune dangling images');
 
 			await expect(
 				page
@@ -869,9 +802,7 @@ test.describe('Management', () => {
 			await expect(dialogHeading).toBeVisible();
 			await waitForDialogReady(page.getByRole('dialog'));
 
-			await page
-				.getByRole('textbox', { name: 'Image Name *' })
-				.fill('public.ecr.aws/docker/library/alpine');
+			await page.getByRole('textbox', { name: 'Image Name *' }).fill('public.ecr.aws/docker/library/alpine');
 			await page.getByRole('textbox', { name: 'Tag' }).fill('3.20');
 			await expect(page.getByRole('textbox', { name: 'Image Name *' })).toHaveValue(
 				'public.ecr.aws/docker/library/alpine'
@@ -927,10 +858,7 @@ test.describe('Update checks', () => {
 			.filter({ visible: true })
 			.first();
 
-		const menuTrigger = page
-			.getByRole('button', { name: 'More actions' })
-			.filter({ visible: true })
-			.first();
+		const menuTrigger = page.getByRole('button', { name: 'More actions' }).filter({ visible: true }).first();
 		await expect(directButton.or(menuTrigger).first()).toBeVisible();
 		if (await directButton.isVisible()) return directButton;
 
@@ -957,12 +885,9 @@ test.describe('Update checks', () => {
 	}
 
 	test.describe('Image Update UI - Check All Updates Button', () => {
-		test('should trigger bulk update check when clicking Check Updates button', async ({
-			page
-		}) => {
+		test('should trigger bulk update check when clicking Check Updates button', async ({ page }) => {
 			await page.route(
-				(url) =>
-					url.pathname === ROUTES.apiImageUpdatesCheck && url.searchParams.get('action') === 'all',
+				(url) => url.pathname === ROUTES.apiImageUpdatesCheck && url.searchParams.get('action') === 'all',
 				async (route) => {
 					await route.fulfill({
 						status: 200,
@@ -980,9 +905,7 @@ test.describe('Update checks', () => {
 				const request = response.request();
 				if (request.method() !== 'POST') return false;
 				const url = new URL(response.url());
-				return (
-					url.pathname === ROUTES.apiImageUpdatesCheck && url.searchParams.get('action') === 'all'
-				);
+				return url.pathname === ROUTES.apiImageUpdatesCheck && url.searchParams.get('action') === 'all';
 			});
 
 			await checkUpdatesButton.click();
@@ -997,9 +920,7 @@ test.describe('Update checks', () => {
 	});
 
 	test.describe('Image Update UI - Individual Image Update Check via Hover Card', () => {
-		test('should show hover card tooltip when hovering over update status icon', async ({
-			page
-		}) => {
+		test('should show hover card tooltip when hovering over update status icon', async ({ page }) => {
 			const realImages = await fetchImagesWithRetry(page);
 			expect(realImages.length, 'No images available').toBeGreaterThan(0);
 
@@ -1018,18 +939,14 @@ test.describe('Update checks', () => {
 			await openImageUpdateCard(page, updateStatusTrigger);
 		});
 
-		test('should allow triggering individual image update check from hover card', async ({
-			page
-		}) => {
+		test('should allow triggering individual image update check from hover card', async ({ page }) => {
 			const fixtures = await readList<{ id: string; repoTags: string[] }>(
 				await page.request.get('/api/agents/0/images', {
 					params: { search: TEST_IMAGE_REFS.busybox }
 				}),
 				'Find BusyBox fixture'
 			);
-			const testImage = fixtures.data.find((image) =>
-				image.repoTags?.includes(TEST_IMAGE_REFS.busybox)
-			);
+			const testImage = fixtures.data.find((image) => image.repoTags?.includes(TEST_IMAGE_REFS.busybox));
 			if (!testImage) throw new Error('BusyBox fixture must be present');
 			await navigateToImages(page);
 			const filteredImagesResponse = page.waitForResponse((response) => {
@@ -1045,16 +962,13 @@ test.describe('Update checks', () => {
 			expect(filteredResponse.ok()).toBe(true);
 			await filteredResponse.finished();
 			await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
-			const row = page
-				.getByRole('row')
-				.filter({ has: page.locator(`a[href^="/images/${testImage.id}?"]`) });
+			const row = page.getByRole('row').filter({ has: page.locator(`a[href^="/images/${testImage.id}?"]`) });
 			const trigger = row.getByTestId('image-update-trigger');
 			await expect(trigger).toBeVisible();
 			const responsePromise = page.waitForResponse(
 				(response) =>
 					response.request().method() === 'POST' &&
-					decodeURIComponent(new URL(response.url()).pathname) ===
-						`/api/agents/0/images/updates/check/${testImage.id}`
+					decodeURIComponent(new URL(response.url()).pathname) === `/api/agents/0/images/updates/check/${testImage.id}`
 			);
 			if (await trigger.evaluate((element) => element.tagName === 'BUTTON')) {
 				await trigger.click();

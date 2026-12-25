@@ -371,22 +371,6 @@ func ParseSQLiteConnectionString(connString string) (string, error) {
 	}).String(), nil
 }
 
-func (db *DB) FindEnvironmentIDByApiKey(ctx context.Context, apiKey string) (string, error) {
-	var envID string
-	err := db.WithContext(ctx).Table("environments").
-		Select("environments.id").
-		Joins("INNER JOIN api_keys ON api_keys.id = environments.api_key_id").
-		Where("api_keys.key = ?", apiKey).
-		Pluck("environments.id", &envID).Error
-	if err != nil {
-		return "", err
-	}
-	if envID == "" {
-		return "", gorm.ErrRecordNotFound
-	}
-	return envID, nil
-}
-
 func IsDuplicateKeyError(db *gorm.DB, err error) bool {
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return true

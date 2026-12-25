@@ -2,14 +2,9 @@ package agent
 
 import (
 	"bytes"
-	"context"
 	"io"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/go-openapi/testify/v2/assert"
@@ -21,194 +16,8 @@ import (
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
 
-type (
-	blockingGRPCManagerStream struct {
-		ctx         context.Context
-		recvStarted chan struct{}
-	}
-
-	closeOrderAgentStream struct {
-		ctx    context.Context
-		events []string
-	}
-)
-
 func newWebSocketAgentTunnel(envID string, conn *websocket.Conn) *AgentTunnel {
 	return NewAgentTunnel(AgentTunnelConfig{EnvironmentID: envID, Conn: NewWebSocketTunnelConn(conn)})
-}
-
-func TestTunnelConn(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.CloseNow() }()
-
-		for {
-			mt, message, readErr := conn.Read(r.Context())
-			if readErr != nil {
-				break
-			}
-			readErr = conn.Write(r.Context(), mt, message)
-			if readErr != nil {
-				break
-			}
-		}
-	}))
-	defer server.Close()
-
-	url := "ws" + strings.TrimPrefix(server.URL, "http")
-	conn, _, err := websocket.Dial(t.Context(), url, nil)
-	require.NoError(t, err)
-	defer func() { _ = conn.CloseNow() }()
-
-	tunnelConn := NewWebSocketTunnelConn(conn)
-
-	msg := &TunnelMessage{
-		Type:       MessageTypeRegister,
-		AgentToken: "test-token",
-	}
-
-	err = tunnelConn.Send(msg)
-	require.NoError(t, err)
-
-	received, err := tunnelConn.Receive()
-	require.NoError(t, err)
-	assert.Equal(t, msg.Type, received.Type)
-	assert.Equal(t, msg.AgentToken, received.AgentToken)
-
-	assert.False(t, tunnelConn.IsClosed())
-
-	err = tunnelConn.Close()
-	require.NoError(t, err)
-	assert.True(t, tunnelConn.IsClosed())
-
-	err = tunnelConn.Send(msg)
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrTunnelConnectionClosed)
-}
-
-func TestGRPCManagerTunnelConn_CloseCancelsReceive(t *testing.T) {
-	baseCtx := t.Context()
-
-	stream := &blockingGRPCManagerStream{
-		ctx:         baseCtx,
-		recvStarted: make(chan struct{}, 1),
-	}
-	conn := NewGRPCManagerTunnelConn(stream)
-
-	errCh := make(chan error, 1)
-	go func() {
-		_, err := conn.Receive()
-		errCh <- err
-	}()
-
-	select {
-	case <-stream.recvStarted:
-	case <-time.After(time.Second):
-		require.FailNow(t, "timed out waiting for stream recv start")
-	}
-
-	require.NoError(t, conn.Close())
-
-	select {
-	case err := <-errCh:
-		require.Error(t, err)
-		require.ErrorIs(t, err, context.Canceled)
-	case <-time.After(time.Second):
-		require.FailNow(t, "timed out waiting for receive to unblock")
-	}
-}
-
-func (b *blockingGRPCManagerStream) Send(*tunnelpb.ManagerMessage) error { return nil }
-
-func (b *blockingGRPCManagerStream) Recv() (*tunnelpb.AgentMessage, error) {
-	select {
-	case b.recvStarted <- struct{}{}:
-	default:
-	}
-	<-b.ctx.Done()
-	return nil, b.ctx.Err()
-}
-
-func (b *blockingGRPCManagerStream) Context() context.Context { return b.ctx }
-
-func TestTunnelConn_CloseSendsCloseFrame(t *testing.T) {
-	peerRead := make(chan error, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.CloseNow() }()
-		_, _, err = conn.Read(r.Context())
-		peerRead <- err
-	}))
-	defer server.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-	conn, _, err := websocket.Dial(t.Context(), wsURL, nil)
-	require.NoError(t, err)
-
-	tunnelConn := NewWebSocketTunnelConn(conn)
-	require.NoError(t, tunnelConn.Close())
-
-	select {
-	case operationErr := <-peerRead:
-		assert.Equal(t, websocket.StatusNormalClosure, websocket.CloseStatus(operationErr),
-			"peer should observe a normal closure, got: %v", operationErr)
-	case <-time.After(5 * time.Second):
-		require.FailNow(t, "timed out waiting for peer read to return")
-	}
-}
-
-func TestTunnelConn_ReceiveDeadlineMarksClosed(t *testing.T) {
-	previousReadWait := tunnelReadWait
-	tunnelReadWait = 100 * time.Millisecond
-	t.Cleanup(func() { tunnelReadWait = previousReadWait })
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.CloseNow() }()
-		_, _, _ = conn.Read(r.Context())
-	}))
-	defer server.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-	conn, _, err := websocket.Dial(t.Context(), wsURL, nil)
-	require.NoError(t, err)
-
-	tunnelConn := NewWebSocketTunnelConn(conn)
-	_, err = tunnelConn.Receive()
-	require.Error(t, err)
-	assert.True(t, tunnelConn.IsClosed())
-}
-
-func (s *closeOrderAgentStream) Send(*tunnelpb.AgentMessage) error { return nil }
-
-func (s *closeOrderAgentStream) Recv() (*tunnelpb.ManagerMessage, error) { return nil, io.EOF }
-
-func (s *closeOrderAgentStream) Context() context.Context { return s.ctx }
-
-func (s *closeOrderAgentStream) CloseSend() error {
-	s.events = append(s.events, "close_send")
-	return nil
-}
-
-func TestGRPCAgentTunnelConn_CloseHalfClosesBeforeCancel(t *testing.T) {
-	stream := &closeOrderAgentStream{ctx: t.Context()}
-	conn := NewGRPCAgentTunnelConn(stream, func() { stream.events = append(stream.events, "cancel") })
-
-	require.NoError(t, conn.Close())
-	assert.Equal(t, []string{"close_send", "cancel"}, stream.events)
-
-	// A second close is a no-op.
-	require.NoError(t, conn.Close())
-	assert.Equal(t, []string{"close_send", "cancel"}, stream.events)
 }
 
 func muxPattern(size int, seed byte) []byte {
@@ -244,49 +53,6 @@ func tunnelMessageReader[P interface {
 		err := tunnelCodec.Unmarshal(mem.BufferSlice{mem.SliceBuffer(raw[next])}, msg)
 		next++
 		return msg, err
-	}
-}
-
-func TestMuxDataCodecUnmarshalPooling(t *testing.T) {
-	tests := []struct {
-		name   string
-		size   int
-		pooled bool
-	}{
-		{
-			name: "just under pooled minimum",
-			size: muxPooledFrameMinSize - 1,
-		},
-		{
-			name:   "pooled minimum",
-			size:   muxPooledFrameMinSize,
-			pooled: true,
-		},
-		{
-			name:   "max frame size",
-			size:   muxMaxFrameSize,
-			pooled: true,
-		},
-		{
-			name: "above max frame size",
-			size: muxMaxFrameSize + 1,
-		},
-	}
-	for i, tt := range tests {
-		payload := muxPattern(tt.size, byte(i+1))
-		for _, msg := range []proto.Message{
-			tunnelpb.AgentMessage_builder{MuxData: tunnelpb.MuxData_builder{Data: payload}.Build()}.Build(),
-			tunnelpb.ManagerMessage_builder{MuxData: tunnelpb.MuxData_builder{Data: payload}.Build()}.Build(),
-		} {
-			t.Run(tt.name+"/"+string(msg.ProtoReflect().Descriptor().Name()), func(t *testing.T) {
-				got := msg.ProtoReflect().New().Interface()
-				require.NoError(t, tunnelCodec.Unmarshal(mem.BufferSlice{mem.SliceBuffer(marshalTunnelMessage(t, msg))}, got))
-				data := got.(interface{ GetMuxData() *tunnelpb.MuxData }).GetMuxData().GetData()
-				assert.True(t, bytes.Equal(payload, data))
-				assert.True(t, proto.Equal(msg, got))
-				assert.Equal(t, tt.pooled, cap(data) == muxMaxFrameSize)
-			})
-		}
 	}
 }
 

@@ -10,7 +10,10 @@
 	};
 </script>
 
-<script lang="ts" generics="TValues extends Record<string, unknown>, TKey extends keyof TValues & keyof Settings & string">
+<script
+	lang="ts"
+	generics="TValues extends Record<string, unknown>, TKey extends keyof TValues & keyof Settings & string"
+>
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';

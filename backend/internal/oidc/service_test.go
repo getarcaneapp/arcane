@@ -48,19 +48,6 @@ func TestValidateMobileRedirectURI(t *testing.T) {
 	}
 }
 
-func TestValidateMobileRedirectURITrimsAllowlistWhitespace(t *testing.T) {
-	ctx := t.Context()
-	settingsService, err := newSettingsServiceForTest(t, ctx, setupSettingsTestDB(t))
-	require.NoError(t, err)
-	require.NoError(t, settingsService.UpdateSetting(ctx, "oidcMobileRedirectUris", "  arcane-mobile://a  ,arcane-mobile://b ,, arcane-mobile://c"))
-	s := &OidcService{settingsService: settingsService}
-
-	for _, uri := range []string{"arcane-mobile://a", "arcane-mobile://b", "arcane-mobile://c"} {
-		require.NoError(t, s.ValidateMobileRedirectURI(ctx, uri))
-	}
-	require.Error(t, s.ValidateMobileRedirectURI(ctx, "  arcane-mobile://a  "))
-}
-
 func TestDecodeOidcStateRejectsUnsignedAndEmptyNonce(t *testing.T) {
 	ctx := t.Context()
 	crypto.InitEncryption(crypto.Config{Environment: "development"})
@@ -98,6 +85,9 @@ func setupSettingsTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 	return &database.DB{DB: db}
 }

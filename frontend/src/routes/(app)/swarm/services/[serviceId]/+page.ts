@@ -12,16 +12,18 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	const serviceId = params.serviceId;
 	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
 
-	const service = await tryCatch(queryClient.query({ ...swarmServiceQuery(envId, serviceId), staleTime: 0, retry: false }));
+	const service = await tryCatch(
+		queryClient.query({ ...swarmServiceQuery(envId, serviceId), staleTime: 0, retry: false })
+	);
 	if (service.error !== null) {
 		console.error('Failed to load service:', service.error);
 		if (extractApiErrorStatus(service.error) === 404) {
 			throw service.error;
 		}
-		throw error(500, service.error.message || m.failed_to_load_service_details());
+		error(500, service.error.message || m.failed_to_load_service_details());
 	}
 	if (!service.data) {
-		throw error(404, 'Service not found');
+		error(404, 'Service not found');
 	}
 
 	return { envId, serviceId, service: service.data };

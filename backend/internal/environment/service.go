@@ -21,6 +21,7 @@ import (
 	"uuid"
 
 	"go.uber.org/fx"
+	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	mobyClient "github.com/moby/moby/client"
@@ -50,6 +51,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
@@ -1429,20 +1431,27 @@ func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource
 	if err != nil {
 		return fmt.Errorf("failed to list remote environments for %s reference check: %w", resource, err)
 	}
-	for _, env := range envs {
+	errs := make([]error, len(envs))
+	var group errgroup.Group
+	group.SetLimit(httpx.EnvironmentConcurrency)
+	for i, env := range envs {
 		// Environments without an access token never receive synced manager resources.
 		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
 			continue
 		}
-		used, checkErr := inUse(env)
-		if checkErr != nil {
-			return common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on environment %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
-		}
-		if used {
-			return common.Classify(common.ErrConflict, fmt.Errorf("still referenced by environment %s", env.Name))
-		}
+		group.Go(func() error {
+			defer concurrency.RecoverToError(&errs[i], "environment reference check worker", "environmentId", env.ID)
+			used, checkErr := inUse(env)
+			if checkErr != nil {
+				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on environment %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
+			} else if used {
+				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("still referenced by environment %s", env.Name))
+			}
+			return nil
+		})
 	}
-	return nil
+	_ = group.Wait()
+	return cmp.Or(errs...)
 }
 
 func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
@@ -1472,21 +1481,29 @@ func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, 
 	if err != nil {
 		return fmt.Errorf("failed to list remote environments for S3 destination removal: %w", err)
 	}
-	for _, env := range envs {
+	errs := make([]error, len(envs))
+	var group errgroup.Group
+	group.SetLimit(httpx.EnvironmentConcurrency)
+	for i, env := range envs {
 		// Environments without an access token never receive destination syncs.
 		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
 			continue
 		}
-		proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
-		// An environment that never received the destination has nothing to forget.
-		if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
-			continue
-		}
-		if proxyErr != nil {
-			return fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
-		}
+		group.Go(func() error {
+			defer concurrency.RecoverToError(&errs[i], "S3 destination removal worker", "environmentId", env.ID)
+			proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
+			// An environment that never received the destination has nothing to forget.
+			if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
+				return nil
+			}
+			if proxyErr != nil {
+				errs[i] = fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
+			}
+			return nil
+		})
 	}
-	return nil
+	_ = group.Wait()
+	return cmp.Or(errs...)
 }
 
 func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context, p AgentDeploymentSnippetsParams) (*DeploymentSnippets, error) {

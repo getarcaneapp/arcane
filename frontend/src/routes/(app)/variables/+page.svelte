@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -42,7 +41,7 @@
 	const plainVariables = $derived(variables.filter((variable) => !variable.isSecret));
 	let isSheetOpen = $state(false);
 	let variableSession = $state(0);
-	let variableToEdit = $state<GlobalVariable | null>(null);
+	let variableToEdit = $state.raw<GlobalVariable | null>(null);
 	let defaultSecret = $state(false);
 
 	const providersQuery = createQuery(() => ({ ...providerListQuery(), enabled: data.showProviders }));
@@ -74,10 +73,6 @@
 		defaultSecret = variable.isSecret;
 		variableSession += 1;
 		isSheetOpen = true;
-	}
-
-	function openProviderSettings(provider: Provider) {
-		void goto(`${resolve('/(app)/variables/providers')}?edit=${encodeURIComponent(provider.id)}`);
 	}
 
 	const saveVariableMutation = createMutation(() => ({
@@ -182,7 +177,7 @@
 				action: 'edit',
 				label: m.providers(),
 				icon: ApiKeyIcon,
-				onclick: () => goto(resolve('/(app)/variables/providers'))
+				href: resolve('/(app)/variables/providers')
 			});
 		}
 		return buttons;
@@ -190,7 +185,12 @@
 </script>
 
 {#snippet variablesContent()}
-	<VariableTable variables={plainVariables} environments={data.environments} onEdit={openEditSheet} onDelete={handleDelete} />
+	<VariableTable
+		variables={plainVariables}
+		environments={data.environments}
+		onEdit={openEditSheet}
+		onDelete={handleDelete}
+	/>
 {/snippet}
 
 {#snippet secretsContent()}
@@ -201,7 +201,6 @@
 		{refreshingIds}
 		onEditVariable={openEditSheet}
 		onDeleteVariable={handleDelete}
-		onEditProvider={openProviderSettings}
 		onRefreshProvider={(provider) => refreshProviders([provider])}
 	/>
 {/snippet}

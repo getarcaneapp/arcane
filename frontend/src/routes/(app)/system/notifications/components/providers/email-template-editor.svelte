@@ -26,7 +26,7 @@
 	const TEMPLATE_VARIABLES =
 		'{{.Subject}}, {{.Title}}, {{.Intro}}, {{.Environment}}, {{.Event}}, {{.AppURL}}, {{range .Rows}}{{.Label}} {{.Value}}{{end}}';
 
-	let preview = $state<EmailTemplatePreview | null>(null);
+	let preview = $state.raw<EmailTemplatePreview | null>(null);
 	let isPreviewing = $state(false);
 	let isLoadingDefault = $state(false);
 	// Locked while the default loads, so its late response cannot overwrite newer edits.

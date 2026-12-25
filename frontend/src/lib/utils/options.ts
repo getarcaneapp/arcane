@@ -1,4 +1,8 @@
-function selectedOptionLabel<T extends { id: string; name: string }>(options: T[], value: string, fallback: string): string {
+function selectedOptionLabel<T extends { id: string; name: string }>(
+	options: T[],
+	value: string,
+	fallback: string
+): string {
 	return options.find((option) => option.id === value)?.name ?? fallback;
 }
 

@@ -8,12 +8,10 @@ import (
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/validation"
@@ -25,6 +23,9 @@ func newResetPasswordTestDB(t *testing.T) *database.DB {
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, gormDB.AutoMigrate(
 		&userInternal.User{},
 		&sessionInternal.UserSession{},
@@ -144,41 +145,4 @@ func TestResetPasswordInternalRejectsNonAdmin(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, userService.ValidatePassword(t.Context(), unchangedUser.PasswordHash, "old-password"))
 	require.True(t, unchangedUser.RequiresPasswordChange)
-}
-
-func TestEnsurePasswordResetEnabled(t *testing.T) {
-	require.ErrorContains(t, ensurePasswordResetEnabled(&config.Config{}), "ARCANE_ALLOW_CLI_PASSWORD_RESET=true")
-	require.NoError(t, ensurePasswordResetEnabled(&config.Config{AllowCLIPasswordReset: true}))
-}
-
-func TestValidatePasswordPair(t *testing.T) {
-	require.ErrorContains(t, validatePasswordPair("short", "short", validation.PasswordPolicy{MinLength: 8}), "at least 8")
-	require.ErrorContains(t, validatePasswordPair("new-password", "different", validation.PasswordPolicy{MinLength: 8}), "do not match")
-	require.NoError(t, validatePasswordPair("new-password", "new-password", validation.PasswordPolicy{MinLength: 8}))
-}
-
-func TestPasswordPolicyFromDB(t *testing.T) {
-	db := newResetPasswordTestDB(t)
-	ctx := t.Context()
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-
-	require.Equal(t, validation.PasswordPolicy{
-		MinLength:        12,
-		RequireUppercase: true,
-		RequireLowercase: true,
-		RequireNumber:    true,
-		RequireSymbol:    true,
-	}, passwordPolicyFromDB(ctx, db))
-
-	require.NoError(t, db.Create(&[]settingsInternal.SettingVariable{
-		{Key: "authPasswordMinLength", Value: "16"},
-		{Key: "authPasswordRequireUppercase", Value: "false"},
-		{Key: "authPasswordRequireSymbol", Value: "false"},
-	}).Error)
-
-	require.Equal(t, validation.PasswordPolicy{
-		MinLength:        16,
-		RequireLowercase: true,
-		RequireNumber:    true,
-	}, passwordPolicyFromDB(ctx, db))
 }

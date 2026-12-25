@@ -151,7 +151,9 @@
 			<p role="status">{m.common_loading()}</p>
 		{/if}
 		<p class="py-3 text-xs text-muted-foreground">
-			{project.composeHistoryLimit ? m.versions_retained({ count: project.composeHistoryLimit }) : m.version_history_paused()}
+			{project.composeHistoryLimit
+				? m.versions_retained({ count: project.composeHistoryLimit })
+				: m.version_history_paused()}
 		</p>
 	{/if}
 	{#snippet footer()}

@@ -20,7 +20,12 @@
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { EditorTabWidth, ProjectEditorLayout, ToastPosition } from '#lib/types/user.js';
 	import type { ApplicationTheme, IconCatalog } from '#lib/types/user.js';
-	import { applyAccentColor, applyGlassEffects, applyInterfaceAnimations, applyOledMode } from '#lib/utils/theme.svelte.js';
+	import {
+		applyAccentColor,
+		applyGlassEffects,
+		applyInterfaceAnimations,
+		applyOledMode
+	} from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 	import AccountBackdropSettings from './account-backdrop-settings.svelte';
@@ -52,7 +57,9 @@
 			description: m.icon_catalog_dashboard_icons_description()
 		}
 	]);
-	const editorTabWidthOptions = $derived([2, 4, 8].map((count) => ({ value: String(count), label: m.spaces_count({ count }) })));
+	const editorTabWidthOptions = $derived(
+		[2, 4, 8].map((count) => ({ value: String(count), label: m.spaces_count({ count }) }))
+	);
 	const projectEditorLayoutOptions = $derived([
 		{ value: 'classic', label: m.classic(), description: m.project_editor_layout_classic_description() },
 		{ value: 'tree', label: m.tree(), description: m.project_editor_layout_tree_description() }
@@ -347,7 +354,9 @@
 						triggerSize="sm"
 						value={projectEditorLayoutValue}
 						options={projectEditorLayoutOptions}
-						onValueChange={(value) => void saveUserPreferences({ defaultProjectEditorLayout: value as ProjectEditorLayout })}
+						onValueChange={(value) =>
+							void saveUserPreferences({ defaultProjectEditorLayout: value as ProjectEditorLayout })
+						}
 						aria-describedby={describedBy}
 					/>
 				</div>

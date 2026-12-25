@@ -3,9 +3,13 @@ package plugin
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,8 +26,29 @@ import (
 	"getarcane.dev/types/v3/plugin"
 )
 
+type (
+	BuildOptions struct {
+		Dir     string
+		Archive string
+		Targets []string
+		Index   bool
+	}
+
+	registryEntry struct {
+		PackageURL string `json:"packageUrl"`
+		SHA256     string `json:"sha256"`
+		plugin.Package
+	}
+
+	registryIndex struct {
+		Name    string          `json:"name"`
+		Version string          `json:"version"`
+		Plugins []registryEntry `json:"plugins"`
+	}
+)
+
 // Build runs the author's local executable to obtain metadata, then packages each target.
-func Build(ctx context.Context, dir, dest string, targets []string) (string, error) {
+func Build(ctx context.Context, opts BuildOptions) (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
@@ -36,7 +61,7 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	src, err := filepath.Abs(dir)
+	src, err := filepath.Abs(opts.Dir)
 	if err != nil {
 		return "", err
 	}
@@ -53,7 +78,7 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 		}
 		args = append(args, "-overlay", overlay)
 	}
-	host := runtime.GOOS + "-" + runtime.GOARCH
+	host, targets := runtime.GOOS+"-"+runtime.GOARCH, opts.Targets
 	if len(targets) == 0 {
 		targets = []string{"darwin-amd64", "darwin-arm64", "linux-386", "linux-amd64", "linux-arm", "linux-arm64", "linux-riscv64", host}
 	}
@@ -109,8 +134,29 @@ func Build(ctx context.Context, dir, dest string, targets []string) (string, err
 	if err != nil {
 		return "", err
 	}
-	path := cmp.Or(dest, spec.ID+".zip")
-	return path, atomic.WriteFile(path, archive, 0o644)
+	path := cmp.Or(opts.Archive, spec.ID+".zip")
+	if writeErr := atomic.WriteFile(path, archive, 0o644); writeErr != nil || !opts.Index {
+		return path, writeErr
+	}
+	sum := sha256.Sum256(archive)
+	packageURL := &url.URL{Path: filepath.Base(path)}
+	//exhaustruct:enforce
+	entry := registryEntry{
+		PackageURL: packageURL.String(),
+		SHA256:     hex.EncodeToString(sum[:]),
+		Package:    pkg,
+	}
+	//exhaustruct:enforce
+	registry := registryIndex{
+		Name:    spec.Name,
+		Version: "1",
+		Plugins: []registryEntry{entry},
+	}
+	index, err := json.Marshal(registry, json.Deterministic(true), jsontext.WithIndent("  "))
+	if err != nil {
+		return "", err
+	}
+	return path, atomic.WriteFile(filepath.Join(filepath.Dir(path), "index.json"), index, 0o644)
 }
 
 // writeModule gives a source directory without go.mod a temporary one through a build overlay.

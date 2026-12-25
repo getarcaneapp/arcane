@@ -6,6 +6,8 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import OidcMappingFormSheet from '#lib/components/sheets/oidc-mapping-form-sheet.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
+	import { UsersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { oidcMappingListQuery } from '#lib/query/oidc-mappings.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -31,7 +33,7 @@
 	const oidcMappingsQuery = createQuery(() => oidcMappingListQuery());
 	const oidcMappings = $derived(oidcMappingsQuery.data ?? initialMappings);
 	let mappingSheetOpen = $state(false);
-	let editingMapping: OidcRoleMapping | null = $state(null);
+	let editingMapping: OidcRoleMapping | null = $state.raw(null);
 	let mappingSaving = $state(false);
 
 	function openCreateMapping() {
@@ -66,7 +68,9 @@
 			});
 		} else {
 			await handleApiResultWithCallbacks({
-				result: await tryCatch(oidcMappingService.create({ ...formData, environmentId: formData.environmentId ?? undefined })),
+				result: await tryCatch(
+					oidcMappingService.create({ ...formData, environmentId: formData.environmentId ?? undefined })
+				),
 				message: m.common_create_failed({ resource: m.resource_oidc_mapping() }),
 				setLoadingState: (v) => (mappingSaving = v),
 				onSuccess: async () => {
@@ -80,7 +84,11 @@
 </script>
 
 <IfPermitted adminOnly>
-	<SettingsSection title={m.oidc_role_mappings_title()} description={m.oidc_role_mappings_description()} variant="plain">
+	<SettingsSection
+		title={m.oidc_role_mappings_title()}
+		description={m.oidc_role_mappings_description()}
+		variant="plain"
+	>
 		{#snippet actions()}
 			<ArcaneButton
 				action="create"
@@ -98,9 +106,7 @@
 				onEdit={openEditMapping}
 			/>
 		{:else}
-			<div class="rounded-xl border border-dashed border-border/60 p-6 text-center">
-				<p class="text-sm text-muted-foreground">{m.oidc_mappings_empty_body()}</p>
-			</div>
+			<EmptyState icon={UsersIcon} title={m.no_oidc_ldap_group_mappings()} description={m.oidc_mappings_empty_body()} />
 		{/if}
 	</SettingsSection>
 </IfPermitted>

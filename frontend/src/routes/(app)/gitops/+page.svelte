@@ -30,7 +30,7 @@
 	let isSyncDialogOpen = $state(false);
 	let syncSession = $state(0);
 	let isImportDialogOpen = $state(false);
-	let syncToEdit = $state<GitOpsSync | null>(null);
+	let syncToEdit = $state.raw<GitOpsSync | null>(null);
 	let pickedEnvironmentId = $state('');
 	let isLoadingSync = $state(false);
 	const createEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'gitops:create'));
@@ -89,7 +89,10 @@
 			} else {
 				if (response.successCount > 0) {
 					toast.warning(
-						m.git_sync_import_partial_success({ successCount: response.successCount, failedCount: response.failedCount })
+						m.git_sync_import_partial_success({
+							successCount: response.successCount,
+							failedCount: response.failedCount
+						})
 					);
 				} else {
 					toast.error(m.git_sync_import_failed_count({ count: response.failedCount }));
@@ -184,7 +187,13 @@
 		});
 	}
 
-	function handleSyncDialogSubmit({ sync, isEditMode }: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) {
+	function handleSyncDialogSubmit({
+		sync,
+		isEditMode
+	}: {
+		sync: GitOpsSyncCreate | GitOpsSyncUpdate;
+		isEditMode: boolean;
+	}) {
 		saveSyncMutation.mutate({
 			sync,
 			target: isEditMode && syncToEdit?.id ? syncToEdit : null,
@@ -228,7 +237,7 @@
 				action: 'edit',
 				label: m.git_repositories_title(),
 				icon: GitBranchIcon,
-				onclick: () => goto(resolve('/(app)/gitops/repositories'))
+				href: resolve('/(app)/gitops/repositories')
 			},
 			{
 				id: 'refresh',
@@ -286,7 +295,9 @@
 				<GitOpsSyncFormSheet
 					bind:open={isSyncDialogOpen}
 					{syncToEdit}
-					bind:environmentId={() => syncToEdit?.environmentId ?? createEnvironmentId, (value) => (pickedEnvironmentId = value)}
+					bind:environmentId={
+						() => syncToEdit?.environmentId ?? createEnvironmentId, (value) => (pickedEnvironmentId = value)
+					}
 					targetType={dialogTargetType}
 					mode={dialogMode}
 					projectId={dialogProjectId}

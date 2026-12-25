@@ -26,6 +26,7 @@
 		ContainersIcon,
 		FileTextIcon,
 		RegistryIcon,
+		ResetIcon,
 		ExternalLinkIcon,
 		MoveToFolderIcon,
 		TemplateIcon,
@@ -228,7 +229,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.compose_create_project(),
-				onclick: () => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))
+				href: resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)
 			}
 		];
 		if (canDownload) {
@@ -248,7 +249,7 @@
 				action: 'base',
 				placement: 'secondary',
 				label: m.templates_view_local_version(),
-				onclick: () => goto(resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id }))
+				href: resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id })
 			});
 		}
 		return actions;
@@ -300,9 +301,14 @@
 		onSubmit={handleSave}
 	>
 		{#snippet toolbarActions()}
-			<ArcaneButton action="cancel" onclick={handleReset} disabled={!hasChanges || status.saving}>
-				{m.common_reset()}
-			</ArcaneButton>
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				icon={ResetIcon}
+				customLabel={m.common_reset()}
+				onclick={handleReset}
+				disabled={!hasChanges || status.saving}
+			/>
 			<ArcaneButton
 				action="save"
 				onclick={handleSave}
@@ -321,7 +327,7 @@
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
 					<IfPermitted perm="projects:create">
-						<DropdownMenu.Item onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}>
+						<DropdownMenu.Item href={resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)}>
 							<MoveToFolderIcon class="size-4" />
 							{m.compose_create_project()}
 						</DropdownMenu.Item>
@@ -397,7 +403,9 @@
 							<DetailSection title="{m.services()} ({services.length})" icon={ContainersIcon} class="border-t-0 pt-0">
 								<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 									{#each services as service (service)}
-										<li class="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/50 bg-card/10 px-3.5 py-3">
+										<li
+											class="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/50 bg-card/10 px-3.5 py-3"
+										>
 											<ContainersIcon class="size-4 shrink-0 text-muted-foreground" />
 											<span class="min-w-0 truncate font-mono text-sm" title={service}>{service}</span>
 										</li>

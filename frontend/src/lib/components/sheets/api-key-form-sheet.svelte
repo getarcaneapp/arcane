@@ -87,7 +87,10 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+	});
 
 	function handleSubmit() {
 		if (isReadOnlyApiKey) return;
@@ -129,18 +132,10 @@
 			)
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset(formValues());
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={sheetTitle}
 	description={sheetDescription}
@@ -192,7 +187,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			showSubmit={!isReadOnlyApiKey}
 			editing={isEditMode}

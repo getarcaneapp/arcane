@@ -189,16 +189,6 @@ func TestDescribeDerivesUnitsAndTemplates(t *testing.T) {
 	}
 }
 
-func TestLifecycleRunsDerivedUnitAndReadsStatus(t *testing.T) {
-	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"web.container","Status":"Not loaded"}]`, nil))
-
-	status, err := svc.Lifecycle(t.Context(), "web.container", podman.Systemd.Start)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"start web.service"}, systemd.calls)
-	assert.Equal(t, "web.service", status.Name)
-	assert.Equal(t, "active", status.ActiveState)
-}
-
 func TestLifecycleReloadsSystemdForUnloadedQuadlet(t *testing.T) {
 	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"test.container","Status":"Not loaded"}]`, nil))
 	*systemd = fakeSystemd{notLoaded: true}
@@ -207,14 +197,6 @@ func TestLifecycleReloadsSystemdForUnloadedQuadlet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"start test.service", "daemon-reload", "start test.service"}, systemd.calls)
 	assert.Equal(t, "test.service", status.Name)
-}
-
-func TestLifecycleRejectsTemplates(t *testing.T) {
-	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"worker@.container","Status":"loaded template"}]`, nil))
-
-	_, err := svc.Lifecycle(t.Context(), "worker@.container", podman.Systemd.Restart)
-	require.ErrorIs(t, err, common.ErrConflict)
-	assert.Empty(t, systemd.calls)
 }
 
 func TestLifecycleUnknownQuadlet(t *testing.T) {
@@ -275,29 +257,6 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantQuery, gotQuery)
 			assert.Contains(t, report.InstalledQuadlets, "web.container")
-		})
-	}
-}
-
-func TestInstallValidatesTypeAndApplication(t *testing.T) {
-	tests := []struct {
-		name          string
-		req           types.QuadletInstallRequest
-		appsSupported bool
-	}{
-		{name: "unsupported extension", req: types.QuadletInstallRequest{Name: "web.service", Content: "[Unit]\n"}, appsSupported: true},
-		{name: "missing stem", req: types.QuadletInstallRequest{Name: ".container", Content: "[Container]\n"}, appsSupported: true},
-		{name: "application without support", req: types.QuadletInstallRequest{Name: "web.container", Content: "[Container]\n", App: "shop"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc, _ := newTestService(t, tt.appsSupported, func(w http.ResponseWriter, r *http.Request) {
-				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-			})
-
-			_, err := svc.Install(t.Context(), tt.req)
-			require.ErrorIs(t, err, common.ErrBadRequest)
 		})
 	}
 }

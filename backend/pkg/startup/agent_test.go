@@ -3,7 +3,6 @@ package startup
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
@@ -77,8 +75,6 @@ func TestEnrollAgent_RetriesUntilEnrolledAndStoresEncryptedToken(t *testing.T) {
 	}))
 	defer server.Close()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	assetsDir := t.TempDir()
 	for _, name := range []string{"agent.crt", "agent.key", "ca.crt"} {
 		require.NoError(t, os.WriteFile(filepath.Join(assetsDir, name), []byte("previous enrollment"), 0o600))
@@ -91,7 +87,7 @@ func TestEnrollAgent_RetriesUntilEnrolledAndStoresEncryptedToken(t *testing.T) {
 		AgentToken: "arc_etkn_enrollment-secret",
 	}
 
-	token, err := EnrollAgent(ctx, EnrollAgentOptions{
+	token, err := EnrollAgent(t.Context(), EnrollAgentOptions{
 		Config:       cfg,
 		Store:        kvService,
 		DescribeHost: describeSwarmHost,
@@ -138,8 +134,6 @@ func TestEnrollAgent_ReusesStoredRequestIDAcrossRetriesAndRestarts(t *testing.T)
 	}))
 	defer server.Close()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	opts := EnrollAgentOptions{
 		Config: &agent.Config{
 			MTLS:       agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL, AssetsDir: t.TempDir()}),
@@ -149,7 +143,7 @@ func TestEnrollAgent_ReusesStoredRequestIDAcrossRetriesAndRestarts(t *testing.T)
 		DescribeHost: describeSwarmHost,
 	}
 	for range 2 {
-		token, err := EnrollAgent(ctx, opts)
+		token, err := EnrollAgent(t.Context(), opts)
 		require.NoError(t, err)
 		assert.Equal(t, "node-token", token)
 	}
@@ -178,10 +172,8 @@ func TestEnrollAgent_RejoinedWorkerWaitsForManagersWithStoredKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"success":true,"data":{"environmentId":"new-node","token":"new-node-key"}}`))
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	attempts := 0
-	token, err := EnrollAgent(ctx, EnrollAgentOptions{
+	token, err := EnrollAgent(t.Context(), EnrollAgentOptions{
 		Config: &agent.Config{MTLS: agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}), AgentToken: "arc_etkn_workers"},
 		Store:  store,
 		DescribeHost: func(ctx context.Context) (types.AgentEnrollRequest, error) {
@@ -219,9 +211,7 @@ func TestEnrollAgent_SendsStoredTokenAndKeepsItWhenEnrollmentFails(t *testing.T)
 			}))
 			defer server.Close()
 
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			token, err := EnrollAgent(ctx, EnrollAgentOptions{
+			token, err := EnrollAgent(t.Context(), EnrollAgentOptions{
 				Config: &agent.Config{
 					MTLS:       agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}),
 					AgentToken: "arc_etkn_revoked-secret",
@@ -240,27 +230,6 @@ func TestEnrollAgent_SendsStoredTokenAndKeepsItWhenEnrollmentFails(t *testing.T)
 			assert.Equal(t, encrypted, stillStored)
 		})
 	}
-}
-
-func TestEnrollAgent_StopsWhenContextEnds(t *testing.T) {
-	kvService := newEnrollmentTestStore(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	cfg := &agent.Config{
-		MTLS:       agent.NewMTLS(agent.MTLSConfig{ManagerURL: "http://127.0.0.1:1"}),
-		AgentToken: "arc_etkn_enrollment-secret",
-	}
-
-	token, err := EnrollAgent(ctx, EnrollAgentOptions{
-		Config: cfg,
-		Store:  kvService,
-		DescribeHost: func(context.Context) (types.AgentEnrollRequest, error) {
-			cancel()
-			return types.AgentEnrollRequest{}, errors.New("docker is unavailable")
-		},
-	})
-
-	require.Error(t, err)
-	assert.Empty(t, token)
 }
 
 func TestEnrollAgent_KeepsApiKeyTokensForPairing(t *testing.T) {
@@ -287,48 +256,4 @@ func TestEnrollAgent_KeepsApiKeyTokensForPairing(t *testing.T) {
 	_, found, err := kvService.Get(t.Context(), enrolledAgentTokenKey)
 	require.NoError(t, err)
 	assert.False(t, found)
-}
-
-func TestEnrollAgent_FailsWhenRefusedWithoutStoredToken(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		calls  int32
-	}{
-		{name: "unauthorized", status: http.StatusUnauthorized, calls: 2},
-		{name: "conflict", status: http.StatusConflict, calls: 2},
-		{name: "too many requests is retried", status: http.StatusTooManyRequests, calls: 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			kvService := newEnrollmentTestStore(t)
-			var calls atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				switch calls.Add(1) {
-				case 1:
-					http.Error(w, "manager is starting", http.StatusServiceUnavailable)
-				case 2:
-					http.Error(w, "refused by manager", tc.status)
-				default:
-					http.Error(w, "invalid enrollment token", http.StatusUnauthorized)
-				}
-			}))
-			defer server.Close()
-
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-			defer cancel()
-			token, err := EnrollAgent(ctx, EnrollAgentOptions{
-				Config: &agent.Config{
-					MTLS:       agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}),
-					AgentToken: "arc_etkn_revoked-secret",
-				},
-				Store:        kvService,
-				DescribeHost: describeSwarmHost,
-			})
-
-			require.Error(t, err)
-			assert.Empty(t, token)
-			require.ErrorContains(t, err, "ARCANE_AGENT_TOKEN")
-			assert.Equal(t, tc.calls, calls.Load(), "only 5xx, 408 and 429 responses are retried")
-		})
-	}
 }

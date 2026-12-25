@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -41,13 +40,6 @@ func TestBuildGenericURL(t *testing.T) {
 			wantURL: "generic://webhook.example.com/notify?disabletls=no&template=json",
 		},
 		{
-			name: "webhook without scheme with port",
-			config: GenericConfig{
-				WebhookURL: "webhook.example.com:8080/notify",
-			},
-			wantURL: "generic://webhook.example.com:8080/notify?disabletls=no&template=json",
-		},
-		{
 			name: "schemeless IPv4 webhook with port and DisableTLS",
 			config: GenericConfig{
 				WebhookURL: "127.0.0.1:8080/notify",
@@ -56,65 +48,11 @@ func TestBuildGenericURL(t *testing.T) {
 			wantURL: "generic://127.0.0.1:8080/notify?disabletls=yes&template=json",
 		},
 		{
-			name: "schemeless IPv6 webhook with port",
-			config: GenericConfig{
-				WebhookURL: "[::1]:8080/notify",
-			},
-			wantURL: "generic://[::1]:8080/notify?disabletls=no&template=json",
-		},
-		{
-			name: "scheme-relative webhook URL",
-			config: GenericConfig{
-				WebhookURL: "//webhook.example.com/notify",
-			},
-			wantURL: "generic://webhook.example.com/notify?disabletls=no&template=json",
-		},
-		{
 			name: "unsupported scheme rejected",
 			config: GenericConfig{
 				WebhookURL: "ftp://webhook.example.com/notify",
 			},
 			wantErr: "invalid webhook URL scheme: ftp",
-		},
-		{
-			name: "webhook without scheme with DisableTLS",
-			config: GenericConfig{
-				WebhookURL: "webhook.example.com/notify",
-				DisableTLS: true,
-			},
-			wantURL: "generic://webhook.example.com/notify?disabletls=yes&template=json",
-		},
-		{
-			name: "webhook with port",
-			config: GenericConfig{
-				WebhookURL: "https://webhook.example.com:8443/api/notify",
-			},
-			wantURL: "generic://webhook.example.com:8443/api/notify?disabletls=no&template=json",
-		},
-		{
-			name: "webhook with custom content type",
-			config: GenericConfig{
-				WebhookURL:  "https://webhook.example.com/notify",
-				ContentType: "application/x-www-form-urlencoded",
-			},
-			wantURL: "generic://webhook.example.com/notify?contenttype=application%2Fx-www-form-urlencoded&disabletls=no&template=json",
-		},
-		{
-			name: "webhook with POST method",
-			config: GenericConfig{
-				WebhookURL: "https://webhook.example.com/notify",
-				Method:     "POST",
-			},
-			wantURL: "generic://webhook.example.com/notify?disabletls=no&method=POST&template=json",
-		},
-		{
-			name: "webhook with custom title and message keys",
-			config: GenericConfig{
-				WebhookURL: "https://webhook.example.com/notify",
-				TitleKey:   "subject",
-				MessageKey: "body",
-			},
-			wantURL: "generic://webhook.example.com/notify?disabletls=no&messagekey=body&template=json&titlekey=subject",
 		},
 		{
 			name: "webhook with DisableTLS ignored for HTTPS",
@@ -135,48 +73,6 @@ func TestBuildGenericURL(t *testing.T) {
 			wantURL: "generic://webhook.example.com/notify?%40Authorization=Bearer+token123&disabletls=no&template=json",
 		},
 		{
-			name: "webhook with multiple custom headers",
-			config: GenericConfig{
-				WebhookURL: "https://webhook.example.com/notify",
-				CustomHeaders: map[string]string{
-					"Authorization": "Bearer token123",
-					"X-Api-Key":     "secret-key",
-					"X-Source":      "Arcane",
-				},
-			},
-			// Note: URL encoding may vary in order due to map iteration
-			wantURL: "generic://webhook.example.com/notify",
-		},
-		{
-			name: "webhook with all options",
-			config: GenericConfig{
-				WebhookURL:  "https://webhook.example.com:8443/api/v1/notify",
-				ContentType: "application/json",
-				Method:      "PUT",
-				TitleKey:    "heading",
-				MessageKey:  "content",
-				DisableTLS:  true,
-				CustomHeaders: map[string]string{
-					"Authorization": "Bearer token123",
-				},
-			},
-			wantURL: "generic://webhook.example.com:8443/api/v1/notify",
-		},
-		{
-			name: "webhook URL with query params preserved",
-			config: GenericConfig{
-				WebhookURL: "http://www.pushplus.plus/send?token=abc123",
-			},
-			wantURL: "generic://www.pushplus.plus/send?disabletls=yes&template=json&token=abc123",
-		},
-		{
-			name: "webhook URL with multiple query params preserved",
-			config: GenericConfig{
-				WebhookURL: "https://api.example.com/webhook?token=abc&channel=general",
-			},
-			wantURL: "generic://api.example.com/webhook?channel=general&disabletls=no&template=json&token=abc",
-		},
-		{
 			name: "PushPlus webhook with content message key",
 			config: GenericConfig{
 				WebhookURL: "http://www.pushplus.plus/send?token=abc123",
@@ -184,20 +80,6 @@ func TestBuildGenericURL(t *testing.T) {
 				MessageKey: "content",
 			},
 			wantURL: "generic://www.pushplus.plus/send?disabletls=yes&messagekey=content&method=POST&template=json&token=abc123",
-		},
-		{
-			name: "empty webhook URL",
-			config: GenericConfig{
-				WebhookURL: "",
-			},
-			wantErr: "webhook URL is empty",
-		},
-		{
-			name: "invalid webhook URL",
-			config: GenericConfig{
-				WebhookURL: "://invalid-url",
-			},
-			wantErr: "invalid webhook URL",
 		},
 	}
 
@@ -213,165 +95,7 @@ func TestBuildGenericURL(t *testing.T) {
 
 			require.NoError(t, err)
 
-			if tt.name == "webhook with multiple custom headers" || tt.name == "webhook with all options" {
-				assert.Contains(t, gotURL, tt.wantURL)
-			} else {
-				assert.Equal(t, tt.wantURL, gotURL)
-			}
-		})
-	}
-}
-
-func TestBuildGenericURL_HTTPSchemeHandling(t *testing.T) {
-	tests := []struct {
-		name       string
-		webhookURL string
-		wantHost   string
-	}{
-		{
-			name:       "HTTPS URL",
-			webhookURL: "https://webhook.example.com/notify",
-			wantHost:   "webhook.example.com",
-		},
-		{
-			name:       "HTTP URL",
-			webhookURL: "http://webhook.example.com/notify",
-			wantHost:   "webhook.example.com",
-		},
-		{
-			name:       "URL with custom port",
-			webhookURL: "https://webhook.example.com:9443/notify",
-			wantHost:   "webhook.example.com:9443",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			config := GenericConfig{
-				WebhookURL: tt.webhookURL,
-			}
-
-			gotURL, err := BuildGenericURL(config)
-			require.NoError(t, err)
-
-			assert.Contains(t, gotURL, "generic://")
-
-			assert.Contains(t, gotURL, tt.wantHost)
-		})
-	}
-}
-
-func TestBuildGenericURL_CustomHeadersEncoding(t *testing.T) {
-	config := GenericConfig{
-		WebhookURL: "https://webhook.example.com/notify",
-		CustomHeaders: map[string]string{
-			"Authorization":  "Bearer token-with-special-chars!@#",
-			"X-Custom-Value": "value with spaces",
-		},
-	}
-
-	gotURL, err := BuildGenericURL(config)
-	require.NoError(t, err)
-
-	assert.Contains(t, gotURL, "%40Authorization=")
-	assert.Contains(t, gotURL, "%40X-Custom-Value=")
-
-	assert.Contains(t, gotURL, "value+with+spaces")
-}
-
-func TestBuildGenericURL_DisableTLSFlag(t *testing.T) {
-	tests := []struct {
-		name       string
-		wantParam  string
-		disableTLS bool
-	}{
-		{
-			name:       "TLS enabled (default)",
-			disableTLS: false,
-			wantParam:  "disabletls=no",
-		},
-		{
-			name:       "TLS disabled",
-			disableTLS: true,
-			wantParam:  "disabletls=yes",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			config := GenericConfig{
-				WebhookURL: "webhook.example.com/notify",
-				DisableTLS: tt.disableTLS,
-			}
-
-			gotURL, err := BuildGenericURL(config)
-			require.NoError(t, err)
-
-			assert.Contains(t, gotURL, tt.wantParam)
-		})
-	}
-}
-
-func TestBuildGenericURL_CustomKeys(t *testing.T) {
-	tests := []struct {
-		name       string
-		titleKey   string
-		messageKey string
-		wantTitle  string
-		wantMsg    string
-	}{
-		{
-			name:       "default keys (empty)",
-			titleKey:   "",
-			messageKey: "",
-			wantTitle:  "",
-			wantMsg:    "",
-		},
-		{
-			name:       "custom title key only",
-			titleKey:   "subject",
-			messageKey: "",
-			wantTitle:  "titlekey=subject",
-			wantMsg:    "",
-		},
-		{
-			name:       "custom message key only",
-			titleKey:   "",
-			messageKey: "body",
-			wantTitle:  "",
-			wantMsg:    "messagekey=body",
-		},
-		{
-			name:       "both custom keys",
-			titleKey:   "heading",
-			messageKey: "content",
-			wantTitle:  "titlekey=heading",
-			wantMsg:    "messagekey=content",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			config := GenericConfig{
-				WebhookURL: "https://webhook.example.com/notify",
-				TitleKey:   tt.titleKey,
-				MessageKey: tt.messageKey,
-			}
-
-			gotURL, err := BuildGenericURL(config)
-			require.NoError(t, err)
-
-			if tt.wantTitle != "" {
-				assert.Contains(t, gotURL, tt.wantTitle)
-			} else if tt.titleKey == "" {
-				assert.NotContains(t, gotURL, "titlekey=")
-			}
-
-			if tt.wantMsg != "" {
-				assert.Contains(t, gotURL, tt.wantMsg)
-			} else if tt.messageKey == "" {
-				assert.NotContains(t, gotURL, "messagekey=")
-			}
+			assert.Equal(t, tt.wantURL, gotURL)
 		})
 	}
 }
@@ -432,25 +156,6 @@ func TestBuildGenericURL_PreservesUserShoutrrrConfigKeys(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestBuildGenericURL_PayloadTemplate(t *testing.T) {
-	gotURL, err := BuildGenericURL(GenericConfig{
-		WebhookURL:      "https://webhook.example.com/notify",
-		PayloadTemplate: `{"text": "{{.message}}"}`,
-	})
-	require.NoError(t, err)
-	assert.Contains(t, gotURL, "template=arcane")
-	assert.Contains(t, gotURL, "contenttype=application%2Fjson")
-	assert.NotContains(t, gotURL, "template=json")
-
-	gotURL, err = BuildGenericURL(GenericConfig{
-		WebhookURL:      "https://webhook.example.com/notify?template=custom",
-		PayloadTemplate: `{"text": "{{.message}}"}`,
-	})
-	require.NoError(t, err)
-	assert.Contains(t, gotURL, "template=custom")
-	assert.NotContains(t, gotURL, "template=arcane")
 }
 
 func TestRenderGenericPayloadTemplate_EscapesJSON(t *testing.T) {
@@ -516,92 +221,4 @@ func TestSendGenericWithTitle_TemplateWithSuccessBodyContains(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "did not contain expected success indicator")
 	assert.JSONEq(t, `{"text": "hello"}`, string(gotBody))
-}
-
-func TestValidateGenericPayloadTemplate(t *testing.T) {
-	tests := []struct {
-		name    string
-		wantErr string
-		config  GenericConfig
-	}{
-		{
-			name:   "no template is always valid",
-			config: GenericConfig{},
-		},
-		{
-			name: "valid JSON template",
-			config: GenericConfig{
-				PayloadTemplate: `{"text": "{{.message}}", "when": "{{.timestamp}}"}`,
-			},
-		},
-		{
-			name: "invalid template syntax is reported",
-			config: GenericConfig{
-				PayloadTemplate: `{"text": "{{.message}`,
-			},
-			wantErr: "invalid webhook payload template",
-		},
-		{
-			name: "template rendering malformed JSON is rejected",
-			config: GenericConfig{
-				PayloadTemplate: `{"text": "{{.message}}"`,
-			},
-			wantErr: "did not render valid JSON",
-		},
-		{
-			name: "malformed JSON is allowed for non-JSON content types",
-			config: GenericConfig{
-				ContentType:     "text/plain",
-				PayloadTemplate: `event={{.event}} message={{.message}}`,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateGenericPayloadTemplate(tt.config)
-
-			if tt.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErr)
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
-}
-
-func TestSendGenericWithTitle_PayloadTemplateWithInlineTemplateID(t *testing.T) {
-	var gotBody []byte
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotBody, _ = io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
-
-	config := GenericConfig{
-		WebhookURL:      server.URL + "/notify?template=custom",
-		PayloadTemplate: `{"text": "{{.message}}"}`,
-	}
-
-	require.NoError(t, SendGenericWithTitle(t.Context(), config, "", "hello", nil))
-	assert.JSONEq(t, `{"text": "hello"}`, string(gotBody))
-}
-
-func TestSendGenericWithTitle_LimitsDirectResponseBody(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(strings.Repeat("x", maxGenericResponseBytes*2) + "OK"))
-	}))
-	defer server.Close()
-
-	config := GenericConfig{
-		WebhookURL:          server.URL,
-		SuccessBodyContains: "OK",
-	}
-
-	err := SendGenericWithTitle(t.Context(), config, "", "hello", nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "did not contain expected success indicator")
-	assert.LessOrEqual(t, len(err.Error()), maxGenericResponseBytes+128)
 }

@@ -38,10 +38,7 @@ async function setRequiredBuildInputs(page: Page, tags = `e2e/build:${Date.now()
 	await tagsInput.fill(tags);
 }
 
-async function switchContextMode(
-	page: Page,
-	mode: 'Workspace folder' | 'Git repository'
-): Promise<void> {
+async function switchContextMode(page: Page, mode: 'Workspace folder' | 'Git repository'): Promise<void> {
 	await page.getByRole('tab', { name: mode, exact: true }).click();
 }
 
@@ -63,11 +60,7 @@ async function selectBuildProvider(page: Page, provider: 'local' | 'depot') {
 	}).toPass({ timeout: 15_000 });
 
 	const providerLabel = provider === 'depot' ? 'Depot' : 'BuildKit';
-	await page
-		.locator('[data-slot="select-item"]')
-		.filter({ hasText: providerLabel })
-		.first()
-		.click();
+	await page.locator('[data-slot="select-item"]').filter({ hasText: providerLabel }).first().click();
 }
 
 function getToastTitle(page: Page) {
@@ -78,11 +71,7 @@ function getBuildButton(page: Page) {
 	return page.getByRole('button', { name: 'Build', exact: true }).first();
 }
 
-function upsertSettingEntry(
-	settings: Array<{ key: string; value: unknown }>,
-	key: string,
-	value: unknown
-) {
+function upsertSettingEntry(settings: Array<{ key: string; value: unknown }>, key: string, value: unknown) {
 	const existing = settings.find((entry) => entry.key === key);
 	if (existing) {
 		existing.value = value;
@@ -129,10 +118,7 @@ async function mockDepotConfiguredSettings(page: Page) {
 
 const BUILD_REGISTRY_URL = 'registry.example.com';
 
-async function mockBuildRegistry(
-	page: Page,
-	repositoryNames: string[] | (() => string[]) = ['team/build']
-) {
+async function mockBuildRegistry(page: Page, repositoryNames: string[] | (() => string[]) = ['team/build']) {
 	const registryRequests = { count: 0 };
 
 	await page.route(/\/api\/registries(?:\?.*)?$/, async (route) => {
@@ -157,8 +143,7 @@ async function mockBuildRegistry(
 						insecure: false,
 						enabled: true,
 						registryType: 'generic',
-						repositoryNames:
-							typeof repositoryNames === 'function' ? repositoryNames() : repositoryNames
+						repositoryNames: typeof repositoryNames === 'function' ? repositoryNames() : repositoryNames
 					}
 				],
 				pagination: {
@@ -187,10 +172,7 @@ test.describe('Build workspace provider flows', () => {
 	test('persists the selected primary tab in the URL', async ({ page }) => {
 		await navigateToBuildWorkspace(page);
 		await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('build');
-		await expect(page.getByRole('tab', { name: 'Build', exact: true })).toHaveAttribute(
-			'data-state',
-			'active'
-		);
+		await expect(page.getByRole('tab', { name: 'Build', exact: true })).toHaveAttribute('data-state', 'active');
 
 		await page.getByRole('tab', { name: 'Files', exact: true }).click();
 		await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('files');
@@ -201,10 +183,7 @@ test.describe('Build workspace provider flows', () => {
 		await expect(historyTab).toHaveAttribute('data-state', 'active');
 
 		await page.reload();
-		await expect(page.getByRole('tab', { name: /^Build History/ })).toHaveAttribute(
-			'data-state',
-			'active'
-		);
+		await expect(page.getByRole('tab', { name: /^Build History/ })).toHaveAttribute('data-state', 'active');
 	});
 
 	test('shows the ten newest builds with status indicators and restores one without submitting it', async ({
@@ -271,14 +250,10 @@ test.describe('Build workspace provider flows', () => {
 		await expect(builds.first()).toContainText('e2e/recent:running');
 		await expect(builds.first().getByLabel('Running', { exact: true })).toHaveClass(/\bbg-info\b/);
 		await expect(builds.nth(1)).toContainText('e2e/recent:failed');
-		await expect(builds.nth(1).getByLabel('Failed', { exact: true })).toHaveClass(
-			/\bbg-destructive\b/
-		);
+		await expect(builds.nth(1).getByLabel('Failed', { exact: true })).toHaveClass(/\bbg-destructive\b/);
 		await expect(builds.last()).toContainText('e2e/recent:v8, e2e/recent:latest');
 		const successfulBuild = builds.filter({ hasText: 'e2e/recent:v1, e2e/recent:latest' });
-		await expect(successfulBuild.getByLabel('Success', { exact: true })).toHaveClass(
-			/\bbg-success\b/
-		);
+		await expect(successfulBuild.getByLabel('Success', { exact: true })).toHaveClass(/\bbg-success\b/);
 		await successfulBuild.click();
 
 		await expect(menu).toBeHidden();
@@ -300,9 +275,7 @@ test.describe('Build workspace provider flows', () => {
 	test('submits remote git build context from the dedicated context mode', async ({ page }) => {
 		await navigateToBuildWorkspace(page);
 		await switchContextMode(page, 'Git repository');
-		await page
-			.locator('#remote-context-url')
-			.fill('https://git.sr.ht/~jordanreger/nws-alerts#main:docker/app');
+		await page.locator('#remote-context-url').fill('https://git.sr.ht/~jordanreger/nws-alerts#main:docker/app');
 		await setRequiredBuildInputs(page, `e2e/remote:${Date.now()}`);
 
 		const buildRequest = { payload: null as Record<string, unknown> | null };
@@ -377,9 +350,7 @@ test.describe('Build workspace provider flows', () => {
 		await ensureSwitchState(pushSwitch, false);
 		await ensureSwitchState(pushSwitch, true);
 		await expect.poll(() => registryRequests.count).toBeGreaterThan(1);
-		await expect(page.locator('#build-push-repository:visible')).toContainText(
-			'Select a repository name'
-		);
+		await expect(page.locator('#build-push-repository:visible')).toContainText('Select a repository name');
 
 		let buildRequests = 0;
 		await page.route('**/api/agents/*/images/build', async (route) => {
@@ -430,9 +401,7 @@ test.describe('Build workspace provider flows', () => {
 		});
 	});
 
-	test('blocks local provider submission when unsupported local options are configured', async ({
-		page
-	}) => {
+	test('blocks local provider submission when unsupported local options are configured', async ({ page }) => {
 		await navigateToBuildWorkspace(page);
 		await setRequiredBuildInputs(page, `e2e/local-unsupported:${Date.now()}`);
 		await openAdvancedBuildOptions(page);
@@ -475,9 +444,7 @@ test.describe('Build workspace provider flows', () => {
 		expect(buildRequests).toBe(0);
 	});
 
-	test('blocks depot provider submission when local-only values exist before switching provider', async ({
-		page
-	}) => {
+	test('blocks depot provider submission when local-only values exist before switching provider', async ({ page }) => {
 		await mockDepotConfiguredSettings(page);
 		await mockBuildRegistry(page);
 		await navigateToBuildWorkspace(page);
@@ -502,8 +469,7 @@ test.describe('Build workspace provider flows', () => {
 		await getBuildButton(page).click();
 		await expect(
 			getToastTitle(page).filter({
-				hasText:
-					'Unsupported build options for provider depot: extraHosts, isolation, network, shmSize, ulimits'
+				hasText: 'Unsupported build options for provider depot: extraHosts, isolation, network, shmSize, ulimits'
 			})
 		).toBeVisible();
 		await page.waitForTimeout(300);

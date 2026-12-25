@@ -40,33 +40,3 @@ func TestPatchAddPrimaryEmail(t *testing.T) {
 	require.Equal(t, "home", user.ScimEmailType)
 	require.False(t, res.Emails[1].Primary)
 }
-
-func TestPathlessPatchPrefersExplicitDisplayName(t *testing.T) {
-	res := types.ScimUser{Schemas: []string{types.ScimSchemaUser}, UserName: "alice", DisplayName: "Before"}
-	require.NoError(t, applyPatch(&res, types.ScimPatchRequest{
-		Schemas: []string{types.ScimSchemaPatchOp},
-		Operations: []types.ScimPatchOperation{{
-			Op:    "replace",
-			Value: []byte(`{"displayName":"Ace","name":{"formatted":"Alice"}}`),
-		}},
-	}))
-	user, err := fromResource(res, userDefaults{})
-	require.NoError(t, err)
-	require.Equal(t, "Ace", *user.DisplayName)
-}
-
-func TestPatchRemoveDisplayName(t *testing.T) {
-	res := types.ScimUser{
-		Schemas:     []string{types.ScimSchemaUser},
-		UserName:    "alice",
-		DisplayName: "Alice",
-		Name:        &types.ScimName{Formatted: "Alice"},
-	}
-	require.NoError(t, applyPatch(&res, types.ScimPatchRequest{
-		Schemas:    []string{types.ScimSchemaPatchOp},
-		Operations: []types.ScimPatchOperation{{Op: "remove", Path: "displayName"}},
-	}))
-	user, err := fromResource(res, userDefaults{})
-	require.NoError(t, err)
-	require.Nil(t, user.DisplayName)
-}

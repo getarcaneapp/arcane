@@ -21,7 +21,15 @@
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon, StatsIcon } from '#lib/icons/index.js';
+	import {
+		AlertIcon,
+		ResetIcon,
+		ConnectionIcon,
+		SettingsIcon,
+		InfoIcon,
+		JobsIcon,
+		StatsIcon
+	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentDetailQuery } from '#lib/query/environments.js';
@@ -79,7 +87,7 @@
 	let isSyncing = $state(false);
 	let isRestartingTunnel = $state(false);
 	let isGeneratingToken = $state(false);
-	let generatedEnrollment = $state<DeploymentSnippet | null>(null);
+	let generatedEnrollment = $state.raw<DeploymentSnippet | null>(null);
 	let easyJoinDialogOpen = $state(false);
 	let easyJoinSession = $state(0);
 	let nameInputRef = $state<HTMLInputElement | null>(null);
@@ -106,17 +114,23 @@
 	const remoteVersion = $derived(versionQuery.data ?? null);
 	const isLoadingVersion = $derived(versionQuery.isFetching);
 
-	let showSettingsAction = $derived(runtimeEnvironment.enabled && hasPermission('environment-settings:read', environment.id));
+	let showSettingsAction = $derived(
+		runtimeEnvironment.enabled && hasPermission('environment-settings:read', environment.id)
+	);
 	let showEngineTab = $derived(runtimeEnvironment.enabled && hasPermission('system:read', environment.id));
 	let showHistoryTab = $derived(runtimeEnvironment.enabled && hasPermission('jobs:list', environment.id));
-	const podmanStatus = $derived(hasPermission('podman:read', environment.id) ? data.podmanStatuses?.[environment.id] : undefined);
+	const podmanStatus = $derived(
+		hasPermission('podman:read', environment.id) ? data.podmanStatuses?.[environment.id] : undefined
+	);
 	const podmanUnavailableReason = $derived(
 		hasPermission('podman:read', environment.id) ? data.podmanUnavailableReasons?.[environment.id] : undefined
 	);
 	let hasMTLSAssets = $derived(Boolean(runtimeEnvironment.agentMTLSCertificate));
 	let canPairEnvironments = $derived(hasPermission('environments:pair', environment.id));
 	let showMTLSDownloads = $derived(
-		canPairEnvironments && runtimeEnvironment.id !== '0' && (runtimeEnvironment.agentSecurityMode === 'mtls' || hasMTLSAssets)
+		canPairEnvironments &&
+			runtimeEnvironment.id !== '0' &&
+			(runtimeEnvironment.agentSecurityMode === 'mtls' || hasMTLSAssets)
 	);
 	let canEasyJoin = $derived(
 		runtimeEnvironment.id !== '0' &&
@@ -126,7 +140,7 @@
 	);
 	let headerActions = $derived.by((): ActionButton[] => {
 		const actions: ActionButton[] = [];
-		if (settingsForm.hasChanges) {
+		if (hasChanges) {
 			actions.push({
 				id: 'reset',
 				action: 'base',
@@ -143,8 +157,8 @@
 			placement: 'primary',
 			label: m.common_save(),
 			loadingLabel: m.common_saving(),
-			onclick: onSubmit,
-			disabled: !settingsForm.hasChanges || settingsForm.isLoading,
+			onclick: saveForm,
+			disabled: !hasChanges || settingsForm.isLoading,
 			loading: settingsForm.isLoading
 		});
 		if (showSettingsAction) {
@@ -164,7 +178,11 @@
 			disabled: isTestingConnection,
 			loading: isTestingConnection
 		});
-		if (environment.id !== '0' && runtimeEnvironment.connected && hasPermission('environments:restart', environment.id)) {
+		if (
+			environment.id !== '0' &&
+			runtimeEnvironment.connected &&
+			hasPermission('environments:restart', environment.id)
+		) {
 			actions.push({
 				id: 'restart-tunnel',
 				action: 'restart',
@@ -256,9 +274,31 @@
 		metricsEnabled: Boolean(settings?.values.metricsEnabled),
 		dockerDiskUsageEnabled: Boolean(settings?.values.dockerDiskUsageEnabled),
 		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
-		name: loadedEnvironment.name,
-		enabled: loadedEnvironment.enabled
+		name: environment.name,
+		enabled: environment.enabled
 	} as EnvironmentFormValues);
+
+	let lastEdits: Partial<EnvironmentFormValues> = {};
+	let edits = $derived.by(() => {
+		const pending = { ...lastEdits };
+		if (pending.name === currentSettings.name) delete pending.name;
+		if (pending.enabled === currentSettings.enabled) delete pending.enabled;
+		if (settings) {
+			for (const { settingKey } of featureDefinitions) {
+				if (pending[settingKey] === currentSettings[settingKey]) delete pending[settingKey];
+			}
+		}
+		lastEdits = pending;
+		return pending;
+	});
+	const formValues = $derived<EnvironmentFormValues>({ ...currentSettings, ...edits });
+	const hasChanges = $derived(JSON.stringify(formValues) !== JSON.stringify(currentSettings));
+
+	function setField<K extends keyof EnvironmentFormValues>(key: K, value: EnvironmentFormValues[K]) {
+		const { [key]: _, ...otherEdits } = edits;
+		lastEdits = value === currentSettings[key] ? otherEdits : { ...edits, [key]: value };
+		edits = lastEdits;
+	}
 
 	async function saveEnvironmentSettings(formData: EnvironmentFormValues) {
 		const environmentId = environment.id;
@@ -326,15 +366,11 @@
 		);
 	}
 
-	let { formInputs, settingsForm, resetForm, onSubmit } = $derived(
+	const { form, formInputs, settingsForm, resetForm, onSubmit } = untrack(() =>
 		createSettingsForm({
 			schema: environmentFormSchema,
 			currentSettings,
-			getCurrentSettings: () => ({
-				...currentSettings,
-				name: environment.name,
-				enabled: environment.enabled
-			}),
+			getCurrentSettings: () => currentSettings,
 			onSave: saveEnvironmentSettings,
 			successMessage: m.common_update_success({
 				resource: m.resource_environment_cap()
@@ -342,11 +378,25 @@
 			errorMessage: m.common_update_failed({
 				resource: m.resource_environment()
 			}),
-			onReset: () => toast.info(m.changes_reset())
+			onSuccess: () => {
+				const { name: _, ...unsavedEdits } = edits;
+				lastEdits = unsavedEdits;
+				edits = lastEdits;
+			},
+			onReset: () => {
+				lastEdits = {};
+				edits = lastEdits;
+				toast.info(m.changes_reset());
+			}
 		})
 	);
 
-	useUnsavedChangesGuard(() => settingsForm.hasChanges);
+	function saveForm() {
+		form.reset(formValues);
+		return onSubmit();
+	}
+
+	useUnsavedChangesGuard(() => hasChanges);
 
 	async function reloadEnvironmentData() {
 		await featureStore.refresh([environment.id]);
@@ -423,6 +473,7 @@
 			confirm: {
 				label: m.restart_tunnel(),
 				destructive: true,
+				button: 'restart',
 				action: async () => {
 					isRestartingTunnel = true;
 					const result = await tryCatch(environmentManagementService.restartTunnel(environment.id));
@@ -451,6 +502,7 @@
 			confirm: {
 				label: m.generate_enrollment_token(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isGeneratingToken = true;
 					await handleApiResultWithCallbacks({
@@ -479,16 +531,16 @@
 
 {#snippet enabledIndicator()}
 	<label for="env-enabled-header" class="flex shrink-0 cursor-pointer items-center gap-2 text-sm">
-		<span class="hidden sm:inline">{formInputs.enabled.value ? m.common_enabled() : m.common_disabled()}</span>
-		<Switch id="env-enabled-header" bind:checked={formInputs.enabled.value} />
+		<span class="hidden sm:inline">{formValues.enabled ? m.common_enabled() : m.common_disabled()}</span>
+		<Switch id="env-enabled-header" bind:checked={() => formValues.enabled, (value) => setField('enabled', value)} />
 	</label>
 {/snippet}
 
 {#snippet environmentHeader()}
 	<div class="flex min-w-0 flex-col gap-1">
-		<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+		<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 			<EditableName
-				bind:value={formInputs.name.value}
+				bind:value={() => formValues.name, (value) => setField('name', value)}
 				bind:ref={nameInputRef}
 				variant="inline"
 				error={formInputs.name.error ?? undefined}
@@ -517,7 +569,7 @@
 {/snippet}
 
 {#snippet environmentHeaderActions()}
-	{#if settingsForm.hasChanges}
+	{#if hasChanges}
 		<span class="hidden text-xs text-warning md:inline">{m.common_unsaved_changes()}</span>
 	{/if}
 	{#if environment.id !== '0'}
@@ -584,7 +636,7 @@
 
 <!-- The compact header stays sticky; the floating pill would leave an empty band in its place. -->
 <TabbedPageLayout
-	backUrl="/agents"
+	backUrl={resolve('/(app)/agents')}
 	backLabel={m.common_back()}
 	{tabItems}
 	selectedTab={activeTab}
@@ -608,9 +660,11 @@
 			<SettingsSection
 				id="features"
 				title={m.features_title()}
-				description={featureDefinitions.some((feature) => !featureStore.isSupported(feature.id, environment.id))
-					? m.features_unsupported()
-					: undefined}
+				description={
+					featureDefinitions.some((feature) => !featureStore.isSupported(feature.id, environment.id))
+						? m.features_unsupported()
+						: undefined
+				}
 			>
 				{#if featureStore.status(environment.id) === 'ready'}
 					<SettingsRow
@@ -623,7 +677,10 @@
 						{#snippet children({ describedBy, errorId })}
 							<Switch
 								id="vulnerability-management"
-								bind:checked={formInputs.featureVulnerabilityManagementEnabled.value}
+								bind:checked={
+									() => formValues.featureVulnerabilityManagementEnabled,
+									(value) => setField('featureVulnerabilityManagementEnabled', value)
+								}
 								disabled={featureSwitchDisabled('vulnerabilityManagement')}
 								aria-invalid={!!formInputs.featureVulnerabilityManagementEnabled.error}
 								aria-describedby={describedBy}
@@ -641,7 +698,7 @@
 						{#snippet children({ describedBy, errorId })}
 							<Switch
 								id="metrics-enabled"
-								bind:checked={formInputs.metricsEnabled.value}
+								bind:checked={() => formValues.metricsEnabled, (value) => setField('metricsEnabled', value)}
 								disabled={featureSwitchDisabled('metricsHistory')}
 								aria-invalid={!!formInputs.metricsEnabled.error}
 								aria-describedby={describedBy}
@@ -649,22 +706,27 @@
 							/>
 						{/snippet}
 					</SettingsRow>
-					{#each featureDefinitions.filter((feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats') as feature (feature.id)}
-						{const input = $derived(formInputs[feature.settingKey])}
+					{#each
+						featureDefinitions.filter(
+							(feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats'
+						) as feature (feature.id)
+					}
 						<SettingsRow
 							for={feature.id}
 							label={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage() : m.container_stats()}
-							description={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()}
+							description={
+								feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()
+							}
 							lock={settings?.meta[feature.settingKey]}
-							error={input.error}
+							error={formInputs[feature.settingKey].error}
 							layout="switch"
 						>
 							{#snippet children({ describedBy, errorId })}
 								<Switch
 									id={feature.id}
-									bind:checked={input.value}
+									bind:checked={() => formValues[feature.settingKey], (value) => setField(feature.settingKey, value)}
 									disabled={featureSwitchDisabled(feature.id)}
-									aria-invalid={!!input.error}
+									aria-invalid={!!formInputs[feature.settingKey].error}
 									aria-describedby={describedBy}
 									aria-errormessage={errorId}
 								/>
@@ -689,7 +751,7 @@
 							{#snippet children({ describedBy, errorId })}
 								<Switch
 									id="swarm"
-									bind:checked={formInputs.featureSwarmEnabled.value}
+									bind:checked={() => formValues.featureSwarmEnabled, (value) => setField('featureSwarmEnabled', value)}
 									disabled={featureSwitchDisabled('swarm')}
 									aria-invalid={!!formInputs.featureSwarmEnabled.error}
 									aria-describedby={describedBy}

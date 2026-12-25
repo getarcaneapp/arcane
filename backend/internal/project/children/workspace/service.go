@@ -101,30 +101,14 @@ func (s *Service) Download(ctx context.Context, projectPath, composeFileName, re
 
 func (s *Service) Apply(
 	ctx context.Context,
-	projectsDirectory, projectPath, composeFileName string,
+	projectPath, composeFileName string,
 	manifest types.ProjectWorkspaceUpdateManifest,
 	uploads map[int][]byte,
 ) error {
-	var paths []string
-	for _, change := range manifest.FileChanges {
-		paths = append(paths, ChangeTargetPaths(change)...)
-	}
-	backup, cleanup, err := projects.BackupProjectDirectory(ctx, projectsDirectory, projectPath, ".project-update-backup-*", projects.ProjectUpdateBackupScope{Paths: paths})
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-
-	if applyErr := workspace.Apply(ctx, projectPath, manifest.FileChanges, uploads, workspace.Options{
+	return WrapProjectWorkspaceError(workspace.Apply(ctx, projectPath, manifest.FileChanges, uploads, workspace.Options{
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(composeFileName),
 		MaxFileSizeBytes: workspace.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
-	}); applyErr != nil {
-		if restoreErr := projects.RestoreProjectUpdateBackup(context.WithoutCancel(ctx), projectPath, backup); restoreErr != nil {
-			return errors.Join(WrapProjectWorkspaceError(applyErr), fmt.Errorf("rollback project workspace: %w", restoreErr))
-		}
-		return WrapProjectWorkspaceError(applyErr)
-	}
-	return nil
+	}))
 }
 
 func OwnedPaths(syncedFiles *string, composePath string) (map[string]struct{}, error) {

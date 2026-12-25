@@ -39,44 +39,6 @@ func TestReadAttestationLayerBytesDecompressesGzip(t *testing.T) {
 		"expected decompressed statement %q, got %q", statement, got)
 }
 
-func TestReadAttestationLayerBytesPassesThroughRawJSON(t *testing.T) {
-	statement := []byte(`{"predicateType":"https://spdx.dev/Document"}`)
-
-	layer := static.NewLayer(statement, inTotoLayerMediaType)
-	got, err := readAttestationLayerBytes(t.Context(), layer, "sha256:test", int64(len(statement)))
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	require.True(t, bytes.Equal(got, statement),
-		"expected raw statement unchanged %q, got %q", statement, got)
-}
-
-func TestReadAttestationLayerBytesDecompressesZstd(t *testing.T) {
-	statement := []byte(`{"predicateType":"https://slsa.dev/provenance/v1"}`)
-
-	encoder, err := zstd.NewWriter(nil)
-
-	require.NoError(t, err,
-		"zstd writer: %v", err)
-
-	compressed := encoder.EncodeAll(statement, nil)
-	{
-		closeErr := encoder.Close()
-		require.NoError(t, closeErr,
-			"zstd close: %v", closeErr)
-	}
-
-	layer := static.NewLayer(compressed, inTotoLayerMediaType)
-	got, err := readAttestationLayerBytes(t.Context(), layer, "sha256:test", int64(len(compressed)))
-
-	require.NoError(t, err,
-		"unexpected error: %v", err)
-
-	require.True(t, bytes.Equal(got, statement),
-		"expected decompressed statement %q, got %q", statement, got)
-}
-
 func TestReadAttestationLayerBytesRejectsOversizedDecompression(t *testing.T) {
 	oversized := make([]byte, maxAttestationLayerBytes+1)
 

@@ -214,7 +214,8 @@
 
 	--shell-background: var(--background);
 	--shell-glass: var(--background);
-	--shell-glass-shadow: inset 0 1px 0 oklch(1 0 0 / 0.1), 0 0 0 1px oklch(1 0 0 / 0.08), 0 2px 16px -4px oklch(0 0 0 / 0.5);
+	--shell-glass-shadow:
+		inset 0 1px 0 oklch(1 0 0 / 0.1), 0 0 0 1px oklch(1 0 0 / 0.08), 0 2px 16px -4px oklch(0 0 0 / 0.5);
 }
 
 .dark.oled:not([data-app-theme]) {
@@ -481,20 +482,25 @@ html.reduce-effects *::after {
 
 @theme static {
 	--font-sans:
-		var(--font-sans-user, 'Mona Sans Display'), 'Mona Sans Display', var(--font-sans-fallback), var(--font-cjk), sans-serif;
-	--font-mono: var(--font-mono-user, 'Mona Sans Mono'), 'Mona Sans Mono', var(--font-mono-fallback), var(--font-cjk), monospace;
-	--font-code: var(--font-code-user, 'Mona Sans Mono'), 'Mona Sans Mono', var(--font-mono-fallback), var(--font-cjk), monospace;
+		var(--font-sans-user, 'Mona Sans Display'), 'Mona Sans Display', var(--font-sans-fallback), var(--font-cjk),
+		sans-serif;
+	--font-mono:
+		var(--font-mono-user, 'Mona Sans Mono'), 'Mona Sans Mono', var(--font-mono-fallback), var(--font-cjk), monospace;
+	--font-code:
+		var(--font-code-user, 'Mona Sans Mono'), 'Mona Sans Mono', var(--font-mono-fallback), var(--font-cjk), monospace;
 }
 
 :root {
 	--font-sans-fallback: 'Helvetica Neue', 'Segoe UI', Roboto, 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', Arial;
 	--font-mono-fallback:
-		SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'Noto Sans Mono', 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New';
+		SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'Noto Sans Mono', 'Liberation Mono', 'DejaVu Sans Mono',
+		'Courier New';
 	--font-cjk-sc:
 		'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC',
 		'Source Han Sans SC';
 	--font-cjk-tc:
-		'PingFang TC', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC', 'Source Han Sans TC';
+		'PingFang TC', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC',
+		'Source Han Sans TC';
 	--font-cjk-jp:
 		'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo UI', 'Noto Sans JP', 'Noto Sans CJK JP',
 		'Source Han Sans JP';
@@ -714,7 +720,8 @@ html.reduce-effects *::after {
 	.bubble-outline {
 		background:
 			linear-gradient(var(--glass-base, var(--bg-surface)), var(--glass-base, var(--bg-surface))) padding-box,
-			linear-gradient(135deg, color-mix(in oklch, var(--glass-tint, var(--primary)) 34%, transparent), transparent 60%) border-box;
+			linear-gradient(135deg, color-mix(in oklch, var(--glass-tint, var(--primary)) 34%, transparent), transparent 60%)
+				border-box;
 		border: 1px solid transparent;
 		border-radius: var(--radius-lg);
 	}
@@ -922,6 +929,54 @@ input:autofill:active {
 	contain-intrinsic-size: auto 4rem;
 }
 
+@property --widget-x {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-y {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-w {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-h {
+	syntax: '<number>';
+	initial-value: 0;
+	inherits: false;
+}
+
+@property --widget-dx {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --widget-dy {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --first-size {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --row-start {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
 @property --scroll-fade-b {
 	syntax: '<color>';
 	initial-value: #000;
@@ -963,38 +1018,46 @@ input:autofill:active {
 	@apply edge-fade-mask;
 }
 
-@property --border-beam-angle {
-	syntax: '<angle>';
-	initial-value: -45deg;
-	inherits: false;
-}
-
 @keyframes border-beam-spin {
 	to {
-		--border-beam-angle: 315deg;
+		rotate: 360deg;
 	}
 }
 
 @utility border-beam {
 	padding: 1px;
-	background: conic-gradient(
-		from var(--border-beam-angle),
-		transparent 0deg,
-		var(--border-beam-color, var(--primary)) 50deg,
-		transparent 100deg,
-		transparent 180deg,
-		color-mix(in oklab, var(--border-beam-color, var(--primary)) 60%, transparent) 230deg,
-		transparent 280deg
-	);
+	overflow: hidden;
 	mask:
 		linear-gradient(#000 0 0) content-box exclude,
 		linear-gradient(#000 0 0);
+
+	&::before {
+		content: '';
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		min-width: 150%;
+		min-height: 150%;
+		aspect-ratio: 1;
+		translate: -50% -50%;
+		background: conic-gradient(
+			from -45deg,
+			transparent 0deg,
+			var(--border-beam-color, var(--primary)) 50deg,
+			transparent 100deg,
+			transparent 180deg,
+			color-mix(in oklab, var(--border-beam-color, var(--primary)) 60%, transparent) 230deg,
+			transparent 280deg
+		);
+	}
 }
 
 @utility animate-border-beam {
-	animation: border-beam-spin 6s linear infinite;
+	&::before {
+		animation: border-beam-spin 6s linear infinite;
 
-	@media (prefers-reduced-motion: reduce) {
-		animation: none;
+		@media (prefers-reduced-motion: reduce) {
+			animation: none;
+		}
 	}
 }

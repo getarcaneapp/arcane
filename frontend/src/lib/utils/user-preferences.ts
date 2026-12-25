@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
@@ -70,7 +69,9 @@ export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<bo
 		if (updated.error !== null) {
 			const error = updated.error;
 
-			toast.error(error instanceof Error ? error.message : m.common_update_failed({ resource: m.account_preferences() }));
+			toast.error(
+				error instanceof Error ? error.message : m.common_update_failed({ resource: m.account_preferences() })
+			);
 		} else {
 			confirmed = updated.data;
 			succeeded = true;
@@ -135,7 +136,12 @@ function sanitizeTablePreferences(value: TablePreferences): TablePreferences {
 		if (entries.length > 0) cleaned.mobileVisibility = Object.fromEntries(entries);
 	}
 	if (value.viewMode === 'list' || value.viewMode === 'grid') cleaned.viewMode = value.viewMode;
-	if (value.custom && typeof value.custom === 'object' && !Array.isArray(value.custom) && Object.keys(value.custom).length > 0) {
+	if (
+		value.custom &&
+		typeof value.custom === 'object' &&
+		!Array.isArray(value.custom) &&
+		Object.keys(value.custom).length > 0
+	) {
 		cleaned.custom = value.custom;
 	}
 	return cleaned;
@@ -190,7 +196,10 @@ function convertLegacyTablePreferences(raw: Record<string, unknown>): TablePrefe
 	return sanitizeTablePreferences(converted);
 }
 
-export function tablePreferencesState(persistKey: string, fallback: TablePreferences): PreferenceState<TablePreferences> {
+export function tablePreferencesState(
+	persistKey: string,
+	fallback: TablePreferences
+): PreferenceState<TablePreferences> {
 	return {
 		get current() {
 			return userStore.current?.preferences?.tablePreferences?.[persistKey] ?? fallback;
@@ -220,7 +229,9 @@ const MAX_TABLE_PREFERENCE_KEY_LENGTH = 128;
 const LEGACY_SWARM_STACK_TABLE_KEY = /^arcane-swarm-stack-(services|tasks)-table-/;
 
 function isLegacyTableKey(key: string): boolean {
-	return key === 'arcane-template-gallery' || /^arcane-[a-z0-9-]+-table$/.test(key) || LEGACY_SWARM_STACK_TABLE_KEY.test(key);
+	return (
+		key === 'arcane-template-gallery' || /^arcane-[a-z0-9-]+-table$/.test(key) || LEGACY_SWARM_STACK_TABLE_KEY.test(key)
+	);
 }
 
 function readLegacyJson(key: string): unknown {
@@ -252,7 +263,7 @@ function isActivityCenterLayout(value: unknown): value is ActivityCenterLayout {
  * into the signed-in user's backend preferences record. Existing backend values win.
  */
 export function migrateLegacyLocalStoragePreferences(user: User): void {
-	if (!browser || typeof localStorage === 'undefined' || migratedUserId === user.id || migratingUserId === user.id) return;
+	if (migratedUserId === user.id || migratingUserId === user.id) return;
 
 	const existing = user.preferences ?? {};
 	const patch: Partial<UserPreferences> = {};
@@ -300,7 +311,8 @@ export function migrateLegacyLocalStoragePreferences(user: User): void {
 			if (typeof logTail === 'string' && logTail.length <= 16) logPrefs.tailLines = logTail;
 			if (logAutoStart === 'true' || logAutoStart === 'false') logPrefs.autoStart = logAutoStart === 'true';
 			if (logParsedJson === 'true' || logParsedJson === 'false') logPrefs.parsedJson = logParsedJson === 'true';
-			if (logStreamLabels === 'true' || logStreamLabels === 'false') logPrefs.showStreamLabels = logStreamLabels === 'true';
+			if (logStreamLabels === 'true' || logStreamLabels === 'false')
+				logPrefs.showStreamLabels = logStreamLabels === 'true';
 			if (logTimestamps === 'true' || logTimestamps === 'false') logPrefs.showTimestamps = logTimestamps === 'true';
 			if (Object.keys(logPrefs).length > 0) patch.logPreferences = logPrefs;
 		}
@@ -310,7 +322,12 @@ export function migrateLegacyLocalStoragePreferences(user: User): void {
 	const deployOverride = readLegacyJson('arcane-deploy-options-user-overrode-pull-policy');
 	if (deployRaw !== undefined || deployOverride !== undefined) {
 		keysToRemove.push('arcane-deploy-options', 'arcane-deploy-options-user-overrode-pull-policy');
-		if (existing.deployOptions === undefined && deployRaw && typeof deployRaw === 'object' && !Array.isArray(deployRaw)) {
+		if (
+			existing.deployOptions === undefined &&
+			deployRaw &&
+			typeof deployRaw === 'object' &&
+			!Array.isArray(deployRaw)
+		) {
 			const rawObj = deployRaw as Record<string, unknown>;
 			const deployPrefs: DeployOptionsPreferences = {
 				pullPolicy: isDeployPullPolicy(rawObj['pullPolicy']) ? rawObj['pullPolicy'] : 'missing',

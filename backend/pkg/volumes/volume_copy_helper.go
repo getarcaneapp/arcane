@@ -10,9 +10,10 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
-	"github.com/moby/moby/api/pkg/stdcopy"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/client"
+
+	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
@@ -26,7 +27,7 @@ const projectVolumeCopyScript = `set -o pipefail; tar -C /source -cf - . | tar -
 // copyProjectVolumeDataInHelper copies a volume inside one helper container that
 // mounts both volumes. Windows uses it because docker cp cannot reach the volumes of a
 // Windows container; the copy holders used on Linux are never started.
-func copyProjectVolumeDataInHelper(ctx context.Context, dockerClient *client.Client, copyRuntime projectVolumeCopyRuntime, sourceVolume, targetVolume string) error {
+func copyProjectVolumeDataInHelper(ctx context.Context, dockerClient *mobyClient.Client, copyRuntime projectVolumeCopyRuntime, sourceVolume, targetVolume string) error {
 	// This helper only runs on Windows, where the Linux bind targets move to the C: drive
 	// (see WindowsContainerPath). Build the host config as a single literal; the short-lived
 	// copy helper is removed explicitly after it finishes, not automatically on exit.
@@ -34,14 +35,14 @@ func copyProjectVolumeDataInHelper(ctx context.Context, dockerClient *client.Cli
 		sourceVolume + ":/source:ro",
 		targetVolume + ":" + projectVolumeCopyMountPath,
 	}, nil)
-	hostConfig := &container.HostConfig{
+	hostConfig := &mobyContainer.HostConfig{
 		Binds:      binds,
 		Mounts:     mounts,
 		AutoRemove: false,
 	}
 
-	resp, err := dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Config: &container.Config{
+	resp, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+		Config: &mobyContainer.Config{
 			Image:           copyRuntime.Image,
 			Cmd:             []string{"sh", "-c", projectVolumeCopyScript},
 			NetworkDisabled: true,
@@ -60,11 +61,11 @@ func copyProjectVolumeDataInHelper(ctx context.Context, dockerClient *client.Cli
 		}
 	}()
 
-	if _, startErr := dockerClient.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); startErr != nil {
+	if _, startErr := dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{}); startErr != nil {
 		return fmt.Errorf("start volume copy helper: %w", startErr)
 	}
-	wait := dockerClient.ContainerWait(ctx, resp.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
-	var status container.WaitResponse
+	wait := dockerClient.ContainerWait(ctx, resp.ID, mobyClient.ContainerWaitOptions{Condition: mobyContainer.WaitConditionNotRunning})
+	var status mobyContainer.WaitResponse
 	select {
 	case waitErr := <-wait.Error:
 		if waitErr != nil {
@@ -77,9 +78,9 @@ func copyProjectVolumeDataInHelper(ctx context.Context, dockerClient *client.Cli
 	}
 
 	message := fmt.Sprintf("exit code %d", status.StatusCode)
-	if logs, logsErr := dockerClient.ContainerLogs(ctx, resp.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true}); logsErr == nil {
+	if logs, logsErr := dockerClient.ContainerLogs(ctx, resp.ID, mobyClient.ContainerLogsOptions{ShowStdout: true, ShowStderr: true}); logsErr == nil {
 		var stdout, stderr bytes.Buffer
-		if _, copyErr := stdcopy.StdCopy(&stdout, &stderr, logs); copyErr == nil {
+		if _, copyErr := mobyStdCopy.StdCopy(&stdout, &stderr, logs); copyErr == nil {
 			message = cmp.Or(strings.TrimSpace(stderr.String()), strings.TrimSpace(stdout.String()), message)
 		}
 		_ = logs.Close()

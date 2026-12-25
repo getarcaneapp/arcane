@@ -1,14 +1,25 @@
-import { expect, type Locator, type Page } from 'playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from 'playwright/test';
+
 import { baseURL } from './report';
+
+export async function addStyles(target: BrowserContext | Page, css: string) {
+	await target.addInitScript((content) => {
+		const styles = new CSSStyleSheet();
+		styles.replaceSync(content);
+		document.adoptedStyleSheets.push(styles);
+	}, css);
+}
+
+export function disableBackdropBlur(context: BrowserContext) {
+	return addStyles(context, '*, ::before, ::after, ::backdrop { backdrop-filter: none !important; }');
+}
 
 export async function patchUserPreferences(page: Page, preferences: Record<string, unknown>) {
 	const response = await page.request.patch('/api/auth/me/profile', {
 		data: { preferences }
 	});
 	if (!response.ok()) {
-		throw new Error(
-			`Failed to patch user preferences: ${response.status()} ${await response.text()}`
-		);
+		throw new Error(`Failed to patch user preferences: ${response.status()} ${await response.text()}`);
 	}
 }
 
@@ -57,10 +68,9 @@ export async function waitForDialogReady(dialog: Locator) {
 		await Promise.all(element.getAnimations().map((animation) => animation.finished));
 	});
 	await expect
-		.poll(
-			() => dialog.evaluate((element) => element.contains(element.ownerDocument.activeElement)),
-			{ message: 'Dialog must finish opening and receive focus before input' }
-		)
+		.poll(() => dialog.evaluate((element) => element.contains(element.ownerDocument.activeElement)), {
+			message: 'Dialog must finish opening and receive focus before input'
+		})
 		.toBe(true);
 }
 

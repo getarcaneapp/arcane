@@ -146,10 +146,7 @@ test.describe('Container updates', () => {
 		| { kind: 'request-error'; error: string };
 
 	/** Answers `POST .../containers/{id}/update` per container and records which ids were requested. */
-	async function stubContainerUpdates(
-		page: Page,
-		outcomes: Record<string, ContainerUpdateOutcome>
-	) {
+	async function stubContainerUpdates(page: Page, outcomes: Record<string, ContainerUpdateOutcome>) {
 		const requested: string[] = [];
 		await page.route(CONTAINER_UPDATE_ROUTE, async (route: Route) => {
 			const containerId = new URL(route.request().url()).pathname.split('/').at(-2)!;
@@ -208,9 +205,7 @@ test.describe('Container updates', () => {
 		// Row actions float over the row and only take the pointer while it is hovered.
 		await expect(async () => {
 			await row.hover();
-			await row
-				.getByRole('button', { name: 'Update Container', exact: true })
-				.click({ timeout: 1_000 });
+			await row.getByRole('button', { name: 'Update Container', exact: true }).click({ timeout: 1_000 });
 		}).toPass();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toBeVisible();
@@ -218,9 +213,7 @@ test.describe('Container updates', () => {
 	}
 
 	test.describe('Updates Page Project Rows', () => {
-		test('shows the versions behind a tag update even when the digest is unchanged', async ({
-			page
-		}) => {
+		test('shows the versions behind a tag update even when the digest is unchanged', async ({ page }) => {
 			await stubContainersWithUpdates(page);
 			await stubProjectWithTagUpdate(page);
 
@@ -252,16 +245,12 @@ test.describe('Container updates', () => {
 			await selectAllContainerRows(page);
 			await confirmBulkUpdate(page);
 
-			await expect(
-				page.getByText(`Started updates for ${CONTAINERS.length} container(s)`)
-			).toBeVisible({
+			await expect(page.getByText(`Started updates for ${CONTAINERS.length} container(s)`)).toBeVisible({
 				timeout: 15_000
 			});
 			expect(requested.sort()).toEqual(CONTAINERS.map((c) => c.id).sort());
 			for (const container of CONTAINERS) {
-				await expect(
-					containerRow(page, container).getByRole('checkbox', { name: 'Select row' })
-				).not.toBeChecked();
+				await expect(containerRow(page, container).getByRole('checkbox', { name: 'Select row' })).not.toBeChecked();
 			}
 		});
 
@@ -299,9 +288,7 @@ test.describe('Container updates', () => {
 			await page.waitForLoadState('load');
 
 			await updateContainerFromRow(page, IGNORED_CONTAINER);
-			await expect(
-				page.getByText(`Update started for container "${IGNORED_CONTAINER.name}"`)
-			).toBeVisible({
+			await expect(page.getByText(`Update started for container "${IGNORED_CONTAINER.name}"`)).toBeVisible({
 				timeout: 15_000
 			});
 			await expect(page.getByText('immutable image reference')).toHaveCount(0);
@@ -314,9 +301,7 @@ test.describe('Container updates', () => {
 			};
 			await updateContainerFromRow(page, IGNORED_CONTAINER);
 			await expect(
-				page.getByText(
-					`Could not confirm the update request for container "${IGNORED_CONTAINER.name}"`
-				)
+				page.getByText(`Could not confirm the update request for container "${IGNORED_CONTAINER.name}"`)
 			).toBeVisible({
 				timeout: 15_000
 			});
@@ -400,9 +385,7 @@ test.describe('Arcane upgrades', () => {
 				}
 			],
 			createdAt: new Date().toISOString(),
-			...(status === 'completed' || status === 'failed'
-				? { completedAt: new Date().toISOString() }
-				: {})
+			...(status === 'completed' || status === 'failed' ? { completedAt: new Date().toISOString() } : {})
 		};
 	}
 
@@ -487,10 +470,7 @@ test.describe('Arcane upgrades', () => {
 		return { channel: 'version', version: { type: 'snapshot', info: versionInfo('2.0.0') } };
 	}
 
-	async function routeUpgradeJobs(
-		page: Page,
-		onStart: (route: Route, server: UpgradeServer) => Promise<void>
-	) {
+	async function routeUpgradeJobs(page: Page, onStart: (route: Route, server: UpgradeServer) => Promise<void>) {
 		const server: UpgradeServer = { job: null, startCalls: 0 };
 		await page.route(APP_VERSION_ROUTE, async (route) => {
 			const response = await route.fetch();
@@ -550,9 +530,7 @@ test.describe('Arcane upgrades', () => {
 	test.describe('Update All startup', () => {
 		const CONFLICT_DETAIL = 'an upgrade job is already in progress';
 
-		test('a failed start surfaces the API error and returns to the confirm step', async ({
-			page
-		}) => {
+		test('a failed start surfaces the API error and returns to the confirm step', async ({ page }) => {
 			const server = await routeUpgradeJobs(page, async (route) => {
 				await fulfillProblem(route, 500, 'Failed to initiate upgrade: pull access denied');
 			});
@@ -560,9 +538,7 @@ test.describe('Arcane upgrades', () => {
 			await page.goto('/agents');
 			await openAndConfirmUpdateAll(page);
 
-			const toast = page
-				.locator('li[data-sonner-toast]')
-				.filter({ hasText: 'Failed to start update all' });
+			const toast = page.locator('li[data-sonner-toast]').filter({ hasText: 'Failed to start update all' });
 			await expect(toast).toBeVisible({ timeout: 10_000 });
 			await expect(toast).toContainText('pull access denied');
 
@@ -597,9 +573,7 @@ test.describe('Arcane upgrades', () => {
 			expect(server.startCalls).toBe(1);
 		});
 
-		test('a 409 conflict without an active job reports the conflict and does not retry', async ({
-			page
-		}) => {
+		test('a 409 conflict without an active job reports the conflict and does not retry', async ({ page }) => {
 			const server = await routeUpgradeJobs(page, async (route) => {
 				await fulfillProblem(route, 409, CONFLICT_DETAIL);
 			});
@@ -608,9 +582,7 @@ test.describe('Arcane upgrades', () => {
 			await page.goto('/agents');
 			await openAndConfirmUpdateAll(page);
 
-			const toast = page
-				.locator('li[data-sonner-toast]')
-				.filter({ hasText: 'Failed to start update all' });
+			const toast = page.locator('li[data-sonner-toast]').filter({ hasText: 'Failed to start update all' });
 			await expect(toast).toBeVisible({ timeout: 10_000 });
 			await expect(toast).toContainText(CONFLICT_DETAIL);
 
@@ -648,9 +620,7 @@ test.describe('Arcane upgrades', () => {
 	});
 
 	test.describe('Manager self-update recovery', () => {
-		test('Update All keeps the manager result visible and refreshes without a document reload', async ({
-			page
-		}) => {
+		test('Update All keeps the manager result visible and refreshes without a document reload', async ({ page }) => {
 			registerReloadCounter(page);
 			await routeUpgradeJobs(page, startAndRun(upgradeJob('completed', 'updated')));
 
@@ -710,17 +680,12 @@ test.describe('Arcane upgrades', () => {
 			});
 
 			const dashboardUpgradeCheck = page.waitForResponse((response) => {
-				return (
-					new URL(response.url()).pathname === '/api/agents/0/system/upgrade/check' &&
-					response.status() === 200
-				);
+				return new URL(response.url()).pathname === '/api/agents/0/system/upgrade/check' && response.status() === 200;
 			});
 			await page.goto('/dashboard');
 			await dashboardUpgradeCheck;
 			await page.getByRole('button', { name: 'Card view', exact: true }).click();
-			const versionBadge = page
-				.locator('main')
-				.getByRole('button', { name: 'v1.0.0', exact: true });
+			const versionBadge = page.locator('main').getByRole('button', { name: 'v1.0.0', exact: true });
 			await expect(versionBadge).toBeVisible();
 			await versionBadge.hover();
 			const upgradeButton = page.getByRole('button', { name: 'Update to 2.0.0', exact: true });
@@ -734,9 +699,7 @@ test.describe('Arcane upgrades', () => {
 			await expect(page).toHaveURL('/dashboard');
 		});
 
-		test('a transient refresh failure keeps the session and recovers on the next reconnect', async ({
-			page
-		}) => {
+		test('a transient refresh failure keeps the session and recovers on the next reconnect', async ({ page }) => {
 			registerReloadCounter(page);
 			await registerTokenSeeding(page);
 
@@ -785,9 +748,7 @@ test.describe('Arcane upgrades', () => {
 				await openAndConfirmUpdateAll(page);
 
 				await expect.poll(() => refreshCalls, { timeout: 15_000 }).toBe(2);
-				expect(
-					await page.evaluate((key: string) => localStorage.getItem(key), TOKEN_EXPIRY_KEY)
-				).not.toBeNull();
+				expect(await page.evaluate((key: string) => localStorage.getItem(key), TOKEN_EXPIRY_KEY)).not.toBeNull();
 				expect(currentReloadCount(page)).toBe(1);
 				await expect(page).toHaveURL('/agents?tab=environments');
 				releaseRefresh();
@@ -799,9 +760,7 @@ test.describe('Arcane upgrades', () => {
 			}
 		});
 
-		test('a rejected refresh during an upgrade redirects to login instead of reconnecting', async ({
-			page
-		}) => {
+		test('a rejected refresh during an upgrade redirects to login instead of reconnecting', async ({ page }) => {
 			await registerTokenSeeding(page);
 			let refreshCalls = 0;
 
@@ -842,14 +801,10 @@ test.describe('Arcane upgrades', () => {
 
 			await page.waitForURL(/\/login(?:\?|$)/, { timeout: 10_000 });
 			expect(refreshCalls).toBe(1);
-			await expect(
-				page.getByRole('button', { name: 'Sign in to Arcane', exact: true })
-			).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Sign in to Arcane', exact: true })).toBeVisible();
 		});
 
-		test('a missing refresh cookie during an upgrade redirects to login instead of reconnecting', async ({
-			page
-		}) => {
+		test('a missing refresh cookie during an upgrade redirects to login instead of reconnecting', async ({ page }) => {
 			let refreshCalls = 0;
 			await page.context().clearCookies({ name: /^(__Secure-)?refresh$/ });
 
@@ -882,9 +837,7 @@ test.describe('Arcane upgrades', () => {
 
 			await page.waitForURL(/\/login(?:\?|$)/, { timeout: 10_000 });
 			expect(refreshCalls).toBe(1);
-			await expect(
-				page.getByRole('button', { name: 'Sign in to Arcane', exact: true })
-			).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Sign in to Arcane', exact: true })).toBeVisible();
 		});
 	});
 });

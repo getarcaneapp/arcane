@@ -93,14 +93,20 @@
 							{/if}
 
 							<div class="min-w-0">
-								<Label id={`${checkbox.id}-label`} for={checkbox.id} class="min-w-0 break-words peer-disabled:cursor-not-allowed">
+								<Label
+									id={`${checkbox.id}-label`}
+									for={checkbox.id}
+									class="min-w-0 break-words peer-disabled:cursor-not-allowed"
+								>
 									<span class="leading-relaxed">
 										{checkbox.label}
 									</span>
 								</Label>
 
 								{#if checkbox.id === 'files' && dialog.checkboxStates[checkbox.id]}
-									<div class="mt-1 text-xs leading-snug text-destructive">{m.confirm_remove_project_files_warning()}</div>
+									<div class="mt-1 text-xs leading-snug text-destructive">
+										{m.confirm_remove_project_files_warning()}
+									</div>
 								{/if}
 							</div>
 						</div>
@@ -114,6 +120,7 @@
 					<ArcaneButton
 						class="min-w-20"
 						action={dialog.confirm.button ?? (dialog.confirm.destructive ? 'remove' : 'confirm')}
+						tone={dialog.confirm.destructive ? 'outline-destructive' : undefined}
 						customLabel={dialog.confirm.label}
 						onclick={handleConfirm}
 					/>

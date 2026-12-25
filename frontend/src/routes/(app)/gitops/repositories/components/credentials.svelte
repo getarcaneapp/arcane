@@ -2,12 +2,14 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import SegmentToggle from '#lib/components/segment-toggle.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ResponsiveDialog from '#lib/components/ui/responsive-dialog/responsive-dialog.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { DownloadIcon } from '#lib/icons/index.js';
+	import { DownloadIcon, LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
@@ -20,12 +22,12 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	const credentials = createQuery(() => gitCredentialsQuery);
-	let current = $state<GitCredential>();
+	let current = $state.raw<GitCredential>();
 	let open = $state(false);
 	let saving = $state(false);
 	let method = $state<GitCredential['authType']>('http');
 
-	let publicKey = $state<{ name: string; key: string }>();
+	let publicKey = $state.raw<{ name: string; key: string }>();
 	let publicKeyRequest = 0;
 
 	async function showPublicKey(item: GitCredential) {
@@ -91,21 +93,34 @@
 </script>
 
 {#if hasShownPermission('git-repositories:create')}
-	<div class="flex justify-end"><ArcaneButton action="create" customLabel={m.add_credential()} onclick={() => edit()} /></div>
+	<div class="flex justify-end">
+		<ArcaneButton action="create" customLabel={m.add_credential()} onclick={() => edit()} />
+	</div>
 {/if}
 {#if credentials.isPending}
 	<p>{m.common_loading()}</p>
 {:else if credentials.isError}
 	<p class="text-destructive">{extractApiErrorMessage(credentials.error)}</p>
 {:else if !credentials.data?.length}
-	<p class="py-8 text-center text-muted-foreground">{m.no_saved_credentials()}</p>
+	<EmptyState icon={LockIcon} title={m.no_saved_credentials()} />
 {:else}
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				{#each [m.common_name(), m.authentication(), m.host(), m.registries_repositories(), m.common_updated(), m.common_actions()] as heading (heading)}<Table.Head>
+				{#each
+					[
+						m.common_name(),
+						m.authentication(),
+						m.host(),
+						m.registries_repositories(),
+						m.common_updated(),
+						m.common_actions()
+					] as heading (heading)
+				}
+					<Table.Head>
 						{heading}
-					</Table.Head>{/each}
+					</Table.Head>
+				{/each}
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -118,14 +133,18 @@
 					<Table.Cell>
 						<div class="flex gap-2">
 							{#if item.authType === 'ssh'}
-								<ArcaneButton action="inspect" customLabel={m.ssh_public_key()} onClickPromise={() => showPublicKey(item)} />
+								<ArcaneButton
+									action="inspect"
+									customLabel={m.ssh_public_key()}
+									onClickPromise={() => showPublicKey(item)}
+								/>
 							{/if}
-							{#if hasShownPermission('git-repositories:update')}<ArcaneButton action="edit" onclick={() => edit(item)} />{/if}
-							{#if hasShownPermission('git-repositories:delete')}<ArcaneButton
-									action="remove"
-									disabled={item.repositoryCount > 0}
-									onclick={() => remove(item)}
-								/>{/if}
+							{#if hasShownPermission('git-repositories:update')}
+								<ArcaneButton action="edit" onclick={() => edit(item)} />
+							{/if}
+							{#if hasShownPermission('git-repositories:delete')}
+								<ArcaneButton action="remove" disabled={item.repositoryCount > 0} onclick={() => remove(item)} />
+							{/if}
 						</div>
 					</Table.Cell>
 				</Table.Row>
@@ -165,11 +184,20 @@
 	>
 		<form class="grid gap-4 pb-4 text-sm" onsubmit={save}>
 			<label>{m.common_name()}<Input name="name" required value={current?.name ?? ''} /></label>
-			<label>{m.allowed_git_host()}<Input name="host" required readonly={!!current} value={current?.host ?? ''} /></label>
-			<fieldset class="flex gap-4" disabled={!!current}>
+			<label>
+				{m.allowed_git_host()}<Input name="host" required readonly={!!current} value={current?.host ?? ''} />
+			</label>
+			<fieldset class="flex disabled:opacity-50" disabled={!!current}>
 				<legend class="mb-1">{m.authentication()}</legend>
-				<label><input type="radio" bind:group={method} value="http" /> {m.https()}</label>
-				<label><input type="radio" bind:group={method} value="ssh" /> {m.ssh()}</label>
+				<SegmentToggle
+					label={m.authentication()}
+					options={[
+						{ value: 'http', label: m.https() },
+						{ value: 'ssh', label: m.ssh() }
+					]}
+					current={method}
+					onSelect={(value) => (method = value === 'ssh' ? 'ssh' : 'http')}
+				/>
 			</fieldset>
 			{#if method === 'http'}
 				<label>
@@ -179,7 +207,9 @@
 						placeholder={current ? m.common_keep_placeholder() : ''}
 					/>
 				</label>
-				<label>{m.common_token()}<Input name="token" type="password" autocomplete="new-password" required={!current} /></label>
+				<label>
+					{m.common_token()}<Input name="token" type="password" autocomplete="new-password" required={!current} />
+				</label>
 			{:else}
 				<label>{m.git_repository_ssh_key_label()}<Textarea name="sshKey" rows={6} required={!current} /></label>
 				<label>{m.ssh_key_passphrase()}<Input name="passphrase" type="password" autocomplete="new-password" /></label>

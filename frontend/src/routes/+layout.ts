@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import { invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import { redirect } from '@sveltejs/kit';
@@ -47,7 +46,6 @@ const DEFAULT_CACHE_MINUTES = 10;
 const queryClient = new QueryClient({
 	defaultOptions: {
 		queries: {
-			enabled: browser,
 			staleTime: 15_000,
 			gcTime: DEFAULT_CACHE_MINUTES * 60_000,
 			refetchOnMount: true,
@@ -87,11 +85,15 @@ registerUserCacheSync((updatedUser) => {
 	);
 });
 
-function rootData<T, TKey extends QueryKey>(options: QueryExecuteOptions<T, Error, T, T, TKey>, navigating: boolean): Promise<T> {
+function rootData<T, TKey extends QueryKey>(
+	options: QueryExecuteOptions<T, Error, T, T, TKey>,
+	navigating: boolean
+): Promise<T> {
 	const cached = navigating ? queryClient.getQueryData<T>(options.queryKey) : undefined;
 	if (cached === undefined) return queryClient.query(options);
 	void tryCatch(queryClient.query(options)).then((result) => {
-		const rejected = result.error !== null && (isAuthRejectionError(result.error) || isSessionCancelledError(result.error));
+		const rejected =
+			result.error !== null && (isAuthRejectionError(result.error) || isSessionCancelledError(result.error));
 		if (!rejected && (result.error !== null || queryClient.getQueryData<T>(options.queryKey) === cached)) return;
 		rootRevalidated = true;
 		void invalidate(ROOT_DEPENDENCY);
@@ -133,9 +135,16 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	const sessionResult = await tryCatch(rootData({ ...sessionBootstrapQuery(), ...rootQuery }, navigating));
 	// Only an explicit rejection signs the user out; transient check failures keep the known user.
 	const sessionRejected =
-		sessionResult.error !== null && (isAuthRejectionError(sessionResult.error) || isSessionCancelledError(sessionResult.error));
-	// A rejected session must not be served from the cache by the next load.
-	if (sessionRejected) queryClient.removeQueries({ queryKey: queryKeys.auth.sessionBootstrap() });
+		sessionResult.error !== null &&
+		(isAuthRejectionError(sessionResult.error) || isSessionCancelledError(sessionResult.error));
+	let signedOutSettingsRequest;
+	if (sessionRejected) {
+		// A rejected session must not be served from the cache by the next load.
+		queryClient.removeQueries({ queryKey: queryKeys.auth.sessionBootstrap() });
+		signedOutSettingsRequest = dataOrNull(
+			queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })
+		);
+	}
 	const bootstrap = sessionResult.data;
 	let user: User | null = bootstrap?.user ?? (sessionRejected ? null : userStore.current);
 	const versionInformation =
@@ -144,16 +153,18 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		versionStore.current ??
 		toAppVersionInformation({});
 	let autoLoginConfig = null;
-	if (browser && versionInformation.enabledFeatures?.includes('autologin')) {
+	if (versionInformation.enabledFeatures?.includes('autologin')) {
 		autoLoginConfig = await dataOrNull(queryClient.query(autoLoginConfigQuery()));
 	}
 
 	settingsStore.autoLoginEnabled.set(autoLoginConfig?.enabled === true);
-	if (browser && !user && versionInformation.signInProvider) {
+	if (!user && versionInformation.signInProvider) {
 		user = await authService.attemptSignIn('plugins');
 	} else if (autoLoginConfig?.enabled && !user) {
 		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));
 	}
+	if (sessionRejected && user)
+		queryClient.removeQueries({ queryKey: queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID) });
 
 	const nextAuthenticatedUserId = user?.id ?? null;
 	if (authenticatedUserId !== undefined && authenticatedUserId !== nextAuthenticatedUserId) {
@@ -191,7 +202,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		if (bootstrap) {
 			environmentsRequest = tryCatch(Promise.resolve(bootstrap.environments));
 		} else {
-			environmentsRequest = tryCatch(queryClient.query({ ...environmentListQuery(ENVIRONMENT_LIST_OPTIONS), ...rootQuery }));
+			environmentsRequest = tryCatch(
+				queryClient.query({ ...environmentListQuery(ENVIRONMENT_LIST_OPTIONS), ...rootQuery })
+			);
 		}
 		const permissionsManifestRequest = dataOrNull(
 			queryClient.query({ ...permissionsManifestQuery(), retry: false, staleTime: Infinity })
@@ -213,7 +226,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		if (passwordChangePending) {
 			settingsRequest = Promise.resolve(null);
 		} else {
-			settingsRequest = dataOrNull(rootData({ ...mergedSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery }, navigating));
+			settingsRequest = dataOrNull(
+				rootData({ ...mergedSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery }, navigating)
+			);
 		}
 		const featureEnvironments = environmentStore.available.filter((env) => env.enabled && !passwordChangePending);
 		const featuresRequest = Promise.race([
@@ -222,7 +237,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 					featureEnvironments.filter(isEnvironmentOnline).map((env) => env.id),
 					rootQuery.staleTime === 0
 				),
-				featureStore.markUnavailable(featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id))
+				featureStore.markUnavailable(
+					featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id)
+				)
 			]),
 			afterDiscoveryTimeout()
 		]);
@@ -257,12 +274,8 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		const podmanStatusDiscovery = url.pathname.startsWith('/podman/')
 			? podmanStatusRequest
 			: Promise.race([podmanStatusRequest, afterDiscoveryTimeout()]);
-		const [loadedSettings, discoveredSwarmStatus, discoveredPodmanStatuses, loadedPermissionsManifest] = await Promise.all([
-			settingsRequest,
-			swarmStatusDiscovery,
-			podmanStatusDiscovery,
-			permissionsManifestRequest
-		]);
+		const [loadedSettings, discoveredSwarmStatus, discoveredPodmanStatuses, loadedPermissionsManifest] =
+			await Promise.all([settingsRequest, swarmStatusDiscovery, podmanStatusDiscovery, permissionsManifestRequest]);
 		if (discoveredSwarmStatus === undefined) {
 			void swarmStatusRequest.then((status) => {
 				if (swarmScope !== knownSwarmScope || status?.enabled === knownSwarmEnabled) return;
@@ -301,7 +314,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	} else {
 		await environmentStore.initialize([]);
 
-		settings = await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery }));
+		settings =
+			(await signedOutSettingsRequest) ??
+			(await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })));
 	}
 
 	// Settings saves and the version stream update the stores directly, so only new results replace them.
@@ -328,7 +343,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		getEffectiveLandingPage()
 	);
 	if (redirectPath && redirectPath !== url.pathname) {
-		throw redirect(302, redirectPath);
+		redirect(302, redirectPath);
 	}
 
 	return {

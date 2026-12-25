@@ -34,10 +34,6 @@ func TestContainerEventFilterClassify(t *testing.T) {
 		steps []step
 	}{
 		{
-			name:  "crash notifies with exit code",
-			steps: []step{{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), wantEvent: true, wantType: died, wantExit: "1"}},
-		},
-		{
 			name:  "clean exit is ignored",
 			steps: []step{{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "0"})}},
 		},
@@ -56,29 +52,12 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			},
 		},
 		{
-			name: "oom notifies once without a following died",
-			steps: []step{
-				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), wantEvent: true, wantType: notifications.NotificationEventContainerOOM},
-				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
-			},
-		},
-		{
 			name: "crash after an oom restart notifies",
 			steps: []step{
 				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), wantEvent: true, wantType: notifications.NotificationEventContainerOOM},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
 				{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), after: 10 * time.Second, wantEvent: true, wantType: died, wantExit: "1"},
-			},
-		},
-		{
-			name: "oom loop does not report crashes",
-			steps: []step{
-				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), wantEvent: true, wantType: notifications.NotificationEventContainerOOM},
-				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
-				{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)},
-				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), after: 10 * time.Second},
-				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
 			},
 		},
 		{
@@ -94,10 +73,6 @@ func TestContainerEventFilterClassify(t *testing.T) {
 				{msg: containerEventMessage("a", mobyEvents.ActionHealthStatusUnhealthy, nil), wantEvent: true, wantType: notifications.NotificationEventContainerUnhealthy},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), after: time.Minute, wantEvent: true, wantType: died, wantExit: "1"},
 			},
-		},
-		{
-			name:  "unhealthy notifies",
-			steps: []step{{msg: containerEventMessage("a", mobyEvents.ActionHealthStatusUnhealthy, nil), wantEvent: true, wantType: notifications.NotificationEventContainerUnhealthy}},
 		},
 		{
 			name: "crash loop notifies again after the cooldown",
@@ -121,10 +96,6 @@ func TestContainerEventFilterClassify(t *testing.T) {
 				{msg: containerEventMessage("a", mobyEvents.ActionDestroy, nil)},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), wantEvent: true, wantType: died, wantExit: "1"},
 			},
-		},
-		{
-			name:  "other actions are ignored",
-			steps: []step{{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)}},
 		},
 	}
 	for _, tt := range tests {

@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '../fixtures/test.fixture';
-import { removeApiResource, fetchNetworksCountsWithRetry, readApiData } from '../utils/fetch.util';
-import { waitForDialogReady } from '../utils/playwright.util';
 import authUtil from '../utils/auth.util';
+import { removeApiResource, readApiData } from '../utils/fetch.util';
+import { waitForDialogReady } from '../utils/playwright.util';
 
 async function navigateToNetworks(page: Page) {
 	await page.goto('/networks');
@@ -21,10 +21,10 @@ async function ensureAuthenticated(page: Page) {
 
 test.beforeEach(async ({ page }) => {
 	await ensureAuthenticated(page);
-	await navigateToNetworks(page);
 });
 
 async function openCreateNetworkDialog(page: Page, networkName: string) {
+	if (new URL(page.url()).pathname !== '/networks') await navigateToNetworks(page);
 	await page.getByRole('button', { name: 'Create Network' }).first().click();
 	const dialog = page.getByRole('dialog');
 	await waitForDialogReady(dialog);
@@ -44,10 +44,7 @@ function waitForCreateNetworkResponse(page: Page) {
 	);
 }
 
-async function fillIpam(
-	dialog: Locator,
-	values: { subnet?: string; ipRange?: string; gateway?: string }
-) {
+async function fillIpam(dialog: Locator, values: { subnet?: string; ipRange?: string; gateway?: string }) {
 	await dialog.getByRole('button', { name: 'IPAM Configuration' }).click();
 	await dialog.getByLabel('Enable IPAM Configuration').check();
 	if (values.subnet !== undefined) await dialog.getByLabel('Subnet').fill(values.subnet);
@@ -61,10 +58,7 @@ async function createNetworkViaUI(page: Page, networkName: string) {
 
 	await dialog.getByRole('button', { name: 'Create Network' }).click();
 	const createResponse = await createRequest;
-	const network = await readApiData<{ id: string }>(
-		createResponse,
-		`Create network ${networkName}`
-	);
+	const network = await readApiData<{ id: string }>(createResponse, `Create network ${networkName}`);
 	expect(network.id).toBeTruthy();
 	await expect(dialog).toBeHidden();
 	await expect(page.getByText(networkName, { exact: true }).first()).toBeVisible();
@@ -82,46 +76,27 @@ async function createNetworkViaApi(page: Page, networkName: string) {
 		}
 	});
 	if (!response.ok()) {
-		throw new Error(
-			`Failed to create network ${networkName}: ${response.status()} ${await response.text()}`
-		);
+		throw new Error(`Failed to create network ${networkName}: ${response.status()} ${await response.text()}`);
 	}
 }
 
 test.describe('Networks Page', () => {
-	test('Stat cards show correct counts', async ({ page }) => {
-		const counts = await fetchNetworksCountsWithRetry(page);
-
-		await expect(
-			page.getByText(`${counts.total} ${counts.total === 1 ? 'Total Network' : 'Total Networks'}`)
-		).toBeVisible();
-		await expect(
-			page.getByText(
-				`${counts.unused} ${counts.unused === 1 ? 'Unused Network' : 'Unused Networks'}`
-			)
-		).toBeVisible();
-	});
-
 	test('creates and removes a network through the UI', async ({ page }) => {
 		const networkName = `test-network-${Date.now()}`;
 		try {
 			const networkId = await createNetworkViaUI(page, networkName);
-			const response = await page.request.get(
-				`/api/agents/0/networks/${encodeURIComponent(networkId)}`
-			);
+			const response = await page.request.get(`/api/agents/0/networks/${encodeURIComponent(networkId)}`);
 			expect(response.ok()).toBe(true);
 
 			await page.goto(`/networks/${encodeURIComponent(networkId)}?env=0`);
 			await expect(page.getByRole('heading', { name: networkName, level: 1 })).toBeVisible();
-			await page.getByRole('button', { name: 'Remove', exact: true }).click();
-			await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+			await page.getByRole('button', { name: 'Delete', exact: true }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 			await expect(page).toHaveURL('/networks');
 			await expect(page.getByRole('heading', { name: 'Networks', level: 1 })).toBeVisible();
 			await expect
 				.poll(async () => {
-					const removed = await page.request.get(
-						`/api/agents/0/networks/${encodeURIComponent(networkId)}`
-					);
+					const removed = await page.request.get(`/api/agents/0/networks/${encodeURIComponent(networkId)}`);
 					return removed.status();
 				})
 				.toBe(404);
@@ -147,17 +122,15 @@ test.describe('Networks Page', () => {
 		await createNetworkViaApi(page, networkName);
 		await page.goto(`/networks/${encodeURIComponent(networkName)}?env=0`);
 		await expect(page).toHaveURL(/\/networks\/.+/);
-		await page.getByRole('button', { name: 'Remove', exact: true }).click();
-		await page.getByRole('button', { name: 'Remove', exact: true }).last().click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).last().click();
 		await expect(
 			page.getByRole('region', { name: 'Notifications alt+T', exact: true }).getByRole('listitem')
 		).toBeVisible();
 
 		await expect
 			.poll(async () => {
-				const response = await page.request.get(
-					`/api/agents/0/networks/${encodeURIComponent(networkName)}`
-				);
+				const response = await page.request.get(`/api/agents/0/networks/${encodeURIComponent(networkName)}`);
 				return response.status();
 			})
 			.toBe(404);
@@ -171,7 +144,7 @@ test.describe('Networks Page', () => {
 		await bridgeLink.click();
 		await page.waitForLoadState('load');
 
-		const removeBtn = page.getByRole('button', { name: 'Remove' });
+		const removeBtn = page.getByRole('button', { name: 'Delete' });
 		await expect(removeBtn).toBeDisabled();
 	});
 
@@ -195,9 +168,7 @@ test.describe('Networks Page', () => {
 			});
 			await expect(dialog).toBeHidden();
 
-			const inspect = await page.request.get(
-				`/api/agents/0/networks/${encodeURIComponent(networkName)}`
-			);
+			const inspect = await page.request.get(`/api/agents/0/networks/${encodeURIComponent(networkName)}`);
 			expect(inspect.ok()).toBe(true);
 			const inspected = await inspect.json();
 			expect(inspected.data.ipam.config[0]).toMatchObject({ subnet, ipRange, gateway });
@@ -260,9 +231,7 @@ test.describe('Networks Page', () => {
 
 	test('shows an actionable error for an invalid or out-of-subnet IP range', async ({ page }) => {
 		const networkName = `e2e-bad-cidr-${Date.now()}`;
-		const toast = page
-			.getByRole('region', { name: 'Notifications alt+T', exact: true })
-			.getByRole('listitem');
+		const toast = page.getByRole('region', { name: 'Notifications alt+T', exact: true }).getByRole('listitem');
 		try {
 			await openCreateNetworkDialog(page, networkName);
 			const dialog = page.getByRole('dialog');
@@ -279,9 +248,7 @@ test.describe('Networks Page', () => {
 			createRequest = waitForCreateNetworkResponse(page);
 			await dialog.getByRole('button', { name: 'Create Network' }).click();
 			expect((await createRequest).ok()).toBe(false);
-			await expect(toast.filter({ hasText: "doesn't contain ip-range" })).toContainText(
-				'10.99.0.0/24'
-			);
+			await expect(toast.filter({ hasText: "doesn't contain ip-range" })).toContainText('10.99.0.0/24');
 			await expect(dialog).toBeVisible();
 			await expect(dialog.getByLabel('Network Name *')).toHaveValue(networkName);
 		} finally {

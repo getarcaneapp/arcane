@@ -102,7 +102,13 @@
 			{/snippet}
 		</SettingsRow>
 	{:else if field.kind === 'textarea'}
-		<SettingsRow for={getFieldId(field)} label={field.label} helpText={field.helpText} error={getFieldError(field)} layout="wide">
+		<SettingsRow
+			for={getFieldId(field)}
+			label={field.label}
+			helpText={field.helpText}
+			error={getFieldError(field)}
+			layout="wide"
+		>
 			{#snippet children({ describedBy, errorId })}
 				<Textarea
 					id={getFieldId(field)}
@@ -139,7 +145,12 @@
 			{/snippet}
 		</SettingsRow>
 	{:else if field.kind === 'select' || field.kind === 'native-select'}
-		<SettingsRow for={getFieldId(field)} label={field.label} description={field.description} error={getFieldError(field)}>
+		<SettingsRow
+			for={getFieldId(field)}
+			label={field.label}
+			description={field.description}
+			error={getFieldError(field)}
+		>
 			{#snippet children({ describedBy, errorId })}
 				<SelectWithLabel
 					id={getFieldId(field)}

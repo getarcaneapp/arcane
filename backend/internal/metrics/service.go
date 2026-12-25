@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"go.uber.org/fx"
@@ -69,8 +70,8 @@ type (
 const (
 	firstCPUWindow        = 500 * time.Millisecond
 	containerSampleMaxAge = 5 * time.Second
-	// Eight waves of 16 workers at up to three seconds each fit the 30s Docker batch timeout.
-	containerSampleBatchSize = 128
+	// Four waves of 16 workers at up to six seconds each fit the 30s Docker batch timeout.
+	containerSampleBatchSize = 64
 	insertBatchSize          = 200
 )
 
@@ -194,7 +195,7 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 
 	//exhaustruct:enforce
 	return HostMetricSample{
-		BaseModel:         database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
+		BaseModel:         database.BaseModel{ID: uuid.NewV7().String(), CreatedAt: now, UpdatedAt: nil},
 		NetRxRate:         rate(previous.rx, stats.NetworkRxBytes, elapsed),
 		NetTxRate:         rate(previous.tx, stats.NetworkTxBytes, elapsed),
 		CPUTemperature:    stats.CPUTemperature,
@@ -271,7 +272,7 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 		}
 		//exhaustruct:enforce
 		rows = append(rows, ContainerMetricSample{
-			BaseModel:      database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
+			BaseModel:      database.BaseModel{ID: uuid.NewV7().String(), CreatedAt: now, UpdatedAt: nil},
 			ProjectID:      projectIDs[docker.ComposeProjectLabel(running[id].Labels)],
 			NetRxRate:      rate(previous.rx, sample.NetworkRxBytes, elapsed),
 			NetTxRate:      rate(previous.tx, sample.NetworkTxBytes, elapsed),

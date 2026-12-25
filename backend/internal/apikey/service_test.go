@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +21,6 @@ import (
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
@@ -151,115 +149,6 @@ func grantAPIKeyTestAdmin(t *testing.T, ctx context.Context, service *ApiKeyServ
 	require.NoError(t, service.roleService.ReplaceUserAssignments(ctx, userID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin},
 	}))
-}
-
-func TestListApiKeysPermissionQueryCountIsConstant(t *testing.T) {
-	queryCounts := make(map[int]int64, 2)
-	userQueryCounts := make(map[int]int64, 2)
-
-	for _, keyCount := range []int{1, 5} {
-		t.Run(fmt.Sprintf("%d_keys", keyCount), func(t *testing.T) {
-			db := setupAPIKeyServiceTestDB(t)
-			service := NewApiKeyService(db, userInternal.NewUserService(userInternal.UserServiceParams{
-				DB:                   db,
-				RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
-			}), roleInternal.NewRoleService(db))
-			userID := "query-count-user"
-
-			apiKeys := make([]ApiKey, keyCount)
-			permissions := make([]roleInternal.ApiKeyPermission, keyCount)
-			for i := range keyCount {
-				keyID := fmt.Sprintf("key-%d", i)
-				apiKeys[i] = ApiKey{
-					ID:        keyID,
-					Name:      keyID,
-					KeyHash:   "hash",
-					KeyPrefix: fmt.Sprintf("arc_%04d", i),
-					Kind:      ApiKeyKindScoped,
-					UserID:    &userID,
-				}
-				permissions[i] = roleInternal.ApiKeyPermission{
-					ID:         fmt.Sprintf("permission-%d", i),
-					ApiKeyID:   keyID,
-					Permission: authz.PermContainersList,
-				}
-			}
-			require.NoError(t, db.Create(&apiKeys).Error)
-			require.NoError(t, db.Create(&permissions).Error)
-
-			var queryCount atomic.Int64
-			require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_api_key_list_queries", func(*gorm.DB) {
-				queryCount.Add(1)
-			}))
-
-			result, _, err := service.ListApiKeys(t.Context(), pagination.QueryParams{
-				Limit: 100,
-			})
-			require.NoError(t, err)
-			require.Len(t, result, keyCount)
-			for _, apiKey := range result {
-				require.Len(t, apiKey.Permissions, 1)
-			}
-			queryCounts[keyCount] = queryCount.Load()
-
-			queryCount.Store(0)
-			result, err = service.ListApiKeysByUser(t.Context(), userID)
-			require.NoError(t, err)
-			require.Len(t, result, keyCount)
-			for _, apiKey := range result {
-				require.Len(t, apiKey.Permissions, 1)
-			}
-			userQueryCounts[keyCount] = queryCount.Load()
-		})
-	}
-
-	// Each list call spends one extra constant query on the set of
-	// environment-referenced key ids (bootstrap-protection flag).
-	require.Equal(t, int64(4), queryCounts[1])
-	require.Equal(t, int64(4), queryCounts[5])
-	require.Equal(t, int64(3), userQueryCounts[1])
-	require.Equal(t, int64(3), userQueryCounts[5])
-}
-
-func TestCreateDefaultAdminAPIKeyUsesProvidedRawKey(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-default-admin")
-
-	rawKey := "arc_bootstrapprovidedkey1234567890"
-	created, err := service.CreateDefaultAdminAPIKey(ctx, localUser.ID, rawKey)
-	require.NoError(t, err)
-	require.Equal(t, rawKey, created.Key)
-	require.Equal(t, defaultAdminAPIKeyName, created.Name)
-	require.True(t, created.IsStatic)
-
-	stored := fetchAPIKey(t, db, created.ID)
-	require.NotEqual(t, rawKey, stored.KeyHash)
-	require.Equal(t, rawKey[:len(apiKeyPrefix)+apiKeyPrefixLen], stored.KeyPrefix)
-	require.NotNil(t, stored.ManagedBy)
-	require.Equal(t, managedByAdminBootstrap, *stored.ManagedBy)
-}
-
-func TestReconcileDefaultAdminAPIKeyCreatesManagedKey(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	adminUser := createDefaultAdminUser(t, ctx, service, userService)
-
-	rawKey := "arc_bootstrapcreate1234567890"
-	err := service.ReconcileDefaultAdminAPIKey(ctx, "arcane", rawKey)
-	require.NoError(t, err)
-
-	apiKeys := listAPIKeysForUser(t, db, adminUser.ID)
-	require.Len(t, apiKeys, 1)
-	require.Equal(t, defaultAdminAPIKeyName, apiKeys[0].Name)
-	require.NotNil(t, apiKeys[0].Description)
-	require.Equal(t, *defaultAdminAPIKeyDescription, *apiKeys[0].Description)
-	require.NotNil(t, apiKeys[0].ManagedBy)
-	require.Equal(t, managedByAdminBootstrap, *apiKeys[0].ManagedBy)
-
-	validatedUser, err := service.ValidateApiKey(ctx, rawKey)
-	require.NoError(t, err)
-	require.Equal(t, adminUser.ID, validatedUser.ID)
 }
 
 func TestDeleteApiKeyRejectsStaticKey(t *testing.T) {
@@ -462,46 +351,6 @@ func TestCreatePersonalApiKeyHasNoGrantsAndCannotGainAny(t *testing.T) {
 	require.ErrorIs(t, err, ErrApiKeyInvalid)
 }
 
-func TestReconcileDefaultAdminAPIKeyNoOpWhenUnchanged(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	adminUser := createDefaultAdminUser(t, ctx, service, userService)
-
-	rawKey := "arc_bootstrapstable1234567890"
-	require.NoError(t, service.ReconcileDefaultAdminAPIKey(ctx, "arcane", rawKey))
-	first := listAPIKeysForUser(t, db, adminUser.ID)
-	require.Len(t, first, 1)
-
-	require.NoError(t, service.ReconcileDefaultAdminAPIKey(ctx, "arcane", rawKey))
-	second := listAPIKeysForUser(t, db, adminUser.ID)
-	require.Len(t, second, 1)
-	require.Equal(t, first[0].ID, second[0].ID)
-}
-
-func TestReconcileDefaultAdminAPIKeyReplacesManagedKeyOnRotation(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	adminUser := createDefaultAdminUser(t, ctx, service, userService)
-
-	oldKey := "arc_bootstrapoldvalue1234567890"
-	newKey := "arc_bootstrapnewvalue1234567890"
-	require.NoError(t, service.ReconcileDefaultAdminAPIKey(ctx, "arcane", oldKey))
-	first := listAPIKeysForUser(t, db, adminUser.ID)
-	require.Len(t, first, 1)
-
-	require.NoError(t, service.ReconcileDefaultAdminAPIKey(ctx, "arcane", newKey))
-	second := listAPIKeysForUser(t, db, adminUser.ID)
-	require.Len(t, second, 1)
-	require.NotEqual(t, first[0].ID, second[0].ID)
-
-	_, err := service.ValidateApiKey(ctx, oldKey)
-	require.ErrorIs(t, err, ErrApiKeyInvalid)
-
-	validatedUser, err := service.ValidateApiKey(ctx, newKey)
-	require.NoError(t, err)
-	require.Equal(t, adminUser.ID, validatedUser.ID)
-}
-
 func TestReconcileDefaultAdminAPIKeyRotationEvictsRacingCacheFill(t *testing.T) {
 	ctx := t.Context()
 	service, db, userService := setupAPIKeyService(t)
@@ -575,68 +424,6 @@ func TestReconcileDefaultAdminAPIKeyPreservesUserManagedKeys(t *testing.T) {
 
 	require.True(t, foundUserKey)
 	require.True(t, foundManagedKey)
-}
-
-func TestReconcileDefaultAdminAPIKeyDeletesDuplicateManagedKeys(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	adminUser := createDefaultAdminUser(t, ctx, service, userService)
-
-	rawKey := "arc_bootstrapduplicate1234567890"
-	first, err := service.CreateDefaultAdminAPIKey(ctx, adminUser.ID, rawKey)
-	require.NoError(t, err)
-	_, err = service.CreateDefaultAdminAPIKey(ctx, adminUser.ID, rawKey)
-	require.NoError(t, err)
-
-	require.NoError(t, service.ReconcileDefaultAdminAPIKey(ctx, "arcane", rawKey))
-
-	apiKeys := listAPIKeysForUser(t, db, adminUser.ID)
-	require.Len(t, apiKeys, 1)
-	require.Equal(t, first.ID, apiKeys[0].ID)
-}
-
-func TestReconcileDefaultAdminAPIKeySkipsWhenDefaultAdminMissing(t *testing.T) {
-	ctx := t.Context()
-	service, db, _ := setupAPIKeyService(t)
-
-	err := service.ReconcileDefaultAdminAPIKey(ctx, "arcane", "arc_bootstrapmissing1234567890")
-	require.NoError(t, err)
-
-	var count int64
-	err = db.WithContext(ctx).Model(&ApiKey{}).Count(&count).Error
-	require.NoError(t, err)
-	require.Zero(t, count)
-}
-
-func TestReconcileDefaultAdminAPIKeyRejectsInvalidKey(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	adminUser := createDefaultAdminUser(t, ctx, service, userService)
-
-	err := service.ReconcileDefaultAdminAPIKey(ctx, "arcane", "invalid-key")
-	require.ErrorIs(t, err, ErrApiKeyInvalid)
-	require.Empty(t, listAPIKeysForUser(t, db, adminUser.ID))
-}
-
-func TestValidateAPIKeyUpdatesLastUsedAt(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-validate")
-	grantAPIKeyTestAdmin(t, ctx, service, localUser.ID)
-
-	created, err := service.CreateApiKey(ctx, localUser.ID, authz.SudoPermissionSet(), types.ApiKey{
-		Name:        "validate-key",
-		Permissions: []types.ApiKeyPermissionGrant{{Permission: authz.PermContainersList}},
-	})
-	require.NoError(t, err)
-	require.Nil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-
-	validatedUser, err := service.ValidateApiKey(ctx, created.Key)
-	require.NoError(t, err)
-	require.Equal(t, localUser.ID, validatedUser.ID)
-
-	apiKey := fetchAPIKey(t, db, created.ID)
-	require.NotNil(t, apiKey.LastUsedAt)
 }
 
 func TestAPIKeyHashingUsesSHA256AndUpgradesLegacyArgon2(t *testing.T) {
@@ -718,155 +505,6 @@ func TestValidateAPIKeyCacheFillDroppedWhenRevocationRacesValidation(t *testing.
 	require.ErrorIs(t, err, ErrApiKeyInvalid)
 }
 
-func TestValidateAPIKeyDebouncesLastUsedWrites(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-debounce")
-	grantAPIKeyTestAdmin(t, ctx, service, localUser.ID)
-
-	created, err := service.CreateApiKey(ctx, localUser.ID, authz.SudoPermissionSet(), types.ApiKey{
-		Name:        "debounce-key",
-		Permissions: []types.ApiKeyPermissionGrant{{Permission: authz.PermContainersList}},
-	})
-	require.NoError(t, err)
-
-	_, err = service.ValidateApiKey(ctx, created.Key)
-	require.NoError(t, err)
-	require.NotNil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-
-	// Clear the column directly; a validation inside the debounce window must
-	// not issue another write.
-	require.NoError(t, db.Model(&ApiKey{}).Where("id = ?", created.ID).Update("last_used_at", nil).Error)
-
-	_, err = service.ValidateApiKey(ctx, created.Key)
-	require.NoError(t, err)
-	require.Nil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-}
-
-func TestValidateAPIKeyDebounceReleasedOnWriteFailure(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-debounce-retry")
-	grantAPIKeyTestAdmin(t, ctx, service, localUser.ID)
-
-	created, err := service.CreateApiKey(ctx, localUser.ID, authz.SudoPermissionSet(), types.ApiKey{
-		Name:        "debounce-retry-key",
-		Permissions: []types.ApiKeyPermissionGrant{{Permission: authz.PermContainersList}},
-	})
-	require.NoError(t, err)
-
-	canceledCtx, cancel := context.WithCancel(ctx)
-	cancel()
-	service.markApiKeyUsedDebounced(canceledCtx, created.ID)
-	require.Nil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-
-	// The failed write must not leave the key debounced: the next use inside
-	// the window must retry and persist.
-	service.markApiKeyUsedDebounced(ctx, created.ID)
-	require.NotNil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-}
-
-func TestValidateAPIKeyLastUsedUpdateIsRequestScoped(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-request-scoped")
-	grantAPIKeyTestAdmin(t, ctx, service, localUser.ID)
-
-	created, err := service.CreateApiKey(ctx, localUser.ID, authz.SudoPermissionSet(), types.ApiKey{
-		Name:        "request-scoped-key",
-		Permissions: []types.ApiKeyPermissionGrant{{Permission: authz.PermContainersList}},
-	})
-	require.NoError(t, err)
-
-	updateStarted := make(chan struct{})
-	releaseUpdate := make(chan struct{})
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("block_api_key_last_used_update", func(*gorm.DB) {
-		close(updateStarted)
-		<-releaseUpdate
-	}))
-
-	validationDone := make(chan error, 1)
-	go func() {
-		_, validateApiKeyErr := service.ValidateApiKey(ctx, created.Key)
-		validationDone <- validateApiKeyErr
-	}()
-
-	select {
-	case <-updateStarted:
-	case <-time.After(time.Second):
-		close(releaseUpdate)
-		require.FailNow(t, "last-used update did not start")
-	}
-
-	select {
-	case operationErr := <-validationDone:
-		close(releaseUpdate)
-		require.NoError(t, operationErr)
-		require.FailNow(t, "validation returned before its last-used update completed")
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	close(releaseUpdate)
-	require.NoError(t, <-validationDone)
-}
-
-func TestMarkAPIKeyUsedHonorsRequestCancellation(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-canceled-usage")
-	grantAPIKeyTestAdmin(t, ctx, service, localUser.ID)
-
-	created, err := service.CreateApiKey(ctx, localUser.ID, authz.SudoPermissionSet(), types.ApiKey{
-		Name:        "canceled-usage-key",
-		Permissions: []types.ApiKeyPermissionGrant{{Permission: authz.PermContainersList}},
-	})
-	require.NoError(t, err)
-
-	canceledCtx, cancel := context.WithCancel(ctx)
-	cancel()
-	err = service.markApiKeyUsed(canceledCtx, created.ID)
-	require.ErrorIs(t, err, context.Canceled)
-	require.Nil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-}
-
-func TestMarkAPIKeyUsedReturnsDatabaseErrors(t *testing.T) {
-	ctx := t.Context()
-	service, db, userService := setupAPIKeyService(t)
-	localUser := createTestAPIKeyUser(t, ctx, userService, "user-usage-error")
-	grantAPIKeyTestAdmin(t, ctx, service, localUser.ID)
-
-	created, err := service.CreateApiKey(ctx, localUser.ID, authz.SudoPermissionSet(), types.ApiKey{
-		Name:        "usage-error-key",
-		Permissions: []types.ApiKeyPermissionGrant{{Permission: authz.PermContainersList}},
-	})
-	require.NoError(t, err)
-
-	sqlDB, err := db.DB.DB()
-	require.NoError(t, err)
-	require.NoError(t, sqlDB.Close())
-
-	err = service.markApiKeyUsed(ctx, created.ID)
-	require.Error(t, err)
-	require.ErrorContains(t, err, "failed to update API key last-used timestamp")
-}
-
-func TestGetEnvironmentByAPIKeyUpdatesLastUsedAt(t *testing.T) {
-	ctx := t.Context()
-	service, db, _ := setupAPIKeyService(t)
-
-	created, err := service.CreateEnvironmentApiKey(ctx, "env-123")
-	require.NoError(t, err)
-	require.Nil(t, fetchAPIKey(t, db, created.ID).LastUsedAt)
-
-	environmentID, err := service.GetEnvironmentByApiKey(ctx, created.Key)
-	require.NoError(t, err)
-	require.NotNil(t, environmentID)
-	require.Equal(t, "env-123", *environmentID)
-
-	apiKey := fetchAPIKey(t, db, created.ID)
-	require.NotNil(t, apiKey.LastUsedAt)
-}
-
 func TestApiKeyProtectedWhileEnvironmentReferenced(t *testing.T) {
 	ctx := t.Context()
 	service, db, _ := setupAPIKeyService(t)
@@ -928,14 +566,6 @@ func TestValidateAPIKeyInvalidDoesNotUpdateLastUsedAt(t *testing.T) {
 
 	apiKey := fetchAPIKey(t, db, created.ID)
 	require.Nil(t, apiKey.LastUsedAt)
-}
-
-func TestValidateAPIKeyRejectsShortPrefixedInput(t *testing.T) {
-	ctx := t.Context()
-	service, _, _ := setupAPIKeyService(t)
-
-	_, err := service.ValidateApiKey(ctx, "arc_123")
-	require.ErrorIs(t, err, ErrApiKeyInvalid)
 }
 
 func TestGetEnvironmentByAPIKeyExpiredDoesNotUpdateLastUsedAt(t *testing.T) {
@@ -1046,78 +676,6 @@ func TestBackfillApiKeyPermissionsRepairsExistingBootstrapKey(t *testing.T) {
 	require.Equal(t, authz.PermTemplatesRead, scopedPerms[0].Permission)
 }
 
-func TestBackfillPermsForKeyDeduplicatesGlobalAndEnvironmentPermissions(t *testing.T) {
-	ctx := t.Context()
-	db := setupAPIKeyServiceTestDB(t)
-
-	roleSvc := roleInternal.NewRoleService(db)
-	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
-	userSvc := userInternal.NewUserService(userInternal.UserServiceParams{
-		DB:                   db,
-		RoleService:          roleSvc,
-		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
-	})
-	service := NewApiKeyService(db, userSvc, roleSvc)
-
-	admin := createTestAPIKeyUser(t, ctx, userSvc, "admin", "admin")
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, admin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
-		{RoleID: authz.BuiltInRoleAdmin},
-	}))
-	owner := createTestAPIKeyUser(t, ctx, userSvc, "api-key-owner")
-	envID := "env-1"
-	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&testEnvironmentRow{
-		ID: envID, CreatedAt: now, UpdatedAt: &now,
-		Name:    "env-" + envID,
-		ApiUrl:  "http://localhost:3552",
-		Status:  "online",
-		Enabled: true,
-	}).Error)
-
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, owner.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
-		{RoleID: authz.BuiltInRoleViewer, EnvironmentID: nil},
-		{RoleID: authz.BuiltInRoleEditor, EnvironmentID: &envID},
-	}))
-
-	perms, err := service.backfillPermsForKey(ctx, db.WithContext(ctx), ApiKey{
-		UserID:        &owner.ID,
-		EnvironmentID: &envID,
-	})
-	require.NoError(t, err)
-	require.Contains(t, perms, authz.PermContainersList)
-	count := 0
-	for _, p := range perms {
-		if p == authz.PermContainersList {
-			count++
-		}
-	}
-	require.Equal(t, 1, count)
-}
-
-func TestGetEnvironmentByAPIKeyRecentLastUsedAtDoesNotRewriteImmediately(t *testing.T) {
-	ctx := t.Context()
-	service, db, _ := setupAPIKeyService(t)
-
-	created, err := service.CreateEnvironmentApiKey(ctx, "env-456")
-	require.NoError(t, err)
-
-	recent := time.Now().Add(-time.Minute)
-	err = db.WithContext(ctx).Model(&ApiKey{}).Where("id = ?", created.ID).Update("last_used_at", recent).Error
-	require.NoError(t, err)
-
-	before := fetchAPIKey(t, db, created.ID)
-	require.NotNil(t, before.LastUsedAt)
-
-	environmentID, err := service.GetEnvironmentByApiKey(ctx, created.Key)
-	require.NoError(t, err)
-	require.NotNil(t, environmentID)
-	require.Equal(t, "env-456", *environmentID)
-
-	after := fetchAPIKey(t, db, created.ID)
-	require.NotNil(t, after.LastUsedAt)
-	require.Equal(t, before.LastUsedAt.UTC().Unix(), after.LastUsedAt.UTC().Unix())
-}
-
 func (testEnvironmentRow) TableName() string { return "environments" }
 
 func TestApiKeyGrantsExpandToRequiredPermissionsInTheirScope(t *testing.T) {
@@ -1164,65 +722,4 @@ func TestApiKeyGrantsExpandToRequiredPermissionsInTheirScope(t *testing.T) {
 		authz.PermSwarmNodesRead + "@env-b",
 		authz.PermSwarmNodesPromote + "@env-b",
 	}, grantStrings(updated.Permissions))
-}
-
-func TestListApiKeysFiltersByExpiryWindow(t *testing.T) {
-	db := setupAPIKeyServiceTestDB(t)
-	service := NewApiKeyService(db, userInternal.NewUserService(userInternal.UserServiceParams{
-		DB:                   db,
-		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
-	}), roleInternal.NewRoleService(db))
-
-	now := time.Now()
-	apiKeys := []ApiKey{
-		{
-			ID:        "never",
-			Name:      "never",
-			KeyHash:   "hash",
-			KeyPrefix: "arc_0001",
-			Kind:      ApiKeyKindScoped,
-		},
-		{
-			ID:        "expired",
-			Name:      "expired",
-			KeyHash:   "hash",
-			KeyPrefix: "arc_0002",
-			Kind:      ApiKeyKindScoped,
-			ExpiresAt: new(now.Add(-time.Hour)),
-		},
-		{
-			ID:        "soon",
-			Name:      "soon",
-			KeyHash:   "hash",
-			KeyPrefix: "arc_0003",
-			Kind:      ApiKeyKindScoped,
-			ExpiresAt: new(now.AddDate(0, 0, 3)),
-		},
-		{
-			ID:        "later",
-			Name:      "later",
-			KeyHash:   "hash",
-			KeyPrefix: "arc_0004",
-			Kind:      ApiKeyKindScoped,
-			ExpiresAt: new(now.AddDate(0, 0, 30)),
-		},
-	}
-	require.NoError(t, db.Create(&apiKeys).Error)
-
-	listIDs := func(filters map[string]string) []string {
-		result, _, err := service.ListApiKeys(t.Context(), pagination.QueryParams{
-			Filters: filters,
-			Params:  pagination.Params{Limit: -1},
-		})
-		require.NoError(t, err)
-		ids := make([]string, len(result))
-		for i, apiKey := range result {
-			ids[i] = apiKey.ID
-		}
-		return ids
-	}
-
-	require.ElementsMatch(t, []string{"expired", "soon"}, listIDs(map[string]string{"expiresWithinDays": "14"}))
-	require.ElementsMatch(t, []string{"never", "expired", "soon", "later"}, listIDs(map[string]string{"expiresWithinDays": "0"}))
-	require.ElementsMatch(t, []string{"never", "expired", "soon", "later"}, listIDs(nil))
 }

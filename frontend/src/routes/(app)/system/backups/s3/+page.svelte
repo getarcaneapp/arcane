@@ -34,7 +34,7 @@
 		placeholderData: (previous) => previous
 	}));
 	const destinations = $derived(destinationsQuery.data ?? data.destinations);
-	let selected = $state<S3Destination | null>(null);
+	let selected = $state.raw<S3Destination | null>(null);
 	let dialogOpen = $state(false);
 	let destinationSession = $state(0);
 	let saving = $state(false);

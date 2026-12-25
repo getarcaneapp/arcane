@@ -27,7 +27,8 @@
 	let {
 		formInputs = $bindable(),
 		mixed
-	}: { formInputs: LifecycleSecurityFormInputs; mixed: (key: SettingKey) => MixedSettingValue[] | undefined } = $props();
+	}: { formInputs: LifecycleSecurityFormInputs; mixed: (key: SettingKey) => MixedSettingValue[] | undefined } =
+		$props();
 </script>
 
 <SettingsSection title={m.security_lifecycle_hooks_heading()}>

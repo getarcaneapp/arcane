@@ -26,6 +26,7 @@ import (
 	"uuid"
 
 	"github.com/italypaleale/francis/actor"
+	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -515,25 +516,44 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 		source += "/"
 	}
 	command = append(command, "--", source)
-	output, err := e.run(ctx, dockerClient, repository, password, command)
+	ctx, unlock, err := e.lockRepository(ctx, repository.ID, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Rustic snapshot: %w", err)
+	}
+	defer unlock()
+	var (
+		group              errgroup.Group
+		output, longOutput string
+	)
+	group.Go(func() error {
+		var runErr error
+		if output, runErr = e.runContainer(ctx, dockerClient, repository, password, command); runErr != nil {
+			return fmt.Errorf("failed to list Rustic snapshot: %w", runErr)
+		}
+		return nil
+	})
+	if !recursive {
+		// Rustic's JSON listing omits node types; the stable long listing restores them.
+		longCommand := slices.Clone(command)
+		longCommand[1] = "--long"
+		group.Go(func() error {
+			var runErr error
+			if longOutput, runErr = e.runContainer(ctx, dockerClient, repository, password, longCommand); runErr != nil {
+				return fmt.Errorf("failed to list Rustic snapshot metadata: %w", runErr)
+			}
+			return nil
+		})
+	}
+	if waitErr := group.Wait(); waitErr != nil {
+		return nil, waitErr
 	}
 	var files []string
 	if unmarshalErr := json.Unmarshal([]byte(output), &files); unmarshalErr != nil {
 		return nil, fmt.Errorf("failed to decode Rustic file list: %w", unmarshalErr)
 	}
-	if !recursive && len(files) > 0 {
-		// Rustic's JSON listing omits node types; the stable long listing restores them.
-		longCommand := slices.Clone(command)
-		longCommand[1] = "--long"
-		longOutput, runErr := e.run(ctx, dockerClient, repository, password, longCommand)
-		if runErr != nil {
-			return nil, fmt.Errorf("failed to list Rustic snapshot metadata: %w", runErr)
-		}
-		files, runErr = markSnapshotDirectories(files, longOutput)
-		if runErr != nil {
-			return nil, runErr
+	if !recursive {
+		if files, err = markSnapshotDirectories(files, longOutput); err != nil {
+			return nil, err
 		}
 	}
 	return qualifySnapshotListing(files, cleanedPath), nil

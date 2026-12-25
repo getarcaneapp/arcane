@@ -36,7 +36,10 @@
 				isSubmitting = value;
 			},
 			async onSuccess(data) {
-				toast.success(m.containers_kill_success({ name: containerName }), activityToastOptions(extractActivityId(data)));
+				toast.success(
+					m.containers_kill_success({ name: containerName }),
+					activityToastOptions(extractActivityId(data))
+				);
 				open = false;
 				await onComplete?.();
 			}
@@ -52,7 +55,7 @@
 	title={m.containers_kill_title({ name: containerName })}
 	description={m.containers_kill_description()}
 >
-	<div class="space-y-2 px-6 py-4">
+	<div class="space-y-2 py-4">
 		<Label for="kill-signal">{m.containers_kill_signal_label()}</Label>
 		<Select.Root type="single" bind:value={signal}>
 			<Select.Trigger id="kill-signal" class="w-full">
@@ -67,22 +70,14 @@
 	</div>
 
 	{#snippet footer()}
-		<div class="flex w-full flex-col gap-2 px-6 pb-6 sm:flex-row sm:justify-end">
-			<ArcaneButton
-				action="base"
-				tone="outline"
-				customLabel={m.common_cancel()}
-				onclick={() => (open = false)}
-				disabled={isSubmitting}
-			/>
-			<ArcaneButton
-				action="base"
-				tone="outline-destructive"
-				customLabel={m.containers_kill_confirm()}
-				onclick={handleConfirm}
-				loading={isSubmitting}
-				disabled={isSubmitting}
-			/>
-		</div>
+		<ArcaneButton action="cancel" onclick={() => (open = false)} disabled={isSubmitting} />
+		<ArcaneButton
+			action="base"
+			tone="outline-destructive"
+			customLabel={m.containers_kill_confirm()}
+			onclick={handleConfirm}
+			loading={isSubmitting}
+			disabled={isSubmitting}
+		/>
 	{/snippet}
 </ResponsiveDialog.Root>

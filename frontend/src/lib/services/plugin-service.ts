@@ -22,16 +22,18 @@ class PluginService extends BaseAPIService {
 		);
 	}
 
-	install(plugin: PluginInfo, allowRoles: boolean, backgroundPermissions?: string[]) {
+	install(
+		plugin: PluginInfo,
+		grants: { allowRoles: boolean; publicRoutes: string[]; backgroundPermissions?: string[] }
+	) {
 		return this.handleResponse<EnvironmentSyncStatus[]>(
 			this.api.post(`/plugins/store/${encodeURIComponent(plugin.id)}/install`, {
 				permissions: plugin.permissions,
 				version: plugin.version,
 				sha256: plugin.sha256,
 				registryUrl: plugin.registryUrl,
-				allowRoles,
-				sync: plugin.distributed && plugin.enabled && !plugin.sha256,
-				backgroundPermissions
+				...grants,
+				sync: plugin.distributed && plugin.enabled && !plugin.sha256
 			})
 		);
 	}
@@ -54,7 +56,11 @@ class PluginService extends BaseAPIService {
 
 	call(scope: string, id: string, method: string, params: Record<string, unknown>, config?: APIRequestConfig) {
 		return this.handleResponse<Record<string, unknown>>(
-			this.api.post(`/agents/${scope}/plugins/${encodeURIComponent(id)}/api/${encodeURIComponent(method)}`, params, config)
+			this.api.post(
+				`/agents/${scope}/plugins/${encodeURIComponent(id)}/api/${encodeURIComponent(method)}`,
+				params,
+				config
+			)
 		);
 	}
 }

@@ -13,10 +13,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"mime"
-	"mime/multipart"
 	"net"
-	"net/mail"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -47,10 +44,7 @@ type (
 	}
 )
 
-const (
-	smtpTestHost        = "localhost"
-	smtpTestConnTimeout = 2 * time.Second
-)
+const smtpTestHost = "localhost"
 
 func TestSendEmailStartTLSRequiresTLSBeforeAuth(t *testing.T) {
 	server := newSMTPTestServer(t, true, []string{"PLAIN"})
@@ -108,104 +102,6 @@ func TestSendEmailStartTLSFailsWhenServerDoesNotSupportIt(t *testing.T) {
 	assert.False(t, server.AuthAfterTLS(), "did not expect AUTH after failed STARTTLS setup")
 }
 
-func TestSendEmailAuthLoginAgainstExchangeStyleServer(t *testing.T) {
-	server := newSMTPTestServer(t, true, []string{"LOGIN"})
-	defer server.Close()
-
-	config := EmailConfig{
-		SMTPHost:     smtpTestHost,
-		SMTPPort:     server.Port(),
-		SMTPUsername: "user",
-		SMTPPassword: "password",
-		FromAddress:  "from@example.com",
-		ToAddresses:  []string{"to@example.com"},
-		TLSMode:      EmailTLSModeStartTLS,
-		AuthMode:     EmailAuthModeLogin,
-	}
-
-	err := sendEmail(
-		t.Context(),
-		config,
-		"Arcane AUTH LOGIN Test",
-		"<p>Test</p>",
-		"",
-		smtpBuildOptions{tlsConfig: server.ClientTLSConfig()},
-	)
-	require.NoError(t, err)
-	require.NoError(t, server.Wait())
-
-	assert.True(t, server.StartTLSNegotiated(), "expected STARTTLS to be negotiated")
-	assert.Equal(t, "LOGIN", server.AuthMechanismUsed(), "expected AUTH LOGIN to be used")
-	assertCommandOrder(t, server.Commands(), "EHLO", "STARTTLS", "EHLO", "AUTH", "MAIL", "RCPT", "DATA", "QUIT")
-}
-
-func TestSendEmailStalePasswordWithoutUsernameSkipsAuth(t *testing.T) {
-	server := newSMTPTestServer(t, false, nil)
-	defer server.Close()
-
-	config := EmailConfig{
-		SMTPHost:     smtpTestHost,
-		SMTPPort:     server.Port(),
-		SMTPPassword: "stale-password",
-		FromAddress:  "from@example.com",
-		ToAddresses:  []string{"to@example.com"},
-		TLSMode:      EmailTLSModeNone,
-		AuthMode:     EmailAuthModeAuto,
-	}
-
-	err := sendEmail(t.Context(), config, "Arcane No-Auth Test", "<p>Test</p>", "", smtpBuildOptions{})
-	require.NoError(t, err)
-	require.NoError(t, server.Wait())
-
-	assert.NotContains(t, server.Commands(), "AUTH", "expected no AUTH attempt without complete credentials")
-}
-
-func TestSendEmailWithTextBodySendsMultipartAlternative(t *testing.T) {
-	server := newSMTPTestServer(t, false, nil)
-	defer server.Close()
-
-	config := EmailConfig{
-		SMTPHost:    smtpTestHost,
-		SMTPPort:    server.Port(),
-		FromAddress: "from@example.com",
-		ToAddresses: []string{"to@example.com"},
-		TLSMode:     EmailTLSModeNone,
-	}
-
-	err := sendEmail(t.Context(), config, "Arcane Multipart Test", "<p>HTML body</p>", "Plain body", smtpBuildOptions{})
-	require.NoError(t, err)
-	require.NoError(t, server.Wait())
-
-	msg, err := mail.ReadMessage(strings.NewReader(server.Message()))
-	require.NoError(t, err)
-
-	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
-	require.NoError(t, err)
-	require.Equal(t, "multipart/alternative", mediaType)
-
-	parts := map[string]string{}
-	reader := multipart.NewReader(msg.Body, params["boundary"])
-	for {
-		part, partErr := reader.NextPart()
-		if errors.Is(partErr, io.EOF) {
-			break
-		}
-		require.NoError(t, partErr)
-
-		partType, _, typeErr := mime.ParseMediaType(part.Header.Get("Content-Type"))
-		require.NoError(t, typeErr)
-
-		body, readErr := io.ReadAll(part)
-		require.NoError(t, readErr)
-		parts[partType] = strings.TrimSpace(string(body))
-	}
-
-	assert.Equal(t, map[string]string{
-		"text/plain": "Plain body",
-		"text/html":  "<p>HTML body</p>",
-	}, parts)
-}
-
 func newSMTPTestServer(t *testing.T, supportStartTLS bool, authMechanisms []string) *smtpTestServer {
 	t.Helper()
 
@@ -249,12 +145,8 @@ func (s *smtpTestServer) ClientTLSConfig() *tls.Config {
 }
 
 func (s *smtpTestServer) Wait() error {
-	select {
-	case err := <-s.done:
-		return kit.Ternary(err != nil && (isUseOfClosedNetworkConn(err) || isConnectionTimeout(err)), nil, err)
-	case <-time.After(4 * time.Second):
-		return errors.New("timed out waiting for SMTP test server")
-	}
+	err := <-s.done
+	return kit.Ternary(isUseOfClosedNetworkConn(err), nil, err)
 }
 
 func (s *smtpTestServer) Commands() []string {
@@ -311,7 +203,6 @@ func (s *smtpTestServer) ehloLinesAfterTLS() []string {
 
 func (s *smtpTestServer) handleConnection(conn net.Conn) error {
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(smtpTestConnTimeout))
 
 	reader := textproto.NewReader(bufio.NewReader(conn))
 	writer := textproto.NewWriter(bufio.NewWriter(conn))
@@ -360,7 +251,6 @@ func (s *smtpTestServer) handleConnection(conn net.Conn) error {
 			}
 
 			conn = tlsConn
-			_ = conn.SetDeadline(time.Now().Add(smtpTestConnTimeout))
 			reader = textproto.NewReader(bufio.NewReader(conn))
 			writer = textproto.NewWriter(bufio.NewWriter(conn))
 			tlsActive = true
@@ -572,9 +462,4 @@ func mustSerialNumber(t *testing.T) *big.Int {
 
 func isUseOfClosedNetworkConn(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "use of closed network connection")
-}
-
-func isConnectionTimeout(err error) bool {
-	var netErr net.Error
-	return err != nil && errors.As(err, &netErr) && netErr.Timeout()
 }

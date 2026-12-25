@@ -43,6 +43,7 @@
 	}: Props = $props();
 
 	const visibleSegments = $derived(segments.filter((segment) => segment.value > 0));
+	const hasColoredSegment = $derived(visibleSegments.some((segment) => segment.tone !== 'muted'));
 </script>
 
 {#snippet labelContent()}
@@ -91,10 +92,13 @@
 				<span class="text-3xl font-semibold tabular-nums">{value}</span>
 			{/if}
 		</div>
-		<div class="flex h-1 w-24 gap-0.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-			{#if !loading}
-				{#each visibleSegments as segment, index (index)}
-					<span class={['h-full grow-(--segment)', segmentToneClass[segment.tone]]} style:--segment={segment.value}></span>
+		<div class="flex h-1 w-24 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+			{#if !loading && hasColoredSegment}
+				{#each visibleSegments as segment (segment.tone)}
+					<span
+						class={['h-full grow-(--segment)', segmentToneClass[segment.tone]]}
+						style:--segment={segment.value}
+					></span>
 				{/each}
 			{/if}
 		</div>

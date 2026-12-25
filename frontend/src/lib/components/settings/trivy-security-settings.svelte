@@ -139,7 +139,9 @@
 		reportNetworkError(networksQuery.error);
 		return cache.subscribe((event) => {
 			if (event.type !== 'updated' && event.type !== 'observerResultsUpdated') return;
-			if (event.query === cache.find({ queryKey: queryKeys.networks.list(environmentId, networkRequest), exact: true })) {
+			if (
+				event.query === cache.find({ queryKey: queryKeys.networks.list(environmentId, networkRequest), exact: true })
+			) {
 				reportNetworkError(event.query.state.error);
 			}
 		});
@@ -484,7 +486,13 @@
 				summary: status('trivyResourceLimitsEnabled')
 			},
 			...(updateGate
-				? [{ title: m.scan_images_before_updating(), content: updateGate, summary: status('vulnerabilityUpdateGateEnabled') }]
+				? [
+						{
+							title: m.scan_images_before_updating(),
+							content: updateGate,
+							summary: status('vulnerabilityUpdateGateEnabled')
+						}
+					]
 				: [])
 		]}
 	/>

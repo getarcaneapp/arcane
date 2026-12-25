@@ -30,7 +30,7 @@
 	} = $props();
 
 	let nameOverride = $state<string | null>(null);
-	let overrides = $state<Record<string, boolean>>({});
+	let overrides = $state.raw<Record<string, boolean>>({});
 	let start = $state(false);
 	let shareExternalVolumes = $state(false);
 	let restoring = $state(false);
@@ -44,7 +44,8 @@
 	const sharesExternalVolumes = $derived(
 		(backup?.volumes ?? []).some(
 			(volume) =>
-				volume.kind === 'bind' || (volume.kind === 'external' && !selectedVolumes.some((selected) => selected.key === volume.key))
+				volume.kind === 'bind' ||
+				(volume.kind === 'external' && !selectedVolumes.some((selected) => selected.key === volume.key))
 		)
 	);
 
@@ -86,7 +87,9 @@
 			onSuccess: async (project) => {
 				reset();
 				toast.success(m.project_restored_from_backup({ name: project.name }), activityToastOptions(project.activityId));
-				await goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, { projectId: project.id }));
+				await goto(
+					resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, { projectId: project.id })
+				);
 			}
 		});
 	}

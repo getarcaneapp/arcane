@@ -1,7 +1,7 @@
-import { browser } from '$app/env';
+import { resolve } from '$app/paths';
 import { error as httpError, redirect } from '@sveltejs/kit';
 
-import { passkeyLoginAvailabilityQuery } from '#lib/query/auth.js';
+import { passkeyService } from '#lib/services/passkey-service.js';
 import { isInAppPath } from '#lib/utils/auth.js';
 import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -13,6 +13,7 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 		httpError(404);
 	}
 
+	const passkeyAvailabilityRequest = tryCatch(passkeyService.getLoginAvailability());
 	const data = await parent();
 
 	// Only an explicit `redirect` param produces a target here. The account-level
@@ -23,24 +24,22 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 	const redirectTo = isInAppPath(rawRedirect) ? rawRedirect : null;
 
 	if (data.user) {
-		throw redirect(302, redirectTo ?? getEffectiveLandingPage());
+		redirect(302, redirectTo ?? getEffectiveLandingPage());
 	}
 
-	const passkeyAvailability = await tryCatch(
-		data.queryClient.query({ ...passkeyLoginAvailabilityQuery(), staleTime: 0, retry: false })
-	).then((result) => (result.error ? null : result.data));
-
 	const error = url.searchParams.get('error');
-	const storedErrorMessage = browser ? sessionStorage.getItem('oidc_login_error') : null;
-	if (storedErrorMessage) sessionStorage.removeItem('oidc_login_error');
+	const autoRedirect = data.settings?.oidcEnabled === true && data.settings.oidcAutoRedirectToProvider === true;
+	if (autoRedirect && !error && params.mode !== 'backup') {
+		const query = redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : '';
+		redirect(302, `${resolve('/(auth)/oidc/login')}${query}`);
+	}
+
+	const passkeyAvailability = (await passkeyAvailabilityRequest).data;
+
 	const errorMessage =
-		url.searchParams.get('message') ||
-		url.searchParams.get('error_message') ||
-		url.searchParams.get('errorMessage') ||
-		storedErrorMessage;
+		url.searchParams.get('message') || url.searchParams.get('error_message') || url.searchParams.get('errorMessage');
 
 	return {
-		isBackupLogin: params.mode === 'backup',
 		passkeyLoginAvailable: passkeyAvailability?.available === true,
 		settings: data.settings,
 		redirectTo,

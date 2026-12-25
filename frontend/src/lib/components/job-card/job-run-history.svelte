@@ -2,6 +2,7 @@
 	import { createQuery, createMutation } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -111,7 +112,8 @@
 				visible:
 					hasPermission('jobs:retry', environmentId) &&
 					['failed', 'partial', 'needs_attention'].includes(selectedRun?.status ?? ''),
-				variant: 'default' as const,
+				action: 'refresh' as const,
+				tone: 'outline-primary' as const,
 				label: m.jobs_retry_run()
 			},
 			{
@@ -121,7 +123,8 @@
 					selectedRun?.status === 'queued' &&
 					selectedRun.attemptCount === 0 &&
 					!selectedRun.remoteDeliveryAttempted,
-				variant: 'outline' as const,
+				action: 'cancel' as const,
+				tone: 'outline' as const,
 				label: m.jobs_cancel_run()
 			}
 		].filter((item) => item.visible)
@@ -134,9 +137,11 @@
 </script>
 
 {#snippet outcomeMessage(message: string | undefined)}
-	{#if message}<p class="break-words whitespace-pre-wrap text-muted-foreground">
+	{#if message}
+		<p class="break-words whitespace-pre-wrap text-muted-foreground">
 			{message}
-		</p>{/if}
+		</p>
+	{/if}
 {/snippet}
 
 {#snippet outcomeActivity(
@@ -144,9 +149,11 @@
 	label = m.jobs_activity_output(),
 	activityEnvironmentId = environmentId
 )}
-	{#if activityId}<Button variant="link" size="inline" onclick={() => openActivity(activityId, activityEnvironmentId)}>
+	{#if activityId}
+		<Button variant="link" size="inline" onclick={() => openActivity(activityId, activityEnvironmentId)}>
 			{label}
-		</Button>{/if}
+		</Button>
+	{/if}
 {/snippet}
 
 <div class="@container">
@@ -182,19 +189,27 @@
 			</div>
 			{#if hasPrev || hasNext}
 				<div class="flex justify-between gap-2">
-					<Button variant="outline" size="sm" disabled={!hasPrev || runs.isFetching} onclick={() => changePage(-1)}>
-						{m.jobs_run_previous()}
-					</Button>
-					<Button variant="outline" size="sm" disabled={!hasNext || runs.isFetching} onclick={() => changePage(1)}>
-						{m.jobs_run_next()}
-					</Button>
+					<ArcaneButton
+						action="base"
+						customLabel={m.jobs_run_previous()}
+						disabled={!hasPrev || runs.isFetching}
+						onclick={() => changePage(-1)}
+					/>
+					<ArcaneButton
+						action="base"
+						customLabel={m.jobs_run_next()}
+						disabled={!hasNext || runs.isFetching}
+						onclick={() => changePage(1)}
+					/>
 				</div>
 			{/if}
 		</div>
 		<div class="order-first flex min-w-0 flex-col gap-4 @3xl:sticky @3xl:top-4 @3xl:order-none @3xl:self-start">
-			{#if detail.error}<p class="text-sm text-destructive">
+			{#if detail.error}
+				<p class="text-sm text-destructive">
 					{extractApiErrorMessage(detail.error)}
-				</p>{/if}
+				</p>
+			{/if}
 			{#if selectedRun}
 				{const run = $derived(selectedRun)}
 				<div class="space-y-3 rounded-lg border border-border/60 p-4 text-sm">
@@ -202,16 +217,18 @@
 						<Badge variant={jobStatusTone(run.status)}>{jobStatusLabel(run.status)}</Badge>
 						<span class="font-mono text-xs break-all text-muted-foreground">{run.id}</span>
 					</div>
-					{#each metadata as item (item.id)}<p class={item.class}>
-							{item.label ? `${item.label}: ` : ''}{item.value}
-						</p>{/each}
+					{#each metadata as item (item.id)}
+						<p class={item.class}>{item.label ? `${item.label}: ` : ''}{item.value}</p>
+					{/each}
 					<div class="flex flex-wrap gap-4">
-						{@render outcomeActivity(run.activityId, m.jobs_activity_summary(), run.activityEnvironmentId ?? environmentId)}
+						{@render outcomeActivity(
+							run.activityId,
+							m.jobs_activity_summary(),
+							run.activityEnvironmentId ?? environmentId
+						)}
 						{@render outcomeActivity(run.outcome.activityId)}
 					</div>
-					<h4 class="font-medium">
-						{m.jobs_run_attempts()}: {run.attemptCount}
-					</h4>
+					<h4 class="font-medium">{m.jobs_run_attempts()}: {run.attemptCount}</h4>
 					{#each run.attempts ?? [] as attempt (attempt.number)}
 						<div class="space-y-1 rounded-lg border border-border/60 p-2">
 							<p>
@@ -228,15 +245,19 @@
 									<div class="flex flex-wrap items-center justify-between gap-2">
 										<span>{jobStepLabel(step.name)}</span>
 										<span class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-											{#if step.total}{m.jobs_step_progress({
+											{#if step.total}
+												{m.jobs_step_progress({
 													completed: step.completed ?? 0,
 													total: step.total
-												})}{/if}
-											{#if step.failed}<span class="text-destructive">
+												})}
+											{/if}
+											{#if step.failed}
+												<span class="text-destructive">
 													{m.jobs_step_failed({
 														count: step.failed
 													})}
-												</span>{/if}
+												</span>
+											{/if}
 											<Badge variant={jobStatusTone(step.status)} size="sm">{jobStatusLabel(step.status)}</Badge>
 										</span>
 									</div>
@@ -249,32 +270,32 @@
 						<h4 class="font-medium">{m.jobs_run_targets()}</h4>
 						{#each targets as target (target.id)}
 							<div class="space-y-1 rounded-lg border border-border/60 p-2">
-								<p class="break-all">
-									{target.id} · {jobStatusLabel(target.status)}
-								</p>
+								<p class="break-all">{target.id} · {jobStatusLabel(target.status)}</p>
 								{@render outcomeMessage(target.message)}
 								{@render outcomeActivity(target.activityId)}
 							</div>
 						{/each}
 					{/if}
-					{#if action.error}<p class="text-destructive">
+					{#if action.error}
+						<p class="text-destructive">
 							{extractApiErrorMessage(action.error)}
-						</p>{/if}
+						</p>
+					{/if}
 					{#if availableActions.length > 0}
 						<div class="flex flex-wrap gap-2">
 							{#each availableActions as item (item.id)}
-								<Button
-									variant={item.variant}
-									size="sm"
+								<ArcaneButton
+									action={item.action}
+									tone={item.tone}
+									customLabel={item.label}
 									disabled={action.isPending}
 									onclick={() =>
 										action.mutate({
 											runId: run.id,
 											action: item.id
-										})}
-								>
-									{item.label}
-								</Button>
+										})
+									}
+								/>
 							{/each}
 						</div>
 					{/if}

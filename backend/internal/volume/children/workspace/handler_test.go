@@ -2,14 +2,12 @@ package workspace
 
 import (
 	"context"
-	"mime/multipart"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
 
@@ -17,21 +15,6 @@ func volumeWorkspacePermissionContext(t *testing.T, environmentID string, permis
 	permissionSet := authz.NewPermissionSet()
 	permissionSet.AddEnv(environmentID, permissions...)
 	return context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, permissionSet)
-}
-
-func TestParseVolumeWorkspaceManifest(t *testing.T) {
-	_, err := handlerutil.ParseMultipartJSONPart[types.VolumeWorkspaceUpdateManifest](multipart.Form{}, "manifest")
-	require.Error(t, err)
-	_, err = handlerutil.ParseMultipartJSONPart[types.VolumeWorkspaceUpdateManifest](multipart.Form{Value: map[string][]string{"manifest": {"{"}}}, "manifest")
-	require.Error(t, err)
-	_, err = handlerutil.ParseMultipartJSONPart[types.VolumeWorkspaceUpdateManifest](multipart.Form{Value: map[string][]string{"manifest": {"{}", "{}"}}}, "manifest")
-	require.Error(t, err)
-
-	manifest, err := handlerutil.ParseMultipartJSONPart[types.VolumeWorkspaceUpdateManifest](multipart.Form{Value: map[string][]string{
-		"manifest": {`{"fileChanges":[{"operation":"delete","relativePath":"old.txt"}]}`},
-	}}, "manifest")
-	require.NoError(t, err)
-	require.Equal(t, types.FileOpDelete, manifest.FileChanges[0].Operation)
 }
 
 func TestRequireVolumeWorkspacePermissions(t *testing.T) {

@@ -19,7 +19,12 @@
 	} = $props();
 </script>
 
-<div class={cn('flex min-h-6 min-w-0 text-sm', layout === 'stacked' ? 'flex-col items-stretch gap-1' : 'items-start gap-3')}>
+<div
+	class={cn(
+		'flex min-h-6 min-w-0 text-sm',
+		layout === 'stacked' ? 'flex-col items-stretch gap-1' : 'items-start gap-3'
+	)}
+>
 	<dt
 		class={cn(
 			'flex h-6 shrink-0 items-center gap-1.5 text-xs-plus leading-5 text-muted-foreground',

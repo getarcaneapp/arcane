@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/moby/moby/api/types/mount"
+	mobyMount "github.com/moby/moby/api/types/mount"
 
 	"getarcane.dev/arcane/v3/pkg/volumes"
 )
@@ -13,8 +13,8 @@ import (
 // container to the C: drive of a Windows container: the mount targets, and the
 // command arguments and environment values that lie under one of them. Snapshot
 // paths such as "<id>:/dir" or "--as-path /" are not container paths and are kept.
-func windowsContainerPaths(command, env []string, mounts []mount.Mount) ([]string, []string, []mount.Mount) {
-	translated := make([]mount.Mount, len(mounts))
+func windowsContainerPaths(command, env []string, mounts []mobyMount.Mount) ([]string, []string, []mobyMount.Mount) {
+	translated := make([]mobyMount.Mount, len(mounts))
 	targets := make([]string, 0, len(mounts))
 	for i, m := range mounts {
 		if !strings.HasPrefix(m.Target, "/") {
@@ -22,7 +22,7 @@ func windowsContainerPaths(command, env []string, mounts []mount.Mount) ([]strin
 			continue
 		}
 		targets = append(targets, m.Target)
-		translated[i] = mount.Mount{
+		translated[i] = mobyMount.Mount{
 			Type:           m.Type,
 			Source:         m.Source,
 			Target:         volumes.WindowsContainerPath(m.Target),

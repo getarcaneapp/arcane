@@ -30,7 +30,12 @@
 		attention: { count: number; critical: number; loading: boolean };
 		updates: { pending: number; upToDate: number; checking: boolean };
 		risk: { score: number | null; delta?: number; knownExploited: number; loading: boolean };
-		reclaimable: { bytes: number | null; environments: number; loading: boolean; failedEnvironments?: EnvironmentFailure[] };
+		reclaimable: {
+			bytes: number | null;
+			environments: number;
+			loading: boolean;
+			failedEnvironments?: EnvironmentFailure[];
+		};
 	} = $props();
 
 	const updatesContext = $derived.by(() => {

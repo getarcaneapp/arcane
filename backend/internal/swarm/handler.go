@@ -279,7 +279,7 @@ func mapSwarmServiceError(err error, fallback string) error {
 	if errdefs.IsNotFound(err) || errors.Is(err, common.ErrNotFound) {
 		return huma.Error404NotFound(err.Error())
 	}
-	if errdefs.IsInvalidArgument(err) {
+	if errdefs.IsInvalidArgument(err) || errdefs.IsNotImplemented(err) {
 		return huma.Error400BadRequest(err.Error())
 	}
 	if errdefs.IsConflict(err) || errors.Is(err, common.ErrConflict) {

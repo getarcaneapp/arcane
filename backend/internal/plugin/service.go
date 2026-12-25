@@ -185,7 +185,12 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 						slog.WarnContext(ctx, "Cannot remove plugin files for other platforms", "pluginId", id, "error", trimErr)
 					}
 				}
-				s.plugins[id], loadErr = s.load(b, settings)
+				//exhaustruct:enforce
+				s.plugins[id], loadErr = s.load(bundle{
+					files:      b.files,
+					fullDigest: digest,
+					manifest:   b.manifest,
+				}, settings)
 			}
 			if loadErr == nil {
 				if _, ok := configured[id]; ok {
@@ -226,17 +231,18 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	if err := m.checkGrants(settings); err != nil {
 		return installed{}, err
 	}
+	digest := b.digest()
 	prior := s.lookup(m.ID)
 	worker := prior.worker
 	// Running workers, jobs and event subscriptions keep the settings they started with.
-	if worker == nil || worker.current.Load() == nil || prior.digest != b.digest() || !prior.runsWith(settings) {
+	if worker == nil || worker.current.Load() == nil || prior.digest != digest || !prior.runsWith(settings) {
 		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{
 		//exhaustruct:enforce
 		info:       info,
 		html:       string(b.files[m.Frontend.Entry]),
-		digest:     b.digest(),
+		digest:     digest,
 		worker:     worker,
 		config:     settings.Config,
 		rbac:       m.RBAC,
@@ -259,9 +265,13 @@ func (p installed) liveInfo() types.PluginInfo {
 		RegistryURL:           p.info.RegistryURL,
 		Activities:            p.info.Activities,
 		Hooks:                 p.info.Hooks,
+		HookOptions:           p.info.HookOptions,
 		Form:                  p.info.Form,
 		SHA256:                p.info.SHA256,
 		RoleNames:             p.info.RoleNames,
+		PublicRoutes:          p.info.PublicRoutes,
+		ApprovedRoutes:        p.info.ApprovedRoutes,
+		HTTP:                  p.info.HTTP,
 		BackgroundChoices:     p.info.BackgroundChoices,
 		ID:                    p.info.ID,
 		Name:                  p.info.Name,
@@ -312,6 +322,7 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 		BackgroundPermissions: settings.BackgroundPermissions,
 		UnsupportedPlatform:   unsupportedPlatform,
 		Hooks:                 m.Hooks,
+		HookOptions:           m.HookOptions,
 		Activities:            m.Activities,
 		Worker:                m.Worker,
 		RegistryURL:           registryURL,
@@ -330,6 +341,9 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 		Frontend:              m.Frontend.Entry != "" || m.Frontend.Form != nil,
 		Distributed:           settings.Distribute,
 		RoleNames:             roleNames,
+		PublicRoutes:          m.PublicRoutes,
+		ApprovedRoutes:        settings.PublicRoutes,
+		HTTP:                  m.HTTP,
 		BackgroundChoices:     choices,
 	}
 }

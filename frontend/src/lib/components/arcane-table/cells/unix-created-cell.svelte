@@ -6,4 +6,6 @@
 	const seconds = $derived(Number(value || 0));
 </script>
 
-{Number.isFinite(seconds) ? formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Math.trunc(seconds * 1000))) : ''}
+{Number.isFinite(seconds)
+	? formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Math.trunc(seconds * 1000)))
+	: ''}

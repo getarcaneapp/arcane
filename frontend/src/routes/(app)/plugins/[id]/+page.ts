@@ -19,7 +19,9 @@ export const load: PageLoad = async ({ parent, params, url }) => {
 	const environments = environmentStore.filter.length ? environmentStore.shown : environmentStore.enabled;
 	const { byEnvironment, failedEnvironments } = await queryClient
 		.query(
-			pluginListQuery(environments.filter(({ id }) => (!requested || id === requested) && hasPermission('plugins:read', id)))
+			pluginListQuery(
+				environments.filter(({ id }) => (!requested || id === requested) && hasPermission('plugins:read', id))
+			)
 		)
 		.catch((err: unknown) => throwPageLoadError(err, m.failed_to_load_plugins()));
 	const copies = byEnvironment.flatMap(({ environment, data }) =>

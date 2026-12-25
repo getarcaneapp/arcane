@@ -160,9 +160,9 @@
 					bind:value={volumeMode}
 					disabled={isPruning}
 					warningTitle={m.prune_volumes_warning_title()}
-					warningDescription={volumeMode === 'all'
-						? m.prune_volumes_warning_description_all()
-						: m.prune_volumes_warning_description()}
+					warningDescription={
+						volumeMode === 'all' ? m.prune_volumes_warning_description_all() : m.prune_volumes_warning_description()
+					}
 					aria-describedby={describedBy}
 				/>
 			{/snippet}

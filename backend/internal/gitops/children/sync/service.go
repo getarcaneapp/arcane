@@ -191,6 +191,9 @@ func (s *Service) Pull(ctx, stageCtx context.Context, req PullRequest) (PullResu
 		req.Result.Message = "No repository changes to pull"
 		return PullResult{Result: req.Result}, nil
 	}
+	if err := s.projectService.DropRemovedSyncEnv(ctx, req.Sync); err != nil {
+		return PullResult{Result: req.Result}, s.failSync(ctx, req.Result, req.Sync, req.Actor, "Failed to drop removed sync variables", err)
+	}
 	run, _ := jobcontext.Run(ctx)
 	source := &preparedSyncSource{
 		commitHash: req.Commit,
@@ -572,6 +575,10 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.G
 		return source, s.failSync(ctx, result, sync, actor, "Failed to read compose override file", err)
 	}
 
+	if err = s.projectService.DropRemovedSyncEnv(ctx, sync); err != nil {
+		return source, s.failSync(ctx, result, sync, actor, "Failed to drop removed sync variables", err)
+	}
+
 	// A non-nil empty value means the variables were cleared; it still replaces the git layer so their old values go.
 	if sync.EnvContent != nil {
 		merged, mergeErr := projects.BuildEffectiveEnvContent(kit.FromPtr(source.envContent), *sync.EnvContent, nil)
@@ -628,7 +635,7 @@ func (s *Service) syncComposeFile(
 			bindingErr := common.Classify(common.ErrGitOpsSyncProjectBindingBroken, fmt.Errorf("GitOps sync project binding broken: sync %s references missing project %s", sync.ID, projectID))
 			return nil, false, s.failSync(ctx, result, sync, actor, "GitOps project binding broken", bindingErr)
 		}
-		_, changed, err := s.projectService.ApplyGitSyncProjectFiles(ctx, project.ID, source.composeContent, source.envContent, source.overrideContent, source.overrideFileName, actor)
+		_, changed, err := s.projectService.ApplyGitSyncProjectFiles(ctx, project.ID, source.composeContent, source.envContent, source.overrideContent, source.overrideFileName, sync, actor)
 		if err != nil {
 			return nil, false, s.failSync(ctx, result, sync, actor, "Failed to update project files", err)
 		}
@@ -654,7 +661,7 @@ func (s *Service) syncComposeFile(
 	if err != nil {
 		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to create project", err)
 	}
-	if _, _, err = s.projectService.ApplyGitSyncProjectFiles(ctx, project.ID, source.composeContent, source.envContent, source.overrideContent, source.overrideFileName, actor); err != nil {
+	if _, _, err = s.projectService.ApplyGitSyncProjectFiles(ctx, project.ID, source.composeContent, source.envContent, source.overrideContent, source.overrideFileName, sync, actor); err != nil {
 		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to sync project env files", err)
 	}
 	slog.InfoContext(ctx, "Created project for GitOps sync", "projectName", sync.ProjectName, "projectId", project.ID)
@@ -916,6 +923,9 @@ func (s *Service) syncProjectDirectory(
 	}
 
 	if stage.project == nil {
+		if recordErr := s.projectService.RecordAppliedSyncEnv(ctx, sync); recordErr != nil {
+			return nil, nil, false, false, recordErr
+		}
 		project, createErr := s.createDirectorySyncProject(ctx, sync, stage, actor)
 		if createErr != nil {
 			return nil, nil, false, false, createErr
@@ -1346,6 +1356,9 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectI
 		"updated_at":        time.Now(),
 	}).Error; err != nil {
 		return nil, restore(fmt.Errorf("failed to update project metadata after directory sync: %w", err))
+	}
+	if err := s.projectService.RecordAppliedSyncEnv(ctx, sync); err != nil {
+		return nil, restore(err)
 	}
 
 	return project, nil

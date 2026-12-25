@@ -8,7 +8,6 @@
 	} from '@simplewebauthn/browser';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { onMount, untrack } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
@@ -38,9 +37,8 @@
 	let error = $state<string | null>(null);
 	let username = $state('');
 	let password = $state('');
-	let mfaChallenge = $state<MFAChallengeData | null>(null);
-	let passkeySupported = $state(false);
-	const showPasskeyLoginButton = $derived(passkeySupported && data.passkeyLoginAvailable === true);
+	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
+	const showPasskeyLoginButton = $derived(browserSupportsWebAuthn() && data.passkeyLoginAvailable === true);
 	const queryClient = useQueryClient();
 
 	const logoColor = $derived(resolveLogoColor(mode.current === 'dark'));
@@ -58,9 +56,6 @@
 
 	const localAuthEnabledBySettings = $derived(data.settings?.authLocalEnabled !== false);
 	const showLocalLoginForm = $derived(localAuthEnabledBySettings || data.settings?.ldapEnabled === true);
-
-	const oidcAutoRedirect = $derived(data.settings?.oidcAutoRedirectToProvider === true);
-	const shouldAutoRedirect = $derived(oidcAutoRedirect && oidcEnabledBySettings && !data.error && !data.isBackupLogin);
 
 	const oidcProviderName = $derived(data.settings?.oidcProviderName || '');
 	const oidcProviderLogoUrl = $derived(data.settings?.oidcProviderLogoUrl || '');
@@ -130,16 +125,6 @@
 	const isPasskeyLoading = $derived(passkeyLoginMutation.isPending);
 	const isAnyLoading = $derived(isLocalLoading || isOidcLoading || isPasskeyLoading);
 
-	onMount(() => {
-		passkeySupported = browserSupportsWebAuthn();
-	});
-
-	$effect(() => {
-		if (shouldAutoRedirect) {
-			untrack(handleOidcLogin);
-		}
-	});
-
 	function handleOidcLogin() {
 		oidcLoginMutation.mutate(undefined, {
 			onError: () => {
@@ -180,7 +165,10 @@
 	<div class="w-full max-w-sm md:max-w-3xl">
 		<Card.Root variant="glass">
 			<div
-				class={cn('pointer-events-none absolute inset-0 z-1 rounded-xl border-beam', animationsEnabled && 'animate-border-beam')}
+				class={cn(
+					'pointer-events-none border-beam absolute inset-0 z-1 rounded-xl',
+					animationsEnabled && 'animate-border-beam'
+				)}
 			></div>
 			<div class="grid md:grid-cols-2">
 				<div class="p-6 md:p-8">
@@ -375,7 +363,9 @@
 					</div>
 				</div>
 
-				<div class="relative hidden flex-col items-center justify-center gap-3 border-l border-border/60 bg-muted/20 md:flex">
+				<div
+					class="relative hidden flex-col items-center justify-center gap-3 border-l border-border/60 bg-muted/20 md:flex"
+				>
 					<img class="size-32 object-contain" src={markUrl} alt={m.layout_title()} />
 					{#if data.versionInformation?.displayVersion}
 						<span class="font-mono text-xs text-muted-foreground">{data.versionInformation.displayVersion}</span>

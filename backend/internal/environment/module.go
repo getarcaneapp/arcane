@@ -66,7 +66,7 @@ func (m *Module) Handler() *EnvironmentHandler {
 	return m.handler
 }
 
-func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppContext, localVersion func(context.Context) *types.VersionInfo) {
+func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppContext, localVersion func(context.Context, bool) *types.VersionInfo) {
 	if m == nil {
 		RegisterEnvironments(api, NewHandler(HandlerParams{}))
 		return

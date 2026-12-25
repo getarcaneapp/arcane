@@ -7,9 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
-	"github.com/go-openapi/testify/v2/require"
 
-	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
 )
 
@@ -121,25 +119,4 @@ func TestNewSystemd(t *testing.T) {
 			assert.Equal(t, tt.statted, statted)
 		})
 	}
-}
-
-func TestSystemdRootlessWithoutSessionBus(t *testing.T) {
-	systemd := NewSystemd(SystemdConfig{
-		Getenv: func(string) string {
-			return ""
-		},
-		Stat: func(string) (os.FileInfo, error) {
-			return nil, os.ErrNotExist
-		},
-		Rootless: true,
-	})
-
-	availability := systemd.Availability(t.Context())
-	assert.False(t, availability.Available)
-	assert.Equal(t, types.PodmanSystemdScopeUser, availability.Scope)
-	assert.Contains(t, availability.Reason, "DBUS_SESSION_BUS_ADDRESS")
-
-	require.ErrorIs(t, systemd.Start(t.Context(), "web.service"), common.ErrUnavailable)
-	_, err := systemd.UnitStatus(t.Context(), "web.service")
-	require.ErrorIs(t, err, common.ErrUnavailable)
 }

@@ -26,17 +26,21 @@ export const load: PageLoad = async ({ url, parent }) => {
 		sourceContainerIds = url.searchParams.get('fromContainers')?.split(',').filter(Boolean) ?? [];
 	}
 
-	const [{ defaultTemplates, templates: allTemplates, globalVariables, permissions, loadErrors }, generated, selectedTemplate] =
-		await Promise.all([
-			loadTemplateAuthoringData(parent),
-			sourceContainerIds.length ? generateFromContainers(sourceContainerIds, sourceEnvironmentId) : null,
-			templateId ? loadTemplateContent(queryClient, templateId, userHasPermission(user, 'templates:read')) : null
-		]);
+	const [
+		{ defaultTemplates, templates: allTemplates, globalVariables, permissions, loadErrors },
+		generated,
+		selectedTemplate
+	] = await Promise.all([
+		loadTemplateAuthoringData(parent),
+		sourceContainerIds.length ? generateFromContainers(sourceContainerIds, sourceEnvironmentId) : null,
+		templateId ? loadTemplateContent(queryClient, templateId, userHasPermission(user, 'templates:read')) : null
+	]);
 
 	return {
 		composeTemplates: allTemplates,
 		envTemplate: generated ? '' : selectedTemplate?.content?.envContent || '',
-		defaultTemplate: generated?.composeContent || selectedTemplate?.content?.content || defaultTemplates.composeTemplate,
+		defaultTemplate:
+			generated?.composeContent || selectedTemplate?.content?.content || defaultTemplates.composeTemplate,
 		selectedTemplate: selectedTemplate?.content?.template || null,
 		selectedTemplateError: selectedTemplate?.error ?? null,
 		selectedTemplateForbidden: selectedTemplate?.forbidden ?? false,

@@ -2,6 +2,7 @@ package restore
 
 import (
 	"archive/tar"
+	"compress/flate"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -683,12 +684,12 @@ func (s *Service) UploadAndRestore(ctx context.Context, volumeName, uploadID str
 			archive, session, release = file, consumed, cleanup
 			gzr, gzipErr := gzip.NewReader(file)
 			if gzipErr != nil {
-				return fmt.Errorf("invalid archive: %w", gzipErr)
+				return invalidArchive(gzipErr)
 			}
 			header, nextErr := tar.NewReader(gzr).Next()
 			_ = gzr.Close()
 			if nextErr != nil {
-				return fmt.Errorf("invalid archive: %w", nextErr)
+				return invalidArchive(nextErr)
 			}
 			first = header
 			return nil
@@ -727,6 +728,22 @@ func (s *Service) UploadAndRestore(ctx context.Context, volumeName, uploadID str
 	}
 
 	return nil
+}
+
+func invalidArchive(err error) error {
+	wrapped := fmt.Errorf("invalid archive: %w", err)
+	_, corrupt := errors.AsType[flate.CorruptInputError](err)
+	switch {
+	case corrupt,
+		errors.Is(err, gzip.ErrHeader),
+		errors.Is(err, gzip.ErrChecksum),
+		errors.Is(err, tar.ErrHeader),
+		errors.Is(err, tar.ErrFieldTooLong),
+		errors.Is(err, io.EOF),
+		errors.Is(err, io.ErrUnexpectedEOF):
+		return common.Classify(common.ErrValidation, wrapped)
+	}
+	return wrapped
 }
 
 func (s *Service) writeUpload(ctx context.Context, dockerClient *mobyClient.Client, job uploadWrite) (err error) {

@@ -14,7 +14,8 @@
 	title={m.top_network()}
 	emptyLabel={m.no_network_traffic()}
 	usage={(container) =>
-		(container.resourceSample?.networkRxBytesPerSecond ?? 0) + (container.resourceSample?.networkTxBytesPerSecond ?? 0)}
+		(container.resourceSample?.networkRxBytesPerSecond ?? 0) + (container.resourceSample?.networkTxBytesPerSecond ?? 0)
+	}
 >
 	{#snippet value(container)}
 		<span class="flex flex-col items-end text-sm whitespace-nowrap text-muted-foreground tabular-nums">

@@ -49,7 +49,9 @@
 	<div class="flex items-start gap-2">
 		<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
 			<span class="font-mono text-sm font-medium break-all">{getBuildTitle(build)}</span>
-			<Badge variant={getBuildStatusBadgeVariant(build.status)} size="sm">{buildHistoryStatusLabel(build.status)}</Badge>
+			<Badge variant={getBuildStatusBadgeVariant(build.status)} size="sm">
+				{buildHistoryStatusLabel(build.status)}
+			</Badge>
 		</div>
 		<ArcaneButton
 			action="base"
@@ -91,7 +93,11 @@
 				</div>
 			{:else if outputEntries.length > 0}
 				{#each outputEntries as entry, entryIndex (entry.text + entryIndex)}
-					<div class={entry.isError ? 'break-words whitespace-pre-wrap text-destructive' : 'break-words whitespace-pre-wrap'}>
+					<div
+						class={
+							entry.isError ? 'break-words whitespace-pre-wrap text-destructive' : 'break-words whitespace-pre-wrap'
+						}
+					>
 						{entry.text}
 					</div>
 				{/each}

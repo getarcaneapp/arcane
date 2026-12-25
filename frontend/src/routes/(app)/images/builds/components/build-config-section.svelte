@@ -29,9 +29,11 @@
 					<span class="text-sm font-medium">{title}</span>
 					<span class="ml-auto text-xs text-muted-foreground">{description}</span>
 					<ArrowDownIcon
-						class={open
-							? 'size-4 rotate-180 text-muted-foreground transition-transform'
-							: 'size-4 text-muted-foreground transition-transform'}
+						class={
+							open
+								? 'size-4 rotate-180 text-muted-foreground transition-transform'
+								: 'size-4 text-muted-foreground transition-transform'
+						}
 					/>
 				</button>
 			{/snippet}

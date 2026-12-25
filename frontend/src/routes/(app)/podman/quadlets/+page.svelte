@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -22,7 +23,10 @@
 	const canInstall = $derived(quadletEnvironments.some((env) => hasPermission('podman-quadlets:create', env.id)));
 
 	const quadletsQuery = createQuery(() =>
-		scopedQueryOptions(pageState.scope, podmanQuadletListQuery(pageState.scope, quadletEnvironments, pageState.requestOptions))
+		scopedQueryOptions(
+			pageState.scope,
+			podmanQuadletListQuery(pageState.scope, quadletEnvironments, pageState.requestOptions)
+		)
 	);
 
 	const resourcesReady = $derived(quadletsQuery.data?.envId === pageState.scope);
@@ -38,7 +42,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.podman_quadlet_install(),
-				href: '/podman/quadlets/new'
+				href: resolve('/(app)/podman/quadlets/new')
 			});
 		}
 		buttons.push({
@@ -76,14 +80,12 @@
 			{/if}
 
 			{#if resourcesReady}
-				{#key pageState.scope}
-					<QuadletsTable
-						{quadlets}
-						bind:requestOptions={pageState.requestOptions}
-						podmanStatuses={data.podmanStatuses}
-						onRetry={() => quadletsQuery.refetch()}
-					/>
-				{/key}
+				<QuadletsTable
+					{quadlets}
+					bind:requestOptions={pageState.requestOptions}
+					podmanStatuses={data.podmanStatuses}
+					onRetry={() => quadletsQuery.refetch()}
+				/>
 			{/if}
 		</div>
 	{/snippet}

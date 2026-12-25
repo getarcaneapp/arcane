@@ -152,7 +152,11 @@
 	let section = $state('connection');
 
 	const sections: { value: string; label: string; keys: (keyof LdapSettingsFormValues)[] }[] = [
-		{ value: 'connection', label: m.connection(), keys: [...connectionFields.map((field) => field.key), 'ldapBindPassword'] },
+		{
+			value: 'connection',
+			label: m.connection(),
+			keys: [...connectionFields.map((field) => field.key), 'ldapBindPassword']
+		},
 		{ value: 'filters', label: m.filters(), keys: filterFields.map((field) => field.key) },
 		{ value: 'attributes', label: m.attributes(), keys: attributeFields.map((field) => field.key) },
 		{ value: 'sync', label: m.sync(), keys: syncFields.map((field) => field.key) }
@@ -249,7 +253,11 @@
 				lock={settingsStore.lock('ldapSkipCertVerify')}
 			>
 				{#snippet children({ describedBy })}
-					<Switch id="ldapSkipCertVerify" bind:checked={formInputs.ldapSkipCertVerify.value} aria-describedby={describedBy} />
+					<Switch
+						id="ldapSkipCertVerify"
+						bind:checked={formInputs.ldapSkipCertVerify.value}
+						aria-describedby={describedBy}
+					/>
 				{/snippet}
 			</SettingsRow>
 		</SettingsSection>
@@ -278,7 +286,11 @@
 				lock={settingsStore.lock('ldapSoftDeleteUsers')}
 			>
 				{#snippet children({ describedBy })}
-					<Switch id="ldapSoftDeleteUsers" bind:checked={formInputs.ldapSoftDeleteUsers.value} aria-describedby={describedBy} />
+					<Switch
+						id="ldapSoftDeleteUsers"
+						bind:checked={formInputs.ldapSoftDeleteUsers.value}
+						aria-describedby={describedBy}
+					/>
 				{/snippet}
 			</SettingsRow>
 		</SettingsSection>

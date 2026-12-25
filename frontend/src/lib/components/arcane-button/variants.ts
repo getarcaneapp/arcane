@@ -119,10 +119,10 @@ export type ArcaneButtonSize = VariantProps<typeof arcaneButtonVariants>['size']
 export type ArcaneButtonHoverEffect = VariantProps<typeof arcaneButtonVariants>['hoverEffect'];
 
 export type ActionConfig = {
-	defaultLabel?: string;
+	defaultLabel?: () => string;
 	IconComponent?: IconType;
 	tone: ArcaneButtonTone;
-	loadingLabel?: string;
+	loadingLabel?: () => string;
 };
 
 export const actionConfigs = {
@@ -130,198 +130,203 @@ export const actionConfigs = {
 		tone: 'outline'
 	},
 	start: {
-		defaultLabel: m.common_start(),
+		defaultLabel: m.common_start,
 		IconComponent: PlayIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_starting()
+		loadingLabel: m.common_action_starting
 	},
 	start_all: {
-		defaultLabel: m.quick_actions_start_all(),
+		defaultLabel: m.quick_actions_start_all,
 		IconComponent: PlayIcon,
 		tone: 'outline-success',
-		loadingLabel: m.common_action_starting()
+		loadingLabel: m.common_action_starting
 	},
 	deploy: {
-		defaultLabel: m.common_up(),
+		defaultLabel: m.common_up,
 		IconComponent: PlayIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_deploying()
+		loadingLabel: m.common_action_deploying
 	},
 	build: {
-		defaultLabel: m.build(),
+		defaultLabel: m.build,
 		IconComponent: HammerIcon,
 		tone: 'outline-build',
-		loadingLabel: m.starting_build()
+		loadingLabel: m.starting_build
 	},
 	stop: {
-		defaultLabel: m.common_stop(),
+		defaultLabel: m.common_stop,
 		IconComponent: StopIcon,
 		tone: 'outline-destructive',
-		loadingLabel: m.common_action_stopping()
+		loadingLabel: m.common_action_stopping
 	},
 	stop_all: {
-		defaultLabel: m.quick_actions_stop_all(),
+		defaultLabel: m.quick_actions_stop_all,
 		IconComponent: StopIcon,
 		tone: 'outline-info',
-		loadingLabel: m.common_action_stopping()
+		loadingLabel: m.common_action_stopping
 	},
 	pause: {
-		defaultLabel: m.common_pause(),
+		defaultLabel: m.common_pause,
 		IconComponent: PauseIcon,
 		tone: 'outline-warning',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	unpause: {
-		defaultLabel: m.common_unpause(),
+		defaultLabel: m.common_unpause,
 		IconComponent: PlayIcon,
 		tone: 'outline-success',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	kill: {
-		defaultLabel: m.common_kill(),
+		defaultLabel: m.common_kill,
 		IconComponent: ZapIcon,
 		tone: 'outline-destructive',
-		loadingLabel: m.common_action_killing()
+		loadingLabel: m.common_action_killing
 	},
 	remove: {
-		defaultLabel: m.common_remove(),
+		defaultLabel: m.common_remove,
 		IconComponent: TrashIcon,
 		tone: 'outline-destructive',
-		loadingLabel: m.common_action_removing()
+		loadingLabel: m.common_action_removing
 	},
 	prune: {
-		defaultLabel: m.quick_actions_prune_system(),
+		defaultLabel: m.quick_actions_prune_system,
 		IconComponent: BroomIcon,
 		tone: 'outline-destructive',
-		loadingLabel: m.common_action_removing()
+		loadingLabel: m.common_action_removing
 	},
 	restart: {
-		defaultLabel: m.common_restart(),
+		defaultLabel: m.common_restart,
 		IconComponent: RestartIcon,
 		tone: 'outline',
-		loadingLabel: m.common_action_restarting()
+		loadingLabel: m.common_action_restarting
 	},
 	pull: {
-		defaultLabel: m.pull(),
+		defaultLabel: m.pull,
 		IconComponent: DownloadIcon,
 		tone: 'outline',
-		loadingLabel: m.common_action_pulling()
+		loadingLabel: m.common_action_pulling
 	},
 	tag: {
-		defaultLabel: m.images_tag_image(),
+		defaultLabel: m.images_tag_image,
 		IconComponent: TagIcon,
 		tone: 'outline-tag',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	scan: {
-		defaultLabel: m.vuln_scan(),
+		defaultLabel: m.vuln_scan,
 		IconComponent: SearchIcon,
 		tone: 'outline-scan',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	patch: {
-		defaultLabel: m.images_patch(),
+		defaultLabel: m.images_patch,
 		IconComponent: ShieldCheckIcon,
 		tone: 'outline-scan',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	test: {
-		defaultLabel: m.test_connection(),
+		defaultLabel: m.test_connection,
 		IconComponent: TestIcon,
 		tone: 'outline-info',
-		loadingLabel: m.environments_testing_connection()
+		loadingLabel: m.environments_testing_connection
 	},
 	archive: {
-		defaultLabel: m.projects_archive(),
+		defaultLabel: m.projects_archive,
 		IconComponent: ContainersIcon,
 		tone: 'outline-archive',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	commit: {
-		defaultLabel: m.commit(),
+		defaultLabel: m.commit,
 		IconComponent: ImagesIcon,
 		tone: 'outline-commit',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	redeploy: {
-		defaultLabel: m.common_redeploy(),
+		defaultLabel: m.common_redeploy,
 		IconComponent: RedeployIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_redeploying()
+		loadingLabel: m.common_action_redeploying
 	},
 	refresh: {
-		defaultLabel: m.common_refresh(),
+		defaultLabel: m.common_refresh,
 		IconComponent: RefreshIcon,
 		tone: 'outline',
-		loadingLabel: m.common_refresh()
+		loadingLabel: m.common_refresh
 	},
 	sync: {
-		defaultLabel: m.resource_sync_cap(),
+		defaultLabel: m.resource_sync_cap,
 		IconComponent: RefreshIcon,
 		tone: 'outline-sync',
-		loadingLabel: m.common_syncing()
+		loadingLabel: m.common_syncing
 	},
 	inspect: {
-		defaultLabel: m.common_inspect(),
+		defaultLabel: m.common_inspect,
 		IconComponent: InspectIcon,
 		tone: 'outline',
-		loadingLabel: m.common_action_inspecting()
+		loadingLabel: m.common_action_inspecting
 	},
-	edit: { defaultLabel: m.common_edit(), IconComponent: EditIcon, tone: 'outline', loadingLabel: m.common_saving() },
+	edit: { defaultLabel: m.common_edit, IconComponent: EditIcon, tone: 'outline', loadingLabel: m.common_saving },
 	confirm: {
-		defaultLabel: m.common_confirm(),
+		defaultLabel: m.common_confirm,
 		IconComponent: CheckIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_confirming()
+		loadingLabel: m.common_action_confirming
 	},
-	save: { defaultLabel: m.common_save(), IconComponent: SaveIcon, tone: 'outline-primary', loadingLabel: m.common_saving() },
+	save: {
+		defaultLabel: m.common_save,
+		IconComponent: SaveIcon,
+		tone: 'outline-primary',
+		loadingLabel: m.common_saving
+	},
 	create: {
-		defaultLabel: m.common_create(),
+		defaultLabel: m.common_create,
 		IconComponent: AddIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_creating()
+		loadingLabel: m.common_action_creating
 	},
 	template: {
-		defaultLabel: m.common_use_template(),
+		defaultLabel: m.common_use_template,
 		IconComponent: TemplateIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_creating()
+		loadingLabel: m.common_action_creating
 	},
 	logs: {
-		defaultLabel: m.common_logs(),
+		defaultLabel: m.common_logs,
 		IconComponent: FileTextIcon,
 		tone: 'ghost',
-		loadingLabel: m.common_action_fetching_logs()
+		loadingLabel: m.common_action_fetching_logs
 	},
 	json: {
-		defaultLabel: m.common_parsed(),
+		defaultLabel: m.common_parsed,
 		IconComponent: CodeIcon,
 		tone: 'outline',
-		loadingLabel: m.common_processing()
+		loadingLabel: m.common_processing
 	},
 	cancel: {
-		defaultLabel: m.common_cancel(),
+		defaultLabel: m.common_cancel,
 		IconComponent: CloseIcon,
-		tone: 'ghost',
-		loadingLabel: m.common_action_cancelling()
+		tone: 'outline',
+		loadingLabel: m.common_action_cancelling
 	},
 	update: {
-		defaultLabel: m.common_update(),
+		defaultLabel: m.common_update,
 		IconComponent: UpdateIcon,
 		tone: 'outline-primary',
-		loadingLabel: m.common_action_updating()
+		loadingLabel: m.common_action_updating
 	},
 	login: {
-		defaultLabel: m.auth_signin_button(),
+		defaultLabel: m.auth_signin_button,
 		IconComponent: LoginIcon,
 		tone: 'outline-primary-login',
-		loadingLabel: m.auth_signing_in()
+		loadingLabel: m.auth_signing_in
 	},
 	oidc_login: {
-		defaultLabel: m.auth_oidc_signin(),
+		defaultLabel: m.auth_oidc_signin,
 		IconComponent: OpenIdIcon,
 		tone: 'outline',
-		loadingLabel: m.auth_signing_in()
+		loadingLabel: m.auth_signing_in
 	}
 } satisfies Record<string, ActionConfig>;
 

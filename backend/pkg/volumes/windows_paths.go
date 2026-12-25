@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/moby/moby/api/types/mount"
+	mobyMount "github.com/moby/moby/api/types/mount"
 )
 
 // WindowsContainerPath returns the Windows container path for a Linux path used
@@ -20,7 +20,7 @@ func WindowsContainerPath(linuxPath string) string {
 }
 
 // windowsMounts moves bind ("source:/target[:mode]") and mount targets to the C: drive.
-func windowsMounts(binds []string, mounts []mount.Mount) ([]string, []mount.Mount) {
+func windowsMounts(binds []string, mounts []mobyMount.Mount) ([]string, []mobyMount.Mount) {
 	binds = slices.Clone(binds)
 	for i, bind := range binds {
 		parts := strings.SplitN(bind, ":", 3)
@@ -29,9 +29,9 @@ func windowsMounts(binds []string, mounts []mount.Mount) ([]string, []mount.Moun
 			binds[i] = strings.Join(parts, ":")
 		}
 	}
-	translated := make([]mount.Mount, len(mounts))
+	translated := make([]mobyMount.Mount, len(mounts))
 	for i, m := range mounts {
-		translated[i] = mount.Mount{
+		translated[i] = mobyMount.Mount{
 			Type:           m.Type,
 			Source:         m.Source,
 			Target:         WindowsContainerPath(m.Target),

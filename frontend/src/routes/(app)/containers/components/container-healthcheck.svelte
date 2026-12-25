@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
@@ -137,9 +138,7 @@
 
 				{#if retriesBudget}
 					<KeyValueCard label={m.health_retries_remaining()} valueFormat="custom" stacked>
-						<div class="text-sm font-medium text-foreground">
-							{retriesBudget.remaining} / {retriesBudget.retries}
-						</div>
+						<div class="text-sm font-medium text-foreground">{retriesBudget.remaining} / {retriesBudget.retries}</div>
 					</KeyValueCard>
 				{/if}
 
@@ -231,9 +230,7 @@
 		</Card.Header>
 		<Card.Content>
 			{#if recentProbes.length === 0}
-				<div class="rounded-lg border border-dashed py-8 text-center text-muted-foreground">
-					<div class="text-sm">{m.health_no_probes_yet()}</div>
-				</div>
+				<EmptyState icon={HealthIcon} title={m.health_no_probes_yet()} />
 			{:else}
 				<div class="divide-y divide-border/60">
 					{#each recentProbes as probe (probeKey(probe))}
@@ -253,7 +250,11 @@
 										</span>
 									</div>
 									{#if probe.output}
-										<button type="button" class="text-xs text-primary-text hover:underline" onclick={() => toggleExpanded(key)}>
+										<button
+											type="button"
+											class="text-xs text-primary-text hover:underline"
+											onclick={() => toggleExpanded(key)}
+										>
 											{expanded[key] ? m.common_hide() : m.common_show()}
 										</button>
 									{/if}

@@ -22,6 +22,16 @@ type (
 	dockerSwarmResources               mobySwarm.Resources
 	dockerSwarmRestartPolicy           mobySwarm.RestartPolicy
 	dockerSwarmUpdateConfig            mobySwarm.UpdateConfig
+
+	configSpec struct {
+		mobySwarm.ConfigSpec
+		Labels map[string]string `json:"Labels,omitempty"`
+	}
+
+	secretSpec struct {
+		mobySwarm.SecretSpec
+		Labels map[string]string `json:"Labels,omitempty"`
+	}
 )
 
 var schemaTypeAliases = map[reflect.Type]reflect.Type{
@@ -30,11 +40,13 @@ var schemaTypeAliases = map[reflect.Type]reflect.Type{
 	reflect.TypeFor[mobyNetwork.ConfigReference]():       reflect.TypeFor[dockerNetworkConfigReference](),
 	reflect.TypeFor[mobyRegistry.ServiceConfig]():        reflect.TypeFor[dockerRegistryServiceConfig](),
 	reflect.TypeFor[mobySwarm.ConfigReference]():         reflect.TypeFor[dockerSwarmConfigReference](),
+	reflect.TypeFor[mobySwarm.ConfigSpec]():              reflect.TypeFor[configSpec](),
 	reflect.TypeFor[mobySwarm.DiscreteGenericResource](): reflect.TypeFor[dockerSwarmDiscreteGenericResource](),
 	reflect.TypeFor[mobySwarm.Driver]():                  reflect.TypeFor[dockerSwarmDriver](),
 	reflect.TypeFor[mobySwarm.GenericResource]():         reflect.TypeFor[dockerSwarmGenericResource](),
 	reflect.TypeFor[mobySwarm.Placement]():               reflect.TypeFor[dockerSwarmPlacement](),
 	reflect.TypeFor[mobySwarm.Resources]():               reflect.TypeFor[dockerSwarmResources](),
 	reflect.TypeFor[mobySwarm.RestartPolicy]():           reflect.TypeFor[dockerSwarmRestartPolicy](),
+	reflect.TypeFor[mobySwarm.SecretSpec]():              reflect.TypeFor[secretSpec](),
 	reflect.TypeFor[mobySwarm.UpdateConfig]():            reflect.TypeFor[dockerSwarmUpdateConfig](),
 }

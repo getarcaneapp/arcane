@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -42,9 +43,9 @@
 		showToken: false
 	});
 
-	let newlyCreatedWebhook = $state<WebhookCreated | null>(null);
+	let newlyCreatedWebhook = $state.raw<WebhookCreated | null>(null);
 
-	let editing = $state<EnvironmentRow<Webhook>>();
+	let editing = $state.raw<EnvironmentRow<Webhook>>();
 	let saving = $state(false);
 
 	let newlyCreatedWebhookUrl = $derived.by(() => {
@@ -52,8 +53,7 @@
 			return '';
 		}
 
-		const origin = globalThis.location?.origin ?? '';
-		return `${origin}/api/webhooks/trigger/${encodeURIComponent(newlyCreatedWebhook.token)}`;
+		return `${page.url.origin}/api/webhooks/trigger/${encodeURIComponent(newlyCreatedWebhook.token)}`;
 	});
 
 	async function handleSaveWebhook(webhook: WebhookCreate, environmentId: string) {
@@ -114,23 +114,26 @@
 >
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<WebhookTable
-					{webhooks}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={() => webhooksQuery.refetch()}
-					onEdit={(item) => {
-						editing = item;
-						isDialogOpen.form = true;
-					}}
-				/>
-			{/key}
+			<WebhookTable
+				{webhooks}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => webhooksQuery.refetch()}
+				onEdit={(item) => {
+					editing = item;
+					isDialogOpen.form = true;
+				}}
+			/>
 		{/if}
 	{/snippet}
 
 	{#snippet additionalContent()}
 		{#if isDialogOpen.form}
-			<WebhookFormSheet bind:open={isDialogOpen.form} existing={editing} onSubmit={handleSaveWebhook} isLoading={saving} />
+			<WebhookFormSheet
+				bind:open={isDialogOpen.form}
+				existing={editing}
+				onSubmit={handleSaveWebhook}
+				isLoading={saving}
+			/>
 		{/if}
 
 		<ResponsiveDialog.Root

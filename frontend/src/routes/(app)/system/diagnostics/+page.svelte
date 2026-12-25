@@ -8,6 +8,7 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
@@ -35,7 +36,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { downloadBlob } from '#lib/utils/browser-download.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
-	import { formatTime } from '#lib/utils/formatting.js';
+	import { bytes, formatTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { createDiagnosticsWebSocket, type DiagnosticsWebSocket } from '#lib/utils/ws.js';
 
@@ -46,7 +47,7 @@
 
 	type DiagnosticsTab = 'overview' | 'connections' | 'actors' | 'goroutines' | 'logs' | 'profiling';
 
-	let diag = $state<Diagnostics | null>(null);
+	let diag = $state.raw<Diagnostics | null>(null);
 	let paused = $state(false);
 	let error = $state<string | null>(null);
 
@@ -61,19 +62,6 @@
 		service_logs: m.diagnostics_ws_service_logs(),
 		diagnostics: m.diagnostics()
 	};
-
-	function fmtBytes(n: number): string {
-		if (!n) return '0 B';
-		if (n < 1024) return `${n} B`;
-		const units = ['KB', 'MB', 'GB', 'TB'];
-		let v = n;
-		let i = -1;
-		while (v >= 1024 && i < units.length - 1) {
-			v /= 1024;
-			i++;
-		}
-		return `${v.toFixed(1)} ${units[i]}`;
-	}
 
 	function fmtUptime(s: number): string {
 		if (s < 60) return `${s}s`;
@@ -104,7 +92,14 @@
 	const totalConnections = $derived.by(() => {
 		const s = diag?.websocket?.snapshot;
 		if (!s) return 0;
-		return s.projectLogsActive + s.containerLogsActive + s.containerStats + s.containerExec + s.systemStats + s.serviceLogsActive;
+		return (
+			s.projectLogsActive +
+			s.containerLogsActive +
+			s.containerStats +
+			s.containerExec +
+			s.systemStats +
+			s.serviceLogsActive
+		);
 	});
 
 	const wsCounts = $derived.by(() => {
@@ -179,7 +174,7 @@
 			},
 			{
 				title: m.diagnostics_stat_heap_alloc(),
-				value: fmtBytes(diag.memory.heapAlloc),
+				value: bytes.format(diag.memory.heapAlloc) ?? '',
 				icon: MemoryStickIcon,
 				iconColor: 'text-primary'
 			},
@@ -322,8 +317,10 @@
 
 	function onLeakScanned(report: GoroutineLeakReport) {
 		if (!diag) return;
-		diag.runtime.leakedGoroutines = report.count;
-		diag.runtime.leakScannedAt = report.scannedAt;
+		diag = {
+			...diag,
+			runtime: { ...diag.runtime, leakedGoroutines: report.count, leakScannedAt: report.scannedAt }
+		};
 	}
 
 	let downloading = $state<string | null>(null);
@@ -442,11 +439,15 @@
 									</h4>
 									{#if heapBar}
 										<div class="flex h-2 overflow-hidden rounded-full bg-muted/40">
-											<div class="w-(--seg) bg-primary" style="--seg: {heapBar.inuse}%" title={m.diagnostics_mem_in_use()}></div>
-											<div class="w-(--seg) bg-primary/40" style="--seg: {heapBar.idle}%" title={m.idle()}></div>
+											<div
+												class="w-(--seg) bg-primary"
+												style:--seg="{heapBar.inuse}%"
+												title={m.diagnostics_mem_in_use()}
+											></div>
+											<div class="w-(--seg) bg-primary/40" style:--seg="{heapBar.idle}%" title={m.idle()}></div>
 											<div
 												class="w-(--seg) bg-muted-foreground/40"
-												style="--seg: {heapBar.released}%"
+												style:--seg="{heapBar.released}%"
 												title={m.diagnostics_mem_released()}
 											></div>
 										</div>
@@ -454,28 +455,28 @@
 											<span>
 												<span class="mr-1 inline-block size-2 rounded-full bg-primary"></span>
 												{m.diagnostics_mem_in_use()}
-												{fmtBytes(diag.memory.heapInuse)}
+												{bytes.format(diag.memory.heapInuse)}
 											</span>
 											<span>
 												<span class="mr-1 inline-block size-2 rounded-full bg-primary/40"></span>
 												{m.idle()}
-												{fmtBytes(diag.memory.heapIdle - diag.memory.heapReleased)}
+												{bytes.format(diag.memory.heapIdle - diag.memory.heapReleased)}
 											</span>
 											<span>
 												<span class="mr-1 inline-block size-2 rounded-full bg-muted-foreground/40"></span>
 												{m.diagnostics_mem_released()}
-												{fmtBytes(diag.memory.heapReleased)}
+												{bytes.format(diag.memory.heapReleased)}
 											</span>
 										</div>
 									{/if}
 									{@render statusList([
-										{ label: m.diagnostics_mem_heap_alloc(), value: fmtBytes(diag.memory.heapAlloc) },
-										{ label: m.diagnostics_mem_heap_sys(), value: fmtBytes(diag.memory.heapSys) },
+										{ label: m.diagnostics_mem_heap_alloc(), value: bytes.format(diag.memory.heapAlloc) ?? '' },
+										{ label: m.diagnostics_mem_heap_sys(), value: bytes.format(diag.memory.heapSys) ?? '' },
 										{ label: m.diagnostics_mem_heap_objects(), value: fmtNum(diag.memory.heapObjects) },
-										{ label: m.diagnostics_mem_stack_in_use(), value: fmtBytes(diag.memory.stackInuse) },
-										{ label: m.diagnostics_mem_total_alloc(), value: fmtBytes(diag.memory.totalAlloc) },
-										{ label: m.diagnostics_mem_sys_total(), value: fmtBytes(diag.memory.sys) },
-										{ label: m.diagnostics_mem_next_gc(), value: fmtBytes(diag.memory.nextGc) },
+										{ label: m.diagnostics_mem_stack_in_use(), value: bytes.format(diag.memory.stackInuse) ?? '' },
+										{ label: m.diagnostics_mem_total_alloc(), value: bytes.format(diag.memory.totalAlloc) ?? '' },
+										{ label: m.diagnostics_mem_sys_total(), value: bytes.format(diag.memory.sys) ?? '' },
+										{ label: m.diagnostics_mem_next_gc(), value: bytes.format(diag.memory.nextGc) ?? '' },
 										{
 											label: m.diagnostics_mem_gc_cpu_fraction(),
 											value: `${(diag.memory.gcCpuFraction * 100).toFixed(3)}%`
@@ -501,7 +502,7 @@
 											{#each diag.gc.recentPausesNs as p, index (`${index}:${p}`)}
 												<div
 													class="h-(--bar) flex-1 rounded-sm bg-warning/70"
-													style="--bar: {maxPause ? Math.max(4, (p / maxPause) * 100) : 4}%"
+													style:--bar="{maxPause ? Math.max(4, (p / maxPause) * 100) : 4}%"
 													title={fmtMs(p)}
 												></div>
 											{/each}
@@ -515,7 +516,9 @@
 
 				<Tabs.Content value="connections" class="mt-6">
 					<div class="space-y-4">
-						{@render sectionHeading(m.diagnostics_section_connections({ count: diag.websocket.connections?.length ?? 0 }))}
+						{@render sectionHeading(
+							m.diagnostics_section_connections({ count: diag.websocket.connections?.length ?? 0 })
+						)}
 						<div class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-7">
 							{#each wsCounts as c (c.label)}
 								<div>
@@ -543,7 +546,9 @@
 												<Table.Cell>
 													<span class="font-mono text-xs text-muted-foreground">{c.resourceId || '—'}</span>
 												</Table.Cell>
-												<Table.Cell><span class="font-mono text-xs text-muted-foreground">{c.clientIp || '—'}</span></Table.Cell>
+												<Table.Cell>
+													<span class="font-mono text-xs text-muted-foreground">{c.clientIp || '—'}</span>
+												</Table.Cell>
 												<Table.Cell><span class="text-xs text-muted-foreground">{c.userId || '—'}</span></Table.Cell>
 												<Table.Cell>
 													<span class="text-xs text-muted-foreground tabular-nums">
@@ -612,14 +617,18 @@
 															class="flex w-full items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-sm font-medium hover:bg-muted/30"
 														>
 															{d.label}
-															<ArrowDownIcon class={cn('size-4 transition-transform', dumpOpen[d.id] && '-rotate-180')} />
+															<ArrowDownIcon
+																class={cn('size-4 transition-transform', dumpOpen[d.id] && '-rotate-180')}
+															/>
 														</button>
 													{/snippet}
 												</Collapsible.Trigger>
 												<Collapsible.Content>
 													<CodeBlock.Root size="sm" class="mt-1">
 														<CodeBlock.Content
-															code={dumpLoading[d.id] ? m.common_loading() : dumpText[d.id] || m.diagnostics_dump_empty()}
+															code={
+																dumpLoading[d.id] ? m.common_loading() : dumpText[d.id] || m.diagnostics_dump_empty()
+															}
 															class="max-h-96"
 														/>
 													</CodeBlock.Root>
@@ -661,7 +670,10 @@
 				</Tabs.Content>
 			</Tabs.Root>
 		{:else if !error}
-			<div class="py-16 text-center text-sm text-muted-foreground">{m.diagnostics_loading()}</div>
+			<div class="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+				<Spinner />
+				{m.diagnostics_loading()}
+			</div>
 		{/if}
 	{/snippet}
 </SettingsPageLayout>

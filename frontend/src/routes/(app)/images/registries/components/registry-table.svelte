@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
@@ -14,7 +13,15 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { RegistryIcon, UserIcon, ExternalLinkIcon, EditIcon, TrashIcon, TestIcon, FolderOpenIcon } from '#lib/icons/index.js';
+	import {
+		RegistryIcon,
+		UserIcon,
+		ExternalLinkIcon,
+		EditIcon,
+		TrashIcon,
+		TestIcon,
+		FolderOpenIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerRegistryService } from '#lib/services/container-registry-service.js';
@@ -123,7 +130,9 @@
 			setLoadingState: (value) => (value ? null : (testingId = null)),
 			onSuccess: (resp) => {
 				const msg =
-					resp && typeof resp === 'object' && 'message' in resp ? String(resp.message ?? m.common_unknown()) : m.common_unknown();
+					resp && typeof resp === 'object' && 'message' in resp
+						? String(resp.message ?? m.common_unknown())
+						: m.common_unknown();
 				toast.success(m.registries_test_success({ url: safeUrl, message: msg }));
 				testingId = null;
 			}
@@ -195,7 +204,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet UrlCell({ item }: { item: ContainerRegistry })}
@@ -239,7 +248,11 @@
 		icon={{ component: RegistryIcon, variant: 'purple' as const }}
 		title={(item) => item.url}
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? true) ? item.id : null)}
-		href={canBrowseRegistry ? (item: ContainerRegistry) => resolve('/(app)/images/registries/[id]', { id: item.id }) : undefined}
+		href={
+			canBrowseRegistry
+				? (item: ContainerRegistry) => resolve('/(app)/images/registries/[id]', { id: item.id })
+				: undefined
+		}
 		badges={[{ variant: 'purple' as const, text: m.common_registry() }]}
 		fields={[
 			{
@@ -248,7 +261,8 @@
 					item.registryType === 'ecr' ? maskAccessKeyId(item.awsAccessKeyId) : item.username,
 				icon: UserIcon,
 				iconVariant: 'gray' as const,
-				show: (mobileFieldVisibility['username'] ?? true) && (item.registryType === 'ecr' || item.username !== undefined)
+				show:
+					(mobileFieldVisibility['username'] ?? true) && (item.registryType === 'ecr' || item.username !== undefined)
 			},
 			{
 				label: m.common_description(),
@@ -272,7 +286,7 @@
 {#snippet RowActions({ item }: { item: ContainerRegistry })}
 	<RowActionsMenu name={getRegistryDisplayName(item)}>
 		{#if canBrowseRegistry}
-			<DropdownMenu.Item onclick={() => goto(resolve('/(app)/images/registries/[id]', { id: item.id }))}>
+			<DropdownMenu.Item href={resolve('/(app)/images/registries/[id]', { id: item.id })}>
 				<FolderOpenIcon class="size-4" />
 				{m.registries_browse()}
 			</DropdownMenu.Item>

@@ -7,7 +7,7 @@ modules := './backend ./cli ./types'
 list:
     @{{ just_executable() }} --justfile {{ justfile() }} --list deps::update
 
-all: frontend go
+all: frontend go actions
 
 frontend:
     vp -C frontend update -L
@@ -45,3 +45,28 @@ go patch='false':
         )
         go work sync
     done
+
+# Refresh pinned actions in GitHub and Depot workflows and composite actions
+[script('bash')]
+actions:
+    set -euo pipefail
+    shopt -s globstar nullglob
+    files=(.github/{workflows,actions}/**/*.{yml,yaml} .depot/{workflows,actions}/**/*.{yml,yaml})
+    (( ${#files[@]} )) || exit 0
+    uses='^[[:blank:]]*(-[[:blank:]]+)?uses:[[:blank:]]+'
+    repo_pattern='[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+'
+    pin='(/[^@[:space:]]+)?@[0-9a-f]{40}([[:blank:]]+#[[:blank:]]*)v[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)'
+    repos=$(sed -nE "s~$uses($repo_pattern)$pin.*~\\2~p" "${files[@]}" | sort -u)
+    edits=()
+    for repo in $repos; do
+        # For annotated tags, Git sorts the peeled commit (^{}) after the tag object.
+        latest=$(git ls-remote --tags --sort=version:refname "https://github.com/$repo.git" 'v*' |
+            sed -nE 's@^([0-9a-f]{40})[[:space:]]+refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)(\^\{\})?$@\1 \2@p' | tail -n1)
+        [[ -n "$latest" ]] || { echo "No stable tags found for $repo" >&2; exit 1; }
+        read -r sha version <<<"$latest"
+        echo "$repo: $version ($sha)"
+        edits+=(-e "s~($uses${repo//./\\.})$pin~\\1\\3@$sha\\4$version\\5~")
+    done
+    if (( ${#edits[@]} )); then
+        sed -i -E "${edits[@]}" "${files[@]}"
+    fi

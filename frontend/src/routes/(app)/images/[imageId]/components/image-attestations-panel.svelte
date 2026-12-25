@@ -17,7 +17,7 @@
 	let selectedPlatform = $state(ALL_FILTER);
 	let selectedPredicateType = $state(ALL_FILTER);
 	let detailsOpen = $state(false);
-	let selectedAttestation = $state<ImageAttestation | null>(null);
+	let selectedAttestation = $state.raw<ImageAttestation | null>(null);
 
 	function openDetails(attestation: ImageAttestation) {
 		selectedAttestation = attestation;
@@ -130,7 +130,9 @@
 			</div>
 		{:else}
 			<div class="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60">
-				{#each attestations as attestation (attestation.digest + attestation.predicateType + (attestation.platform ?? ''))}
+				{#each
+					attestations as attestation (attestation.digest + attestation.predicateType + (attestation.platform ?? ''))
+				}
 					<button
 						type="button"
 						onclick={() => openDetails(attestation)}

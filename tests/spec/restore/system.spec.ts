@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+
 import { expect, test, type Page } from '../../fixtures/test.fixture';
-import { readApiData, removeApiResource } from '../../utils/fetch.util';
-import { composeFile } from '../../utils/report';
 import {
 	createDestinationViaApi,
 	deleteDestinationViaApi,
@@ -11,9 +10,10 @@ import {
 	runInSource,
 	seedFixture,
 	waitForCompletion,
-	type FixtureSource,
 	type Manifest
 } from '../../utils/backup.util';
+import { readApiData, removeApiResource } from '../../utils/fetch.util';
+import { composeFile } from '../../utils/report';
 
 type SnapshotRecord = {
 	id: string;
@@ -23,9 +23,7 @@ type SnapshotRecord = {
 	remoteSnapshotId?: string;
 };
 
-const SYSTEM_BACKUPS_SUPPORTED = !readFileSync(composeFile, 'utf8').includes(
-	'ARCANE_DATABASE_URL=postgres'
-);
+const SYSTEM_BACKUPS_SUPPORTED = !readFileSync(composeFile, 'utf8').includes('ARCANE_DATABASE_URL=postgres');
 
 test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () => {
 	const FIXTURE = 'e2e-system-fixture';
@@ -44,12 +42,6 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 		return volume as string;
 	}
 
-	function seedReadableFixture(fixture: FixtureSource) {
-		seedFixture(fixture);
-		runInSource(fixture, 'chmod 755 . deep');
-		return readManifest(fixture);
-	}
-
 	function ownedByArcane(manifest: Manifest): Manifest {
 		return Object.fromEntries(
 			Object.entries(manifest).map(([entry, value]) => [
@@ -57,17 +49,14 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 				{
 					...value,
 					owner: '65532:65532',
-					mode:
-						value.type === 'file'
-							? (Number.parseInt(value.mode, 8) & 0o1777).toString(8)
-							: value.mode
+					mode: value.type === 'file' ? (Number.parseInt(value.mode, 8) & 0o1777).toString(8) : value.mode
 				}
 			])
 		);
 	}
 
-	function removeFixture(volume: string) {
-		runInSource(volume, `rm -rf ${FIXTURE}`);
+	async function removeFixture(volume: string) {
+		await runInSource(volume, `rm -rf ${FIXTURE}`);
 	}
 
 	async function ensureRecoveryKey(page: Page) {
@@ -106,34 +95,30 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 		return ((await response.json()) as { data: { id: string }[] }).data.map(({ id }) => id);
 	}
 
-	test(
-		'backs up the system locally and uploads the backup to S3',
-		{ timeout: 300_000 },
-		async ({ page }) => {
-			const destination = await createDestinationViaApi(page);
-			let backupId: string | undefined;
-			try {
-				await ensureRecoveryKey(page);
-				const local = await backup(page, { destination: 'local' });
-				backupId = local.id;
-				expect(local.localSnapshotId).toBeTruthy();
+	test('backs up the system locally and uploads the backup to S3', { timeout: 300_000 }, async ({ page }) => {
+		const destination = await createDestinationViaApi(page);
+		let backupId: string | undefined;
+		try {
+			await ensureRecoveryKey(page);
+			const local = await backup(page, { destination: 'local' });
+			backupId = local.id;
+			expect(local.localSnapshotId).toBeTruthy();
 
-				const uploaded = await page.request.post(`/api/agents/0/backups/${local.id}/upload`, {
-					data: { s3DestinationId: destination.id, recoveryKey: '' },
-					timeout: 180_000
-				});
-				expect(uploaded.status(), await uploaded.text()).toBe(200);
-				const run = (await uploaded.json()) as SnapshotRecord & { destination: string };
-				expect(run.remoteSnapshotId).toBeTruthy();
-				expect(run.destination).toBe('local_s3');
-			} finally {
-				if (backupId) {
-					await removeApiResource(page, `/api/agents/0/backups/${backupId}`, { data: {} });
-				}
-				await deleteDestinationViaApi(page, destination.id);
+			const uploaded = await page.request.post(`/api/agents/0/backups/${local.id}/upload`, {
+				data: { s3DestinationId: destination.id, recoveryKey: '' },
+				timeout: 180_000
+			});
+			expect(uploaded.status(), await uploaded.text()).toBe(200);
+			const run = (await uploaded.json()) as SnapshotRecord & { destination: string };
+			expect(run.remoteSnapshotId).toBeTruthy();
+			expect(run.destination).toBe('local_s3');
+		} finally {
+			if (backupId) {
+				await removeApiResource(page, `/api/agents/0/backups/${backupId}`, { data: {} });
 			}
+			await deleteDestinationViaApi(page, destination.id);
 		}
-	);
+	});
 
 	test(
 		'brings back the database and data directory with a full restore from S3',
@@ -146,30 +131,30 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 			let snapshotId: string | undefined;
 			try {
 				await ensureRecoveryKey(page);
-				const original = seedReadableFixture(fixture);
+				const original = await seedFixture(fixture, 'chmod 755 . deep');
 				kept = (await createDestinationViaApi(page, { name: `e2e-kept-${Date.now()}` })).id;
 
 				const snapshot = await backup(page, { destination: 's3', s3DestinationId: kept });
 				snapshotId = snapshot.id;
 				dropped = (await createDestinationViaApi(page, { name: `e2e-dropped-${Date.now()}` })).id;
-				mutate(fixture);
+				await mutate(fixture);
 
-				const restore = await page.request.post(
-					`/api/agents/0/backups/${snapshot.id}?action=restore`,
-					{ data: { recoveryKey: '' }, timeout: 180_000 }
-				);
+				const restore = await page.request.post(`/api/agents/0/backups/${snapshot.id}?action=restore`, {
+					data: { recoveryKey: '' },
+					timeout: 180_000
+				});
 				expect(restore.status(), await restore.text()).toBe(200);
 
 				await expect
 					.poll(async () => (await destinationIds(page))?.includes(dropped as string), {
 						timeout: 300_000,
-						intervals: [250, 500, 1000]
+						intervals: [100, 250]
 					})
 					.toBe(false);
 				expect(await destinationIds(page)).toContain(kept);
-				expect(readManifest(fixture)).toEqual(ownedByArcane(original));
+				expect(await readManifest(fixture)).toEqual(ownedByArcane(original));
 			} finally {
-				removeFixture(volume);
+				await removeFixture(volume);
 				if (snapshotId) {
 					await removeApiResource(page, `/api/agents/0/backups/${snapshotId}`, { data: {} });
 				}

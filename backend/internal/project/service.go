@@ -271,6 +271,7 @@ func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project 
 		PreDeployEnv:           gitOpsSync.PreDeployEnv,
 		PreDeployExtraMounts:   gitOpsSync.PreDeployExtraMounts,
 		EnvContent:             gitOpsSync.EnvContent,
+		AppliedEnvContent:      gitOpsSync.AppliedEnvContent,
 		PreDeployLastRunAt:     gitOpsSync.PreDeployLastRunAt,
 		PreDeployLastRunStatus: gitOpsSync.PreDeployLastRunStatus,
 		PreDeployLastRunOutput: gitOpsSync.PreDeployLastRunOutput,
@@ -1131,6 +1132,10 @@ func (s *ProjectService) refreshComposeProjectName(ctx context.Context, proj *Pr
 	if name == proj.Name && kit.PointerToOption(proj.ComposeProjectName) == kit.PointerToOption(meta.ComposeProjectName) {
 		return
 	}
+	if nameErr := s.ensureProjectNameAvailable(ctx, meta.ResolvedProjectName, proj.ID); nameErr != nil {
+		slog.WarnContext(ctx, "kept the stored compose project name; the resolved name is not available", "projectId", proj.ID, "resolvedName", meta.ResolvedProjectName, "error", nameErr)
+		return
+	}
 	if persistComposeNameErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", proj.ID).Updates(map[string]any{
 		"name":                 name,
 		"compose_project_name": meta.ComposeProjectName,
@@ -1462,8 +1467,8 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 
 	s.reconcileSourcePreviews(ctx, proj, compProj)
-	if updateProjectStatusandCountsErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); updateProjectStatusandCountsErr != nil {
-		return tagsSaved, updateProjectStatusandCountsErr
+	if statusErr := s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning); statusErr != nil {
+		return tagsSaved, statusErr
 	}
 
 	metadata := database.JSON{
@@ -1659,7 +1664,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		"could not log project deployment action",
 	)
 
-	if statusErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); statusErr != nil {
+	if statusErr := s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning); statusErr != nil {
 		slog.ErrorContext(ctx, "failed to update project status and counts after deploy", "projectId", projectID, "error", statusErr)
 	}
 	if len(previous) > 0 {
@@ -3925,12 +3930,16 @@ func (s *ProjectService) upsertProjectForDir(ctx context.Context, dirName, dirPa
 			if existing.ServiceCount != composeMetadata.ServiceCount {
 				updates["service_count"] = composeMetadata.ServiceCount
 			}
-			if kit.PointerToOption(existing.ComposeProjectName) != kit.PointerToOption(composeMetadata.ComposeProjectName) {
+			renamed := kit.PointerToOption(existing.ComposeProjectName) != kit.PointerToOption(composeMetadata.ComposeProjectName) ||
+				(composeMetadata.ExplicitProjectName && existing.Name != composeMetadata.ResolvedProjectName)
+			switch {
+			case renamed && s.ensureProjectNameAvailable(ctx, composeMetadata.ResolvedProjectName, existing.ID) != nil:
+				slog.WarnContext(ctx, "kept the stored compose project name; the resolved name is not available", "projectId", existing.ID, "resolvedName", composeMetadata.ResolvedProjectName)
+			case renamed:
 				updates["compose_project_name"] = composeMetadata.ComposeProjectName
+				updates["name"] = kit.Ternary(composeMetadata.ExplicitProjectName, composeMetadata.ResolvedProjectName, existing.Name)
 			}
-			if composeMetadata.ExplicitProjectName && existing.Name != composeMetadata.ResolvedProjectName {
-				updates["name"] = composeMetadata.ResolvedProjectName
-			} else if !composeMetadata.ExplicitProjectName && projects.NormalizeProjectName(existing.Name) != existing.Name {
+			if !composeMetadata.ExplicitProjectName && projects.NormalizeProjectName(existing.Name) != existing.Name {
 				updates["name"] = projects.NormalizeProjectName(existing.Name)
 			}
 		}
@@ -3954,6 +3963,71 @@ func (s *ProjectService) upsertProjectForDir(ctx context.Context, dirName, dirPa
 		}
 	}
 	return s.reconcileComposeTagsForProject(ctx, &existing, composeMetadata, env)
+}
+
+func (s *ProjectService) DropRemovedSyncEnv(ctx context.Context, gitOpsSync *GitOpsSync) error {
+	if kit.FromPtr(gitOpsSync.EnvContent) == "" || kit.FromPtr(gitOpsSync.ProjectID) == "" {
+		return nil
+	}
+	if _, found, err := s.FindProjectByID(ctx, *gitOpsSync.ProjectID); err != nil || !found {
+		return err
+	}
+	proj, unlock, err := s.LockMutableProjectWorkspace(ctx, "drop removed sync variables", *gitOpsSync.ProjectID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	projectRoot, err := s.ProjectRootDirectory(ctx, proj.Path)
+	if err != nil {
+		return fmt.Errorf("failed to get projects directory: %w", err)
+	}
+	state, err := projects.ReadProjectEnvState(ctx, proj.Path)
+	if err != nil {
+		return fmt.Errorf("read project env state: %w", err)
+	}
+	if _, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(proj.Path, projects.EffectiveEnvFileName), acfs.StatOptions{}); statErr == nil && !state.HasEffective {
+		return nil
+	}
+	var stored GitOpsSync
+	if loadErr := s.db.WithContext(ctx).Select("env_content", "applied_env_content").Where("id = ?", gitOpsSync.ID).First(&stored).Error; loadErr != nil {
+		return fmt.Errorf("failed to load sync variables: %w", loadErr)
+	}
+	storedSyncEnv := kit.FromPtr(stored.EnvContent)
+	if dropErr := state.DropRemovedSyncEnv(stored.EnvContent, stored.AppliedEnvContent, state.DirectContent); dropErr != nil {
+		return dropErr
+	}
+	if remaining := kit.FromPtr(stored.EnvContent); remaining != storedSyncEnv {
+		ctx = context.WithoutCancel(ctx)
+		if saveErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if updateErr := tx.Model(&GitOpsSync{}).Where("id = ? AND env_content = ?", gitOpsSync.ID, storedSyncEnv).Update("env_content", remaining).Error; updateErr != nil {
+				return updateErr
+			}
+			if writeErr := projects.WriteManagedEnvFile(ctx, projectRoot, proj.Path, projects.OverrideEnvFileName, state.OverrideUnreadable, state.OverrideContent); writeErr != nil {
+				return writeErr
+			}
+			return projects.WriteManagedEnvFile(ctx, projectRoot, proj.Path, projects.GitSourceEnvFileName, state.GitSourceUnreadable, state.GitContent)
+		}); saveErr != nil {
+			return fmt.Errorf("failed to update sync variables: %w", saveErr)
+		}
+	}
+	gitOpsSync.EnvContent = stored.EnvContent
+	return nil
+}
+
+func (s *ProjectService) RecordAppliedSyncEnv(ctx context.Context, gitOpsSync *GitOpsSync) error {
+	if gitOpsSync == nil || gitOpsSync.EnvContent == nil {
+		return nil
+	}
+	recorded := s.db.WithContext(ctx).Model(&GitOpsSync{}).
+		Where("id = ? AND env_content = ?", gitOpsSync.ID, *gitOpsSync.EnvContent).
+		Update("applied_env_content", *gitOpsSync.EnvContent)
+	if recorded.Error != nil {
+		return fmt.Errorf("failed to record applied sync variables: %w", recorded.Error)
+	}
+	if recorded.RowsAffected == 0 {
+		return common.Classify(common.ErrConflict, errors.New("the sync variables changed while the sync was running; sync again"))
+	}
+	return nil
 }
 
 func (s *ProjectService) ApplyGitSyncEnvToDirectory(ctx context.Context, projectPath, projectsDirectory string, gitEnvContent *string) (before, after string, err error) {
@@ -4277,18 +4351,21 @@ func (s *ProjectService) applyProjectUpdate(
 		}
 	}
 	var gitSync GitOpsSync
-	if files.ComposeContent != nil && kit.FromPtr(proj.GitOpsManagedBy) != "" {
+	if kit.FromPtr(proj.GitOpsManagedBy) != "" {
 		if lookupErr := s.db.WithContext(ctx).
-			Select("compose_path").
+			Select("compose_path", "env_content", "applied_env_content").
 			Where("id = ?", kit.FromPtr(proj.GitOpsManagedBy)).
 			First(&gitSync).Error; lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("failed to resolve GitOps compose path for project %s: %w", proj.ID, lookupErr)
+			return fmt.Errorf("failed to resolve GitOps sync for project %s: %w", proj.ID, lookupErr)
 		}
 	}
+	storedSyncEnv := kit.FromPtr(gitSync.EnvContent)
 	if persistFilesErr := projectsync.PersistUpdatedProjectFiles(ctx, projectsync.ProjectFilesUpdate{
 		ComposeContent:      files.ComposeContent,
 		EnvContent:          files.EnvContent,
 		OverrideContent:     files.OverrideContent,
+		SyncEnvContent:      gitSync.EnvContent,
+		AppliedSyncEnv:      gitSync.AppliedEnvContent,
 		ProjectPath:         proj.Path,
 		ProjectName:         proj.Name,
 		ProjectsDirectory:   files.ProjectsDirectory,
@@ -4320,6 +4397,11 @@ func (s *ProjectService) applyProjectUpdate(
 		}()).Error; updateErr != nil {
 			return updateErr
 		}
+		if remaining := kit.FromPtr(gitSync.EnvContent); remaining != storedSyncEnv {
+			if syncErr := tx.Model(&GitOpsSync{}).Where("id = ? AND env_content = ?", kit.FromPtr(proj.GitOpsManagedBy), storedSyncEnv).Update("env_content", remaining).Error; syncErr != nil {
+				return syncErr
+			}
+		}
 		for _, volume := range kit.FromPtr(renameJournal).Volumes {
 			if renameErr := volumeInternal.RenameBackupMetadata(tx, s.policies, volume.OldName, volume.NewName); renameErr != nil {
 				return renameErr
@@ -4338,6 +4420,7 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	projectID, composeContent string,
 	gitEnvContent, gitOverrideContent *string,
 	gitOverrideFileName string,
+	gitOpsSync *GitOpsSync,
 	user types.Actor,
 ) (*Project, bool, error) {
 	proj, unlock, err := s.LockMutableProjectWorkspace(ctx, "apply git sync project files", projectID)
@@ -4418,7 +4501,7 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 		}).Error; saveErr != nil {
 			return fmt.Errorf("failed to update project: %w", saveErr)
 		}
-		return nil
+		return s.RecordAppliedSyncEnv(ctx, gitOpsSync)
 	}(); applyErr != nil {
 		if restoreErr := projects.RestoreProjectDirectoryBackup(context.WithoutCancel(ctx), projectRoot, proj.Path, backup); restoreErr != nil {
 			return nil, false, errors.Join(applyErr, common.Classify(common.ErrProjectRollbackFailed, fmt.Errorf("failed to restore project files after update failure: %w", restoreErr)))
@@ -4900,7 +4983,10 @@ func (s *ProjectService) UpdateProjectWorkspace(
 	if err != nil {
 		return err
 	}
-	if applyErr := s.workspace.Apply(ctx, projectRoot, proj.Path, s.workspaceComposeFileName(ctx, proj), manifest, uploads); applyErr != nil {
+	if filepath.Clean(projectRoot) == filepath.Clean(proj.Path) {
+		return common.Classify(common.ErrValidation, errors.New("project files cannot be changed directly in the projects directory"))
+	}
+	if applyErr := s.workspace.Apply(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), manifest, uploads); applyErr != nil {
 		return applyErr
 	}
 
@@ -5019,7 +5105,7 @@ func (s *ProjectService) GetProjectStatusCounts(ctx context.Context) (types.Proj
 	if snapshot.Err != nil {
 		return types.ProjectStatusCounts{}, fmt.Errorf("failed to list containers for project update count: %w", snapshot.Err)
 	}
-	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermProjectsList)
+	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermProjectsList)
 	if err != nil {
 		return types.ProjectStatusCounts{}, err
 	}

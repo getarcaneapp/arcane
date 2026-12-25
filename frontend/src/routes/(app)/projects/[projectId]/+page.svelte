@@ -3,9 +3,10 @@
 	import { page } from '$app/state';
 	import { createMutation, createQuery, matchQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { PersistedState, watch } from 'runed';
+	import { PersistedState } from 'runed';
 	import { onMount, tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { z } from 'zod/v4';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
@@ -16,7 +17,9 @@
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ProjectExportDialog from '#lib/components/dialogs/project-export-dialog.svelte';
-	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
+	import ProjectTransferDialog, {
+		projectTransferTargets
+	} from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
@@ -32,12 +35,12 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
+	import { useBackupActivity } from '#lib/hooks/use-backup-activity.svelte.js';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
-		ArrowLeftIcon,
 		ArrowDownIcon,
 		ArrowRightIcon,
 		CreateFileIcon,
@@ -71,6 +74,7 @@
 		type ProjectTagOptions
 	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { activityService } from '#lib/services/activity-service.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
@@ -156,16 +160,16 @@
 	let exportOpen = $state(false);
 
 	let includeFilesState = $state<Record<string, string>>({});
-	let loadedIncludeFileContents = $state<Record<string, string>>({});
-	let loadedDirectoryFileContents = $state<Record<string, string>>({});
-	let projectWorkspaceChanges = $state<WorkspaceFileChange[]>([]);
+	let loadedIncludeFileContents = $state.raw<Record<string, string>>({});
+	let loadedDirectoryFileContents = $state.raw<Record<string, string>>({});
+	let projectWorkspaceChanges = $state.raw<WorkspaceFileChange[]>([]);
 	let projectWorkspaceContents = $state<Record<string, string>>({});
-	let loadedProjectWorkspaceContents = $state<Record<string, string>>({});
-	let projectWorkspaceLoadErrors = $state<Record<string, string>>({});
-	let projectWorkspaceLoading = $state<Record<string, boolean>>({});
-	let projectWorkspaceFileMetadata = $state<Record<string, WorkspaceFileContent>>({});
-	let projectWorkspaceStagedFiles = $state<Record<string, File>>({});
-	let projectWorkspaceStagedUploadedText = $state<Record<string, string>>({});
+	let loadedProjectWorkspaceContents = $state.raw<Record<string, string>>({});
+	let projectWorkspaceLoadErrors = $state.raw<Record<string, string>>({});
+	let projectWorkspaceLoading = $state.raw<Record<string, boolean>>({});
+	let projectWorkspaceFileMetadata = $state.raw<Record<string, WorkspaceFileContent>>({});
+	let projectWorkspaceStagedFiles: Record<string, File> = {};
+	let projectWorkspaceStagedUploadedText: Record<string, string> = {};
 	let projectWorkspaceFilePromises: Record<string, Promise<ProjectIncludeFile | WorkspaceFileContent> | undefined> = {};
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 	const projectSettings = useEnvironmentSettings(() => envId);
@@ -217,12 +221,6 @@
 	});
 
 	const lifecycleSync = $derived(lifecycleSyncQuery.data);
-	watch(
-		() => lifecycleSync?.preDeployScriptPath,
-		(scriptPath) => {
-			if (scriptPath) projectWorkspaceFolders.reveal([scriptPath]);
-		}
-	);
 	const hasLifecycleHook = $derived(
 		!!(lifecycleSync?.preDeployScriptPath && lifecycleSync.preDeployScriptPath.trim().length > 0)
 	);
@@ -234,11 +232,12 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialProjectDetail =
+		queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
 	// A background refresh must not advance the hash of an unsaved draft.
 	let expectedComposeHash = $state(initialProjectDetail.composeHash);
 	let historyOpen = $state(false);
-	let restoredRevision = $state<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
+	let restoredRevision = $state.raw<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
 	let removeOverride = $state(false);
 	const initialFormData = {
 		name: initialProjectDetail.name ?? '',
@@ -267,15 +266,17 @@
 		if (!detail) return null;
 		return withLoadedProjectIncludeContent(detail);
 	});
-	watch(
-		() => project?.includeFiles,
-		(includeFiles) => {
-			if (!includeFiles) return;
-			projectWorkspaceFolders.reveal(
-				includeFiles.map((file) => file.relativePath).filter((relativePath) => !relativePath.startsWith('../'))
-			);
-		}
-	);
+
+	function revealReferencedFolders() {
+		const scriptPath = lifecycleSync?.preDeployScriptPath;
+		projectWorkspaceFolders.reveal([
+			...(scriptPath ? [scriptPath] : []),
+			...(project?.includeFiles ?? [])
+				.map((file) => file.relativePath)
+				.filter((relativePath) => !relativePath.startsWith('../'))
+		]);
+	}
+
 	const serverName = $derived(project?.name ?? '');
 	const serverComposeContent = $derived(project?.composeContent ?? '');
 	const serverEnvContent = $derived(project?.envContent ?? '');
@@ -289,7 +290,9 @@
 			uid: configurationError.uid,
 			gid: configurationError.gid
 		};
-		return configurationError.blocksOperations ? m.env_file_unreadable_blocked(params) : m.env_file_unreadable_ignored(params);
+		return configurationError.blocksOperations
+			? m.env_file_unreadable_blocked(params)
+			: m.env_file_unreadable_ignored(params);
 	});
 	const serverOverrideContent = $derived(project?.overrideContent ?? '');
 	const serverIncludeFiles = $derived.by(() =>
@@ -354,7 +357,9 @@
 	let composeFiles = $derived(project?.composeFiles ?? []);
 	let overrideEditorRequested = $state(false);
 	let overrideExists = $derived(!!project?.overrideFileName);
-	let overrideFileName = $derived(restoredRevision?.overrideFileName || project?.overrideFileName || 'compose.override.yaml');
+	let overrideFileName = $derived(
+		restoredRevision?.overrideFileName || project?.overrideFileName || 'compose.override.yaml'
+	);
 	let overrideActive = $derived((overrideExists && !removeOverride) || overrideEditorRequested);
 	const canRestore = $derived(canEditCompose && !isLoading.saving && !!expectedComposeHash);
 	const gitProjectUrl = $derived(gitOpsProjectUrl(lifecycleSync));
@@ -365,7 +370,10 @@
 	let envActive = $derived(envExists || envEditorRequested);
 	let canRemoveEnv = $derived(canEditEnv && !gitOwnsFiles);
 	const creatableManagedRootNames = $derived(
-		new Set([...(canEditEnv && !envActive ? ['.env'] : []), ...(canEditOverride && !overrideActive ? [overrideFileName] : [])])
+		new Set([
+			...(canEditEnv && !envActive ? ['.env'] : []),
+			...(canEditOverride && !overrideActive ? [overrideFileName] : [])
+		])
 	);
 
 	const overrideWorkspaceRows = $derived.by(() => {
@@ -455,6 +463,7 @@
 
 	type ProjectTab = 'services' | 'metrics' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
+	const openedTabs = new SvelteSet<ProjectTab>();
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
 	let composeDiffOpen = $state(false);
@@ -465,7 +474,7 @@
 	let overrideCommandPaletteOpen = $state(false);
 	let includeFilesPanelStates = $state<Record<string, boolean>>({});
 	let selectedFilePreference = $state<'compose' | 'env' | 'override' | string>('compose');
-	let openTabsPreference = $state<string[]>(['compose']);
+	let openTabsPreference = $state.raw<string[]>(['compose']);
 	let treeOutlineOpen = $state(false);
 	let treeDiffOpen = $state(false);
 	let treeCommandPaletteOpen = $state(false);
@@ -557,11 +566,15 @@
 	let overrideHasChanges = $derived(
 		removeOverride ||
 			inputs.overrideContent.value !== serverOverrideContent ||
-			(overrideActive && !!restoredRevision?.overrideFileName && restoredRevision.overrideFileName !== project?.overrideFileName)
+			(overrideActive &&
+				!!restoredRevision?.overrideFileName &&
+				restoredRevision.overrideFileName !== project?.overrideFileName)
 	);
 	let envHasChanges = $derived(!configurationError && inputs.envContent.value !== serverEnvContent);
 	let changedIncludeFilePaths = $derived.by(() =>
-		Object.keys(includeFilesState).filter((relativePath) => includeFilesState[relativePath] !== serverIncludeFiles[relativePath])
+		Object.keys(includeFilesState).filter(
+			(relativePath) => includeFilesState[relativePath] !== serverIncludeFiles[relativePath]
+		)
 	);
 	const dirtyFileKeys = $derived(
 		new Set([
@@ -586,7 +599,9 @@
 			)
 	);
 
-	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
+	let canSave = $derived(
+		canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked
+	);
 
 	const tabItems: TabItem[] = $derived([
 		{ value: 'compose', label: m.common_configuration(), icon: SettingsIcon },
@@ -652,6 +667,7 @@
 	function selectProjectTab(value: string) {
 		if (!project) return;
 		userSelectedTabProjectId = project.id;
+		openedTabs.add(selectedTab);
 		selectedTab = value as ProjectTab;
 		urlTab.select(value);
 		persistPrefs();
@@ -703,7 +719,9 @@
 
 	function getDirtyIncludeDrafts(): Record<string, string> {
 		return Object.fromEntries(
-			Object.entries(includeFilesState).filter(([relativePath, content]) => content !== serverIncludeFiles[relativePath])
+			Object.entries(includeFilesState).filter(
+				([relativePath, content]) => content !== serverIncludeFiles[relativePath]
+			)
 		);
 	}
 
@@ -730,7 +748,9 @@
 		const normalizedProject = withLoadedProjectIncludeContent(details);
 		if (!normalizedProject) return;
 		const savedProjectWorkspaceContents =
-			options.preserveProjectWorkspaceContents === true ? { ...projectWorkspaceContents } : { ...loadedProjectWorkspaceContents };
+			options.preserveProjectWorkspaceContents === true
+				? { ...projectWorkspaceContents }
+				: { ...loadedProjectWorkspaceContents };
 
 		expectedComposeHash = normalizedProject.composeHash;
 		restoredRevision = undefined;
@@ -780,12 +800,15 @@
 
 		// The save response is slim (no directory walks), so merge it into the
 		// cached detail instead of replacing it wholesale.
-		queryClient.setQueryData(queryKeys.projects.detail(currentEnvId, updatedProject.id), (old: Project | undefined) => ({
-			...old,
-			...updatedProject,
-			overrideFileName: updatedProject.overrideFileName,
-			overrideContent: updatedProject.overrideContent
-		}));
+		queryClient.setQueryData(
+			queryKeys.projects.detail(currentEnvId, updatedProject.id),
+			(old: Project | undefined) => ({
+				...old,
+				...updatedProject,
+				overrideFileName: updatedProject.overrideFileName,
+				overrideContent: updatedProject.overrideContent
+			})
+		);
 		await invalidateProjectListQueries(currentEnvId);
 	}
 
@@ -797,8 +820,8 @@
 			summarizeUpdateCheckResult(result);
 			await Promise.all([refreshProjectDetails(), invalidateProjectListQueries(currentEnvId)]);
 		},
-		onError: () => {
-			toast.error(m.containers_check_updates_failed());
+		onError: (error) => {
+			toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(error) });
 		}
 	}));
 
@@ -817,7 +840,7 @@
 		});
 		const cur = prefs.current ?? {};
 		const userSelectedTabForProject = userSelectedTabProjectId === project.id;
-		const requestedTab = new URL(window.location.href).searchParams.get('tab');
+		const requestedTab = (page.shallow?.url ?? page.url).searchParams.get('tab');
 		const urlTabValue = validTabs.find((tab) => tab === requestedTab);
 		if (!userSelectedTabForProject) {
 			selectedTab = urlTabValue ?? cur.tab ?? defaultComposeUIPrefs.tab;
@@ -909,7 +932,10 @@
 		});
 		await syncProjectQueries(updatedProject);
 		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.revisions(envId, projectId) });
-		toast.success(m.common_update_success({ resource: m.project() }), activityToastOptions(extractActivityId(updatedProject)));
+		toast.success(
+			m.common_update_success({ resource: m.project() }),
+			activityToastOptions(extractActivityId(updatedProject))
+		);
 	}
 
 	async function handleSaveChanges(): Promise<boolean> {
@@ -1049,7 +1075,9 @@
 		isLoading.archiving = true;
 		try {
 			const result = await tryCatch(
-				archiving ? projectService.archiveProject(project.id, envId) : projectService.unarchiveProject(project.id, envId)
+				archiving
+					? projectService.archiveProject(project.id, envId)
+					: projectService.unarchiveProject(project.id, envId)
 			);
 			await handleApiResultWithCallbacks({
 				result,
@@ -1184,7 +1212,8 @@
 					mimeType: workspaceTarget.mimeType ?? 'text/plain',
 					content: workspaceTarget.content ?? '',
 					editable: workspaceTarget.editable !== false,
-					readOnlyReason: workspaceTarget.readOnlyReason === 'restore_pending' ? undefined : workspaceTarget.readOnlyReason
+					readOnlyReason:
+						workspaceTarget.readOnlyReason === 'restore_pending' ? undefined : workspaceTarget.readOnlyReason
 				};
 			} else {
 				updateLoadedProjectWorkspaceSource(kind, relativePath, targetFile.content ?? '');
@@ -1192,7 +1221,8 @@
 			return targetFile;
 		}
 
-		const serverPath = kind === 'workspace' ? workspaceFileServerPath(projectWorkspaceChanges, relativePath) : relativePath;
+		const serverPath =
+			kind === 'workspace' ? workspaceFileServerPath(projectWorkspaceChanges, relativePath) : relativePath;
 		if (serverPath === null) {
 			throw new Error(m.workspace_file_not_found());
 		}
@@ -1328,7 +1358,7 @@
 	function confirmRemoveFile(name: string, action: () => Promise<void>) {
 		openConfirmDialog({
 			title: m.delete_name({ name }),
-			message: m.common_remove_confirm({ resource: name }),
+			message: m.common_delete_confirm({ resource: name }),
 			confirm: {
 				label: m.common_delete(),
 				destructive: true,
@@ -1384,7 +1414,11 @@
 				};
 			}
 		} finally {
-			if (requestedProjectId === projectId && requestedEnvId === envId && pendingFiles === projectWorkspaceFilePromises) {
+			if (
+				requestedProjectId === projectId &&
+				requestedEnvId === envId &&
+				pendingFiles === projectWorkspaceFilePromises
+			) {
 				projectWorkspaceLoading = removeWorkspaceFileRecord(projectWorkspaceLoading, relativePath);
 			}
 		}
@@ -1404,7 +1438,8 @@
 			void loadProjectWorkspaceFile('workspace', relativePath);
 		}
 		const sourcePath = selectedIncludeTab;
-		if (!sourcePath || projectWorkspaceLoading[sourcePath] || projectWorkspaceLoadErrors[sourcePath] !== undefined) return;
+		if (!sourcePath || projectWorkspaceLoading[sourcePath] || projectWorkspaceLoadErrors[sourcePath] !== undefined)
+			return;
 		if (includeFilePaths.has(sourcePath)) {
 			if (includeFilesState[sourcePath] === undefined) void loadProjectWorkspaceFile('include', sourcePath);
 		} else if (loadedDirectoryFileContents[sourcePath] === undefined) {
@@ -1412,32 +1447,30 @@
 		}
 	}
 
-	watch(
-		() => data.globalVariablesError,
-		(error) => {
-			if (error) toast.error(m.common_load_failed({ resource: m.variables_title() }), { description: error });
-		}
-	);
-
 	onMount(() => {
+		if (data.globalVariablesError) {
+			toast.error(m.common_load_failed({ resource: m.variables_title() }), { description: data.globalVariablesError });
+		}
 		let active = true;
 		const cache = queryClient.getQueryCache();
-		const loadAfterUpdate = async () => {
+		const loadAfterUpdate = async (referencesChanged: boolean) => {
 			await tick();
 			if (!active) return;
+			if (referencesChanged) revealReferencedFolders();
 			initializeProjectPreferences();
 			loadSelectedProjectWorkspaceFiles();
 		};
 		const unsubscribe = cache.subscribe((event) => {
 			if (event.type !== 'updated' || (event.action.type !== 'success' && event.action.type !== 'error')) return;
-			if (
-				matchQuery({ queryKey: queryKeys.projects.workspace(envId, projectId) }, event.query) ||
-				matchQuery({ queryKey: queryKeys.projects.detail(envId, projectId), exact: true }, event.query)
-			) {
-				void loadAfterUpdate();
+			const syncId = detailQuery.data.gitOpsManagedBy;
+			const referencesChanged =
+				matchQuery({ queryKey: queryKeys.projects.detail(envId, projectId), exact: true }, event.query) ||
+				(!!syncId && matchQuery({ queryKey: queryKeys.gitOpsSyncs.detail(envId, syncId), exact: true }, event.query));
+			if (referencesChanged || matchQuery({ queryKey: queryKeys.projects.workspace(envId, projectId) }, event.query)) {
+				void loadAfterUpdate(referencesChanged);
 			}
 		});
-		void loadAfterUpdate();
+		void loadAfterUpdate(true);
 		return () => {
 			active = false;
 			unsubscribe();
@@ -1544,7 +1577,12 @@
 		if (result.error) return result.error;
 		if (result.binary) {
 			if (!(await projectWorkspaceFolders.load(parentPath))) return;
-			const relativePath = planProjectWorkspaceFileCreate(projectWorkspacePaths, parentPath, file.name, composeFileName);
+			const relativePath = planProjectWorkspaceFileCreate(
+				projectWorkspacePaths,
+				parentPath,
+				file.name,
+				composeFileName
+			);
 			if (!relativePath) return;
 			projectWorkspaceChanges = [...projectWorkspaceChanges, { operation: 'create_file', relativePath }];
 			projectWorkspaceStagedFiles = {
@@ -1590,7 +1628,10 @@
 	function renameProjectWorkspaceFile(relativePath: string, newName: string) {
 		const plan = planProjectWorkspaceFileRename(projectWorkspacePaths, relativePath, newName, composeFileName);
 		if (!plan) return;
-		projectWorkspaceChanges = [...projectWorkspaceChanges, { operation: 'rename', relativePath, newName: plan.newName }];
+		projectWorkspaceChanges = [
+			...projectWorkspaceChanges,
+			{ operation: 'rename', relativePath, newName: plan.newName }
+		];
 		remapProjectWorkspaceState(relativePath, plan.newPath);
 	}
 
@@ -1613,7 +1654,10 @@
 					(entry.pending || workspaceFilePathMatches(change.relativePath, relativePath))
 			)
 		) {
-			projectWorkspaceChanges = [...projectWorkspaceChanges, { operation: 'delete', relativePath, recursive: entry.isDirectory }];
+			projectWorkspaceChanges = [
+				...projectWorkspaceChanges,
+				{ operation: 'delete', relativePath, recursive: entry.isDirectory }
+			];
 			removeProjectWorkspaceState(relativePath);
 			return;
 		}
@@ -1689,6 +1733,42 @@
 				}
 				await syncProjectQueries(updatedProject);
 			}
+		});
+	}
+
+	let restoringFiles = false;
+	let restoreActivityId: string | undefined;
+	const restoreActivity = useBackupActivity(
+		() => envId,
+		(activity) => activity.metadata?.['action'] === 'restore_project_backup' && activity.resourceId === projectId,
+		handleRestoreActivity,
+		() => `project-restore:${projectId}`
+	);
+	const restoreRunning = $derived(restoreActivity.activeIds.length > 0);
+
+	function handleRestoreActivity(activeIds: string[]) {
+		if (restoreActivityId && activeIds.length === 0) {
+			void finishRestore(restoreActivityId, restoringFiles);
+			restoringFiles = false;
+		}
+		restoreActivityId = activeIds[0];
+		return Promise.all([
+			queryClient.invalidateQueries({ queryKey: queryKeys.projects.backupListPrefix(envId, projectId) }),
+			queryClient.invalidateQueries({ queryKey: queryKeys.projects.backupPolicies(envId, projectId) })
+		]);
+	}
+
+	async function finishRestore(activityId: string, files: boolean) {
+		const result = hasPermission('activities:read', envId)
+			? await tryCatch(activityService.getActivity(activityId, envId, 1))
+			: undefined;
+		if (!files || result?.data?.activity.status !== 'success') {
+			await refreshProjectDetails();
+			return;
+		}
+		await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
+		await queryClient.invalidateQueries({
+			queryKey: queryKeys.projects.workspace(envId, projectId)
 		});
 	}
 
@@ -1966,7 +2046,8 @@
 												parentPath,
 												composeFileName,
 												mode === 'create_file' ? creatableManagedRootNames : undefined
-											)}
+											)
+										}
 										onRename={renameProjectWorkspaceFile}
 										onMove={moveProjectWorkspaceFile}
 										onDelete={deleteProjectWorkspaceFile}
@@ -1974,7 +2055,12 @@
 								{/snippet}
 
 								{#snippet second()}
-									<EditorTabStrip tabs={treeTabs} activeKey={activeTreeTab} onSelect={openFileTab} onClose={closeFileTab}>
+									<EditorTabStrip
+										tabs={treeTabs}
+										activeKey={activeTreeTab}
+										onSelect={openFileTab}
+										onClose={closeFileTab}
+									>
 										{#snippet actions()}
 											{#if activeTreeTab === 'compose' || activeTreeTab === 'override'}
 												{@render historyAction()}
@@ -1997,52 +2083,52 @@
 							{#if selectedIncludeTab}
 								{@render selectedIncludeEditor(project, selectedIncludeTab)}
 							{:else}
-								{#key `arcane.compose.split:${project.id}:classic`}
-									<ResizableSplit
-										class="min-h-80 flex-1 data-stacked:h-auto lg:gap-2"
-										firstClass="flex min-h-0 flex-col data-stacked:min-h-72"
-										secondClass={envActive || configurationError
+								<ResizableSplit
+									class="min-h-80 flex-1 data-stacked:h-auto lg:gap-2"
+									firstClass="flex min-h-0 flex-col data-stacked:min-h-72"
+									secondClass={
+										envActive || configurationError
 											? 'flex min-h-0 flex-col data-stacked:min-h-56'
-											: 'flex min-h-0 flex-col data-stacked:flex-none'}
-										bind:size={composeSplitWidth}
-										minSize={minComposePaneWidth}
-										minSecondSize={minEnvPaneWidth}
-										defaultRatio={0.6}
-										stackBelow="auto"
-										ariaLabel={m.compose_editor_resize_compose_env()}
-										persistKey={`arcane.compose.split:${project.id}:classic`}
-										onResizeEnd={persistPrefs}
-									>
-										{#snippet first()}
-											{@render composeOverrideEditor()}
-										{/snippet}
+											: 'flex min-h-0 flex-col data-stacked:flex-none'
+									}
+									bind:size={composeSplitWidth}
+									minSize={minComposePaneWidth}
+									minSecondSize={minEnvPaneWidth}
+									defaultRatio={0.6}
+									stackBelow="auto"
+									ariaLabel={m.compose_editor_resize_compose_env()}
+									persistKey={`arcane.compose.split:${project.id}:classic`}
+									onResizeEnd={persistPrefs}
+								>
+									{#snippet first()}
+										{@render composeOverrideEditor()}
+									{/snippet}
 
-										{#snippet second()}
-											<div class="flex min-h-0 flex-1 flex-col">
-												{#if configurationError}
-													{@render envUnavailable()}
-												{:else if envActive}
-													<CodePanel
-														{...envPanelProps()}
-														bind:open={envOpen}
-														bind:value={inputs.envContent.value}
-														bind:hasErrors={envHasErrors}
-														bind:validationReady={envValidationReady}
-													/>
-												{:else if canEditEnv}
-													<button
-														type="button"
-														class="flex shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-														onclick={handleAddEnv}
-													>
-														<CreateFileIcon class="size-4 shrink-0" />
-														<span>{m.add_env_file()}</span>
-													</button>
-												{/if}
-											</div>
-										{/snippet}
-									</ResizableSplit>
-								{/key}
+									{#snippet second()}
+										<div class="flex min-h-0 flex-1 flex-col">
+											{#if configurationError}
+												{@render envUnavailable()}
+											{:else if envActive}
+												<CodePanel
+													{...envPanelProps()}
+													bind:open={envOpen}
+													bind:value={inputs.envContent.value}
+													bind:hasErrors={envHasErrors}
+													bind:validationReady={envValidationReady}
+												/>
+											{:else if canEditEnv}
+												<button
+													type="button"
+													class="flex shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+													onclick={handleAddEnv}
+												>
+													<CreateFileIcon class="size-4 shrink-0" />
+													<span>{m.add_env_file()}</span>
+												</button>
+											{/if}
+										</div>
+									{/snippet}
+								</ResizableSplit>
 							{/if}
 						</div>
 					{/if}
@@ -2057,7 +2143,9 @@
 		<div class="flex h-full min-h-0 items-center justify-center px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[relativePath]}
 		</div>
-	{:else if selectedProjectWorkspaceMetadata?.editable === false && selectedProjectWorkspaceMetadata.content === undefined}
+	{:else if
+		selectedProjectWorkspaceMetadata?.editable === false && selectedProjectWorkspaceMetadata.content === undefined
+	}
 		<div class="flex h-full min-h-0 items-center justify-center px-4 text-center text-sm text-muted-foreground">
 			{workspaceReadOnlyMessage(selectedProjectWorkspaceMetadata.readOnlyReason, projectWorkspaceMaxFileSizeMb)}
 		</div>
@@ -2122,7 +2210,7 @@
 {/snippet}
 
 {#snippet overrideEditorToolbar(overrideExpanded: boolean)}
-	<div class="flex shrink-0 items-center gap-1 px-2 py-1 {overrideExpanded ? 'border-b border-border' : ''}">
+	<div class={['flex shrink-0 items-center gap-1 px-2 py-1', overrideExpanded && 'border-b border-border']}>
 		<button
 			type="button"
 			class="flex min-w-0 flex-1 items-center gap-2 py-1 text-sm font-medium hover:text-foreground"
@@ -2137,10 +2225,16 @@
 			<FileTextIcon class="size-4 shrink-0 text-muted-foreground" />
 			<span class="truncate">{overrideFileName}</span>
 			{#if overrideHasChanges}
-				<span class="size-1.5 shrink-0 rounded-full bg-primary" role="img" aria-label={m.common_unsaved_changes()}></span>
+				<span
+					class="size-1.5 shrink-0 rounded-full bg-primary"
+					role="img"
+					aria-label={m.common_unsaved_changes()}
+				></span>
 			{/if}
 			{#if !overrideOpen}
-				<span class="hidden truncate text-xs font-normal text-muted-foreground sm:inline">{m.compose_override_hint()}</span>
+				<span class="hidden truncate text-xs font-normal text-muted-foreground sm:inline">
+					{m.compose_override_hint()}
+				</span>
 			{/if}
 		</button>
 		{#if overrideExpanded}
@@ -2191,19 +2285,22 @@
 
 {#snippet projectGitBackupTab(project: Project)}
 	<Tabs.Content value="backup" class="h-full min-h-0 overflow-y-auto">
-		<ProjectGitBackupSummary
-			environmentId={envId}
-			projectId={project.id}
-			projectName={project.name}
-			hasUnsavedChanges={hasChanges}
-			onSynced={() =>
-				refreshProjectDetails({
-					forceRebaseDraft: true,
-					preserveEditableDrafts: true,
-					clearLoadedFileCache: true
-				})}
-			onDisconnected={() => refreshProjectDetails()}
-		/>
+		{#if selectedTab === 'backup' || openedTabs.has('backup')}
+			<ProjectGitBackupSummary
+				environmentId={envId}
+				projectId={project.id}
+				projectName={project.name}
+				hasUnsavedChanges={hasChanges}
+				onSynced={() =>
+					refreshProjectDetails({
+						forceRebaseDraft: true,
+						preserveEditableDrafts: true,
+						clearLoadedFileCache: true
+					})
+				}
+				onDisconnected={() => refreshProjectDetails()}
+			/>
+		{/if}
 	</Tabs.Content>
 {/snippet}
 
@@ -2228,43 +2325,47 @@
 
 {#snippet projectServicesTab(project: Project)}
 	<Tabs.Content value="services" class="h-full min-h-0">
-		<div class="flex h-full min-h-0 flex-col">
-			{@render configurationErrorNotice()}
-			{#if canViewProjectLogs}
-				<div class="flex min-h-0 flex-1 flex-col">
-					<ResizableSplit
-						class="h-full min-h-0 flex-1"
-						variant="gap"
-						handleSize={12}
-						firstClass="flex min-h-0 flex-col"
-						secondClass="flex min-h-0 flex-col"
-						minSize={200}
-						maxSize={480}
-						minSecondSize={360}
-						defaultRatio={0.22}
-						stackBelow={1024}
-						ariaLabel={m.common_logs()}
-						persistKey="arcane.project.services-split"
-						persistStorage="local"
-					>
-						{#snippet first()}
-							{@render projectServiceAndJobPanels(project)}
-						{/snippet}
-						{#snippet second()}
-							<div class="flex h-full min-h-0 flex-col overflow-hidden">
-								{#key project.id}
-									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
-								{/key}
-							</div>
-						{/snippet}
-					</ResizableSplit>
-				</div>
-			{:else}
-				<div class="flex min-h-0 flex-1 flex-col">
-					{@render projectServiceAndJobPanels(project)}
-				</div>
-			{/if}
-		</div>
+		{#if selectedTab === 'services' || openedTabs.has('services')}
+			<div class="flex h-full min-h-0 flex-col">
+				{@render configurationErrorNotice()}
+				{#if canViewProjectLogs}
+					<div class="flex min-h-0 flex-1 flex-col">
+						<ResizableSplit
+							class="h-full min-h-0 flex-1"
+							variant="gap"
+							handleSize={12}
+							firstClass="flex min-h-0 flex-col"
+							secondClass="flex min-h-0 flex-col"
+							minSize={200}
+							maxSize={480}
+							minSecondSize={360}
+							defaultRatio={0.22}
+							stackBelow={1024}
+							ariaLabel={m.common_logs()}
+							persistKey="arcane.project.services-split"
+							persistStorage="local"
+						>
+							{#snippet first()}
+								{@render projectServiceAndJobPanels(project)}
+							{/snippet}
+							{#snippet second()}
+								<div class="flex h-full min-h-0 flex-col overflow-hidden">
+									<ProjectsLogsPanel
+										projectId={project.id}
+										environmentId={envId}
+										bind:autoScroll={autoScrollProjectLogs}
+									/>
+								</div>
+							{/snippet}
+						</ResizableSplit>
+					</div>
+				{:else}
+					<div class="flex min-h-0 flex-1 flex-col">
+						{@render projectServiceAndJobPanels(project)}
+					</div>
+				{/if}
+			</div>
+		{/if}
 	</Tabs.Content>
 {/snippet}
 
@@ -2537,7 +2638,11 @@
 				<CodeIcon class="size-4 shrink-0 text-muted-foreground" />
 				<span class="truncate">{composeFileName}</span>
 				{#if composeHasChanges}
-					<span class="size-1.5 shrink-0 rounded-full bg-primary" role="img" aria-label={m.common_unsaved_changes()}></span>
+					<span
+						class="size-1.5 shrink-0 rounded-full bg-primary"
+						role="img"
+						aria-label={m.common_unsaved_changes()}
+					></span>
 				{/if}
 			</button>
 		{:else}
@@ -2555,9 +2660,10 @@
 		{/if}
 		{#if overrideActive}
 			<div
-				class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card {overrideExpanded
-					? 'flex-1'
-					: 'shrink-0'}"
+				class={[
+					'flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card',
+					overrideExpanded ? 'flex-1' : 'shrink-0'
+				]}
 			>
 				{@render overrideEditorToolbar(overrideExpanded)}
 				{#if overrideExpanded}
@@ -2654,7 +2760,13 @@
 			{#if project.lastSyncCommit}
 				{const commitUrl = $derived(
 					project.gitRepositoryURL
-						? toGitRouteUrl(project.gitRepositoryURL, 'commit', project.lastSyncCommit, '', project.gitRepositoryProvider)
+						? toGitRouteUrl(
+								project.gitRepositoryURL,
+								'commit',
+								project.lastSyncCommit,
+								'',
+								project.gitRepositoryProvider
+							)
 						: null
 				)}
 				<div class="mt-1 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
@@ -2738,52 +2850,31 @@
 			{/if}
 
 			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
-				<ProjectBackupsPanel
-					projectId={project.id}
-					environmentId={envId}
-					running={projectRunning}
-					onRestored={async ({ files, succeeded }) => {
-						if (!files || !succeeded) {
-							await refreshProjectDetails();
-							return;
-						}
-						await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
-						await queryClient.invalidateQueries({
-							queryKey: queryKeys.projects.workspace(envId, projectId)
-						});
-					}}
-				/>
+				{#if selectedTab === 'backups' || openedTabs.has('backups')}
+					<ProjectBackupsPanel
+						projectId={project.id}
+						environmentId={envId}
+						running={projectRunning}
+						{restoreRunning}
+						onRestoreStarted={(activityId, files) => {
+							restoringFiles = files;
+							restoreActivity.accepted(activityId);
+						}}
+					/>
+				{/if}
 			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>
-{:else}
-	<div class="flex min-h-screen items-center justify-center">
-		<div class="text-center">
-			<div class="mb-6 inline-flex rounded-full bg-muted/50 p-6">
-				<ProjectsIcon class="size-10 text-muted-foreground" />
-			</div>
-			<h2 class="mb-3 text-2xl font-medium">
-				{data.error ? m.common_action_failed() : m.common_not_found_title({ resource: m.project() })}
-			</h2>
-			<p class="mb-8 max-w-md text-center text-muted-foreground">
-				{data.error ||
-					m.common_not_found_description({
-						resource: m.project().toLowerCase()
-					})}
-			</p>
-			<ArcaneButton
-				action="base"
-				tone="outline"
-				href="/projects"
-				icon={ArrowLeftIcon}
-				customLabel={m.common_back_to({ resource: m.projects_title() })}
-			/>
-		</div>
-	</div>
 {/if}
 
 {#if project && historyOpen}
-	<ProjectHistorySheet bind:open={historyOpen} {project} environmentId={envId} {canRestore} onRestore={restoreToEditor} />
+	<ProjectHistorySheet
+		bind:open={historyOpen}
+		{project}
+		environmentId={envId}
+		{canRestore}
+		onRestore={restoreToEditor}
+	/>
 {/if}
 <ProjectTransferDialog bind:open={transferOpen} {project} environmentId={envId} />
 <ProjectExportDialog bind:open={exportOpen} {project} environmentId={envId} />

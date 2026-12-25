@@ -40,7 +40,11 @@
 </script>
 
 <SettingsSection title={m.environments_title()}>
-	<SettingsRow label={m.environment_label_style()} description={m.environment_label_style_description()} layout="switch">
+	<SettingsRow
+		label={m.environment_label_style()}
+		description={m.environment_label_style_description()}
+		layout="switch"
+	>
 		{#snippet children({ describedBy })}
 			<div class="w-52">
 				<SelectWithLabel

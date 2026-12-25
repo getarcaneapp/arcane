@@ -43,7 +43,10 @@
 
 {#snippet fullHeader()}
 	<div
-		class={cn('shrink-0 border-b transition-opacity duration-300', floatingHeaderVisible && 'pointer-events-none opacity-0')}
+		class={cn(
+			'shrink-0 border-b transition-opacity duration-300',
+			floatingHeaderVisible && 'pointer-events-none opacity-0'
+		)}
 		inert={floatingHeaderVisible || undefined}
 		aria-hidden={floatingHeaderVisible || undefined}
 	>
@@ -79,7 +82,7 @@
 {/snippet}
 
 <div class={cn('flex h-full min-h-0 flex-col', className)}>
-	<Tabs.Root value={selectedTab} class="flex min-h-0 w-full flex-1 flex-col">
+	<Tabs.Root value={selectedTab} onValueChange={onTabChange} class="flex min-h-0 w-full flex-1 flex-col">
 		{#if showFloatingHeader === false}
 			{@render fullHeader()}
 		{/if}
@@ -106,7 +109,10 @@
 			</div>
 		{/if}
 
-		<div class="flex min-h-0 flex-1 flex-col overflow-y-auto" onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}>
+		<div
+			class="flex min-h-0 flex-1 flex-col overflow-y-auto"
+			onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
+		>
 			{#if showFloatingHeader !== false}
 				{@render fullHeader()}
 			{/if}

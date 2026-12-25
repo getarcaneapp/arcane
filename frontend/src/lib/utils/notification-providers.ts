@@ -124,7 +124,9 @@ const notificationProviderDefinitions = {
 	}
 } satisfies NotificationProviderDefinitions;
 
-export function createNotificationSettingsByProvider(settings: NotificationSettings[] = []): NotificationSettingsByProvider {
+export function createNotificationSettingsByProvider(
+	settings: NotificationSettings[] = []
+): NotificationSettingsByProvider {
 	const byProvider = Object.fromEntries(
 		NOTIFICATION_PROVIDER_KEYS.map((provider) => [provider, null])
 	) as NotificationSettingsByProvider;
@@ -147,11 +149,15 @@ export function createNotificationProviderFormState(
 	) as NotificationProviderFormState;
 }
 
-function cloneProviderFormValues<K extends NotificationProviderKey>(values: ProviderFormValuesMap[K]): ProviderFormValuesMap[K] {
+function cloneProviderFormValues<K extends NotificationProviderKey>(
+	values: ProviderFormValuesMap[K]
+): ProviderFormValuesMap[K] {
 	return JSON.parse(JSON.stringify(values)) as ProviderFormValuesMap[K];
 }
 
-export function cloneNotificationProviderFormState(state: NotificationProviderFormState): NotificationProviderFormState {
+export function cloneNotificationProviderFormState(
+	state: NotificationProviderFormState
+): NotificationProviderFormState {
 	return Object.fromEntries(
 		NOTIFICATION_PROVIDER_KEYS.map((provider) => [provider, cloneProviderFormValues(state[provider])])
 	) as NotificationProviderFormState;

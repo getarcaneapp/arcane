@@ -1127,6 +1127,7 @@ func (m *AuthMiddleware) authorizeAndContinue(c *echo.Context, next echo.Handler
 			Message: "You don't have permission to access this resource",
 		})
 	}
+	c.SetRequest(c.Request().WithContext(context.WithValue(c.Request().Context(), middleware.ContextKeyUserPermissions, ps)))
 	return next(c)
 }
 

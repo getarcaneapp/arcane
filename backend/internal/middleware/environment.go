@@ -230,6 +230,10 @@ func (m *EnvironmentMiddleware) forward(c *echo.Context, tunnel *agent.AgentTunn
 	slog.DebugContext(ctx, "Routing request through agent tunnel", "environmentId", route.envID, "path", strings.ReplaceAll(strings.ReplaceAll(req.URL.Path, "\n", ""), "\r", ""))
 	target := agent.MuxAgentBaseURL + path.Join(apiEnvironmentsPrefix, m.localID) + route.suffix + kit.Ternary(req.URL.RawQuery != "", "?"+req.URL.RawQuery, "")
 	if httpx.IsWebSocketUpgradeRequest(req) {
+		if perm := m.matcher.Lookup(req.Method, route.suffix, req.URL.Query()).OrElse(""); !route.perms.Allows(perm, route.envID) && !slices.Contains(capabilities, agent.TunnelCapabilityScopedWebSockets) {
+			slog.WarnContext(ctx, "Refusing to proxy a resource-scoped websocket to an agent that cannot enforce it", "environmentId", route.envID)
+			return false, writeProxyError(c, http.StatusBadGateway, "Agent must be upgraded to use this environment")
+		}
 		wsHeaders := http.Header{HeaderForwardedPermissions: req.Header.Values(HeaderForwardedPermissions)}
 		agent.SetAgentToken(wsHeaders, kit.FromPtr(route.accessToken))
 		// Cancelling the request context ends both proxy pumps.

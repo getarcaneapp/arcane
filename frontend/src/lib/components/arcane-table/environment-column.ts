@@ -7,7 +7,9 @@ import type { ColumnSpec } from './arcane-table.types.svelte';
 import EnvironmentCell from './cells/environment-cell.svelte';
 
 /** Pass environments when the page lists more than the shown ones, so the filter menu offers them. */
-export function environmentColumns<T extends { environmentId?: string }>(environments?: EnvironmentRef[]): ColumnSpec<T>[] {
+export function environmentColumns<T extends { environmentId?: string }>(
+	environments?: EnvironmentRef[]
+): ColumnSpec<T>[] {
 	// A color dot needs no more room than a short header.
 	const dots = userStore.current?.preferences?.environmentLabelStyle === 'dot';
 	return [

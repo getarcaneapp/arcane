@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
@@ -13,7 +12,10 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
+	import { PortBadge } from '#lib/components/badges/index.js';
+	import ProjectTransferDialog, {
+		projectTransferTargets
+	} from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
@@ -49,9 +51,10 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Project, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
-	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
+	import { getStatusVariant, getThemedIconUrl, parseRuntimePorts } from '#lib/utils/docker.js';
 	import {
 		getProjectUpdateStatus,
 		getProjectUpdateText,
@@ -93,9 +96,9 @@
 	} = $props();
 
 	const actionStatus = $state<Record<string, ActionStatus>>({});
-	let checkingProjectIds = $state<Record<string, boolean>>({});
+	let checkingProjectIds = $state.raw<Record<string, boolean>>({});
 	let transferOpen = $state(false);
-	let transferProject = $state<ProjectRow | null>(null);
+	let transferProject = $state.raw<ProjectRow | null>(null);
 	let tagCatalog = $derived(availableTags);
 
 	const isBulkLoading = $state({
@@ -131,7 +134,7 @@
 		try {
 			const checked = await tryCatch(checkProjectUpdates(project));
 			if (checked.error !== null) {
-				toast.error(m.containers_check_updates_failed());
+				toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(checked.error) });
 			}
 		} finally {
 			checkingProjectIds = {
@@ -154,7 +157,9 @@
 		const configurationError = project.configurationError;
 		if (!configurationError) return undefined;
 		const params = { path: configurationError.path, uid: configurationError.uid, gid: configurationError.gid };
-		return configurationError.blocksOperations ? m.env_file_unreadable_blocked(params) : m.env_file_unreadable_ignored(params);
+		return configurationError.blocksOperations
+			? m.env_file_unreadable_blocked(params)
+			: m.env_file_unreadable_ignored(params);
 	}
 
 	function getStatusTooltip(project: Project): string | undefined {
@@ -163,7 +168,15 @@
 		return project.status.toLowerCase() === 'unknown' && project.statusReason ? project.statusReason : undefined;
 	}
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	function getPublishedPorts(project: Project) {
+		return (project.runtimeServices ?? []).flatMap((service) =>
+			parseRuntimePorts(service.ports ?? [])
+				.filter((port) => port.publicPort)
+				.map((port) => ({ ...port, service: service.name }))
+		);
+	}
+
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	const canDeployProject = $derived(hasShownPermission('projects:deploy'));
 	const canDownProject = $derived(hasShownPermission('projects:down'));
 	const canArchiveProject = $derived(hasShownPermission('projects:archive'));
@@ -231,6 +244,13 @@
 					sortable: false,
 					cell: UpdatesCell
 				},
+				{
+					id: 'ports',
+					accessorFn: (row) => row.runtimeServices?.flatMap((service) => service.ports ?? []) ?? [],
+					title: m.common_ports(),
+					sortable: false,
+					cell: PortsCell
+				},
 				{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
 				{ accessorKey: 'serviceCount', title: m.services(), sortable: true },
 				{ id: 'label', accessorFn: () => '', title: m.common_labels(), hidden: true }
@@ -244,6 +264,7 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'tags', label: m.common_tags(), defaultVisible: true },
 		{ id: 'updates', label: m.updates(), defaultVisible: true },
+		{ id: 'ports', label: m.common_ports(), defaultVisible: true },
 		{ id: 'serviceCount', label: m.services(), defaultVisible: true },
 		{ id: 'createdAt', label: m.common_created(), defaultVisible: true }
 	];
@@ -344,7 +365,9 @@
 		/>
 		<a
 			class="font-medium hover:underline"
-			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+				projectId: item.id
+			})}
 		>
 			{item.name}
 		</a>
@@ -381,7 +404,10 @@
 	<div class="flex items-center gap-2">
 		{#if item.gitOpsManagedBy}
 			<GitBranchIcon class="size-4" />
-			<a class="font-medium hover:underline" href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}>
+			<a
+				class="font-medium hover:underline"
+				href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}
+			>
 				{m.git()}
 			</a>
 		{:else}
@@ -431,6 +457,10 @@
 		disabled={!!item.isArchived || !!item.configurationError?.blocksOperations}
 		class="mr-2"
 	/>
+{/snippet}
+
+{#snippet PortsCell({ item }: { item: ProjectRow })}
+	<PortBadge ports={getPublishedPorts(item)} environmentId={item.environmentId} />
 {/snippet}
 
 {#snippet CreatedCell({ value }: { value: unknown })}
@@ -506,6 +536,14 @@
 				show: mobileFieldVisibility['provider'] ?? true
 			},
 			{
+				label: m.common_ports(),
+				type: 'component',
+				getValue: (item: ProjectRow) => ({ item }),
+				component: PortsCell,
+				layout: 'stacked' as const,
+				show: mobileFieldVisibility['ports'] ?? true
+			},
+			{
 				label: m.services(),
 				getValue: (item: ProjectRow) => {
 					const serviceCount = item.serviceCount ? Number(item.serviceCount) : (item.services?.length ?? 0);
@@ -516,15 +554,19 @@
 				show: mobileFieldVisibility['serviceCount'] ?? true
 			}
 		]}
-		footer={(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
-			? {
-					label: m.common_created(),
-					getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
-					icon: CalendarIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
+				? {
+						label: m.common_created(),
+						getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
-		href={() => resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
+		href={() =>
+			resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -536,14 +578,18 @@
 	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
 	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
-			onclick={() => goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))}
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id })}
 			disabled={isBulkActionRunning || !!status}
 		>
 			<EditIcon class="size-4" />
 			{m.common_edit()}
 		</DropdownMenu.Item>
 
-		{#if item.gitOpsManagedBy && hasPermission('gitops:sync', envId) && (item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))}
+		{#if
+			item.gitOpsManagedBy &&
+			hasPermission('gitops:sync', envId) &&
+			(item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))
+		}
 			<ActionMenuItem
 				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
 				disabled={isBulkActionRunning || !!status}
@@ -691,4 +737,8 @@
 	mobileCard={ProjectMobileCardSnippet}
 />
 
-<ProjectTransferDialog bind:open={transferOpen} project={transferProject} environmentId={transferProject?.environmentId ?? ''} />
+<ProjectTransferDialog
+	bind:open={transferOpen}
+	project={transferProject}
+	environmentId={transferProject?.environmentId ?? ''}
+/>

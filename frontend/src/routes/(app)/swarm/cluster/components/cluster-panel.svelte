@@ -117,7 +117,8 @@
 		try {
 			const requests: Promise<unknown>[] = [];
 			if (hasPermission('swarm:read', environmentId)) requests.push(infoQuery.refetch());
-			if (hasPermission('swarm:unlock', environmentId)) requests.push(joinTokensQuery.refetch(), unlockKeyQuery.refetch());
+			if (hasPermission('swarm:unlock', environmentId))
+				requests.push(joinTokensQuery.refetch(), unlockKeyQuery.refetch());
 			await Promise.all(requests);
 			await onChanged?.();
 		} finally {
@@ -181,6 +182,7 @@
 			confirm: {
 				label: m.swarm_cluster_leave_action(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isLoading.leave = true;
 					await handleApiResultWithCallbacks({
@@ -225,6 +227,7 @@
 			confirm: {
 				label: m.swarm_cluster_rotate_tokens(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isLoading.rotateTokens = true;
 					await handleApiResultWithCallbacks({
@@ -308,7 +311,9 @@
 						<div class="divide-y divide-border/60 text-sm">
 							<div class="grid gap-1 py-3 sm:grid-cols-aside-35 sm:gap-4">
 								<span class="text-muted-foreground">{m.swarm_cluster_id_label()}</span>
-								<span class="font-mono break-all sm:text-right">{swarmInfo?.id ?? m.swarm_cluster_not_initialized()}</span>
+								<span class="font-mono break-all sm:text-right">
+									{swarmInfo?.id ?? m.swarm_cluster_not_initialized()}
+								</span>
 							</div>
 							<div class="grid gap-1 py-3 sm:grid-cols-aside-35 sm:gap-4">
 								<span class="text-muted-foreground">{m.common_created()}</span>
@@ -331,7 +336,9 @@
 								action="restart"
 								customLabel={m.swarm_cluster_rotate_tokens()}
 								onclick={handleRotateTokens}
-								disabled={!hasPermission('swarm:unlock', environmentId) || !isSwarmInitialized || isLoading.rotateTokens}
+								disabled={
+									!hasPermission('swarm:unlock', environmentId) || !isSwarmInitialized || isLoading.rotateTokens
+								}
 								loading={isLoading.rotateTokens}
 							/>
 						</Card.Action>
@@ -425,13 +432,21 @@
 								<Switch id="rotate-unlock-key" bind:checked={updateForm.rotateManagerUnlockKey} />
 								<span>{m.swarm_cluster_rotate_unlock_key()}</span>
 							</label>
-							<ArcaneButton action="inspect" customLabel={m.swarm_cluster_load_current_spec()} onclick={loadCurrentSpec} />
+							<ArcaneButton
+								action="inspect"
+								customLabel={m.swarm_cluster_load_current_spec()}
+								onclick={loadCurrentSpec}
+							/>
 						</div>
 					</Card.Action>
 				</Card.Header>
 				<Card.Content>
 					<div class="flex flex-col gap-4">
-						<Input placeholder={m.swarm_cluster_version_placeholder()} bind:value={updateForm.version} class="max-w-sm" />
+						<Input
+							placeholder={m.swarm_cluster_version_placeholder()}
+							bind:value={updateForm.version}
+							class="max-w-sm"
+						/>
 						<Textarea
 							rows={22}
 							placeholder={m.swarm_cluster_spec_placeholder()}
@@ -480,7 +495,10 @@
 									<div class="space-y-4 border-t px-4 py-4">
 										<div class="grid gap-3 sm:grid-cols-2">
 											<Input placeholder={m.swarm_cluster_listen_addr_placeholder()} bind:value={initForm.listenAddr} />
-											<Input placeholder={m.swarm_cluster_advertise_addr_placeholder()} bind:value={initForm.advertiseAddr} />
+											<Input
+												placeholder={m.swarm_cluster_advertise_addr_placeholder()}
+												bind:value={initForm.advertiseAddr}
+											/>
 										</div>
 										<Textarea
 											rows={5}
@@ -491,11 +509,11 @@
 										/>
 										<div class="grid gap-3 sm:grid-cols-2">
 											<label class="flex items-center gap-2 text-sm">
-												<input type="checkbox" bind:checked={initForm.autoLockManagers} />
+												<Switch bind:checked={initForm.autoLockManagers} />
 												{m.swarm_cluster_auto_lock_managers()}
 											</label>
 											<label class="flex items-center gap-2 text-sm">
-												<input type="checkbox" bind:checked={initForm.forceNewCluster} />
+												<Switch bind:checked={initForm.forceNewCluster} />
 												{m.swarm_cluster_force_new_cluster()}
 											</label>
 										</div>
@@ -526,11 +544,19 @@
 							<div class="flex flex-1 flex-col gap-4">
 								<label class="space-y-2">
 									<span class="text-sm font-medium">{m.swarm_cluster_manager_addresses_label()}</span>
-									<Input placeholder={m.swarm_cluster_join_remote_addrs_placeholder()} bind:value={joinForm.remoteAddrs} />
+									<Input
+										placeholder={m.swarm_cluster_join_remote_addrs_placeholder()}
+										bind:value={joinForm.remoteAddrs}
+									/>
 								</label>
 								<label class="space-y-2">
 									<span class="text-sm font-medium">{m.swarm_cluster_join_token_placeholder()}</span>
-									<Input placeholder={m.swarm_cluster_join_token_placeholder()} bind:value={joinForm.joinToken} mono size="sm" />
+									<Input
+										placeholder={m.swarm_cluster_join_token_placeholder()}
+										bind:value={joinForm.joinToken}
+										mono
+										size="sm"
+									/>
 								</label>
 
 								<details class="rounded-lg border border-border/60 bg-muted/15">
@@ -539,7 +565,10 @@
 									</summary>
 									<div class="grid gap-3 border-t px-4 py-4 sm:grid-cols-2">
 										<Input placeholder={m.swarm_cluster_listen_addr_placeholder()} bind:value={joinForm.listenAddr} />
-										<Input placeholder={m.swarm_cluster_advertise_addr_placeholder()} bind:value={joinForm.advertiseAddr} />
+										<Input
+											placeholder={m.swarm_cluster_advertise_addr_placeholder()}
+											bind:value={joinForm.advertiseAddr}
+										/>
 									</div>
 								</details>
 
@@ -569,7 +598,9 @@
 		<div class="space-y-6 py-4">
 			<div class="space-y-3">
 				{#if unlockKey}
-					<div class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm">
+					<div
+						class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm"
+					>
 						<span class="text-muted-foreground">{m.swarm_cluster_stat_unlock_key()}</span>
 						<CopyButton text={unlockKey} />
 					</div>
@@ -588,7 +619,7 @@
 
 			<div class="space-y-3 border-t pt-4">
 				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" bind:checked={leaveForce} />
+					<Switch bind:checked={leaveForce} />
 					{m.swarm_cluster_force_leave()}
 				</label>
 				<ArcaneButton

@@ -37,7 +37,13 @@
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
 	import EnvironmentUsageCell from '../../agents/components/environment-usage-cell.svelte';
-	import { getCpuMetric, getDiskMetric, getMemoryMetric, getTemperatureDetails, getTemperatureMetric } from '../overview.helpers';
+	import {
+		getCpuMetric,
+		getDiskMetric,
+		getMemoryMetric,
+		getTemperatureDetails,
+		getTemperatureMetric
+	} from '../overview.helpers';
 
 	let {
 		rows,
@@ -105,7 +111,10 @@
 				<tr class="*:transition-colors *:duration-150 hover:*:bg-row-hover">
 					<td class={bodyCell}>
 						<div class="flex min-w-0 items-center gap-2">
-							<a class="truncate font-medium hover:underline" href={resolve('/(app)/agents/[id]', { id: row.environment.id })}>
+							<a
+								class="truncate font-medium hover:underline"
+								href={resolve('/(app)/agents/[id]', { id: row.environment.id })}
+							>
 								{row.environment.name}
 							</a>
 							{#if row.podCount !== null}
@@ -144,7 +153,7 @@
 						<td class={bodyCell} colspan={metricCount}>
 							<span class="text-sm text-muted-foreground">
 								{row.environment.lastSeen
-									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen) })
+									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen, { past: true }) })
 									: m.common_offline()}
 							</span>
 						</td>
@@ -153,12 +162,16 @@
 							<Skeleton class="h-4 w-full max-w-md" />
 						</td>
 					{:else}
-						{#if visible.has('containers')}<td class={cn(bodyCell, 'text-right')}>
+						{#if visible.has('containers')}
+							<td class={cn(bodyCell, 'text-right')}>
 								<span class="tabular-nums">{row.running}/{row.total}</span>
-							</td>{/if}
-						{#if visible.has('images')}<td class={cn(bodyCell, 'text-right')}>
+							</td>
+						{/if}
+						{#if visible.has('images')}
+							<td class={cn(bodyCell, 'text-right')}>
 								<span class="tabular-nums">{row.images}</span>
-							</td>{/if}
+							</td>
+						{/if}
 						{#if visible.has('pods')}
 							<td class={cn(bodyCell, 'text-right')}>
 								{#if row.podCount === null}
@@ -168,9 +181,11 @@
 								{/if}
 							</td>
 						{/if}
-						{#if visible.has('updates')}<td class={cn(bodyCell, 'text-right')}>
+						{#if visible.has('updates')}
+							<td class={cn(bodyCell, 'text-right')}>
 								{@render actionCount(row.updates, UpdateIcon)}
-							</td>{/if}
+							</td>
+						{/if}
 						{#if visible.has('risk')}
 							<td class={cn(bodyCell, 'text-right')}>
 								{#if featureStore.isEnabled('vulnerabilityManagement', row.environment.id)}
@@ -202,7 +217,12 @@
 						{/if}
 						{#if visible.has('cpu')}
 							<td class={cn(bodyCell, 'text-center')}>
-								<EnvironmentUsageCell percent={getCpuMetric(stats)} status={statsStatus} variant="cpu" title={m.cpu_usage()} />
+								<EnvironmentUsageCell
+									percent={getCpuMetric(stats)}
+									status={statsStatus}
+									variant="cpu"
+									title={m.cpu_usage()}
+								/>
 							</td>
 						{/if}
 						{#if visible.has('memory')}

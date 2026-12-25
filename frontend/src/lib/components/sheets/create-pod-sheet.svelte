@@ -15,7 +15,12 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { PodCreateRequest, PodDeviceLimit, PodmanPodExitPolicy, PodmanPodRestartPolicy } from '#lib/types/podman.js';
+	import type {
+		PodCreateRequest,
+		PodDeviceLimit,
+		PodmanPodExitPolicy,
+		PodmanPodRestartPolicy
+	} from '#lib/types/podman.js';
 	import { applyApiFieldError } from '#lib/utils/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
@@ -36,7 +41,10 @@
 
 	let { open = $bindable(false), environments, onSubmit, isLoading }: CreatePodFormProps = $props();
 
-	let pickedEnvironmentId = $state('');
+	let pickedEnvironmentId = $derived.by(() => {
+		void open;
+		return '';
+	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'podman-pods:create', environments));
 
 	const optionalNumber = z
@@ -159,10 +167,20 @@
 		};
 	}
 
-	let submitted = $state(false);
-	let rows = $state(emptyRows());
-	const form = createForm<typeof formSchema>(formSchema, { ...defaults });
-	const inputs = form.inputs;
+	let submitted = $derived.by(() => {
+		void open;
+		return false;
+	});
+	const rows = $derived.by(() => {
+		void open;
+		const draft = $state(emptyRows());
+		return draft;
+	});
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, { ...defaults });
+	});
+	const inputs = $derived(form.inputs);
 
 	const exitPolicies = [
 		{ value: 'default', label: m.podman_pod_restart_policy_default() },
@@ -194,11 +212,17 @@
 		rows.ports.some((row) => filled(row.hostPort, row.containerPort, row.hostIp) && !(Number(row.containerPort) > 0))
 	);
 	const networksInvalid = $derived(
-		rows.networks.some((row) => filled(row.aliases, row.staticIps, row.staticMac, row.interfaceName) && !row.name.trim())
+		rows.networks.some(
+			(row) => filled(row.aliases, row.staticIps, row.staticMac, row.interfaceName) && !row.name.trim()
+		)
 	);
-	const hostsInvalid = $derived(rows.hosts.some((row) => filled(row.host, row.ip) && !(row.host.trim() && row.ip.trim())));
+	const hostsInvalid = $derived(
+		rows.hosts.some((row) => filled(row.host, row.ip) && !(row.host.trim() && row.ip.trim()))
+	);
 	const volumesInvalid = $derived(
-		rows.volumes.some((row) => filled(row.source, row.destination, row.options) && !(row.source.trim() && row.destination.trim()))
+		rows.volumes.some(
+			(row) => filled(row.source, row.destination, row.options) && !(row.source.trim() && row.destination.trim())
+		)
 	);
 	const limitsInvalid = $derived(
 		deviceLimitInvalid(rows.weightDevices) || deviceLimitInvalid(rows.readBps) || deviceLimitInvalid(rows.writeBps)
@@ -215,7 +239,9 @@
 
 	function deviceLimits(limits: DeviceLimitRow[]): PodDeviceLimit[] | undefined {
 		return nonEmpty(
-			limits.filter((row) => filled(row.device, row.value)).map((row) => ({ device: row.device.trim(), value: row.value.trim() }))
+			limits
+				.filter((row) => filled(row.device, row.value))
+				.map((row) => ({ device: row.device.trim(), value: row.value.trim() }))
 		);
 	}
 
@@ -232,7 +258,8 @@
 				labels: keyValues(rows.labels),
 				exitPolicy: data.exitPolicy === 'default' ? undefined : (data.exitPolicy as PodmanPodExitPolicy),
 				restartPolicy: data.restartPolicy === 'default' ? undefined : (data.restartPolicy as PodmanPodRestartPolicy),
-				restartRetries: data.restartPolicy === 'on-failure' && data.restartRetries ? Number(data.restartRetries) : undefined,
+				restartRetries:
+					data.restartPolicy === 'on-failure' && data.restartRetries ? Number(data.restartRetries) : undefined,
 				noInfra: data.noInfra || undefined,
 				infraImage: data.noInfra ? undefined : data.infraImage || undefined,
 				infraCommand: data.noInfra ? undefined : nonEmpty(data.infraCommand.split(/\s+/).filter(Boolean)),
@@ -275,7 +302,9 @@
 				dnsSearch: nonEmpty(parseList(data.dnsSearch)),
 				dnsOptions: nonEmpty(parseList(data.dnsOptions)),
 				noManageResolvConf: data.noResolvConf || undefined,
-				addHosts: nonEmpty(rows.hosts.filter((row) => row.host.trim()).map((row) => `${row.host.trim()}:${row.ip.trim()}`)),
+				addHosts: nonEmpty(
+					rows.hosts.filter((row) => row.host.trim()).map((row) => `${row.host.trim()}:${row.ip.trim()}`)
+				),
 				noHosts: data.noHosts || undefined,
 				noHostname: data.noHostname || undefined,
 				hostsFile: data.hostsFile || undefined,
@@ -309,16 +338,6 @@
 		);
 		applyApiFieldError(inputs, error);
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			pickedEnvironmentId = '';
-			submitted = false;
-			rows = emptyRows();
-			form.reset();
-		}
-	}
 </script>
 
 {#snippet rowsError(invalid: boolean)}
@@ -345,7 +364,14 @@
 					mono
 					class="flex-1"
 				/>
-				<Input type="text" placeholder={valuePlaceholder} bind:value={row.value} disabled={isLoading} mono class="flex-1" />
+				<Input
+					type="text"
+					placeholder={valuePlaceholder}
+					bind:value={row.value}
+					disabled={isLoading}
+					mono
+					class="flex-1"
+				/>
 			{/snippet}
 		</RowListEditor>
 		{@render rowsError(deviceLimitInvalid(limits))}
@@ -353,8 +379,7 @@
 {/snippet}
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={m.common_create_button({ resource: m.podman_pod() })}
 	description={m.podman_pod_create_description()}
@@ -405,9 +430,11 @@
 							<FormInput
 								label={m.podman_pod_network_options()}
 								description={m.podman_pod_network_options_description()}
-								placeholder={inputs.networkMode.value === 'pasta'
-									? m.podman_pod_network_options_pasta_placeholder()
-									: m.podman_pod_network_options_slirp_placeholder()}
+								placeholder={
+									inputs.networkMode.value === 'pasta'
+										? m.podman_pod_network_options_pasta_placeholder()
+										: m.podman_pod_network_options_slirp_placeholder()
+								}
 								disabled={isLoading}
 								bind:input={inputs.networkOptions}
 							/>
@@ -546,7 +573,12 @@
 							bind:input={inputs.hostsFile}
 						/>
 						<FormInput label={m.podman_pod_no_hosts()} type="switch" disabled={isLoading} bind:input={inputs.noHosts} />
-						<FormInput label={m.podman_pod_no_hostname()} type="switch" disabled={isLoading} bind:input={inputs.noHostname} />
+						<FormInput
+							label={m.podman_pod_no_hostname()}
+							type="switch"
+							disabled={isLoading}
+							bind:input={inputs.noHostname}
+						/>
 					</div>
 				</Accordion.Content>
 			</Accordion.Item>
@@ -619,7 +651,11 @@
 							rows.weightDevices,
 							m.podman_pod_blkio_weight_device_placeholder()
 						)}
-						{@render deviceLimitEditor(m.podman_pod_device_read_bps(), rows.readBps, m.podman_pod_device_read_bps_placeholder())}
+						{@render deviceLimitEditor(
+							m.podman_pod_device_read_bps(),
+							rows.readBps,
+							m.podman_pod_device_read_bps_placeholder()
+						)}
 						{@render deviceLimitEditor(
 							m.podman_pod_device_write_bps(),
 							rows.writeBps,
@@ -900,7 +936,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			onSubmit={handleSubmit}
 			submitLabel={m.common_create_button({ resource: m.podman_pod() })}

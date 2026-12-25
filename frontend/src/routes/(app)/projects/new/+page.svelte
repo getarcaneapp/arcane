@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -52,7 +53,11 @@
 	} from '#lib/utils/template-editor.js';
 	import { globalVariablesToMap, templateLoadNotices } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { planWorkspaceFileMove, workspaceFileLanguage, workspaceReadOnlyMessage } from '#lib/utils/workspace-files.js';
+	import {
+		planWorkspaceFileMove,
+		workspaceFileLanguage,
+		workspaceReadOnlyMessage
+	} from '#lib/utils/workspace-files.js';
 
 	import EditableName from '../components/editable-name.svelte';
 	import {
@@ -66,7 +71,9 @@
 	let pickedEnvironmentId = $state('');
 	let pickedDirectory = $state('');
 	// Converted containers default the destination to their environment.
-	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId || data.sourceEnvironmentId, 'projects:create'));
+	const environmentId = $derived(
+		destinationEnvironmentId(pickedEnvironmentId || data.sourceEnvironmentId, 'projects:create')
+	);
 	const currentEnvId = $derived(environmentId);
 	const canCreateProject = $derived(hasPermission('projects:create', currentEnvId));
 	// Originals are removed from their own environment, not the destination.
@@ -74,7 +81,9 @@
 	const sourceContainerIds = $derived(data.sourceContainerIds ?? []);
 	// Files are uploaded to the destination, so its limit applies.
 	const destinationSettings = useEnvironmentSettings(() => currentEnvId);
-	const projectWorkspaceMaxFileSizeMb = $derived(destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
+	const projectWorkspaceMaxFileSizeMb = $derived(
+		destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10
+	);
 
 	const ui = $state({
 		saving: false,
@@ -94,12 +103,11 @@
 	}
 
 	// Initial form values intentionally come from the page load data once.
-	// svelte-ignore state_referenced_locally
-	const formData = {
+	const formData = untrack(() => ({
 		name: initialProjectName(),
 		composeContent: data.defaultTemplate || '',
 		envContent: data.envTemplate || ''
-	};
+	}));
 
 	const form = createForm<typeof formSchema>(formSchema, formData);
 	let inputs = $derived(form.inputs);
@@ -119,7 +127,7 @@
 		planRename: planProjectWorkspaceFileRename,
 		planMove: planWorkspaceFileMove
 	});
-	let newProjectTags = $state<ProjectTag[]>([]);
+	let newProjectTags = $state.raw<ProjectTag[]>([]);
 	const projectDirectories = createQuery(() => projectDirectoriesQuery(currentEnvId, 'projects'));
 	const tagsQuery = createQuery(() =>
 		projectTagsQuery(currentEnvId, [{ id: currentEnvId, name: environmentName(currentEnvId) }])
@@ -133,7 +141,9 @@
 	});
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
-	const canUseTemplates = $derived(data.templatePermissions.canListTemplates && data.templatePermissions.canReadTemplates);
+	const canUseTemplates = $derived(
+		data.templatePermissions.canListTemplates && data.templatePermissions.canReadTemplates
+	);
 	const loadNotices = $derived(templateLoadNotices(data));
 	const newProjectWorkspaceEntries = $derived(workspaceDraft.entries);
 	const hasChanges = $derived(
@@ -155,7 +165,9 @@
 				key: 'env',
 				label: '.env',
 				iconClass: 'text-success',
-				menuItems: [{ id: 'remove', label: m.common_delete(), icon: TrashIcon, destructive: true, onSelect: handleRemoveEnv }]
+				menuItems: [
+					{ id: 'remove', label: m.common_delete(), icon: TrashIcon, destructive: true, onSelect: handleRemoveEnv }
+				]
 			}
 		];
 	});
@@ -223,7 +235,11 @@
 		if (composeYamlName) form.setValue('name', composeYamlName);
 		const destination = environmentId;
 		let directory = '';
-		if ((projectDirectories.data ?? []).some((candidate) => candidate.enabled && candidate.containerPath === pickedDirectory)) {
+		if (
+			(projectDirectories.data ?? []).some(
+				(candidate) => candidate.enabled && candidate.containerPath === pickedDirectory
+			)
+		) {
 			directory = pickedDirectory;
 		}
 		await submitComposeResourceForm({
@@ -257,9 +273,12 @@
 					}
 				}
 				if (leaveGuard.allowLeave()) {
-					goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`, { projectId: project.id }), {
-						refreshAll: true
-					});
+					goto(
+						resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`, { projectId: project.id }),
+						{
+							refreshAll: true
+						}
+					);
 				}
 			}
 		});
@@ -410,7 +429,7 @@
 				<ArcaneButton
 					action="base"
 					tone="ghost"
-					href="/projects"
+					href={resolve('/(app)/projects')}
 					class="gap-2 bg-transparent"
 					icon={ArrowLeftIcon}
 					customLabel={m.common_back()}
@@ -455,12 +474,14 @@
 					showUseTemplate={canUseTemplates}
 					bind:templateOpen={ui.showTemplateDialog}
 					bind:converterOpen={ui.showConverterDialog}
-					onFromGit={async () => goto(resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`))}
-					createTemplateDisabled={!inputs.name.value ||
+					fromGitHref={resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`)}
+					createTemplateDisabled={
+						!inputs.name.value ||
 						!inputs.composeContent.value ||
 						hasEditorErrors ||
 						createMenuBusy ||
-						ui.creatingTemplate}
+						ui.creatingTemplate
+					}
 					createTemplateLoading={ui.creatingTemplate}
 					onCreateTemplate={handleCreateTemplate}
 					createTemplatePermission="templates:create"
@@ -474,7 +495,12 @@
 			<div class="flex h-full min-h-0 flex-col gap-4">
 				<div class="block flex-shrink-0 py-4 sm:hidden">
 					{@render projectNameField('block')}
-					<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} class="mt-2" />
+					<ProjectTagEditor
+						bind:tags={newProjectTags}
+						availableTags={availableProjectTags}
+						canEdit={!ui.saving}
+						class="mt-2"
+					/>
 				</div>
 
 				<TemplateLoadNotices notices={loadNotices} />
@@ -499,14 +525,17 @@
 									onSelect={workspaceDraft.openTab}
 									onCreateFile={handleCreateWorkspaceFile}
 									onCreateFolder={workspaceDraft.createFolder}
-									onUpload={(parentPath, files) => workspaceDraft.uploadFile(parentPath, files, projectWorkspaceMaxFileSizeMb)}
+									onUpload={(parentPath, files) =>
+										workspaceDraft.uploadFile(parentPath, files, projectWorkspaceMaxFileSizeMb)
+									}
 									validateName={(name, parentPath, mode) =>
 										validateProjectWorkspaceFileName(
 											name,
 											parentPath,
 											'compose.yaml',
 											mode === 'create_file' && !envRequested ? new Set(['.env']) : undefined
-										)}
+										)
+									}
 									onRename={workspaceDraft.rename}
 									onMove={workspaceDraft.move}
 									onDelete={workspaceDraft.remove}

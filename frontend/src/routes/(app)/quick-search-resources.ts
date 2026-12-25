@@ -114,7 +114,10 @@ export const resourceTypes: Record<string, ResourceType> = {
 		heading: () => m.containers(),
 		icon: ContainersIcon,
 		href: (result) =>
-			environmentHref(resolve('/(app)/containers/[containerId]', { containerId: result.id }), result.environmentId ?? ''),
+			environmentHref(
+				resolve('/(app)/containers/[containerId]', { containerId: result.id }),
+				result.environmentId ?? ''
+			),
 		detail: (result) => getContainerStatusLabel(result.detail ?? ''),
 		accessSurfaces: ['route.containers.detail'],
 		permission: 'containers:list'
@@ -131,7 +134,8 @@ export const resourceTypes: Record<string, ResourceType> = {
 	image: {
 		heading: () => m.images(),
 		icon: ImagesIcon,
-		href: (result) => environmentHref(resolve('/(app)/images/[imageId]', { imageId: result.id }), result.environmentId ?? ''),
+		href: (result) =>
+			environmentHref(resolve('/(app)/images/[imageId]', { imageId: result.id }), result.environmentId ?? ''),
 		accessSurfaces: ['route.images.detail'],
 		permission: 'images:list'
 	},
@@ -192,7 +196,10 @@ export const resourceTypes: Record<string, ResourceType> = {
 		heading: () => `${m.swarm()} · ${m.services()}`,
 		icon: ContainersIcon,
 		href: (result) =>
-			environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: result.id }), result.environmentId ?? ''),
+			environmentHref(
+				resolve('/(app)/swarm/services/[serviceId]', { serviceId: result.id }),
+				result.environmentId ?? ''
+			),
 		accessSurfaces: ['route.swarm.services.detail'],
 		permission: 'swarm-services:list',
 		runtime: 'swarm'
@@ -238,7 +245,10 @@ export const resourceTypes: Record<string, ResourceType> = {
 		heading: () => `${m.podman()} · ${m.podman_pods_title()}`,
 		icon: ContainersIcon,
 		href: (result) =>
-			environmentHref(resolve('/(app)/podman/pods/[id]', { id: encodeURIComponent(result.id) }), result.environmentId ?? ''),
+			environmentHref(
+				resolve('/(app)/podman/pods/[id]', { id: encodeURIComponent(result.id) }),
+				result.environmentId ?? ''
+			),
 		detail: statusLabel,
 		accessSurfaces: ['route.podman.pods.detail'],
 		permission: 'podman-pods:list',

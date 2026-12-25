@@ -77,21 +77,24 @@ type (
 		Title                  string                         `json:"title,omitempty"`
 		Priority               string                         `json:"priority,omitempty"`
 		Icon                   string                         `json:"icon,omitempty"`
+		AppURL                 string                         `json:"-"`
 		Tags                   []string                       `json:"tags,omitempty"`
 		Port                   int                            `json:"port"`
 		Cache                  bool                           `json:"cache"`
 		Firebase               bool                           `json:"firebase"`
 		DisableTLS             bool                           `json:"disableTls"`
 		DisableTLSVerification bool                           `json:"disableTlsVerification"`
+		AutoPriority           bool                           `json:"autoPriority,omitempty"`
 	}
 
 	PushoverConfig struct {
-		Events   map[NotificationEventType]bool `json:"events,omitempty"`
-		Token    string                         `json:"token"`
-		User     string                         `json:"user"`
-		Title    string                         `json:"title,omitempty"`
-		Devices  []string                       `json:"devices,omitempty"`
-		Priority int8                           `json:"priority"`
+		Events       map[NotificationEventType]bool `json:"events,omitempty"`
+		Token        string                         `json:"token"`
+		User         string                         `json:"user"`
+		Title        string                         `json:"title,omitempty"`
+		Devices      []string                       `json:"devices,omitempty"`
+		Priority     int8                           `json:"priority"`
+		AutoPriority bool                           `json:"autoPriority,omitempty"`
 	}
 
 	GotifyConfig struct {
@@ -105,6 +108,7 @@ type (
 		DisableTLS         bool                           `json:"disableTls"`
 		InsecureSkipVerify bool                           `json:"insecureSkipVerify"`
 		UseHeader          bool                           `json:"useHeader"`
+		AutoPriority       bool                           `json:"autoPriority,omitempty"`
 	}
 
 	GoogleChatConfig struct {
@@ -121,6 +125,7 @@ type (
 		Password               string                         `json:"password,omitempty"`
 		Port                   int                            `json:"port,omitempty"`
 		DisableTLSVerification bool                           `json:"disableTlsVerification"`
+		InsecureSkipVerify     bool                           `json:"insecureSkipVerify"`
 	}
 
 	GenericConfig struct {

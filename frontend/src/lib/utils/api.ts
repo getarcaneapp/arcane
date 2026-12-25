@@ -10,7 +10,8 @@ export function extractApiErrorMessage(error: unknown): string {
 	if (!error) return 'Unknown error';
 	const record: Record<string, unknown> = typeof error === 'object' ? (error as Record<string, unknown>) : {};
 	const response = record['response'];
-	const respData = response !== null && typeof response === 'object' ? (response as Record<string, unknown>)['data'] : undefined;
+	const respData =
+		response !== null && typeof response === 'object' ? (response as Record<string, unknown>)['data'] : undefined;
 	const policyProblem = parsePasswordPolicyProblem(respData);
 	if (policyProblem) return passwordRequirements(policyProblem);
 

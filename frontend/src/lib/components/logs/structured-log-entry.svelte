@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { toast } from 'svelte-sonner';
+
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import { UseClipboard } from '#lib/hooks/use-clipboard.svelte.js';
 	import { ArrowDownIcon, ArrowRightIcon, CheckIcon, CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import StructuredLogJson from './structured-log-json.svelte';
 
@@ -21,16 +22,35 @@
 	let { data, rawJson }: Props = $props();
 
 	let showDetails = $state(false);
-	let copied = $state(false);
+	const clipboard = new UseClipboard({ delay: 2000 });
 
 	const SUMMARY_LIMIT = 6;
 
 	const LEVEL_KEYS = ['level', 'severity', 'log.level', 'loglevel', 'lvl', 'levelname', 'priority'];
 	const MESSAGE_KEYS = ['message', 'msg', 'text', 'body', 'event', 'log', 'content'];
 	const TIMESTAMP_KEYS = ['timestamp', 'time', 'ts', '@timestamp', 'datetime', 'date', 'created', 'time_local'];
-	const TARGET_KEYS = ['target', 'logger', 'name', 'source', 'component', 'module', 'log.logger', 'logger_name', 'category'];
+	const TARGET_KEYS = [
+		'target',
+		'logger',
+		'name',
+		'source',
+		'component',
+		'module',
+		'log.logger',
+		'logger_name',
+		'category'
+	];
 	const ERROR_KEYS = ['error', 'err', 'exception', 'stack', 'stacktrace', 'error.message'];
-	const TRACE_KEYS = ['trace_id', 'traceId', 'correlation_id', 'correlationId', 'request_id', 'requestId', 'spanId', 'span_id'];
+	const TRACE_KEYS = [
+		'trace_id',
+		'traceId',
+		'correlation_id',
+		'correlationId',
+		'request_id',
+		'requestId',
+		'spanId',
+		'span_id'
+	];
 	const NESTED_MESSAGE_PATHS = [
 		['fields', 'message'],
 		['fields', 'msg'],
@@ -228,16 +248,7 @@
 	const hasDetails = $derived(summaryFields.length > SUMMARY_LIMIT || summaryFields.length > 0 || !!rawJson);
 
 	async function copyToClipboard() {
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(navigator.clipboard.writeText(jsonString)),
-			message: m.common_copy_failed(),
-			onSuccess: () => {
-				copied = true;
-				setTimeout(() => {
-					copied = false;
-				}, 2000);
-			}
-		});
+		if ((await clipboard.copy(jsonString)) === 'failure') toast.error(m.common_copy_failed());
 	}
 </script>
 
@@ -306,9 +317,9 @@
 			type="button"
 			onclick={copyToClipboard}
 			class="shrink-0 rounded-xl p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
-			title={copied ? 'Copied' : 'Copy JSON'}
+			title={clipboard.status === 'success' ? 'Copied' : 'Copy JSON'}
 		>
-			{#if copied}
+			{#if clipboard.status === 'success'}
 				<CheckIcon class="size-3.5 text-success" />
 			{:else}
 				<CopyIcon class="size-3.5" />
@@ -323,10 +334,9 @@
 					<div class="grid gap-x-4 gap-y-2 md:grid-cols-key-value">
 						{#each summaryFields as field (field.path)}
 							<div class="min-w-0 font-mono text-2xs wrap-anywhere text-muted-foreground">{field.path}</div>
-							<pre class="min-w-0 overflow-x-auto text-xs break-all whitespace-pre-wrap text-foreground">{safeStringify(
-									field.value,
-									2
-								)}</pre>
+							<pre class="min-w-0 overflow-x-auto text-xs break-all whitespace-pre-wrap text-foreground">{
+								safeStringify(field.value, 2)
+							}</pre>
 						{/each}
 					</div>
 				{/if}
