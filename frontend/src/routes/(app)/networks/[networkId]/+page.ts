@@ -20,10 +20,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 		if (extractApiErrorStatus(network.error) === 404) {
 			throw network.error;
 		}
-		throw error(500, network.error.message || m.failed_to_load_network_details());
+		error(500, network.error.message || m.failed_to_load_network_details());
 	}
 	if (!network.data) {
-		throw error(404, 'Network not found');
+		error(404, 'Network not found');
 	}
 
 	return {

@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { redirect } from '@sveltejs/kit';
 
 import { userIsGlobalAdmin } from '#lib/utils/auth.js';
@@ -9,7 +10,7 @@ export const load: PageLoad = async ({ parent }) => {
 	const { queryClient, user } = await parent();
 
 	if (!userIsGlobalAdmin(user)) {
-		throw redirect(302, '/system/groups');
+		redirect(302, resolve('/(app)/system/groups'));
 	}
 
 	return loadGroupEditorOptions(queryClient);
