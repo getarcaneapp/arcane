@@ -58,7 +58,7 @@
 	let nameOverride = $state<string | null>(null);
 	let includeVolumesOverride = $state<boolean | null>(null);
 	let startOverride = $state<boolean | null>(null);
-	let preflight = $state<ProjectTransferPreflight | null>(null);
+	let preflight = $state.raw<ProjectTransferPreflight | null>(null);
 	let preflightKey = $state('');
 	let preflightLoading = $state(false);
 	let preflightError = $state<string | null>(null);
