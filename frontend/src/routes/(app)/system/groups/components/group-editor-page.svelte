@@ -307,7 +307,13 @@
 					disabled={isLoading}
 					onclick={() => goto(resolve('/(app)/system/groups'))}
 				/>
-				<ArcaneButton action="save" type="submit" loading={isLoading} disabled={isLoading || !name.trim()} />
+				<ArcaneButton
+					action={group ? 'save' : 'create'}
+					type="submit"
+					customLabel={group ? m.roles_save_changes() : undefined}
+					loading={isLoading}
+					disabled={isLoading || !name.trim()}
+				/>
 			</div>
 		</form>
 	{/snippet}

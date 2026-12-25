@@ -62,10 +62,7 @@ async function createRoleThroughUI(page: Page, name: string, permissions: string
 		(response) =>
 			response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/roles'
 	);
-	await page
-		.locator('form')
-		.getByRole('button', { name: /Create Role/ })
-		.click();
+	await page.locator('form').getByRole('button', { name: 'Create', exact: true }).click();
 	const role = await readApiData<TestRole>(await responsePromise, `Create role ${name}`);
 	await expect(page).toHaveURL('/system/roles');
 	return role;

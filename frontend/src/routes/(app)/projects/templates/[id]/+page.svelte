@@ -26,6 +26,7 @@
 		ContainersIcon,
 		FileTextIcon,
 		RegistryIcon,
+		ResetIcon,
 		ExternalLinkIcon,
 		MoveToFolderIcon,
 		TemplateIcon,
@@ -300,9 +301,14 @@
 		onSubmit={handleSave}
 	>
 		{#snippet toolbarActions()}
-			<ArcaneButton action="cancel" onclick={handleReset} disabled={!hasChanges || status.saving}>
-				{m.common_reset()}
-			</ArcaneButton>
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				icon={ResetIcon}
+				customLabel={m.common_reset()}
+				onclick={handleReset}
+				disabled={!hasChanges || status.saving}
+			/>
 			<ArcaneButton
 				action="save"
 				onclick={handleSave}
