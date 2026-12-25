@@ -1,3 +1,5 @@
+import { page } from '$app/state';
+
 import { STREAM_CHANNEL_VERSION } from '#lib/services/stream-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
 import { clientStream } from '#lib/stores/client-stream.js';
@@ -9,14 +11,20 @@ type VersionStreamEvent = {
 };
 
 function createVersionStore() {
-	let current = $state.raw<VersionInfo | undefined>();
+	let streamed = $state.raw<VersionInfo>();
 	let loaded: VersionInfo | undefined;
 	let snapshots = 0;
 	let started = false;
+	let buildReported = false;
 	let unsubscribeChannel: (() => void) | null = null;
 	let onBuildChanged: (() => void) | null = null;
 
+	function getCurrent(): VersionInfo | undefined {
+		return streamed ?? page.data['versionInformation'];
+	}
+
 	function buildChanged(): boolean {
+		const current = getCurrent();
 		return (
 			!!loaded?.currentVersion &&
 			!!current?.currentVersion &&
@@ -24,29 +32,23 @@ function createVersionStore() {
 		);
 	}
 
-	function setCurrent(info: VersionInfo) {
-		const changedBefore = buildChanged();
-		current = info;
-		if (buildChanged() && !changedBefore) onBuildChanged?.();
-	}
-
 	return {
 		get current(): VersionInfo | undefined {
-			return current;
+			return getCurrent();
 		},
 		get snapshots(): number {
 			return snapshots;
 		},
 		watchBuild(listener: () => void) {
 			onBuildChanged = listener;
-			if (buildChanged()) listener();
+			buildReported = buildChanged();
+			if (buildReported) listener();
 			return () => {
 				if (onBuildChanged === listener) onBuildChanged = null;
 			};
 		},
-		seed(info: VersionInfo) {
+		trackLoadedBuild(info: VersionInfo) {
 			loaded ??= info;
-			if (snapshots === 0) setCurrent(info);
 		},
 		start() {
 			if (started) {
@@ -60,7 +62,10 @@ function createVersionStore() {
 						return;
 					}
 					snapshots++;
-					setCurrent(toAppVersionInformation(event.info));
+					streamed = toAppVersionInformation(event.info);
+					const changed = buildChanged();
+					if (changed && !buildReported) onBuildChanged?.();
+					buildReported = changed;
 				}
 			});
 		},
