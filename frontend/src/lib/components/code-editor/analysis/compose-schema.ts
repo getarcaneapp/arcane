@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import type { Completion } from '@codemirror/autocomplete';
 import Ajv, { type ValidateFunction } from 'ajv';
 
@@ -193,7 +192,6 @@ function asSchemaObject(value: unknown): SchemaObject | null {
 }
 
 function readCachedSchema(): SchemaObject | null {
-	if (!browser) return null;
 	try {
 		const raw = localStorage.getItem(SCHEMA_CACHE_KEY);
 		if (!raw) return null;
@@ -205,7 +203,6 @@ function readCachedSchema(): SchemaObject | null {
 }
 
 function writeCachedSchema(schema: SchemaObject): void {
-	if (!browser) return;
 	try {
 		localStorage.setItem(SCHEMA_CACHE_KEY, JSON.stringify(schema));
 	} catch {
