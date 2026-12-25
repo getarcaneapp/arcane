@@ -254,7 +254,7 @@
 </script>
 
 <TabbedPageLayout
-	backUrl="/podman/quadlets"
+	backUrl={resolve('/(app)/podman/quadlets')}
 	backLabel={m.common_back()}
 	tabItems={urlTab.items}
 	selectedTab={urlTab.value}

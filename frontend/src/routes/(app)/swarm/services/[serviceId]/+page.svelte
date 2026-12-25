@@ -387,7 +387,13 @@
 </script>
 
 {#if service}
-	<TabbedPageLayout backUrl="/swarm/services" backLabel={m.common_back()} {tabItems} {selectedTab} {onTabChange}>
+	<TabbedPageLayout
+		backUrl={resolve('/(app)/swarm/services')}
+		backLabel={m.common_back()}
+		{tabItems}
+		{selectedTab}
+		{onTabChange}
+	>
 		{#snippet headerInfo()}
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<div class="flex min-h-9 min-w-0 items-center">
@@ -524,7 +530,7 @@
 	<ResourceNotFound
 		resource={m.swarm_service()}
 		resourceListTitle={m.services()}
-		backHref="/swarm/services"
+		backHref={resolve('/(app)/swarm/services')}
 		onRetry={refreshData}
 	/>
 {/if}

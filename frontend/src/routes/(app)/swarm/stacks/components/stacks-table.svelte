@@ -87,14 +87,14 @@
 		};
 	}
 
-	const columns = [
+	const columns = $derived([
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },
 		...environmentColumns<StackRow>(),
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'services', title: m.services(), sortable: true },
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
 		{ accessorKey: 'updatedAt', title: m.common_updated(), sortable: true, cell: UpdatedCell }
-	] satisfies ColumnSpec<StackRow>[];
+	] satisfies ColumnSpec<StackRow>[]);
 
 	const mobileFields = [
 		{ id: 'services', label: m.services(), defaultVisible: true },

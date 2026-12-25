@@ -116,7 +116,7 @@
 
 {#if pod}
 	<TabbedPageLayout
-		backUrl="/podman/pods"
+		backUrl={resolve('/(app)/podman/pods')}
 		backLabel={m.common_back()}
 		tabItems={urlTab.items}
 		selectedTab={urlTab.value}
@@ -191,7 +191,7 @@
 	<ResourceNotFound
 		resource={m.podman_pod()}
 		resourceListTitle={m.podman_pods_title()}
-		backHref="/podman/pods"
+		backHref={resolve('/(app)/podman/pods')}
 		onRetry={() => podQuery.refetch()}
 	/>
 {/if}

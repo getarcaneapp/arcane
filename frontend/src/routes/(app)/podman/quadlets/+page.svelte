@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -41,7 +42,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.podman_quadlet_install(),
-				href: '/podman/quadlets/new'
+				href: resolve('/(app)/podman/quadlets/new')
 			});
 		}
 		buttons.push({

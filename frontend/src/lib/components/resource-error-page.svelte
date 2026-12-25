@@ -16,7 +16,6 @@
 
 	let { fallbackTitle, backLabel, backHref }: Props = $props();
 
-	const status = $derived(page.status ?? 500);
 	const message = $derived(page.error?.message ?? m.error_generic());
 </script>
 
@@ -27,7 +26,7 @@
 				<AlertIcon class="size-16 text-destructive" aria-hidden="true" />
 			</Empty.Media>
 			<Empty.Title>
-				{status === 404 ? m.error_not_found() : fallbackTitle}
+				{page.status === 404 ? m.error_not_found() : fallbackTitle}
 			</Empty.Title>
 			<Empty.Description>
 				{message}

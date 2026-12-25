@@ -441,13 +441,13 @@
 										<div class="flex h-2 overflow-hidden rounded-full bg-muted/40">
 											<div
 												class="w-(--seg) bg-primary"
-												style="--seg: {heapBar.inuse}%"
+												style:--seg="{heapBar.inuse}%"
 												title={m.diagnostics_mem_in_use()}
 											></div>
-											<div class="w-(--seg) bg-primary/40" style="--seg: {heapBar.idle}%" title={m.idle()}></div>
+											<div class="w-(--seg) bg-primary/40" style:--seg="{heapBar.idle}%" title={m.idle()}></div>
 											<div
 												class="w-(--seg) bg-muted-foreground/40"
-												style="--seg: {heapBar.released}%"
+												style:--seg="{heapBar.released}%"
 												title={m.diagnostics_mem_released()}
 											></div>
 										</div>
@@ -502,7 +502,7 @@
 											{#each diag.gc.recentPausesNs as p, index (`${index}:${p}`)}
 												<div
 													class="h-(--bar) flex-1 rounded-sm bg-warning/70"
-													style="--bar: {maxPause ? Math.max(4, (p / maxPause) * 100) : 4}%"
+													style:--bar="{maxPause ? Math.max(4, (p / maxPause) * 100) : 4}%"
 													title={fmtMs(p)}
 												></div>
 											{/each}
