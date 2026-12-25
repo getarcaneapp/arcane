@@ -31,11 +31,11 @@ export const load: PageLoad = async ({ params, parent, url }): Promise<ImageDeta
 		if (extractApiErrorStatus(imageLoad.error) === 404) {
 			throw imageLoad.error;
 		}
-		throw error(500, imageLoad.error.message || m.failed_to_load_image_details());
+		error(500, imageLoad.error.message || m.failed_to_load_image_details());
 	}
 
 	const [image] = imageLoad.data;
-	if (!image) throw error(404, 'Image not found');
+	if (!image) error(404, 'Image not found');
 
 	return { envId, imageId: params.imageId, image };
 };

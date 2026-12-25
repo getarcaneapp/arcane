@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { redirect } from '@sveltejs/kit';
 
 import { permissionsManifestQuery } from '#lib/query/roles.js';
@@ -9,7 +10,7 @@ export const load: PageLoad = async ({ parent }) => {
 	const { queryClient, user } = await parent();
 
 	if (!userIsGlobalAdmin(user)) {
-		throw redirect(302, '/system/roles');
+		redirect(302, resolve('/(app)/system/roles'));
 	}
 
 	const permissionsManifest = await queryClient.query(permissionsManifestQuery());
