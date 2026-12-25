@@ -19,10 +19,10 @@ type ImageCropperRootStateProps = WritableBoxedValues<{
 	}>;
 
 class ImageCropperRootState {
-	#createdUrls = $state<string[]>([]);
+	#createdUrls: string[] = [];
 	open = $state(false);
 	tempUrl = $state<string>();
-	pixelCrop = $state<CropArea>();
+	pixelCrop = $state.raw<CropArea>();
 
 	constructor(readonly opts: ImageCropperRootStateProps) {
 		this.onUpload = this.onUpload.bind(this);
