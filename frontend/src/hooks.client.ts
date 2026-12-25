@@ -22,7 +22,7 @@ export const init: ClientInit = async () => {
 	authService.resumeTokenRefresh();
 };
 
-export const handleError: HandleClientError = async ({ kind, error }) => {
+export const handleError: HandleClientError = ({ kind, error }) => {
 	if (kind !== 'unknown') {
 		return;
 	}
