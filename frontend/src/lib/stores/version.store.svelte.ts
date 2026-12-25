@@ -12,15 +12,25 @@ type VersionStreamEvent = {
 
 function createVersionStore() {
 	let current = $state.raw<VersionInfo | undefined>();
-	let loaded = $state.raw<VersionInfo | undefined>();
-	const buildChanged = $derived(
-		!!loaded?.currentVersion &&
-			!!current?.currentVersion &&
-			(current.currentVersion !== loaded.currentVersion || current.revision !== loaded.revision)
-	);
-	let snapshots = $state(0);
+	let loaded: VersionInfo | undefined;
+	let snapshots = 0;
 	let started = false;
 	let unsubscribeChannel: (() => void) | null = null;
+	let onBuildChanged: (() => void) | null = null;
+
+	function buildChanged(): boolean {
+		return (
+			!!loaded?.currentVersion &&
+			!!current?.currentVersion &&
+			(current.currentVersion !== loaded.currentVersion || current.revision !== loaded.revision)
+		);
+	}
+
+	function setCurrent(info: VersionInfo) {
+		const changedBefore = buildChanged();
+		current = info;
+		if (buildChanged() && !changedBefore) onBuildChanged?.();
+	}
 
 	return {
 		get current(): VersionInfo | undefined {
@@ -29,12 +39,16 @@ function createVersionStore() {
 		get snapshots(): number {
 			return snapshots;
 		},
-		get buildChanged(): boolean {
-			return buildChanged;
+		watchBuild(listener: () => void) {
+			onBuildChanged = listener;
+			if (buildChanged()) listener();
+			return () => {
+				if (onBuildChanged === listener) onBuildChanged = null;
+			};
 		},
 		seed(info: VersionInfo) {
 			loaded ??= info;
-			if (snapshots === 0) current = info;
+			if (snapshots === 0) setCurrent(info);
 		},
 		start() {
 			if (!browser || started) {
@@ -47,8 +61,8 @@ function createVersionStore() {
 					if (event.type !== 'snapshot' || !event.info) {
 						return;
 					}
-					current = toAppVersionInformation(event.info);
 					snapshots++;
+					setCurrent(toAppVersionInformation(event.info));
 				}
 			});
 		},
