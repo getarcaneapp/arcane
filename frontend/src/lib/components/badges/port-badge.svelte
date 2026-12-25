@@ -120,7 +120,7 @@
 {#if allPorts.length === 0}
 	<span class="text-xs text-muted-foreground">{m.containers_no_ports()}</span>
 {:else}
-	<div class="flex gap-1.5 {wrap ? 'flex-wrap' : 'flex-nowrap'}">
+	<div class={['flex gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap']}>
 		{#each published as p (portKey(p))}
 			<ArcaneTooltip.Root interactive>
 				<ArcaneTooltip.Trigger>

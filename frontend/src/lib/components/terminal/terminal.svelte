@@ -244,7 +244,7 @@
 <div
 	{@attach attachTerminal}
 	class="terminal-container h-(--terminal-height) w-full"
-	style="--terminal-height: {height}"
+	style:--terminal-height={height}
 ></div>
 
 {#if !tty && !readOnly}

@@ -168,7 +168,7 @@ jobs:
     env:
       PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY: g7r5wqb57k.registry.depot.dev/mirrors/playwright
     runs-on:
-      size: 4x16
+      size: 8x32
       image: g7r5wqb57k.registry.depot.dev/ci:latest
     timeout-minutes: 45
     permissions:
