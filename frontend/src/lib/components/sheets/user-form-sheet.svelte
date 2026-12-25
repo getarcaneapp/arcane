@@ -4,7 +4,7 @@
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
-	import RoleAssignmentsEditor from '#lib/components/forms/role-assignments-editor.svelte';
+	import RoleAssignmentsEditor, { roleAssignmentsSchema } from '#lib/components/forms/role-assignments-editor.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -13,24 +13,24 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { Environment } from '#lib/types/environment.js';
 	import type { Role, UserRoleAssignmentInput } from '#lib/types/role.js';
-	import type { UserUpdate } from '#lib/types/ui/user.js';
+	import type { UserCreate, UserUpdate } from '#lib/types/ui/user.js';
 	import type { User } from '#lib/types/user.js';
+	import { isGlobalAdmin } from '#lib/utils/auth.js';
 	import { passwordRequirements } from '#lib/utils/password-policy.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
-	type RoleAssignmentInput = UserRoleAssignmentInput;
-	type UserSubmission = UserUpdate & {
-		roleAssignments?: RoleAssignmentInput[];
-	};
-	type UserFormSubmission = { user: UserSubmission; isEditMode: boolean; userId?: string };
+	type RoleAssignments = { roleAssignments: UserRoleAssignmentInput[] };
+	type UserFormSubmission =
+		| { isEditMode: true; userId: string; user: UserUpdate & RoleAssignments }
+		| { isEditMode: false; user: UserCreate & RoleAssignments };
 
 	type UserFormProps = {
 		open: boolean;
 		userToEdit: User | null;
 		roles: Role[];
 		environments: Environment[];
-		availableRoleAssignments?: RoleAssignmentInput[];
+		availableRoleAssignments?: UserRoleAssignmentInput[];
 		onSubmit: (data: UserFormSubmission) => Promise<boolean>;
 		isLoading: boolean;
 		allowUsernameEdit?: boolean;
@@ -84,7 +84,13 @@
 			)
 			// Legacy usernames may contain @; only new or changed usernames are restricted
 			.refine((value) => value === userToEdit?.username.trim() || !value.includes('@'), m.users_username_no_at()),
-		password: z.string(),
+		password: z
+			.string()
+			.refine(
+				(value) =>
+					(isEditMode && value === '') || [...value].length >= (settingsStore.current?.authPasswordMinLength ?? 12),
+				{ error: () => passwordRequirements() }
+			),
 		displayName: z
 			.string()
 			.trim()
@@ -92,25 +98,17 @@
 				(value) => [...value].length <= userFieldMaxLength,
 				m.common_max_length({ field: m.common_display_name(), maxLength: userFieldMaxLength })
 			),
+		// The server accepts addresses z.email() rejects, such as user@localdomain
 		email: z.string().trim(),
-		roleAssignments: z
-			.array(
-				z.object({
-					roleId: z.string().min(1),
-					environmentId: z.string().optional(),
-					resourceType: z.enum(['project', 'container', 'volume', 'network', 'image', 'gitops']).optional(),
-					resourceId: z.string().optional()
-				})
-			)
-			.refine(
-				(assignments) => isExternallyManaged || userGroups.length > 0 || assignments.length >= 1,
-				m.users_role_assignments_required()
-			)
+		roleAssignments: roleAssignmentsSchema.refine(
+			(assignments) => !isGlobalAdmin() || isExternallyManaged || userGroups.length > 0 || assignments.length >= 1,
+			m.users_role_assignments_required()
+		)
 	});
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(
+		return createForm(
 			formSchema,
 			untrack(() => ({
 				username: userToEdit?.username || '',
@@ -123,37 +121,31 @@
 	});
 
 	async function handleSubmit() {
-		const data = form.validate();
-		// Form validation trims strings, but spaces count toward password length.
-		const password = form.inputs.password.value;
-		if (
-			(!isEditMode || password !== '') &&
-			[...password].length < (settingsStore.current?.authPasswordMinLength ?? 12)
-		) {
-			form.inputs.password.error = passwordRequirements();
-			return;
-		}
+		form.validate();
+		// createForm trims strings before parsing, but spaces are part of a password, so parse it again as typed.
+		const { data, error } = formSchema.safeParse({ ...form.data(), password: form.inputs.password.value });
+		form.inputs.password.error = error?.issues.find((issue) => issue.path[0] === 'password')?.message ?? null;
 		if (!data) return;
-
-		if (isExternallyManaged) {
-			await onSubmit({
-				user: { roleAssignments: data.roleAssignments },
-				isEditMode,
-				userId: userToEdit?.id
-			});
-			return;
-		}
 
 		if (!userToEdit) {
 			await onSubmit({
 				user: {
 					username: data.username,
-					password,
+					password: data.password,
 					displayName: data.displayName || undefined,
 					email: data.email || undefined,
 					roleAssignments: data.roleAssignments
 				},
-				isEditMode
+				isEditMode: false
+			});
+			return;
+		}
+
+		if (isExternallyManaged) {
+			await onSubmit({
+				user: { roleAssignments: data.roleAssignments },
+				isEditMode: true,
+				userId: userToEdit.id
 			});
 			return;
 		}
@@ -175,10 +167,10 @@
 		await onSubmit({
 			user: {
 				...profile,
-				...(password ? { password } : {}),
+				...(data.password ? { password: data.password } : {}),
 				roleAssignments: data.roleAssignments
 			},
-			isEditMode,
+			isEditMode: true,
 			userId: userToEdit.id
 		});
 	}

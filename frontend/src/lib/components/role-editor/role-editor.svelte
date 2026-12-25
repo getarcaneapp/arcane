@@ -32,12 +32,12 @@
 	const totalPermissions = $derived(manifest.resources.reduce((sum, r) => sum + r.actions.length, 0));
 
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_name_required()),
-		description: z.string().optional().default(''),
+		name: z.string().trim().min(1, m.common_name_required()),
+		description: z.string().trim(),
 		permissions: z.array(z.string()).min(1, m.pick_at_least_one_permission())
 	});
 
-	const form = createForm<typeof formSchema>(
+	const form = createForm(
 		formSchema,
 		untrack(() => ({
 			name: role?.name ?? '',
