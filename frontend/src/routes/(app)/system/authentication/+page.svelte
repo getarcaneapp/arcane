@@ -48,7 +48,7 @@
 	const isReadOnly = $derived(settingsStore.readOnly);
 	const isOidcLocked = $derived(settingsStore.isLocked('oidcEnabled'));
 	const isLdapLocked = $derived(settingsStore.isLocked('ldapEnabled'));
-	const isAutoLoginEnabled = $derived(settingsStore.autoLoginEnabled.current);
+	const isAutoLoginEnabled = $derived(data.autoLoginEnabled);
 
 	const formSchema = z
 		.object({

@@ -81,7 +81,7 @@
 
 	const isAuthPage = $derived(isAuthPagePath(page.url.pathname));
 
-	const showPasswordChangeDialog = $derived(settingsStore.passwordChangePending.current && !isAuthPage);
+	const showPasswordChangeDialog = $derived(data.passwordChangePending && !isAuthPage);
 
 	const resourceName = $derived.by((): string | undefined => {
 		switch (page.route.id) {

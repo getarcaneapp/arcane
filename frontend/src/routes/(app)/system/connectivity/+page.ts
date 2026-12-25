@@ -1,9 +1,12 @@
-import settingsStore from '#lib/stores/config-store.svelte.js';
+import { mergedSettingsQuery } from '#lib/query/settings.js';
+import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	await parent();
-	await settingsStore.reload().catch((err: unknown) => throwPageLoadError(err, 'Failed to load settings'));
+	const { queryClient } = await parent();
+	await queryClient
+		.query({ ...mergedSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), staleTime: 0, retry: false })
+		.catch((err: unknown) => throwPageLoadError(err, 'Failed to load settings'));
 };
