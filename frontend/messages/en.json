@@ -1283,7 +1283,6 @@
   "swarm_cluster_spec_label": "Swarm spec",
   "swarm_cluster_json_object_error": "{label} must be a JSON object",
   "swarm_cluster_json_invalid_error": "{label} is not valid JSON",
-  "swarm_cluster_join_required_error": "Remote address and join token are required",
   "swarm_cluster_unlock_key_required": "Unlock key is required",
   "swarm_cluster_init_failed": "Failed to initialize swarm",
   "swarm_cluster_init_success": "Swarm initialized",

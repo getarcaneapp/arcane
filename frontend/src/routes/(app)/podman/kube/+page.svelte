@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
@@ -98,11 +99,24 @@
 		]);
 	}
 
+	const yamlSchema = z.string().refine((value) => value.trim() !== '', {
+		error: () => m.common_field_required({ field: m.podman_kube_yaml() })
+	});
+	const hasYaml = $derived(yamlSchema.safeParse(yaml).success);
+
+	const generateSchema = z.object({
+		names: z.array(z.string()).min(1, {
+			error: () => m.common_field_required({ field: m.podman_kube_generate_names() })
+		}),
+		type: z.enum(PODMAN_KUBE_GENERATE_TYPES),
+		service: z.boolean()
+	});
+	const generateValidation = $derived(
+		generateSchema.safeParse({ names: selection.generateNames, type: generateType, service: generateService })
+	);
+
 	async function handlePlay() {
-		if (!yaml.trim()) {
-			toast.error(m.common_field_required({ field: m.podman_kube_yaml() }));
-			return;
-		}
+		if (!hasYaml) return;
 		const targetId = environmentId;
 		const playYaml = yaml;
 		loading.play = true;
@@ -138,10 +152,7 @@
 	}
 
 	function handleDown() {
-		if (!yaml.trim()) {
-			toast.error(m.common_field_required({ field: m.podman_kube_yaml() }));
-			return;
-		}
+		if (!hasYaml) return;
 		const targetId = environmentId;
 		const downYaml = yaml;
 		openConfirmDialog({
@@ -177,30 +188,23 @@
 	}
 
 	function handleGenerate() {
-		if (selection.generateNames.length === 0) {
-			toast.error(m.common_field_required({ field: m.podman_kube_generate_names() }));
-			return;
-		}
-		if (!yaml.trim()) {
-			return generate();
+		if (!generateValidation.success) return;
+		const values = generateValidation.data;
+		if (!hasYaml) {
+			return generate(values);
 		}
 		openConfirmDialog({
 			title: m.replace_yaml_title(),
 			message: m.replace_yaml_description(),
-			confirm: { label: m.replace(), destructive: true, button: 'confirm', action: generate }
+			confirm: { label: m.replace(), destructive: true, button: 'confirm', action: () => generate(values) }
 		});
 	}
 
-	async function generate() {
+	async function generate(values: z.infer<typeof generateSchema>) {
 		const targetId = environmentId;
 		loading.generate = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(
-				podmanService.kubeGenerate(
-					{ names: selection.generateNames, type: generateType, service: generateService || undefined },
-					targetId
-				)
-			),
+			result: await tryCatch(podmanService.kubeGenerate({ ...values, service: values.service || undefined }, targetId)),
 			message: m.podman_kube_generate_failed(),
 			setLoadingState: (value) => (loading.generate = value),
 			onSuccess: (response) => {
@@ -270,7 +274,7 @@
 						permission="podman-kube:create"
 						environments={podmanEnvs}
 					/>
-					{#if hasPermission('podman-kube:delete', environmentId) && yaml.trim()}
+					{#if hasPermission('podman-kube:delete', environmentId) && hasYaml}
 						<ArcaneButton
 							action="base"
 							tone="ghost"
@@ -288,7 +292,7 @@
 						customLabel={m.podman_kube_play()}
 						onclick={handlePlay}
 						loading={loading.play}
-						disabled={loading.play || loading.down || !yaml.trim()}
+						disabled={loading.play || loading.down || !hasYaml}
 					/>
 				</div>
 			{/if}
@@ -381,7 +385,7 @@
 			customLabel={m.podman_kube_generate()}
 			onclick={handleGenerate}
 			loading={loading.generate}
-			disabled={loading.generate || selection.generateNames.length === 0}
+			disabled={loading.generate || !generateValidation.success}
 		/>
 	{/snippet}
 </ResponsiveDialog>

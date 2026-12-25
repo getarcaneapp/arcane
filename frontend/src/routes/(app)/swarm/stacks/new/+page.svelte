@@ -94,7 +94,7 @@
 	const submitLoadingLabel = $derived(isEditMode ? m.common_saving() : m.common_action_creating());
 
 	const initialFormData = untrack(getInitialFormData);
-	const form = createForm<typeof formSchema>(formSchema, initialFormData);
+	const form = createForm(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
 
 	let composeOpen = $state(true);
@@ -375,7 +375,7 @@
 	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	const canSubmit = $derived(
-		!!inputs.name.value && !!inputs.composeContent.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
+		formSchema.safeParse(form.data()).success && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
 	);
 </script>
 

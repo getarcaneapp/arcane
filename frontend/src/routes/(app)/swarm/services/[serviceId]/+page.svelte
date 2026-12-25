@@ -2,7 +2,9 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -60,6 +62,7 @@
 		getSwarmServiceModeVariant,
 		isSwarmServiceModeScalable
 	} from '#lib/utils/docker.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import ServiceConfiguration from '../components/service-configuration.svelte';
@@ -75,8 +78,6 @@
 	const service = $derived<SwarmServiceInspect>(serviceQuery.data ?? data.service);
 
 	let scaleDialogOpen = $state(false);
-	let userScaleReplicas = $state<number | null>(null);
-	let userScaleReplicasServiceId = $state<string | null>(null);
 	const isLoading = $state({ update: false, rollback: false, forceUpdate: false, remove: false, scale: false });
 
 	let editOpen = $state(false);
@@ -118,9 +119,12 @@
 		}
 		return spec?.Mode?.Replicated?.Replicas ?? 1;
 	});
-	const scaleReplicas = $derived.by(() => {
-		if (userScaleReplicasServiceId === service?.id && userScaleReplicas !== null) return userScaleReplicas;
-		return desiredReplicas;
+	const nonNegativeInteger = { error: () => m.non_negative_integer() };
+	const scaleSchema = z.object({ replicas: z.int(nonNegativeInteger).min(0, nonNegativeInteger) });
+	// Starts from the current count for each service and each time the dialog opens.
+	const scaleForm = $derived.by(() => {
+		void [data.envId, service?.id, scaleDialogOpen];
+		return createForm(scaleSchema, { replicas: untrack(() => desiredReplicas) });
 	});
 
 	const envVars = $derived(containerSpec?.Env || []);
@@ -283,12 +287,6 @@
 		urlTab.select(value);
 	}
 
-	function onScaleReplicasInput(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		userScaleReplicasServiceId = service?.id ?? null;
-		userScaleReplicas = Number(input.value);
-	}
-
 	async function refreshData() {
 		await refreshAll();
 	}
@@ -371,7 +369,9 @@
 
 	async function handleScale() {
 		if (!service?.id || !canScaleService) return;
-		const replicas = Math.max(0, Number(scaleReplicas) || 0);
+		const values = scaleForm.validate();
+		if (!values) return;
+		const { replicas } = values;
 		isLoading.scale = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(swarmService.scaleService(service.id, { replicas }, envId)),
@@ -483,23 +483,20 @@
 			title={m.swarm_service_scale()}
 			description={m.swarm_service_scale_description({ name: serviceName })}
 		>
-			<form
-				class="grid gap-2 py-4"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void handleScale();
-				}}
-			>
+			<form class="grid gap-2 py-4" onsubmit={preventDefault(handleScale)}>
 				<Label for="swarm-service-scale-replicas">{m.swarm_replicas()}</Label>
 				<Input
 					id="swarm-service-scale-replicas"
 					type="number"
 					min="0"
 					step="1"
-					value={scaleReplicas}
-					oninput={onScaleReplicasInput}
+					bind:value={scaleForm.inputs.replicas.value}
 					disabled={isLoading.scale}
+					aria-invalid={!!scaleForm.inputs.replicas.error}
 				/>
+				{#if scaleForm.inputs.replicas.error}
+					<p class="text-xs font-medium text-destructive">{scaleForm.inputs.replicas.error}</p>
+				{/if}
 			</form>
 
 			{#snippet footer()}

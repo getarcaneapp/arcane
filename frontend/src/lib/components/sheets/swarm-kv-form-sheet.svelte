@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
@@ -49,6 +50,20 @@
 	let data = $state(decodeBase64ToText(initial?.Data ?? ''));
 	let labels = $state(recordToKeyValueRows(initial?.Labels));
 	let submitting = $state(false);
+	let submitted = $state(false);
+
+	const dataLabel = $derived(isSecret ? m.value() : m.swarm_configs_content_label());
+
+	// createForm trims every string, which would change the stored value, so this sheet parses its own state.
+	const createSchema = z.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, { error: () => resource.nameRequired() }),
+		data: z.string().min(1, { error: () => m.common_field_required({ field: dataLabel }) })
+	});
+	const validation = $derived(createSchema.safeParse({ name, data }));
+	const errors = $derived(submitted && validation.error ? z.flattenError(validation.error).fieldErrors : {});
 
 	const description = $derived(
 		existing
@@ -82,11 +97,9 @@
 			return;
 		}
 
-		const trimmedName = name.trim();
-		if (!trimmedName) {
-			toast.error(resource.nameRequired());
-			return;
-		}
+		submitted = true;
+		if (!validation.success) return;
+		const values = validation.data;
 		submitting = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
@@ -94,9 +107,9 @@
 					resource.kind,
 					{
 						spec: {
-							Name: trimmedName,
+							Name: values.name,
 							Labels: keyValueRowsToRecord(labels),
-							Data: encodeTextToBase64(data)
+							Data: encodeTextToBase64(values.data)
 						}
 					},
 					environmentId
@@ -105,7 +118,7 @@
 			message: resource.createFailed(),
 			setLoadingState: (value) => (submitting = value),
 			onSuccess: async () => {
-				toast.success(resource.createSuccess(trimmedName));
+				toast.success(resource.createSuccess(values.name));
 				await onSaved();
 			}
 		});
@@ -119,7 +132,7 @@
 	{description}
 	contentClass="sm:max-w-150"
 >
-	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
+	<form novalidate onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
 		{#if !existing}
 			<EnvironmentDestinationSelect
 				bind:value={environmentId}
@@ -133,6 +146,7 @@
 			label={m.common_name()}
 			placeholder={resource.namePlaceholder()}
 			bind:value={name}
+			error={errors.name?.[0]}
 			helpText={existing ? resource.nameLocked() : undefined}
 			disabled={!!existing || submitting || !canManage}
 			required={!existing}
@@ -147,7 +161,9 @@
 			</Alert.Root>
 		{:else}
 			<div class="space-y-2.5">
-				<Label for="swarm-kv-data">{isSecret ? m.value() : m.swarm_configs_content_label()}</Label>
+				<Label for="swarm-kv-data">
+					{dataLabel}{#if !existing}<span class="ml-0.5 text-destructive">*</span>{/if}
+				</Label>
 				<Textarea
 					id="swarm-kv-data"
 					rows={isSecret ? 6 : 14}
@@ -157,7 +173,11 @@
 					placeholder={isSecret ? m.swarm_secrets_data_placeholder() : m.swarm_configs_data_placeholder()}
 					readonly={!!existing || !canManage}
 					disabled={submitting}
+					aria-invalid={!!errors.data}
 				/>
+				{#if errors.data}
+					<p class="text-xs font-medium text-destructive">{errors.data[0]}</p>
+				{/if}
 				{#if existing}
 					<p class="text-xs text-muted-foreground">{resource.immutableNotice()}</p>
 				{:else if isSecret}
