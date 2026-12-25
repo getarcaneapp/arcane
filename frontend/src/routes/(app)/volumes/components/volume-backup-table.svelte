@@ -158,11 +158,6 @@
 	);
 	const backupWarnings = $derived(backupsQuery.data?.warnings ?? []);
 
-	$effect(() => {
-		const error = backupsQuery.error;
-		if (error) toast.error(m.volumes_backup_load_failed(), { description: extractApiErrorMessage(error) });
-	});
-
 	function invalidateBackups() {
 		return queryClient.invalidateQueries({ queryKey: queryKeys.volumes.backupListPrefix(currentEnvId, volumeName) });
 	}
@@ -673,6 +668,8 @@
 		loadingState={BackupsLoadingState}
 		loading={backupsQuery.isPending}
 		emptyState={backupsQuery.isError ? undefined : BackupsEmptyState}
+		onRetry={() => backupsQuery.refetch()}
+		refreshError={backupsQuery.error}
 	/>
 </div>
 

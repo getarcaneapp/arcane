@@ -340,15 +340,13 @@
 <ResourcePageLayout title={m.images()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<ImageTable
-					images={withFailedEnvironments(images, countFailures)}
-					bind:selectedIds={pageState.selectedIds}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={refresh}
-					refreshError={imagesQuery.error}
-				/>
-			{/key}
+			<ImageTable
+				images={withFailedEnvironments(images, countFailures)}
+				bind:selectedIds={pageState.selectedIds}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={refresh}
+				refreshError={imagesQuery.error}
+			/>
 		{/if}
 	{/snippet}
 

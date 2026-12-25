@@ -118,15 +118,13 @@
 <ResourcePageLayout title={m.resource_volumes_cap()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<VolumeTable
-					{volumes}
-					bind:selectedIds={pageState.selectedIds}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={() => volumesQuery.refetch()}
-					refreshError={volumesQuery.error}
-				/>
-			{/key}
+			<VolumeTable
+				{volumes}
+				bind:selectedIds={pageState.selectedIds}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => volumesQuery.refetch()}
+				refreshError={volumesQuery.error}
+			/>
 		{/if}
 	{/snippet}
 
