@@ -24,7 +24,7 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 	const redirectTo = isInAppPath(rawRedirect) ? rawRedirect : null;
 
 	if (data.user) {
-		throw redirect(302, redirectTo ?? getEffectiveLandingPage());
+		redirect(302, redirectTo ?? getEffectiveLandingPage());
 	}
 
 	const passkeyAvailability = (await passkeyAvailabilityRequest).data;

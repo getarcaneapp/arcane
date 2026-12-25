@@ -345,7 +345,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		getEffectiveLandingPage()
 	);
 	if (redirectPath && redirectPath !== url.pathname) {
-		throw redirect(302, redirectPath);
+		redirect(302, redirectPath);
 	}
 
 	return {
