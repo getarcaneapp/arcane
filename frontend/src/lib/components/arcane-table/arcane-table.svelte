@@ -6,7 +6,7 @@
 		SortingState,
 		ColumnVisibilityState
 	} from '@tanstack/table-core';
-	import { onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import type { Component } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -706,7 +706,6 @@
 	}
 
 	let lastPersistedSettings: string | null = null;
-	let persistTimeout: ReturnType<typeof setTimeout> | undefined;
 
 	export function persistSort(sort: SortState | undefined) {
 		if (!enablePersist || !prefs) return;
@@ -716,16 +715,10 @@
 	export function persistCustomSettings(settings: Record<string, unknown>) {
 		if (!preferencesReady || !prefs) return;
 		const settingsJson = JSON.stringify(settings);
-		clearTimeout(persistTimeout);
 		if (settingsJson === lastPersistedSettings) return;
-		const owner = prefs;
-		persistTimeout = setTimeout(() => {
-			owner.current = { ...owner.current, custom: settings };
-			lastPersistedSettings = settingsJson;
-		}, 100);
+		prefs.current = { ...prefs.current, custom: settings };
+		lastPersistedSettings = settingsJson;
 	}
-
-	onDestroy(() => clearTimeout(persistTimeout));
 
 	function restorePreferences() {
 		if (!prefs) {
