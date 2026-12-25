@@ -28,7 +28,7 @@ function withoutRoot(manifest: Manifest) {
 	return Object.fromEntries(Object.entries(manifest).filter(([entry]) => entry !== '.'));
 }
 
-test.describe('Volume backup and restore', () => {
+test.describe.concurrent('Volume backup and restore', () => {
 	async function browse(page: Page, backupId: string, folder: string) {
 		const entries = await readApiData<BrowseEntry[]>(
 			await requestWithTransientRetry(() =>
@@ -68,8 +68,7 @@ test.describe('Volume backup and restore', () => {
 			const volume = `e2e-restore-local-${Date.now()}`;
 			await createVolumeViaApi(page, volume);
 			try {
-				seedFixture(volume);
-				const original = readManifest(volume);
+				const original = await seedFixture(volume);
 				const created = await createBackupViaApi(page, volume, { destination: 'local' });
 				const backup = await waitForBackup(page, volume, created.id);
 				expect(backup.localSnapshotId).toBeTruthy();
@@ -77,7 +76,7 @@ test.describe('Volume backup and restore', () => {
 				expect(await browse(page, backup.id, '')).toEqual(rootListing(original));
 				expect(await browse(page, backup.id, 'glob[1]')).toEqual([{ path: 'glob[1]/star*?.txt', isDirectory: false }]);
 
-				const mutated = mutate(volume);
+				const mutated = await mutate(volume);
 				expect(mutated).not.toEqual(original);
 
 				const selected = ['./text.txt', './glob[1]', './dir'];
@@ -85,7 +84,7 @@ test.describe('Volume backup and restore', () => {
 					paths: ['text.txt', 'glob[1]', 'dir'],
 					selectAll: false
 				});
-				const afterSelection = readManifest(volume);
+				const afterSelection = await readManifest(volume);
 				expect(withoutMtime(pick(afterSelection, selected), ['./glob[1]', './dir'])).toEqual(
 					withoutMtime(pick(original, selected), ['./glob[1]', './dir'])
 				);
@@ -93,7 +92,7 @@ test.describe('Volume backup and restore', () => {
 				expect(pick(afterSelection, untouched)).toEqual(pick(mutated, untouched));
 
 				await restore(page, volume, backup.id);
-				expect(withoutMtime(readManifest(volume), ['.'])).toEqual(withoutMtime(original, ['.']));
+				expect(withoutMtime(await readManifest(volume), ['.'])).toEqual(withoutMtime(original, ['.']));
 			} finally {
 				await removeWithBackups(page, volume);
 			}
@@ -106,8 +105,7 @@ test.describe('Volume backup and restore', () => {
 		await createVolumeViaApi(page, volume);
 		await createVolumeViaApi(page, copy);
 		try {
-			seedFixture(volume);
-			const original = readManifest(volume);
+			const original = await seedFixture(volume);
 			const created = await createBackupViaApi(page, volume, { destination: 'local' });
 			const backup = await waitForBackup(page, volume, created.id);
 
@@ -136,7 +134,7 @@ test.describe('Volume backup and restore', () => {
 			});
 			expect(restored.status(), await restored.text()).toBe(200);
 
-			expect(withoutRoot(readManifest(copy))).toEqual(withoutRoot(original));
+			expect(withoutRoot(await readManifest(copy))).toEqual(withoutRoot(original));
 		} finally {
 			await removeWithBackups(page, volume);
 			await removeWithBackups(page, copy);
@@ -148,8 +146,7 @@ test.describe('Volume backup and restore', () => {
 		const destination = await createDestinationViaApi(page);
 		await createVolumeViaApi(page, volume);
 		try {
-			seedFixture(volume);
-			const original = readManifest(volume);
+			const original = await seedFixture(volume);
 			const created = await createBackupViaApi(page, volume, {
 				destination: 's3',
 				s3DestinationId: destination.id
@@ -165,15 +162,15 @@ test.describe('Volume backup and restore', () => {
 			expect(files.status(), await files.text()).toBe(200);
 			expect(JSON.stringify((await files.json())?.data ?? [])).toContain('text.txt');
 
-			const mutated = mutate(volume);
+			const mutated = await mutate(volume);
 			await restore(page, volume, backup.id, { selectAll: true, search: 'star' });
-			const afterSearch = readManifest(volume);
+			const afterSearch = await readManifest(volume);
 			expect(afterSearch['./glob[1]/star*?.txt']).toEqual(original['./glob[1]/star*?.txt']);
 			const untouched = ['./text.txt', './extra.txt', './bin.dat'];
 			expect(pick(afterSearch, untouched)).toEqual(pick(mutated, untouched));
 
 			await restore(page, volume, backup.id);
-			expect(withoutMtime(readManifest(volume), ['.'])).toEqual(withoutMtime(original, ['.']));
+			expect(withoutMtime(await readManifest(volume), ['.'])).toEqual(withoutMtime(original, ['.']));
 		} finally {
 			await removeWithBackups(page, volume);
 			await deleteDestinationViaApi(page, destination.id);

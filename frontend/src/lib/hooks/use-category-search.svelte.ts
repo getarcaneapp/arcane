@@ -14,7 +14,7 @@ type UseCategorySearchOptions<T> = {
 export function useCategorySearch<T>({ search, filter }: UseCategorySearchOptions<T>) {
 	let searchQuery = $state('');
 	let showSearchResults = $state(false);
-	let searchResults = $state<T[]>([]);
+	let searchResults = $state.raw<T[]>([]);
 	let isSearching = $state(false);
 	let searchError = $state<string | null>(null);
 	let currentSearchRequest = 0;
