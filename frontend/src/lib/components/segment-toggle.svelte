@@ -20,10 +20,12 @@
 	{#each options as option (option.value)}
 		<button
 			type="button"
-			class="inline-flex items-center justify-center rounded-sm px-2 py-1 transition-colors pointer-coarse:min-h-touch-target pointer-coarse:min-w-touch-target {current ===
-			option.value
-				? 'bg-primary/15 font-medium text-primary-text'
-				: 'text-muted-foreground hover:text-primary-text'}"
+			class={[
+				'inline-flex items-center justify-center rounded-sm px-2 py-1 transition-colors pointer-coarse:min-h-touch-target pointer-coarse:min-w-touch-target',
+				current === option.value
+					? 'bg-primary/15 font-medium text-primary-text'
+					: 'text-muted-foreground hover:text-primary-text'
+			]}
 			aria-pressed={current === option.value}
 			onclick={() => onSelect(option.value)}
 		>
