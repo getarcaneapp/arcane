@@ -37,13 +37,13 @@ async function openSession({ client, signal }: { client: QueryClient; signal: Ab
 		if (!rejected && userStore.current) throw loaded.error;
 
 		void client.prefetchQuery(publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID));
-		const version = await client.query({ ...appVersionQuery(), retry: false });
+		const version = await client.query({ ...appVersionQuery(), retry: false }).catch(() => toAppVersionInformation({}));
 		let user: User | null = null;
 		if (version.signInProvider) {
-			user = await authService.attemptSignIn('plugins');
+			user = await authService.attemptSignIn('plugins').catch(() => null);
 		} else if (version.enabledFeatures?.includes('autologin')) {
-			const config = await client.query(autoLoginConfigQuery());
-			if (config?.enabled) user = await client.query(autoLoginAttemptQuery());
+			const config = await client.query(autoLoginConfigQuery()).catch(() => null);
+			if (config?.enabled) user = await client.query({ ...autoLoginAttemptQuery(), retry: false }).catch(() => null);
 		}
 		// The sign-in response leaves out the permissions, so the session is read again.
 		if (user) loaded = await tryCatch(authService.getSessionBootstrap());
