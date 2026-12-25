@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import type { ResolvedPathname } from '$app/types';
 import { createContext } from 'svelte';
 
@@ -34,7 +33,6 @@ export type ShortcutKey = 'mod' | 'shift' | 'alt' | 'ctrl' | 'meta' | (string & 
 const MODIFIER_KEYS = new Set(['mod', 'shift', 'alt', 'ctrl', 'meta']);
 
 function isMacOS(): boolean {
-	if (!browser) return false;
 	const platform = navigator?.platform?.toLowerCase() ?? '';
 	const userAgent = navigator?.userAgent?.toLowerCase() ?? '';
 	return platform.includes('mac') || userAgent.includes('mac');
@@ -115,7 +113,7 @@ function getExpectedCode(key: string): string | null {
 
 export function toPortHref(hostPort: string, baseServerUrl?: string): string {
 	try {
-		const base = baseServerUrl || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+		const base = baseServerUrl || window.location.origin;
 		const scheme = hostPort.endsWith('443') ? 'https' : 'http';
 		const host = afterSubstring(base, '://');
 

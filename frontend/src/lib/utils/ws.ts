@@ -45,7 +45,7 @@ export class ReconnectingWebSocket<T = unknown> {
 	async connect() {
 		this.close();
 		this.closed = false;
-		if (this.opts.pauseWhenHidden && typeof document !== 'undefined' && !this.listeningVisibility) {
+		if (this.opts.pauseWhenHidden && !this.listeningVisibility) {
 			document.addEventListener('visibilitychange', this.onVisibility);
 			this.listeningVisibility = true;
 		}
@@ -156,7 +156,7 @@ export class ReconnectingWebSocket<T = unknown> {
 	}
 
 	private shouldPause() {
-		return this.opts.pauseWhenHidden === true && (this.paused || (typeof document !== 'undefined' && document.hidden));
+		return this.opts.pauseWhenHidden === true && (this.paused || document.hidden);
 	}
 
 	private readonly onVisibility = () => {

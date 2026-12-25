@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import { invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import { redirect } from '@sveltejs/kit';
@@ -47,7 +46,6 @@ const DEFAULT_CACHE_MINUTES = 10;
 const queryClient = new QueryClient({
 	defaultOptions: {
 		queries: {
-			enabled: browser,
 			staleTime: 15_000,
 			gcTime: DEFAULT_CACHE_MINUTES * 60_000,
 			refetchOnMount: true,
@@ -155,12 +153,12 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		versionStore.current ??
 		toAppVersionInformation({});
 	let autoLoginConfig = null;
-	if (browser && versionInformation.enabledFeatures?.includes('autologin')) {
+	if (versionInformation.enabledFeatures?.includes('autologin')) {
 		autoLoginConfig = await dataOrNull(queryClient.query(autoLoginConfigQuery()));
 	}
 
 	settingsStore.autoLoginEnabled.set(autoLoginConfig?.enabled === true);
-	if (browser && !user && versionInformation.signInProvider) {
+	if (!user && versionInformation.signInProvider) {
 		user = await authService.attemptSignIn('plugins');
 	} else if (autoLoginConfig?.enabled && !user) {
 		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));

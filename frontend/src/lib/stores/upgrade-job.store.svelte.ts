@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import { refreshAll } from '$app/navigation';
 
 import BaseAPIService from '#lib/services/api-service.js';
@@ -54,7 +53,6 @@ function createUpgradeJobStore() {
 	}
 
 	function watch(): () => void {
-		if (!browser) return () => {};
 		watchers++;
 		if (watchers === 1) {
 			unsubscribeChannel = clientStream.subscribe(STREAM_CHANNEL_UPGRADE, {
