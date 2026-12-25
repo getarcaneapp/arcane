@@ -61,7 +61,7 @@
 			<ArcaneButton
 				action="base"
 				tone="ghost"
-				href="/containers"
+				href={resolve('/(app)/containers')}
 				class="gap-2 bg-transparent"
 				icon={ArrowLeftIcon}
 				customLabel={m.common_back()}

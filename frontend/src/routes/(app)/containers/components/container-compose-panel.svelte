@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { ComposeEditorWrapper } from '#lib/components/compose/index.js';
@@ -28,12 +29,9 @@
 
 	const sourceContent = $derived(includeFile ? (includeFile.content ?? '') : (project.composeContent ?? ''));
 	// This component is keyed by compose source identity in the parent route, so capturing the initial source is intentional.
-	// svelte-ignore state_referenced_locally
-	let savedContent = $state(sourceContent);
-	// svelte-ignore state_referenced_locally
-	let expectedComposeHash = project.composeHash;
-	// svelte-ignore state_referenced_locally
-	let composeContent = $state(sourceContent);
+	let savedContent = $state(untrack(() => sourceContent));
+	let expectedComposeHash = untrack(() => project.composeHash);
+	let composeContent = $state(untrack(() => sourceContent));
 
 	const isDirty = $derived(composeContent !== savedContent);
 

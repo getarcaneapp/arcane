@@ -28,7 +28,7 @@ function withoutRoot(manifest: Manifest) {
 	return Object.fromEntries(Object.entries(manifest).filter(([entry]) => entry !== '.'));
 }
 
-test.describe.concurrent('Volume backup and restore', () => {
+test.describe('Volume backup and restore', () => {
 	async function browse(page: Page, backupId: string, folder: string) {
 		const entries = await readApiData<BrowseEntry[]>(
 			await requestWithTransientRetry(() =>

@@ -425,13 +425,6 @@ test('shows configured Swarm task hostnames when enabled in the container view',
 	await expect(page.getByRole('link', { name: failedTask.hostname, exact: true })).toBeVisible();
 	expect(batches.slice(1)).toEqual([[failedTask.id]]);
 
-	await page.setViewportSize({ width: 390, height: 840 });
-	const mobileLink = page
-		.locator('[data-table-scroll="mobile"]')
-		.getByRole('link', { name: 'traefik-01', exact: true });
-	await expect(mobileLink).toHaveAttribute('aria-label', 'traefik-01');
-	await page.setViewportSize({ width: 1440, height: 900 });
-
 	await expect
 		.poll(async () => {
 			const prefs = await getUserPreferences<{
@@ -440,6 +433,14 @@ test('shows configured Swarm task hostnames when enabled in the container view',
 			return prefs.tablePreferences?.['arcane-container-table']?.custom?.showSwarmTaskHostnames;
 		})
 		.toBe(true);
+
+	await page.setViewportSize({ width: 390, height: 840 });
+	const mobileLink = page
+		.locator('[data-table-scroll="mobile"]')
+		.getByRole('link', { name: 'traefik-01', exact: true });
+	await expect(mobileLink).toHaveAttribute('aria-label', 'traefik-01');
+	await page.setViewportSize({ width: 1440, height: 900 });
+
 	await page.reload();
 	await expect(link).toBeVisible();
 	await view.click();
