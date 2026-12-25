@@ -9,16 +9,14 @@ export function preventDefault<T extends Event>(fn: (event: T) => unknown) {
 	};
 }
 
-export function createForm<T extends z.ZodType<Record<string, unknown>>>(schema: T, initialValues: z.infer<T>) {
-	const schemaKeys = Object.keys(schema instanceof z.ZodObject ? schema.shape : {});
+export function createForm<T extends z.ZodObject>(schema: T, initialValues: z.infer<T>) {
 	const inputs = $state(
 		Object.fromEntries(
-			schemaKeys
+			Object.keys(schema.shape)
 				.filter((key) => Object.hasOwn(initialValues, key))
 				.map((key) => [key, { value: initialValues[key as keyof z.infer<T>], error: null }])
 		) as FormInputs<z.infer<T>>
 	);
-	let errors = $state.raw<z.ZodError<z.infer<T>>>();
 
 	function parse() {
 		const values = Object.fromEntries(
@@ -35,11 +33,13 @@ export function createForm<T extends z.ZodType<Record<string, unknown>>>(schema:
 
 	function validate() {
 		const { result } = parse();
-		errors = result.error;
-		for (const key of Object.keys(inputs) as (keyof z.infer<T>)[]) {
-			inputs[key].error = result.error?.issues.find((issue) => issue.path[0] === key)?.message ?? null;
+		const fieldErrors: Record<string, string[] | undefined> = result.success
+			? {}
+			: z.flattenError(result.error).fieldErrors;
+		for (const key of Object.keys(inputs) as (keyof z.infer<T> & string)[]) {
+			inputs[key].error = fieldErrors[key]?.[0] ?? null;
 		}
-		return result.success ? (result.data as z.infer<T>) : null;
+		return result.success ? result.data : null;
 	}
 
 	function data() {
@@ -58,11 +58,7 @@ export function createForm<T extends z.ZodType<Record<string, unknown>>>(schema:
 	}
 
 	return {
-		schema,
 		inputs,
-		get errors() {
-			return errors;
-		},
 		data,
 		validate,
 		setValue,
