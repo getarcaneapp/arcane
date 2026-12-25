@@ -23,8 +23,6 @@
 	let error = $state('');
 	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
 	let pendingRedirect: ResolvedPathname | null = null;
-	let redirectTimer: ReturnType<typeof setTimeout> | undefined;
-	let destroyed = false;
 	const queryClient = useQueryClient();
 
 	const buildLoginQuery = (errorCode: string, message?: string) =>
@@ -73,6 +71,8 @@
 		await finalizeAuthentication(user, pendingRedirect);
 	}
 
+	let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 	const callbackMutation = createMutation(() => ({
 		mutationFn: async () => {
 			const code = page.url.searchParams.get('code');
