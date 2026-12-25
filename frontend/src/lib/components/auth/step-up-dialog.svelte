@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { startAuthentication } from '@simplewebauthn/browser';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -115,10 +115,14 @@
 			{/if}
 
 			{#if passkeySupported}
-				<Button type="button" class="w-full" disabled={busy} onclick={() => void resolveWithPasskey()}>
-					<ApiKeyIcon class="size-4" />
-					{m.account_passkey_step_up_passkey()}
-				</Button>
+				<ArcaneButton
+					action="confirm"
+					icon={ApiKeyIcon}
+					class="w-full"
+					customLabel={m.account_passkey_step_up_passkey()}
+					disabled={busy}
+					onclick={() => void resolveWithPasskey()}
+				/>
 			{/if}
 
 			{#if hasLocalPassword}
@@ -142,9 +146,13 @@
 							disabled={busy}
 						/>
 					</InputGroup.Root>
-					<Button type="submit" variant="outline" class="w-full" disabled={busy || !password.trim()}>
-						{m.account_passkey_step_up_password()}
-					</Button>
+					<ArcaneButton
+						action="base"
+						type="submit"
+						class="w-full"
+						customLabel={m.account_passkey_step_up_password()}
+						disabled={busy || !password.trim()}
+					/>
 				</form>
 			{/if}
 		</div>

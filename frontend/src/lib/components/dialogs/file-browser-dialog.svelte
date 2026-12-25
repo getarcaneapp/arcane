@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
 
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -97,15 +97,17 @@
 >
 	<div class="space-y-4">
 		<div class="flex items-center gap-2 text-sm">
-			<Button variant="ghost" size="sm" onclick={() => (userPath = '')} disabled={atRoot} class="h-8">
-				<FolderOpenIcon class="size-4" />
-				<span class="ml-1">{rootPath || m.git_sync_browse_root()}</span>
-			</Button>
+			<ArcaneButton
+				action="base"
+				tone="ghost"
+				icon={FolderOpenIcon}
+				customLabel={rootPath || m.git_sync_browse_root()}
+				onclick={() => (userPath = '')}
+				disabled={atRoot}
+			/>
 			{#each pathSegments as segment, index (`${index}-${segment}`)}
 				<ArrowRightIcon class="size-4 text-muted-foreground" />
-				<Button variant="ghost" size="sm" onclick={() => goToPath(index)} class="h-8">
-					{segment}
-				</Button>
+				<ArcaneButton action="base" tone="ghost" customLabel={segment} onclick={() => goToPath(index)} />
 			{/each}
 		</div>
 
@@ -157,8 +159,6 @@
 	</div>
 
 	{#snippet footer()}
-		<Button variant="outline" onclick={() => (open = false)}>
-			{m.common_cancel()}
-		</Button>
+		<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
 	{/snippet}
 </ResponsiveDialog>

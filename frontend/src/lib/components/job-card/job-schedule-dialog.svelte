@@ -2,7 +2,8 @@
 	import { createMutation } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
@@ -110,8 +111,8 @@
 			<Label>{m.examples()}</Label>
 			<div class="grid grid-cols-2 gap-3 pt-2">
 				{#each cronExamples as example (example.value)}
-					<Button
-						variant="outline"
+					<ArcaneButton
+						action="base"
 						onclick={() => useCronExample(example.value)}
 						class="min-h-12 items-start justify-start whitespace-normal"
 					>
@@ -119,18 +120,13 @@
 							<div class="text-xs leading-4 font-medium">{example.label}</div>
 							<div class="font-mono text-xs leading-4 text-muted-foreground">{example.value}</div>
 						</div>
-					</Button>
+					</ArcaneButton>
 				{/each}
 			</div>
 		</div>
 	</div>
 
 	{#snippet footer()}
-		<Button variant="outline" onclick={() => (open = false)} disabled={isLoading}>
-			{m.common_cancel()}
-		</Button>
-		<Button onclick={submit} disabled={isLoading}>
-			{isLoading ? m.common_saving() : m.common_save()}
-		</Button>
+		<SheetFooterActions bind:open editing loading={isLoading} onSubmit={submit} />
 	{/snippet}
 </ResponsiveDialog>

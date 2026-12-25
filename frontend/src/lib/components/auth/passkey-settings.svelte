@@ -7,7 +7,6 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { AddIcon, AlertIcon, ApiKeyIcon, CopyIcon, EditIcon, ShieldCheckIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -387,8 +386,8 @@
 									}}
 								>
 									<Input class="min-w-0 flex-1" bind:value={editingName} aria-label={m.common_name()} />
-									<Button type="submit" size="sm" disabled={!editingName.trim()}>{m.common_save()}</Button>
-									<Button type="button" variant="ghost" size="sm" onclick={cancelRename}>{m.common_cancel()}</Button>
+									<ArcaneButton action="save" type="submit" disabled={!editingName.trim()} />
+									<ArcaneButton action="cancel" onclick={cancelRename} />
 								</form>
 							{:else}
 								<div class="flex items-start justify-between gap-2">

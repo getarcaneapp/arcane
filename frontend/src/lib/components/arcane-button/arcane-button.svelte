@@ -86,8 +86,8 @@
 	}: ArcaneButtonProps = $props();
 
 	let config = $derived(actionConfigs[action] as ActionConfig);
-	let displayLabel = $derived(customLabel ?? config.defaultLabel);
-	let displayLoadingLabel = $derived(loadingLabel ?? config.loadingLabel ?? m.common_processing());
+	let displayLabel = $derived(customLabel ?? config.defaultLabel?.());
+	let displayLoadingLabel = $derived(loadingLabel ?? config.loadingLabel?.() ?? m.common_processing());
 	let isIconOnlyButton = $derived(size === 'icon' || !showLabel);
 
 	let accessibleName = $derived.by(() => {

@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton, type Action } from '#lib/components/arcane-button/index.js';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
@@ -23,6 +22,11 @@
 	const hooks = $derived(Object.keys(plugin.hooks ?? {}));
 	const backgroundHooks = $derived(hooks.filter((name) => name !== 'auth.signIn' && !name.startsWith('ui.')));
 	const updating = $derived(plugin.enabled && !!plugin.sha256);
+	const submit = $derived.by((): { action: Action; label: string } => {
+		if (updating) return { action: 'update', label: m.update_everywhere() };
+		if (plugin.distributed && plugin.enabled) return { action: 'sync', label: m.sync_to_all_agents() };
+		return { action: 'pull', label: m.install_everywhere() };
+	});
 	const granted = $derived(plugin.sha256 ? plugin.backgroundPermissions : undefined);
 	let allowBackground = $derived(!!granted);
 	let background = $derived((granted ?? []).filter((name) => plugin.backgroundChoices.includes(name)));
@@ -191,20 +195,19 @@
 	</div>
 	{#snippet footer()}
 		{#if result}
-			<Button onclick={onClose}>{m.common_done()}</Button>
+			<ArcaneButton action="confirm" customLabel={m.common_done()} onclick={onClose} />
 		{:else}
 			<div class="flex flex-wrap justify-end gap-2">
-				<Button variant="outline" onclick={onClose} disabled={saving}>{m.common_cancel()}</Button>
-				<Button onclick={install} disabled={!trustPlugin || saving}>
-					{#if saving}<Spinner class="size-4" />{/if}
-					{#if updating}
-						{m.update_everywhere()}
-					{:else if plugin.distributed && plugin.enabled}
-						{m.sync_to_all_agents()}
-					{:else}
-						{m.install_everywhere()}
-					{/if}
-				</Button>
+				<ArcaneButton action="cancel" tone="outline" onclick={onClose} disabled={saving} />
+				<ArcaneButton
+					action={submit.action}
+					tone="outline-primary"
+					customLabel={submit.label}
+					loadingLabel={m.common_processing()}
+					onclick={install}
+					disabled={!trustPlugin}
+					loading={saving}
+				/>
 			</div>
 		{/if}
 	{/snippet}

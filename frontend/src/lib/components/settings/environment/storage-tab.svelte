@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -79,16 +80,14 @@
 				lock={lock('projectsDirectories')}
 				mixed={mixed('projectsDirectories')}
 			>
-				<Button
-					type="button"
-					variant="outline"
+				<ArcaneButton
+					action="base"
+					customLabel="{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}"
 					onclick={() => {
 						draft = formInputs.projectsDirectories.value.map((row) => ({ ...row }));
 						open = true;
 					}}
-				>
-					{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}
-				</Button>
+				/>
 				{#each formInputs.projectsDirectories.value as directory (directory)}
 					{const path = $derived(directory.path.trim())}
 					{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
@@ -133,18 +132,18 @@
 								{validation.error.issues[0]?.message}
 							</p>{/if}
 						{#snippet footer()}
-							<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
-							<Button
-								disabled={!validation.success}
-								onclick={() => {
+							<SheetFooterActions
+								bind:open
+								submitAction="confirm"
+								submitLabel={m.apply()}
+								submitDisabled={!validation.success}
+								onSubmit={() => {
 									if (validation.success) {
 										formInputs.projectsDirectories.value = validation.data;
 										open = false;
 									}
 								}}
-							>
-								{m.apply()}
-							</Button>
+							/>
 						{/snippet}
 					</ResponsiveDialog>
 				{/if}
