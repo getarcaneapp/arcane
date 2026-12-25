@@ -103,7 +103,7 @@
 	]);
 </script>
 
-<ResourcePageLayout title={resource.title()} subtitle={resource.subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={resource.title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		<SwarmKvTable
 			{resource}

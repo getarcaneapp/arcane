@@ -412,7 +412,7 @@
 
 		{#snippet tabContent(_activeTab)}
 			<Tabs.Content value="overview" class="h-full">
-				<ServiceOverview {service} {serviceName} {serviceImage} {serviceMode} {desiredReplicas} {labels} />
+				<ServiceOverview {service} {serviceName} {serviceImage} {labels} />
 			</Tabs.Content>
 
 			<Tabs.Content value="logs" class="h-full">
