@@ -93,7 +93,7 @@
 		</div>
 		<div class="flex h-1 w-24 gap-0.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
 			{#if !loading}
-				{#each visibleSegments as segment, index (index)}
+				{#each visibleSegments as segment (segment.tone)}
 					<span
 						class={['h-full grow-(--segment)', segmentToneClass[segment.tone]]}
 						style:--segment={segment.value}

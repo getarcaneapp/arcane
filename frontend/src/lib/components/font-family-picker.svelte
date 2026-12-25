@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { browser } from '$app/env';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -64,8 +63,8 @@
 	const customError = $derived(isValidFontName(customFont.trim()) ? null : m.font_name_invalid());
 	const previewFamily = $derived(customMode && !customError ? toFontFamily(customFont) : null);
 
-	const canBrowseFonts = browser && 'queryLocalFonts' in window;
-	let installedFonts = $state<string[] | null>(null);
+	const canBrowseFonts = 'queryLocalFonts' in window;
+	let installedFonts = $state.raw<string[] | null>(null);
 	let loadingFonts = $state(false);
 	const installedFontItems = $derived(installedFonts?.map((family) => ({ value: family, label: family })) ?? []);
 

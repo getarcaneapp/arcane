@@ -30,7 +30,7 @@
 	} = $props();
 
 	let jsonContent = $state('');
-	let errors = $state<Partial<Record<ThemeField, string[]>>>({});
+	let errors = $state.raw<Partial<Record<ThemeField, string[]>>>({});
 	let isLoading = $state(false);
 
 	const atLimit = $derived(customThemes.length >= MAX_CUSTOM_THEMES);
