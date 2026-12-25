@@ -1,5 +1,3 @@
-import { browser } from '$app/env';
-
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { Environment } from '#lib/types/environment.js';
@@ -134,7 +132,7 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 	}
 
 	function reconcileEnvironments(fetchNew = true) {
-		if (!browser || !lifecycle.active) {
+		if (!lifecycle.active) {
 			return;
 		}
 
@@ -208,7 +206,7 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 		reconcileEnvironments,
 		refresh,
 		start() {
-			if (!browser || lifecycle.active) {
+			if (lifecycle.active) {
 				return;
 			}
 

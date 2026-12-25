@@ -3,7 +3,7 @@ import type { CreateQueryOptions, QueryKey } from '@tanstack/svelte-query';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 
 export class ResourceListPageState<TReq> {
-	requestOptions = $state() as TReq;
+	requestOptions = $state.raw() as TReq;
 	isCreateDialogOpen = $state(false);
 	scope = $derived(environmentStore.shownKey);
 	// A pick must not carry over to environments the list no longer shows.
