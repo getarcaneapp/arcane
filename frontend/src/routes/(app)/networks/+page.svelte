@@ -122,15 +122,13 @@
 <ResourcePageLayout title={m.resource_networks_cap()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			{#key pageState.scope}
-				<NetworkTable
-					{networks}
-					bind:selectedIds={pageState.selectedIds}
-					bind:requestOptions={pageState.requestOptions}
-					onRetry={() => networksQuery.refetch()}
-					refreshError={networksQuery.error}
-				/>
-			{/key}
+			<NetworkTable
+				{networks}
+				bind:selectedIds={pageState.selectedIds}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => networksQuery.refetch()}
+				refreshError={networksQuery.error}
+			/>
 		{/if}
 	{/snippet}
 
