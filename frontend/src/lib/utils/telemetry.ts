@@ -165,7 +165,6 @@ const initializers: Record<Signal, (resource: Resource) => Promise<void>> = {
 
 // Lazily loads the SDK for each enabled signal once; nothing loads while every signal is off.
 export function setTelemetry(enabled: Record<Signal, boolean>, version: string): Promise<void> {
-	if (typeof window === 'undefined') return Promise.resolve();
 	const signals = (Object.keys(initializers) as Signal[]).filter((signal) => enabled[signal]);
 	if (signals.length === 0) return Promise.resolve();
 
