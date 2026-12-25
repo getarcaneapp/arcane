@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import FormInput from '#lib/components/form/form-input.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import ResponsiveDialog from '#lib/components/ui/responsive-dialog/responsive-dialog.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -19,13 +22,58 @@
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	const credentials = createQuery(() => gitCredentialsQuery);
 	let current = $state.raw<GitCredential>();
 	let open = $state(false);
 	let saving = $state(false);
-	let method = $state<GitCredential['authType']>('http');
+	let form = $state.raw(credentialForm());
+
+	function credentialForm(item?: GitCredential) {
+		const schema = z
+			.object({
+				name: z.string().trim().min(1, m.common_name_required()),
+				host: z
+					.string()
+					.trim()
+					.min(1, m.common_field_required({ field: m.allowed_git_host() })),
+				authType: z.enum(['http', 'ssh']),
+				username: z.string().trim(),
+				token: z.string().trim(),
+				// Text before a key makes it unreadable, but its final newline belongs to it.
+				sshKey: z.string().overwrite((key) => key.trimStart()),
+				sshKeyPassphrase: z.string()
+			})
+			.superRefine((data, ctx) => {
+				// Saved secrets are never sent back, so an empty one means keep it.
+				if (item) return;
+				if (data.authType === 'http' && !data.token) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['token'],
+						message: m.common_field_required({ field: m.common_token() })
+					});
+				}
+				if (data.authType === 'ssh' && !data.sshKey) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['sshKey'],
+						message: m.common_field_required({ field: m.git_repository_ssh_key_label() })
+					});
+				}
+			});
+		return createForm(schema, {
+			name: item?.name ?? '',
+			host: item?.host ?? '',
+			authType: item?.authType ?? 'http',
+			username: '',
+			token: '',
+			sshKey: '',
+			sshKeyPassphrase: ''
+		});
+	}
 
 	let publicKey = $state.raw<{ name: string; key: string }>();
 	let publicKeyRequest = 0;
@@ -46,25 +94,26 @@
 
 	function edit(item?: GitCredential) {
 		current = item;
-		method = item?.authType ?? 'http';
+		form = credentialForm(item);
 		open = true;
 	}
 
-	async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
-		event.preventDefault();
+	async function save() {
 		if (saving) return;
-		const form = new FormData(event.currentTarget);
-		const value = (key: string) => String(form.get(key) ?? '');
-		const sshKey = value('sshKey') || undefined;
-		const input: GitCredentialInput = {
-			name: value('name'),
-			host: value('host'),
-			authType: method,
-			username: value('username') || undefined,
-			token: value('token') || undefined,
-			sshKey,
-			sshKeyPassphrase: sshKey ? value('passphrase') : value('passphrase') || undefined
-		};
+		const data = form.validate();
+		if (!data) return;
+		const { name, host, authType } = data;
+		const input: GitCredentialInput = { name, host, authType };
+		if (authType === 'http') {
+			input.username = data.username || undefined;
+			input.token = data.token || undefined;
+		} else {
+			// Form validation trims strings, but spaces count toward a passphrase.
+			const passphrase = form.inputs.sshKeyPassphrase.value;
+			input.sshKey = data.sshKey || undefined;
+			// A new key replaces the saved passphrase, even with an empty one.
+			input.sshKeyPassphrase = data.sshKey ? passphrase : passphrase || undefined;
+		}
 		saving = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(gitRepositoryService.saveCredential(input, current?.id)),
@@ -182,11 +231,15 @@
 		title={current ? m.edit_credential() : m.add_credential()}
 		description={current ? m.credential_rotation_notice({ count: current.repositoryCount }) : undefined}
 	>
-		<form class="grid gap-4 pb-4 text-sm" onsubmit={save}>
-			<label>{m.common_name()}<Input name="name" required value={current?.name ?? ''} /></label>
-			<label>
-				{m.allowed_git_host()}<Input name="host" required readonly={!!current} value={current?.host ?? ''} />
-			</label>
+		<form class="grid gap-4 pb-4 text-sm" onsubmit={preventDefault(save)}>
+			<FormInput label={m.common_name()} bind:input={form.inputs.name} />
+			<div>
+				<Label class="mb-0" for="credential-host">{m.allowed_git_host()}</Label>
+				<Input id="credential-host" class="mt-2" readonly={!!current} bind:value={form.inputs.host.value} />
+				{#if form.inputs.host.error}
+					<p class="mt-1 text-xs font-medium text-destructive">{form.inputs.host.error}</p>
+				{/if}
+			</div>
 			<fieldset class="flex disabled:opacity-50" disabled={!!current}>
 				<legend class="mb-1">{m.authentication()}</legend>
 				<SegmentToggle
@@ -195,24 +248,30 @@
 						{ value: 'http', label: m.https() },
 						{ value: 'ssh', label: m.ssh() }
 					]}
-					current={method}
-					onSelect={(value) => (method = value === 'ssh' ? 'ssh' : 'http')}
+					current={form.inputs.authType.value}
+					onSelect={(value) => (form.inputs.authType.value = value === 'ssh' ? 'ssh' : 'http')}
 				/>
 			</fieldset>
-			{#if method === 'http'}
-				<label>
-					{m.common_username()}<Input
-						name="username"
-						autocomplete="off"
-						placeholder={current ? m.common_keep_placeholder() : ''}
-					/>
-				</label>
-				<label>
-					{m.common_token()}<Input name="token" type="password" autocomplete="new-password" required={!current} />
-				</label>
+			{#if form.inputs.authType.value === 'http'}
+				<FormInput
+					label={m.common_username()}
+					placeholder={current ? m.common_keep_placeholder() : ''}
+					bind:input={form.inputs.username}
+				/>
+				<FormInput
+					label={m.common_token()}
+					type="password"
+					autocomplete="new-password"
+					bind:input={form.inputs.token}
+				/>
 			{:else}
-				<label>{m.git_repository_ssh_key_label()}<Textarea name="sshKey" rows={6} required={!current} /></label>
-				<label>{m.ssh_key_passphrase()}<Input name="passphrase" type="password" autocomplete="new-password" /></label>
+				<FormInput label={m.git_repository_ssh_key_label()} type="textarea" rows={6} bind:input={form.inputs.sshKey} />
+				<FormInput
+					label={m.ssh_key_passphrase()}
+					type="password"
+					autocomplete="new-password"
+					bind:input={form.inputs.sshKeyPassphrase}
+				/>
 			{/if}
 			<div class="flex justify-end"><ArcaneButton action="save" type="submit" loading={saving} /></div>
 		</form>

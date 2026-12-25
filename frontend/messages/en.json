@@ -5477,5 +5477,6 @@
   "volume_backups_empty_description": "Back up this volume to keep a copy of its data.",
   "federated_credential_subject_too_broad": "A glob pattern cannot be only *",
   "http_url_invalid": "Enter a full URL that starts with http:// or https://.",
-  "https_url_invalid": "Enter a full URL that starts with https://."
+  "https_url_invalid": "Enter a full URL that starts with https://.",
+  "positive_integer": "Enter a whole number greater than zero."
 }

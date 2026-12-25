@@ -58,6 +58,12 @@
 
 	const inputs = $derived(form.inputs);
 
+	let limitsOpen = $state(false);
+	let lifecycleOpen = $state(false);
+	const limitsInvalid = $derived(
+		!!(inputs.maxSyncFiles.error || inputs.maxSyncTotalSizeMb.error || inputs.maxSyncBinarySizeMb.error)
+	);
+
 	let envFileInput = $state<HTMLInputElement>();
 
 	async function loadEnvFile(event: Event & { currentTarget: HTMLInputElement }) {
@@ -221,7 +227,10 @@
 	</div>
 </div>
 
-<Collapsible.Root class="group/collapsible">
+<Collapsible.Root
+	bind:open={() => limitsOpen || limitsInvalid, (open) => (limitsOpen = open)}
+	class="group/collapsible"
+>
 	<Collapsible.Trigger>
 		{#snippet child({ props })}
 			<button
@@ -270,7 +279,10 @@
 </Collapsible.Root>
 
 {#if lifecycleEnabled && canManageLifecycle && selectedTargetType === 'project'}
-	<Collapsible.Root class="group/collapsible">
+	<Collapsible.Root
+		bind:open={() => lifecycleOpen || !!inputs.preDeployTimeoutSec.error, (open) => (lifecycleOpen = open)}
+		class="group/collapsible"
+	>
 		<Collapsible.Trigger>
 			{#snippet child({ props })}
 				<button

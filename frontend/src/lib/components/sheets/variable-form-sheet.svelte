@@ -47,27 +47,17 @@
 	const isSecretForm = $derived(variableToEdit ? variableToEdit.isSecret : defaultSecret);
 
 	let entryMode = $state<'single' | 'bulk'>('single');
-	let scope = $state<'all' | 'specific'>(
-		untrack(() => {
-			if (variableToEdit && !variableToEdit.allEnvironments && variableToEdit.environmentIds.length > 0)
-				return 'specific';
-			return 'all';
-		})
-	);
-	let selectedEnvIds = $state.raw<string[]>(untrack(() => [...(variableToEdit?.environmentIds ?? [])]));
-	let scopeError = $state<string | null>(null);
-	let bulkText = $state('');
+	const isBulk = $derived(entryMode === 'bulk' && !isEditMode);
 	let bulkSecret = $state(untrack(() => defaultSecret));
 	let bulkInject = $state(false);
-	let bulkError = $state<string | null>(null);
 
 	// Mirrors the backend conflict rule: a key may exist once per overlapping
 	// scope. The same key as both an all-environments variable and an
 	// env-scoped variable is the override mechanism and is allowed.
 	const conflictingKeys = $derived.by(() => {
 		const keys = new SvelteSet<string>();
-		const candidateAll = scope === 'all';
-		const selected = new Set(selectedEnvIds);
+		const candidateAll = inputs.scope.value === 'all';
+		const selected = new Set(inputs.environmentIds.value);
 		for (const existing of existingVariables) {
 			if (variableToEdit && existing.id === variableToEdit.id) continue;
 			if (candidateAll !== existing.allEnvironments) continue;
@@ -78,43 +68,58 @@
 		return keys;
 	});
 
-	const formSchema = untrack(() => {
-		const wasSecret = variableToEdit?.isSecret ?? false;
-
-		return z
-			.object({
-				key: z
-					.string()
-					.min(1, m.common_field_required({ field: m.key() }))
-					.refine((key) => !conflictingKeys.has(key.trim().toUpperCase()), m.variables_duplicate_keys_error()),
-				value: z.string(),
-				isSecret: z.boolean(),
-				injectIntoContainers: z.boolean()
-			})
-			.superRefine((data, ctx) => {
-				// A stored secret is never sent back to the client, so turning the
-				// secret flag off requires the user to provide a readable value.
-				if (wasSecret && !data.isSecret && data.value.trim() === '') {
-					ctx.addIssue({ code: 'custom', path: ['value'], message: m.secret_new_value_required() });
+	const formSchema = z
+		.object({
+			key: z.string().trim(),
+			value: z.string(),
+			isSecret: z.boolean(),
+			injectIntoContainers: z.boolean(),
+			bulkText: z.string(),
+			scope: z.enum(['all', 'specific']),
+			environmentIds: z.array(z.string())
+		})
+		.superRefine((data, ctx) => {
+			if (data.scope === 'specific' && data.environmentIds.length === 0) {
+				ctx.addIssue({ code: 'custom', path: ['environmentIds'], message: m.select_at_least_one_environment() });
+			}
+			if (isBulk) {
+				if (parsed.entries.length === 0) {
+					ctx.addIssue({ code: 'custom', path: ['bulkText'], message: m.paste_env_empty_preview() });
+				} else if (bulkDuplicateKeys.length > 0) {
+					ctx.addIssue({ code: 'custom', path: ['bulkText'], message: m.variables_duplicate_keys_error() });
 				}
-			});
-	});
+				return;
+			}
+			if (!data.key) {
+				ctx.addIssue({ code: 'custom', path: ['key'], message: m.common_field_required({ field: m.key() }) });
+			} else if (conflictingKeys.has(data.key.toUpperCase())) {
+				ctx.addIssue({ code: 'custom', path: ['key'], message: m.variables_duplicate_keys_error() });
+			}
+			// A stored secret is never sent back to the client, so turning the
+			// secret flag off requires the user to provide a readable value.
+			if (variableToEdit?.isSecret && !data.isSecret && data.value === '') {
+				ctx.addIssue({ code: 'custom', path: ['value'], message: m.secret_new_value_required() });
+			}
+		});
 
-	const formData = untrack(() => {
-		let value = '';
-		if (variableToEdit && !variableToEdit.isSecret) value = variableToEdit.value;
-		return {
+	const form = createForm(
+		formSchema,
+		untrack(() => ({
 			key: variableToEdit?.key ?? '',
-			value,
+			value: variableToEdit && !variableToEdit.isSecret ? variableToEdit.value : '',
 			isSecret: variableToEdit?.isSecret ?? defaultSecret,
-			injectIntoContainers: variableToEdit?.injectIntoContainers ?? false
-		};
-	});
-
-	const form = createForm<typeof formSchema>(formSchema, formData);
+			injectIntoContainers: variableToEdit?.injectIntoContainers ?? false,
+			bulkText: '',
+			scope:
+				variableToEdit && !variableToEdit.allEnvironments && variableToEdit.environmentIds.length > 0
+					? 'specific'
+					: 'all',
+			environmentIds: [...(variableToEdit?.environmentIds ?? [])]
+		}))
+	);
 	let inputs = $derived(form.inputs);
 
-	const parsed = $derived(parseEnvText(bulkText));
+	const parsed = $derived(parseEnvText(inputs.bulkText.value));
 
 	const bulkDuplicateKeys = $derived.by(() => {
 		const seen = new SvelteSet<string>();
@@ -126,28 +131,16 @@
 		return [...duplicates];
 	});
 
-	function validateScope(): boolean {
-		scopeError = scope === 'specific' && selectedEnvIds.length === 0 ? m.select_at_least_one_environment() : null;
-		return !scopeError;
-	}
-
-	function scopeDto(): Pick<GlobalVariable, 'allEnvironments' | 'environmentIds'> {
-		if (scope === 'all') return { allEnvironments: true, environmentIds: [] };
-		return { allEnvironments: false, environmentIds: [...selectedEnvIds] };
-	}
-
 	async function handleSubmit() {
-		const scopeValid = validateScope();
+		const data = form.validate();
+		if (!data) return;
 
-		if (entryMode === 'bulk' && !isEditMode) {
-			bulkError = null;
-			if (parsed.entries.length === 0) {
-				bulkError = m.paste_env_empty_preview();
-			} else if (bulkDuplicateKeys.length > 0) {
-				bulkError = m.variables_duplicate_keys_error();
-			}
-			if (bulkError || !scopeValid) return;
+		const scope: Pick<GlobalVariable, 'allEnvironments' | 'environmentIds'> =
+			data.scope === 'all'
+				? { allEnvironments: true, environmentIds: [] }
+				: { allEnvironments: false, environmentIds: data.environmentIds };
 
+		if (isBulk) {
 			const error = await onSubmit({
 				mode: 'bulk',
 				variables: parsed.entries.map((entry) => ({
@@ -155,22 +148,19 @@
 					value: entry.value,
 					isSecret: bulkSecret,
 					injectIntoContainers: bulkInject,
-					...scopeDto()
+					...scope
 				}))
 			});
-			if (error) bulkError = extractApiErrorMessage(error);
+			if (error) inputs.bulkText.error = extractApiErrorMessage(error);
 			return;
 		}
-
-		const data = form.validate();
-		if (!data || !scopeValid) return;
 
 		const variable = {
 			key: data.key,
 			value: data.value,
 			isSecret: data.isSecret,
 			injectIntoContainers: data.injectIntoContainers,
-			...scopeDto()
+			...scope
 		};
 		if (isEditMode && variableToEdit) {
 			applyApiFieldError(
@@ -181,6 +171,7 @@
 		}
 		applyApiFieldError(inputs, await onSubmit({ mode: 'create', variable }));
 	}
+
 	const dialogTitle = $derived.by(() => {
 		if (isEditMode) {
 			return isSecretForm ? m.edit_secret() : m.edit_variable();
@@ -218,7 +209,7 @@
 			</div>
 		{/if}
 
-		{#if entryMode === 'bulk' && !isEditMode}
+		{#if isBulk}
 			<div>
 				<Label for="variable-bulk-text">{m.paste_env_content()}</Label>
 				<Textarea
@@ -227,7 +218,7 @@
 					mono
 					class="mt-2"
 					placeholder={m.paste_env_placeholder()}
-					bind:value={bulkText}
+					bind:value={inputs.bulkText.value}
 				/>
 			</div>
 
@@ -257,8 +248,8 @@
 
 			{#if bulkDuplicateKeys.length > 0}
 				<p class="text-sm text-destructive">{m.variables_duplicate_keys_error()} ({bulkDuplicateKeys.join(', ')})</p>
-			{:else if bulkError}
-				<p class="text-sm text-destructive">{bulkError}</p>
+			{:else if inputs.bulkText.error}
+				<p class="text-sm text-destructive">{inputs.bulkText.error}</p>
 			{/if}
 
 			<SwitchWithLabel
@@ -275,7 +266,12 @@
 				bind:checked={bulkInject}
 			/>
 
-			<EnvironmentScopeSelect {environments} bind:scope bind:selected={selectedEnvIds} bind:error={scopeError} />
+			<EnvironmentScopeSelect
+				{environments}
+				bind:scope={inputs.scope.value}
+				bind:selected={inputs.environmentIds.value}
+				bind:error={inputs.environmentIds.error}
+			/>
 		{:else}
 			<div>
 				<Label for="variable-key">{m.key()}</Label>
@@ -322,7 +318,12 @@
 				bind:checked={inputs.injectIntoContainers.value}
 			/>
 
-			<EnvironmentScopeSelect {environments} bind:scope bind:selected={selectedEnvIds} bind:error={scopeError} />
+			<EnvironmentScopeSelect
+				{environments}
+				bind:scope={inputs.scope.value}
+				bind:selected={inputs.environmentIds.value}
+				bind:error={inputs.environmentIds.error}
+			/>
 		{/if}
 	</form>
 

@@ -8,48 +8,48 @@
 
 	export type LockedLimits = Record<'files' | 'total' | 'binary', FormInput<number> | undefined>;
 
-	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode, lockedLimits: () => LockedLimits) {
-		const limit = (key: keyof LockedLimits) =>
-			z.preprocess((draft) => lockedLimits()[key]?.value ?? draft, z.coerce.number().int().nonnegative());
+	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode) {
+		const limit = z.int(m.non_negative_integer()).nonnegative(m.non_negative_integer());
+		const positiveInteger = z.int(m.positive_integer()).positive(m.positive_integer());
 		return z
 			.object({
-				name: z.string().default(''),
-				projectId: z.string().default(''),
+				name: z.string().trim(),
+				projectId: z.string(),
 				repositoryId: z.string().min(1, m.common_required()),
-				branch: z.string().min(1, m.common_required()),
-				composePath: z.string().default(''),
-				composeOverridePath: z.string().default(''),
-				envContent: z.string().default(''),
-				backupDirectory: z.string().default(''),
-				commitMessage: z.string().default(''),
-				backupPaths: z.array(z.string()).default([]),
-				includeEnvFile: z.boolean().default(false),
-				backupOnSave: z.boolean().default(true),
-				syncDirectory: z.boolean().default(false),
-				pullImageAfterSync: z.boolean().default(false),
-				redeployPolicy: z.enum(['running', 'always', 'never']).default('running'),
-				maxSyncFiles: limit('files'),
-				maxSyncTotalSizeMb: limit('total'),
-				maxSyncBinarySizeMb: limit('binary'),
-				autoSync: z.boolean().default(true),
-				syncInterval: z.number().min(1).default(5),
-				preDeployScriptPath: z.string().default(''),
-				preDeployRunnerImage: z.string().default(''),
-				preDeployTimeoutSec: z.coerce.number().int().positive().default(60),
-				preDeployNetworkMode: z.string().default('none'),
-				preDeployEnv: z.string().default(''),
-				preDeployExtraMounts: z.string().default('')
+				branch: z.string().trim().min(1, m.common_required()),
+				composePath: z.string().trim(),
+				composeOverridePath: z.string().trim(),
+				envContent: z.string(),
+				backupDirectory: z.string().trim(),
+				commitMessage: z.string().trim(),
+				backupPaths: z.array(z.string()),
+				includeEnvFile: z.boolean(),
+				backupOnSave: z.boolean(),
+				syncDirectory: z.boolean(),
+				pullImageAfterSync: z.boolean(),
+				redeployPolicy: z.enum(['running', 'always', 'never']),
+				maxSyncFiles: limit,
+				maxSyncTotalSizeMb: limit,
+				maxSyncBinarySizeMb: limit,
+				autoSync: z.boolean(),
+				syncInterval: positiveInteger,
+				preDeployScriptPath: z.string().trim(),
+				preDeployRunnerImage: z.string().trim(),
+				preDeployTimeoutSec: positiveInteger,
+				preDeployNetworkMode: z.string().trim(),
+				preDeployEnv: z.string(),
+				preDeployExtraMounts: z.string().trim()
 			})
 			.check((ctx) => {
 				const value = ctx.value;
 				if (syncMode() !== 'deploy') {
-					if (syncMode() === 'backup' && !value.projectId.trim()) {
+					if (syncMode() === 'backup' && !value.projectId) {
 						ctx.issues.push({ code: 'custom', message: m.project_required(), path: ['projectId'], input: value });
 					}
-					if (syncMode() === 'bidirectional' && !value.projectId.trim() && !value.name.trim()) {
+					if (syncMode() === 'bidirectional' && !value.projectId && !value.name) {
 						ctx.issues.push({ code: 'custom', message: m.common_name_required(), path: ['name'], input: value });
 					}
-					if (!value.backupDirectory.trim()) {
+					if (!value.backupDirectory) {
 						ctx.issues.push({
 							code: 'custom',
 							message: m.destination_folder_required(),
@@ -57,7 +57,7 @@
 							input: value
 						});
 					}
-					if (value.commitMessage.trim().length > 200) {
+					if (value.commitMessage.length > 200) {
 						ctx.issues.push({
 							code: 'custom',
 							message: m.common_max_length({ field: m.commit_message(), maxLength: 200 }),
@@ -68,10 +68,10 @@
 					return;
 				}
 
-				if (!value.name.trim()) {
+				if (!value.name) {
 					ctx.issues.push({ code: 'custom', message: m.common_name_required(), path: ['name'], input: value });
 				}
-				if (!value.composePath.trim()) {
+				if (!value.composePath) {
 					ctx.issues.push({ code: 'custom', message: m.common_required(), path: ['composePath'], input: value });
 				}
 			});
@@ -245,11 +245,8 @@
 		total: agentLimit('gitSyncMaxTotalSizeMb'),
 		binary: mode === 'bidirectional' ? undefined : agentLimit('gitSyncMaxBinarySizeMb')
 	});
-	const form = createForm<GitOpsSyncFormSchema>(
-		gitOpsSyncFormSchema(
-			() => mode,
-			() => lockedLimits
-		),
+	const form = createForm(
+		gitOpsSyncFormSchema(() => mode),
 		untrack(formValues)
 	);
 	const inputs = form.inputs;
@@ -295,12 +292,14 @@
 		};
 	}
 
-	function shouldSubmitLifecycleFields(data: z.infer<GitOpsSyncFormSchema>): boolean {
-		if (!lifecycleEnabled || !canManageLifecycle || selectedTargetType !== 'project') {
-			return false;
-		}
+	const showsLifecycleFields = $derived(
+		mode !== 'backup' && lifecycleEnabled && canManageLifecycle && selectedTargetType === 'project'
+	);
 
-		const scriptPath = data.preDeployScriptPath.trim();
+	function shouldSubmitLifecycleFields(data: z.infer<GitOpsSyncFormSchema>): boolean {
+		if (!showsLifecycleFields) return false;
+
+		const scriptPath = data.preDeployScriptPath;
 		if (!isEditMode) {
 			return scriptPath !== '';
 		}
@@ -312,11 +311,11 @@
 
 		return (
 			scriptPath !== existing.scriptPath ||
-			data.preDeployRunnerImage.trim() !== existing.runnerImage ||
+			data.preDeployRunnerImage !== existing.runnerImage ||
 			data.preDeployTimeoutSec !== existing.timeoutSec ||
 			normalizeLifecycleNetworkMode(data.preDeployNetworkMode) !== existing.networkMode ||
 			data.preDeployEnv.trim() !== existing.env ||
-			data.preDeployExtraMounts.trim() !== existing.extraMounts
+			data.preDeployExtraMounts !== existing.extraMounts
 		);
 	}
 
@@ -503,11 +502,10 @@
 		mode = value;
 		if (value !== 'bidirectional') return;
 		if (selectedTargetType !== 'project') handleTargetTypeChange('project');
-		inputs.maxSyncBinarySizeMb.value = untrack(formValues).maxSyncBinarySizeMb;
 	}
 
 	function buildBackupPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
-		const name = data.name.trim() || backupNamePlaceholder;
+		const name = data.name || backupNamePlaceholder;
 		const repositoryId = selectedRepository?.value || data.repositoryId;
 
 		if (!isEditMode || !syncToEdit) {
@@ -517,8 +515,8 @@
 				projectId: data.projectId,
 				repositoryId,
 				branch: data.branch,
-				backupDirectory: data.backupDirectory.trim(),
-				commitMessage: data.commitMessage.trim(),
+				backupDirectory: data.backupDirectory,
+				commitMessage: data.commitMessage,
 				backupPaths,
 				backupOnSave: data.backupOnSave,
 				autoSync: data.autoSync,
@@ -534,7 +532,7 @@
 			},
 			{
 				name,
-				commitMessage: data.commitMessage.trim(),
+				commitMessage: data.commitMessage,
 				repositoryId,
 				branch: data.branch,
 				autoSync: data.autoSync,
@@ -556,17 +554,17 @@
 
 	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
 		const fields = {
-			name: data.name.trim() || backupNamePlaceholder,
+			name: data.name || backupNamePlaceholder,
 			repositoryId: selectedRepository?.value || data.repositoryId,
 			branch: data.branch,
-			envContent: data.envContent.trim(),
+			envContent: data.envContent,
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
 			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval,
-			commitMessage: data.commitMessage.trim(),
+			commitMessage: data.commitMessage,
 			backupOnSave: data.backupOnSave,
 			backupPaths
 		};
@@ -578,7 +576,7 @@
 				targetType: 'project',
 				projectId: data.projectId,
 				composePath: data.composePath,
-				backupDirectory: data.backupDirectory.trim()
+				backupDirectory: data.backupDirectory
 			};
 		}
 
@@ -597,16 +595,38 @@
 		if (!shouldSubmitLifecycleFields(data)) return payload;
 		return {
 			...payload,
-			preDeployScriptPath: data.preDeployScriptPath.trim(),
-			preDeployRunnerImage: data.preDeployRunnerImage.trim(),
+			preDeployScriptPath: data.preDeployScriptPath,
+			preDeployRunnerImage: data.preDeployRunnerImage,
 			preDeployTimeoutSec: data.preDeployTimeoutSec,
 			preDeployNetworkMode: normalizeLifecycleNetworkMode(data.preDeployNetworkMode),
-			preDeployEnv: data.preDeployEnv.trim(),
-			preDeployExtraMounts: data.preDeployExtraMounts.trim()
+			preDeployEnv: data.preDeployEnv,
+			preDeployExtraMounts: data.preDeployExtraMounts
 		};
 	}
 
+	// Numbers the user can no longer see or edit must not block the form.
+	function restoreHiddenNumbers() {
+		const initial = formValues();
+		const hidden = {
+			maxSyncFiles: isBackupMode || !!lockedLimits.files,
+			maxSyncTotalSizeMb: isBackupMode || !!lockedLimits.total,
+			maxSyncBinarySizeMb: pushesToGit || !!lockedLimits.binary,
+			syncInterval: !inputs.autoSync.value,
+			preDeployTimeoutSec: !showsLifecycleFields
+		};
+		for (const key of [
+			'maxSyncFiles',
+			'maxSyncTotalSizeMb',
+			'maxSyncBinarySizeMb',
+			'syncInterval',
+			'preDeployTimeoutSec'
+		] as const) {
+			if (hidden[key] && !form.schema.shape[key].safeParse(inputs[key].value).success) inputs[key].value = initial[key];
+		}
+	}
+
 	function handleSubmit() {
+		restoreHiddenNumbers();
 		if (selectedRepository) inputs.repositoryId.value = selectedRepository.value;
 		inputs.branch.value = selectedBranch;
 		if (pushesToGit) inputs.projectId.value = selectedProjectId;
@@ -632,8 +652,8 @@
 			repositoryId: selectedRepository?.value || data.repositoryId,
 			branch: data.branch,
 			composePath: data.composePath,
-			composeOverridePath: data.composeOverridePath.trim(),
-			envContent: data.envContent.trim(),
+			composeOverridePath: data.composeOverridePath,
+			envContent: data.envContent,
 			targetType: selectedTargetType,
 			projectName: selectedProject?.name ?? data.name,
 			syncDirectory: data.syncDirectory,
