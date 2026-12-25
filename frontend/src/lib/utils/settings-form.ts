@@ -1,5 +1,5 @@
 import { toast } from 'svelte-sonner';
-import { z } from 'zod/v4';
+import type { z } from 'zod/v4';
 
 import { UseSettingsForm } from '#lib/hooks/use-settings-form.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -10,7 +10,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 type SettingsPayload = Partial<Settings> & Record<string, unknown>;
 
-export interface SettingsFormConfig<T extends z.ZodType<SettingsPayload>> {
+export interface SettingsFormConfig<T extends z.ZodObject & z.ZodType<SettingsPayload>> {
 	schema: T;
 	currentSettings: z.infer<T>;
 	getCurrentSettings?: () => z.infer<T>;
@@ -23,7 +23,7 @@ export interface SettingsFormConfig<T extends z.ZodType<SettingsPayload>> {
 	readOnly?: boolean;
 }
 
-export function createSettingsForm<T extends z.ZodType<SettingsPayload>>(config: SettingsFormConfig<T>) {
+export function createSettingsForm<T extends z.ZodObject & z.ZodType<SettingsPayload>>(config: SettingsFormConfig<T>) {
 	const {
 		schema,
 		currentSettings,
