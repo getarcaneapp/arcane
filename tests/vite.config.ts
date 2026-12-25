@@ -1,6 +1,8 @@
 import path from 'node:path';
+
 import { devices } from 'playwright';
 import { defineConfig } from 'vite-plus';
+
 import { authStateFile, reportDirectory } from './utils/report';
 
 const ci = !!process.env.CI;
@@ -53,10 +55,7 @@ export default defineConfig({
 			[
 				'junit',
 				{
-					outputFile: path.join(
-						reportDirectory,
-						path.basename(process.env.E2E_JUNIT_OUTPUT_FILE || 'junit.xml')
-					)
+					outputFile: path.join(reportDirectory, path.basename(process.env.E2E_JUNIT_OUTPUT_FILE || 'junit.xml'))
 				}
 			],
 			...(ci ? ['github-actions', './utils/flaky-reporter.ts'] : [])

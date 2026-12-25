@@ -12,7 +12,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerInventoryQuery } from '#lib/query/containers.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
-	import { swarmEnvironmentsQuery, swarmStackListQuery, swarmStatusQuery, swarmTaskListQuery } from '#lib/query/swarm.js';
+	import {
+		swarmEnvironmentsQuery,
+		swarmStackListQuery,
+		swarmStatusQuery,
+		swarmTaskListQuery
+	} from '#lib/query/swarm.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerSummary } from '#lib/types/container.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -57,7 +62,10 @@
 		) ?? false
 	);
 	const projectsQuery = createQuery(() => ({
-		...projectListForEnvironmentQuery(environmentId, { pagination: { page: 1, limit: -1 }, filters: { archived: 'all' } }),
+		...projectListForEnvironmentQuery(environmentId, {
+			pagination: { page: 1, limit: -1 },
+			filters: { archived: 'all' }
+		}),
 		enabled:
 			canListProjects &&
 			(canResolveProjects || hasProjectContainerReadGrant) &&
@@ -166,7 +174,9 @@
 		),
 		enabled: !!stackEnvironment
 	}));
-	const swarmStackNames = $derived(new Set(swarmStacksQuery.isSuccess ? swarmStacksQuery.data.data.map(({ name }) => name) : []));
+	const swarmStackNames = $derived(
+		new Set(swarmStacksQuery.isSuccess ? swarmStacksQuery.data.data.map(({ name }) => name) : [])
+	);
 	const environmentParam = $derived(encodeURIComponent(environmentId));
 
 	function canReadContainer(container: ContainerSummary): boolean {
@@ -174,7 +184,8 @@
 		const composeName = container.labels?.[COMPOSE_PROJECT_LABEL]?.trim().toLowerCase();
 		return (
 			userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: container.id }) ||
-			(!!name && userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: name })) ||
+			(!!name &&
+				userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: name })) ||
 			(!!composeName && readableContainerProjects.has(composeName))
 		);
 	}
@@ -199,7 +210,10 @@
 				name: encodeURIComponent(group.name)
 			});
 		}
-		if (!projectId || !userHasPermission(userStore.current, 'projects:read', environmentId, { type: 'project', id: projectId }))
+		if (
+			!projectId ||
+			!userHasPermission(userStore.current, 'projects:read', environmentId, { type: 'project', id: projectId })
+		)
 			return;
 		return resolve(`/(app)/projects/[projectId]?env=${environmentParam}`, { projectId });
 	}
@@ -255,7 +269,9 @@
 											{#if canReadContainer(container)}
 												<ResourceName
 													{name}
-													href={resolve(`/(app)/containers/[containerId]?env=${environmentParam}`, { containerId: container.id })}
+													href={resolve(`/(app)/containers/[containerId]?env=${environmentParam}`, {
+														containerId: container.id
+													})}
 												/>
 											{:else}
 												{name}

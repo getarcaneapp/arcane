@@ -104,7 +104,9 @@
 		}))
 	]);
 	const rankedItems = $derived(localPage(rankedRows, rankedOptions, ['name', 'project', 'environmentName']));
-	const recentItems = $derived(localPage(recentRows, recentOptions, ['name', 'project', 'image', 'error', 'environmentName']));
+	const recentItems = $derived(
+		localPage(recentRows, recentOptions, ['name', 'project', 'image', 'error', 'environmentName'])
+	);
 	const rankedColumns = $derived([
 		...environmentColumns<RankedRow>(),
 		{ accessorKey: 'name', title: projects ? m.project() : m.container(), sortable: true, card: 'title' },
@@ -195,7 +197,11 @@
 		/>
 	</div>
 	{#if !hasActivity}
-		<EmptyState icon={UpdateIcon} title={m.no_updates_applied()} description={m.no_updates_applied_description({ days })} />
+		<EmptyState
+			icon={UpdateIcon}
+			title={m.no_updates_applied()}
+			description={m.no_updates_applied_description({ days })}
+		/>
 	{:else}
 		<div class="grid items-center gap-6 lg:grid-cols-3 lg:gap-12">
 			<div class="space-y-5 tabular-nums">
@@ -204,7 +210,12 @@
 						[
 							{ label: m.updates_applied(), count: totals.updated, color: 'bg-primary', help: undefined },
 							{ label: m.common_failed(), count: totals.failed, color: 'bg-destructive', help: undefined },
-							{ label: m.blocked(), count: totals.blocked, color: 'bg-warning', help: m.blocked_by_vulnerability_gate() }
+							{
+								label: m.blocked(),
+								count: totals.blocked,
+								color: 'bg-warning',
+								help: m.blocked_by_vulnerability_gate()
+							}
 						] as outcome (outcome.label)
 					}
 						<div title={outcome.help}>
@@ -243,7 +254,9 @@
 							<div class="flex flex-wrap items-center gap-3 font-medium">
 								{failure.name}
 								<EnvironmentCell value={failure.environmentId} />
-								<time datetime={failure.failedAt} class="text-xs text-muted-foreground">{formatDateTime(failure.failedAt)}</time>
+								<time datetime={failure.failedAt} class="text-xs text-muted-foreground">
+									{formatDateTime(failure.failedAt)}
+								</time>
 							</div>
 							<p class="whitespace-pre-wrap text-muted-foreground">{failure.error || m.no_error_recorded()}</p>
 						</li>

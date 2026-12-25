@@ -15,7 +15,14 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { CloseIcon, ContainersIcon, NetworksIcon, SettingsIcon, VariableIcon, VolumesIcon } from '#lib/icons/index.js';
+	import {
+		CloseIcon,
+		ContainersIcon,
+		NetworksIcon,
+		SettingsIcon,
+		VariableIcon,
+		VolumesIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { volumeListForEnvironmentQuery } from '#lib/query/volumes.js';
@@ -134,7 +141,11 @@
 			{#each rows[field] as cap (cap)}
 				<Badge variant="secondary">
 					{cap}
-					<button type="button" onclick={() => (rows[field] = rows[field].filter((c) => c !== cap))} disabled={submitting}>
+					<button
+						type="button"
+						onclick={() => (rows[field] = rows[field].filter((c) => c !== cap))}
+						disabled={submitting}
+					>
 						<CloseIcon class="size-3" />
 					</button>
 				</Badge>
@@ -324,7 +335,13 @@
 								disabled={submitting}
 								bind:input={inputs.memorySwapMb}
 							/>
-							<FormInput label={m.common_cpus()} type="number" placeholder="0" disabled={submitting} bind:input={inputs.cpus} />
+							<FormInput
+								label={m.common_cpus()}
+								type="number"
+								placeholder="0"
+								disabled={submitting}
+								bind:input={inputs.cpus}
+							/>
 							<FormInput
 								label={m.cpu_shares()}
 								type="number"

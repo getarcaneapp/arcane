@@ -60,7 +60,9 @@
 	const quadletEnvironments = $derived(
 		shownPodmanEnvironments(data.podmanStatuses, 'podman-quadlets:create', (status) => status.quadletsSupported)
 	);
-	const installEnvironments = $derived(quadletEnvironments.filter((env) => hasPermission('podman-quadlets:create', env.id)));
+	const installEnvironments = $derived(
+		quadletEnvironments.filter((env) => hasPermission('podman-quadlets:create', env.id))
+	);
 	let picked = $state('');
 	const environmentId = $derived(destinationEnvironmentId(picked, 'podman-quadlets:create', installEnvironments));
 	const status = $derived(data.podmanStatuses[environmentId]);
@@ -74,7 +76,9 @@
 	let submitting = $state(false);
 	let setupOpen = $state(false);
 	const canStart = $derived(
-		status?.systemdAvailable && hasPermission(quadletActionPermissions.start, environmentId) && !baseName.trim().endsWith('@')
+		status?.systemdAvailable &&
+			hasPermission(quadletActionPermissions.start, environmentId) &&
+			!baseName.trim().endsWith('@')
 	);
 	const workspace = createQuadletWorkspace();
 	const leaveGuard = useUnsavedChangesGuard(
@@ -84,7 +88,10 @@
 	const fileName = $derived(`${baseName.trim()}.${quadletType}`);
 	const analysis = $derived(analyzeQuadlet(content, quadletType));
 	const canSubmit = $derived(
-		!!baseName.trim() && !!content.trim() && !submitting && !analysis.diagnostics.some((issue) => issue.severity === 'error')
+		!!baseName.trim() &&
+			!!content.trim() &&
+			!submitting &&
+			!analysis.diagnostics.some((issue) => issue.severity === 'error')
 	);
 
 	function replaceDraft(next: QuadletType, draft: string, companion?: { name: string; content: string }) {
@@ -114,7 +121,8 @@
 				content:
 					'apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\nspec:\n  containers:\n    - name: web\n      image: docker.io/library/nginx:alpine\n'
 			};
-		if (quadletType === 'build') companion = { name: 'Containerfile', content: 'FROM docker.io/library/nginx:alpine\n' };
+		if (quadletType === 'build')
+			companion = { name: 'Containerfile', content: 'FROM docker.io/library/nginx:alpine\n' };
 		replaceDraft(quadletType, examples[quadletType], companion);
 	}
 
@@ -241,7 +249,9 @@
 			<EmptyState
 				icon={FileTextIcon}
 				title={m.common_unavailable()}
-				description={podmanEnvironments.length === 0 ? m.podman_environments_unavailable() : m.podman_quadlets_unsupported()}
+				description={
+					podmanEnvironments.length === 0 ? m.podman_environments_unavailable() : m.podman_quadlets_unsupported()
+				}
 			/>
 		</div>
 	{:else}

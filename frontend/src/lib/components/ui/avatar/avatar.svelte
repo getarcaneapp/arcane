@@ -15,6 +15,10 @@
 	bind:ref
 	data-slot="avatar"
 	data-size={size}
-	class={cn('relative flex shrink-0 overflow-hidden rounded-lg', size === 'lg' ? 'size-16 rounded-xl' : 'size-8', className)}
+	class={cn(
+		'relative flex shrink-0 overflow-hidden rounded-lg',
+		size === 'lg' ? 'size-16 rounded-xl' : 'size-8',
+		className
+	)}
 	{...restProps}
 />

@@ -399,7 +399,9 @@
 						onclick={() => removeLabel(item, key)}
 						title={m.common_remove()}
 					>
-						<div class="scale-90 rounded-full bg-destructive p-0.5 shadow-lg transition-transform group-hover:scale-100">
+						<div
+							class="scale-90 rounded-full bg-destructive p-0.5 shadow-lg transition-transform group-hover:scale-100"
+						>
 							<CloseIcon class="size-3 text-white" />
 						</div>
 					</button>
@@ -419,7 +421,13 @@
 	</div>
 {/snippet}
 
-{#snippet NodeMobileCardSnippet({ item, mobileFieldVisibility }: { item: NodeRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet NodeMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: NodeRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={() => ({
@@ -427,7 +435,9 @@
 			variant: item.role === 'manager' ? 'purple' : 'blue'
 		})}
 		title={(item: NodeRow) => item.hostname}
-		subtitle={(item: NodeRow) => ((mobileFieldVisibility['engineVersion'] ?? false) ? (item.engineVersion ?? '') : null)}
+		subtitle={(item: NodeRow) =>
+			(mobileFieldVisibility['engineVersion'] ?? false) ? (item.engineVersion ?? '') : null
+		}
 		badges={[
 			(item: NodeRow) =>
 				(mobileFieldVisibility['status'] ?? true)
@@ -507,7 +517,10 @@
 			<DropdownMenu.Item onclick={() => drainNode(item)} disabled={isLoading || item.availability === 'drain'}>
 				{m.drain()}
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onclick={() => setAvailability(item, 'active')} disabled={isLoading || item.availability === 'active'}>
+			<DropdownMenu.Item
+				onclick={() => setAvailability(item, 'active')}
+				disabled={isLoading || item.availability === 'active'}
+			>
 				{m.swarm_node_activate()}
 			</DropdownMenu.Item>
 		{/if}

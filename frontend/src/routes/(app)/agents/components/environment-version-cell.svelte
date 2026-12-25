@@ -28,7 +28,9 @@
 			<span
 				class="inline-flex items-center text-warning"
 				title={
-					info.newestVersion ? m.sidebar_update_available_tooltip({ version: info.newestVersion }) : m.sidebar_update_available()
+					info.newestVersion
+						? m.sidebar_update_available_tooltip({ version: info.newestVersion })
+						: m.sidebar_update_available()
 				}
 			>
 				<UpdateIcon class="size-3.5" />

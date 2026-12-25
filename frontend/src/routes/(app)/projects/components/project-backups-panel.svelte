@@ -4,7 +4,11 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import {
+		backupRunCardFields,
+		backupRunColumns,
+		backupRunMobileFields
+	} from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
@@ -48,7 +52,11 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { s3DestinationAllQuery } from '#lib/query/backups.js';
-	import { projectBackupListQuery, projectBackupOptionsQuery, projectBackupPoliciesQuery } from '#lib/query/projects.js';
+	import {
+		projectBackupListQuery,
+		projectBackupOptionsQuery,
+		projectBackupPoliciesQuery
+	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import type { S3Destination, SystemBackupDestination } from '#lib/types/backup.js';
@@ -131,7 +139,9 @@
 		...projectBackupOptionsQuery(environmentId, projectId),
 		enabled: scheduleOpen
 	}));
-	const scheduleFollowsProject = $derived(scheduleBaseVolumes === undefined && Object.keys(scheduleOverrides).length === 0);
+	const scheduleFollowsProject = $derived(
+		scheduleBaseVolumes === undefined && Object.keys(scheduleOverrides).length === 0
+	);
 	const policiesQuery = createQuery(() => projectBackupPoliciesQuery(environmentId, projectId));
 	const policies = $derived<ProjectBackupPolicy[]>(policiesQuery.data?.policies ?? []);
 	// Saving sends the whole list, so schedules are only edited once the current list has loaded.
@@ -145,7 +155,9 @@
 		external: m.external_volume_not_backed_up()
 	};
 	const selectedVolumes = $derived(
-		(options?.volumes ?? []).filter((volume) => backupSelectable(volume) && (checkedOverrides[volume.key] ?? volume.included))
+		(options?.volumes ?? []).filter(
+			(volume) => backupSelectable(volume) && (checkedOverrides[volume.key] ?? volume.included)
+		)
 	);
 	const needsS3Destination = $derived(destination !== 'local');
 	const restoreVolumes = $derived(restorableVolumes(restoreItem?.volumes ?? []));
@@ -202,8 +214,12 @@
 		retry: false,
 		refetchOnWindowFocus: false
 	}));
-	const s3Destinations = $derived<S3Destination[]>(canBackup && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []);
-	const s3DestinationsError = $derived(s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null);
+	const s3Destinations = $derived<S3Destination[]>(
+		canBackup && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
+	);
+	const s3DestinationsError = $derived(
+		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	);
 
 	async function openDialog() {
 		dialogOpen = true;
@@ -242,7 +258,10 @@
 			onSuccess: (data) => {
 				dialogOpen = false;
 				backupActivity.accepted(data.activityId);
-				toast.success(m.backups_started(), canReadActivities ? activityToastOptions(data.activityId, false) : undefined);
+				toast.success(
+					m.backups_started(),
+					canReadActivities ? activityToastOptions(data.activityId, false) : undefined
+				);
 				void invalidateBackups();
 			}
 		});
@@ -334,7 +353,10 @@
 				restoreOpen = false;
 				// Only activities say when a restore ends; without them the server still refuses a second one.
 				onRestoreStarted(canTrackActivities ? data.activityId : undefined, restoreFiles);
-				toast.success(m.restore_started(), canReadActivities ? activityToastOptions(data.activityId, false) : undefined);
+				toast.success(
+					m.restore_started(),
+					canReadActivities ? activityToastOptions(data.activityId, false) : undefined
+				);
 			}
 		});
 	}
@@ -489,7 +511,11 @@
 {/snippet}
 
 {#snippet BackupsEmptyState()}
-	<EmptyState icon={BackupIcon} title={m.system_backups_empty_title()} description={m.project_backups_empty_description()} />
+	<EmptyState
+		icon={BackupIcon}
+		title={m.system_backups_empty_title()}
+		description={m.project_backups_empty_description()}
+	/>
 {/snippet}
 
 <div class="min-w-0 space-y-4" data-testid="project-backups-panel">

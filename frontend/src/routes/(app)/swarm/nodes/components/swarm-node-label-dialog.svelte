@@ -20,7 +20,9 @@
 	let value = $state('');
 	let isSubmitting = $state(false);
 
-	const isReservedPrefix = $derived(key.trim().startsWith('engine.labels') || key.trim().startsWith('com.docker.swarm'));
+	const isReservedPrefix = $derived(
+		key.trim().startsWith('engine.labels') || key.trim().startsWith('com.docker.swarm')
+	);
 
 	async function addLabel() {
 		await onAdd(key.trim(), value.trim());
@@ -34,7 +36,9 @@
 		try {
 			const added = await tryCatch(addLabel());
 			if (added.error !== null) {
-				toast.error(m.common_update_failed({ resource: m.common_labels() }) + ': ' + extractApiErrorMessage(added.error));
+				toast.error(
+					m.common_update_failed({ resource: m.common_labels() }) + ': ' + extractApiErrorMessage(added.error)
+				);
 			}
 		} finally {
 			isSubmitting = false;
@@ -48,7 +52,11 @@
 	}
 </script>
 
-<ResponsiveDialog.Root bind:open title={m.add_label()} description={m.common_labels_description({ resource: m.swarm_node() })}>
+<ResponsiveDialog.Root
+	bind:open
+	title={m.add_label()}
+	description={m.common_labels_description({ resource: m.swarm_node() })}
+>
 	<form onsubmit={handleSubmit} class="space-y-4 py-4">
 		<div class="space-y-2">
 			<Label for="label-key" variant={isReservedPrefix ? 'destructive' : 'default'}>{m.swarm_node_label_key()}</Label>

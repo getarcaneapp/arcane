@@ -39,7 +39,9 @@ function createEnvironmentManagementStore() {
 	}
 
 	const _enabledEnvironments = $derived(
-		_availableEnvironments.filter((env) => env.enabled).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+		_availableEnvironments
+			.filter((env) => env.enabled)
+			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 	);
 	const _filterableEnvironments = $derived(_enabledEnvironments.filter((env) => !isLocalDockerDisabled(env)));
 	const _pickedIds = $derived.by(() => {
@@ -92,7 +94,9 @@ function createEnvironmentManagementStore() {
 			_resolveReadyPromiseFunction();
 		},
 		applyLiveEnvironments: (environments: Environment[]): string[] => {
-			const wasOffline = new Set(_availableEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id));
+			const wasOffline = new Set(
+				_availableEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id)
+			);
 			return _updateAvailable(environments)
 				.filter((env) => wasOffline.has(env.id) && isEnvironmentOnline(env))
 				.map((env) => env.id);

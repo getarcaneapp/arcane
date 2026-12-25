@@ -25,7 +25,9 @@
 		env: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/properties')).properties)],
 		json: async () => [(await import('@codemirror/lang-json')).json()],
 		toml: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/toml')).toml)],
-		dockerfile: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile)],
+		dockerfile: async () => [
+			StreamLanguage.define((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile)
+		],
 		shell: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell)],
 		javascript: async () => [(await import('@codemirror/lang-javascript')).javascript({ jsx: true })],
 		typescript: async () => [(await import('@codemirror/lang-javascript')).javascript({ typescript: true, jsx: true })],
@@ -63,7 +65,14 @@
 	import { browser } from '$app/env';
 	import { acceptCompletion, autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 	import { foldAll, unfoldAll, foldKeymap, indentUnit } from '@codemirror/language';
-	import { linter, lintGutter, nextDiagnostic, previousDiagnostic, type Diagnostic, type LintSource } from '@codemirror/lint';
+	import {
+		linter,
+		lintGutter,
+		nextDiagnostic,
+		previousDiagnostic,
+		type Diagnostic,
+		type LintSource
+	} from '@codemirror/lint';
 	import { EditorState, Prec } from '@codemirror/state';
 	import { keymap, hoverTooltip, EditorView, ViewPlugin, closeHoverTooltips, hasHoverTooltips } from '@codemirror/view';
 	import { mode } from 'mode-watcher';
@@ -286,7 +295,9 @@
 	}
 
 	function isSchemaHoverSuppressed(view: EditorView): boolean {
-		return hasNonEmptySelection(view) || nativeSelectionTouchesEditor(view) || performance.now() < schemaHoverSuppressedUntil;
+		return (
+			hasNonEmptySelection(view) || nativeSelectionTouchesEditor(view) || performance.now() < schemaHoverSuppressedUntil
+		);
 	}
 
 	function closeActiveSchemaHoverForSelection(view: EditorView) {
@@ -480,7 +491,10 @@
 		return items;
 	});
 
-	const schemaCompletions = async (context: CompletionContext, yamlContext: YamlPositionContext): Promise<Completion[]> => {
+	const schemaCompletions = async (
+		context: CompletionContext,
+		yamlContext: YamlPositionContext
+	): Promise<Completion[]> => {
 		const schemaModule = await loadComposeSchemaModule();
 		const schema = await schemaModule.getComposeSchemaContext();
 		schemaState = schema;
@@ -494,7 +508,10 @@
 		const prefix = before?.text ?? '';
 
 		if (yamlContext.atKey) {
-			return [...YAML_SNIPPETS, ...schemaModule.getCompletionOptionsForPath(schema.schema, yamlContext.parentPath, prefix)];
+			return [
+				...YAML_SNIPPETS,
+				...schemaModule.getCompletionOptionsForPath(schema.schema, yamlContext.parentPath, prefix)
+			];
 		}
 
 		return schemaModule.getEnumValueCompletions(schema.schema, yamlContext.path);
@@ -823,7 +840,9 @@
 						),
 						autocompletion({
 							...completionOptions,
-							override: [(context) => (editorContext.quadlet ? quadletCompletions(context, editorContext.quadlet) : null)]
+							override: [
+								(context) => (editorContext.quadlet ? quadletCompletions(context, editorContext.quadlet) : null)
+							]
 						})
 					);
 					if (completionOptions.activateOnTyping)
@@ -966,7 +985,9 @@
 					{#if isDiffActive}
 						<div class="merge-shell">
 							<div class="merge-pane-header">
-								<div class="merge-pane-label merge-pane-label-new">{readOnly ? m.selected_version() : m.new_editable()}</div>
+								<div class="merge-pane-label merge-pane-label-new">
+									{readOnly ? m.selected_version() : m.new_editable()}
+								</div>
 								<div class="merge-pane-label merge-pane-label-old">{m.original_read_only()}</div>
 							</div>
 							<div class="merge-legend">
@@ -996,7 +1017,10 @@
 								{#each activeOutlineItems as item (item.id)}
 									<button
 										type="button"
-										class={['w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18', item.level === 1 && 'pl-4']}
+										class={[
+											'w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-primary/18',
+											item.level === 1 && 'pl-4'
+										]}
 										onclick={() => jumpToOutlineItem(item)}
 									>
 										{item.label}
@@ -1023,7 +1047,9 @@
 				</ContextMenu.Item>
 			{/each}
 			<ContextMenu.Separator />
-			<ContextMenu.Item onSelect={() => (commandPaletteOpen = true)}>{m.compose_editor_command_palette()}</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => (commandPaletteOpen = true)}>
+				{m.compose_editor_command_palette()}
+			</ContextMenu.Item>
 		</ContextMenu.Content>
 	</ContextMenu.Root>
 

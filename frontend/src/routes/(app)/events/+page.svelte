@@ -111,7 +111,8 @@
 			run: (eventId) => eventService.delete(eventId),
 			messages: {
 				success: (count) => m.common_bulk_delete_success({ count, resource: m.events_title() }),
-				partial: (success, total, failed) => m.common_bulk_delete_partial({ success, total, failed, resource: m.events_title() }),
+				partial: (success, total, failed) =>
+					m.common_bulk_delete_partial({ success, total, failed, resource: m.events_title() }),
 				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.events_title() })
 			},
 			setLoading: (loading) => (isDeleting = loading),

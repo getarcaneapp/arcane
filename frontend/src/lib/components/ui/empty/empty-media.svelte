@@ -30,6 +30,11 @@
 	}: HTMLAttributes<HTMLDivElement> & { variant?: EmptyMediaVariant } = $props();
 </script>
 
-<div data-slot="empty-icon" data-variant={variant} class={cn(emptyMediaVariants({ variant }), className)} {...restProps}>
+<div
+	data-slot="empty-icon"
+	data-variant={variant}
+	class={cn(emptyMediaVariants({ variant }), className)}
+	{...restProps}
+>
 	{@render children?.()}
 </div>

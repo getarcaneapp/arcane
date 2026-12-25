@@ -74,7 +74,14 @@ const BOOL_KEYS = new Set([
 	'volume-helper',
 	'created'
 ]);
-const LIST_KEYS = new Set(['depends-on', 'depends_on', 'entrypoints', 'middlewares', 'config_files', 'environment_file']);
+const LIST_KEYS = new Set([
+	'depends-on',
+	'depends_on',
+	'entrypoints',
+	'middlewares',
+	'config_files',
+	'environment_file'
+]);
 const TEXT_KEYS = new Set(['title', 'description', 'authors', 'vendor']);
 const ICON_VARIANTS: Record<string, '' | 'light' | 'dark'> = {
 	'com.getarcaneapp.arcane.icon': '',
@@ -107,7 +114,14 @@ const STRUCTURED_RULES: StructuredRule[] = [
 			k.startsWith('io.getarcane.') ||
 			k === 'com.arcane.created' ||
 			Object.hasOwn(ICON_VARIANTS, k),
-		prefixes: ['com.getarcaneapp.arcane.', 'com.getarcaneapp.', 'app.getarcane.', 'io.getarcane.', 'arcane.', 'com.arcane.']
+		prefixes: [
+			'com.getarcaneapp.arcane.',
+			'com.getarcaneapp.',
+			'app.getarcane.',
+			'io.getarcane.',
+			'arcane.',
+			'com.arcane.'
+		]
 	},
 	{
 		id: 'oci',
@@ -151,7 +165,11 @@ function parseSafeHttpUrl(raw: string): string | null {
 	}
 }
 
-export function resolveIconPreviewUrl(raw: string, variant: '' | 'light' | 'dark', catalog: IconCatalog): string | null {
+export function resolveIconPreviewUrl(
+	raw: string,
+	variant: '' | 'light' | 'dark',
+	catalog: IconCatalog
+): string | null {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.toLowerCase().startsWith('data:')) return null;
 	const direct = parseSafeHttpUrl(trimmed);
@@ -236,7 +254,11 @@ function formatFieldValue(rawKey: string, suffix: string, rawValue: string, icon
 	const lastSegment = lowerSuffix.split('.').at(-1) ?? lowerSuffix;
 
 	if (Object.hasOwn(ICON_VARIANTS, lowerKey)) {
-		return { kind: 'icon', rawValue, previewUrl: resolveIconPreviewUrl(rawValue, ICON_VARIANTS[lowerKey]!, iconCatalog) };
+		return {
+			kind: 'icon',
+			rawValue,
+			previewUrl: resolveIconPreviewUrl(rawValue, ICON_VARIANTS[lowerKey]!, iconCatalog)
+		};
 	}
 	if (lowerKey === 'com.getarcaneapp.arcane.updater.delay' && /^\d+$/.test(rawValue.trim())) {
 		return { kind: 'hours', hours: Number.parseInt(rawValue.trim(), 10) };
@@ -289,7 +311,11 @@ function parseStructuredGroup(rule: StructuredRule, entries: LabelEntry[], iconC
 	return { id: rule.id, fields, resources: [] };
 }
 
-function extractTraefikHosts(rule: string, protocol: string, useHttps: boolean): Array<{ label: string; href: string | null }> {
+function extractTraefikHosts(
+	rule: string,
+	protocol: string,
+	useHttps: boolean
+): Array<{ label: string; href: string | null }> {
 	const seen = new Set<string>();
 	const links: Array<{ label: string; href: string | null }> = [];
 	for (const match of rule.matchAll(TRAEFIK_HOST_CLAUSE_REGEX)) {

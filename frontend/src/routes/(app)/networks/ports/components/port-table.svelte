@@ -101,10 +101,18 @@
 {/snippet}
 
 {#snippet PublishedCell({ item }: { item: PortRow })}
-	<Badge variant={item.isPublished ? 'sky' : 'gray'}>{item.isPublished ? m.published() : m.ports_exposed_label()}</Badge>
+	<Badge variant={item.isPublished ? 'sky' : 'gray'}>
+		{item.isPublished ? m.published() : m.ports_exposed_label()}
+	</Badge>
 {/snippet}
 
-{#snippet PortMobileCardSnippet({ item, mobileFieldVisibility }: { item: PortRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet PortMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: PortRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={(item: PortMapping) => ({
@@ -174,6 +182,10 @@
 	mobileCard={PortMobileCardSnippet}
 >
 	{#snippet emptyState()}
-		<EmptyState icon={ConnectionIcon} title={m.no_ports_yet()} description={m.ports_appear_when_containers_use_them()} />
+		<EmptyState
+			icon={ConnectionIcon}
+			title={m.no_ports_yet()}
+			description={m.ports_appear_when_containers_use_them()}
+		/>
 	{/snippet}
 </ArcaneTable>

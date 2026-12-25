@@ -31,10 +31,15 @@ export function usePluginHooks(environmentId?: () => string) {
 					});
 				})
 			);
-			return [...Map.groupBy(entries, ({ plugin, action }) => JSON.stringify([plugin.id, action])).values()].map((copies) => {
-				const { environment: _, ...entry } = copies[0]!;
-				return { ...entry, environments: copies.map(({ environment, plugin }) => ({ ...environment, form: plugin.form })) };
-			});
+			return [...Map.groupBy(entries, ({ plugin, action }) => JSON.stringify([plugin.id, action])).values()].map(
+				(copies) => {
+					const { environment: _, ...entry } = copies[0]!;
+					return {
+						...entry,
+						environments: copies.map(({ environment, plugin }) => ({ ...environment, form: plugin.form }))
+					};
+				}
+			);
 		}
 	};
 }

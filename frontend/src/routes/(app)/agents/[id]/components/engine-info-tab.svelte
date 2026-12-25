@@ -63,7 +63,9 @@
 	{:else if entry.kind === 'block'}
 		<div class="space-y-1.5 py-2.5">
 			<div class="text-sm text-muted-foreground">{entry.label}</div>
-			<div class="max-h-48 overflow-y-auto rounded-md bg-muted/30 px-3 py-2 font-mono text-xs leading-relaxed break-all">
+			<div
+				class="max-h-48 overflow-y-auto rounded-md bg-muted/30 px-3 py-2 font-mono text-xs leading-relaxed break-all"
+			>
 				{entry.value}
 			</div>
 		</div>

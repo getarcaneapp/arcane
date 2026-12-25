@@ -188,7 +188,8 @@
 			destructive: true,
 			checkboxes,
 			setLoading: (loading) => (isLoading.removing = loading),
-			run: (checkboxStates) => gitOpsSyncService.deleteSync(sync.environmentId, sync.id, checkboxStates['removeStack'] === true),
+			run: (checkboxStates) =>
+				gitOpsSyncService.deleteSync(sync.environmentId, sync.id, checkboxStates['removeStack'] === true),
 			failureMessage: m.common_delete_failed({ resource: safeName }),
 			onSuccess: async () => {
 				toast.success(m.common_delete_success({ resource: `${m.resource_sync()} "${safeName}"` }));
@@ -353,7 +354,9 @@
 	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
 	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
 	{const fileUrl = $derived(
-		item.repository?.url && path ? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider) : null
+		item.repository?.url && path
+			? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider)
+			: null
 	)}
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
@@ -395,7 +398,9 @@
 {/snippet}
 
 {#snippet DriftField(item: SyncRow)}
-	{const allowed = $derived(hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item)))}
+	{const allowed = $derived(
+		hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item))
+	)}
 	<DriftBadge
 		sync={item}
 		onRefresh={invalidateSyncs}
@@ -467,7 +472,13 @@
 	<BackupStateBadge sync={value} />
 {/snippet}
 
-{#snippet SyncMobileCardSnippet({ item, mobileFieldVisibility }: { item: SyncRow; mobileFieldVisibility: FieldVisibility })}
+{#snippet SyncMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: SyncRow;
+	mobileFieldVisibility: FieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: RefreshCwIcon, variant: 'purple' as const }}
@@ -611,7 +622,15 @@
 </ArcaneTable>
 
 {#if backupDialogSync}
-	<BackupHistoryDialog bind:open={backupHistoryOpen} environmentId={backupDialogSync.environmentId} sync={backupDialogSync} />
+	<BackupHistoryDialog
+		bind:open={backupHistoryOpen}
+		environmentId={backupDialogSync.environmentId}
+		sync={backupDialogSync}
+	/>
 
-	<BackupResolveDialog bind:open={backupResolveOpen} environmentId={backupDialogSync.environmentId} sync={backupDialogSync} />
+	<BackupResolveDialog
+		bind:open={backupResolveOpen}
+		environmentId={backupDialogSync.environmentId}
+		sync={backupDialogSync}
+	/>
 {/if}

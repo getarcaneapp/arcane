@@ -58,7 +58,12 @@
 	}
 
 	const pages = $derived(
-		getAvailableMobileNavItems({ swarmEnabled, podmanStatuses, user: user ?? null, accessManifest: permissionsManifest })
+		getAvailableMobileNavItems({
+			swarmEnabled,
+			podmanStatuses,
+			user: user ?? null,
+			accessManifest: permissionsManifest
+		})
 	);
 
 	const categoriesQuery = createQuery(() => ({ ...settingsCategoriesQuery(), enabled: open }));
@@ -66,7 +71,8 @@
 		(categoriesQuery.data ?? [])
 			.filter(
 				(category) =>
-					!permissionsManifest?.accessSurfaces?.length || canReachAccessSurfaceUrl(permissionsManifest, category.url, user)
+					!permissionsManifest?.accessSurfaces?.length ||
+					canReachAccessSurfaceUrl(permissionsManifest, category.url, user)
 			)
 			.flatMap((category) => category.settings.map((setting) => ({ category, setting })))
 	);

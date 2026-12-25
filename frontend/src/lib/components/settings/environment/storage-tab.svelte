@@ -47,7 +47,16 @@
 	label: string,
 	info: string
 )}
-	<NumberSettingRow {id} {label} {info} min={0} max={100} bind:input={formInputs[key]} lock={lock(key)} mixed={mixed(key)} />
+	<NumberSettingRow
+		{id}
+		{label}
+		{info}
+		min={0}
+		max={100}
+		bind:input={formInputs[key]}
+		lock={lock(key)}
+		mixed={mixed(key)}
+	/>
 {/snippet}
 {#snippet paths()}
 	<SettingsSection>
@@ -90,7 +99,9 @@
 				/>
 				{#each formInputs.projectsDirectories.value as directory (directory)}
 					{const path = $derived(directory.path.trim())}
-					{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
+					{#if
+						readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)
+					}
 						<p class="mt-1 text-xs break-all text-muted-foreground">
 							{path} · {directory.enabled ? m.common_enabled() : m.common_disabled()}
 							{#if missingPaths.has(path)}
@@ -111,7 +122,11 @@
 						description={m.additional_project_directories_description()}
 						contentClass="sm:max-w-xl"
 					>
-						<RowListEditor bind:rows={draft} createRow={() => ({ path: '', enabled: true })} addLabel={m.add_directory()}>
+						<RowListEditor
+							bind:rows={draft}
+							createRow={() => ({ path: '', enabled: true })}
+							addLabel={m.add_directory()}
+						>
 							{#snippet children(row)}
 								<div class="min-w-0 flex-1">
 									<Input

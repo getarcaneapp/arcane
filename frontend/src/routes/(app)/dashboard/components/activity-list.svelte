@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { activityStatusAccentClass, activityTarget, activityTitle } from '#lib/components/activity/activity-labels.js';
+	import {
+		activityStatusAccentClass,
+		activityTarget,
+		activityTitle
+	} from '#lib/components/activity/activity-labels.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';

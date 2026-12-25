@@ -109,13 +109,21 @@
 		refreshing = true;
 		try {
 			const registries = queryKeys.containerRegistries;
-			await queryClient.invalidateQueries({ queryKey: registries.repositoriesPrefix(registry.id), refetchType: 'none' });
+			await queryClient.invalidateQueries({
+				queryKey: registries.repositoriesPrefix(registry.id),
+				refetchType: 'none'
+			});
 			if (repository) {
-				await queryClient.invalidateQueries({ queryKey: registries.tagsPrefix(registry.id, repository), refetchType: 'none' });
+				await queryClient.invalidateQueries({
+					queryKey: registries.tagsPrefix(registry.id, repository),
+					refetchType: 'none'
+				});
 			}
 			await refreshAll();
 		} catch (err) {
-			toast.error(m.common_refresh_failed({ resource: m.common_registry() }), { description: extractApiErrorMessage(err) });
+			toast.error(m.common_refresh_failed({ resource: m.common_registry() }), {
+				description: extractApiErrorMessage(err)
+			});
 		} finally {
 			refreshing = false;
 		}
@@ -157,7 +165,8 @@
 			run: (tag) => containerRegistryService.deleteTag(registry.id, repository, tag),
 			messages: {
 				success: () => m.registries_bulk_delete_tags_success({ count: ids.length }),
-				partial: (success, total, failed) => m.common_bulk_delete_partial({ success, total, failed, resource: m.common_tags() }),
+				partial: (success, total, failed) =>
+					m.common_bulk_delete_partial({ success, total, failed, resource: m.common_tags() }),
 				failure: () => m.registries_bulk_delete_tags_failed({ count: ids.length })
 			},
 			setLoading: (loading) => (bulkDeleting = loading),
@@ -283,7 +292,11 @@
 				<InputGroup.Addon>
 					<SearchIcon aria-hidden="true" />
 				</InputGroup.Addon>
-				<InputGroup.Input value={data.search} placeholder={m.common_search()} oninput={(e) => search(e.currentTarget.value)} />
+				<InputGroup.Input
+					value={data.search}
+					placeholder={m.common_search()}
+					oninput={(e) => search(e.currentTarget.value)}
+				/>
 			</InputGroup.Root>
 			{#if canDeleteTags && tags.data.length > 0}
 				<div class="ml-auto flex items-center gap-2">

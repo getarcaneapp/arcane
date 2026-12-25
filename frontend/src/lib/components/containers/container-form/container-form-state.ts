@@ -316,7 +316,9 @@ function buildPortBindings(rows: ContainerFormRows): Record<string, ContainerPor
 }
 
 export function buildBinds(rows: ContainerFormRows): string[] {
-	return rows.volumes.filter((row) => row.kind !== 'mount' && row.source.trim() && row.target.trim()).map(serializeBindRow);
+	return rows.volumes
+		.filter((row) => row.kind !== 'mount' && row.source.trim() && row.target.trim())
+		.map(serializeBindRow);
 }
 
 function buildMounts(rows: ContainerFormRows): ContainerMountCreate[] {
@@ -395,10 +397,15 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 
 // The edit request carries every form-owned section (empty included), except an unchanged
 // healthcheck or memory limit; the backend preserves anything it does not receive.
-export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRows, current: ContainerEditConfig): ContainerEdit {
+export function toEditRequest(
+	values: ContainerFormValues,
+	rows: ContainerFormRows,
+	current: ContainerEditConfig
+): ContainerEdit {
 	const initial = formValuesFromEditConfig(current);
 	const healthcheck = buildHealthcheck(values, current.healthcheck);
-	const healthcheckUnchanged = JSON.stringify(healthcheck) === JSON.stringify(buildHealthcheck(initial, current.healthcheck));
+	const healthcheckUnchanged =
+		JSON.stringify(healthcheck) === JSON.stringify(buildHealthcheck(initial, current.healthcheck));
 	const hostConfig: ContainerHostConfigEdit = {
 		binds: buildBinds(rows),
 		mounts: buildMounts(rows),
@@ -409,7 +416,9 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		autoRemove: values.autoRemove,
 		memory: values.memoryMb === initial.memoryMb ? undefined : Math.round(values.memoryMb * 1024 * 1024),
 		memorySwap:
-			values.memorySwapMb === initial.memorySwapMb ? undefined : Math.round(Math.max(values.memorySwapMb, 0) * 1024 * 1024),
+			values.memorySwapMb === initial.memorySwapMb
+				? undefined
+				: Math.round(Math.max(values.memorySwapMb, 0) * 1024 * 1024),
 		nanoCpus: Math.round(values.cpus * 1e9),
 		cpuShares: values.cpuShares,
 		capAdd: [...rows.capAdd],
@@ -422,7 +431,10 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		workingDir: values.workingDir.trim(),
 		user: values.user.trim(),
 		hostname: values.hostname.trim(),
-		command: values.command.trim() === initial.command.trim() ? (current.command ?? []) : splitShellWords(values.command.trim()),
+		command:
+			values.command.trim() === initial.command.trim()
+				? (current.command ?? [])
+				: splitShellWords(values.command.trim()),
 		entrypoint:
 			values.entrypoint.trim() === initial.entrypoint.trim()
 				? (current.entrypoint ?? [])

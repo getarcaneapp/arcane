@@ -95,7 +95,12 @@
 				/>
 			{/snippet}
 		</SettingsRow>
-		<SettingsRow layout="wide" for="role-description" label={m.common_description()} error={form.inputs.description.error}>
+		<SettingsRow
+			layout="wide"
+			for="role-description"
+			label={m.common_description()}
+			error={form.inputs.description.error}
+		>
 			{#snippet children({ describedBy, errorId })}
 				<Input
 					id="role-description"

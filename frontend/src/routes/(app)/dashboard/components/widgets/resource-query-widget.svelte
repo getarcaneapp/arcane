@@ -35,9 +35,20 @@
 	import FailedEnvironmentsNote from '../failed-environments-note.svelte';
 	import { DEFAULT_RESOURCE_LIMIT, RESOURCE_KINDS } from './resource-kinds';
 
-	type ResourceRow = { key: string; name: string; status: string; variant: BadgeVariant; href: string; environmentId: string };
+	type ResourceRow = {
+		key: string;
+		name: string;
+		status: string;
+		variant: BadgeVariant;
+		href: string;
+		environmentId: string;
+	};
 	type ResourceResult = { total: number; rows: ResourceRow[]; failedEnvironments: EnvironmentFailure[] };
-	type ResourcePage<T> = { data: EnvironmentRow<T>[]; pagination: PaginationResponse; failedEnvironments?: EnvironmentFailure[] };
+	type ResourcePage<T> = {
+		data: EnvironmentRow<T>[];
+		pagination: PaginationResponse;
+		failedEnvironments?: EnvironmentFailure[];
+	};
 
 	let { widget }: { widget: DashboardWidget } = $props();
 
@@ -138,7 +149,9 @@
 		return {
 			queryKey: queryKeys.dashboard.resourceQuery(resourceKind, scope, request),
 			queryFn:
-				resourceKind && environments.length > 0 ? () => loadResources(resourceKind, scope, environments, request) : skipToken,
+				resourceKind && environments.length > 0
+					? () => loadResources(resourceKind, scope, environments, request)
+					: skipToken,
 			placeholderData: keepPreviousData
 		};
 	});
@@ -172,7 +185,10 @@
 				{#each resourcesQuery.data?.rows ?? [] as row (row.key)}
 					<li>
 						<!-- oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Each resource resolves its row URL. -->
-						<a href={row.href} class="-mx-2 grid grid-cols-content-action items-center gap-3 rounded-md hover-glow px-2 py-2.5">
+						<a
+							href={row.href}
+							class="-mx-2 grid grid-cols-content-action items-center gap-3 rounded-md hover-glow px-2 py-2.5"
+						>
 							<span class="min-w-0 space-y-1">
 								<span class="block truncate text-sm font-medium">{row.name}</span>
 								{#if environments.length > 1}

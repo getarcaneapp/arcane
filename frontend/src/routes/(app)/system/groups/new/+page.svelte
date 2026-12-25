@@ -6,4 +6,10 @@
 	let { data } = $props();
 </script>
 
-<GroupEditorPage title={m.create_group()} group={null} users={data.users} roles={data.roles} environments={data.environments} />
+<GroupEditorPage
+	title={m.create_group()}
+	group={null}
+	users={data.users}
+	roles={data.roles}
+	environments={data.environments}
+/>

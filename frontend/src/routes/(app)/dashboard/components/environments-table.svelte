@@ -37,7 +37,13 @@
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
 	import EnvironmentUsageCell from '../../agents/components/environment-usage-cell.svelte';
-	import { getCpuMetric, getDiskMetric, getMemoryMetric, getTemperatureDetails, getTemperatureMetric } from '../overview.helpers';
+	import {
+		getCpuMetric,
+		getDiskMetric,
+		getMemoryMetric,
+		getTemperatureDetails,
+		getTemperatureMetric
+	} from '../overview.helpers';
 
 	let {
 		rows,
@@ -105,7 +111,10 @@
 				<tr class="*:transition-colors *:duration-150 hover:*:bg-row-hover">
 					<td class={bodyCell}>
 						<div class="flex min-w-0 items-center gap-2">
-							<a class="truncate font-medium hover:underline" href={resolve('/(app)/agents/[id]', { id: row.environment.id })}>
+							<a
+								class="truncate font-medium hover:underline"
+								href={resolve('/(app)/agents/[id]', { id: row.environment.id })}
+							>
 								{row.environment.name}
 							</a>
 							{#if row.podCount !== null}
@@ -208,7 +217,12 @@
 						{/if}
 						{#if visible.has('cpu')}
 							<td class={cn(bodyCell, 'text-center')}>
-								<EnvironmentUsageCell percent={getCpuMetric(stats)} status={statsStatus} variant="cpu" title={m.cpu_usage()} />
+								<EnvironmentUsageCell
+									percent={getCpuMetric(stats)}
+									status={statsStatus}
+									variant="cpu"
+									title={m.cpu_usage()}
+								/>
 							</td>
 						{/if}
 						{#if visible.has('memory')}

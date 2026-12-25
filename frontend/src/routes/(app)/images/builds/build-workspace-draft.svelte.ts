@@ -62,7 +62,9 @@ export class BuildWorkspaceDraft {
 	);
 	paths = $derived(new SvelteSet(this.entries.map((entry) => entry.relativePath)));
 	changedPaths = $derived(
-		Object.keys(this.contents).filter((relativePath) => this.contents[relativePath] !== this.loadedContents[relativePath])
+		Object.keys(this.contents).filter(
+			(relativePath) => this.contents[relativePath] !== this.loadedContents[relativePath]
+		)
 	);
 	hasChanges = $derived(this.changes.length > 0 || this.changedPaths.length > 0);
 	fileTabs = $derived(
@@ -96,7 +98,8 @@ export class BuildWorkspaceDraft {
 	loadSelected() {
 		if (!this.activeTab.startsWith('file:')) return;
 		const relativePath = this.activeTab.slice(5);
-		if (this.metadata[relativePath] || this.loading[relativePath] || this.loadErrors[relativePath] !== undefined) return;
+		if (this.metadata[relativePath] || this.loading[relativePath] || this.loadErrors[relativePath] !== undefined)
+			return;
 		void this.#load(relativePath);
 	}
 
@@ -193,7 +196,11 @@ export class BuildWorkspaceDraft {
 							{
 								fileTreeRevision,
 								fileChanges: [
-									{ operation: 'create_file', relativePath: joinWorkspaceFilePath(parentPath, file.name), uploadIndex: 0 }
+									{
+										operation: 'create_file',
+										relativePath: joinWorkspaceFilePath(parentPath, file.name),
+										uploadIndex: 0
+									}
 								]
 							},
 							[file],
@@ -251,7 +258,8 @@ export class BuildWorkspaceDraft {
 		const serverPath = workspaceFileServerPath(this.changes, relativePath);
 		if (serverPath === null) return;
 		const result = await tryCatch(buildWorkspaceService.downloadWorkspaceFile(serverPath, this.environmentId));
-		if (result.error !== null) toast.error(m.common_download_error(), { description: extractApiErrorMessage(result.error) });
+		if (result.error !== null)
+			toast.error(m.common_download_error(), { description: extractApiErrorMessage(result.error) });
 	};
 
 	save = async (): Promise<boolean> => {

@@ -87,7 +87,10 @@ export function decodeSort(value: unknown): SortState | undefined {
 	return { column: candidate.column, direction: candidate.direction };
 }
 
-export function buildMobileVisibility(fields: FieldSpec[], persisted?: Record<string, boolean>): Record<string, boolean> {
+export function buildMobileVisibility(
+	fields: FieldSpec[],
+	persisted?: Record<string, boolean>
+): Record<string, boolean> {
 	const visibility: Record<string, boolean> = {};
 	for (const field of fields) {
 		visibility[field.id] = field.defaultVisible ?? true;
@@ -143,7 +146,8 @@ export interface MobileRowSelection {
 	toggle: (id: string, selected: boolean, modifiers?: SelectionModifiers) => void;
 }
 
-export const [getMobileRowSelection, setMobileRowSelection, hasMobileRowSelection] = createContext<MobileRowSelection>();
+export const [getMobileRowSelection, setMobileRowSelection, hasMobileRowSelection] =
+	createContext<MobileRowSelection>();
 
 export function shouldIgnoreTableRowClick(event: MouseEvent): boolean {
 	const target = event.target as HTMLElement | null;
