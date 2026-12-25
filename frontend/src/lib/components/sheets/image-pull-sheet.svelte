@@ -23,20 +23,23 @@
 		tag: z.string().optional().default('latest')
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
-		imageRef: '',
-		tag: 'latest'
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, {
+			imageRef: '',
+			tag: 'latest'
+		});
 	});
 
-	let isPulling = $state(false);
-	let pickedEnvironmentId = $state('');
+	let pickedEnvironmentId = $derived.by(() => {
+		void open;
+		return '';
+	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'images:pull'));
 
 	async function handleSubmit() {
 		const data = form.validate();
 		if (!data) return;
-
-		isPulling = true;
 
 		let imageName = data.imageRef.trim();
 		let imageTag = data.tag?.trim() || 'latest';
@@ -51,9 +54,8 @@
 		}
 
 		const fullImageName = `${imageName}:${imageTag}`;
-		open = false;
-		isPulling = false;
 		void drainPullStream(fullImageName, environmentId);
+		open = false;
 	}
 
 	async function drainPullStream(fullImageName: string, targetEnvironmentId: string) {
@@ -67,21 +69,10 @@
 		}
 		onPullFinished(true, fullImageName);
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		if (!newOpenState && isPulling) {
-			return;
-		}
-
-		open = newOpenState;
-		pickedEnvironmentId = '';
-		form.reset();
-	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={m.images_pull_image()}
 	description={m.images_pull_description()}
@@ -110,6 +101,6 @@
 	</form>
 
 	{#snippet footer()}
-		<SheetFooterActions bind:open submitAction="pull" onSubmit={handleSubmit} submitDisabled={isPulling} />
+		<SheetFooterActions bind:open submitAction="pull" onSubmit={handleSubmit} />
 	{/snippet}
 </ResponsiveDialog.Root>

@@ -105,10 +105,9 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
-
-	$effect.pre(() => {
-		if (open) untrack(() => form.reset(formValues()));
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, untrack(formValues));
 	});
 
 	let isECR = $derived(form.inputs.registryType.value === 'ecr');
@@ -123,15 +122,10 @@
 		const fields = registryFields(data);
 		onSubmit({ registry: isEditMode ? changedFields(registryFields(formValues()), fields) : fields, isEditMode });
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-	}
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
-	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.registries_edit_title() : m.common_add_button({ resource: m.common_registry() })}
 	description={isEditMode ? m.registries_edit_description() : m.registries_add_description()}

@@ -41,7 +41,10 @@
 
 	let { open = $bindable(false), environments, onSubmit, isLoading }: CreatePodFormProps = $props();
 
-	let pickedEnvironmentId = $state('');
+	let pickedEnvironmentId = $derived.by(() => {
+		void open;
+		return '';
+	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'podman-pods:create', environments));
 
 	const optionalNumber = z
@@ -164,10 +167,20 @@
 		};
 	}
 
-	let submitted = $state(false);
-	let rows = $state(emptyRows());
-	const form = createForm<typeof formSchema>(formSchema, { ...defaults });
-	const inputs = form.inputs;
+	let submitted = $derived.by(() => {
+		void open;
+		return false;
+	});
+	const rows = $derived.by(() => {
+		void open;
+		const draft = $state(emptyRows());
+		return draft;
+	});
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, { ...defaults });
+	});
+	const inputs = $derived(form.inputs);
 
 	const exitPolicies = [
 		{ value: 'default', label: m.podman_pod_restart_policy_default() },
@@ -325,16 +338,6 @@
 		);
 		applyApiFieldError(inputs, error);
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			pickedEnvironmentId = '';
-			submitted = false;
-			rows = emptyRows();
-			form.reset();
-		}
-	}
 </script>
 
 {#snippet rowsError(invalid: boolean)}
@@ -376,8 +379,7 @@
 {/snippet}
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={m.common_create_button({ resource: m.podman_pod() })}
 	description={m.podman_pod_create_description()}
@@ -934,7 +936,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			onSubmit={handleSubmit}
 			submitLabel={m.common_create_button({ resource: m.podman_pod() })}

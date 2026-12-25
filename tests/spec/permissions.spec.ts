@@ -10,7 +10,7 @@ import {
 } from '../fixtures/test.fixture';
 import { TEST_COMPOSE_YAML } from '../setup/project.data';
 import { removeApiResource, readApiData } from '../utils/fetch.util';
-import { setCodeMirrorValue } from '../utils/playwright.util';
+import { disableBackdropBlur, setCodeMirrorValue } from '../utils/playwright.util';
 import { baseURL } from '../utils/report';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 
@@ -547,6 +547,7 @@ test.concurrent(
 					})
 				});
 			});
+			await disableBackdropBlur(restrictedContext);
 			const restrictedPage = await restrictedContext.newPage();
 			restrictedPage.setDefaultTimeout(10_000);
 			const restrictedErrors = installPageErrorCollector(restrictedPage);
@@ -603,6 +604,7 @@ test.concurrent(
 				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
+			await disableBackdropBlur(noAccessContext);
 			const noAccessPage = await noAccessContext.newPage();
 			noAccessPage.setDefaultTimeout(10_000);
 			const noAccessErrors = installPageErrorCollector(noAccessPage);
@@ -697,6 +699,7 @@ test.concurrent(
 				reducedMotion: 'reduce',
 				storageState: { cookies: [], origins: [] }
 			});
+			await disableBackdropBlur(environmentAdminContext);
 			const environmentAdminPage = await environmentAdminContext.newPage();
 			environmentAdminPage.setDefaultTimeout(10_000);
 			const environmentAdminErrors = installPageErrorCollector(environmentAdminPage);
