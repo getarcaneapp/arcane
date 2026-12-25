@@ -270,7 +270,7 @@
 		{const state = $derived(pages[row.folder])}
 		<div
 			class="flex min-h-8 items-center gap-1.5 pr-2 pl-(--indent) text-xs text-muted-foreground"
-			style={`--indent: ${0.5 + row.depth * 1}rem`}
+			style:--indent={`${0.5 + row.depth}rem`}
 		>
 			{#if state?.error}
 				<span>{m.backup_file_browser_load_remaining_failed()}</span>
