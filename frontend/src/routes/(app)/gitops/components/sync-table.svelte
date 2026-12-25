@@ -76,7 +76,7 @@
 		removing: false,
 		syncing: false
 	});
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	let backupHistoryOpen = $state(false);
 	let backupResolveOpen = $state(false);
 	let backupDialogSync = $state.raw<SyncRow | null>(null);

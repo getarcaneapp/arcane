@@ -117,7 +117,7 @@
 		})
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet NameCell({ item }: { item: Group })}

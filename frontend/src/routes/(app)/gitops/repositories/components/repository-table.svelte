@@ -67,7 +67,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	async function handleDeleteSelected(ids: string[]) {
 		bulkConfirmAndRun({

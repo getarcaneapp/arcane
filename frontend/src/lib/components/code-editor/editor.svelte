@@ -161,7 +161,7 @@
 	const statusHost = hasEditorStatusHost() ? getEditorStatusHost() : null;
 
 	let activeOutlineItems = $state.raw<OutlineItem[]>([]);
-	let activeView = $state<EditorView | null>(null);
+	let activeView = $state.raw<EditorView | null>(null);
 	let schemaState = $state.raw<ComposeSchemaContext | null>(null);
 	let shortcutsEnabled = $derived(userStore.current?.preferences?.keyboardShortcutsEnabled !== false);
 	const tabWidth = $derived(userStore.current?.preferences?.editorTabWidth ?? 2);

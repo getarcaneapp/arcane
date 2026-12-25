@@ -124,7 +124,7 @@
 		{ id: 'ports', label: m.common_ports(), defaultVisible: false }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet NameCell({ item }: { item: ServiceRow })}

@@ -58,7 +58,7 @@
 	const narrow = new IsMobile({ honorLayoutMode: false });
 	let logsExpanded = $state(false);
 	let pinnedId = $state<string | null>(null);
-	let foldToggles = $state<Record<string, boolean>>({});
+	let foldToggles = $state.raw<Record<string, boolean>>({});
 	let startAttempt = 0;
 
 	const job = $derived.by(() => {

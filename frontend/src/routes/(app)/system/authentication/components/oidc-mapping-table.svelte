@@ -157,7 +157,7 @@
 		{ id: 'environmentId', label: m.resource_environment_cap(), defaultVisible: true }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet ClaimCell({ item }: { item: OidcRoleMapping })}

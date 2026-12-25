@@ -52,7 +52,7 @@
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.quadletsPrefix(scope) });
 	}
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	const rows = $derived({
 		...quadlets,

@@ -30,7 +30,7 @@
 	} = $props();
 
 	let nameOverride = $state<string | null>(null);
-	let overrides = $state<Record<string, boolean>>({});
+	let overrides = $state.raw<Record<string, boolean>>({});
 	let start = $state(false);
 	let shareExternalVolumes = $state(false);
 	let restoring = $state(false);

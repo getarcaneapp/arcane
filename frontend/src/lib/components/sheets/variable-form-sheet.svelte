@@ -54,7 +54,7 @@
 			return 'all';
 		})
 	);
-	let selectedEnvIds = $state<string[]>(untrack(() => [...(variableToEdit?.environmentIds ?? [])]));
+	let selectedEnvIds = $state.raw<string[]>(untrack(() => [...(variableToEdit?.environmentIds ?? [])]));
 	let scopeError = $state<string | null>(null);
 	let bulkText = $state('');
 	let bulkSecret = $state(untrack(() => defaultSecret));

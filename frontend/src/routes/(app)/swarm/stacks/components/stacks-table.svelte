@@ -102,7 +102,7 @@
 		{ id: 'updatedAt', label: m.common_updated(), defaultVisible: false }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet NameCell({ item }: { item: StackRow })}

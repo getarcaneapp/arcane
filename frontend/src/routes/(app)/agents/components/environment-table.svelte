@@ -296,7 +296,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	const statusDotClass: Record<string, string> = {
 		online: 'bg-success',

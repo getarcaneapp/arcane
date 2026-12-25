@@ -185,7 +185,7 @@
 	// Rows merge same-named containers from several environments, so a label only decides a row when all of them carry it.
 	const containersByName = $derived(Map.groupBy(containersQuery.data?.data ?? [], containerName));
 
-	let scheduleTarget = $state<{ key: ScheduleKey; name: string; value?: string } | null>(null);
+	let scheduleTarget = $state.raw<{ key: ScheduleKey; name: string; value?: string } | null>(null);
 	let scheduleOpen = $state(false);
 
 	// Agents that predate the mode settings do not report them, so their inputs can be missing.
@@ -208,7 +208,7 @@
 		{ value: 'include', label: m.only_the_listed_ones() }
 	];
 	// Switching the mode gives a list the opposite meaning, so it is cleared and restored if the switch is undone.
-	let clearedLists = $state<Partial<Record<ContainerListKey, ClearedList>>>({});
+	let clearedLists = $state.raw<Partial<Record<ContainerListKey, ClearedList>>>({});
 	// A list that differs between environments or is set by an environment variable cannot be cleared with the
 	// mode change, so the mode stays as it is until the list can change too.
 	const autoUpdateModeBlocked = $derived(modeBlocked('autoUpdateExcludedContainers'));
