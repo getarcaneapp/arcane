@@ -8,7 +8,6 @@
 	} from '@simplewebauthn/browser';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { onMount, untrack } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
@@ -38,9 +37,8 @@
 	let error = $state<string | null>(null);
 	let username = $state('');
 	let password = $state('');
-	let mfaChallenge = $state<MFAChallengeData | null>(null);
-	let passkeySupported = $state(false);
-	const showPasskeyLoginButton = $derived(passkeySupported && data.passkeyLoginAvailable === true);
+	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
+	const showPasskeyLoginButton = $derived(browserSupportsWebAuthn() && data.passkeyLoginAvailable === true);
 	const queryClient = useQueryClient();
 
 	const logoColor = $derived(resolveLogoColor(mode.current === 'dark'));
@@ -58,9 +56,6 @@
 
 	const localAuthEnabledBySettings = $derived(data.settings?.authLocalEnabled !== false);
 	const showLocalLoginForm = $derived(localAuthEnabledBySettings || data.settings?.ldapEnabled === true);
-
-	const oidcAutoRedirect = $derived(data.settings?.oidcAutoRedirectToProvider === true);
-	const shouldAutoRedirect = $derived(oidcAutoRedirect && oidcEnabledBySettings && !data.error && !data.isBackupLogin);
 
 	const oidcProviderName = $derived(data.settings?.oidcProviderName || '');
 	const oidcProviderLogoUrl = $derived(data.settings?.oidcProviderLogoUrl || '');
@@ -129,16 +124,6 @@
 	const isOidcLoading = $derived(oidcLoginMutation.isPending);
 	const isPasskeyLoading = $derived(passkeyLoginMutation.isPending);
 	const isAnyLoading = $derived(isLocalLoading || isOidcLoading || isPasskeyLoading);
-
-	onMount(() => {
-		passkeySupported = browserSupportsWebAuthn();
-	});
-
-	$effect(() => {
-		if (shouldAutoRedirect) {
-			untrack(handleOidcLogin);
-		}
-	});
 
 	function handleOidcLogin() {
 		oidcLoginMutation.mutate(undefined, {

@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
@@ -264,8 +263,7 @@ function isActivityCenterLayout(value: unknown): value is ActivityCenterLayout {
  * into the signed-in user's backend preferences record. Existing backend values win.
  */
 export function migrateLegacyLocalStoragePreferences(user: User): void {
-	if (!browser || typeof localStorage === 'undefined' || migratedUserId === user.id || migratingUserId === user.id)
-		return;
+	if (migratedUserId === user.id || migratingUserId === user.id) return;
 
 	const existing = user.preferences ?? {};
 	const patch: Partial<UserPreferences> = {};

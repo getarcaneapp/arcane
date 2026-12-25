@@ -1,5 +1,3 @@
-import { browser } from '$app/env';
-
 import { STREAM_CHANNEL_ENVIRONMENTS } from '#lib/services/stream-service.js';
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -26,7 +24,7 @@ function createEnvironmentStatusStore() {
 			return clientStream.streamFailed;
 		},
 		start() {
-			if (!browser || lifecycle.active) {
+			if (lifecycle.active) {
 				return;
 			}
 			lifecycle.start((signal) => {

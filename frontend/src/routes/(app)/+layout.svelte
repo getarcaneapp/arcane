@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { browser } from '$app/env';
 	import { goto, afterNavigate } from '$app/navigation';
-	import { untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ActivityCenter from '#lib/components/activity/activity-center.svelte';
@@ -81,9 +80,8 @@
 		};
 	});
 
-	$effect(() => {
-		if (!versionStore.buildChanged) return;
-		untrack(() => {
+	onMount(() =>
+		versionStore.watchBuild(() => {
 			if (upgradeJobStore.reloadsOnBuildChange) {
 				void BaseAPIService.reloadForNewBuild();
 				return;
@@ -97,20 +95,18 @@
 					onClick: () => void BaseAPIService.reloadForNewBuild()
 				}
 			});
-		});
+		})
+	);
+
+	afterNavigate((event) => {
+		if (!event.from) {
+			return;
+		}
+
+		if (isMobile.current || isTablet.current) {
+			window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+		}
 	});
-
-	if (browser) {
-		afterNavigate((event) => {
-			if (!event.from) {
-				return;
-			}
-
-			if (isMobile.current || isTablet.current) {
-				window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-			}
-		});
-	}
 
 	function handleNavigationShortcut(event: KeyboardEvent) {
 		if (event.defaultPrevented) return;
