@@ -1,3 +1,5 @@
+import { z } from 'zod/v4';
+
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -37,26 +39,34 @@ export function parsePasswordPolicyProblem(data: unknown): PasswordPolicy | null
 	};
 }
 
-export function passwordRequirements(policy?: PasswordPolicy): string {
+/** The policy from settings, or null when this session was not sent one, as during a forced password change. */
+function configuredPolicy(): PasswordPolicy | null {
 	const settings = settingsStore.current;
-	const length = policy?.minLength ?? settings?.authPasswordMinLength ?? 12;
+	if (settings?.authPasswordMinLength === undefined) return null;
+	return {
+		minLength: settings.authPasswordMinLength,
+		requireUppercase: settings.authPasswordRequireUppercase,
+		requireLowercase: settings.authPasswordRequireLowercase,
+		requireNumber: settings.authPasswordRequireNumber,
+		requireSymbol: settings.authPasswordRequireSymbol
+	};
+}
+
+const defaultPolicy: PasswordPolicy = {
+	minLength: 12,
+	requireUppercase: true,
+	requireLowercase: true,
+	requireNumber: true,
+	requireSymbol: true
+};
+
+export function passwordRequirements(policy: PasswordPolicy = configuredPolicy() ?? defaultPolicy): string {
+	const length = policy.minLength;
 	const rules = [
-		{
-			enabled: policy?.requireUppercase ?? settings?.authPasswordRequireUppercase ?? true,
-			label: m.password_requirement_uppercase()
-		},
-		{
-			enabled: policy?.requireLowercase ?? settings?.authPasswordRequireLowercase ?? true,
-			label: m.password_requirement_lowercase()
-		},
-		{
-			enabled: policy?.requireNumber ?? settings?.authPasswordRequireNumber ?? true,
-			label: m.password_requirement_number()
-		},
-		{
-			enabled: policy?.requireSymbol ?? settings?.authPasswordRequireSymbol ?? true,
-			label: m.password_requirement_symbol()
-		}
+		{ enabled: policy.requireUppercase, label: m.password_requirement_uppercase() },
+		{ enabled: policy.requireLowercase, label: m.password_requirement_lowercase() },
+		{ enabled: policy.requireNumber, label: m.password_requirement_number() },
+		{ enabled: policy.requireSymbol, label: m.password_requirement_symbol() }
 	]
 		.filter((rule) => rule.enabled)
 		.map((rule) => rule.label);
@@ -67,3 +77,31 @@ export function passwordRequirements(policy?: PasswordPolicy): string {
 		rules: new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(rules)
 	});
 }
+
+// Same character classes as the backend, where a space counts as a symbol. An unknown policy is left to the server.
+function meetsConfiguredPolicy(password: string): boolean {
+	const policy = configuredPolicy();
+	if (!policy) return true;
+	return (
+		[...password].length >= policy.minLength &&
+		(!policy.requireUppercase || /\p{Lu}/u.test(password)) &&
+		(!policy.requireLowercase || /\p{Ll}/u.test(password)) &&
+		(!policy.requireNumber || /\p{Nd}/u.test(password)) &&
+		(!policy.requireSymbol || /[\p{P}\p{S}\p{White_Space}]/u.test(password))
+	);
+}
+
+/** Passwords are never trimmed, and the current password is not held to the policy. */
+export const changePasswordSchema = z
+	.object({
+		currentPassword: z.string().min(1, { error: () => m.common_required() }),
+		newPassword: z
+			.string()
+			.min(1, { error: () => m.common_required() })
+			.refine(meetsConfiguredPolicy, { error: () => passwordRequirements() }),
+		confirmPassword: z.string()
+	})
+	.refine((data) => data.newPassword === data.confirmPassword, {
+		path: ['confirmPassword'],
+		error: () => m.account_passwords_dont_match()
+	});

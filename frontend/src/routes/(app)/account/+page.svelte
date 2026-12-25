@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -79,6 +80,28 @@
 	const profileEmail = $derived(activeProfileDraft?.email ?? currentUser?.email ?? '');
 	let profileSaving = $state(false);
 
+	const displayNameMaxLength = 255;
+	const profileSchema = z.object({
+		displayName: z
+			.string()
+			.trim()
+			.refine((value) => [...value].length <= displayNameMaxLength, {
+				error: () => m.common_max_length({ field: m.common_display_name(), maxLength: displayNameMaxLength })
+			}),
+		// The backend also accepts addresses like admin@localhost, which the default pattern rejects.
+		email: z
+			.string()
+			.trim()
+			.pipe(
+				z.union([z.literal(''), z.email({ pattern: z.regexes.unicodeEmail, error: () => m.common_invalid_email() })])
+			)
+	});
+	const profileValidation = $derived(profileSchema.safeParse({ displayName: profileDisplayName, email: profileEmail }));
+	let showProfileErrors = $state(false);
+	const profileErrors = $derived(
+		showProfileErrors && profileValidation.error ? z.flattenError(profileValidation.error).fieldErrors : undefined
+	);
+
 	const avatarUrl = $derived(updateAvatar(currentUser?.email ?? undefined, gravatarEnabled));
 	let avatarCacheBuster = $state(Temporal.Now.instant().epochMilliseconds);
 	const avatarSrc = $derived(currentUser?.avatarUrl ? `${currentUser.avatarUrl}?t=${avatarCacheBuster}` : '');
@@ -116,6 +139,9 @@
 
 	async function saveProfile() {
 		if (!currentUser || !profileDirty || profileSaving) return;
+		showProfileErrors = !profileValidation.success;
+		if (!profileValidation.success) return;
+		const { displayName, email } = profileValidation.data;
 		const submittedDraft = profileDraft;
 		profileSaving = true;
 		try {
@@ -123,7 +149,7 @@
 				userService.updateMyProfile(
 					changedFields(
 						{ ...currentUser, displayName: currentUser.displayName || null, email: currentUser.email || null },
-						{ displayName: profileDisplayName.trim() || null, email: profileEmail.trim() || null }
+						{ displayName: displayName || null, email: email || null }
 					)
 				)
 			);
@@ -320,6 +346,7 @@
 								bind:value={() => profileDisplayName, (value) => updateProfileField('displayName', value)}
 								label={m.common_display_name()}
 								placeholder={m.account_display_name_placeholder()}
+								error={profileErrors?.displayName?.[0]}
 								disabled={isProfileManaged}
 							/>
 							<TextInputWithLabel
@@ -328,6 +355,7 @@
 								bind:value={() => profileEmail, (value) => updateProfileField('email', value)}
 								label={m.common_email()}
 								placeholder={m.account_email_placeholder()}
+								error={profileErrors?.email?.[0]}
 								disabled={isProfileManaged}
 							/>
 						</div>
@@ -337,7 +365,10 @@
 									action="cancel"
 									tone="outline"
 									customLabel={m.common_reset()}
-									onclick={() => (profileDraft = null)}
+									onclick={() => {
+										profileDraft = null;
+										showProfileErrors = false;
+									}}
 									disabled={!profileDirty || profileSaving}
 								/>
 								<ArcaneButton

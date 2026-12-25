@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { z } from 'zod/v4';
+
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { FileDropZone, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -7,7 +9,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
 	import type { CustomTheme, ThemePalette } from '#lib/types/user.js';
-	import { isRecord } from '#lib/utils/payload.js';
 	import { trySync } from '#lib/utils/try-catch.js';
 
 	type ThemeField = 'json' | 'id' | 'name' | 'light' | 'dark';
@@ -75,69 +76,59 @@
 		);
 	}
 
-	function paletteErrors(value: unknown): string[] {
-		const palette = isRecord(value) ? value : {};
-		const missing = THEME_TOKENS.filter((token) => palette[token] === undefined);
-		const invalid = THEME_TOKENS.filter((token) => palette[token] !== undefined && !isSafeColor(palette[token]));
-		return [
-			...(missing.length > 0 ? [m.theme_missing_tokens({ tokens: missing.join(', ') })] : []),
-			...(invalid.length > 0 ? [m.theme_invalid_colors({ tokens: invalid.join(', ') })] : [])
-		];
-	}
+	// Reports missing and invalid tokens as one message each. Unknown tokens are dropped.
+	const paletteSchema = z
+		.record(z.string(), z.unknown())
+		.catch({})
+		.superRefine((palette, ctx) => {
+			const missing = THEME_TOKENS.filter((token) => palette[token] === undefined);
+			const invalid = THEME_TOKENS.filter((token) => palette[token] !== undefined && !isSafeColor(palette[token]));
+			if (missing.length > 0) {
+				ctx.addIssue({ code: 'custom', message: m.theme_missing_tokens({ tokens: missing.join(', ') }) });
+			}
+			if (invalid.length > 0) {
+				ctx.addIssue({ code: 'custom', message: m.theme_invalid_colors({ tokens: invalid.join(', ') }) });
+			}
+		})
+		.transform((palette) => Object.fromEntries(THEME_TOKENS.map((token) => [token, palette[token]])) as ThemePalette);
 
-	function pickPalette(value: Record<string, unknown>): ThemePalette {
-		return Object.fromEntries(THEME_TOKENS.map((token) => [token, String(value[token])])) as ThemePalette;
-	}
-
-	function parseTheme(): CustomTheme | null {
-		if (!jsonContent.trim()) {
-			errors = { json: [m.git_sync_import_json_required()] };
-			return null;
-		}
-
-		const parsed = trySync(() => JSON.parse(jsonContent) as unknown);
-		if (parsed.error !== null) {
-			errors = { json: [m.git_sync_import_invalid_json({ error: parsed.error.message })] };
-			return null;
-		}
-
-		if (!isRecord(parsed.data)) {
-			errors = { json: [m.theme_json_object_required()] };
-			return null;
-		}
-
-		const { id: rawId, name: rawName, description, light, dark } = parsed.data;
-		const name = typeof rawName === 'string' ? rawName.trim() : '';
-		const id =
-			typeof rawId === 'string' && rawId.startsWith('custom-') ? rawId : `custom-${slugify(name)}`.slice(0, MAX_LENGTH);
-		const idErrors: string[] = [];
-		if (id.length > MAX_LENGTH || id.split('').some((character) => !ID_CHARACTERS.includes(character))) {
-			idErrors.push(m.theme_id_invalid());
-		}
-		if (customThemes.some((theme) => theme.id === id)) idErrors.push(m.theme_id_in_use({ id }));
-		const nameLength = [...name].length;
-
-		errors = Object.fromEntries(
-			Object.entries({
-				id: idErrors,
-				name: nameLength === 0 || nameLength > MAX_LENGTH ? [m.theme_name_length()] : [],
-				light: paletteErrors(light),
-				dark: paletteErrors(dark)
-			}).filter(([, messages]) => messages.length > 0)
+	const themeSchema = z
+		.record(z.string(), z.unknown(), { error: () => m.theme_json_object_required() })
+		// A theme without a custom- ID gets one from its name.
+		.transform((theme) => {
+			if (typeof theme['id'] === 'string' && theme['id'].startsWith('custom-')) return theme;
+			const name = typeof theme['name'] === 'string' ? theme['name'] : '';
+			return { ...theme, id: `custom-${slugify(name)}`.slice(0, MAX_LENGTH) };
+		})
+		.pipe(
+			z.object({
+				id: z
+					.string()
+					.regex(/^custom-[a-z0-9-]*$/, { error: () => m.theme_id_invalid(), abort: true })
+					.max(MAX_LENGTH, { error: () => m.theme_id_invalid() })
+					.refine((id) => !customThemes.some((theme) => theme.id === id), {
+						error: (issue) => m.theme_id_in_use({ id: String(issue.input) })
+					}),
+				name: z
+					.string({ error: () => m.theme_name_length() })
+					.trim()
+					.refine((name) => name !== '' && [...name].length <= MAX_LENGTH, { error: () => m.theme_name_length() }),
+				description: z.string().trim().min(1).optional().catch(undefined),
+				light: paletteSchema,
+				dark: paletteSchema
+			})
 		);
 
-		if (Object.keys(errors).length > 0 || !isRecord(light) || !isRecord(dark)) {
-			return null;
-		}
-
-		return {
-			id,
-			name,
-			...(typeof description === 'string' && description.trim() !== '' ? { description: description.trim() } : {}),
-			light: pickPalette(light),
-			dark: pickPalette(dark)
-		};
-	}
+	const jsonSchema = z
+		.string()
+		.refine((json) => json.trim() !== '', { error: () => m.git_sync_import_json_required() })
+		.transform((json, ctx): unknown => {
+			const parsed = trySync(() => JSON.parse(json) as unknown);
+			if (parsed.error === null) return parsed.data;
+			ctx.addIssue({ code: 'custom', message: m.git_sync_import_invalid_json({ error: parsed.error.message }) });
+			return z.NEVER;
+		})
+		.pipe(themeSchema);
 
 	function close() {
 		open = false;
@@ -146,13 +137,16 @@
 	}
 
 	async function handleSubmit() {
-		const theme = parseTheme();
-		if (!theme) {
+		const result = jsonSchema.safeParse(jsonContent);
+		if (!result.success) {
+			const { formErrors, fieldErrors } = z.flattenError(result.error);
+			errors = { ...(formErrors.length > 0 && { json: formErrors }), ...fieldErrors };
 			return;
 		}
 
+		errors = {};
 		isLoading = true;
-		const saved = await onSubmit(theme);
+		const saved = await onSubmit(result.data);
 		isLoading = false;
 		if (saved) {
 			close();

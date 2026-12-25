@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import PasskeySettings from '#lib/components/auth/passkey-settings.svelte';
@@ -10,7 +11,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { passwordRequirements } from '#lib/utils/password-policy.js';
+	import { changePasswordSchema, passwordRequirements } from '#lib/utils/password-policy.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	const currentUser = $derived(userStore.current);
@@ -20,19 +21,23 @@
 	const autoLogin = settingsStore.autoLoginEnabled;
 	const autoLoginEnabled = $derived(autoLogin.current);
 
-	let currentPassword = $state('');
-	let newPassword = $state('');
-	let confirmPassword = $state('');
+	const emptyPasswords: z.input<typeof changePasswordSchema> = {
+		currentPassword: '',
+		newPassword: '',
+		confirmPassword: ''
+	};
+	// Not a createForm: it trims every value, and spaces are part of a password.
+	let passwords = $state({ ...emptyPasswords });
 	let passwordSaving = $state(false);
 	let revokingAll = $state(false);
-	const passwordValid = $derived(
-		currentPassword.length > 0 &&
-			[...newPassword].length >= (settingsStore.current?.authPasswordMinLength ?? 8) &&
-			newPassword === confirmPassword
-	);
+	const validation = $derived(changePasswordSchema.safeParse(passwords));
+	const fieldErrors = $derived(validation.error && z.flattenError(validation.error).fieldErrors);
+	const newPasswordError = $derived(passwords.newPassword ? fieldErrors?.newPassword?.[0] : undefined);
+	const confirmPasswordError = $derived(passwords.confirmPassword ? fieldErrors?.confirmPassword?.[0] : undefined);
 
 	async function changePassword() {
-		if (!passwordValid || passwordSaving) return;
+		if (!validation.success || passwordSaving) return;
+		const { currentPassword, newPassword } = validation.data;
 		passwordSaving = true;
 		try {
 			const changed = await tryCatch(userService.changePassword({ currentPassword, newPassword }));
@@ -43,9 +48,7 @@
 				return;
 			}
 			toast.success(m.account_password_updated());
-			currentPassword = '';
-			newPassword = '';
-			confirmPassword = '';
+			passwords = { ...emptyPasswords };
 		} finally {
 			passwordSaving = false;
 		}
@@ -76,7 +79,7 @@
 		<TextInputWithLabel
 			id="account-current-password"
 			type="password"
-			bind:value={currentPassword}
+			bind:value={passwords.currentPassword}
 			label={m.account_current_password()}
 			autocomplete="current-password"
 		/>
@@ -84,17 +87,18 @@
 			<TextInputWithLabel
 				id="account-new-password"
 				type="password"
-				bind:value={newPassword}
+				bind:value={passwords.newPassword}
 				label={m.account_new_password()}
-				helpText={passwordRequirements()}
+				helpText={newPasswordError ? undefined : passwordRequirements()}
+				error={newPasswordError}
 				autocomplete="new-password"
 			/>
 			<TextInputWithLabel
 				id="account-confirm-password"
 				type="password"
-				bind:value={confirmPassword}
+				bind:value={passwords.confirmPassword}
 				label={m.account_confirm_password()}
-				error={confirmPassword.length > 0 && confirmPassword !== newPassword ? m.account_passwords_dont_match() : null}
+				error={confirmPasswordError}
 				autocomplete="new-password"
 			/>
 		</div>
@@ -104,7 +108,7 @@
 				customLabel={m.account_update_password()}
 				onclick={changePassword}
 				loading={passwordSaving}
-				disabled={!passwordValid || passwordSaving}
+				disabled={!validation.success || passwordSaving}
 			/>
 		</div>
 	</section>
