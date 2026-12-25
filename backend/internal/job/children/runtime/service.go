@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -14,42 +13,71 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func LoadRecord(ctx context.Context, coordinator *runs.Coordinator, environmentID string, records map[string]types.SchedulerQueueRecord, jobID string) (types.SchedulerQueueRecord, error) {
-	if record, loaded := records[jobID]; loaded {
-		return record, nil
+type (
+	Records struct {
+		ByJob       map[string]types.SchedulerQueueRecord
+		coordinator *runs.Coordinator
+		nextRuns    map[string]nextRun
 	}
-	record, err := coordinator.Record(ctx, environmentID, jobID)
+
+	nextRun struct {
+		at  *time.Time
+		err error
+	}
+)
+
+func LoadRecords(ctx context.Context, coordinator *runs.Coordinator, environmentID string, remoteJobs []types.JobStatus) (*Records, error) {
+	stored, err := func() ([]types.SchedulerQueueRecord, error) {
+		if environmentID == "0" {
+			return coordinator.Records(ctx)
+		}
+		jobIDs := make([]string, 0, len(remoteJobs))
+		for _, job := range remoteJobs {
+			jobIDs = append(jobIDs, job.ID)
+			for _, child := range job.Children {
+				jobIDs = append(jobIDs, child.ID)
+			}
+		}
+		return coordinator.StoredRecords(ctx, environmentID, jobIDs)
+	}()
 	if err != nil {
-		return types.SchedulerQueueRecord{}, fmt.Errorf("load durable job status: %w", err)
+		return nil, fmt.Errorf("load durable job status: %w", err)
 	}
-	records[jobID] = record
-	return record, nil
+	byJob := make(map[string]types.SchedulerQueueRecord, len(stored))
+	for _, record := range stored {
+		if record.EnvironmentID == environmentID {
+			byJob[record.JobID] = record
+		}
+	}
+	return &Records{
+		ByJob:       byJob,
+		coordinator: coordinator,
+		nextRuns:    make(map[string]nextRun, len(byJob)),
+	}, nil
+}
+
+func (r *Records) NextRun(ctx context.Context, jobID string) (*time.Time, error) {
+	if next, loaded := r.nextRuns[jobID]; loaded {
+		return next.at, next.err
+	}
+	at, err := r.coordinator.NextRun(ctx, r.ByJob[jobID])
+	r.nextRuns[jobID] = nextRun{at: at, err: err}
+	return at, err
 }
 
 func ApplyStatuses(
 	ctx context.Context,
-	coordinator *runs.Coordinator,
 	controller types.JobController,
 	environmentID string,
 	jobs []types.JobStatus,
-	records map[string]types.SchedulerQueueRecord,
-) ([]types.JobStatus, error) {
+	records *Records,
+) []types.JobStatus {
 	jobScheduler, hasScheduler := controller.(types.JobScheduler)
-	jobs, dynamicChildren, err := appendDynamicJobStatuses(ctx, coordinator, controller, environmentID, jobs, records)
-	if err != nil {
-		return nil, err
-	}
-	for _, job := range slices.Concat(jobs, slices.Concat(slices.Collect(maps.Values(dynamicChildren))...)) {
-		for _, listed := range slices.Concat([]types.JobStatus{job}, job.Children) {
-			if _, loadErr := LoadRecord(ctx, coordinator, environmentID, records, listed.ID); loadErr != nil {
-				return nil, loadErr
-			}
-		}
-	}
+	jobs, dynamicChildren := appendDynamicJobStatuses(ctx, controller, environmentID, jobs, records)
 
 	statuses := make([]types.JobStatus, 0, len(jobs))
 	for _, job := range jobs {
-		status := ApplyRunStatus(job, records[job.ID].Runs)
+		status := ApplyRunStatus(job, records.ByJob[job.ID].Runs)
 		workerHealth, nextRun := func() (*types.SchedulerWorkerHealth, *time.Time) {
 			if environmentID != "0" || !hasScheduler {
 				return status.WorkerHealth, status.NextRun
@@ -64,7 +92,7 @@ func ApplyStatuses(
 			if conditional, ok := registered.(types.ConditionalJob); ok && !conditional.ShouldSchedule(ctx) {
 				return status.WorkerHealth, status.NextRun
 			}
-			if nextRun, nextRunErr := coordinator.NextRun(ctx, records[status.ID]); nextRunErr != nil || nextRun == nil {
+			if nextRun, nextRunErr := records.NextRun(ctx, status.ID); nextRunErr != nil || nextRun == nil {
 				return &types.SchedulerWorkerHealth{
 					Status:    "needs_attention",
 					LastError: "Job has no installed schedule",
@@ -75,7 +103,7 @@ func ApplyStatuses(
 		}()
 		var children []types.JobStatus
 		for _, child := range slices.Concat(status.Children, dynamicChildren[status.ID]) {
-			children = append(children, ApplyRunStatus(child, records[child.ID].Runs))
+			children = append(children, ApplyRunStatus(child, records.ByJob[child.ID].Runs))
 		}
 		statuses = append(statuses, types.JobStatus{ //exhaustruct:enforce
 			CurrentRun:     status.CurrentRun,
@@ -98,7 +126,7 @@ func ApplyStatuses(
 			SettingsKey:    status.SettingsKey,
 		})
 	}
-	return statuses, nil
+	return statuses
 }
 
 func runExecutionTime(run types.SchedulerRun) time.Time {
@@ -245,15 +273,14 @@ func ApplyRunStatus(status types.JobStatus, jobRuns []types.SchedulerRun) types.
 
 func appendDynamicJobStatuses(
 	ctx context.Context,
-	coordinator *runs.Coordinator,
 	controller types.JobController,
 	environmentID string,
 	jobs []types.JobStatus,
-	records map[string]types.SchedulerQueueRecord,
-) ([]types.JobStatus, map[string][]types.JobStatus, error) {
+	records *Records,
+) ([]types.JobStatus, map[string][]types.JobStatus) {
 	jobScheduler, hasScheduler := controller.(types.JobScheduler)
 	if environmentID != "0" || !hasScheduler {
-		return jobs, nil, nil
+		return jobs, nil
 	}
 	registered := jobScheduler.ListRegisteredJobs()
 	slices.SortFunc(registered, func(left, right types.SchedulerJob) int {
@@ -265,11 +292,7 @@ func appendDynamicJobStatuses(
 		parentIndex := slices.IndexFunc(jobs, func(job types.JobStatus) bool { return job.ID == parentID })
 		if !dynamic || parentID == "environment-health" {
 			if registeredJob.Name() == "environment-health:0" && parentIndex >= 0 {
-				record, err := LoadRecord(ctx, coordinator, environmentID, records, registeredJob.Name())
-				if err != nil {
-					return nil, nil, err
-				}
-				jobs[parentIndex] = dynamicJobStatus(ctx, coordinator, record, registeredJob, jobs[parentIndex].Name, "monitoring", true)
+				jobs[parentIndex] = dynamicJobStatus(ctx, records, registeredJob, jobs[parentIndex].Name, "monitoring", true)
 			}
 			continue
 		}
@@ -303,23 +326,19 @@ func appendDynamicJobStatuses(
 			return child.ID == registeredJob.Name()
 		})
 		if !duplicate {
-			record, err := LoadRecord(ctx, coordinator, environmentID, records, registeredJob.Name())
-			if err != nil {
-				return nil, nil, err
-			}
-			dynamicChildren[parentID] = append(dynamicChildren[parentID], dynamicJobStatus(ctx, coordinator, record, registeredJob, registeredJob.Name(), category, managerOnly))
+			dynamicChildren[parentID] = append(dynamicChildren[parentID], dynamicJobStatus(ctx, records, registeredJob, registeredJob.Name(), category, managerOnly))
 		}
 	}
-	return jobs, dynamicChildren, nil
+	return jobs, dynamicChildren
 }
 
-func dynamicJobStatus(ctx context.Context, coordinator *runs.Coordinator, record types.SchedulerQueueRecord, job types.SchedulerJob, name, category string, managerOnly bool) types.JobStatus {
-	nextRun, err := coordinator.NextRun(ctx, record)
+func dynamicJobStatus(ctx context.Context, records *Records, job types.SchedulerJob, name, category string, managerOnly bool) types.JobStatus {
+	nextRun, err := records.NextRun(ctx, job.Name())
 	return types.JobStatus{
 		ID:       job.Name(),
 		Name:     name,
 		Category: category,
-		Schedule: kit.Ternary(err == nil, record.Schedule, ""),
+		Schedule: kit.Ternary(err == nil, records.ByJob[job.Name()].Schedule, ""),
 		NextRun:  nextRun,
 		Enabled: func() bool {
 			conditional, ok := job.(types.ConditionalJob)
