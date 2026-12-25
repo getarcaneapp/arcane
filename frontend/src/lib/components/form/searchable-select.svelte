@@ -68,6 +68,7 @@
 	} = $props();
 
 	let open = $state(false);
+	let trigger = $state<HTMLElement | null>(null);
 	let searchText = $state('');
 	const filteredItems = $derived.by(() => {
 		if (disableSearch || !searchText) return items;
@@ -118,9 +119,7 @@
 		if (!closeOnSelect) return;
 		open = false;
 		if (!triggerId) return;
-		tick().then(() => {
-			document.getElementById(triggerId)?.focus();
-		});
+		void tick().then(() => trigger?.focus());
 	}
 </script>
 
@@ -140,6 +139,7 @@
 				tone={resolvedTone}
 				{size}
 				{...props}
+				bind:ref={trigger}
 				role="combobox"
 				aria-expanded={open}
 				aria-invalid={!!ariaErrormessage}

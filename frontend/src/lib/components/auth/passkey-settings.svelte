@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -38,19 +37,18 @@
 		const failed = [passkeysListQuery, capabilitiesQuery, mfaQuery].find((query) => query.isError);
 		return failed ? passkeyErrorDescription(failed.error, m.account_passkey_load_failed_description()) : '';
 	});
-	let passkeySupported = $state(false);
-	let passkeySupportChecked = $state(false);
+	const passkeySupported = browserSupportsWebAuthn();
 	let adding = $state(false);
 	let editingId = $state<string | null>(null);
 	let editingName = $state('');
-	let recoveryCodes = $state<string[]>([]);
+	let recoveryCodes = $state.raw<string[]>([]);
 	let stepUpOpen = $state(false);
 	let mfaDialogOpen = $state(false);
-	let pendingAction = $state<((token: string) => Promise<void>) | null>(null);
+	let pendingAction: ((token: string) => Promise<void>) | null = null;
 	// One step-up covers every management action until the grant expires, so a
 	// run of changes (add passkey, enable MFA, regenerate codes) prompts once.
-	let grantToken = $state('');
-	let grantExpiresAt = $state<Temporal.Instant | null>(null);
+	let grantToken = '';
+	let grantExpiresAt: Temporal.Instant | null = null;
 
 	function passkeyErrorDescription(value: unknown, fallback: string): string {
 		if (!(value instanceof Error) || !value.message.trim()) return fallback;
@@ -329,11 +327,6 @@
 	function dismissRecoveryCodes() {
 		recoveryCodes = [];
 	}
-
-	onMount(() => {
-		passkeySupported = browserSupportsWebAuthn();
-		passkeySupportChecked = true;
-	});
 </script>
 
 <section class="space-y-5">
@@ -424,7 +417,7 @@
 				<div class="p-6 text-center text-sm text-muted-foreground">
 					<ApiKeyIcon class="mx-auto mb-2 size-8 opacity-40" />
 					{m.account_passkeys_empty()}
-					{#if passkeySupportChecked && !passkeySupported}
+					{#if !passkeySupported}
 						<p class="mx-auto mt-2 max-w-sm text-xs">{m.account_passkey_unsupported()}</p>
 					{/if}
 				</div>
