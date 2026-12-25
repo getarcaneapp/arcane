@@ -1888,6 +1888,40 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	return strings.Join(steps, "\n")
 }
 
+func TestMigration00152_DropUnusedIndexesUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-drop-unused-indexes.db")
+	rawDB.SetMaxOpenConns(1)
+	const definitions = `SELECT group_concat(sql, ';' ORDER BY name) FROM sqlite_schema WHERE type = 'index'`
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 151))
+	var before string
+	require.NoError(t, rawDB.QueryRowContext(ctx, definitions).Scan(&before))
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 152))
+	var after string
+	require.NoError(t, rawDB.QueryRowContext(ctx, definitions).Scan(&after))
+	for _, name := range []string{
+		"idx_activities_environment_status_updated",
+		"idx_activities_environment_batch",
+		"idx_activities_started_by_user_id",
+		"idx_activities_resource",
+		"idx_image_updates_notification_sent",
+		"idx_image_updates_check_time",
+		"idx_events_resource_id",
+		"idx_environments_last_seen",
+	} {
+		assert.Contains(t, before, name+" ")
+		assert.NotContains(t, after, name+" ")
+	}
+	plan := sqliteQueryPlan(t, rawDB, `SELECT COUNT(*) FROM activities WHERE environment_id = ? AND status IN (?, ?)`, "0", "queued", "running")
+	assert.Contains(t, plan, "USING COVERING INDEX idx_activities_environment_status (environment_id=? AND status=?)")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 151))
+	var restored string
+	require.NoError(t, rawDB.QueryRowContext(ctx, definitions).Scan(&restored))
+	assert.Equal(t, before, restored)
+}
+
 func TestMigration00151_GitOpsAppliedEnvContentUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-gitops-applied-env.db")
