@@ -157,7 +157,8 @@ jobs:
       - name: Build frontend
         run: just build single frontend
 
-      - name: Install Oxvelte
+      # The CI image ships Oxvelte; this only compiles it when the image lacks the pinned revision.
+      - name: Ensure Oxvelte is installed
         run: just deps install oxvelte
 
       - name: Run workspace type checks and lint
