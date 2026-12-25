@@ -52,7 +52,9 @@
 		{#if resourceType}
 			<Badge variant="purple">{backupManagementLabel(resourceType)}</Badge>
 		{/if}
-		<Badge variant="blue">{backupDestinationLabel(backupDestinationFromFlags(policy.localEnabled, policy.s3Enabled))}</Badge>
+		<Badge variant="blue">
+			{backupDestinationLabel(backupDestinationFromFlags(policy.localEnabled, policy.s3Enabled))}
+		</Badge>
 		{#if onRun}
 			<ArcaneButton
 				action="start"

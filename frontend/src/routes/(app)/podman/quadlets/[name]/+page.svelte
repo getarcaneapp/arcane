@@ -107,7 +107,9 @@
 	);
 	let selectedContainerId = $state('');
 	let autoScrollLogs = $state(true);
-	const selectedContainer = $derived(containers.find((container) => container.id === selectedContainerId) ?? containers[0]);
+	const selectedContainer = $derived(
+		containers.find((container) => container.id === selectedContainerId) ?? containers[0]
+	);
 
 	const urlTab = useUrlTab({
 		tabs: () => [
@@ -213,7 +215,10 @@
 	const isActive = $derived(podmanStateVariant(quadlet.unitStatus?.activeState ?? quadlet.status) === 'green');
 
 	const actions: ActionButton[] = $derived.by(() => {
-		const buttons = [...lifecycleButton(isActive ? 'stop' : 'start', 'primary'), ...lifecycleButton('restart', 'secondary')];
+		const buttons = [
+			...lifecycleButton(isActive ? 'stop' : 'start', 'primary'),
+			...lifecycleButton('restart', 'secondary')
+		];
 		if (hasPermission('podman-quadlets:delete', envId)) {
 			buttons.push({
 				id: 'remove',
@@ -262,7 +267,10 @@
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 			<div class="flex min-h-9 min-w-0 items-center">
 				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-				<h1 class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={quadlet.name}>
+				<h1
+					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+					title={quadlet.name}
+				>
 					{quadlet.name}
 				</h1>
 			</div>
@@ -401,7 +409,11 @@
 							{isActive ? m.restart_to_apply() : m.podman_quadlet_update_files_description()}
 						</p>
 						{#if
-							previous && previous.env === envId && previous.name === quadlet.name && previous.content !== savedContent && !dirty
+							previous &&
+							previous.env === envId &&
+							previous.name === quadlet.name &&
+							previous.content !== savedContent &&
+							!dirty
 						}
 							<ArcaneButton
 								action="base"

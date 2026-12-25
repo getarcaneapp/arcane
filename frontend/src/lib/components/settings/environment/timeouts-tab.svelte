@@ -121,7 +121,15 @@
 			m.docker_api_timeout_description(),
 			30,
 			'1-3600',
-			[m.system_info(), m.prune(), m.upgrade(), m.updater(), m.volumes_nav_backups(), m.vulnerability_scans(), m.update_checks()]
+			[
+				m.system_info(),
+				m.prune(),
+				m.upgrade(),
+				m.updater(),
+				m.volumes_nav_backups(),
+				m.vulnerability_scans(),
+				m.update_checks()
+			]
 		)}
 		{@render timeout(
 			'dockerImagePullTimeout',
@@ -141,9 +149,15 @@
 			'30-14400',
 			[m.deploy(), m.common_update()]
 		)}
-		{@render timeout('jobRunTimeout', 'job-run-timeout', m.job_run_timeout(), m.job_run_timeout_description(), 1800, '30-14400', [
-			m.jobs()
-		])}
+		{@render timeout(
+			'jobRunTimeout',
+			'job-run-timeout',
+			m.job_run_timeout(),
+			m.job_run_timeout_description(),
+			1800,
+			'30-14400',
+			[m.jobs()]
+		)}
 		{@render timeout(
 			'trivyScanTimeout',
 			'trivy-scan-timeout',
@@ -184,7 +198,15 @@
 			m.image_operation_timeout_description(),
 			30,
 			'1-3600',
-			[m.common_inspect(), m.history(), m.tag(), m.common_remove(), m.search(), m.images_attestations_title(), m.images_patch()]
+			[
+				m.common_inspect(),
+				m.history(),
+				m.tag(),
+				m.common_remove(),
+				m.search(),
+				m.images_attestations_title(),
+				m.images_patch()
+			]
 		)}
 		{@render timeout(
 			'volumeOperationTimeout',
@@ -300,10 +322,15 @@
 			'5-300',
 			[]
 		)}
-		{@render timeout('registryTimeout', 'registry-timeout', m.registry_timeout(), m.registry_timeout_description(), 30, '5-300', [
-			m.update_checks(),
-			m.images_attestations_digest()
-		])}
+		{@render timeout(
+			'registryTimeout',
+			'registry-timeout',
+			m.registry_timeout(),
+			m.registry_timeout_description(),
+			30,
+			'5-300',
+			[m.update_checks(), m.images_attestations_digest()]
+		)}
 		{@render timeout(
 			'registryTagTimeout',
 			'registry-tag-timeout',

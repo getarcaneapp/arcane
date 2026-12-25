@@ -119,7 +119,9 @@
 		}
 	});
 
-	const titleEnvironmentName = $derived(typeof page.data['envId'] === 'string' ? environmentName(page.data['envId']) : undefined);
+	const titleEnvironmentName = $derived(
+		typeof page.data['envId'] === 'string' ? environmentName(page.data['envId']) : undefined
+	);
 
 	// Root layout owns the document title; nested <title> tags are never restored on unmount.
 	const pageTitle = $derived(
@@ -150,7 +152,11 @@
 				<Error message={m.error_occurred()} showButton={true} />
 			{:else}
 				{#if showPasswordChangeDialog}
-					{#await import('#lib/components/dialogs/first-login-password-dialog.svelte') then { default: FirstLoginPasswordDialog }}
+					{#await
+						import('#lib/components/dialogs/first-login-password-dialog.svelte') then {
+							default: FirstLoginPasswordDialog
+						}
+					}
 						<FirstLoginPasswordDialog open={showPasswordChangeDialog} onSuccess={() => refreshAll()} />
 					{/await}
 				{:else}

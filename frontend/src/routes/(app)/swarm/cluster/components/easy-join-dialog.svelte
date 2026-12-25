@@ -35,7 +35,9 @@
 		};
 	});
 	const candidates = $derived(
-		(candidatesQuery.data ?? []).filter((candidate) => !targetEnvironmentId || candidate.environmentId === targetEnvironmentId)
+		(candidatesQuery.data ?? []).filter(
+			(candidate) => !targetEnvironmentId || candidate.environmentId === targetEnvironmentId
+		)
 	);
 	let managerAddressesInput = $state('');
 	const remoteAddrs = $derived(parseList(managerAddressesInput));
@@ -100,7 +102,9 @@
 		isJoining = true;
 		mutationError = '';
 		results = [];
-		const result = await tryCatch(swarmService.joinEnvironments({ remoteAddrs, targets: selectedTargets }, environmentId));
+		const result = await tryCatch(
+			swarmService.joinEnvironments({ remoteAddrs, targets: selectedTargets }, environmentId)
+		);
 		if (destroyed || environmentId !== managerEnvironmentId) {
 			isJoining = false;
 			return;
@@ -156,7 +160,9 @@
 			</div>
 		{:else}
 			<div class="space-y-1.5">
-				<label for="easy-join-manager-addresses" class="text-sm font-medium">{m.swarm_cluster_manager_addresses_label()}</label>
+				<label for="easy-join-manager-addresses" class="text-sm font-medium">
+					{m.swarm_cluster_manager_addresses_label()}
+				</label>
 				<Input
 					id="easy-join-manager-addresses"
 					placeholder={m.swarm_cluster_join_remote_addrs_placeholder()}
@@ -222,19 +228,25 @@
 										placeholder={m.swarm_cluster_listen_addr_placeholder()}
 										value={target.listenAddr ?? ''}
 										disabled={isJoining}
-										oninput={(event) => updateTarget(candidate.environmentId, { listenAddr: event.currentTarget.value })}
+										oninput={(event) =>
+											updateTarget(candidate.environmentId, { listenAddr: event.currentTarget.value })
+										}
 									/>
 									<Input
 										placeholder={m.swarm_cluster_advertise_addr_placeholder()}
 										value={target.advertiseAddr ?? ''}
 										disabled={isJoining}
-										oninput={(event) => updateTarget(candidate.environmentId, { advertiseAddr: event.currentTarget.value })}
+										oninput={(event) =>
+											updateTarget(candidate.environmentId, { advertiseAddr: event.currentTarget.value })
+										}
 									/>
 									<Input
 										placeholder={m.swarm_easy_join_data_path_placeholder()}
 										value={target.dataPathAddr ?? ''}
 										disabled={isJoining}
-										oninput={(event) => updateTarget(candidate.environmentId, { dataPathAddr: event.currentTarget.value })}
+										oninput={(event) =>
+											updateTarget(candidate.environmentId, { dataPathAddr: event.currentTarget.value })
+										}
 									/>
 								</div>
 							</div>

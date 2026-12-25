@@ -25,7 +25,9 @@
 	const swarmQuery = createQuery(() => swarmEnvironmentsQuery('swarm-nodes:list'));
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 
-	const nodesQuery = createQuery(() => scopedQueryOptions(swarm.scope, swarmNodeListQuery(swarm, pageState.requestOptions)));
+	const nodesQuery = createQuery(() =>
+		scopedQueryOptions(swarm.scope, swarmNodeListQuery(swarm, pageState.requestOptions))
+	);
 	const nodes = $derived(nodesQuery.data?.value ?? data.nodes);
 	const isRefreshing = $derived(nodesQuery.isFetching && !nodesQuery.isPending);
 

@@ -153,7 +153,10 @@ function withSearchParams(url: string, params?: SearchParams): string {
 	return query ? `${path}?${query}${hash}` : `${path}${hash}`;
 }
 
-async function parseResponseBody(response: Response, responseType: APIRequestConfig['responseType'] = 'json'): Promise<unknown> {
+async function parseResponseBody(
+	response: Response,
+	responseType: APIRequestConfig['responseType'] = 'json'
+): Promise<unknown> {
 	if (responseType === 'blob') {
 		return response.blob();
 	}
@@ -259,7 +262,8 @@ export async function handleUnauthorizedResponse(
 	if (recovery.error === null) return needsReload ? 'reload' : 'retry';
 
 	const error = recovery.error;
-	const isTransientRefreshFailure = error instanceof APIError && (error.name === 'NetworkError' || error.name === 'TimeoutError');
+	const isTransientRefreshFailure =
+		error instanceof APIError && (error.name === 'NetworkError' || error.name === 'TimeoutError');
 	if (recoverable && isTransientRefreshFailure) return 'none';
 	if (!unauthorizedRedirectStarted) {
 		unauthorizedRedirectStarted = true;
@@ -356,7 +360,10 @@ class APIClient {
 
 			let headersTimer: ReturnType<typeof setTimeout> | undefined;
 			if (config.timeout) {
-				headersTimer = setTimeout(() => deadline.abort(new DOMException('Request timed out', 'TimeoutError')), config.timeout);
+				headersTimer = setTimeout(
+					() => deadline.abort(new DOMException('Request timed out', 'TimeoutError')),
+					config.timeout
+				);
 			}
 			let response: Response;
 			try {
@@ -365,12 +372,15 @@ class APIClient {
 				clearTimeout(headersTimer);
 			}
 			if (!response.ok) throw new HTTPStatusError(response);
-			const parsed = upperMethod === 'HEAD' ? undefined : await parseResponseBody(response.clone(), config.responseType);
+			const parsed =
+				upperMethod === 'HEAD' ? undefined : await parseResponseBody(response.clone(), config.responseType);
 			if (session?.aborted) throw new SessionCancelledError();
 			const parsedRecord = asRecord(parsed);
 			const failedEnvironmentsHeader = response.headers.get('X-Arcane-Failed-Environments');
-			if (failedEnvironmentsHeader) config.onFailedEnvironments?.(JSON.parse(decodeURIComponent(failedEnvironmentsHeader)));
-			if (Array.isArray(parsedRecord?.['failedEnvironments'])) config.onFailedEnvironments?.(parsedRecord['failedEnvironments']);
+			if (failedEnvironmentsHeader)
+				config.onFailedEnvironments?.(JSON.parse(decodeURIComponent(failedEnvironmentsHeader)));
+			if (Array.isArray(parsedRecord?.['failedEnvironments']))
+				config.onFailedEnvironments?.(parsedRecord['failedEnvironments']);
 			if (Array.isArray(parsedRecord?.['environments'])) config.onEnvironments?.(parsedRecord['environments']);
 			return {
 				data: parsed as T,

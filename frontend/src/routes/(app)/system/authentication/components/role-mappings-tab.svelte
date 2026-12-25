@@ -68,7 +68,9 @@
 			});
 		} else {
 			await handleApiResultWithCallbacks({
-				result: await tryCatch(oidcMappingService.create({ ...formData, environmentId: formData.environmentId ?? undefined })),
+				result: await tryCatch(
+					oidcMappingService.create({ ...formData, environmentId: formData.environmentId ?? undefined })
+				),
 				message: m.common_create_failed({ resource: m.resource_oidc_mapping() }),
 				setLoadingState: (v) => (mappingSaving = v),
 				onSuccess: async () => {
@@ -82,7 +84,11 @@
 </script>
 
 <IfPermitted adminOnly>
-	<SettingsSection title={m.oidc_role_mappings_title()} description={m.oidc_role_mappings_description()} variant="plain">
+	<SettingsSection
+		title={m.oidc_role_mappings_title()}
+		description={m.oidc_role_mappings_description()}
+		variant="plain"
+	>
 		{#snippet actions()}
 			<ArcaneButton
 				action="create"

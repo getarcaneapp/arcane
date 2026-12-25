@@ -220,13 +220,25 @@
 				{@render statRow(m.inactive(), bytes.format(memoryInactiveBytes))}
 				{#if stats.memory_stats?.stats}
 					{@render statRow(m.containers_stats_memory_rss(), bytes.format(stats.memory_stats.stats.anon || 0))}
-					{@render statRow(m.containers_stats_memory_active_file(), bytes.format(stats.memory_stats.stats.active_file || 0))}
-					{@render statRow(m.containers_stats_memory_inactive_file(), bytes.format(stats.memory_stats.stats.inactive_file || 0))}
+					{@render statRow(
+						m.containers_stats_memory_active_file(),
+						bytes.format(stats.memory_stats.stats.active_file || 0)
+					)}
+					{@render statRow(
+						m.containers_stats_memory_inactive_file(),
+						bytes.format(stats.memory_stats.stats.inactive_file || 0)
+					)}
 					{#if stats.memory_stats.stats.pgfault}
-						{@render statRow(m.containers_stats_memory_page_faults(), stats.memory_stats.stats.pgfault.toLocaleString())}
+						{@render statRow(
+							m.containers_stats_memory_page_faults(),
+							stats.memory_stats.stats.pgfault.toLocaleString()
+						)}
 					{/if}
 					{#if stats.memory_stats.stats.pgmajfault}
-						{@render statRow(m.containers_stats_memory_major_faults(), stats.memory_stats.stats.pgmajfault.toLocaleString())}
+						{@render statRow(
+							m.containers_stats_memory_major_faults(),
+							stats.memory_stats.stats.pgmajfault.toLocaleString()
+						)}
 					{/if}
 				{/if}
 			</div>

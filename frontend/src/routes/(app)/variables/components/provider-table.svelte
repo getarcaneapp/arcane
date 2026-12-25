@@ -44,7 +44,10 @@
 	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
 
 	const canMutateProviders = $derived(
-		hasAnyPermission(['variables:providers:update', 'variables:providers:refresh', 'variables:providers:delete'], GLOBAL_SCOPE)
+		hasAnyPermission(
+			['variables:providers:update', 'variables:providers:refresh', 'variables:providers:delete'],
+			GLOBAL_SCOPE
+		)
 	);
 
 	const envNameById = $derived(environmentNameMap(environments));

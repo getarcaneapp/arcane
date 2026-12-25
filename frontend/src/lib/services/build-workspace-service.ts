@@ -25,7 +25,9 @@ class BuildWorkspaceService extends BaseAPIService {
 
 	async uploadFile(parentPath: string, file: File, environmentId: string): Promise<Workspace> {
 		const uploadId = await uploadService.uploadFile(environmentId, 'build-workspace', file);
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/builds/workspace/upload`, { uploadId, parentPath }));
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/builds/workspace/upload`, { uploadId, parentPath })
+		);
 	}
 
 	async downloadWorkspaceFile(relativePath: string, environmentId: string): Promise<void> {

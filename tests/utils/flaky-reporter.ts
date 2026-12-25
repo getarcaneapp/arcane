@@ -21,9 +21,7 @@ export default class FlakyReporter implements Reporter {
 	onTestRunEnd() {
 		if (this.flaky.length === 0) return;
 		const details = this.flaky
-			.map(({ name, errors }) =>
-				errors.length > 0 ? `${name}\n${errors.map((e) => `  ${e}`).join('\n')}` : name
-			)
+			.map(({ name, errors }) => (errors.length > 0 ? `${name}\n${errors.map((e) => `  ${e}`).join('\n')}` : name))
 			.join('\n\n');
 		console.error(`Flaky tests passed only after a retry:\n${details}`);
 		process.exitCode = 1;

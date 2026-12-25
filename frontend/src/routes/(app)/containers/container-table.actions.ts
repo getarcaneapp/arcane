@@ -229,7 +229,8 @@ export function createContainerActions({
 			setLoading: (loading) => {
 				isBulkLoading['update'] = loading;
 			},
-			onComplete: () => (canRefreshUpdates() && updateScope === scope() && !tracksActivities ? refreshContainers() : undefined),
+			onComplete: () =>
+				canRefreshUpdates() && updateScope === scope() && !tracksActivities ? refreshContainers() : undefined,
 			clearSelection: () => setSelectedIds([])
 		});
 	}

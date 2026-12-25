@@ -14,7 +14,8 @@
 				info: 'border-info/30 bg-info/8 text-foreground [&>svg]:text-info',
 				'warning-subtle': 'border-warning/20 bg-warning/5 [&>svg]:text-warning',
 				'destructive-subtle': 'border-destructive/20 bg-destructive/5 [&>svg]:text-destructive',
-				'primary-subtle': 'border-primary/20 bg-primary/5 [&>svg]:text-primary dark:border-primary/30 dark:bg-primary/10'
+				'primary-subtle':
+					'border-primary/20 bg-primary/5 [&>svg]:text-primary dark:border-primary/30 dark:bg-primary/10'
 			},
 			size: {
 				default: '',
@@ -60,7 +61,13 @@
 	} = $props();
 </script>
 
-<div bind:this={ref} class={cn(alertVariants({ variant, size }), className)} data-size={size} {...restProps} role="alert">
+<div
+	bind:this={ref}
+	class={cn(alertVariants({ variant, size }), className)}
+	data-size={size}
+	{...restProps}
+	role="alert"
+>
 	{#if Icon}<Icon class="size-4" />{/if}
 	{#if heading}<Title>{heading}</Title>{/if}
 	{#if description}<Description>{description}</Description>{/if}

@@ -117,7 +117,10 @@
 						ctx.addIssue({ code: 'custom', message: m.security_oidc_required_fields(), path: [field] });
 					}
 				}
-				if ((!currentSettings.oidcClientSecret || formData.oidcClearClientSecret) && !formData.oidcClientSecret.trim()) {
+				if (
+					(!currentSettings.oidcClientSecret || formData.oidcClearClientSecret) &&
+					!formData.oidcClientSecret.trim()
+				) {
 					ctx.addIssue({ code: 'custom', message: m.security_oidc_required_fields(), path: ['oidcClientSecret'] });
 				}
 			}
@@ -134,7 +137,10 @@
 						ctx.addIssue({ code: 'custom', message: m.required_when_ldap_is_enabled(), path: [field] });
 					}
 				}
-				if ((!currentSettings.ldapBindPassword || formData.ldapClearBindPassword) && !formData.ldapBindPassword.trim()) {
+				if (
+					(!currentSettings.ldapBindPassword || formData.ldapClearBindPassword) &&
+					!formData.ldapBindPassword.trim()
+				) {
 					ctx.addIssue({ code: 'custom', message: m.required_when_ldap_is_enabled(), path: ['ldapBindPassword'] });
 				}
 			}
@@ -285,7 +291,11 @@
 					{#if isAutoLoginEnabled}
 						{@render autoLoginAlert()}
 					{/if}
-					<GeneralSettings {formInputs} showLocalAuth={!isAutoLoginEnabled} onLocalAuthChange={handleLocalSwitchChange} />
+					<GeneralSettings
+						{formInputs}
+						showLocalAuth={!isAutoLoginEnabled}
+						onLocalAuthChange={handleLocalSwitchChange}
+					/>
 				</fieldset>
 			</Tabs.Content>
 

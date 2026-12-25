@@ -52,7 +52,11 @@
 					{@render resourceCell(m.events_resource_id_label(), event.resourceId, m.events_copy_resource_id_title())}
 				{/if}
 				{#if event.resourceName}
-					{@render resourceCell(m.events_resource_name_label(), event.resourceName, m.events_copy_resource_name_title())}
+					{@render resourceCell(
+						m.events_resource_name_label(),
+						event.resourceName,
+						m.events_copy_resource_name_title()
+					)}
 				{/if}
 			</div>
 		{/if}

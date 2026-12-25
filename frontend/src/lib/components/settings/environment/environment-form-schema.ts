@@ -153,7 +153,11 @@ export function requireTrivyServerUrl(
 type DiskThresholds = { dashboardDiskWarningPercent?: number | null; dashboardDiskCriticalPercent?: number | null };
 
 /** An unchanged mixed field is null in `data`, so each environment keeps its saved value for it. */
-export function requireDiskCriticalAboveWarning(data: DiskThresholds, saved: DiskThresholds[], ctx: z.RefinementCtx): void {
+export function requireDiskCriticalAboveWarning(
+	data: DiskThresholds,
+	saved: DiskThresholds[],
+	ctx: z.RefinementCtx
+): void {
 	if (data.dashboardDiskWarningPercent == null && data.dashboardDiskCriticalPercent == null) return;
 	const inverted = saved.some((values) => {
 		const warning = data.dashboardDiskWarningPercent ?? values.dashboardDiskWarningPercent ?? 0;

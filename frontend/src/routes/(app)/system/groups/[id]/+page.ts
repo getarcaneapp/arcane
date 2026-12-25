@@ -1,6 +1,11 @@
 import { error, redirect } from '@sveltejs/kit';
 
-import { groupDetailQuery, groupIdpMappingsQuery, groupMembersQuery, groupRoleAssignmentsQuery } from '#lib/query/groups.js';
+import {
+	groupDetailQuery,
+	groupIdpMappingsQuery,
+	groupMembersQuery,
+	groupRoleAssignmentsQuery
+} from '#lib/query/groups.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import { userIsGlobalAdmin } from '#lib/utils/auth.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

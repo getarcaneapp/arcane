@@ -16,6 +16,7 @@ export function confirmProjectRedeploy(run: (policy: DeployPullPolicy) => Promis
 			label: m.common_redeploy(),
 			action: (checkboxStates) => run(checkboxStates['pullLatest'] === true ? 'always' : pullPolicy)
 		},
-		checkboxes: pullPolicy === 'always' ? undefined : [{ id: 'pullLatest', label: m.pull_latest_images_this_redeploy() }]
+		checkboxes:
+			pullPolicy === 'always' ? undefined : [{ id: 'pullLatest', label: m.pull_latest_images_this_redeploy() }]
 	});
 }

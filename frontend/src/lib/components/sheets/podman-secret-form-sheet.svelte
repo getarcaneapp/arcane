@@ -47,7 +47,9 @@
 	const environmentId = $derived(
 		existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'podman-secrets:create', environments)
 	);
-	const canManage = $derived(hasPermission(existing ? 'podman-secrets:update' : 'podman-secrets:create', environmentId));
+	const canManage = $derived(
+		hasPermission(existing ? 'podman-secrets:update' : 'podman-secrets:create', environmentId)
+	);
 	const valueLabel = $derived(existing ? m.podman_secrets_new_value_label() : m.value());
 
 	const description = $derived(
@@ -90,7 +92,9 @@
 			setLoadingState: (loading) => (submitting = loading),
 			onSuccess: async () => {
 				toast.success(
-					existing ? m.common_update_success({ resource: resourceName }) : m.swarm_secrets_create_success({ name: trimmedName })
+					existing
+						? m.common_update_success({ resource: resourceName })
+						: m.swarm_secrets_create_success({ name: trimmedName })
 				);
 				await onSaved();
 			}

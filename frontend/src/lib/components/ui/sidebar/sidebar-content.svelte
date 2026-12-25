@@ -4,7 +4,12 @@
 	import { cn, type WithElementRef } from '#lib/utils.js';
 	import { trackOverflow } from '#lib/utils/overflow.js';
 
-	let { ref = $bindable(null), class: className, children, ...restProps }: WithElementRef<HTMLAttributes<HTMLElement>> = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		children,
+		...restProps
+	}: WithElementRef<HTMLAttributes<HTMLElement>> = $props();
 
 	let moreBelow = $state(false);
 </script>

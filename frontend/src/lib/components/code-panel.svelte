@@ -142,7 +142,9 @@
 			action="base"
 			tone={showMarkdownPreview ? 'outline-primary' : 'ghost'}
 			size="icon"
-			class={variant === 'plain' ? 'size-6 pointer-coarse:min-h-touch-target pointer-coarse:min-w-touch-target' : undefined}
+			class={
+				variant === 'plain' ? 'size-6 pointer-coarse:min-h-touch-target pointer-coarse:min-w-touch-target' : undefined
+			}
 			showLabel={false}
 			icon={EyeOnIcon}
 			customLabel={m.preview()}
@@ -224,7 +226,10 @@
 {/snippet}
 
 {#if variant === 'plain'}
-	<div class="relative z-(--arcane-z-content) flex min-h-0 {effectiveAutoHeight ? '' : 'flex-1'} flex-col" data-open={open}>
+	<div
+		class="relative z-(--arcane-z-content) flex min-h-0 {effectiveAutoHeight ? '' : 'flex-1'} flex-col"
+		data-open={open}
+	>
 		{#if isMarkdown && !statusHost}
 			<div class="flex shrink-0 justify-end px-2 pb-1">
 				{@render markdownViewToggle()}
@@ -252,7 +257,11 @@
 				</div>
 			</Card.Action>
 		</Card.Header>
-		<div class="relative z-(--arcane-z-content) flex min-h-0 {effectiveAutoHeight ? '' : 'flex-1'} flex-col overflow-visible">
+		<div
+			class="relative z-(--arcane-z-content) flex min-h-0 {effectiveAutoHeight
+				? ''
+				: 'flex-1'} flex-col overflow-visible"
+		>
 			{@render panelBody()}
 		</div>
 	</Card.Root>

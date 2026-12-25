@@ -54,7 +54,11 @@ export const composeTreeSplitProps = {
 } as const;
 
 // Tab keys are fixed names (compose, env, ...) or `file:<relativePath>`.
-export function composeWorkspaceTabs(keys: string[], fixedNames: Record<string, string>, fixedIconClass: Record<string, string>) {
+export function composeWorkspaceTabs(
+	keys: string[],
+	fixedNames: Record<string, string>,
+	fixedIconClass: Record<string, string>
+) {
 	return keys.map((key) => ({
 		key,
 		label: fixedNames[key] ?? workspaceFileBasename(key.slice(5)),
@@ -83,7 +87,9 @@ export function composeMayRenameManagedVolumes(content: string): boolean {
 			if (external === true || (typeof external === 'object' && external !== null)) return false;
 			if (typeof external === 'string' && external.trim().toLowerCase() === 'true') return false;
 			const name = volume['name'];
-			return typeof name !== 'string' || !name.trim() || /(?:^|[^$])(?:\$\$)*\$(?:[A-Za-z_][A-Za-z0-9_]*|\{)/.test(name);
+			return (
+				typeof name !== 'string' || !name.trim() || /(?:^|[^$])(?:\$\$)*\$(?:[A-Za-z_][A-Za-z0-9_]*|\{)/.test(name)
+			);
 		});
 	} catch {
 		return false;
@@ -281,7 +287,10 @@ export function createComposeTemplateDialogFlow({
 	hasEditorErrors
 }: CreateComposeTemplateDialogFlowOptions) {
 	return {
-		composeHandlers: createComposeFieldHandlers(createComposeFieldAccessors(getInputs, setInputValue), closeTemplateDialog),
+		composeHandlers: createComposeFieldHandlers(
+			createComposeFieldAccessors(getInputs, setInputValue),
+			closeTemplateDialog
+		),
 		handleCreateTemplate: () => createComposeTemplateWithValidation({ validate, setLoading, hasEditorErrors })
 	};
 }

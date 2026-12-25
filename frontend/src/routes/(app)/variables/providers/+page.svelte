@@ -21,7 +21,9 @@
 	import ProviderTable from '../components/provider-table.svelte';
 	import { refreshProvider, reportSyncResults } from '../provider-sync.js';
 
-	type ProviderFormPayload = { mode: 'create'; provider: ProviderInput } | { mode: 'edit'; id: string; provider: ProviderUpdate };
+	type ProviderFormPayload =
+		| { mode: 'create'; provider: ProviderInput }
+		| { mode: 'edit'; id: string; provider: ProviderUpdate };
 
 	let { data } = $props();
 

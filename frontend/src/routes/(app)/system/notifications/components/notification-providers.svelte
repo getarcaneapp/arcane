@@ -83,7 +83,9 @@
 
 	async function loadSettings() {
 		loadError = null;
-		const result = await tryCatch(queryClient.fetchQuery({ ...notificationSettingsQuery(), staleTime: 0, retry: false }));
+		const result = await tryCatch(
+			queryClient.fetchQuery({ ...notificationSettingsQuery(), staleTime: 0, retry: false })
+		);
 		if (result.error !== null) {
 			loadError = extractApiErrorMessage(result.error);
 			return;
@@ -175,14 +177,26 @@
 	}
 </script>
 
-<Tabs.Root bind:value={providerTab} orientation="vertical" class="flex w-full min-w-0 flex-col gap-6 xl:flex-row xl:items-start">
+<Tabs.Root
+	bind:value={providerTab}
+	orientation="vertical"
+	class="flex w-full min-w-0 flex-col gap-6 xl:flex-row xl:items-start"
+>
 	<SettingsSidebar label={m.notifications_title()}>
 		<Tabs.List class="contents" aria-label={m.notifications_title()}>
-			<Tabs.Trigger value="general" class={sidebarItem} aria-current={providerTab === 'general' ? 'location' : undefined}>
+			<Tabs.Trigger
+				value="general"
+				class={sidebarItem}
+				aria-current={providerTab === 'general' ? 'location' : undefined}
+			>
 				<span class="text-sm font-semibold">{m.common_general()}</span>
 			</Tabs.Trigger>
 			{#each NOTIFICATION_PROVIDER_KEYS as provider (provider)}
-				<Tabs.Trigger value={provider} class={sidebarItem} aria-current={providerTab === provider ? 'location' : undefined}>
+				<Tabs.Trigger
+					value={provider}
+					class={sidebarItem}
+					aria-current={providerTab === provider ? 'location' : undefined}
+				>
 					<span class="text-sm font-semibold">{getNotificationProviderDefinition(provider).label()}</span>
 					{#if isLoaded && providerValues[provider].enabled}
 						<span class="text-xs text-muted-foreground">
@@ -214,7 +228,9 @@
 							{disabled}
 							{isTesting}
 							hasExistingCredentials={
-								provider === 'matrix' ? hasSavedCredential(savedSettings.matrix, 'password') : savedSettings[provider] !== null
+								provider === 'matrix'
+									? hasSavedCredential(savedSettings.matrix, 'password')
+									: savedSettings[provider] !== null
 							}
 							hasExistingPassword={hasSavedCredential(savedSettings[provider], 'password')}
 							hasExistingToken={provider === 'signal' && hasSavedCredential(savedSettings.signal, 'token')}
@@ -227,11 +243,19 @@
 	</div>
 </Tabs.Root>
 
-<ResponsiveDialog.Root bind:open={showUnsavedDialog} title={m.notifications_unsaved_changes_title()} contentClass="sm:max-w-lg">
+<ResponsiveDialog.Root
+	bind:open={showUnsavedDialog}
+	title={m.notifications_unsaved_changes_title()}
+	contentClass="sm:max-w-lg"
+>
 	<Dialog.Description>{m.notifications_unsaved_changes_description()}</Dialog.Description>
 
 	{#snippet footer()}
 		<ArcaneButton action="cancel" onclick={() => (showUnsavedDialog = false)} />
-		<ArcaneButton action="confirm" onclick={handleSaveAndTest} customLabel={m.notifications_unsaved_changes_save_and_test()} />
+		<ArcaneButton
+			action="confirm"
+			onclick={handleSaveAndTest}
+			customLabel={m.notifications_unsaved_changes_save_and_test()}
+		/>
 	{/snippet}
 </ResponsiveDialog.Root>

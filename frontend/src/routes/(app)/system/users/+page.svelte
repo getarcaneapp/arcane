@@ -62,7 +62,10 @@
 	const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 	// Global assignments sort first because their environment name is empty.
-	function compareAssignments(a: { roleId: string; environmentId?: string }, b: { roleId: string; environmentId?: string }) {
+	function compareAssignments(
+		a: { roleId: string; environmentId?: string },
+		b: { roleId: string; environmentId?: string }
+	) {
 		const envName = (id?: string) => (id ? (data.environments.find((e) => e.id === id)?.name ?? id) : '');
 		const roleName = (id: string) => data.roles.find((r) => r.id === id)?.name ?? id;
 		return (
@@ -114,7 +117,9 @@
 
 			// OIDC users submit role assignments only — skip the empty profile PUT.
 			if (Object.keys(profile).length === 0 && isAdmin && roleAssignments) {
-				const assignmentsResult = await tryCatch(roleService.setUserAssignments(userId, { assignments: roleAssignments }));
+				const assignmentsResult = await tryCatch(
+					roleService.setUserAssignments(userId, { assignments: roleAssignments })
+				);
 				await handleApiResultWithCallbacks({
 					result: assignmentsResult,
 					message: m.common_update_failed({ resource: `${m.resource_user()} "${safeUsername}"` }),
@@ -133,7 +138,9 @@
 				setLoadingState: (value) => (isLoading[loading] = value),
 				onSuccess: async () => {
 					if (isAdmin && roleAssignments) {
-						const assignmentsResult = await tryCatch(roleService.setUserAssignments(userId, { assignments: roleAssignments }));
+						const assignmentsResult = await tryCatch(
+							roleService.setUserAssignments(userId, { assignments: roleAssignments })
+						);
 						await handleApiResultWithCallbacks({
 							result: assignmentsResult,
 							message: m.common_update_failed({ resource: `${m.resource_user()} "${safeUsername}"` })
@@ -231,7 +238,11 @@
 
 <SettingsPageLayout title={m.users_title()} description={m.users_subtitle()} pageType="management" {actionButtons}>
 	{#snippet mainContent()}
-		<SettingsSection title={m.settings_section_avatars()} description={m.settings_section_avatars_description()} class="mb-8">
+		<SettingsSection
+			title={m.settings_section_avatars()}
+			description={m.settings_section_avatars_description()}
+			class="mb-8"
+		>
 			<SettingsRow
 				for="enableGravatar"
 				label={m.general_enable_gravatar_label()}

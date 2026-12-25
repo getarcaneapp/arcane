@@ -96,7 +96,10 @@
 										<Table.Cell variant="expander">
 											{#if expandable}
 												<ArrowRightIcon
-													class={cn('size-4 text-muted-foreground transition-transform duration-200', open && 'rotate-90')}
+													class={cn(
+														'size-4 text-muted-foreground transition-transform duration-200',
+														open && 'rotate-90'
+													)}
 													aria-hidden="true"
 												/>
 											{/if}
@@ -112,7 +115,9 @@
 												{/if}
 											</span>
 										</Table.Cell>
-										{#each [t.storedStates, t.pendingAlarms, t.pendingJobs, t.leasedAlarms, t.completedJobs] as value, i (i)}
+										{#each
+											[t.storedStates, t.pendingAlarms, t.pendingJobs, t.leasedAlarms, t.completedJobs] as value, i (i)
+										}
 											<Table.Cell><span class="tabular-nums">{value}</span></Table.Cell>
 										{/each}
 										<Table.Cell>
@@ -154,7 +159,9 @@
 
 {#snippet instanceList(t: ActorTypeInfo)}
 	<section class="space-y-1.5">
-		<h4 class="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{m.common_active()} · {t.activeActors}</h4>
+		<h4 class="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+			{m.common_active()} · {t.activeActors}
+		</h4>
 		<ul class="ml-1 border-l border-border/40">
 			{#each t.instances as instance (instance.actorId)}
 				<li class="flex items-baseline gap-3 py-1 pl-3 text-xs">

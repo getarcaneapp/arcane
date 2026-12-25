@@ -154,12 +154,23 @@
 					stroke-dasharray={tick === 0 ? undefined : '3 3'}
 					class={tick === 0 ? 'text-border' : 'text-border/60'}
 				/>
-				<text x={PAD_LEFT - 6} y={yFor(tick)} dy="0.32em" text-anchor="end" class="fill-muted-foreground text-3xs tabular-nums">
+				<text
+					x={PAD_LEFT - 6}
+					y={yFor(tick)}
+					dy="0.32em"
+					text-anchor="end"
+					class="fill-muted-foreground text-3xs tabular-nums"
+				>
 					{formatValue(tick)}
 				</text>
 			{/each}
 			{#each xTicks as tick, i (tick)}
-				<text x={xFor(tick)} y={height - 4} text-anchor={xTickAnchor(i)} class="fill-muted-foreground text-3xs tabular-nums">
+				<text
+					x={xFor(tick)}
+					y={height - 4}
+					text-anchor={xTickAnchor(i)}
+					class="fill-muted-foreground text-3xs tabular-nums"
+				>
 					{formatAxisTime(tick)}
 				</text>
 			{/each}

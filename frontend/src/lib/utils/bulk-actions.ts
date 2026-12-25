@@ -168,7 +168,10 @@ export type BulkConfirmAndRunOptions<T> = Omit<RunBulkOperationOptions<T>, 'run'
 		checkboxes?: BulkConfirmCheckbox[];
 	};
 
-function rowRunner<T>(options: BulkConfirmRun<T>, checkboxStates: Record<string, boolean>): (key: string) => Promise<T> {
+function rowRunner<T>(
+	options: BulkConfirmRun<T>,
+	checkboxStates: Record<string, boolean>
+): (key: string) => Promise<T> {
 	if ('runInEnvironment' in options) {
 		return (key) => {
 			const { id, environmentId } = parseEnvironmentRowKey(key);
@@ -189,7 +192,8 @@ export function bulkRemoveOptions(ids: string[], resource: string) {
 		destructive: true,
 		messages: {
 			success: (count: number) => m.common_delete_success({ resource: `${count} ${resource}(s)` }),
-			partial: (_success: number, _total: number, failed: number) => m.common_delete_failed({ resource: `${failed} items` }),
+			partial: (_success: number, _total: number, failed: number) =>
+				m.common_delete_failed({ resource: `${failed} items` }),
 			failure: () => m.common_delete_failed({ resource: `${ids.length} items` })
 		},
 		sequential: true

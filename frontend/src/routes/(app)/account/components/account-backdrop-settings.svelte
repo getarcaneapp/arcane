@@ -155,7 +155,12 @@
 	{#snippet helpText()}
 		{#if selectedPreset}
 			{m.photo_by()}
-			<a href={selectedPreset.photographerUrl} target="_blank" rel="noopener noreferrer" class="underline underline-offset-2">
+			<a
+				href={selectedPreset.photographerUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="underline underline-offset-2"
+			>
 				{selectedPreset.photographer}
 			</a>
 			{m.on_unsplash()}
@@ -166,7 +171,11 @@
 {#if backdropUrl}
 	<SettingsRow label={m.uploaded_background()} description={m.uploaded_background_description({ maxSizeMb })}>
 		<div class="flex flex-wrap items-center gap-3">
-			<img src={backdropUrl} alt={m.uploaded_background()} class="h-13 w-21 rounded-xl border border-border/70 object-cover" />
+			<img
+				src={backdropUrl}
+				alt={m.uploaded_background()}
+				class="h-13 w-21 rounded-xl border border-border/70 object-cover"
+			/>
 			<ArcaneButton
 				action="base"
 				icon={UploadIcon}

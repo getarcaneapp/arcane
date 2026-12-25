@@ -2,7 +2,11 @@
 	import type { Snippet } from 'svelte';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunColumns, backupRunMobileFields, backupManagementBadge } from '#lib/components/arcane-table/backup-columns.js';
+	import {
+		backupRunColumns,
+		backupRunMobileFields,
+		backupManagementBadge
+	} from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupManagementCell from '#lib/components/arcane-table/cells/backup-management-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
@@ -132,7 +136,8 @@
 
 	function deleteRow(row: BackupRow): Promise<unknown> {
 		if (row.resourceType === 'system') return systemBackupService.delete(row.environmentId, row.id, '');
-		if (row.resourceType === 'project') return projectService.deleteBackup(row.resourceId ?? '', row.id, row.environmentId);
+		if (row.resourceType === 'project')
+			return projectService.deleteBackup(row.resourceId ?? '', row.id, row.environmentId);
 		return volumeBackupService.deleteBackup(row.id, row.environmentId);
 	}
 
@@ -216,7 +221,10 @@
 			{const canRestoreAsNew = $derived(hasPermission('projects:create', item.environmentId))}
 			<!-- A deleted project's page is gone, so its retained backups are restored or deleted from here. -->
 			{#if canRestoreAsNew}
-				<DropdownMenu.Item onclick={() => onRestoreProjectAsNew(item)} disabled={unavailable || item.status !== 'succeeded'}>
+				<DropdownMenu.Item
+					onclick={() => onRestoreProjectAsNew(item)}
+					disabled={unavailable || item.status !== 'succeeded'}
+				>
 					<CopyIcon class="size-4" />{m.restore_as_new_project()}
 				</DropdownMenu.Item>
 			{/if}
@@ -243,7 +251,13 @@
 	</RowActionsMenu>
 {/snippet}
 
-{#snippet MobileCard({ item, mobileFieldVisibility }: { item: BackupRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet MobileCard({
+	item,
+	mobileFieldVisibility
+}: {
+	item: BackupRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: BackupIcon, variant: 'blue' }}

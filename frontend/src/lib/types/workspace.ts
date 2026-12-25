@@ -32,7 +32,13 @@ export interface WorkspaceFileContent {
 	readOnlyReason?: WorkspaceReadOnlyReason;
 }
 
-export type WorkspaceFileChangeOperation = 'create_file' | 'create_folder' | 'update_file' | 'rename' | 'move' | 'delete';
+export type WorkspaceFileChangeOperation =
+	| 'create_file'
+	| 'create_folder'
+	| 'update_file'
+	| 'rename'
+	| 'move'
+	| 'delete';
 
 export interface WorkspaceFileChange {
 	operation: WorkspaceFileChangeOperation;

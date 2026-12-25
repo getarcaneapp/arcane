@@ -13,10 +13,15 @@ export function normalizePermissionSelection(manifest: PermissionsManifest, sele
 	return [...new Set(selected.flatMap((permission) => [permission, ...(requires.get(permission) ?? [])]))];
 }
 
-export function removePermissionSelection(manifest: PermissionsManifest, selected: string[], removed: string[]): string[] {
+export function removePermissionSelection(
+	manifest: PermissionsManifest,
+	selected: string[],
+	removed: string[]
+): string[] {
 	const requires = requiresByPermission(manifest);
 	const removedSet = new Set(removed);
 	return selected.filter(
-		(permission) => !removedSet.has(permission) && !(requires.get(permission) ?? []).some((required) => removedSet.has(required))
+		(permission) =>
+			!removedSet.has(permission) && !(requires.get(permission) ?? []).some((required) => removedSet.has(required))
 	);
 }

@@ -34,7 +34,9 @@
 			toast.success(m.common_create_success({ resource: m.resource_container() }));
 			await queryClient.invalidateQueries({ queryKey: queryKeys.containers.all });
 			if (leaveGuard.allowLeave()) {
-				goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(destination)}`, { containerId: created.id }));
+				goto(
+					resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(destination)}`, { containerId: created.id })
+				);
 			}
 		},
 		onError: (error) => {
@@ -46,7 +48,10 @@
 	function handleSubmit() {
 		const values = form.validate();
 		if (!values) return;
-		createContainerMutation.mutate({ request: toCreateRequest(values, containerForm.rows), destination: environmentId });
+		createContainerMutation.mutate({
+			request: toCreateRequest(values, containerForm.rows),
+			destination: environmentId
+		});
 	}
 </script>
 

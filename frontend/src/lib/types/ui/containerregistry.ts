@@ -1,4 +1,8 @@
-import type { ContainerRegistry, ContainerRegistryRepository, ContainerRegistryRepositoryTag } from '../containerregistry';
+import type {
+	ContainerRegistry,
+	ContainerRegistryRepository,
+	ContainerRegistryRepositoryTag
+} from '../containerregistry';
 import type { CreateRequest, UpdateRequest } from './pagination';
 
 export type ContainerRegistryWritable =

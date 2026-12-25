@@ -19,7 +19,12 @@
 	import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 	import LogRow from './log-row.svelte';
-	import { buildLogDisplayEntries, getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
+	import {
+		buildLogDisplayEntries,
+		getStructuredLog,
+		type LogViewerDisplayEntry,
+		type LogViewerEntry
+	} from './log-viewer.utils';
 
 	interface Props {
 		class?: string;
@@ -70,7 +75,8 @@
 	let lastTimestamp = '';
 	let resumeTimestamp = '';
 	let lastAppend: { from: LogViewerEntry[]; to: LogViewerEntry[]; batch: LogViewerEntry[] } | null = null;
-	let displayCache: { term: string; group: boolean; source: LogViewerEntry[]; result: LogViewerDisplayEntry[] } | null = null;
+	let displayCache: { term: string; group: boolean; source: LogViewerEntry[]; result: LogViewerDisplayEntry[] } | null =
+		null;
 
 	const lineCap = $derived(Math.max(1, maxLines));
 
@@ -93,7 +99,11 @@
 			append.batch.length < logs.length;
 		const batch = reuse ? append.batch : logs;
 		const added = term ? batch.filter((entry) => matchesSearch(entry, term)) : batch;
-		const result = buildLogDisplayEntries(added, { group, firstId: logs[0]?.id ?? 0, previous: reuse ? cache.result : [] });
+		const result = buildLogDisplayEntries(added, {
+			group,
+			firstId: logs[0]?.id ?? 0,
+			previous: reuse ? cache.result : []
+		});
 		displayCache = { term, group, source: logs, result };
 		return result;
 	});
@@ -213,7 +223,9 @@
 				`${logWsBasePath}?follow=true&tail=all&since=${encodeURIComponent(lastTimestamp)}&timestamps=true&format=json&batched=true`
 			);
 		}
-		return buildWebSocketEndpoint(`${logWsBasePath}?follow=true&tail=${tailLines}&timestamps=true&format=json&batched=true`);
+		return buildWebSocketEndpoint(
+			`${logWsBasePath}?follow=true&tail=${tailLines}&timestamps=true&format=json&batched=true`
+		);
 	}
 
 	export async function startLogStream() {
@@ -363,7 +375,13 @@
 		await closePromise;
 	}
 
-	function addLogEntry(logData: { level: string; message: string; timestamp?: string; service?: string; containerId?: string }) {
+	function addLogEntry(logData: {
+		level: string;
+		message: string;
+		timestamp?: string;
+		service?: string;
+		containerId?: string;
+	}) {
 		const entry: LogViewerEntry = {
 			id: seq++,
 			timestamp: logData.timestamp || nowInstantString(),

@@ -15,11 +15,17 @@ import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
 
-export function podmanPodListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function podmanPodListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.podman.pods(scope, requestOptions),
 		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) => podmanService.getPods(id, request, config))
+			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
+				podmanService.getPods(id, request, config)
+			)
 	});
 }
 
@@ -67,7 +73,11 @@ export function podmanStatusQuery(environments: EnvironmentRef[]) {
 	return queryOptions({
 		queryKey: queryKeys.podman.status(environments.map((env) => env.id).join(',')),
 		queryFn: () =>
-			sumAcrossEnvironments(environments, (scope, config) => podmanService.getStatus(scope, config), EMPTY_PODMAN_STATUS)
+			sumAcrossEnvironments(
+				environments,
+				(scope, config) => podmanService.getStatus(scope, config),
+				EMPTY_PODMAN_STATUS
+			)
 	});
 }
 
@@ -125,7 +135,9 @@ export function quadletResourcesQuery(environmentId: string) {
 				hasPermission('volumes:list', environmentId)
 					? client.query(volumeListForEnvironmentQuery(environmentId, LIST_ALL))
 					: { data: [] },
-				hasPermission('images:list', environmentId) ? client.query(imageListQuery(environmentId, env, LIST_ALL)) : { data: [] },
+				hasPermission('images:list', environmentId)
+					? client.query(imageListQuery(environmentId, env, LIST_ALL))
+					: { data: [] },
 				hasPermission('podman-secrets:list', environmentId)
 					? client.query(podmanSecretListQuery(environmentId, env, LIST_ALL))
 					: { data: [] },
@@ -154,7 +166,9 @@ export function podmanKubeGenerateSourcesQuery(environmentId: string) {
 			const canListContainers = hasPermission('containers:list', environmentId);
 			const canListVolumes = hasPermission('volumes:list', environmentId);
 			const [pods, containers, volumes] = await Promise.all([
-				hasPermission('podman-pods:list', environmentId) ? podmanService.getPods(environmentId, LIST_ALL) : { data: [] },
+				hasPermission('podman-pods:list', environmentId)
+					? podmanService.getPods(environmentId, LIST_ALL)
+					: { data: [] },
 				canListContainers ? containerService.getContainersForEnvironment(environmentId, LIST_ALL) : { data: [] },
 				canListVolumes ? volumeService.getVolumesForEnvironment(environmentId, LIST_ALL) : { data: [] }
 			]);

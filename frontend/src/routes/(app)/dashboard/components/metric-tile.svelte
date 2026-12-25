@@ -46,7 +46,10 @@
 			<div class={cn('relative h-1.5 overflow-hidden rounded-full bg-muted/45', metricColorClass(variant, tone))}>
 				<div class="pointer-events-none absolute inset-0">
 					{#each [25, 50, 75] as tick (tick)}
-						<span class="absolute top-0 left-(--tick) h-full w-px bg-foreground/15 opacity-60" style={`--tick: ${tick}%`}></span>
+						<span
+							class="absolute top-0 left-(--tick) h-full w-px bg-foreground/15 opacity-60"
+							style={`--tick: ${tick}%`}
+						></span>
 					{/each}
 				</div>
 				<div

@@ -2,10 +2,10 @@
 	"name": "arcane-tests",
 	"type": "module",
 	"scripts": {
-		"preinstall": "npx only-allow pnpm",
 		"check": "tsrs --noEmit",
 		"format": "vp fmt",
 		"format:check": "vp fmt --check",
+		"preinstall": "npx only-allow pnpm",
 		"test": "vp test run"
 	},
 	"devDependencies": {

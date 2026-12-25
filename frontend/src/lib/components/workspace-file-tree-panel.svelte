@@ -223,7 +223,10 @@
 		};
 	}
 
-	function openCreateDialog(mode: Extract<DialogMode, 'create_file' | 'create_folder'>, parentPath = selectedParentPath) {
+	function openCreateDialog(
+		mode: Extract<DialogMode, 'create_file' | 'create_folder'>,
+		parentPath = selectedParentPath
+	) {
 		if (disabled) return;
 		dialogMode = mode;
 		dialogName = '';
@@ -313,7 +316,11 @@
 			let reason: string | undefined;
 			if (candidate.relativePath === currentParentPath) {
 				reason = m.workspace_move_current_location();
-			} else if (entry.isDirectory && candidate.relativePath && workspaceFilePathMatches(candidate.relativePath, relativePath)) {
+			} else if (
+				entry.isDirectory &&
+				candidate.relativePath &&
+				workspaceFilePathMatches(candidate.relativePath, relativePath)
+			) {
 				reason = m.workspace_move_descendant_blocked();
 			} else if (hasExistingPath(targetPath)) {
 				reason = m.workspace_move_duplicate_destination();
@@ -457,7 +464,9 @@
 			return;
 		}
 		const rawNames = multipleUploads ? uploadFiles.map((file) => file.name) : [dialogName];
-		const results = rawNames.map((rawName) => validateDialogEntryName(rawName, dialogDestinationPath, '', allowUploadOverwrite));
+		const results = rawNames.map((rawName) =>
+			validateDialogEntryName(rawName, dialogDestinationPath, '', allowUploadOverwrite)
+		);
 		const firstError = results.find((result) => result.error)?.error;
 		if (firstError) {
 			dialogError = firstError;
@@ -920,7 +929,9 @@
 			<Input
 				id="workspace-file-name"
 				bind:value={dialogName}
-				placeholder={dialogMode === 'create_folder' ? m.workspace_folder_name_placeholder() : m.workspace_file_name_placeholder()}
+				placeholder={
+					dialogMode === 'create_folder' ? m.workspace_folder_name_placeholder() : m.workspace_file_name_placeholder()
+				}
 				aria-invalid={!!dialogError}
 			/>
 		</div>
@@ -928,7 +939,12 @@
 {/snippet}
 
 {#snippet workspaceDialog()}
-	<ResponsiveDialog.Root bind:open={dialogOpen} title={dialogTitle} description={dialogDescription} contentClass="sm:max-w-2xl">
+	<ResponsiveDialog.Root
+		bind:open={dialogOpen}
+		title={dialogTitle}
+		description={dialogDescription}
+		contentClass="sm:max-w-2xl"
+	>
 		<form
 			id={dialogFormId}
 			class="flex flex-col gap-4 pb-1"

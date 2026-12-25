@@ -1,5 +1,6 @@
 import { expect } from 'playwright/test';
 import { expect as vitestExpect, test } from 'vite-plus/test';
+
 import { buildCLI, createCLIConfig, runCLI, runCLIJSON, type CLIConfig } from '../utils/cli.util';
 import { createMockOidcIssuer } from '../utils/oidc.util';
 import { createTestApiKeys, deleteTestApiKeys } from '../utils/playwright.util';
@@ -77,9 +78,7 @@ async function arcaneAPI<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 	const response = await fetch(new URL(path, baseURL), { ...init, headers });
 	if (!response.ok) {
-		throw new Error(
-			`${init.method ?? 'GET'} ${path} failed: ${response.status} ${await response.text()}`
-		);
+		throw new Error(`${init.method ?? 'GET'} ${path} failed: ${response.status} ${await response.text()}`);
 	}
 
 	return (await response.json()) as T;
@@ -188,9 +187,7 @@ const readOnlyJsonCommands: JsonReadOnlyCommand[] = [
 		name: 'jobs schedules get',
 		args: ['jobs', 'schedules', 'get', '--json'],
 		expectation: (value) => {
-			expect(value).toEqual(
-				expect.objectContaining({ environmentHealthInterval: expect.any(String) })
-			);
+			expect(value).toEqual(expect.objectContaining({ environmentHealthInterval: expect.any(String) }));
 		}
 	},
 	{
@@ -430,19 +427,16 @@ test.describe('arcane-cli e2e', () => {
 			const viewerRole = roles.data.find((role) => role.id === 'role_viewer');
 			expect(viewerRole).toBeTruthy();
 
-			const created = await arcaneAPI<PlaywrightFederatedCredentialResponse>(
-				'/api/playwright/federated',
-				{
-					method: 'POST',
-					body: JSON.stringify({
-						issuerUrl: issuer.issuerURL,
-						audiences: [audience],
-						subject,
-						roleId: viewerRole!.id,
-						tokenTtlSeconds: 600
-					})
-				}
-			);
+			const created = await arcaneAPI<PlaywrightFederatedCredentialResponse>('/api/playwright/federated', {
+				method: 'POST',
+				body: JSON.stringify({
+					issuerUrl: issuer.issuerURL,
+					audiences: [audience],
+					subject,
+					roleId: viewerRole!.id,
+					tokenTtlSeconds: 600
+				})
+			});
 			credentialID = created.credential.id;
 
 			const now = Math.floor(Date.now() / 1000);
@@ -500,19 +494,13 @@ test.describe('arcane-cli e2e', () => {
 
 	test('agents list and get return local agent JSON', async () => {
 		await withConfig(async (config) => {
-			const environments = await runCLIJSON<PaginatedResponse<{ id: string; name: string }>>(
-				config.configPath,
-				['agents', 'list']
-			);
-			expect(environments.data).toEqual(
-				expect.arrayContaining([expect.objectContaining({ id: '0' })])
-			);
-
-			const local = await runCLIJSON<{ id: string; name: string }>(config.configPath, [
+			const environments = await runCLIJSON<PaginatedResponse<{ id: string; name: string }>>(config.configPath, [
 				'agents',
-				'get',
-				'0'
+				'list'
 			]);
+			expect(environments.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: '0' })]));
+
+			const local = await runCLIJSON<{ id: string; name: string }>(config.configPath, ['agents', 'get', '0']);
 			expect(local.id).toBe('0');
 			expect(local.name).toBeTruthy();
 		});
@@ -520,10 +508,12 @@ test.describe('arcane-cli e2e', () => {
 
 	test('containers list without --agent reads every agent', async () => {
 		await withConfig(async (config) => {
-			const containers = await runCLIJSON<PaginatedResponse<{ id: string; name?: string }>>(
-				config.configPath,
-				['containers', 'list', '--limit', '5']
-			);
+			const containers = await runCLIJSON<PaginatedResponse<{ id: string; name?: string }>>(config.configPath, [
+				'containers',
+				'list',
+				'--limit',
+				'5'
+			]);
 
 			expect(Array.isArray(containers.data)).toBe(true);
 			expect(containers.data.length).toBeLessThanOrEqual(5);
@@ -536,11 +526,7 @@ test.describe('arcane-cli e2e', () => {
 	for (const command of readOnlyJsonCommands) {
 		test(`${command.name} returns JSON`, async () => {
 			await withConfig(async (config) => {
-				const result = await runCommandJSON<unknown>(config.configPath, [
-					'--agent',
-					'0',
-					...command.args
-				]);
+				const result = await runCommandJSON<unknown>(config.configPath, ['--agent', '0', ...command.args]);
 				command.expectation(result);
 			});
 		});
@@ -607,15 +593,11 @@ test.describe('arcane-cli e2e', () => {
 				created = undefined;
 			} finally {
 				if (created) {
-					await runCLIJSON(config.configPath, [
-						'--yes',
-						'admin',
-						'api-keys',
-						'delete',
-						created.id
-					]).catch((error: unknown) => {
-						vitestExpect.soft(false, `Remove CLI test key: ${String(error)}`).toBe(true);
-					});
+					await runCLIJSON(config.configPath, ['--yes', 'admin', 'api-keys', 'delete', created.id]).catch(
+						(error: unknown) => {
+							vitestExpect.soft(false, `Remove CLI test key: ${String(error)}`).toBe(true);
+						}
+					);
 				}
 			}
 		});

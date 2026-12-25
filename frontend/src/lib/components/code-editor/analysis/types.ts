@@ -18,7 +18,13 @@ export type CodeValidationMode = 'compose' | 'env' | 'quadlet' | 'none';
 export type SchemaStatus = 'ready' | 'cached' | 'unavailable';
 
 export type EditorContext = {
-	quadlet?: { type: string; analysis: AnalysisResult; version: string; files: string[]; resources: Record<string, string[]> };
+	quadlet?: {
+		type: string;
+		analysis: AnalysisResult;
+		version: string;
+		files: string[];
+		resources: Record<string, string[]>;
+	};
 	envContent?: string;
 	composeContents?: string[];
 	globalVariables?: Record<string, string>;

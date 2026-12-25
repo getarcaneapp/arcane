@@ -16,7 +16,17 @@
 		testId?: string;
 	}
 
-	let { icon, label, value, detail, history, tone = 'cpu', loading = false, disabled = false, testId }: Props = $props();
+	let {
+		icon,
+		label,
+		value,
+		detail,
+		history,
+		tone = 'cpu',
+		loading = false,
+		disabled = false,
+		testId
+	}: Props = $props();
 
 	const barColorClass = $derived(tone === 'cpu' ? 'bg-sky/75' : 'bg-success/75');
 	const iconColorClass = $derived(tone === 'cpu' ? 'text-sky' : 'text-success');
@@ -40,7 +50,12 @@
 				{#if loading}
 					<Skeleton class="mt-1 h-5 w-20" />
 				{:else}
-					<div class={cn('truncate text-sm font-semibold tabular-nums', disabled ? 'text-muted-foreground' : 'text-foreground')}>
+					<div
+						class={cn(
+							'truncate text-sm font-semibold tabular-nums',
+							disabled ? 'text-muted-foreground' : 'text-foreground'
+						)}
+					>
 						{value}
 					</div>
 				{/if}
@@ -57,7 +72,9 @@
 	{#if loading}
 		<Skeleton class="h-8 w-full" />
 	{:else}
-		<div class="flex h-8 items-end gap-0.75 overflow-hidden rounded-md border border-border/60 bg-background/60 px-1.5 py-1">
+		<div
+			class="flex h-8 items-end gap-0.75 overflow-hidden rounded-md border border-border/60 bg-background/60 px-1.5 py-1"
+		>
 			{#each history as sample, index (`${tone}-${index}`)}
 				<ArcaneTooltip.Root>
 					<ArcaneTooltip.Trigger class="flex h-full min-w-0 flex-1 items-end self-stretch">

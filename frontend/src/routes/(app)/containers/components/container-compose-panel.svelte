@@ -78,6 +78,8 @@
 		language="yaml"
 		bind:value={composeContent}
 		readOnly={gitOwnsFiles}
-		fileId="container-compose-{project.id}{includeFile ? `-${includeFile.relativePath.replace(/[^a-zA-Z0-9_-]/g, '-')}` : ''}"
+		fileId="container-compose-{project.id}{includeFile
+			? `-${includeFile.relativePath.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+			: ''}"
 	/>
 </ComposeEditorWrapper>

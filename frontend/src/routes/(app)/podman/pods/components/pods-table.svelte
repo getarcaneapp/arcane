@@ -70,7 +70,9 @@
 {#snippet NameCell({ item }: { item: PodRow })}
 	<a
 		class="font-medium hover:underline"
-		href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
+		href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, {
+			id: encodeURIComponent(item.id)
+		})}
 	>
 		{item.name}
 	</a>
@@ -92,7 +94,13 @@
 	{formatDateTimeShort(item.created)}
 {/snippet}
 
-{#snippet PodMobileCard({ item, mobileFieldVisibility }: { item: PodRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet PodMobileCard({
+	item,
+	mobileFieldVisibility
+}: {
+	item: PodRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: ContainersIcon, variant: podmanStateVariant(item.status) === 'green' ? 'emerald' : 'gray' }}
@@ -123,7 +131,9 @@
 		}
 		rowActions={RowActions}
 		href={() =>
-			resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })
+			resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, {
+				id: encodeURIComponent(item.id)
+			})
 		}
 	/>
 {/snippet}
@@ -133,7 +143,9 @@
 		<DropdownMenu.Item
 			onclick={() =>
 				goto(
-					resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })
+					resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, {
+						id: encodeURIComponent(item.id)
+					})
 				)
 			}
 		>

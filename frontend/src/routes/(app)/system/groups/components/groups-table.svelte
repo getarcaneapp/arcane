@@ -57,7 +57,8 @@
 			run: (groupId) => groupService.delete(groupId),
 			messages: {
 				success: (count) => m.common_bulk_delete_success({ count, resource: m.groups() }),
-				partial: (success, total, failed) => m.common_bulk_delete_partial({ success, total, failed, resource: m.groups() }),
+				partial: (success, total, failed) =>
+					m.common_bulk_delete_partial({ success, total, failed, resource: m.groups() }),
 				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.groups() })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
@@ -143,12 +144,20 @@
 	<span class="tabular-nums">{m.role_assignments_count({ count: item.roleAssignmentCount })}</span>
 {/snippet}
 
-{#snippet GroupMobileCardSnippet({ item, mobileFieldVisibility }: { item: Group; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet GroupMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: Group;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: UsersIcon, variant: 'blue' }}
 		title={(item: Group) => item.name}
-		subtitle={(item: Group) => ((mobileFieldVisibility['description'] ?? true) && item.description ? item.description : null)}
+		subtitle={(item: Group) =>
+			(mobileFieldVisibility['description'] ?? true) && item.description ? item.description : null
+		}
 		fields={[
 			{
 				label: m.group_members(),

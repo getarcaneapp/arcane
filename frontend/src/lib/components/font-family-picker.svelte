@@ -77,7 +77,9 @@
 		loadingFonts = true;
 		try {
 			const fonts = (await (window as LocalFontWindow).queryLocalFonts?.()) ?? [];
-			installedFonts = [...new Set(fonts.map((font) => font.family))].filter(isValidFontName).sort((a, b) => a.localeCompare(b));
+			installedFonts = [...new Set(fonts.map((font) => font.family))]
+				.filter(isValidFontName)
+				.sort((a, b) => a.localeCompare(b));
 		} catch (error) {
 			toast.error(m.installed_fonts_unavailable(), { description: error instanceof Error ? error.message : undefined });
 		} finally {

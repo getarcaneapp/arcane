@@ -85,7 +85,8 @@ export class DashboardLiveStats {
 			next.size === previous.size &&
 			[...next].every(
 				([environmentId, pressure]) =>
-					previous.get(environmentId)?.percent === pressure.percent && previous.get(environmentId)?.detail === pressure.detail
+					previous.get(environmentId)?.percent === pressure.percent &&
+					previous.get(environmentId)?.detail === pressure.detail
 			);
 		if (unchanged) return previous;
 		this.#diskPressure = next;
@@ -175,7 +176,13 @@ export class DashboardLiveStats {
 					const { networkRxBytes: rx, networkTxBytes: tx } = stats;
 					const previousRx = previous?.networkRxBytes;
 					const previousTx = previous?.networkTxBytes;
-					if (seconds > 0 && rx !== undefined && tx !== undefined && previousRx !== undefined && previousTx !== undefined) {
+					if (
+						seconds > 0 &&
+						rx !== undefined &&
+						tx !== undefined &&
+						previousRx !== undefined &&
+						previousTx !== undefined
+					) {
 						liveStatsState.networkRate = {
 							rx: Math.max(0, (rx - previousRx) / seconds),
 							tx: Math.max(0, (tx - previousTx) / seconds)
