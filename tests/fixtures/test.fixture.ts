@@ -102,6 +102,11 @@ export const test = base.extend<TestFixtures>({
 			...inject('contextOptions')
 		});
 		context.setDefaultTimeout(15_000);
+		await context.addInitScript(() => {
+			const styles = new CSSStyleSheet();
+			styles.replaceSync('*, ::before, ::after, ::backdrop { backdrop-filter: none !important; }');
+			document.adoptedStyleSheets.push(styles);
+		});
 		const traceEnabled = (task.result?.retryCount ?? 0) > 0 || process.env.E2E_TRACE === '1';
 		if (traceEnabled) {
 			await context.tracing.start({ screenshots: true, snapshots: true });
