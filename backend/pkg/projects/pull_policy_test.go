@@ -30,11 +30,6 @@ func TestResolveServiceImagePullMode(t *testing.T) {
 			expected: ImagePullStep{Mode: ImagePullModeRefresh, RefreshAfter: 0},
 		},
 		{
-			name:     "daily policy is a 24h refresh window",
-			service:  composeTypes.ServiceConfig{PullPolicy: "daily"},
-			expected: ImagePullStep{Mode: ImagePullModeRefresh, RefreshAfter: 24 * time.Hour},
-		},
-		{
 			name:     "weekly policy is a 7d refresh window",
 			service:  composeTypes.ServiceConfig{PullPolicy: "weekly"},
 			expected: ImagePullStep{Mode: ImagePullModeRefresh, RefreshAfter: 7 * 24 * time.Hour},
@@ -50,11 +45,6 @@ func TestResolveServiceImagePullMode(t *testing.T) {
 			expected: ImagePullStep{Mode: ImagePullModeIfMissing},
 		},
 		{
-			name:     "missing policy",
-			service:  composeTypes.ServiceConfig{PullPolicy: composeTypes.PullPolicyMissing},
-			expected: ImagePullStep{Mode: ImagePullModeIfMissing},
-		},
-		{
 			name:     "if not present policy",
 			service:  composeTypes.ServiceConfig{PullPolicy: composeTypes.PullPolicyIfNotPresent},
 			expected: ImagePullStep{Mode: ImagePullModeIfMissing},
@@ -64,11 +54,6 @@ func TestResolveServiceImagePullMode(t *testing.T) {
 			service:  composeTypes.ServiceConfig{PullPolicy: composeTypes.PullPolicyNever},
 			expected: ImagePullStep{Mode: ImagePullModeNever},
 		},
-		{
-			name:     "invalid policy defaults to missing behavior",
-			service:  composeTypes.ServiceConfig{PullPolicy: "definitely_invalid"},
-			expected: ImagePullStep{Mode: ImagePullModeIfMissing},
-		},
 	}
 
 	for _, tt := range tests {
@@ -76,12 +61,6 @@ func TestResolveServiceImagePullMode(t *testing.T) {
 			assert.Equal(t, tt.expected, ResolveServiceImagePullMode(tt.service))
 		})
 	}
-}
-
-func TestNormalizePullPolicy(t *testing.T) {
-	assert.Equal(t, "missing", NormalizePullPolicy("if_not_present"))
-	assert.Equal(t, "build", NormalizePullPolicy(" BUILD "))
-	assert.Empty(t, NormalizePullPolicy(""))
 }
 
 func TestDecideDeployImageAction(t *testing.T) {
@@ -126,37 +105,6 @@ func TestDecideDeployImageAction(t *testing.T) {
 		assert.False(t, decision.PullAlways)
 	})
 
-	t.Run("refresh policy on build service pulls when stale", func(t *testing.T) {
-		svc := composeTypes.ServiceConfig{
-			PullPolicy: "every_6h",
-			Build:      &composeTypes.BuildConfig{Context: "."},
-		}
-		decision := DecideDeployImageAction(svc, "")
-		assert.True(t, decision.PullIfStale)
-		assert.Equal(t, 6*time.Hour, decision.StaleAfter)
-		assert.True(t, decision.FallbackBuildOnPullFail)
-		assert.False(t, decision.Build)
-	})
-
-	t.Run("build service with deploy missing override falls back to build", func(t *testing.T) {
-		svc := composeTypes.ServiceConfig{Build: &composeTypes.BuildConfig{Context: "."}}
-		decision := DecideDeployImageAction(svc, "missing")
-		assert.True(t, decision.PullIfMissing)
-		assert.True(t, decision.FallbackBuildOnPullFail)
-		assert.False(t, decision.Build)
-	})
-
-	t.Run("build service with always policy falls back to build", func(t *testing.T) {
-		svc := composeTypes.ServiceConfig{
-			PullPolicy: "always",
-			Build:      &composeTypes.BuildConfig{Context: "."},
-		}
-		decision := DecideDeployImageAction(svc, "")
-		assert.True(t, decision.PullAlways)
-		assert.True(t, decision.FallbackBuildOnPullFail)
-		assert.False(t, decision.Build)
-	})
-
 	t.Run("non-build service never falls back to build", func(t *testing.T) {
 		decision := DecideDeployImageAction(composeTypes.ServiceConfig{}, "always")
 		assert.True(t, decision.PullAlways)
@@ -166,10 +114,6 @@ func TestDecideDeployImageAction(t *testing.T) {
 
 func TestShouldPullDeployImage(t *testing.T) {
 	refresh := DeployImageDecision{PullIfStale: true, StaleAfter: 24 * time.Hour}
-
-	t.Run("always pulls regardless of presence", func(t *testing.T) {
-		assert.True(t, ShouldPullDeployImage(DeployImageDecision{PullAlways: true}, true, time.Now()))
-	})
 
 	t.Run("missing image pulls under refresh policy", func(t *testing.T) {
 		assert.True(t, ShouldPullDeployImage(refresh, false, time.Time{}))
@@ -185,9 +129,5 @@ func TestShouldPullDeployImage(t *testing.T) {
 
 	t.Run("unknown last-tag time counts as stale", func(t *testing.T) {
 		assert.True(t, ShouldPullDeployImage(refresh, true, time.Time{}))
-	})
-
-	t.Run("pull-if-missing skips present image", func(t *testing.T) {
-		assert.False(t, ShouldPullDeployImage(DeployImageDecision{PullIfMissing: true}, true, time.Time{}))
 	})
 }

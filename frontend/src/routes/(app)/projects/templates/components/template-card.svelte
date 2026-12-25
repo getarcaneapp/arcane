@@ -8,7 +8,14 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { InspectIcon, FolderOpenIcon, GlobeIcon, TrashIcon, DownloadIcon, MoveToFolderIcon } from '#lib/icons/index.js';
+	import {
+		InspectIcon,
+		FolderOpenIcon,
+		GlobeIcon,
+		TrashIcon,
+		DownloadIcon,
+		MoveToFolderIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Template } from '#lib/types/template.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
@@ -67,7 +74,9 @@
 				</DropdownMenu.Item>
 
 				<IfPermitted perm="projects:create">
-					<DropdownMenu.Item onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}>
+					<DropdownMenu.Item
+						onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}
+					>
 						<MoveToFolderIcon class="size-4" />
 						{m.compose_create_project()}
 					</DropdownMenu.Item>

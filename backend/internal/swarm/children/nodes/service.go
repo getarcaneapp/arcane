@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -169,7 +170,7 @@ func (s *Service) inspectNode(ctx context.Context, environmentID, nodeID string)
 			Data    types.SwarmNode `json:"data"`
 			Success bool            `json:"success"`
 		}
-		remotePath := "/api/agents/0/swarm/nodes/" + nodeID
+		remotePath := "/api/agents/0/swarm/nodes/" + url.PathEscape(nodeID)
 		if err := s.environmentService.ProxyJSONRequest(ctx, environmentID, http.MethodGet, remotePath, nil, &remote); err != nil {
 			return nil, fmt.Errorf("failed to inspect remote swarm node: %w", err)
 		}

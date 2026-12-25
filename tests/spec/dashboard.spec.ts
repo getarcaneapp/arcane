@@ -1,4 +1,5 @@
 import type { WebSocketRoute } from 'playwright';
+
 import { test, expect, type Page } from '../fixtures/test.fixture';
 
 const defaultDashboardPath = '/dashboard';
@@ -61,22 +62,19 @@ const mockedCounts: Record<string, Record<string, number>> = {
 
 async function mockDashboardCounts(page: Page) {
 	const requested: string[] = [];
-	await page.route(
-		/\/api\/agents\/[^/]+\/(containers|images|projects)\/counts(?:\?.*)?$/,
-		async (route) => {
-			const [, , , scope, domain] = new URL(route.request().url()).pathname.split('/');
-			const environmentIds = decodeURIComponent(scope).split(',');
-			const data = mockedCounts[domain];
-			requested.push(`${domain}:${environmentIds.join(',')}`);
-			await route.fulfill({
-				json: {
-					success: true,
-					data,
-					environments: environmentIds.map((id) => ({ environment: { id, name: id }, data }))
-				}
-			});
-		}
-	);
+	await page.route(/\/api\/agents\/[^/]+\/(containers|images|projects)\/counts(?:\?.*)?$/, async (route) => {
+		const [, , , scope, domain] = new URL(route.request().url()).pathname.split('/');
+		const environmentIds = decodeURIComponent(scope).split(',');
+		const data = mockedCounts[domain];
+		requested.push(`${domain}:${environmentIds.join(',')}`);
+		await route.fulfill({
+			json: {
+				success: true,
+				data,
+				environments: environmentIds.map((id) => ({ environment: { id, name: id }, data }))
+			}
+		});
+	});
 	return requested;
 }
 
@@ -101,14 +99,10 @@ test.describe('Dashboard system stats websocket', () => {
 		const environmentResponse = await page.request.get('/api/agents/0');
 		expect(environmentResponse.ok()).toBeTruthy();
 		const { data: environment }: { data: { name: string } } = await environmentResponse.json();
-		await expect(
-			page.locator('main').getByText(environment.name, { exact: true }).first()
-		).toBeVisible();
+		await expect(page.locator('main').getByText(environment.name, { exact: true }).first()).toBeVisible();
 	});
 
-	test('keeps skeletons until the deadline when the stream opens without a sample', async ({
-		page
-	}) => {
+	test('keeps skeletons until the deadline when the stream opens without a sample', async ({ page }) => {
 		await page.clock.install();
 		const stats = await mockDashboardStatsWebSocket(page, { delaySample: true });
 
@@ -129,9 +123,7 @@ test.describe('Dashboard system stats websocket', () => {
 		await expect(page.getByText('Live stats unavailable', { exact: true })).toHaveCount(0);
 	});
 
-	test('shows unavailable metrics on connection failure and recovers on refresh', async ({
-		page
-	}) => {
+	test('shows unavailable metrics on connection failure and recovers on refresh', async ({ page }) => {
 		const stats = await mockDashboardStatsWebSocket(page, { failConnections: true });
 
 		await page.goto(defaultDashboardPath);
@@ -148,9 +140,7 @@ test.describe('Dashboard system stats websocket', () => {
 		await expect(page.getByText('Live stats unavailable', { exact: true })).toHaveCount(0);
 	});
 
-	test('keeps the last sample and flags it stale after the stream disconnects', async ({
-		page
-	}) => {
+	test('keeps the last sample and flags it stale after the stream disconnects', async ({ page }) => {
 		await mockDashboardStatsWebSocket(page, { closeAfterMessage: true });
 
 		await page.goto(defaultDashboardPath);
@@ -166,9 +156,7 @@ test.describe('Dashboard system stats websocket', () => {
 		expect(info.ok()).toBe(true);
 		const data = await info.json();
 		await page.goto('/agents/0?tab=engine');
-		await expect(
-			page.locator('main').getByText(data.ServerVersion, { exact: true }).first()
-		).toBeVisible();
+		await expect(page.locator('main').getByText(data.ServerVersion, { exact: true }).first()).toBeVisible();
 	});
 });
 
@@ -177,8 +165,7 @@ test.describe('Dashboard counts', () => {
 		const requested = await mockDashboardCounts(page);
 		const snapshotRequests: string[] = [];
 		page.on('request', (request) => {
-			if (/\/api\/agents\/[^/]+\/dashboard(?:\?.*)?$/.test(request.url()))
-				snapshotRequests.push(request.url());
+			if (/\/api\/agents\/[^/]+\/dashboard(?:\?.*)?$/.test(request.url())) snapshotRequests.push(request.url());
 		});
 		await mockDashboardStatsWebSocket(page);
 
@@ -188,9 +175,7 @@ test.describe('Dashboard counts', () => {
 		const main = page.locator('main');
 		await expect(main.getByText('4/7', { exact: true })).toBeVisible();
 		await expect(main.getByText('9', { exact: true }).first()).toBeVisible();
-		await expect
-			.poll(() => requested)
-			.toEqual(expect.arrayContaining(['containers:0', 'images:0', 'projects:0']));
+		await expect.poll(() => requested).toEqual(expect.arrayContaining(['containers:0', 'images:0', 'projects:0']));
 		expect(snapshotRequests).toEqual([]);
 	});
 });
@@ -206,11 +191,7 @@ test.describe('Dashboard environment actions', () => {
 		await page.goto(defaultDashboardPath);
 		await page.getByRole('button', { name: 'Card view', exact: true }).click();
 
-		await page
-			.locator('main')
-			.getByRole('button', { name: 'View Details', exact: true })
-			.first()
-			.click();
+		await page.locator('main').getByRole('button', { name: 'View Details', exact: true }).first().click();
 		await expect(page).toHaveURL(/\/agents\/0(?:\?.*)?$/);
 	});
 
@@ -220,10 +201,7 @@ test.describe('Dashboard environment actions', () => {
 		await page.goto(defaultDashboardPath);
 		await page.getByRole('button', { name: 'Card view', exact: true }).click();
 
-		const detailsButton = page
-			.locator('main')
-			.getByRole('button', { name: 'View Details', exact: true })
-			.first();
+		const detailsButton = page.locator('main').getByRole('button', { name: 'View Details', exact: true }).first();
 		await expect(detailsButton).toBeVisible();
 
 		await detailsButton.focus();

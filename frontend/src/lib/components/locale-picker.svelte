@@ -62,7 +62,7 @@
 			if (userStore.current) {
 				await userService.updateMyProfile({ locale });
 			}
-			setLocale(locale);
+			await setLocale(locale);
 			return locale;
 		},
 		onMutate: (locale) => {
@@ -100,7 +100,12 @@
 			onOpenChange?.(open);
 		}}
 	>
-		<Select.Trigger {id} class={compact ? 'h-9 w-32' : 'w-full'} aria-label={ariaLabel} aria-describedby={ariaDescribedby}>
+		<Select.Trigger
+			{id}
+			class={compact ? 'h-9 w-32' : 'w-full'}
+			aria-label={ariaLabel}
+			aria-describedby={ariaDescribedby}
+		>
 			<span class="truncate">{locales[currentLocale]}</span>
 		</Select.Trigger>
 		<Select.Content class={compact ? 'max-w-70 min-w-40' : undefined}>

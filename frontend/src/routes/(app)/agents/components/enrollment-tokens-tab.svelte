@@ -63,7 +63,9 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.environments.enrollmentTokens });
 		},
 		onError: (error) => {
-			toast.error(m.common_create_failed({ resource: m.enrollment_token() }), { description: extractApiErrorMessage(error) });
+			toast.error(m.common_create_failed({ resource: m.enrollment_token() }), {
+				description: extractApiErrorMessage(error)
+			});
 		}
 	}));
 
@@ -138,13 +140,20 @@
 			<div class="space-y-2">
 				<div class="truncate text-sm font-semibold">{m.enrollment_token()}: {createdToken.name}</div>
 				<div class="flex items-center gap-2">
-					<code class="flex-1 rounded-md border bg-background px-3 py-2 font-mono text-sm break-all">{createdToken.token}</code>
+					<code class="flex-1 rounded-md border bg-background px-3 py-2 font-mono text-sm break-all">
+						{createdToken.token}
+					</code>
 					<CopyButton text={createdToken.token} size="icon" class="size-7" />
 				</div>
 			</div>
 
 			<div class="flex justify-end">
-				<ArcaneButton action="base" tone="outline" customLabel={m.common_done()} onclick={() => (createdToken = null)} />
+				<ArcaneButton
+					action="base"
+					tone="outline"
+					customLabel={m.common_done()}
+					onclick={() => (createdToken = null)}
+				/>
 			</div>
 		</div>
 	{/if}
@@ -229,7 +238,11 @@
 	contentClass="sm:max-w-125"
 >
 	<form onsubmit={preventDefault(handleCreate)} class="grid gap-4 py-6">
-		<FormInput label={m.common_name()} placeholder={m.enrollment_token_name_placeholder()} bind:input={tokenInputs.name} />
+		<FormInput
+			label={m.common_name()}
+			placeholder={m.enrollment_token_name_placeholder()}
+			bind:input={tokenInputs.name}
+		/>
 		<LabeledSwitch id="enrollment-token-unlimited" label={m.unlimited()} bind:checked={tokenInputs.unlimited.value} />
 		{#if !tokenInputs.unlimited.value}
 			<FormInput label={m.max_uses()} type="number" placeholder="10" bind:input={tokenInputs.maxUses} />

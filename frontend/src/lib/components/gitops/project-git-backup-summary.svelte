@@ -8,8 +8,8 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import MetricRing from '#lib/components/metric-ring.svelte';
 	import StatCard from '#lib/components/stat-card.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import {
 		ClockIcon,
@@ -168,6 +168,7 @@
 			message: isBidirectional ? m.disconnect_git_sync_message() : m.disconnect_backup_message(),
 			confirmLabel: m.common_disconnect(),
 			destructive: true,
+			button: 'confirm',
 			setLoading: (value) => (disconnecting = value),
 			run: () => gitOpsSyncService.deleteSync(environmentId, syncId),
 			failureMessage: isBidirectional ? m.disconnect_git_sync_failed() : m.disconnect_backup_failed(),
@@ -181,35 +182,28 @@
 </script>
 
 {#if !sync}
-	<div class="rounded-xl border border-dashed border-border/70">
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon">
-					<GitBranchIcon />
-				</Empty.Media>
-				<Empty.Title>{canCreateBidirectional ? m.not_synced_with_git() : m.not_backed_up_to_git()}</Empty.Title>
-				<Empty.Description>
-					{canCreateBidirectional ? m.git_sync_project_description() : m.back_up_to_git_description()}
-				</Empty.Description>
-			</Empty.Header>
-			{#if canCreate}
-				<Empty.Content>
-					<ArcaneButton
-						action="base"
-						tone="outline-primary"
-						href={createHref}
-						icon={canCreateBidirectional ? RefreshIcon : UploadIcon}
-						customLabel={canCreateBidirectional ? m.git_sync_add_title() : m.back_up_to_git()}
-					/>
-				</Empty.Content>
-			{/if}
-		</Empty.Root>
-	</div>
+	{#snippet createAction()}
+		<ArcaneButton
+			action="base"
+			tone="outline-primary"
+			href={createHref}
+			icon={canCreateBidirectional ? RefreshIcon : UploadIcon}
+			customLabel={canCreateBidirectional ? m.git_sync_add_title() : m.back_up_to_git()}
+		/>
+	{/snippet}
+	<EmptyState
+		icon={GitBranchIcon}
+		title={canCreateBidirectional ? m.not_synced_with_git() : m.not_backed_up_to_git()}
+		description={canCreateBidirectional ? m.git_sync_project_description() : m.back_up_to_git_description()}
+		children={canCreate ? createAction : undefined}
+	/>
 {:else}
 	{const StateIcon = $derived(stateVisual.icon)}
 	<div class="space-y-4">
 		<div class="flex flex-wrap items-center gap-4 rounded-xl border border-border/70 bg-card/10 p-4">
-			<div class={cn('flex size-12 shrink-0 items-center justify-center rounded-full ring-1 ring-inset', stateVisual.bg)}>
+			<div
+				class={cn('flex size-12 shrink-0 items-center justify-center rounded-full ring-1 ring-inset', stateVisual.bg)}
+			>
 				<StateIcon class={cn('size-6', stateVisual.color)} />
 			</div>
 			<div class="min-w-0 flex-1 space-y-1">
@@ -245,7 +239,8 @@
 						{#if canEdit}
 							<DropdownMenu.Item
 								onclick={() =>
-									goto(resolve(`/(app)/gitops?action=edit&syncId=${sync.id}&env=${encodeURIComponent(environmentId)}`))}
+									goto(resolve(`/(app)/gitops?action=edit&syncId=${sync.id}&env=${encodeURIComponent(environmentId)}`))
+								}
 							>
 								<SettingsIcon class="size-4" />
 								{m.settings()}
@@ -277,7 +272,9 @@
 		{/if}
 
 		{#if showError}
-			<p class="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm break-words text-destructive">
+			<p
+				class="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm break-words text-destructive"
+			>
 				{sync.lastSyncError}
 			</p>
 		{/if}
@@ -330,7 +327,12 @@
 						{isBidirectional ? m.recent_syncs() : m.recent_backups()}
 					</h3>
 					{#if recentEntries.length > 0}
-						<ArcaneButton action="base" tone="ghost" customLabel={m.common_view_all()} onclick={() => (historyOpen = true)} />
+						<ArcaneButton
+							action="base"
+							tone="ghost"
+							customLabel={m.common_view_all()}
+							onclick={() => (historyOpen = true)}
+						/>
 					{/if}
 				</div>
 				{#if history.isPending}

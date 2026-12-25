@@ -22,7 +22,9 @@ class WebhookAPIService extends BaseAPIService {
 	}
 
 	async update(webhookId: string, data: WebhookUpdate, environmentId: string): Promise<Webhook> {
-		return this.handleResponse(this.api.patch(`/agents/${environmentId}/webhooks/${webhookId}`, data)) as Promise<Webhook>;
+		return this.handleResponse(
+			this.api.patch(`/agents/${environmentId}/webhooks/${webhookId}`, data)
+		) as Promise<Webhook>;
 	}
 
 	async delete(webhookId: string, environmentId: string): Promise<void> {

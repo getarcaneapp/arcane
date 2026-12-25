@@ -190,7 +190,12 @@
 </script>
 
 {#snippet variablesContent()}
-	<VariableTable variables={plainVariables} environments={data.environments} onEdit={openEditSheet} onDelete={handleDelete} />
+	<VariableTable
+		variables={plainVariables}
+		environments={data.environments}
+		onEdit={openEditSheet}
+		onDelete={handleDelete}
+	/>
 {/snippet}
 
 {#snippet secretsContent()}

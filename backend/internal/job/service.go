@@ -312,7 +312,10 @@ func requiresLocalDocker(jobID string) bool {
 func (s *JobService) ListJobs(ctx context.Context) (*types.JobListResponse, error) {
 	allMetadata := types.GetAllJobMetadata()
 	jobs := make([]types.JobStatus, 0, len(allMetadata))
-	records := make(map[string]types.SchedulerQueueRecord, len(allMetadata))
+	records, err := runtime.LoadRecords(ctx, s.runs, "0", nil)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, jobMeta := range allMetadata {
 		// Local Docker jobs do not run when local Docker is off, whatever the saved settings say.
@@ -332,15 +335,11 @@ func (s *JobService) ListJobs(ctx context.Context) (*types.JobListResponse, erro
 			}
 			return s.settings.GetStringSetting(ctx, jobMeta.SettingsKey)
 		}()
-		record, err := runtime.LoadRecord(ctx, s.runs, "0", records, jobMeta.ID)
-		if err != nil {
-			return nil, err
-		}
 		_, registered := s.scheduler.GetJob(jobMeta.ID)
 		useRuntimeState := !localDockerOff && registered && (jobMeta.SettingsKey != "" || jobMeta.ID == "upgrade-log-cleanup") && jobMeta.ID != "environment-health"
-		nextRun, nextRunErr := s.runs.NextRun(ctx, kit.Ternary(useRuntimeState, record, types.SchedulerQueueRecord{}))
+		nextRun, nextRunErr := records.NextRun(ctx, jobMeta.ID)
 		jobs = append(jobs, jobMeta.ToJobStatus(
-			cmp.Or(kit.Ternary(useRuntimeState && nextRunErr == nil, record.Schedule, ""), spec),
+			cmp.Or(kit.Ternary(useRuntimeState && nextRunErr == nil, records.ByJob[jobMeta.ID].Schedule, ""), spec),
 			kit.Ternary(useRuntimeState, nextRun, func() *time.Time {
 				if spec == "" || spec == "continuous" {
 					return nil
@@ -356,11 +355,7 @@ func (s *JobService) ListJobs(ctx context.Context) (*types.JobListResponse, erro
 		))
 	}
 
-	statuses, err := runtime.ApplyStatuses(ctx, s.runs, s.scheduler, "0", jobs, records)
-	if err != nil {
-		return nil, err
-	}
-
+	statuses := runtime.ApplyStatuses(ctx, s.scheduler, "0", jobs, records)
 	slices.SortFunc(statuses, func(left, right types.JobStatus) int {
 		return strings.Compare(left.ID, right.ID)
 	})
@@ -767,10 +762,11 @@ func (s *JobService) ListRemoteJobs(ctx context.Context, environmentID string) (
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := runtime.ApplyStatuses(ctx, s.runs, s.scheduler, environmentID, catalog.Jobs, map[string]types.SchedulerQueueRecord{})
+	records, err := runtime.LoadRecords(ctx, s.runs, environmentID, catalog.Jobs)
 	if err != nil {
 		return nil, err
 	}
+	jobs := runtime.ApplyStatuses(ctx, s.scheduler, environmentID, catalog.Jobs, records)
 	slices.SortFunc(jobs, func(left, right types.JobStatus) int { return strings.Compare(left.ID, right.ID) })
 	return &types.JobListResponse{ //exhaustruct:enforce
 		DurableRuns: catalog.DurableRuns,

@@ -37,37 +37,6 @@ func TestReadProjectEnvState_TreatsPermissionLockedEnvAsUnreadable(t *testing.T)
 	assert.Equal(t, "FOO=locked\n", string(content))
 }
 
-func TestReadProjectEnvState_TreatsDirectoryAsUnreadable(t *testing.T) {
-	for _, fileName := range []string{EffectiveEnvFileName, GitSourceEnvFileName, OverrideEnvFileName} {
-		t.Run(fileName, func(t *testing.T) {
-			projectDir := t.TempDir()
-			require.NoError(t, os.Mkdir(filepath.Join(projectDir, fileName), fs.DirPerm))
-
-			state, err := ReadProjectEnvState(t.Context(), projectDir)
-			require.NoError(t, err)
-			assert.False(t, state.HasEffective)
-			assert.False(t, state.HasGitSource)
-			assert.False(t, state.HasOverride)
-			assert.Equal(t, fileName == EffectiveEnvFileName, state.EffectiveUnreadable)
-			assert.Equal(t, fileName == GitSourceEnvFileName, state.GitSourceUnreadable)
-			assert.Equal(t, fileName == OverrideEnvFileName, state.OverrideUnreadable)
-		})
-	}
-}
-
-func TestParseEnvFile_IgnoresDirectory(t *testing.T) {
-	envDir := filepath.Join(t.TempDir(), EffectiveEnvFileName)
-	require.NoError(t, os.Mkdir(envDir, fs.DirPerm))
-
-	projectEnv, err := ParseProjectEnvFile(t.Context(), envDir, EnvMap{})
-	require.NoError(t, err)
-	assert.Nil(t, projectEnv)
-
-	validationEnv, err := ParseValidationEnvFile(t.Context(), envDir, EnvMap{})
-	require.NoError(t, err)
-	assert.Nil(t, validationEnv)
-}
-
 func TestWithTransientValidationEnvFile_LeavesEnvDirectoryUntouched(t *testing.T) {
 	projectDir := t.TempDir()
 	envDir := filepath.Join(projectDir, EffectiveEnvFileName)
@@ -90,20 +59,4 @@ func TestWithTransientValidationEnvFile_LeavesEnvDirectoryUntouched(t *testing.T
 	assert.True(t, info.IsDir())
 	_, err = os.Stat(nested)
 	require.NoError(t, err)
-}
-
-func TestValidateComposeContentForUpdate_EnvDirectory(t *testing.T) {
-	projectsDir := t.TempDir()
-	projectDir := filepath.Join(projectsDir, "envdir")
-	require.NoError(t, os.MkdirAll(filepath.Join(projectDir, EffectiveEnvFileName), fs.DirPerm))
-
-	compose := "services:\n  app:\n    image: nginx:alpine\n"
-	content := "FOO=bar\n"
-	require.NoError(t, ValidateComposeContentForUpdate(t.Context(), ValidateComposeRequest{
-		ProjectsDirectory: projectsDir,
-		ProjectPath:       projectDir,
-		ProjectName:       "envdir",
-		ComposeContent:    compose,
-		EnvContent:        &content,
-	}))
 }

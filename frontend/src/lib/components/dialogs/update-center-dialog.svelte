@@ -7,7 +7,7 @@
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { AlertIcon, ExternalLinkIcon, SuccessIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { latestReleaseQuery } from '#lib/query/system.js';
+	import { latestReleaseQuery, releaseNotesQuery } from '#lib/query/system.js';
 	import { APIError } from '#lib/services/api-service.js';
 	import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
@@ -47,7 +47,11 @@
 	const targetEnvironmentId = $derived(environmentId ?? MANAGER_ENVIRONMENT_ID);
 	const isSemver = $derived(!!versionInformation?.isSemverVersion);
 
-	const debugReleaseEnabled = $derived(open && debug && !versionInformation?.releaseNotes);
+	const notesQuery = createQuery(() => ({
+		...releaseNotesQuery(targetEnvironmentId, versionInformation?.releaseUrl ?? ''),
+		enabled: !!open && !!versionInformation?.releaseUrl
+	}));
+	const debugReleaseEnabled = $derived(open && debug && !notesQuery.isLoading && !notesQuery.data);
 	const debugReleaseQuery = createQuery(() => ({
 		...latestReleaseQuery(),
 		enabled: debugReleaseEnabled,
@@ -73,12 +77,13 @@
 	});
 
 	const installingTitle = $derived.by(() => {
-		if (versionInformation?.newestVersion) return m.update_center_installing({ version: versionInformation.newestVersion });
+		if (versionInformation?.newestVersion)
+			return m.update_center_installing({ version: versionInformation.newestVersion });
 		if (trackingTag) return m.upgrade_update_tag({ tag: trackingTag });
 		return m.upgrade_in_progress();
 	});
 
-	const effectiveReleaseNotes = $derived(versionInformation?.releaseNotes?.trim() || debugRelease?.body?.trim() || '');
+	const effectiveReleaseNotes = $derived(notesQuery.data || debugRelease?.body?.trim() || '');
 	const effectiveReleasedAt = $derived(versionInformation?.releasedAt || debugRelease?.publishedAt || '');
 	const effectiveReleaseUrl = $derived(versionInformation?.releaseUrl || debugRelease?.url || '');
 
@@ -101,7 +106,9 @@
 	});
 
 	function includesTarget(candidate: UpgradeJob | null): candidate is UpgradeJob {
-		return isActiveUpgradeJob(candidate) && !!candidate.results?.some((row) => row.environmentId === targetEnvironmentId);
+		return (
+			isActiveUpgradeJob(candidate) && !!candidate.results?.some((row) => row.environmentId === targetEnvironmentId)
+		);
 	}
 
 	async function handleConfirm() {
@@ -179,7 +186,9 @@
 						{:else}
 							<p class="flex min-w-0 items-center gap-2 text-sm font-medium text-destructive">
 								<AlertIcon class="size-4 shrink-0" />
-								<span class="truncate">{result?.error || job?.error || m.environments_update_all_finished_with_issues()}</span>
+								<span class="truncate">
+									{result?.error || job?.error || m.environments_update_all_finished_with_issues()}
+								</span>
 							</p>
 						{/if}
 						<ArcaneButton action="base" onclick={handleClose} customLabel={m.common_close()} />
@@ -233,10 +242,10 @@
 				<div class="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
 					{#if effectiveReleaseNotes}
 						<MarkdownContent markdown={effectiveReleaseNotes} />
-					{:else if debug && debugFetching}
+					{:else if notesQuery.isLoading || (debug && debugFetching)}
 						<div class="flex items-center gap-2 text-sm text-muted-foreground">
 							<Spinner class="size-3.5" />
-							<span>Loading release notes…</span>
+							<span>{m.common_loading()}</span>
 						</div>
 					{:else if debug && debugFetchSettled && !effectiveReleaseNotes}
 						<p class="text-sm text-muted-foreground italic">

@@ -207,7 +207,7 @@ func (h *NetworkHandler) requireNetworkAccess(ctx context.Context, envID, perm, 
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
-	return middleware.RequireComposeResourcePermission(ctx, h.networkService.db, middleware.ComposeResourceAccessInput{
+	return middleware.RequireComposeResourcePermission(ctx, h.networkService.db, h.networkService.dockerService.ListContainers, middleware.ComposeResourceAccessInput{
 		EnvID:        envID,
 		Permission:   perm,
 		ResourceType: authz.ResourceTypeNetwork,

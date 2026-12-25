@@ -20,7 +20,9 @@ type (
 		Body types.VersionCheck
 	}
 
-	GetAppVersionInput struct{}
+	GetAppVersionInput struct {
+		ReleaseNotes bool `query:"releaseNotes" default:"true" doc:"Include release notes"`
+	}
 
 	GetAppVersionOutput struct {
 		Body types.VersionInfo
@@ -36,10 +38,8 @@ func (h *VersionHandler) GetVersion(ctx context.Context, input *GetVersionInput)
 	}, nil
 }
 
-func (h *VersionHandler) GetAppVersion(ctx context.Context, _ *GetAppVersionInput) (*GetAppVersionOutput, error) {
-	info := h.versionService.GetAppVersionInfo(ctx)
-
+func (h *VersionHandler) GetAppVersion(ctx context.Context, input *GetAppVersionInput) (*GetAppVersionOutput, error) {
 	return &GetAppVersionOutput{
-		Body: *info,
+		Body: *h.versionService.GetAppVersionInfo(ctx, input.ReleaseNotes),
 	}, nil
 }

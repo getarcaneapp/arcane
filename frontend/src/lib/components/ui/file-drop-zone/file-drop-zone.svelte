@@ -158,7 +158,7 @@
 							<span>{m.file_drop_zone_max_files({ maxFiles: maxFiles.toString() })}</span>
 						{/if}
 						{#if maxFiles && maxFileSize}
-							<span> {m.file_drop_zone_up_to_each({ maxSize: displaySize(maxFileSize) })}</span>
+							<span>{m.file_drop_zone_up_to_each({ maxSize: displaySize(maxFileSize) })}</span>
 						{/if}
 						{#if maxFileSize && !maxFiles}
 							<span>{m.file_drop_zone_max_size({ maxSize: displaySize(maxFileSize) })}</span>

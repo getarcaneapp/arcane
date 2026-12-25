@@ -25,7 +25,8 @@ export function createForm<T extends z.ZodType<Record<string, unknown>>>(schema:
 			Object.entries(inputs).map(([key, input]) => {
 				const value: unknown = input.value;
 				if (typeof value === 'string') return [key, value.trim()];
-				if (Array.isArray(value)) return [key, value.map((item: unknown) => (typeof item === 'string' ? item.trim() : item))];
+				if (Array.isArray(value))
+					return [key, value.map((item: unknown) => (typeof item === 'string' ? item.trim() : item))];
 				return [key, value];
 			})
 		);

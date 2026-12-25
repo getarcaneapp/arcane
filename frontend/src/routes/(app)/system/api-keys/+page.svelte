@@ -80,7 +80,9 @@
 			});
 		} else {
 			await handleApiResultWithCallbacks({
-				result: await tryCatch(apiKeyService.create({ ...submission.apiKey, permissions: submission.apiKey.permissions ?? [] })),
+				result: await tryCatch(
+					apiKeyService.create({ ...submission.apiKey, permissions: submission.apiKey.permissions ?? [] })
+				),
 				message: m.api_key_create_failed({ name: safeName }),
 				setLoadingState: (value) => (isLoading[loading] = value),
 				onSuccess: async (createdKey) => {

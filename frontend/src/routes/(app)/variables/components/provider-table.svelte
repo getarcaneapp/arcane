@@ -9,6 +9,7 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, RefreshIcon, VariableIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -43,7 +44,10 @@
 	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
 
 	const canMutateProviders = $derived(
-		hasAnyPermission(['variables:providers:update', 'variables:providers:refresh', 'variables:providers:delete'], GLOBAL_SCOPE)
+		hasAnyPermission(
+			['variables:providers:update', 'variables:providers:refresh', 'variables:providers:delete'],
+			GLOBAL_SCOPE
+		)
 	);
 
 	const envNameById = $derived(environmentNameMap(environments));
@@ -93,11 +97,7 @@
 </script>
 
 {#if providers.length === 0}
-	<div class="flex flex-col items-center justify-center py-12 text-sm text-muted-foreground">
-		<ApiKeyIcon class="mb-3 size-10 opacity-40" />
-		<p class="font-medium">{m.no_providers()}</p>
-		<p class="mt-1">{m.no_providers_description()}</p>
-	</div>
+	<EmptyState icon={ApiKeyIcon} title={m.no_providers()} description={m.no_providers_description()} />
 {:else}
 	<ArcaneTable
 		persistKey="arcane-providers-table"

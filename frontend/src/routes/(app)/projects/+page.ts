@@ -36,7 +36,10 @@ export const load: PageLoad = async ({ parent, url }) => {
 	void queryClient.prefetchQuery(projectStatusCountsQuery(scope, environments));
 	void queryClient.prefetchQuery(projectTagsQuery(scope, environments));
 	const projects = await tryCatch(
-		queryClient.ensureQueryData({ ...projectListQuery(scope, environments, projectRequestOptions), revalidateIfStale: true })
+		queryClient.ensureQueryData({
+			...projectListQuery(scope, environments, projectRequestOptions),
+			revalidateIfStale: true
+		})
 	);
 	if (projects.error !== null) {
 		throwPageLoadError(projects.error, 'Failed to load projects');

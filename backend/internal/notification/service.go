@@ -759,34 +759,6 @@ func (s *NotificationService) sendBatchContainerUpdateNotificationForTarget(ctx 
 	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventContainerUpdate, logRef, metadata, content, nil)
 }
 
-// Zero means no provider has this event enabled, so callers must not mark the update notified.
-func (s *NotificationService) SendImageUpdateNotification(ctx context.Context, imageRef string, updateInfo *types.ImageUpdateResponse, eventType notifications.NotificationEventType) (int, error) {
-	if updateInfo == nil {
-		return 0, errors.New("updateInfo is required")
-	}
-
-	if s.config.AgentEnabled {
-		dispatchResponse, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
-			Kind: types.NotificationDispatchKindImageUpdate,
-			ImageUpdate: &types.NotificationDispatchImageUpdate{
-				ImageRef:   imageRef,
-				UpdateInfo: *updateInfo,
-			},
-		})
-		if err != nil {
-			return 0, err
-		}
-		return dispatchResponse.Delivered, nil
-	}
-
-	target, err := s.ResolveNotificationTarget(ctx, "")
-	if err != nil {
-		return 0, err
-	}
-
-	return s.sendImageUpdateNotificationForTarget(ctx, target, imageRef, updateInfo, eventType)
-}
-
 func (s *NotificationService) sendImageUpdateNotificationForTarget(
 	ctx context.Context,
 	target NotificationTarget,

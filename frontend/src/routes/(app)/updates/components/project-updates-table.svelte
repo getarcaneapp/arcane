@@ -111,7 +111,9 @@
 			releaseNotesRef: hasSingleTarget ? firstRef : '',
 			releaseNotesInfo: info,
 			blockedTitle:
-				updatedRefs.map((ref) => blockedUpdateTitle(updateInfo?.updateInfoByRef?.[ref])).find((title) => title !== null) ?? null,
+				updatedRefs
+					.map((ref) => blockedUpdateTitle(updateInfo?.updateInfoByRef?.[ref]))
+					.find((title) => title !== null) ?? null,
 			project
 		};
 	}
@@ -160,7 +162,8 @@
 			title: m.updates_bulk_update_confirm_title({ count: ids.length }),
 			message: m.updates_bulk_update_confirm_message({ count: ids.length }),
 			confirmLabel: m.common_update(),
-			runInEnvironment: (id, environmentId) => applyScopedUpdate('project', id, environmentId).then(throwOnUpdateFailure),
+			runInEnvironment: (id, environmentId) =>
+				applyScopedUpdate('project', id, environmentId).then(throwOnUpdateFailure),
 			messages: {
 				success: (count) => m.updates_bulk_update_success({ count }),
 				partial: (success, total, failed) => m.updates_bulk_update_partial({ success, total, failed }),
@@ -202,7 +205,9 @@
 		{:else}
 			<a
 				class="block max-w-resource-name truncate font-medium hover:underline"
-				href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.projectId })}
+				href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+					projectId: item.projectId
+				})}
 				title={item.name}
 			>
 				{item.name}
@@ -219,7 +224,10 @@
 {#snippet ImageCell({ item }: { item: ProjectUpdateRow })}
 	<div class="flex items-center gap-2">
 		<ImagesIcon class="size-3.5 shrink-0 text-muted-foreground" />
-		<span class="max-w-image-reference truncate text-sm" title={item.imageSummary !== '-' ? item.imageSummary : undefined}>
+		<span
+			class="max-w-image-reference truncate text-sm"
+			title={item.imageSummary !== '-' ? item.imageSummary : undefined}
+		>
 			{item.imageSummary}
 		</span>
 	</div>
@@ -267,7 +275,10 @@
 		href={(item: ProjectUpdateRow) =>
 			item.project.isDiscovered
 				? undefined
-				: resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.projectId })}
+				: resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+						projectId: item.projectId
+					})
+		}
 	/>
 {/snippet}
 
@@ -292,9 +303,11 @@
 		bind:open={releaseNotesOpen}
 		environmentId={releaseNotesTarget.environmentId}
 		imageRef={releaseNotesTarget.releaseNotesRef}
-		version={releaseNotesTarget.releaseNotesInfo?.updateType === 'tag'
-			? releaseNotesTarget.releaseNotesInfo.latestVersion
-			: undefined}
+		version={
+			releaseNotesTarget.releaseNotesInfo?.updateType === 'tag'
+				? releaseNotesTarget.releaseNotesInfo.latestVersion
+				: undefined
+		}
 		digest={releaseNotesTarget.releaseNotesInfo?.latestDigest}
 	/>
 {/if}

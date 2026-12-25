@@ -284,15 +284,12 @@ func (s *ActivityService) UpdateActivity(ctx context.Context, activityID string,
 
 	var model Activity
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&Activity{}).Where("id = ?", activityID).Updates(updates)
+		result := tx.Model(&model).Clauses(clause.Returning{}).Where("id = ?", activityID).Updates(updates)
 		if result.Error != nil {
 			return fmt.Errorf("failed to update activity: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
 			return errors.New("activity not found")
-		}
-		if err := tx.First(&model, "id = ?", activityID).Error; err != nil {
-			return fmt.Errorf("failed to load updated activity: %w", err)
 		}
 		return nil
 	}); err != nil {
@@ -331,29 +328,23 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 	var current Activity
 	updatedActive := false
 	if err := s.retryWrite(ctx, activityID, "message batch", func(tx *gorm.DB) error {
-		updatedActive = false
-		if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("activity not found")
+		result := tx.Model(&current).Clauses(clause.Returning{}).
+			Where("id = ? AND status NOT IN ?", activityID, terminalActivityStatuses).
+			Updates(updates)
+		if result.Error != nil {
+			return fmt.Errorf("failed to update activity latest message: %w", result.Error)
+		}
+		updatedActive = result.RowsAffected > 0
+		if !updatedActive {
+			if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errors.New("activity not found")
+				}
+				return fmt.Errorf("failed to load activity: %w", err)
 			}
-			return fmt.Errorf("failed to load activity: %w", err)
 		}
 		if err := tx.Create(&messages).Error; err != nil {
 			return fmt.Errorf("failed to append activity message: %w", err)
-		}
-		if !slices.Contains(terminalActivityStatuses, current.Status) {
-			result := tx.Model(&Activity{}).
-				Where("id = ? AND status NOT IN ?", activityID, terminalActivityStatuses).
-				Updates(updates)
-			if result.Error != nil {
-				return fmt.Errorf("failed to update activity latest message: %w", result.Error)
-			}
-			if result.RowsAffected > 0 {
-				if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
-					return fmt.Errorf("failed to load updated activity: %w", err)
-				}
-				updatedActive = true
-			}
 		}
 		return nil
 	}); err != nil {
@@ -481,11 +472,12 @@ func (s *ActivityService) CompleteActivity(ctx context.Context, activityID strin
 		}
 
 		updates := completeActivityUpdates(model.StartedAt, status, finalMessage, errMessage, finalStep, now)
-		if err := tx.Model(&Activity{}).Where("id = ?", activityID).Updates(updates).Error; err != nil {
-			return fmt.Errorf("failed to complete activity: %w", err)
+		result := tx.Model(&model).Clauses(clause.Returning{}).Where("id = ?", activityID).Updates(updates)
+		if result.Error != nil {
+			return fmt.Errorf("failed to complete activity: %w", result.Error)
 		}
-		if err := tx.First(&model, "id = ?", activityID).Error; err != nil {
-			return fmt.Errorf("failed to load completed activity: %w", err)
+		if result.RowsAffected == 0 {
+			return fmt.Errorf("failed to load completed activity: %w", gorm.ErrRecordNotFound)
 		}
 		return nil
 	}); err != nil {
@@ -1233,10 +1225,13 @@ func (s *ActivityService) ListRemoteActivities(
 	params pagination.QueryParams,
 ) ([]types.Activity, pagination.Response, error) {
 	params = normalizeRemoteActivityParams(params)
+	knownTotal := params.KnownTotal
 	activities, localPage, err := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
 		local := params
-		local.Start, local.Limit = start, limit
-		return s.ListActivitiesPaginated(ctx, environmentID, local)
+		local.Start, local.Limit, local.KnownTotal = start, limit, knownTotal
+		items, page, err := s.ListActivitiesPaginated(ctx, environmentID, local)
+		knownTotal = &page.TotalItems
+		return items, page, err
 	})
 	if err != nil {
 		return nil, pagination.Response{}, err

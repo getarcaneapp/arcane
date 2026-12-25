@@ -87,7 +87,9 @@
 					}
 				];
 			case 'updater':
-				return [{ value: 'run', label: m.webhook_action_type_run(), description: m.webhook_action_type_run_description() }];
+				return [
+					{ value: 'run', label: m.webhook_action_type_run(), description: m.webhook_action_type_run_description() }
+				];
 			case 'gitops':
 				return [{ value: 'sync', label: m.resource_sync_cap(), description: m.webhook_action_type_sync_description() }];
 			case 'provider':
@@ -98,7 +100,9 @@
 	}
 
 	let pickedEnvironmentId = $state('');
-	const environmentId = $derived(existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'webhooks:create'));
+	const environmentId = $derived(
+		existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'webhooks:create')
+	);
 	let selectedTargetType = $state<WebhookTargetType>(initial?.targetType ?? 'container');
 	let selectedActionType = $state<WebhookActionType>(initial?.actionType ?? 'update');
 	let pickedTargetId = $state('');
@@ -130,14 +134,20 @@
 		if (targetOptions.some((option) => option.value === pickedTargetId)) return pickedTargetId;
 		return targetOptions[0]?.value ?? '';
 	});
-	const resourceOptions = $derived(targetOptions.map((option) => ({ ...option, selected: resourceIds.includes(option.value) })));
-	const selectedNames = $derived(resourceIds.map((id) => targetOptions.find((option) => option.value === id)?.label ?? id));
+	const resourceOptions = $derived(
+		targetOptions.map((option) => ({ ...option, selected: resourceIds.includes(option.value) }))
+	);
+	const selectedNames = $derived(
+		resourceIds.map((id) => targetOptions.find((option) => option.value === id)?.label ?? id)
+	);
 	const hasTarget = $derived.by(() => {
 		if (selectedTargetType === 'updater' || targetMode === 'all') return true;
 		if (targetOptionsLoading || loadError) return false;
 		if (targetMode === 'repository') return targetOptions.some((option) => option.value === repositoryId);
 		if (multiTarget)
-			return resourceIds.length > 0 && resourceOptions.filter((option) => option.selected).length === resourceIds.length;
+			return (
+				resourceIds.length > 0 && resourceOptions.filter((option) => option.selected).length === resourceIds.length
+			);
 		return !!selectedTargetId;
 	});
 	let actionTypeOptions = $derived(getActionTypeOptions(selectedTargetType));
@@ -278,7 +288,8 @@
 						selectText={m.webhook_target_resource_placeholder()}
 						displayText={selectedNames.join(', ')}
 						onSelect={(id) =>
-							(resourceIds = resourceIds.includes(id) ? resourceIds.filter((v) => v !== id) : [...resourceIds, id])}
+							(resourceIds = resourceIds.includes(id) ? resourceIds.filter((v) => v !== id) : [...resourceIds, id])
+						}
 					/>
 				</div>
 			{:else if targetMode === 'repository'}
@@ -291,8 +302,17 @@
 				/>
 			{/if}
 			{#if selectedTargetType === 'gitops'}
-				<TextInputWithLabel id="webhook-branch" label={m.git_sync_branch()} bind:value={branch} placeholder={m.any_branch()} />
-				<SwitchWithLabel id="webhook-changed-files" label={m.changed_managed_files_only()} bind:checked={changedFilesOnly} />
+				<TextInputWithLabel
+					id="webhook-branch"
+					label={m.git_sync_branch()}
+					bind:value={branch}
+					placeholder={m.any_branch()}
+				/>
+				<SwitchWithLabel
+					id="webhook-changed-files"
+					label={m.changed_managed_files_only()}
+					bind:checked={changedFilesOnly}
+				/>
 				<SwitchWithLabel id="webhook-skip-disabled" label={m.skip_disabled_syncs()} bind:checked={skipDisabled} />
 			{/if}
 		{:else if selectedTargetType !== 'updater'}
@@ -304,7 +324,9 @@
 				onValueChange={(value) => (pickedTargetId = value)}
 				options={targetOptions}
 				disabled={targetOptionsLoading || targetOptions.length === 0}
-				placeholder={targetOptionsLoading ? m.webhook_target_resource_loading() : m.webhook_target_resource_placeholder()}
+				placeholder={
+					targetOptionsLoading ? m.webhook_target_resource_loading() : m.webhook_target_resource_placeholder()
+				}
 			/>
 		{/if}
 		{#if loadError}<p role="alert" class="text-sm text-destructive">{loadError}</p>{/if}

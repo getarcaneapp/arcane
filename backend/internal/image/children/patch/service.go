@@ -514,6 +514,9 @@ func (opts patchRequest) packagesUpdated(ctx context.Context, path string) *int 
 // multi-platform tags) and otherwise re-scans it to show whether the patch worked.
 func (s *Service) verifyPatchedImage(ctx context.Context, record *ImagePatchRecord, activityID string) {
 	if patchedInspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		if common.HasDotSegment(record.PatchedRef) {
+			return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
+		}
 		return dockerClient.ImageInspect(ctx, record.PatchedRef)
 	}); inspectErr != nil {
 		slog.WarnContext(ctx, "patched image tag not found after patching", "patchedRef", record.PatchedRef, "error", inspectErr)

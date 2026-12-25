@@ -5,7 +5,7 @@
 	import {
 		getAvailableMobileNavItems,
 		getNavigationTitleForPath,
-		navigationItems,
+		getNavigationItems,
 		type NavigationItem
 	} from '#lib/config/navigation-config.js';
 	import { SettingsIcon } from '#lib/icons/index.js';
@@ -58,7 +58,12 @@
 	}
 
 	const pages = $derived(
-		getAvailableMobileNavItems({ swarmEnabled, podmanStatuses, user: user ?? null, accessManifest: permissionsManifest })
+		getAvailableMobileNavItems({
+			swarmEnabled,
+			podmanStatuses,
+			user: user ?? null,
+			accessManifest: permissionsManifest
+		})
 	);
 
 	const categoriesQuery = createQuery(() => ({ ...settingsCategoriesQuery(), enabled: open }));
@@ -66,7 +71,8 @@
 		(categoriesQuery.data ?? [])
 			.filter(
 				(category) =>
-					!permissionsManifest?.accessSurfaces?.length || canReachAccessSurfaceUrl(permissionsManifest, category.url, user)
+					!permissionsManifest?.accessSurfaces?.length ||
+					canReachAccessSurfaceUrl(permissionsManifest, category.url, user)
 			)
 			.flatMap((category) => category.settings.map((setting) => ({ category, setting })))
 	);
@@ -99,8 +105,8 @@
 	const searchError = $derived(resourcesQuery.error ?? categoriesQuery.error);
 
 	function sectionLabel(item: NavigationItem): string | undefined {
-		if (navigationItems.swarmItems.includes(item)) return m.swarm();
-		if (navigationItems.podmanItems.includes(item)) return m.podman();
+		if (getNavigationItems().swarmItems.includes(item)) return m.swarm();
+		if (getNavigationItems().podmanItems.includes(item)) return m.podman();
 		return undefined;
 	}
 

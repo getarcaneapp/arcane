@@ -101,7 +101,9 @@
 			</div>
 		{:else}
 			<div class="flex items-center justify-center">
-				<span class="inline-flex cursor-help items-center gap-0.5 text-4xs whitespace-nowrap text-muted-foreground opacity-40">
+				<span
+					class="inline-flex cursor-help items-center gap-0.5 text-4xs whitespace-nowrap text-muted-foreground opacity-40"
+				>
 					<InfoIcon class="size-1.5" />
 					{m.cannot_edit()}
 				</span>

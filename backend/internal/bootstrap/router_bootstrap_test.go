@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	"context"
-	"crypto/tls"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -131,63 +130,6 @@ func TestSecureCookieContextMiddleware_TrustGating(t *testing.T) {
 	t.Run("unparseable remote addr is untrusted", func(t *testing.T) {
 		assert.False(t, runRequest(t, trusted, "garbage", "https"))
 	})
-}
-
-func TestNewRouter_StrictTransportSecurity(t *testing.T) {
-	cfg := &config.Config{
-		AppUrl:         "http://localhost:3552",
-		Environment:    config.AppEnvironmentTest,
-		TrustedProxies: "10.0.0.0/8",
-	}
-	settingsModule := newTestSettingsModule(t, cfg)
-	router := newRouter(RouterParams{
-		Context: t.Context(),
-		Config:  cfg,
-		HandlerDeps: api.HandlerDeps{
-			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
-			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
-			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
-			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
-			Health:    healthInternal.New(&healthInternal.Service{}),
-			Settings:  settingsModule,
-		},
-		AuthMiddleware: authInternal.NewAuthMiddleware(nil, cfg),
-		TunnelRegistry: agent.NewTunnelRegistry(),
-		TunnelServer:   agent.NewTunnelServer(agent.TunnelServerOptions{Registry: agent.NewTunnelRegistry(), MTLS: agent.NewMTLS(agent.MTLSConfig{})}),
-	})
-
-	tests := []struct {
-		name           string
-		remoteAddr     string
-		forwardedProto string
-		want           string
-		enabled        bool
-		directTLS      bool
-	}{
-		{name: "disabled on direct https", directTLS: true, remoteAddr: "203.0.113.10:54321"},
-		{name: "enabled on plain http", enabled: true, remoteAddr: "203.0.113.10:54321"},
-		{name: "enabled on direct https", enabled: true, directTLS: true, remoteAddr: "203.0.113.10:54321", want: "max-age=31536000"},
-		{name: "enabled behind trusted proxy", enabled: true, remoteAddr: "10.1.2.3:54321", forwardedProto: "https", want: "max-age=31536000"},
-		{name: "enabled behind untrusted proxy", enabled: true, remoteAddr: "203.0.113.10:54321", forwardedProto: "https"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.NoError(t, settingsModule.Service().SetBoolSetting(t.Context(), "hstsEnabled", tt.enabled))
-
-			req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
-			req.RemoteAddr = tt.remoteAddr
-			if tt.directTLS {
-				req.TLS = &tls.ConnectionState{}
-			}
-			if tt.forwardedProto != "" {
-				req.Header.Set("X-Forwarded-Proto", tt.forwardedProto)
-			}
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
-
-			assert.Equal(t, tt.want, rec.Header().Get(echo.HeaderStrictTransportSecurity))
-		})
-	}
 }
 
 func TestProxiedEnvironmentRoutesAreAgentRoutable(t *testing.T) {

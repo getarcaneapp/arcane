@@ -18,7 +18,10 @@ class EventService extends BaseAPIService {
 		request: { types: string[]; limit: number },
 		config?: APIRequestConfig
 	): Promise<Event[]> {
-		const params = new URLSearchParams([...request.types.map((type) => ['type', type]), ['limit', String(request.limit)]]);
+		const params = new URLSearchParams([
+			...request.types.map((type) => ['type', type]),
+			['limit', String(request.limit)]
+		]);
 		return this.handleResponse(this.api.get(`/agents/${scope}/events`, { ...config, params }));
 	}
 
@@ -34,7 +37,9 @@ class EventService extends BaseAPIService {
 	}
 
 	async deleteAll(environmentIds: string[] = []): Promise<void> {
-		return this.handleResponse(this.api.delete('/events', { params: { environmentId: environmentIds.join(',') || undefined } }));
+		return this.handleResponse(
+			this.api.delete('/events', { params: { environmentId: environmentIds.join(',') || undefined } })
+		);
 	}
 }
 

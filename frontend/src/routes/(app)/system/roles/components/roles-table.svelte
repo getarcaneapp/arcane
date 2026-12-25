@@ -19,7 +19,12 @@
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Role } from '#lib/types/role.js';
-	import { BUILT_IN_ROLE_ADMIN, BUILT_IN_ROLE_EDITOR, BUILT_IN_ROLE_DEPLOYER, BUILT_IN_ROLE_VIEWER } from '#lib/types/role.js';
+	import {
+		BUILT_IN_ROLE_ADMIN,
+		BUILT_IN_ROLE_EDITOR,
+		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_VIEWER
+	} from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
@@ -91,7 +96,8 @@
 			run: (roleId) => roleService.delete(roleId),
 			messages: {
 				success: (count) => m.common_bulk_delete_success({ count, resource: m.roles_title() }),
-				partial: (success, total, failed) => m.common_bulk_delete_partial({ success, total, failed, resource: m.roles_title() }),
+				partial: (success, total, failed) =>
+					m.common_bulk_delete_partial({ success, total, failed, resource: m.roles_title() }),
 				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.roles_title() })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
@@ -161,9 +167,11 @@
 </script>
 
 {#snippet NameCell({ item }: { item: Role })}
-	<div class="flex items-center gap-2">
+	{#if isAdmin}
+		<a class="font-medium hover:underline" href={resolve('/(app)/system/roles/[id]', { id: item.id })}>{item.name}</a>
+	{:else}
 		<span class="font-medium">{item.name}</span>
-	</div>
+	{/if}
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: Role })}
@@ -175,7 +183,9 @@
 {/snippet}
 
 {#snippet TypeCell({ item }: { item: Role })}
-	<Badge variant={item.builtIn ? 'amber' : 'blue'} minWidth="20">{item.builtIn ? m.roles_built_in() : m.custom()}</Badge>
+	<Badge variant={item.builtIn ? 'amber' : 'blue'} minWidth="20">
+		{item.builtIn ? m.roles_built_in() : m.custom()}
+	</Badge>
 {/snippet}
 
 {#snippet AssignedUsersCell({ item }: { item: Role })}
@@ -193,12 +203,20 @@
 	</ArcaneTooltip.Root>
 {/snippet}
 
-{#snippet RoleMobileCardSnippet({ item, mobileFieldVisibility }: { item: Role; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet RoleMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: Role;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: ShieldAlertIcon, variant: getRoleIconVariant(item) }}
 		title={(item: Role) => item.name}
-		subtitle={(item: Role) => ((mobileFieldVisibility['description'] ?? true) && item.description ? item.description : null)}
+		subtitle={(item: Role) =>
+			(mobileFieldVisibility['description'] ?? true) && item.description ? item.description : null
+		}
 		badges={[
 			(item: Role) => ({
 				variant: item.builtIn ? 'amber' : 'blue',
@@ -222,6 +240,7 @@
 			}
 		]}
 		rowActions={RowActions}
+		href={isAdmin ? (item: Role) => resolve('/(app)/system/roles/[id]', { id: item.id }) : undefined}
 	/>
 {/snippet}
 

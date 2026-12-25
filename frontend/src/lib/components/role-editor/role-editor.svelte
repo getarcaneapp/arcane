@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
@@ -93,7 +95,12 @@
 				/>
 			{/snippet}
 		</SettingsRow>
-		<SettingsRow layout="wide" for="role-description" label={m.common_description()} error={form.inputs.description.error}>
+		<SettingsRow
+			layout="wide"
+			for="role-description"
+			label={m.common_description()}
+			error={form.inputs.description.error}
+		>
 			{#snippet children({ describedBy, errorId })}
 				<Input
 					id="role-description"
@@ -129,14 +136,24 @@
 				/>
 			{/if}
 			{#if !isBuiltIn}
-				<ArcaneButton
-					action="save"
-					type="submit"
-					class="w-full"
-					disabled={isLoading}
-					loading={isLoading}
-					customLabel={role ? m.roles_save_changes() : m.common_create_button({ resource: m.roles_title() })}
-				/>
+				<div class="flex flex-wrap gap-2">
+					<ArcaneButton
+						action="cancel"
+						tone="outline"
+						type="button"
+						class="flex-1"
+						disabled={isLoading}
+						onclick={() => goto(resolve('/(app)/system/roles'))}
+					/>
+					<ArcaneButton
+						action={role ? 'save' : 'create'}
+						type="submit"
+						class="flex-1"
+						customLabel={role ? m.roles_save_changes() : undefined}
+						loading={isLoading}
+						disabled={isLoading}
+					/>
+				</div>
 			{/if}
 		</div>
 	</SettingsSection>

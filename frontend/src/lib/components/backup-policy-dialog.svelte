@@ -13,7 +13,11 @@
 	import type { BackupPolicy, BackupPolicyForm } from '#lib/types/ui/backup.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { backupDestinationFromFlags, backupPolicyDestinationValues, backupPolicyUpdateFromPolicy } from '#lib/utils/backups.js';
+	import {
+		backupDestinationFromFlags,
+		backupPolicyDestinationValues,
+		backupPolicyUpdateFromPolicy
+	} from '#lib/utils/backups.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	type PolicyForm = BackupPolicyForm & { id: string; serverError?: string };
@@ -78,7 +82,9 @@
 	}));
 	const loadedDestinations = $derived(destinationsQuery.data ?? []);
 	const destinationsLoading = $derived(destinationsQuery.isLoading);
-	const destinationsLoadError = $derived(destinationsQuery.error ? extractApiErrorMessage(destinationsQuery.error) : null);
+	const destinationsLoadError = $derived(
+		destinationsQuery.error ? extractApiErrorMessage(destinationsQuery.error) : null
+	);
 	const initialPolicy = untrack(() => policies.find((item) => item.id === policyId));
 	function initialForm(): PolicyForm {
 		if (!initialPolicy) return newPolicy();
@@ -100,7 +106,8 @@
 		return form.serverError ?? null;
 	});
 	const retentionError = $derived.by(() => {
-		if (Number.isInteger(Number(form.retentionCount)) && form.retentionCount >= 0 && form.retentionCount <= 3650) return null;
+		if (Number.isInteger(Number(form.retentionCount)) && form.retentionCount >= 0 && form.retentionCount <= 3650)
+			return null;
 		return m.volume_backup_retention_invalid();
 	});
 	const destinationError = $derived.by(() => {
@@ -167,7 +174,9 @@
 		if (!policyId) return;
 		deleting = true;
 		try {
-			const removed = await tryCatch(updatePolicies(policies.filter((policy) => policy.id !== policyId).map(policyPayload)));
+			const removed = await tryCatch(
+				updatePolicies(policies.filter((policy) => policy.id !== policyId).map(policyPayload))
+			);
 			if (removed.error !== null) {
 				toast.error(removed.error instanceof Error ? removed.error.message : messages.saveFailed);
 				return;

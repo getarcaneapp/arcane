@@ -85,7 +85,9 @@
 								m.common_delete_success({ resource: `${m.resource_network()} "${safeName}"` }),
 								activityToastOptions(extractActivityId(data))
 							);
-							await queryClient.invalidateQueries({ queryKey: queryKeys.networks.listPrefix(environmentStore.shownKey) });
+							await queryClient.invalidateQueries({
+								queryKey: queryKeys.networks.listPrefix(environmentStore.shownKey)
+							});
 						}
 					});
 				}
@@ -177,7 +179,7 @@
 		return [
 			{
 				id: 'remove',
-				label: m.common_remove_selected_count({ count: selectedIds?.length ?? 0 }),
+				label: m.registries_delete_tags_selected_count({ count: selectedIds?.length ?? 0 }),
 				action: 'remove',
 				onclick: handleDeleteSelectedNetworks,
 				loading: isLoading.remove,
@@ -245,7 +247,13 @@
 	{/if}
 {/snippet}
 
-{#snippet NetworkMobileCardSnippet({ item, mobileFieldVisibility }: { item: NetworkRow; mobileFieldVisibility: FieldVisibility })}
+{#snippet NetworkMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: NetworkRow;
+	mobileFieldVisibility: FieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={(item: NetworkRow) => ({
@@ -288,7 +296,9 @@
 			}
 		]}
 		rowActions={RowActions}
-		href={() => resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id })}
+		href={() =>
+			resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -296,7 +306,10 @@
 	<RowActionsMenu resource={{ type: 'network', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
-				goto(resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id }))}
+				goto(
+					resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id })
+				)
+			}
 			disabled={isAnyLoading}
 		>
 			<InspectIcon class="size-4" />
@@ -334,6 +347,10 @@
 	mobileCard={NetworkMobileCardSnippet}
 >
 	{#snippet emptyState()}
-		<EmptyState icon={NetworksIcon} title={m.no_networks_yet()} description={m.create_network_to_connect_containers()} />
+		<EmptyState
+			icon={NetworksIcon}
+			title={m.no_networks_yet()}
+			description={m.create_network_to_connect_containers()}
+		/>
 	{/snippet}
 </ArcaneTable>

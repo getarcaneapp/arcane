@@ -7,6 +7,7 @@
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ServiceEditorDialog from '#lib/components/dialogs/service-editor-dialog.svelte';
+	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { LabelsList } from '#lib/components/labels/index.js';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
@@ -170,7 +171,9 @@
 	const endpointPorts = $derived<SwarmServicePort[]>(
 		((service?.endpoint?.['Ports'] as RawSwarmServicePort[] | undefined) ?? []).map(normalizePort)
 	);
-	const specNetworks = $derived<ServiceNetworkAttachment[]>((spec?.TaskTemplate?.Networks ?? []).map(normalizeNetworkAttachment));
+	const specNetworks = $derived<ServiceNetworkAttachment[]>(
+		(spec?.TaskTemplate?.Networks ?? []).map(normalizeNetworkAttachment)
+	);
 	const virtualIPs = $derived<ServiceVirtualIP[]>(
 		((service?.endpoint?.['VirtualIPs'] as RawServiceVirtualIP[] | undefined) ?? []).map(normalizeVirtualIP)
 	);
@@ -387,13 +390,18 @@
 	<TabbedPageLayout backUrl="/swarm/services" backLabel={m.common_back()} {tabItems} {selectedTab} {onTabChange}>
 		{#snippet headerInfo()}
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-				<div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
-					<ContainersIcon class="size-5 text-primary" />
+				<div class="flex min-h-9 min-w-0 items-center">
+					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
+					<h1
+						class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+						title={serviceName}
+					>
+						{serviceName}
+					</h1>
 				</div>
-				<h1 class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={serviceName}>
-					{serviceName}
-				</h1>
-				<Badge variant={getSwarmServiceModeVariant(serviceMode)} minWidth="20">{getSwarmServiceModeLabel(serviceMode)}</Badge>
+				<Badge variant={getSwarmServiceModeVariant(serviceMode)} minWidth="20">
+					{getSwarmServiceModeLabel(serviceMode)}
+				</Badge>
 				{#if showsReplicas}
 					<span class="font-mono text-sm text-muted-foreground">
 						{desiredReplicas}
@@ -405,13 +413,13 @@
 
 		{#snippet headerActions()}
 			{#if serviceActions.length > 0}
-				<ActionButtonGroup size="sm" buttons={serviceActions} />
+				<ActionButtonGroup buttons={serviceActions} />
 			{/if}
 		{/snippet}
 
 		{#snippet tabContent(_activeTab)}
 			<Tabs.Content value="overview" class="h-full">
-				<ServiceOverview {service} {serviceName} {serviceImage} {serviceMode} {desiredReplicas} {labels} />
+				<ServiceOverview {service} {serviceName} {serviceImage} {labels} />
 			</Tabs.Content>
 
 			<Tabs.Content value="logs" class="h-full">
@@ -430,7 +438,16 @@
 
 			{#if showConfiguration}
 				<Tabs.Content value="config" class="h-full">
-					<ServiceConfiguration {envVars} {command} {args} {workingDir} {user} {hostname} {hasEnvVars} {hasAdvancedConfig} />
+					<ServiceConfiguration
+						{envVars}
+						{command}
+						{args}
+						{workingDir}
+						{user}
+						{hostname}
+						{hasEnvVars}
+						{hasAdvancedConfig}
+					/>
 				</Tabs.Content>
 			{/if}
 

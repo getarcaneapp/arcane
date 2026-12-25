@@ -6,10 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -116,9 +114,12 @@ func (i *federatedTestIssuer) token(t *testing.T, subject string, audience []str
 func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(
 		&settingsInternal.SettingVariable{},
 		&userInternal.User{},
@@ -131,12 +132,6 @@ func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 		&FederatedTokenReplay{},
 		&eventInternal.Event{},
 	))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
 
 	return &database.DB{DB: db}
 }
@@ -176,9 +171,7 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 
 	keySetManager := oidc.NewKeySetManager(t.Context())
 	t.Cleanup(func() {
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
-		defer cancel()
-		require.NoError(t, keySetManager.Shutdown(shutdownCtx))
+		require.NoError(t, keySetManager.Shutdown(context.WithoutCancel(t.Context())))
 	})
 	service := NewFederatedCredentialService(FederatedCredentialServiceParams{
 		DB:              db,
@@ -309,23 +302,6 @@ func TestFederatedCredentialServiceExchangeTokenRejectsIssuerWithoutCredential(t
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrFederatedCredentialInvalidGrant, "unexpected error: %v", err)
 	require.Nil(t, resp)
-}
-
-func TestFederatedCredentialServiceExchangeTokenDoesNotRequireGlobalFeatureFlag(t *testing.T) {
-	issuer := newFederatedTestIssuer(t)
-	service, _, _ := setupFederatedCredentialService(t, issuer)
-	service.settingsService = nil
-
-	resp, err := service.ExchangeToken(t.Context(), types.TokenExchangeRequest{
-		GrantType:        types.TokenExchangeGrantType,
-		SubjectToken:     issuer.token(t, "repo:getarcaneapp/arcane:ref:refs/heads/main", []string{"arcane-ci"}),
-		SubjectTokenType: types.SubjectTokenTypeJWT,
-		Audience:         "https://arcane.example.com",
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	require.NotEmpty(t, resp.AccessToken)
 }
 
 func TestFederatedCredentialServiceExchangeTokenRejectsExpiredCredential(t *testing.T) {

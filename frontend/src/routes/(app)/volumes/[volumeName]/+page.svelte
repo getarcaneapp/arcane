@@ -257,7 +257,10 @@
 	}
 
 	function workspaceReadOnlyMessage(reason?: string): string {
-		return volumeWorkspaceReadOnlyMessage(reason as VolumeWorkspaceFileContent['readOnlyReason'], volumeWorkspaceMaxFileSizeMb);
+		return volumeWorkspaceReadOnlyMessage(
+			reason as VolumeWorkspaceFileContent['readOnlyReason'],
+			volumeWorkspaceMaxFileSizeMb
+		);
 	}
 
 	function closeWorkspaceTab(key: string) {
@@ -331,7 +334,9 @@
 		const requestedEnvId = currentEnvId;
 		const requestedVolumeName = volume.name;
 		try {
-			const file = await tryCatch(volumeWorkspaceService.getWorkspaceFile(requestedVolumeName, serverPath, requestedEnvId));
+			const file = await tryCatch(
+				volumeWorkspaceService.getWorkspaceFile(requestedVolumeName, serverPath, requestedEnvId)
+			);
 			if (
 				!active ||
 				requestedEnvId !== currentEnvId ||
@@ -369,7 +374,8 @@
 	function loadSelectedWorkspaceFile() {
 		if (!activeWorkspaceTab.startsWith('file:')) return;
 		const relativePath = activeWorkspaceTab.slice(5);
-		if (!workspaceFileMetadata[relativePath] && !workspaceFileLoadErrors[relativePath]) void loadWorkspaceFile(relativePath);
+		if (!workspaceFileMetadata[relativePath] && !workspaceFileLoadErrors[relativePath])
+			void loadWorkspaceFile(relativePath);
 	}
 
 	onMount(() => {
@@ -385,7 +391,12 @@
 		const unsubscribe = cache.subscribe((event) => {
 			if (!active || !volumeName || (event.type !== 'updated' && event.type !== 'observerResultsUpdated')) return;
 			const backupPath = cache.find({
-				queryKey: queryKeys.volumes.backupHasPath(environmentId, volumeName, selectedWorkspaceBackupId, workspaceRestorePath),
+				queryKey: queryKeys.volumes.backupHasPath(
+					environmentId,
+					volumeName,
+					selectedWorkspaceBackupId,
+					workspaceRestorePath
+				),
 				exact: true
 			});
 			if (event.query === backupPath) {
@@ -478,7 +489,8 @@
 	}
 
 	async function moveVolumeWorkspaceFile(relativePath: string, newParentPath: string) {
-		if (newParentPath === workspaceFileParentPath(relativePath) || !(await workspaceFolders.load(newParentPath))) return;
+		if (newParentPath === workspaceFileParentPath(relativePath) || !(await workspaceFolders.load(newParentPath)))
+			return;
 		const entry = visibleWorkspaceFiles.find((file) => file.relativePath === relativePath);
 		if (!entry) return;
 		if (entry.isDirectory && newParentPath && workspaceFilePathMatches(newParentPath, relativePath)) {
@@ -504,7 +516,8 @@
 		workspaceFileLoading = removeWorkspaceFileRecord(workspaceFileLoading, relativePath);
 		workspaceRestoreRecords = removeWorkspaceFileRecord(workspaceRestoreRecords, relativePath);
 		openWorkspaceTabs = openWorkspaceTabs.filter((tab) => !isWorkspaceFileSelectionUnder(tab, relativePath));
-		if (isWorkspaceFileSelectionUnder(selectedWorkspaceFile, relativePath)) selectedWorkspaceFile = openWorkspaceTabs[0] ?? '';
+		if (isWorkspaceFileSelectionUnder(selectedWorkspaceFile, relativePath))
+			selectedWorkspaceFile = openWorkspaceTabs[0] ?? '';
 		persistWorkspacePrefs();
 		loadSelectedWorkspaceFile();
 	}
@@ -519,7 +532,10 @@
 					(entry.pending || workspaceFilePathMatches(change.relativePath, relativePath))
 			)
 		) {
-			workspaceFileChanges = [...workspaceFileChanges, { operation: 'delete', relativePath, recursive: entry.isDirectory }];
+			workspaceFileChanges = [
+				...workspaceFileChanges,
+				{ operation: 'delete', relativePath, recursive: entry.isDirectory }
+			];
 			removeVolumeWorkspaceState(relativePath);
 			return;
 		}
@@ -574,7 +590,10 @@
 		if (!active || environmentId !== currentEnvId || volumeName !== volume?.name) return;
 		if (upload.error) return upload.error;
 		if (upload.binary) {
-			workspaceFileChanges = [...workspaceFileChanges, { operation: overwrite ? 'update_file' : 'create_file', relativePath }];
+			workspaceFileChanges = [
+				...workspaceFileChanges,
+				{ operation: overwrite ? 'update_file' : 'create_file', relativePath }
+			];
 			workspaceStagedFiles = { ...workspaceStagedFiles, [relativePath]: file };
 			workspaceFileContents = removeWorkspaceFileRecord(workspaceFileContents, relativePath);
 			workspaceStagedUploadedText = removeWorkspaceFileRecord(workspaceStagedUploadedText, relativePath);
@@ -594,7 +613,10 @@
 			return;
 		}
 		const uploadedText = upload.content ?? '';
-		workspaceFileChanges = [...workspaceFileChanges, { operation: overwrite ? 'update_file' : 'create_file', relativePath }];
+		workspaceFileChanges = [
+			...workspaceFileChanges,
+			{ operation: overwrite ? 'update_file' : 'create_file', relativePath }
+		];
 		workspaceStagedFiles = { ...workspaceStagedFiles, [relativePath]: file };
 		workspaceStagedUploadedText = { ...workspaceStagedUploadedText, [relativePath]: uploadedText };
 		workspaceFileMetadata = {
@@ -688,7 +710,12 @@
 		);
 		isLoading.save = true;
 		const result = await tryCatch(
-			volumeWorkspaceService.updateWorkspace(volumeName, { fileChanges: update.fileChanges }, update.files, environmentId)
+			volumeWorkspaceService.updateWorkspace(
+				volumeName,
+				{ fileChanges: update.fileChanges },
+				update.files,
+				environmentId
+			)
 		);
 		if (!active || environmentId !== currentEnvId || volumeName !== volume?.name) return;
 		await handleApiResultWithCallbacks({
@@ -720,7 +747,8 @@
 					staleTime: 0
 				})
 			);
-			if (!active || environmentId !== currentEnvId || name !== volume?.name || workspaceRestorePath !== relativePath) return;
+			if (!active || environmentId !== currentEnvId || name !== volume?.name || workspaceRestorePath !== relativePath)
+				return;
 			if (backups.error !== null) {
 				toast.error(backups.error.message || m.common_failed());
 				return;
@@ -743,7 +771,13 @@
 	}
 
 	function stageWorkspaceRestore() {
-		if (!active || !volume?.name || !workspaceRestorePath || !selectedWorkspaceBackupId || workspaceBackupHasPath !== true)
+		if (
+			!active ||
+			!volume?.name ||
+			!workspaceRestorePath ||
+			!selectedWorkspaceBackupId ||
+			workspaceBackupHasPath !== true
+		)
 			return;
 		workspaceFileChanges = [
 			...workspaceFileChanges,
@@ -768,7 +802,9 @@
 		const volumeName = volume?.name;
 		const serverPath = workspaceFileServerPath(workspaceFileChanges, relativePath);
 		if (!active || !volumeName || serverPath === null) return;
-		const downloaded = await tryCatch(volumeWorkspaceService.downloadWorkspaceFile(volumeName, serverPath, environmentId));
+		const downloaded = await tryCatch(
+			volumeWorkspaceService.downloadWorkspaceFile(volumeName, serverPath, environmentId)
+		);
 		if (!active || environmentId !== currentEnvId || volumeName !== volume?.name) return;
 		if (downloaded.error !== null) {
 			toast.error(downloaded.error.message || m.common_download_error());
@@ -799,7 +835,10 @@
 						message: m.volumes_remove_failed({ name: safeName }),
 						setLoadingState: (value) => (isLoading.remove = value),
 						onSuccess: async (data) => {
-							toast.success(m.volumes_remove_success({ name: safeName }), activityToastOptions(extractActivityId(data)));
+							toast.success(
+								m.volumes_remove_success({ name: safeName }),
+								activityToastOptions(extractActivityId(data))
+							);
 							if (leaveGuard.allowLeave()) {
 								goto(resolve('/(app)/volumes'));
 							}
@@ -853,7 +892,9 @@
 					<div class="flex flex-col p-3 sm:flex-row sm:items-center">
 						<div class="mb-2 w-full font-medium break-all sm:mb-0 sm:w-1/3">
 							<a
-								href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(currentEnvId)}`, { containerId: c.id })}
+								href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(currentEnvId)}`, {
+									containerId: c.id
+								})}
 								class="flex items-center text-primary-text hover:underline"
 							>
 								<ContainersIcon class="mr-1.5 size-3.5 text-muted-foreground" />
@@ -877,7 +918,9 @@
 					<div class="flex items-center justify-between gap-3 p-3">
 						<code class="font-mono text-sm break-all">{truncateString(id, 48)}</code>
 						<a
-							href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(currentEnvId)}`, { containerId: id })}
+							href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(currentEnvId)}`, {
+								containerId: id
+							})}
 							class="text-sm text-primary-text hover:underline"
 						>
 							{m.common_view()}
@@ -886,7 +929,7 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="text-muted-foreground">{m.volumes_no_containers_using()}</div>
+			<p class="text-sm text-muted-foreground">{m.volumes_no_containers_using()}</p>
 		{/if}
 	</DetailSection>
 {/snippet}
@@ -925,12 +968,12 @@
 				<Card.Content>
 					<div class="flex flex-col gap-2 text-sm text-muted-foreground">
 						<p>{m.common_size()}: {bytes.format(selectedWorkspaceMetadata.size)}</p>
-						{#if selectedWorkspaceMetadata.mimeType}<p>
-								{m.common_type()}: {selectedWorkspaceMetadata.mimeType}
-							</p>{/if}
-						{#if selectedWorkspaceEntry?.linkTarget}<p>
+						{#if selectedWorkspaceMetadata.mimeType}<p>{m.common_type()}: {selectedWorkspaceMetadata.mimeType}</p>{/if}
+						{#if selectedWorkspaceEntry?.linkTarget}
+							<p>
 								{m.volumes_symlink_target_tooltip({ target: selectedWorkspaceEntry.linkTarget })}
-							</p>{/if}
+							</p>
+						{/if}
 					</div>
 				</Card.Content>
 			</Card.Root>
@@ -996,7 +1039,9 @@
 					<Select.Trigger id="workspace-restore-backup" class="h-10 w-full overflow-hidden">
 						<span class="min-w-0 flex-1 truncate">
 							{workspaceBackups.find((backup) => backup.id === selectedWorkspaceBackupId)
-								? formatWorkspaceBackupLabel(workspaceBackups.find((backup) => backup.id === selectedWorkspaceBackupId)!)
+								? formatWorkspaceBackupLabel(
+										workspaceBackups.find((backup) => backup.id === selectedWorkspaceBackupId)!
+									)
 								: m.volumes_workspace_backup()}
 						</span>
 					</Select.Trigger>
@@ -1107,18 +1152,24 @@
 		/>
 	{/if}
 
-	{#if (!volume.labels || Object.keys(volume.labels).length === 0) && (!volume.options || Object.keys(volume.options).length === 0)}
+	{#if
+		(!volume.labels || Object.keys(volume.labels).length === 0) &&
+		(!volume.options || Object.keys(volume.options).length === 0)
+	}
 		<p class="border-t pt-6 text-center text-muted-foreground">{m.volumes_no_labels_or_options()}</p>
 	{/if}
 {/snippet}
 
 {#if volume}
-	<TabbedPageLayout backUrl="/volumes" backLabel={m.resource_volumes_cap()} {tabItems} {selectedTab} {onTabChange}>
+	<TabbedPageLayout backUrl="/volumes" backLabel={m.common_back()} {tabItems} {selectedTab} {onTabChange}>
 		{#snippet headerInfo()}
 			<div class="flex flex-col gap-1">
-				<div class="flex min-w-0 items-center">
+				<div class="flex min-h-9 min-w-0 items-center">
 					<EnvironmentDestinationSelect value={currentEnvId} variant="prefix" readonly />
-					<h1 class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={volume.name}>
+					<h1
+						class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+						title={volume.name}
+					>
 						{volume.name}
 					</h1>
 				</div>
@@ -1157,22 +1208,6 @@
 			</div>
 		{/snippet}
 	</TabbedPageLayout>
-{:else}
-	<div class="flex flex-col items-center justify-center px-4 py-16 text-center">
-		<div class="mb-4 rounded-full bg-muted/30 p-4">
-			<ContainersIcon class="size-10 text-muted-foreground opacity-70" />
-		</div>
-		<h2 class="mb-2 text-xl font-medium">{m.common_not_found_title({ resource: m.resource_volumes_cap() })}</h2>
-		<p class="mb-6 text-muted-foreground">
-			{m.common_not_found_description({ resource: m.resource_volumes_cap().toLowerCase() })}
-		</p>
-
-		<ArcaneButton
-			action="cancel"
-			customLabel={m.common_back_to({ resource: m.resource_volumes_cap() })}
-			onclick={() => goto(resolve('/(app)/volumes'))}
-		/>
-	</div>
 {/if}
 
 <ResponsiveDialog

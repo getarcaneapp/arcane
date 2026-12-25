@@ -293,7 +293,11 @@ function buildTabDiagnostics(source: string): Diagnostic[] {
 	return diagnostics;
 }
 
-function addMissingHyphenQuickFix(fieldName: string, serviceName: string, range: { from: number; to: number }): Diagnostic {
+function addMissingHyphenQuickFix(
+	fieldName: string,
+	serviceName: string,
+	range: { from: number; to: number }
+): Diagnostic {
 	return {
 		from: range.from,
 		to: range.to,

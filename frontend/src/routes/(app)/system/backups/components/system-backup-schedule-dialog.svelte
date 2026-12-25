@@ -102,7 +102,11 @@
 			};
 		}
 		const policy = volumePolicies.find((item) => item.id === policyId);
-		return { selectionMode: policy?.selectionMode, selected: policy?.volumeNames, ignoreAnonymous: policy?.ignoreAnonymous };
+		return {
+			selectionMode: policy?.selectionMode,
+			selected: policy?.volumeNames,
+			ignoreAnonymous: policy?.ignoreAnonymous
+		};
 	});
 	let selectionMode = $state<SystemVolumeSelectionMode>(initialScope.selectionMode ?? 'all');
 	let selected = $state<string[]>([...(initialScope.selected ?? [])]);
@@ -111,7 +115,10 @@
 	let selectedVolumes = $state<string[]>((initialProjectPolicy?.volumes ?? []).map(projectVolumeValue));
 	const selectedSet = $derived(new Set(selected));
 	const systemOptionsQuery = createQuery(() => ({ ...systemBackupOptionsQuery(), enabled: backupType === 'system' }));
-	const projectOptionsQuery = createQuery(() => ({ ...systemProjectBackupOptionsQuery(), enabled: backupType === 'project' }));
+	const projectOptionsQuery = createQuery(() => ({
+		...systemProjectBackupOptionsQuery(),
+		enabled: backupType === 'project'
+	}));
 	const projectVolumeOptions = $derived((projectOptionsQuery.data ?? []).filter((project) => projectSelected(project)));
 	const scopeOptions = $derived.by(() => {
 		if (backupType === 'system') return systemOptionsQuery.data ?? [];

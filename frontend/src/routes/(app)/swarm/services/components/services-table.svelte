@@ -9,6 +9,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ContainersIcon, GlobeIcon, TrashIcon, NetworksIcon, InspectIcon } from '#lib/icons/index.js';
@@ -78,7 +79,9 @@
 
 	function inspectService(service: ServiceRow) {
 		goto(
-			resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(service.environmentId)}`, { serviceId: service.id })
+			resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(service.environmentId)}`, {
+				serviceId: service.id
+			})
 		);
 	}
 
@@ -126,7 +129,9 @@
 
 {#snippet NameCell({ item }: { item: ServiceRow })}
 	<a
-		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, { serviceId: item.id })}
+		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, {
+			serviceId: item.id
+		})}
 		class="text-sm font-medium text-primary-text hover:underline"
 	>
 		{getShortName(item.name, item.stackName)}
@@ -268,4 +273,8 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={ServiceMobileCardSnippet}
-/>
+>
+	{#snippet emptyState()}
+		<EmptyState icon={ContainersIcon} title={m.no_services_yet()} description={m.create_service_to_run_on_swarm()} />
+	{/snippet}
+</ArcaneTable>

@@ -10,9 +10,9 @@ import {
 } from '../fixtures/test.fixture';
 import { TEST_COMPOSE_YAML } from '../setup/project.data';
 import { removeApiResource, readApiData } from '../utils/fetch.util';
+import { setCodeMirrorValue } from '../utils/playwright.util';
 import { baseURL } from '../utils/report';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
-import { setCodeMirrorValue } from '../utils/playwright.util';
 
 const PASSWORD_RULES = 'an uppercase letter, a lowercase letter, a number, and a symbol.';
 const PASSWORD_REQUIREMENTS = `At least 12 characters with ${PASSWORD_RULES}`;
@@ -50,22 +50,16 @@ async function selectPermission(page: Page, permission: string) {
 async function createRoleThroughUI(page: Page, name: string, permissions: string[]) {
 	await page.goto('/system/roles/new');
 	await page.getByLabel('Name', { exact: true }).fill(name);
-	await page
-		.getByLabel('Description', { exact: true })
-		.fill('Playwright environment-scoped reader');
+	await page.getByLabel('Description', { exact: true }).fill('Playwright environment-scoped reader');
 
 	for (const permission of permissions) {
 		await selectPermission(page, permission);
 	}
 
 	const responsePromise = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/roles'
+		(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/roles'
 	);
-	await page
-		.locator('form')
-		.getByRole('button', { name: /Create Role/ })
-		.click();
+	await page.locator('form').getByRole('button', { name: 'Create', exact: true }).click();
 	const role = await readApiData<TestRole>(await responsePromise, `Create role ${name}`);
 	await expect(page).toHaveURL('/system/roles');
 	return role;
@@ -79,14 +73,11 @@ async function editRoleThroughUI(page: Page, role: TestRole) {
 	await menu.getByRole('menuitem', { name: 'Edit', exact: true }).click();
 
 	await expect(page).toHaveURL(`/system/roles/${role.id}`);
-	await page
-		.getByLabel('Description', { exact: true })
-		.fill('Updated by the Playwright RBAC journey');
+	await page.getByLabel('Description', { exact: true }).fill('Updated by the Playwright RBAC journey');
 
 	const responsePromise = page.waitForResponse(
 		(response) =>
-			response.request().method() === 'PATCH' &&
-			new URL(response.url()).pathname === `/api/roles/${role.id}`
+			response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/roles/${role.id}`
 	);
 	await page.getByRole('button', { name: 'Save changes', exact: true }).click();
 	const updated = await readApiData<TestRole>(await responsePromise, `Update role ${role.name}`);
@@ -97,8 +88,7 @@ async function editRoleThroughUI(page: Page, role: TestRole) {
 async function cloneViewerRoleThroughUI(page: Page) {
 	await page.goto('/system/roles/role_viewer');
 	const responsePromise = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/roles'
+		(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/roles'
 	);
 	await page.getByRole('button', { name: 'Clone as custom role', exact: true }).click();
 	const cloned = await readApiData<TestRole>(await responsePromise, 'Clone the Viewer role');
@@ -160,18 +150,14 @@ async function createRestrictedUserThroughUI(
 	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
 	await expect(dialog.getByText('Username is required', { exact: true })).toBeVisible();
 	await expect(dialog.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
-	await expect(
-		dialog.getByText('Display Name must be 255 characters or fewer', { exact: true })
-	).toBeVisible();
+	await expect(dialog.getByText('Display Name must be 255 characters or fewer', { exact: true })).toBeVisible();
 	await expect.poll(() => createRequests).toBe(0);
 
 	await dialog.getByLabel('Username', { exact: true }).fill('x'.repeat(256));
 	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Scoped Browser User');
 	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
-	await expect(
-		dialog.getByText('Username must be 255 characters or fewer', { exact: true })
-	).toBeVisible();
+	await expect(dialog.getByText('Username must be 255 characters or fewer', { exact: true })).toBeVisible();
 	await expect.poll(() => createRequests).toBe(0);
 	page.off('request', countCreateRequests);
 
@@ -198,13 +184,11 @@ async function createRestrictedUserThroughUI(
 	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 
 	const createResponsePromise = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/users'
+		(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/users'
 	);
 	const assignmentsResponsePromise = page.waitForResponse(
 		(response) =>
-			response.request().method() === 'PUT' &&
-			/^\/api\/users\/[^/]+\/roles$/.test(new URL(response.url()).pathname)
+			response.request().method() === 'PUT' && /^\/api\/users\/[^/]+\/roles$/.test(new URL(response.url()).pathname)
 	);
 	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
 
@@ -245,10 +229,7 @@ async function checkPasswordMinimums(page: Page, existingUsername: string) {
 			await dialog.getByRole('button', { name: 'Add assignment', exact: true }).click();
 			const password = dialog.getByLabel('Password *', { exact: true });
 			const submit = dialog.getByRole('button', { name: 'Create User', exact: true });
-			const requirements = dialog.getByText(
-				`At least ${minimum} characters with ${PASSWORD_RULES}`,
-				{ exact: true }
-			);
+			const requirements = dialog.getByText(`At least ${minimum} characters with ${PASSWORD_RULES}`, { exact: true });
 
 			const valid = 'Aa1!' + 'x'.repeat(minimum - 4);
 			await password.fill(valid.slice(0, -1));
@@ -285,10 +266,7 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 
 	let profileUpdateRequests = 0;
 	const countProfileUpdateRequests = (request: Request) => {
-		if (
-			request.method() === 'PATCH' &&
-			new URL(request.url()).pathname === `/api/users/${user.id}`
-		) {
+		if (request.method() === 'PATCH' && new URL(request.url()).pathname === `/api/users/${user.id}`) {
 			profileUpdateRequests += 1;
 		}
 	};
@@ -321,40 +299,28 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 	await reopenedMenu.getByRole('menuitem', { name: 'Edit', exact: true }).click();
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByLabel('Password', { exact: true })).toHaveValue('');
-	await expect(dialog.getByLabel('Display Name', { exact: true })).toHaveValue(
-		'Scoped Browser User'
-	);
+	await expect(dialog.getByLabel('Display Name', { exact: true })).toHaveValue('Scoped Browser User');
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Scoped Browser User Updated');
 
 	const updateResponsePromise = page.waitForResponse(
 		(response) =>
-			response.request().method() === 'PATCH' &&
-			new URL(response.url()).pathname === `/api/users/${user.id}`
+			response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/users/${user.id}`
 	);
 	const assignmentsResponsePromise = page.waitForResponse(
 		(response) =>
-			response.request().method() === 'PUT' &&
-			new URL(response.url()).pathname === `/api/users/${user.id}/roles`
+			response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/users/${user.id}/roles`
 	);
 	await dialog.getByRole('button', { name: 'Save Changes', exact: true }).click();
 
 	const updateResponse = await updateResponsePromise;
 	expect(updateResponse.request().postDataJSON()).not.toHaveProperty('password');
 	const updated = await readApiData<TestUser>(updateResponse, `Update user ${user.username}`);
-	await readApiData<unknown[]>(
-		await assignmentsResponsePromise,
-		`Retain roles for ${user.username}`
-	);
+	await readApiData<unknown[]>(await assignmentsResponsePromise, `Retain roles for ${user.username}`);
 	await expect(dialog).toBeHidden();
 	expect(updated.displayName).toBe('Scoped Browser User Updated');
 }
 
-async function loginAs(
-	page: Page,
-	username: string,
-	password: string,
-	expectedPath: string | RegExp
-) {
+async function loginAs(page: Page, username: string, password: string, expectedPath: string | RegExp) {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill(username);
 	await page.getByLabel('Password').fill(password);
@@ -392,11 +358,7 @@ async function createEnvironmentAdminViaApi(page: Page, username: string, passwo
 	return user;
 }
 
-async function toggleAutoUpdateThroughUI(
-	page: Page,
-	containerId: string,
-	expectEnabledAfter: boolean
-) {
+async function toggleAutoUpdateThroughUI(page: Page, containerId: string, expectEnabledAfter: boolean) {
 	const card = page
 		.locator('div')
 		.filter({ hasText: /^Auto-Update/ })
@@ -409,9 +371,7 @@ async function toggleAutoUpdateThroughUI(
 	);
 	await card.getByRole('switch').click();
 	await readApiData<{ message: string }>(await responsePromise, 'Toggle container auto-update');
-	await expect(
-		card.getByText(expectEnabledAfter ? 'Enabled' : 'Disabled', { exact: true })
-	).toBeVisible();
+	await expect(card.getByText(expectEnabledAfter ? 'Enabled' : 'Disabled', { exact: true })).toBeVisible();
 	const details = await readApiData<{ autoUpdateEnabled?: boolean }>(
 		await page.request.get(`/api/agents/0/containers/${containerId}`),
 		'Read container details'
@@ -428,8 +388,7 @@ async function deleteUserThroughUI(page: Page, user: TestUser) {
 
 	const responsePromise = page.waitForResponse(
 		(response) =>
-			response.request().method() === 'DELETE' &&
-			new URL(response.url()).pathname === `/api/users/${user.id}`
+			response.request().method() === 'DELETE' && new URL(response.url()).pathname === `/api/users/${user.id}`
 	);
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 	await readApiData<{ message: string }>(await responsePromise, `Delete user ${user.username}`);
@@ -445,8 +404,7 @@ async function deleteRoleThroughUI(page: Page, role: TestRole) {
 
 	const responsePromise = page.waitForResponse(
 		(response) =>
-			response.request().method() === 'DELETE' &&
-			new URL(response.url()).pathname === `/api/roles/${role.id}`
+			response.request().method() === 'DELETE' && new URL(response.url()).pathname === `/api/roles/${role.id}`
 	);
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 	await readApiData<{ message: string }>(await responsePromise, `Delete role ${role.name}`);
@@ -483,10 +441,7 @@ test.concurrent(
 				'Get local environment'
 			);
 
-			localRole = await createRoleThroughUI(page, localRoleName, [
-				'containers:list',
-				'containers:read'
-			]);
+			localRole = await createRoleThroughUI(page, localRoleName, ['containers:list', 'containers:read']);
 			await editRoleThroughUI(page, localRole);
 			clonedRole = await cloneViewerRoleThroughUI(page);
 
@@ -597,37 +552,23 @@ test.concurrent(
 			const restrictedErrors = installPageErrorCollector(restrictedPage);
 			try {
 				await loginAs(restrictedPage, username, password, '/dashboard');
-				await expect(
-					restrictedPage.getByRole('link', { name: 'Dashboard', exact: true })
-				).toBeVisible();
+				await expect(restrictedPage.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
 				await restrictedPage.goto('/containers');
 				await expect(restrictedPage).toHaveURL('/containers');
 
-				await expect(
-					restrictedPage.getByRole('link', { name: 'Containers', exact: true })
-				).toBeVisible();
-				await expect(
-					restrictedPage.getByRole('link', { name: 'Projects', exact: true })
-				).toBeVisible();
-				await expect(
-					restrictedPage.getByRole('link', { name: 'Settings', exact: true })
-				).toHaveCount(0);
-				await expect(
-					restrictedPage.getByRole('button', { name: 'Create Container', exact: true })
-				).toHaveCount(0);
+				await expect(restrictedPage.getByRole('link', { name: 'Containers', exact: true })).toBeVisible();
+				await expect(restrictedPage.getByRole('link', { name: 'Projects', exact: true })).toBeVisible();
+				await expect(restrictedPage.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
+				await expect(restrictedPage.getByRole('button', { name: 'Create Container', exact: true })).toHaveCount(0);
 
 				const containerRow = restrictedPage
 					.getByRole('row')
 					.filter({ has: restrictedPage.getByRole('button', { name: ROW_ACTIONS_TRIGGER_NAME }) })
 					.first();
 				const containerMenu = await openRowActionsMenu(restrictedPage, containerRow);
-				await expect(
-					containerMenu.getByRole('menuitem', { name: 'Inspect', exact: true })
-				).toBeVisible();
+				await expect(containerMenu.getByRole('menuitem', { name: 'Inspect', exact: true })).toBeVisible();
 				for (const action of ['Start', 'Stop', 'Restart', 'Remove']) {
-					await expect(
-						containerMenu.getByRole('menuitem', { name: action, exact: true })
-					).toHaveCount(0);
+					await expect(containerMenu.getByRole('menuitem', { name: action, exact: true })).toHaveCount(0);
 				}
 				await restrictedPage.keyboard.press('Escape');
 
@@ -648,9 +589,7 @@ test.concurrent(
 
 				await restrictedPage.getByRole('link', { name: 'Projects', exact: true }).click();
 				await expect(restrictedPage).toHaveURL('/projects');
-				await expect(
-					restrictedPage.getByRole('link', { name: 'Containers', exact: true })
-				).toBeVisible();
+				await expect(restrictedPage.getByRole('link', { name: 'Containers', exact: true })).toBeVisible();
 			} finally {
 				restrictedErrors.stop();
 				expect(
@@ -737,11 +676,7 @@ test.concurrent(
 				)
 			).id;
 
-			environmentAdminUser = await createEnvironmentAdminViaApi(
-				page,
-				environmentAdminUsername,
-				password
-			);
+			environmentAdminUser = await createEnvironmentAdminViaApi(page, environmentAdminUsername, password);
 			const [targetContainer] = (
 				await readApiData<TestContainer[]>(
 					await page.request.get('/api/agents/0/containers?start=0&limit=50'),
@@ -767,29 +702,18 @@ test.concurrent(
 			const environmentAdminErrors = installPageErrorCollector(environmentAdminPage);
 			const forbiddenResponses = collectForbiddenResponses(environmentAdminPage);
 			try {
-				await loginAs(
-					environmentAdminPage,
-					environmentAdminUsername,
-					password,
-					/^(?!.*\/login).*$/
-				);
+				await loginAs(environmentAdminPage, environmentAdminUsername, password, /^(?!.*\/login).*$/);
 
 				const environmentAdmin = await readApiData<TestUser>(
 					await environmentAdminPage.request.get('/api/auth/me'),
 					'Get environment admin current user'
 				);
 				expect(environmentAdmin.permissionsByEnv['0']).toEqual(
-					expect.arrayContaining([
-						'containers:autoupdate',
-						'images:list',
-						'projects:create',
-						'volumes:backup'
-					])
+					expect.arrayContaining(['containers:autoupdate', 'images:list', 'projects:create', 'volumes:backup'])
 				);
 				expect(environmentAdmin.permissionsByEnv.global ?? []).toEqual([]);
 
-				const environmentSettings =
-					await environmentAdminPage.request.get('/api/agents/0/settings');
+				const environmentSettings = await environmentAdminPage.request.get('/api/agents/0/settings');
 				expect(environmentSettings.status(), 'environment settings must be readable').toBe(200);
 
 				for (const path of [
@@ -807,20 +731,14 @@ test.concurrent(
 				forbiddenResponses.forbidden.length = 0;
 
 				await environmentAdminPage.goto(`/containers/${targetContainer.id}?env=0`);
-				await expect(
-					environmentAdminPage.getByRole('tab', { name: 'Overview', exact: true })
-				).toBeVisible();
+				await expect(environmentAdminPage.getByRole('tab', { name: 'Overview', exact: true })).toBeVisible();
 				await expect(environmentAdminPage.getByText('Auto-Update', { exact: true })).toBeVisible();
 				const initialDetails = await readApiData<{ autoUpdateEnabled?: boolean }>(
 					await environmentAdminPage.request.get(`/api/agents/0/containers/${targetContainer.id}`),
 					'Read initial container details'
 				);
 				expect(typeof initialDetails.autoUpdateEnabled).toBe('boolean');
-				await toggleAutoUpdateThroughUI(
-					environmentAdminPage,
-					targetContainer.id,
-					!initialDetails.autoUpdateEnabled
-				);
+				await toggleAutoUpdateThroughUI(environmentAdminPage, targetContainer.id, !initialDetails.autoUpdateEnabled);
 				await toggleAutoUpdateThroughUI(
 					environmentAdminPage,
 					targetContainer.id,
@@ -828,21 +746,15 @@ test.concurrent(
 				);
 
 				await environmentAdminPage.goto('/images');
-				await expect(
-					environmentAdminPage.getByRole('heading', { name: 'Images', exact: true })
-				).toBeVisible();
-				const imageListResponse = await environmentAdminPage.request.get(
-					'/api/agents/0/images?start=0&limit=1'
-				);
+				await expect(environmentAdminPage.getByRole('heading', { name: 'Images', exact: true })).toBeVisible();
+				const imageListResponse = await environmentAdminPage.request.get('/api/agents/0/images?start=0&limit=1');
 				expect(imageListResponse.ok()).toBe(true);
 				const imageListBody = await imageListResponse.json();
 				expect(Array.isArray(imageListBody.data)).toBe(true);
 				expect(typeof imageListBody.maxImageUploadSize).toBe('number');
 
 				await environmentAdminPage.goto('/updates');
-				await expect(
-					environmentAdminPage.getByRole('heading', { name: 'Updates', exact: true })
-				).toBeVisible();
+				await expect(environmentAdminPage.getByRole('heading', { name: 'Updates', exact: true })).toBeVisible();
 
 				const optionalRequests: string[] = [];
 				const recordOptionalRequest = (request: Request) => {
@@ -855,16 +767,11 @@ test.concurrent(
 				await environmentAdminPage.goto('/projects/new?templateId=missing-template');
 				await expect(environmentAdminPage.getByText('Files', { exact: true })).toBeVisible();
 				await expect(
-					environmentAdminPage.getByText(
-						/cannot be loaded because you lack permission to read templates/
-					)
+					environmentAdminPage.getByText(/cannot be loaded because you lack permission to read templates/)
 				).toBeVisible();
 				// Without default templates the editor starts empty, which hides the
 				// create button until valid compose content is entered.
-				const composeEditor = environmentAdminPage
-					.locator('.cm-editor')
-					.filter({ visible: true })
-					.first();
+				const composeEditor = environmentAdminPage.locator('.cm-editor').filter({ visible: true }).first();
 				await setCodeMirrorValue(composeEditor, TEST_COMPOSE_YAML);
 				await expect(
 					environmentAdminPage
@@ -874,28 +781,17 @@ test.concurrent(
 				environmentAdminPage.off('request', recordOptionalRequest);
 				expect(optionalRequests).toEqual([]);
 
-				await environmentAdminPage.goto(
-					`/volumes/${encodeURIComponent(environmentAdminVolumeName)}?tab=backups&env=0`
-				);
-				await expect(
-					environmentAdminPage.getByRole('button', { name: 'Add schedule', exact: true })
-				).toBeVisible();
-				await expect(
-					environmentAdminPage.getByRole('button', { name: 'Create Backup', exact: true })
-				).toBeVisible();
-				await environmentAdminPage
-					.getByRole('button', { name: 'Add schedule', exact: true })
-					.click();
+				await environmentAdminPage.goto(`/volumes/${encodeURIComponent(environmentAdminVolumeName)}?tab=backups&env=0`);
+				await expect(environmentAdminPage.getByRole('button', { name: 'Add schedule', exact: true })).toBeVisible();
+				await expect(environmentAdminPage.getByRole('button', { name: 'Create Backup', exact: true })).toBeVisible();
+				await environmentAdminPage.getByRole('button', { name: 'Add schedule', exact: true }).click();
 				const policyDialog = environmentAdminPage.getByRole('dialog');
 				await expect(policyDialog).toBeVisible();
 				await expect(policyDialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 				await policyDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 				await expect(policyDialog).toBeHidden();
 
-				expect(
-					forbiddenResponses.forbidden,
-					'environment admin pages must not issue forbidden requests'
-				).toEqual([]);
+				expect(forbiddenResponses.forbidden, 'environment admin pages must not issue forbidden requests').toEqual([]);
 			} finally {
 				forbiddenResponses.stop();
 				environmentAdminErrors.stop();
@@ -911,9 +807,7 @@ test.concurrent(
 			}
 			if (environmentAdminVolumeCreated) {
 				await page.request
-					.delete(
-						`/api/agents/0/volumes/${encodeURIComponent(environmentAdminVolumeName)}?force=true`
-					)
+					.delete(`/api/agents/0/volumes/${encodeURIComponent(environmentAdminVolumeName)}?force=true`)
 					.catch(() => undefined);
 			}
 			if (remoteID) await removeApiResource(page, `/api/agents/${remoteID}`);

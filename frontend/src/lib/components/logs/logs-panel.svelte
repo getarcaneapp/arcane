@@ -72,7 +72,13 @@
 		</div>
 	</div>
 	<div class="shrink-0 px-1.5 pb-1.5 sm:hidden">
-		<Input type="search" placeholder={m.common_search()} bind:value={searchTerm} size="sm" aria-label={m.common_search()} />
+		<Input
+			type="search"
+			placeholder={m.common_search()}
+			bind:value={searchTerm}
+			size="sm"
+			aria-label={m.common_search()}
+		/>
 	</div>
 	<LogViewer
 		class={viewerClass}

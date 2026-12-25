@@ -82,7 +82,10 @@
 		await refreshContainer(envId, container.id);
 	}
 
-	async function disconnectFromNetwork(networkReference: string, target: { containerId: string; environmentId: string }) {
+	async function disconnectFromNetwork(
+		networkReference: string,
+		target: { containerId: string; environmentId: string }
+	) {
 		await networkService.disconnectContainer(
 			networkReference,
 			{ containerId: target.containerId, force: false },
@@ -112,6 +115,7 @@
 			confirm: {
 				label: m.common_disconnect(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					disconnectPending[networkName] = true;
 					try {
@@ -167,7 +171,19 @@
 					</div>
 
 					<KeyValueGrid>
-						{#each [{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || m.common_na() }, { label: m.common_gateway(), value: rawNetworkConfig.gateway || m.common_na() }, { label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || m.common_na() }, { label: m.common_subnet(), value: rawNetworkConfig.ipPrefixLen ? `${rawNetworkConfig.ipAddress}/${rawNetworkConfig.ipPrefixLen}` : m.common_na() }] as field (field.label)}
+						{#each
+							[
+								{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || m.common_na() },
+								{ label: m.common_gateway(), value: rawNetworkConfig.gateway || m.common_na() },
+								{ label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || m.common_na() },
+								{
+									label: m.common_subnet(),
+									value: rawNetworkConfig.ipPrefixLen
+										? `${rawNetworkConfig.ipAddress}/${rawNetworkConfig.ipPrefixLen}`
+										: m.common_na()
+								}
+							] as field (field.label)
+						}
 							<KeyValueCard label={field.label} valueTitle={m.common_click_to_select()}>{field.value}</KeyValueCard>
 						{/each}
 
@@ -183,7 +199,11 @@
 						{/if}
 
 						{#if rawNetworkConfig.networkId}
-							<KeyValueCard label={m.network_id()} valueTitle={m.common_click_to_select()} class="lg:col-span-2 2xl:col-span-3">
+							<KeyValueCard
+								label={m.network_id()}
+								valueTitle={m.common_click_to_select()}
+								class="lg:col-span-2 2xl:col-span-3"
+							>
 								{rawNetworkConfig.networkId}
 							</KeyValueCard>
 						{/if}
@@ -236,7 +256,14 @@
 							class="flex-1"
 							title={m.aliases_note()}
 						/>
-						<Input type="text" placeholder={m.static_ip()} bind:value={connectIp} disabled={connectPending} mono class="flex-1" />
+						<Input
+							type="text"
+							placeholder={m.static_ip()}
+							bind:value={connectIp}
+							disabled={connectPending}
+							mono
+							class="flex-1"
+						/>
 						<ArcaneButton
 							action="base"
 							tone="outline"

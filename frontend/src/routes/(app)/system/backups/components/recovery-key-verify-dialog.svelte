@@ -4,7 +4,14 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { AlertIcon, CloudStorageIcon, InfoIcon, ShieldCheckIcon, ShieldXIcon, VolumesIcon } from '#lib/icons/index.js';
+	import {
+		AlertIcon,
+		CloudStorageIcon,
+		InfoIcon,
+		ShieldCheckIcon,
+		ShieldXIcon,
+		VolumesIcon
+	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import type { RecoveryKeyCheckStatus, SystemBackupRecoveryKeyCheck } from '#lib/types/backup.js';
@@ -70,9 +77,9 @@
 			id="verify-recovery-key"
 			name="verify-recovery-key"
 			label={m.system_backups_recovery_key()}
-			description={recoveryKeyStored
-				? m.system_backups_recovery_key_saved_description()
-				: m.system_backups_recovery_key_required()}
+			description={
+				recoveryKeyStored ? m.system_backups_recovery_key_saved_description() : m.system_backups_recovery_key_required()
+			}
 			type={textSecurity ? 'text' : 'password'}
 			bind:value={recoveryKey}
 			onChange={() => (result = null)}
@@ -123,7 +130,9 @@
 			{/if}
 
 			<ul class="divide-y rounded-md border" data-testid="recovery-key-verify-results">
-				{#each result.repositories as item (`${item.kind}:${item.destination}:${item.s3DestinationId ?? ''}:${item.instanceId ?? ''}`)}
+				{#each
+					result.repositories as item (`${item.kind}:${item.destination}:${item.s3DestinationId ?? ''}:${item.instanceId ?? ''}`)
+				}
 					{const badge = $derived(statusBadges[item.status])}
 					{const LocationIcon = $derived(item.destination === 'local' ? VolumesIcon : CloudStorageIcon)}
 					<li class="flex items-center justify-between gap-3 px-3 py-2.5">
@@ -136,9 +145,9 @@
 								<p class="truncate text-xs text-muted-foreground" title={item.error}>
 									{backupDestinationName(item) || backupDestinationLabel(item.destination)}
 									{#if item.instanceId}· {m.instance_id({ id: item.instanceId })}{/if}
-									{#if item.status === 'valid'}· {item.snapshots === 1
-											? m.snapshot_count_one()
-											: m.snapshot_count({ count: item.snapshots })}{/if}
+									{#if item.status === 'valid'}
+										· {item.snapshots === 1 ? m.snapshot_count_one() : m.snapshot_count({ count: item.snapshots })}
+									{/if}
 									{#if item.error}· {item.error}{/if}
 								</p>
 							</div>

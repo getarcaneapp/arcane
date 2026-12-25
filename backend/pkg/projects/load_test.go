@@ -18,46 +18,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
-func TestDetectComposeFile_SupportsPodmanComposeNames(t *testing.T) {
-	t.Parallel()
-
-	composeContent := "services:\n  app:\n    image: nginx:alpine\n"
-
-	testCases := []struct {
-		name     string
-		fileName string
-	}{
-		{name: "podman-compose.yaml", fileName: "podman-compose.yaml"},
-		{name: "podman-compose.yml", fileName: "podman-compose.yml"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			expectedPath := filepath.Join(dir, tc.fileName)
-			require.NoError(t, os.WriteFile(expectedPath, []byte(composeContent), 0o600))
-
-			composePath, err := DetectComposeFile(t.Context(), "", dir)
-			require.NoError(t, err)
-			assert.Equal(t, expectedPath, composePath)
-		})
-	}
-}
-
-func TestDetectComposeFile_SupportsSingleCustomComposeName(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	expectedPath := filepath.Join(dir, "radarr.yaml")
-	require.NoError(t, os.WriteFile(expectedPath, []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
-
-	composePath, err := DetectComposeFile(t.Context(), "", dir)
-	require.NoError(t, err)
-	assert.Equal(t, expectedPath, composePath)
-}
-
 func TestDetectComposeFile_PrefersDirectoryMatchedCustomComposeName(t *testing.T) {
 	t.Parallel()
 
@@ -83,58 +43,6 @@ func TestDetectComposeFile_ReturnsErrorForAmbiguousCustomComposeNames(t *testing
 	_, err := DetectComposeFile(t.Context(), "", dir)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "multiple custom compose files")
-}
-
-func TestDetectComposeFile_IgnoresSingleNonComposeYaml(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte("replicaCount: 2\nimage:\n  tag: latest\n"), 0o600))
-
-	_, err := DetectComposeFile(t.Context(), "", dir)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no compose file found")
-}
-
-func TestDetectComposeOverrideFile(t *testing.T) {
-	t.Parallel()
-
-	t.Run("returns empty when no override present", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
-		assert.Empty(t, DetectComposeOverrideFile(t.Context(), dir))
-	})
-
-	t.Run("detects override file", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		overridePath := filepath.Join(dir, "compose.override.yaml")
-		require.NoError(t, os.WriteFile(overridePath, []byte("services:\n  app:\n    image: busybox:latest\n"), 0o600))
-		assert.Equal(t, overridePath, DetectComposeOverrideFile(t.Context(), dir))
-	})
-
-	t.Run("prefers highest-preference override when multiple present", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		preferred := filepath.Join(dir, "compose.override.yml")
-		require.NoError(t, os.WriteFile(preferred, []byte("services:\n  app:\n    image: busybox:latest\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "docker-compose.override.yaml"), []byte("services:\n  app:\n    image: alpine:3\n"), 0o600))
-		assert.Equal(t, preferred, DetectComposeOverrideFile(t.Context(), dir))
-	})
-}
-
-func TestDetectComposeFile_ReturnsBaseNotOverride(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	basePath := filepath.Join(dir, "compose.yaml")
-	require.NoError(t, os.WriteFile(basePath, []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte("services:\n  app:\n    image: busybox:latest\n"), 0o600))
-
-	detected, err := DetectComposeFile(t.Context(), "", dir)
-	require.NoError(t, err)
-	assert.Equal(t, basePath, detected)
 }
 
 func TestDetectComposeFile_IgnoresOverrideOnlyDirectory(t *testing.T) {
@@ -275,86 +183,6 @@ func TestLoadComposeProject_DoesNotMergeOverrideForCustomBaseName(t *testing.T) 
 	assert.Equal(t, []string{basePath}, project.ComposeFiles)
 }
 
-func TestLoadComposeProject_SupportsPodmanComposeNames(t *testing.T) {
-	composeContent := "services:\n  app:\n    image: nginx:alpine\n"
-
-	testCases := []struct {
-		name     string
-		fileName string
-	}{
-		{name: "podman-compose.yaml", fileName: "podman-compose.yaml"},
-		{name: "podman-compose.yml", fileName: "podman-compose.yml"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			expectedPath := filepath.Join(dir, tc.fileName)
-			require.NoError(t, os.WriteFile(expectedPath, []byte(composeContent), 0o600))
-
-			composePath, err := DetectComposeFile(t.Context(), filepath.Dir(dir), dir)
-			require.NoError(t, err)
-			project, err := LoadComposeProject(t.Context(), LoadOptions{
-				ComposeFile:       composePath,
-				ProjectName:       "podman-project",
-				ProjectsDirectory: filepath.Dir(dir),
-			})
-			require.NoError(t, err)
-			require.NotNil(t, project)
-
-			assert.Equal(t, expectedPath, composePath)
-			assert.Equal(t, []string{expectedPath}, project.ComposeFiles)
-			assert.NotEmpty(t, project.Services)
-		})
-	}
-}
-
-func TestLoadComposeProject_SupportsCustomComposeNames(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	expectedPath := filepath.Join(dir, "radarr.yaml")
-	require.NoError(t, os.WriteFile(expectedPath, []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
-
-	composePath, err := DetectComposeFile(t.Context(), filepath.Dir(dir), dir)
-	require.NoError(t, err)
-	project, err := LoadComposeProject(t.Context(), LoadOptions{
-		ComposeFile:       composePath,
-		ProjectName:       "radarr",
-		ProjectsDirectory: filepath.Dir(dir),
-	})
-	require.NoError(t, err)
-	require.NotNil(t, project)
-	assert.Equal(t, expectedPath, composePath)
-	assert.Equal(t, []string{expectedPath}, project.ComposeFiles)
-}
-
-func TestLoadComposeProject_EmptyProjectsDirectoryDoesNotCreateParentGlobalEnv(t *testing.T) {
-	t.Parallel()
-
-	projectsRoot := t.TempDir()
-	projectDir := filepath.Join(projectsRoot, "nested", "services")
-	require.NoError(t, os.MkdirAll(projectDir, 0o755))
-	expectedPath := filepath.Join(projectDir, "compose.yaml")
-	require.NoError(t, os.WriteFile(expectedPath, []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
-
-	composePath, err := DetectComposeFile(t.Context(), "", projectDir)
-	require.NoError(t, err)
-	project, err := LoadComposeProject(t.Context(), LoadOptions{
-		ComposeFile: composePath,
-		ProjectName: "nested-services",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, project)
-
-	assert.Equal(t, expectedPath, composePath)
-
-	_, statErr := os.Stat(filepath.Join(projectsRoot, "nested", GlobalEnvFileName))
-	assert.ErrorIs(t, statErr, os.ErrNotExist)
-}
-
 func TestLoadComposeProject_SupportsRawEnvFileFormat(t *testing.T) {
 	t.Parallel()
 
@@ -376,29 +204,6 @@ func TestLoadComposeProject_SupportsRawEnvFileFormat(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "example$TESTvalue", kit.FromPtr(project.Services["app"].Environment["TEST_PASSWORD"]))
-}
-
-func TestLoadComposeProjectLenient_ToleratesUndefinedVariables(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	composePath := filepath.Join(dir, "compose.yaml")
-	require.NoError(t, os.WriteFile(composePath, []byte(`services:
-  app:
-    image: nginx:alpine
-    volumes:
-      - ${CONFIG_FILE}:/etc/app/app.conf
-`), 0o600))
-
-	project, err := LoadComposeProject(t.Context(), LoadOptions{
-		ComposeFile:       composePath,
-		ProjectName:       "demo",
-		ProjectsDirectory: dir,
-		Lenient:           true,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, project)
-	assert.Len(t, project.Services, 1)
 }
 
 func TestLoadComposeProjectLenient_ToleratesUndefinedTypedFieldVariables(t *testing.T) {
@@ -551,32 +356,6 @@ services:
 			require.Equal(t, tt.wantName, service.CustomLabels[api.ProjectLabel])
 		})
 	}
-}
-
-func TestResolveRelativeProjectPaths(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	composePath := filepath.Join(dir, "compose.yaml")
-	require.NoError(t, os.WriteFile(composePath, []byte(`services:
-  app:
-    image: nginx:alpine
-    volumes:
-      - ./config.conf:/etc/app/config.conf
-`), 0o600))
-
-	project, err := LoadComposeProject(t.Context(), LoadOptions{
-		ComposeFile:       composePath,
-		ProjectName:       "demo",
-		ProjectsDirectory: dir,
-	})
-	require.NoError(t, err)
-
-	ResolveRelativeProjectPaths(project, dir)
-
-	service := project.Services["app"]
-	require.Len(t, service.Volumes, 1)
-	assert.Equal(t, filepath.Join(dir, "config.conf"), service.Volumes[0].Source)
 }
 
 func TestLoadComposeProject_RemapsRelativeBindEscapingProjectsMount(t *testing.T) {

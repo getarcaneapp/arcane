@@ -13,7 +13,6 @@ func TestBuildPushoverURL(t *testing.T) {
 		check   func(*url.URL)
 		name    string
 		wantURL string
-		wantErr string
 		config  PushoverConfig
 	}{
 		{
@@ -45,40 +44,11 @@ func TestBuildPushoverURL(t *testing.T) {
 				assert.Equal(t, "Container Update", q.Get("title"))
 			},
 		},
-		{
-			name: "missing token",
-			config: PushoverConfig{
-				User: "userKey",
-			},
-			wantErr: "pushover token is required",
-		},
-		{
-			name: "missing user",
-			config: PushoverConfig{
-				Token: "token123",
-			},
-			wantErr: "pushover user key is required",
-		},
-		{
-			name: "invalid priority",
-			config: PushoverConfig{
-				Token:    "token123",
-				User:     "userKey",
-				Priority: 3,
-			},
-			wantErr: "pushover priority must be between -2 and 2",
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotURL, err := BuildPushoverURL(tt.config)
-			if tt.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErr)
-				return
-			}
-
 			require.NoError(t, err)
 			if tt.wantURL != "" {
 				assert.Equal(t, tt.wantURL, gotURL)

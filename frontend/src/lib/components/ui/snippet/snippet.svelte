@@ -42,7 +42,9 @@
 			<pre class="scrollbar-hide overflow-x-auto text-left font-mono text-sm font-light whitespace-nowrap">{text}</pre>
 		{:else}
 			{#each withOccurrenceKeys(text) as line (line.key)}
-				<pre class="scrollbar-hide overflow-x-auto text-left font-mono text-sm font-light whitespace-nowrap">{line.value}</pre>
+				<pre class="scrollbar-hide overflow-x-auto text-left font-mono text-sm font-light whitespace-nowrap">{
+					line.value
+				}</pre>
 			{/each}
 		{/if}
 	</div>

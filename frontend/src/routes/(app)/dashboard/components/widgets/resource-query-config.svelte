@@ -37,7 +37,9 @@
 		if (!resourceKind || resourceKind === inputs.resourceKind.value) return;
 		const allowed: string[] = RESOURCE_KINDS[resourceKind].filters.filter((key) => key !== 'status');
 		inputs.resourceKind.value = resourceKind;
-		inputs.filters.value = Object.fromEntries(Object.entries(inputs.filters.value).filter(([key]) => allowed.includes(key)));
+		inputs.filters.value = Object.fromEntries(
+			Object.entries(inputs.filters.value).filter(([key]) => allowed.includes(key))
+		);
 	}
 </script>
 

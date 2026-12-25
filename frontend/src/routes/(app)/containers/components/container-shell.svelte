@@ -11,6 +11,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerConfig } from '#lib/types/container.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { COMPOSE_PROJECT_LABEL, COMPOSE_SERVICE_LABEL } from '#lib/utils/docker.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
@@ -76,12 +77,14 @@
 
 	function handleShellChange(shell: string) {
 		selectedShell = shell;
-		if (shellKey) void saveUserPreferences({ terminalShells: withSavedChoice(preferences.terminalShells, shellKey, shell) });
+		if (shellKey)
+			void saveUserPreferences({ terminalShells: withSavedChoice(preferences.terminalShells, shellKey, shell) });
 	}
 
 	function handleUserChange(user: string) {
 		selectedUser = user;
-		if (shellKey) void saveUserPreferences({ terminalUsers: withSavedChoice(preferences.terminalUsers, shellKey, user) });
+		if (shellKey)
+			void saveUserPreferences({ terminalUsers: withSavedChoice(preferences.terminalUsers, shellKey, user) });
 	}
 
 	function handleReconnect() {
@@ -104,7 +107,9 @@
 					{#if isConnected}
 						<div class="flex items-center gap-2">
 							<div class="size-2 animate-pulse rounded-full bg-success"></div>
-							<span class="text-xs font-semibold text-success sm:text-sm">{attachMode ? m.attached() : m.common_live()}</span>
+							<span class="text-xs font-semibold text-success sm:text-sm">
+								{attachMode ? m.attached() : m.common_live()}
+							</span>
 						</div>
 					{/if}
 				</div>
@@ -131,7 +136,12 @@
 			/>
 		</div>
 	</Card.Header>
-	{#if websocketUrl}
+	{#if scopedStreamNeedsAgentUpgrade(environmentId, 'containers:exec')}
+		<div class="flex flex-col items-center gap-1 p-4 text-center" role="status">
+			<span class="font-semibold text-destructive">{m.common_unavailable()}</span>
+			<span class="text-muted-foreground">{m.agent_upgrade_required_scoped_stream()}</span>
+		</div>
+	{:else if websocketUrl}
 		<div class="overflow-hidden p-2">
 			<div class="h-full overflow-hidden rounded-lg border">
 				{#await environmentStore.ready then}

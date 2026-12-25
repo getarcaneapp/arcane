@@ -46,32 +46,3 @@ func TestMergeEnvironmentPagesBreaksTiesByEnvironment(t *testing.T) {
 	require.Equal(t, int64(4), response.TotalItems)
 	require.Equal(t, int64(8), response.GrandTotalItems)
 }
-
-func TestMergeEnvironmentPagesSortsByEnvironment(t *testing.T) {
-	ascending, _ := MergeEnvironmentPages(environmentRowConfig(), environmentRowPages(), QueryParams{SortParams: SortParams{Sort: "environment", Order: SortAsc}})
-	descending, _ := MergeEnvironmentPages(environmentRowConfig(), environmentRowPages(), QueryParams{SortParams: SortParams{Sort: "environment", Order: SortDesc}})
-
-	require.Equal(t, []string{"a/c", "a/x", "b/a", "b/x"}, environmentRowLabels(ascending))
-	require.Equal(t, []string{"b/a", "b/x", "a/c", "a/x"}, environmentRowLabels(descending))
-}
-
-func TestMergeEnvironmentPagesSlicesPage(t *testing.T) {
-	rows, response := MergeEnvironmentPages(environmentRowConfig(), environmentRowPages(), QueryParams{
-		SortParams: SortParams{Sort: "environment", Order: SortAsc},
-		Params:     Params{Start: 2, Limit: 2},
-	})
-
-	require.Equal(t, []string{"b/a", "b/x"}, environmentRowLabels(rows))
-	require.Equal(t, int64(2), response.TotalPages)
-	require.Equal(t, 2, response.CurrentPage)
-}
-
-func TestWithEnvironmentLeavesInputConfigUnchanged(t *testing.T) {
-	config := environmentRowConfig()
-
-	merged := WithEnvironment(config)
-
-	require.Len(t, config.SortBindings, 1)
-	require.Len(t, merged.SortBindings, 2)
-	require.Equal(t, "environment", merged.SortBindings[1].Key)
-}

@@ -146,7 +146,7 @@
 		openConfirmDialog({
 			title: m.swarm_node_agent_replace_title(),
 			message: m.swarm_node_agent_replace_description(),
-			confirm: { label: m.swarm_node_agent_replace_action(), destructive: true, action: attach }
+			confirm: { label: m.swarm_node_agent_replace_action(), destructive: true, button: 'confirm', action: attach }
 		});
 	}
 
@@ -159,6 +159,7 @@
 			confirm: {
 				label: m.swarm_node_agent_detach_action(),
 				destructive: true,
+				button: 'confirm',
 				action: async () =>
 					handleApiResultWithCallbacks({
 						result: await tryCatch(swarmService.detachNodeAgent(node.id, node.environmentId)),
@@ -203,6 +204,7 @@
 			confirm: {
 				label: m.generate_enrollment_token(),
 				destructive: true,
+				button: 'confirm',
 				action: () => loadAgentDeployment(node)
 			}
 		});
@@ -233,7 +235,7 @@
 		openConfirmDialog({
 			title: m.drain(),
 			message: m.drain_node_confirm({ name: node.hostname }),
-			confirm: { label: m.drain(), destructive: true, action: () => setAvailability(node, 'drain') }
+			confirm: { label: m.drain(), destructive: true, button: 'confirm', action: () => setAvailability(node, 'drain') }
 		});
 	}
 
@@ -260,6 +262,7 @@
 			confirm: {
 				label: m.swarm_node_demote(),
 				destructive: true,
+				button: 'confirm',
 				action: () =>
 					mutateNode(
 						() => swarmService.demoteNode(node.id, node.environmentId),
@@ -358,11 +361,15 @@
 {/snippet}
 
 {#snippet StatusCell({ value }: { value: unknown })}
-	<Badge variant={statusVariant(String(value ?? ''))} minWidth="20">{String(value ?? m.common_unknown())}</Badge>
+	<Badge variant={statusVariant(String(value ?? ''))} minWidth="20">
+		{capitalizeFirstLetter(String(value ?? m.common_unknown()))}
+	</Badge>
 {/snippet}
 
 {#snippet AvailabilityCell({ value }: { value: unknown })}
-	<Badge variant={availabilityVariant(String(value ?? ''))} minWidth="20">{String(value ?? m.common_unknown())}</Badge>
+	<Badge variant={availabilityVariant(String(value ?? ''))} minWidth="20">
+		{capitalizeFirstLetter(String(value ?? m.common_unknown()))}
+	</Badge>
 {/snippet}
 
 {#snippet AgentCell({ value }: { value: unknown })}
@@ -392,7 +399,9 @@
 						onclick={() => removeLabel(item, key)}
 						title={m.common_remove()}
 					>
-						<div class="scale-90 rounded-full bg-destructive p-0.5 shadow-lg transition-transform group-hover:scale-100">
+						<div
+							class="scale-90 rounded-full bg-destructive p-0.5 shadow-lg transition-transform group-hover:scale-100"
+						>
 							<CloseIcon class="size-3 text-white" />
 						</div>
 					</button>
@@ -412,7 +421,13 @@
 	</div>
 {/snippet}
 
-{#snippet NodeMobileCardSnippet({ item, mobileFieldVisibility }: { item: NodeRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet NodeMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: NodeRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={() => ({
@@ -420,10 +435,14 @@
 			variant: item.role === 'manager' ? 'purple' : 'blue'
 		})}
 		title={(item: NodeRow) => item.hostname}
-		subtitle={(item: NodeRow) => ((mobileFieldVisibility['engineVersion'] ?? false) ? (item.engineVersion ?? '') : null)}
+		subtitle={(item: NodeRow) =>
+			(mobileFieldVisibility['engineVersion'] ?? false) ? (item.engineVersion ?? '') : null
+		}
 		badges={[
 			(item: NodeRow) =>
-				(mobileFieldVisibility['status'] ?? true) ? { variant: statusVariant(item.status), text: item.status } : null,
+				(mobileFieldVisibility['status'] ?? true)
+					? { variant: statusVariant(item.status), text: capitalizeFirstLetter(item.status) }
+					: null,
 			(item: NodeRow) =>
 				(mobileFieldVisibility['agent'] ?? true)
 					? {
@@ -498,7 +517,10 @@
 			<DropdownMenu.Item onclick={() => drainNode(item)} disabled={isLoading || item.availability === 'drain'}>
 				{m.drain()}
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onclick={() => setAvailability(item, 'active')} disabled={isLoading || item.availability === 'active'}>
+			<DropdownMenu.Item
+				onclick={() => setAvailability(item, 'active')}
+				disabled={isLoading || item.availability === 'active'}
+			>
 				{m.swarm_node_activate()}
 			</DropdownMenu.Item>
 		{/if}

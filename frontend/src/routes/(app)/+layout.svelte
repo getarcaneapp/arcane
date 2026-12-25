@@ -11,7 +11,7 @@
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import AppSidebar from '#lib/components/sidebar/sidebar.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { navigationItems, filterByPermissions, type NavigationItem } from '#lib/config/navigation-config.js';
+	import { getNavigationItems, filterByPermissions, type NavigationItem } from '#lib/config/navigation-config.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
@@ -54,10 +54,16 @@
 			hiddenNavigationSettings = value ? undefined : navigationSettings;
 		}
 	});
-	const overviewItems = $derived(filterByPermissions(navigationItems.overviewItems, user ?? null, permissionsManifest));
-	const deployItems = $derived(filterByPermissions(navigationItems.deployItems, user ?? null, permissionsManifest));
-	const resourceItems = $derived(filterByPermissions(navigationItems.resourceItems, user ?? null, permissionsManifest));
-	const adminItems = $derived(filterByPermissions(navigationItems.adminItems, user ?? null, permissionsManifest));
+	const overviewItems = $derived(
+		filterByPermissions(getNavigationItems().overviewItems, user ?? null, permissionsManifest)
+	);
+	const deployItems = $derived(
+		filterByPermissions(getNavigationItems().deployItems, user ?? null, permissionsManifest)
+	);
+	const resourceItems = $derived(
+		filterByPermissions(getNavigationItems().resourceItems, user ?? null, permissionsManifest)
+	);
+	const adminItems = $derived(filterByPermissions(getNavigationItems().adminItems, user ?? null, permissionsManifest));
 	const shortcutItems = $derived.by(() => {
 		const items: NavigationItem[] = [...overviewItems, ...deployItems, ...resourceItems, ...adminItems];
 		return flattenNavigationItems(items).filter((item) => item.shortcut?.length);
@@ -112,7 +118,9 @@
 		if (isMobile.current || isTablet.current) return;
 		if (isEditableTarget(event.target)) return;
 
-		const match = shortcutItems.find((item: NavigationItem) => item.shortcut && matchesShortcutEvent(item.shortcut, event));
+		const match = shortcutItems.find(
+			(item: NavigationItem) => item.shortcut && matchesShortcutEvent(item.shortcut, event)
+		);
 		if (!match) return;
 
 		event.preventDefault();

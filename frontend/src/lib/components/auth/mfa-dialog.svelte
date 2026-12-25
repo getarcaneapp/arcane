@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { ShieldCheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -30,44 +30,50 @@
 	}
 </script>
 
-<Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>
-				<span class="flex items-center gap-2">
-					<ShieldCheckIcon class="size-5 text-primary" />
-					{enabled ? m.account_passkey_mfa_disable_title() : m.account_passkey_mfa_title()}
-				</span>
-			</Dialog.Title>
-			<Dialog.Description>
-				{enabled ? m.account_passkey_mfa_disable_description() : m.account_passkey_mfa_description()}
-			</Dialog.Description>
-		</Dialog.Header>
+<ResponsiveDialog
+	bind:open
+	description={enabled ? m.account_passkey_mfa_disable_description() : m.account_passkey_mfa_description()}
+	contentClass="sm:max-w-md"
+>
+	{#snippet title()}
+		<span class="flex items-center gap-2">
+			<ShieldCheckIcon class="size-5 text-primary" />
+			{enabled ? m.account_passkey_mfa_disable_title() : m.account_passkey_mfa_title()}
+		</span>
+	{/snippet}
 
-		<div class="space-y-3 text-sm text-muted-foreground">
-			{#if enabled}
-				<p>{m.account_passkey_mfa_recovery_codes_remaining({ count: recoveryCodesRemaining })}</p>
-				<Button type="button" variant="outline" size="sm" onclick={() => run(onRegenerate)}>
-					{m.account_passkey_mfa_regenerate()}
-				</Button>
-			{:else if passkeyCount === 0}
-				<p>{m.account_passkey_mfa_requires_passkey()}</p>
-			{:else}
-				<p>{m.account_passkey_mfa_ready()}</p>
-			{/if}
-		</div>
+	<div class="space-y-3 text-sm text-muted-foreground">
+		{#if enabled}
+			<p>{m.account_passkey_mfa_recovery_codes_remaining({ count: recoveryCodesRemaining })}</p>
+			<ArcaneButton
+				action="refresh"
+				customLabel={m.account_passkey_mfa_regenerate()}
+				onclick={() => run(onRegenerate)}
+			/>
+		{:else if passkeyCount === 0}
+			<p>{m.account_passkey_mfa_requires_passkey()}</p>
+		{:else}
+			<p>{m.account_passkey_mfa_ready()}</p>
+		{/if}
+	</div>
 
-		<Dialog.Footer>
-			<Button type="button" variant="ghost" onclick={() => (open = false)}>{m.common_cancel()}</Button>
-			{#if enabled}
-				<Button type="button" variant="destructive" onclick={() => run(onDisable)}>
-					{m.account_passkey_mfa_disable()}
-				</Button>
-			{:else}
-				<Button type="button" disabled={passkeyCount === 0} onclick={() => run(onEnable)}>
-					{m.account_passkey_mfa_enable()}
-				</Button>
-			{/if}
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+	{#snippet footer()}
+		<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
+		{#if enabled}
+			<ArcaneButton
+				action="remove"
+				icon={ShieldCheckIcon}
+				customLabel={m.account_passkey_mfa_disable()}
+				onclick={() => run(onDisable)}
+			/>
+		{:else}
+			<ArcaneButton
+				action="confirm"
+				icon={ShieldCheckIcon}
+				customLabel={m.account_passkey_mfa_enable()}
+				disabled={passkeyCount === 0}
+				onclick={() => run(onEnable)}
+			/>
+		{/if}
+	{/snippet}
+</ResponsiveDialog>

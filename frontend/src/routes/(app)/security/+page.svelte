@@ -28,7 +28,11 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { publicSettingsQuery } from '#lib/query/settings.js';
 	import { dockerInfoQuery } from '#lib/query/system.js';
-	import { patchTargetListQuery, vulnerabilityListQuery, vulnerabilityOverviewQuery } from '#lib/query/vulnerabilities.js';
+	import {
+		patchTargetListQuery,
+		vulnerabilityListQuery,
+		vulnerabilityOverviewQuery
+	} from '#lib/query/vulnerabilities.js';
 	import { runWithActivityBatchId } from '#lib/services/api-service.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
@@ -177,7 +181,9 @@
 		const result = await patchTargetsQuery.refetch();
 		if (result.error) {
 			console.error('Failed to load image patch targets:', result.error);
-			toast.error(m.common_refresh_failed({ resource: m.patches() }), { description: extractApiErrorMessage(result.error) });
+			toast.error(m.common_refresh_failed({ resource: m.patches() }), {
+				description: extractApiErrorMessage(result.error)
+			});
 		}
 	}
 
@@ -187,7 +193,9 @@
 		if (!vulnerabilityManagementEnabled) return;
 		const result = await overviewQuery.refetch();
 		if (result.error) {
-			toast.error(m.common_refresh_failed({ resource: m.security() }), { description: extractApiErrorMessage(result.error) });
+			toast.error(m.common_refresh_failed({ resource: m.security() }), {
+				description: extractApiErrorMessage(result.error)
+			});
 		}
 	}
 
@@ -212,7 +220,9 @@
 		if (destroyed || !vulnerabilityManagementEnabled || requestedScope !== scopeKey()) return;
 		if (activeTab === 'deployments') {
 			await Promise.all(
-				deploymentEnvironments.map(({ id }) => queryClient.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))
+				deploymentEnvironments.map(({ id }) =>
+					queryClient.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) })
+				)
 			);
 		}
 		const overviewRefresh = refreshOverview();
@@ -225,7 +235,10 @@
 						}
 						return queryClient.resetQueries(
 							{
-								queryKey: queryKeys.vulnerabilities.allByEnvironment(requestedScope, vulnerabilityRequest(requestOptions)),
+								queryKey: queryKeys.vulnerabilities.allByEnvironment(
+									requestedScope,
+									vulnerabilityRequest(requestOptions)
+								),
 								exact: true
 							},
 							{ throwOnError: true }
@@ -291,8 +304,10 @@
 			(env) => hasPermission('vulnerabilities:scan', env.id) && hasPermission('images:list', env.id)
 		);
 		const fetchImagesPage = (page: number) =>
-			fetchAcrossEnvironments(environments, { pagination: { page, limit: BULK_FETCH_PAGE_SIZE } }, (id, request, config) =>
-				imageService.getImagesForEnvironment(id, request, config)
+			fetchAcrossEnvironments(
+				environments,
+				{ pagination: { page, limit: BULK_FETCH_PAGE_SIZE } },
+				(id, request, config) => imageService.getImagesForEnvironment(id, request, config)
 			);
 		const firstPage = await fetchImagesPage(1);
 		const imagePages = [firstPage];
@@ -384,7 +399,7 @@
 			const scanned = await tryCatch(scanImagesInScope(requestedScope));
 			if (scanned.error !== null) {
 				console.error('Error during scan all:', scanned.error);
-				toast.error(m.security_scan_all_error());
+				toast.error(m.security_scan_all_error(), { description: extractApiErrorMessage(scanned.error) });
 			}
 		} finally {
 			isLoading.scanningAll = false;
@@ -453,9 +468,17 @@
 			actionHref="/images"
 		/>
 	{:else if overview?.drivers.imagesScanned === 0}
-		<EmptyState icon={SearchIcon} title={m.security_not_scanned_title()} description={m.security_not_scanned_description()} />
+		<EmptyState
+			icon={SearchIcon}
+			title={m.security_not_scanned_title()}
+			description={m.security_not_scanned_description()}
+		/>
 	{:else if !showIgnored && !fixAvailable && vulnerabilities.pagination.totalItems === 0}
-		<EmptyState icon={ShieldCheckIcon} title={m.vuln_no_vulnerabilities()} description={m.security_no_findings_description()} />
+		<EmptyState
+			icon={ShieldCheckIcon}
+			title={m.vuln_no_vulnerabilities()}
+			description={m.security_no_findings_description()}
+		/>
 	{:else}
 		<EmptyState title={m.common_no_results_found()} description={m.common_no_results_hint()} />
 	{/if}

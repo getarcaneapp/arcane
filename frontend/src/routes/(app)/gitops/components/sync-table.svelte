@@ -18,7 +18,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		EditIcon as PencilIcon,
+		EditIcon,
 		PlayIcon,
 		TrashIcon as Trash2Icon,
 		RefreshIcon as RefreshCwIcon,
@@ -188,7 +188,8 @@
 			destructive: true,
 			checkboxes,
 			setLoading: (loading) => (isLoading.removing = loading),
-			run: (checkboxStates) => gitOpsSyncService.deleteSync(sync.environmentId, sync.id, checkboxStates['removeStack'] === true),
+			run: (checkboxStates) =>
+				gitOpsSyncService.deleteSync(sync.environmentId, sync.id, checkboxStates['removeStack'] === true),
 			failureMessage: m.common_delete_failed({ resource: safeName }),
 			onSuccess: async () => {
 				toast.success(m.common_delete_success({ resource: `${m.resource_sync()} "${safeName}"` }));
@@ -205,6 +206,7 @@
 			message: bidirectional ? m.disconnect_git_sync_message() : m.disconnect_backup_message(),
 			confirmLabel: m.common_disconnect(),
 			destructive: true,
+			button: 'confirm',
 			setLoading: (loading) => (isLoading.removing = loading),
 			run: () => gitOpsSyncService.deleteSync(sync.environmentId, sync.id),
 			failureMessage: bidirectional ? m.disconnect_git_sync_failed() : m.disconnect_backup_failed(),
@@ -352,7 +354,9 @@
 	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
 	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
 	{const fileUrl = $derived(
-		item.repository?.url && path ? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider) : null
+		item.repository?.url && path
+			? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider)
+			: null
 	)}
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
@@ -394,7 +398,9 @@
 {/snippet}
 
 {#snippet DriftField(item: SyncRow)}
-	{const allowed = $derived(hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item)))}
+	{const allowed = $derived(
+		hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item))
+	)}
 	<DriftBadge
 		sync={item}
 		onRefresh={invalidateSyncs}
@@ -466,7 +472,13 @@
 	<BackupStateBadge sync={value} />
 {/snippet}
 
-{#snippet SyncMobileCardSnippet({ item, mobileFieldVisibility }: { item: SyncRow; mobileFieldVisibility: FieldVisibility })}
+{#snippet SyncMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: SyncRow;
+	mobileFieldVisibility: FieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: RefreshCwIcon, variant: 'purple' as const }}
@@ -573,7 +585,7 @@
 			{/if}
 
 			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={pushesToGit(item) && !canEditPush(item)}>
-				<PencilIcon class="size-4" />
+				<EditIcon class="size-4" />
 				{m.common_edit()}
 			</DropdownMenu.Item>
 
@@ -610,7 +622,15 @@
 </ArcaneTable>
 
 {#if backupDialogSync}
-	<BackupHistoryDialog bind:open={backupHistoryOpen} environmentId={backupDialogSync.environmentId} sync={backupDialogSync} />
+	<BackupHistoryDialog
+		bind:open={backupHistoryOpen}
+		environmentId={backupDialogSync.environmentId}
+		sync={backupDialogSync}
+	/>
 
-	<BackupResolveDialog bind:open={backupResolveOpen} environmentId={backupDialogSync.environmentId} sync={backupDialogSync} />
+	<BackupResolveDialog
+		bind:open={backupResolveOpen}
+		environmentId={backupDialogSync.environmentId}
+		sync={backupDialogSync}
+	/>
 {/if}

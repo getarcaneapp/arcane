@@ -66,7 +66,8 @@
 	}
 
 	const updateRegistryMutation = createMutation(() => ({
-		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryUpdate }) => templateService.updateRegistry(id, updates),
+		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryUpdate }) =>
+			templateService.updateRegistry(id, updates),
 		onMutate: ({ id }) => {
 			isLoading.updating[id] = true;
 		},

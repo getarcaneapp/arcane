@@ -1508,6 +1508,9 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 	}
 
 	newName := cmp.Or(strings.TrimPrefix(strings.TrimSpace(kit.FromPtr(req.Name)), "/"), containerName)
+	if common.HasDotSegment(newName) {
+		return "", common.Classify(common.ErrBadRequest, common.ErrDotSegmentReference)
+	}
 	if newName != containerName {
 		if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, newName, mobyClient.ContainerInspectOptions{})
@@ -1551,6 +1554,9 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 }
 
 func (s *ContainerService) GetContainerByReference(ctx context.Context, ref string) (*mobyContainer.InspectResponse, error) {
+	if common.HasDotSegment(ref) {
+		return nil, fmt.Errorf("container not found: %w", common.ErrDotSegmentReference)
+	}
 	containerInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, ref, mobyClient.ContainerInspectOptions{})
 	})
@@ -1566,7 +1572,7 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, envID stri
 	batchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(batchCtx, s.db, envID, authz.PermContainersRead)
+	allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(batchCtx, s.db, s.dockerService.ListContainers, envID, authz.PermContainersRead)
 	if permErr != nil {
 		return nil, permErr
 	}
@@ -1610,6 +1616,9 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, envID stri
 				hostname = ""
 			}
 			if hostname != "" && kit.FromPtr(inspected.HostConfig).NetworkMode.IsHost() && hostname == engineHostname() {
+				if common.HasDotSegment(config.Labels["com.docker.swarm.task.id"]) {
+					return groupCtx.Err()
+				}
 				task, taskErr := s.dockerService.Call(groupCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskInspectResult, error) {
 					return dockerClient.TaskInspect(ctx, config.Labels["com.docker.swarm.task.id"], mobyClient.TaskInspectOptions{})
 				})
@@ -2002,15 +2011,15 @@ func (s *ContainerService) SampleResources(ctx context.Context, ids []string, op
 }
 
 func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm, containerID string) error {
-	ps, ok := middleware.PermissionsFromContext(ctx)
-	if !ok || ps.Allows(perm, envID) {
+	ps, _ := middleware.PermissionsFromContext(ctx)
+	if ps.Allows(perm, envID) {
 		return nil
 	}
 	inspected, err := s.GetContainerByReference(ctx, containerID)
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
-	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, envID, perm)
+	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, envID, perm)
 	if err != nil {
 		return err
 	}
@@ -2054,7 +2063,7 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	dockerContainers = FilterExcludedContainers(dockerContainers, includeInternal, includeHidden)
-	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
+	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
 		return ContainerListResult{}, permErr
 	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)

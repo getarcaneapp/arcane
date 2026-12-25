@@ -11,7 +11,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
-	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
+	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon, ShieldCheckIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { RiskDrivers, RiskImage } from '#lib/types/vulnerability.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
@@ -43,7 +43,12 @@
 	const exposureSegments = $derived<ShareBarSegment[]>([
 		{ key: 'running', label: m.security_exposure_running(), count: overview.exposure.running, barClass: 'bg-primary' },
 		{ key: 'stopped', label: m.security_image_stopped(), count: overview.exposure.stopped, barClass: 'bg-primary/50' },
-		{ key: 'unused', label: m.security_image_unused(), count: overview.exposure.unused, barClass: 'bg-muted-foreground/40' },
+		{
+			key: 'unused',
+			label: m.security_image_unused(),
+			count: overview.exposure.unused,
+			barClass: 'bg-muted-foreground/40'
+		},
 		{ key: 'unknown', label: m.common_unknown(), count: overview.exposure.unknown, barClass: 'bg-muted-foreground/20' }
 	]);
 
@@ -153,7 +158,11 @@
 <EnvironmentAlerts {overview} {onRetry} />
 
 {#if overview.drivers.imagesScanned === 0}
-	<EmptyState icon={SearchIcon} title={m.security_not_scanned_title()} description={m.security_not_scanned_description()} />
+	<EmptyState
+		icon={SearchIcon}
+		title={m.security_not_scanned_title()}
+		description={m.security_not_scanned_description()}
+	/>
 {:else}
 	<div class="space-y-12 py-6">
 		<section class="grid items-center gap-10 lg:grid-cols-4 lg:gap-12">
@@ -217,7 +226,7 @@
 						label={(from, to) => m.security_risk_trend_summary({ from, to, days: Number(trendDays) })}
 					/>
 				{:else}
-					<p class="py-6 text-center text-sm text-muted-foreground">{m.security_risk_trend_empty()}</p>
+					<EmptyState icon={StatsIcon} title={m.security_risk_trend_empty()} />
 				{/if}
 				<div class="grid gap-8 sm:grid-cols-2">
 					<div class="min-w-0">
@@ -276,7 +285,7 @@
 					/>
 				</div>
 				{#if topFindings.length === 0}
-					<p class="py-6 text-sm text-muted-foreground">{m.vuln_no_vulnerabilities()}</p>
+					<EmptyState icon={ShieldCheckIcon} title={m.vuln_no_vulnerabilities()} />
 				{:else}
 					<ol class="divide-y divide-border/40">
 						{#each topFindings as finding, index (`${finding.environmentId}:${finding.vulnerabilityId}`)}
@@ -301,14 +310,17 @@
 												<Badge variant="red" size="xs">{m.vuln_ransomware_badge()}</Badge>
 											{/if}
 											{#if finding.epss !== undefined && finding.epss >= 0.01}
-												<Badge variant="gray" size="xs">{m.vuln_epss_value({ value: Math.round(finding.epss * 100) })}</Badge>
+												<Badge variant="gray" size="xs">
+													{m.vuln_epss_value({ value: Math.round(finding.epss * 100) })}
+												</Badge>
 											{/if}
 										</span>
 										<EnvironmentCell value={finding.environmentId} />
 										<span class="block truncate font-mono text-xs text-muted-foreground">
 											{finding.pkgName} → {finding.fixedVersion || m.vuln_no_fix()}
 											<span class="font-sans">
-												· {finding.imagesAffected === 1
+												·
+												{finding.imagesAffected === 1
 													? m.security_images_affected_one()
 													: m.security_images_affected({ count: finding.imagesAffected })}
 											</span>
@@ -317,7 +329,9 @@
 									<span class="text-right">
 										{#if findingRank === 'risk'}
 											<span class="block text-sm font-semibold tabular-nums">{Math.round(finding.risk * 10)}</span>
-											<span class="block text-3xs text-muted-foreground">{m.vuln_cvss()} {finding.cvss.toFixed(1)}</span>
+											<span class="block text-3xs text-muted-foreground">
+												{m.vuln_cvss()} {finding.cvss.toFixed(1)}
+											</span>
 										{:else}
 											<span class="block text-sm font-semibold tabular-nums">{finding.imagesAffected}</span>
 											<span class="block text-3xs text-muted-foreground">
@@ -339,19 +353,24 @@
 						{const band = $derived(getRiskBandDisplay(image.riskBand, image.scoreStatus))}
 						<li>
 							<a
-								href={resolve(`/(app)/images/[imageId]?tab=vulnerabilities&env=${encodeURIComponent(image.environmentId)}`, {
-									imageId: image.imageId
-								})}
+								href={resolve(
+									`/(app)/images/[imageId]?tab=vulnerabilities&env=${encodeURIComponent(image.environmentId)}`,
+									{
+										imageId: image.imageId
+									}
+								)}
 								class="-mx-2 grid grid-cols-content-action items-center gap-4 rounded-md px-2 py-3 transition-colors hover:bg-muted/40"
 							>
 								<span class="min-w-0 space-y-1">
 									<span class="block truncate text-sm font-medium">{image.imageName}</span>
 									<EnvironmentCell value={image.environmentId} />
 									<span class="block truncate text-xs text-muted-foreground tabular-nums">
-										{imageUsageLabel(image)} · {m.security_findings_count({
+										{imageUsageLabel(image)} ·
+										{m.security_findings_count({
 											count: image.findings
 										})}{#if image.knownExploited > 0}
-											· {m.vuln_known_exploited_count({ count: image.knownExploited })}{/if}
+											· {m.vuln_known_exploited_count({ count: image.knownExploited })}
+										{/if}
 									</span>
 								</span>
 								<span class="flex items-center gap-3">

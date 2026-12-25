@@ -17,7 +17,8 @@ export const [getMobileNavigation, setMobileNavigation] = createContext<{
 
 export function getEffectiveNavigationSettings(): MobileNavigationSettings {
 	return {
-		pinnedItems: userStore.current?.preferences?.mobileNavigationPinnedItems ?? defaultMobileNavigationSettings.pinnedItems,
+		pinnedItems:
+			userStore.current?.preferences?.mobileNavigationPinnedItems ?? defaultMobileNavigationSettings.pinnedItems,
 		showLabels: userStore.current?.preferences?.mobileNavigationShowLabels ?? defaultMobileNavigationSettings.showLabels
 	};
 }
@@ -209,7 +210,13 @@ function gitRouteSegment(provider: string, route: GitRoute): string | null {
 	}
 }
 
-export function toGitRouteUrl(repositoryUrl: string, route: GitRoute, ref: string, path = '', provider = ''): string | null {
+export function toGitRouteUrl(
+	repositoryUrl: string,
+	route: GitRoute,
+	ref: string,
+	path = '',
+	provider = ''
+): string | null {
 	const base = toGitWebUrl(repositoryUrl);
 	const encodedRef = encodePathSegments(ref.trim());
 	if (!base || !encodedRef) return null;

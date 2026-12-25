@@ -22,7 +22,9 @@ class FederatedCredentialAPIService extends BaseAPIService {
 	}
 
 	async update(id: string, credential: FederatedCredentialUpdate): Promise<FederatedCredential> {
-		return this.handleResponse(this.api.patch(`/federated/credentials/${id}`, credential)) as Promise<FederatedCredential>;
+		return this.handleResponse(
+			this.api.patch(`/federated/credentials/${id}`, credential)
+		) as Promise<FederatedCredential>;
 	}
 
 	async delete(id: string): Promise<void> {

@@ -95,6 +95,7 @@
 			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			editing={isEditMode}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 			submitForm="oidc-mapping-form"
 		/>
 	{/snippet}

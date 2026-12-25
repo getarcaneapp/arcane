@@ -22,7 +22,10 @@
 	const canInstall = $derived(quadletEnvironments.some((env) => hasPermission('podman-quadlets:create', env.id)));
 
 	const quadletsQuery = createQuery(() =>
-		scopedQueryOptions(pageState.scope, podmanQuadletListQuery(pageState.scope, quadletEnvironments, pageState.requestOptions))
+		scopedQueryOptions(
+			pageState.scope,
+			podmanQuadletListQuery(pageState.scope, quadletEnvironments, pageState.requestOptions)
+		)
 	);
 
 	const resourcesReady = $derived(quadletsQuery.data?.envId === pageState.scope);

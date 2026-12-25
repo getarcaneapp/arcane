@@ -197,7 +197,9 @@
 {#if showBackupSummary}
 	<div class="space-y-1 text-xs text-muted-foreground">
 		<p>
-			{bidirectional ? m.syncs_files_with({ count: backupPaths.length }) : m.commits_files_to({ count: backupPaths.length })}
+			{bidirectional
+				? m.syncs_files_with({ count: backupPaths.length })
+				: m.commits_files_to({ count: backupPaths.length })}
 			<span class="font-mono break-all text-foreground">{backupSummaryDestination}</span>
 		</p>
 		<p class="font-mono break-all">{backupPaths.join(', ')}</p>

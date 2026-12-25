@@ -36,8 +36,9 @@ func ProxyHTTP(w http.ResponseWriter, r *http.Request, remoteWS string, header h
 	slog.DebugContext(r.Context(), "attempting websocket dial", "remoteWs", remoteWS)
 	dialCtx, dialCancel := context.WithTimeout(r.Context(), 45*time.Second)
 	remoteConn, resp, err := websocket.Dial(dialCtx, remoteWS, &websocket.DialOptions{
-		HTTPHeader: header,
-		HTTPClient: client,
+		HTTPHeader:      header,
+		HTTPClient:      client,
+		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
 	dialCancel()
 	if resp != nil && resp.Body != nil {

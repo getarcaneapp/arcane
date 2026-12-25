@@ -27,8 +27,13 @@ class ContainerRegistryService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/registries/${id}`));
 	}
 
-	async getToolsImageVersions(environmentId: string, registry: string): Promise<{ latest: string; versions: string[] }> {
-		return this.handleResponse(this.api.get(`/agents/${environmentId}/registries/tools/versions`, { params: { registry } }));
+	async getToolsImageVersions(
+		environmentId: string,
+		registry: string
+	): Promise<{ latest: string; versions: string[] }> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/registries/tools/versions`, { params: { registry } })
+		);
 	}
 
 	async getPullUsage(): Promise<ContainerRegistryPullUsageResponse> {
@@ -51,9 +56,14 @@ class ContainerRegistryService extends BaseAPIService {
 		return this.handleResponse(this.api.post(`/registries/${id}`, undefined, { params: { action: 'test' } }));
 	}
 
-	async getRepositories(id: string, options?: SearchPaginationSortRequest): Promise<Paginated<ContainerRegistryRepositoryRow>> {
+	async getRepositories(
+		id: string,
+		options?: SearchPaginationSortRequest
+	): Promise<Paginated<ContainerRegistryRepositoryRow>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<ContainerRegistryRepository>>(`/registries/${id}/repositories`, { params });
+		const res = await this.api.get<Paginated<ContainerRegistryRepository>>(`/registries/${id}/repositories`, {
+			params
+		});
 		const page: Paginated<ContainerRegistryRepository> = res.data;
 		return { ...page, data: page.data.map((repository) => ({ ...repository, id: repository.name })) };
 	}

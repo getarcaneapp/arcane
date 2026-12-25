@@ -4,7 +4,12 @@
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { cn } from '#lib/utils.js';
 
-	let { ref = $bindable(null), class: className, value = $bindable(''), ...restProps }: CommandPrimitive.InputProps = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		value = $bindable(''),
+		...restProps
+	}: CommandPrimitive.InputProps = $props();
 </script>
 
 <div class="flex h-9 items-center gap-2 border-b pr-8 pl-3" data-slot="command-input-wrapper">

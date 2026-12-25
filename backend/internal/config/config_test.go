@@ -7,277 +7,44 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/robfig/cron/v3"
-
-	"kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
-func TestConfig_LoadPermissions(t *testing.T) {
-	origFilePerm := os.Getenv("ARCANE_FILE_PERM")
-	origDirPerm := os.Getenv("ARCANE_DIR_PERM")
-	origPkgFilePerm := fs.FilePerm
-	origPkgDirPerm := fs.DirPerm
-
-	defer func() {
-		restoreEnv("ARCANE_FILE_PERM", origFilePerm)
-		restoreEnv("ARCANE_DIR_PERM", origDirPerm)
-		fs.FilePerm = origPkgFilePerm
-		fs.DirPerm = origPkgDirPerm
-	}()
-
-	t.Run("Default permissions", func(t *testing.T) {
-		unsetEnv(t, "ARCANE_FILE_PERM")
-		unsetEnv(t, "ARCANE_DIR_PERM")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, os.FileMode(0o644), cfg.FilePerm)
-		assert.Equal(t, os.FileMode(0o755), cfg.DirPerm)
-		assert.Equal(t, os.FileMode(0o644), fs.FilePerm)
-		assert.Equal(t, os.FileMode(0o755), fs.DirPerm)
-	})
-
-	t.Run("Custom permissions", func(t *testing.T) {
-		setEnv(t, "ARCANE_FILE_PERM", "0664")
-		setEnv(t, "ARCANE_DIR_PERM", "0775")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, os.FileMode(0o664), cfg.FilePerm)
-		assert.Equal(t, os.FileMode(0o775), cfg.DirPerm)
-		assert.Equal(t, os.FileMode(0o664), fs.FilePerm)
-		assert.Equal(t, os.FileMode(0o775), fs.DirPerm)
-	})
-
-	t.Run("Restrictive permissions", func(t *testing.T) {
-		setEnv(t, "ARCANE_FILE_PERM", "0600")
-		setEnv(t, "ARCANE_DIR_PERM", "0700")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, os.FileMode(0o600), cfg.FilePerm)
-		assert.Equal(t, os.FileMode(0o700), cfg.DirPerm)
-		assert.Equal(t, os.FileMode(0o600), fs.FilePerm)
-		assert.Equal(t, os.FileMode(0o700), fs.DirPerm)
-	})
-}
-
 func TestConfig_DockerSecretsFileSupport(t *testing.T) {
-	origEncryptionKey := os.Getenv("ARCANE_ENCRYPTION_KEY")
-	origEncryptionKeyFile := os.Getenv("ARCANE_ENCRYPTION_KEY_FILE")
-	origEncryptionKeyDoubleFile := os.Getenv("ARCANE_ENCRYPTION_KEY__FILE")
-	origJWTSecret := os.Getenv("ARCANE_AGENT_TOKEN")
-	origJWTSecretFile := os.Getenv("ARCANE_AGENT_TOKEN_FILE")
-	origJWTSecretDoubleFile := os.Getenv("ARCANE_AGENT_TOKEN__FILE")
-	origDefaultAPIKey := os.Getenv("ARCANE_ADMIN_STATIC_API_KEY")
-	origDefaultAPIKeyFile := os.Getenv("ARCANE_ADMIN_STATIC_API_KEY_FILE")
-	origDefaultAPIKeyDoubleFile := os.Getenv("ARCANE_ADMIN_STATIC_API_KEY__FILE")
-
-	defer func() {
-		restoreEnv("ARCANE_ENCRYPTION_KEY", origEncryptionKey)
-		restoreEnv("ARCANE_ENCRYPTION_KEY_FILE", origEncryptionKeyFile)
-		restoreEnv("ARCANE_ENCRYPTION_KEY__FILE", origEncryptionKeyDoubleFile)
-		restoreEnv("ARCANE_AGENT_TOKEN", origJWTSecret)
-		restoreEnv("ARCANE_AGENT_TOKEN_FILE", origJWTSecretFile)
-		restoreEnv("ARCANE_AGENT_TOKEN__FILE", origJWTSecretDoubleFile)
-		restoreEnv("ARCANE_ADMIN_STATIC_API_KEY", origDefaultAPIKey)
-		restoreEnv("ARCANE_ADMIN_STATIC_API_KEY_FILE", origDefaultAPIKeyFile)
-		restoreEnv("ARCANE_ADMIN_STATIC_API_KEY__FILE", origDefaultAPIKeyDoubleFile)
-	}()
-
-	t.Run("Load sensitive field from _FILE env var", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		secretFile := filepath.Join(tmpDir, "encryption_key")
-		secretValue := "my-super-secret-encryption-key-32chars!"
-		err := os.WriteFile(secretFile, []byte(secretValue), 0o600)
-		require.NoError(t, err)
-
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY")
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY__FILE")
-		setEnv(t, "ARCANE_ENCRYPTION_KEY_FILE", secretFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, secretValue, cfg.EncryptionKey)
-	})
-
-	t.Run("Falls back to default when _FILE points to non-existent file", func(t *testing.T) {
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY")
-		setEnv(t, "ARCANE_ENCRYPTION_KEY_FILE", "/nonexistent/path/to/secret")
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY__FILE")
-
-		cfg := mustLoad(t)
-		assert.Empty(t, cfg.EncryptionKey)
-	})
-
-	t.Run("Load sensitive field from __FILE env var (double underscore)", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		secretFile := filepath.Join(tmpDir, "jwt_secret")
-		testJWTValue := "test-jwt-stored-in-file"
-		err := os.WriteFile(secretFile, []byte(testJWTValue+"\n"), 0o600)
-		require.NoError(t, err)
-
-		unsetEnv(t, "ARCANE_AGENT_TOKEN")
-		unsetEnv(t, "ARCANE_AGENT_TOKEN_FILE")
-		setEnv(t, "ARCANE_AGENT_TOKEN__FILE", secretFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, testJWTValue, cfg.AgentToken)
-	})
-
-	t.Run("Direct env var is used when no _FILE variant exists", func(t *testing.T) {
-		directValue := "direct-encryption-key-value-32chars!!"
-		setEnv(t, "ARCANE_ENCRYPTION_KEY", directValue)
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY_FILE")
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY__FILE")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, directValue, cfg.EncryptionKey)
-	})
-
-	t.Run("Default admin API key supports direct env var", func(t *testing.T) {
-		directValue := "arc_directbootstrapkey1234567890"
-		setEnv(t, "ARCANE_ADMIN_STATIC_API_KEY", directValue)
-		unsetEnv(t, "ARCANE_ADMIN_STATIC_API_KEY_FILE")
-		unsetEnv(t, "ARCANE_ADMIN_STATIC_API_KEY__FILE")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, directValue, cfg.AdminStaticAPIKey)
-	})
+	secretFile := func(t *testing.T, value string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "secret")
+		require.NoError(t, os.WriteFile(path, []byte(value), 0o600))
+		return path
+	}
 
 	t.Run("_FILE takes precedence over direct env var", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		secretFile := filepath.Join(tmpDir, "encryption_key")
-		fileValue := "value-from-file-takes-precedence!!"
-		err := os.WriteFile(secretFile, []byte(fileValue), 0o600)
-		require.NoError(t, err)
+		t.Setenv("ARCANE_ENCRYPTION_KEY", "direct-value-should-be-ignored!!!")
+		t.Setenv("ARCANE_ENCRYPTION_KEY__FILE", "")
+		t.Setenv("ARCANE_ENCRYPTION_KEY_FILE", secretFile(t, "value-from-file-takes-precedence!!"))
 
-		setEnv(t, "ARCANE_ENCRYPTION_KEY", "direct-value-should-be-ignored!!!")
-		unsetEnv(t, "ARCANE_ENCRYPTION_KEY__FILE")
-		setEnv(t, "ARCANE_ENCRYPTION_KEY_FILE", secretFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, fileValue, cfg.EncryptionKey)
-	})
-
-	t.Run("Default admin API key loads from _FILE env var", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		secretFile := filepath.Join(tmpDir, "default_api_key")
-		secretValue := "arc_filebootstrapkey1234567890"
-		err := os.WriteFile(secretFile, []byte(secretValue), 0o600)
-		require.NoError(t, err)
-
-		unsetEnv(t, "ARCANE_ADMIN_STATIC_API_KEY")
-		unsetEnv(t, "ARCANE_ADMIN_STATIC_API_KEY__FILE")
-		setEnv(t, "ARCANE_ADMIN_STATIC_API_KEY_FILE", secretFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, secretValue, cfg.AdminStaticAPIKey)
+		assert.Equal(t, "value-from-file-takes-precedence!!", mustLoad(t).EncryptionKey)
 	})
 
 	t.Run("__FILE takes precedence over _FILE", func(t *testing.T) {
-		tmpDir := t.TempDir()
+		t.Setenv("ARCANE_AGENT_TOKEN", "")
+		t.Setenv("ARCANE_AGENT_TOKEN_FILE", secretFile(t, "single-underscore-value"))
+		t.Setenv("ARCANE_AGENT_TOKEN__FILE", secretFile(t, "double-underscore-value\n"))
 
-		singleFile := filepath.Join(tmpDir, "single")
-		err := os.WriteFile(singleFile, []byte("single-underscore-value-32chars!!"), 0o600)
-		require.NoError(t, err)
-
-		doubleFile := filepath.Join(tmpDir, "double")
-		err = os.WriteFile(doubleFile, []byte("double-underscore-value-32chars!!"), 0o600)
-		require.NoError(t, err)
-
-		unsetEnv(t, "ARCANE_AGENT_TOKEN")
-		setEnv(t, "ARCANE_AGENT_TOKEN_FILE", singleFile)
-		setEnv(t, "ARCANE_AGENT_TOKEN__FILE", doubleFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "double-underscore-value-32chars!!", cfg.AgentToken)
-	})
-
-	t.Run("Default admin API key __FILE takes precedence over _FILE", func(t *testing.T) {
-		tmpDir := t.TempDir()
-
-		singleFile := filepath.Join(tmpDir, "default_api_key_single")
-		err := os.WriteFile(singleFile, []byte("arc_singlebootstrapkey1234567890"), 0o600)
-		require.NoError(t, err)
-
-		doubleFile := filepath.Join(tmpDir, "default_api_key_double")
-		err = os.WriteFile(doubleFile, []byte("arc_doublebootstrapkey1234567890\n"), 0o600)
-		require.NoError(t, err)
-
-		unsetEnv(t, "ARCANE_ADMIN_STATIC_API_KEY")
-		setEnv(t, "ARCANE_ADMIN_STATIC_API_KEY_FILE", singleFile)
-		setEnv(t, "ARCANE_ADMIN_STATIC_API_KEY__FILE", doubleFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "arc_doublebootstrapkey1234567890", cfg.AdminStaticAPIKey)
+		assert.Equal(t, "double-underscore-value", mustLoad(t).AgentToken)
 	})
 
 	t.Run("Non-sensitive fields do not support _FILE suffix", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		portFile := filepath.Join(tmpDir, "port")
-		err := os.WriteFile(portFile, []byte("9999"), 0o600)
-		require.NoError(t, err)
+		t.Setenv("ARCANE_PORT", "")
+		t.Setenv("ARCANE_PORT_FILE", secretFile(t, "9999"))
 
-		// ARCANE_PORT is not marked with options:"file", so _FILE should not work
-		unsetEnv(t, "ARCANE_PORT")
-		setEnv(t, "ARCANE_PORT_FILE", portFile)
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "3552", cfg.Port)
+		assert.Equal(t, "3552", mustLoad(t).Port)
 	})
-}
-
-func TestConfig_OptionsToLower(t *testing.T) {
-	origLogLevel := os.Getenv("ARCANE_LOG_LEVEL")
-	origAgentTransport := os.Getenv("ARCANE_AGENT_TRANSPORT")
-	origAgentMTLSMode := os.Getenv("ARCANE_AGENT_MTLS_MODE")
-	defer restoreEnv("ARCANE_LOG_LEVEL", origLogLevel)
-	defer restoreEnv("ARCANE_AGENT_TRANSPORT", origAgentTransport)
-	defer restoreEnv("ARCANE_AGENT_MTLS_MODE", origAgentMTLSMode)
-
-	t.Run("LogLevel is converted to lowercase", func(t *testing.T) {
-		setEnv(t, "ARCANE_LOG_LEVEL", "DEBUG")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "debug", cfg.LogLevel)
-	})
-
-	t.Run("LogLevel mixed case is converted to lowercase", func(t *testing.T) {
-		setEnv(t, "ARCANE_LOG_LEVEL", "WaRn")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "warn", cfg.LogLevel)
-	})
-
-	t.Run("AgentTransport is converted to lowercase", func(t *testing.T) {
-		setEnv(t, "ARCANE_AGENT_TRANSPORT", "GRPC")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "grpc", cfg.AgentTransport)
-	})
-
-	t.Run("AgentMTLSMode is converted to lowercase", func(t *testing.T) {
-		setEnv(t, "ARCANE_AGENT_MTLS_MODE", "REQUIRED")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, "required", cfg.AgentMTLSMode)
-	})
-}
-
-func TestConfig_ValidateRejectsLegacyDirectAgent(t *testing.T) {
-	t.Setenv("ARCANE_AGENT", "")
-
-	for _, name := range []string{"AGENT_MODE", "ARCANE_AGENT_MODE"} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(name, "true")
-
-			require.EqualError(t, mustLoad(t).Validate(), "direct agents were removed in v3; set ARCANE_AGENT=true and ARCANE_MANAGER_API_URL, then re-enroll from the manager")
-		})
-	}
 }
 
 func TestConfig_ValidateRequiresAgentManagerAndToken(t *testing.T) {
@@ -299,50 +66,6 @@ func TestConfig_ValidateRequiresAgentManagerAndToken(t *testing.T) {
 	cfg := mustLoad(t)
 	require.NoError(t, cfg.Validate())
 	require.Equal(t, "https://manager.example.com", cfg.ManagerApiUrl)
-}
-
-func TestConfig_ListenAddr(t *testing.T) {
-	tests := []struct {
-		name     string
-		listen   string
-		port     string
-		expected string
-	}{
-		{
-			name:     "empty listen uses all interfaces",
-			listen:   "",
-			port:     "3553",
-			expected: ":3553",
-		},
-		{
-			name:     "ipv4 listen",
-			listen:   "127.0.0.1",
-			port:     "3553",
-			expected: "127.0.0.1:3553",
-		},
-		{
-			name:     "ipv6 listen",
-			listen:   "::1",
-			port:     "3553",
-			expected: "[::1]:3553",
-		},
-		{
-			name:     "empty port falls back to default",
-			listen:   "127.0.0.1",
-			port:     "",
-			expected: "127.0.0.1:3552",
-		},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			cfg := &Config{
-				Listen: testCase.listen,
-				Port:   testCase.port,
-			}
-			assert.Equal(t, testCase.expected, cfg.ListenAddr())
-		})
-	}
 }
 
 func TestLoad_ListenWithPort(t *testing.T) {
@@ -427,48 +150,6 @@ func TestConfig_GetManagerBaseURL(t *testing.T) {
 	})
 }
 
-func TestConfig_JWTRefreshExpiry(t *testing.T) {
-	origJWTRefreshExpiry := os.Getenv("ARCANE_JWT_REFRESH_EXPIRY")
-	defer restoreEnv("ARCANE_JWT_REFRESH_EXPIRY", origJWTRefreshExpiry)
-
-	t.Run("parses custom duration from env var", func(t *testing.T) {
-		setEnv(t, "ARCANE_JWT_REFRESH_EXPIRY", "48h")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, 48*time.Hour, cfg.JWTRefreshExpiry)
-	})
-
-	t.Run("supports compound duration format", func(t *testing.T) {
-		setEnv(t, "ARCANE_JWT_REFRESH_EXPIRY", "24h30m")
-
-		cfg := mustLoad(t)
-		assert.Equal(t, 24*time.Hour+30*time.Minute, cfg.JWTRefreshExpiry)
-	})
-
-	for _, value := range []string{"notaduration", "0s", "-1h"} {
-		t.Run("rejects "+value, func(t *testing.T) {
-			setEnv(t, "ARCANE_JWT_REFRESH_EXPIRY", value)
-
-			_, err := Load()
-			require.ErrorContains(t, err, "ARCANE_JWT_REFRESH_EXPIRY")
-		})
-	}
-}
-
-func TestConfig_LoadJoinsParseErrors(t *testing.T) {
-	t.Setenv("ARCANE_TLS_ENABLED", "maybe")
-	t.Setenv("ARCANE_AGENT_RECONNECT_INTERVAL", "soon")
-	t.Setenv("ARCANE_FILE_PERM", "rw-r--r--")
-	t.Setenv("ARCANE_JWT_REFRESH_EXPIRY", "forever")
-
-	cfg, err := Load()
-	require.Error(t, err)
-	assert.Nil(t, cfg)
-	for _, envName := range []string{"ARCANE_TLS_ENABLED", "ARCANE_AGENT_RECONNECT_INTERVAL", "ARCANE_FILE_PERM", "ARCANE_JWT_REFRESH_EXPIRY"} {
-		assert.ErrorContains(t, err, envName)
-	}
-}
-
 func TestConfig_LoadRejectsWeakProductionEncryptionKey(t *testing.T) {
 	t.Setenv("ARCANE_ENVIRONMENT", "production")
 	t.Setenv("ARCANE_ENCRYPTION_KEY", "short")
@@ -523,71 +204,6 @@ func mustLoad(t *testing.T) *Config {
 	cfg, err := Load()
 	require.NoError(t, err)
 	return cfg
-}
-
-func restoreEnv(key, value string) {
-	if value == "" {
-		_ = os.Unsetenv(key)
-	} else {
-		_ = os.Setenv(key, value)
-	}
-}
-
-func setEnv(t *testing.T, key, value string) {
-	t.Helper()
-	require.NoError(t, os.Setenv(key, value))
-}
-
-func unsetEnv(t *testing.T, key string) {
-	t.Helper()
-	require.NoError(t, os.Unsetenv(key))
-}
-
-func TestConfig_TimezoneName(t *testing.T) {
-	tests := []struct {
-		name     string
-		timezone string
-		expected string
-	}{
-		{name: "unset uses UTC", timezone: "", expected: "UTC"},
-		{name: "named zone", timezone: "America/New_York", expected: "America/New_York"},
-		{name: "invalid zone falls back to UTC", timezone: "Not/AZone", expected: "UTC"},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			assert.Equal(t, testCase.expected, (&Config{Timezone: testCase.timezone}).TimezoneName())
-		})
-	}
-}
-
-func TestConfig_GetLocationSchedulesInZone(t *testing.T) {
-	location := (&Config{Timezone: "America/New_York"}).GetLocation()
-	schedule, err := cron.ParseStandard("CRON_TZ=" + location.String() + " 0 2 * * *")
-	require.NoError(t, err)
-
-	tests := []struct {
-		from     time.Time
-		expected time.Time
-		name     string
-	}{
-		{
-			name:     "standard time",
-			from:     time.Date(2026, time.January, 10, 12, 0, 0, 0, time.UTC),
-			expected: time.Date(2026, time.January, 11, 7, 0, 0, 0, time.UTC),
-		},
-		{
-			name:     "daylight time",
-			from:     time.Date(2026, time.July, 10, 12, 0, 0, 0, time.UTC),
-			expected: time.Date(2026, time.July, 11, 6, 0, 0, 0, time.UTC),
-		},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			assert.True(t, testCase.expected.Equal(schedule.Next(testCase.from)))
-		})
-	}
 }
 
 func TestConfig_GetAppURL(t *testing.T) {

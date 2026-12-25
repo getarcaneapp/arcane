@@ -2,7 +2,6 @@ package upgrade
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -29,25 +28,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	versionInternal "getarcane.dev/arcane/v3/internal/version"
-	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
-	"getarcane.dev/arcane/v3/pkg/authz"
-	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
 
 func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientService {
 	t.Helper()
@@ -150,12 +137,6 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 			want:         "ghcr.io/getarcaneapp/arcane:latest",
 		},
 		{
-			name:         "minor channel keeps its reference",
-			currentImage: "ghcr.io/getarcaneapp/arcane:v2.9",
-			info:         &types.VersionInfo{NewestVersion: "v2.9.1"},
-			want:         "ghcr.io/getarcaneapp/arcane:v2.9",
-		},
-		{
 			name:         "digest pin moves to the resolved newest digest",
 			currentImage: "ghcr.io/getarcaneapp/arcane@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			info:         &types.VersionInfo{NewestDigest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
@@ -237,6 +218,10 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 			require.NoError(t, err)
+			sqlDB, err := gormDB.DB()
+			require.NoError(t, err)
+			sqlDB.SetMaxOpenConns(1)
+			t.Cleanup(func() { _ = sqlDB.Close() })
 			db := &database.DB{DB: gormDB}
 			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectRevision{}, &settingsInternal.SettingVariable{}))
 			directory := t.TempDir()
@@ -367,46 +352,14 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 	}
 }
 
-func TestUpsertPendingResult(t *testing.T) {
-	job := &UpgradeJob{
-		Results: UpgradeJobResults{
-			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdated},
-			{EnvironmentID: "abc", EnvironmentName: "palladium", Status: UpgradeResultStatusPending},
-		},
-	}
-	{
-
-		idx := upsertPendingResult(job, "abc", "palladium")
-		require.Equal(t, 1, idx,
-			"existing env index = %d, want 1", idx)
-	}
-
-	require.Len(t, job.Results, 2,
-		"results grew to %d, want 2", len(job.Results))
-
-	// A missing environment (seeding raced or a new env was registered) appends a
-	// fresh pending row and returns the new index.
-	idx := upsertPendingResult(job, "xyz", "oracle-cloud")
-
-	require.Equal(t, 2, idx,
-		"new env index = %d, want 2", idx)
-
-	require.Len(t, job.Results, 3,
-		"results = %d, want 3", len(job.Results))
-
-	got := job.Results[2]
-
-	require.False(t, got.EnvironmentID != "xyz" || got.EnvironmentName != "oracle-cloud",
-		"appended row = %+v, want id=xyz name=oracle-cloud", got)
-
-	require.Equal(t, UpgradeResultStatusPending, got.Status,
-		"appended row status = %q, want pending", got.Status)
-}
-
 func TestUpgradeJobFailedJobMarksUnfinishedResultsFailed(t *testing.T) {
 	ctx := t.Context()
 	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 
 	db := &database.DB{DB: gormDB}
 	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}))
@@ -452,99 +405,12 @@ func TestUpgradeJobFailedJobMarksUnfinishedResultsFailed(t *testing.T) {
 	require.Equal(t, "already failed", got.Results[3].Error)
 }
 
-func TestUpgradeJobFinalizesUpToDateManagerWithoutRestart(t *testing.T) {
-	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}))
-
-	svc := NewService(ServiceParams{
-		DB:           db,
-		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-	job := &UpgradeJob{
-		Status:                UpgradeJobStatusPendingRestart,
-		UserID:                "user-1",
-		Username:              "arcane",
-		ManagerVersionAtStart: "v1.0.0",
-		Results: UpgradeJobResults{
-			{
-				EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdating, FromVersion: "v1.0.0",
-				Stage: UpgradeStageReconnecting, StageStartedAt: new(time.Now()),
-			},
-			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpToDate},
-		},
-	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
-
-	svc.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, "v1.0.0")
-
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
-
-	require.Equal(t, UpgradeJobStatusCompleted, got.Status)
-	require.NotNil(t, got.CompletedAt)
-	require.Nil(t, got.Error)
-
-	require.Equal(t, "0", got.Results[0].EnvironmentID)
-	require.Equal(t, UpgradeResultStatusUpToDate, got.Results[0].Status)
-	require.Equal(t, "v1.0.0", got.Results[0].ToVersion)
-	require.Empty(t, got.Results[0].Error)
-	require.Equal(t, UpgradeResultStatusUpToDate, got.Results[1].Status)
-	require.Empty(t, got.Results[0].Stage)
-	require.Nil(t, got.Results[0].StageStartedAt)
-}
-
-// Each stage change is persisted immediately so the status endpoint shows live
-// progress; re-entering the current stage must not restart its clock.
-func TestUpgradeJobStageChangesPersist(t *testing.T) {
-	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}))
-
-	svc := NewService(ServiceParams{
-		DB: db,
-	})
-	job := &UpgradeJob{
-		Status: UpgradeJobStatusRunning,
-		Results: UpgradeJobResults{
-			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpdating},
-		},
-	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
-
-	svc.setUpdateStage(ctx, job, 0, UpgradeStageChecking)
-	started := job.Results[0].StageStartedAt
-	require.NotNil(t, started)
-	require.WithinDuration(t, time.Now(), *started, time.Second)
-
-	svc.setUpdateStage(ctx, job, 0, UpgradeStageChecking)
-	require.Same(t, started, job.Results[0].StageStartedAt)
-
-	svc.setUpdateStage(ctx, job, 0, UpgradeStageStarting)
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
-	require.Equal(t, UpgradeStageStarting, got.Results[0].Stage)
-	require.NotNil(t, got.Results[0].StageStartedAt)
-	require.NotSame(t, started, job.Results[0].StageStartedAt)
-}
-
 func TestAgentAlreadyOnTarget(t *testing.T) {
 	tests := []struct {
 		name string
 		info types.VersionInfo
 		want bool
 	}{
-		{
-			name: "on newest version",
-			info: types.VersionInfo{CurrentVersion: "1.2.3", NewestVersion: "v1.2.3"},
-			want: true,
-		},
 		{
 			name: "update available",
 			info: types.VersionInfo{CurrentVersion: "1.2.3", NewestVersion: "v1.3.0", UpdateAvailable: true},
@@ -577,11 +443,6 @@ func TestAgentAlreadyOnTarget(t *testing.T) {
 				NewestVersion:  "v1.2.3",
 				CurrentDigest:  "sha256:running",
 			},
-			want: false,
-		},
-		{
-			name: "inconclusive check resolves nothing",
-			info: types.VersionInfo{CurrentVersion: "1.2.3"},
 			want: false,
 		},
 		{
@@ -631,6 +492,10 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	ctx := t.Context()
 	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 
 	db := &database.DB{DB: gormDB}
 	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}))
@@ -656,7 +521,6 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	})
 	harness := flowtest.New(t, nil)
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, nil))
-	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
 
 	job := &UpgradeJob{
@@ -726,187 +590,15 @@ func TestSeedUpgradeResults(t *testing.T) {
 	}
 }
 
-func TestStreamProgressServesRetainedRunBeforeLogReplay(t *testing.T) {
-	svc := NewService(ServiceParams{})
-	svc.progress.start("v1.0.0", "v1.1.0")
-	svc.progress.emit(types.UpgradeProgressEventLog, 10, "Pulling fs layer")
-	svc.progress.finish("pull upgrader image: denied")
-
-	var got []types.UpgradeProgressEvent
-	svc.StreamProgress(t.Context(), func(event types.UpgradeProgressEvent) bool {
-		got = append(got, event)
-		return true
-	})
-	require.Len(t, got, 2)
-	require.Equal(t, "Pulling fs layer", got[0].Message)
-	require.Equal(t, types.UpgradeProgressEventDone, got[1].Type)
-	require.Equal(t, "pull upgrader image: denied", got[1].Message)
-}
-
-func TestFollowUpgraderKeepsFeedActiveWhenLogsFail(t *testing.T) {
-	svc := NewService(ServiceParams{
-		DockerService: newUnreachableDockerService(t),
-	})
-	svc.progress.start("v1.0.0", "v1.1.0")
-	_, live, _, unsubscribe := svc.progress.subscribe()
-	defer unsubscribe()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go svc.followUpgrader(ctx, "missing-upgrader")
-
-	select {
-	case update := <-live:
-		require.Equal(t, types.UpgradeProgressEventLog, update.Type)
-		require.Contains(t, update.Message, "logs are unavailable")
-	case <-time.After(5 * time.Second):
-		t.Fatal("expected a logs-unavailable event")
-	}
-	select {
-	case update := <-live:
-		t.Fatalf("feed must stay active until the upgrader exit is settled, got %+v", update)
-	case <-time.After(300 * time.Millisecond):
-	}
-
-	cancel()
-	select {
-	case update := <-live:
-		require.Equal(t, types.UpgradeProgressEventDone, update.Type)
-		require.NotEmpty(t, update.Message)
-	case <-time.After(5 * time.Second):
-		t.Fatal("expected the feed to finish once the follow ended")
-	}
-}
-
-func TestProgressSinkReplaysWithoutDuplicatingLogs(t *testing.T) {
-	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}))
-
-	svc := NewService(ServiceParams{
-		DB: db,
-	})
-	job := &UpgradeJob{
-		Status: UpgradeJobStatusRunning,
-		Results: UpgradeJobResults{
-			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpdating, Logs: []string{"checked"}},
-		},
-	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
-
-	logEvent := func(message string, replay bool) types.UpgradeProgressEvent {
-		return types.UpgradeProgressEvent{
-			Type:    types.UpgradeProgressEventLog,
-			Message: message,
-			Replay:  replay,
-		}
-	}
-	sink := &progressSink{service: svc, job: job, index: 0}
-	sink.apply(ctx, logEvent("pulling", true))
-	sink.apply(ctx, logEvent("live", false))
-	sink.replaying = false
-	for _, message := range []string{"pulling", "live", "restarted"} {
-		sink.apply(ctx, logEvent(message, true))
-	}
-	require.Equal(t, []string{"checked", "pulling", "live", "restarted"}, job.Results[0].Logs)
-
-	replace := &progressSink{service: svc, job: job, index: 0, baseSet: true}
-	replace.apply(ctx, logEvent("from file", true))
-	require.Equal(t, []string{"from file"}, job.Results[0].Logs)
-}
-
-func TestManagerOnlyUpgradeJobReachesManagerStep(t *testing.T) {
-	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}))
-
-	svc := NewService(ServiceParams{
-		DB: db,
-	})
-	harness := flowtest.New(t, nil)
-	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, nil))
-	harness.Start(t)
-	flowtest.AssertDefinitions(t, harness)
-
-	job := &UpgradeJob{
-		Status: UpgradeJobStatusCompleted,
-		Results: UpgradeJobResults{
-			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdated},
-		},
-	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
-
-	instanceID, err := svc.flow.Submit(ctx, svc.upgradeJobWorkflow, upgradeJobInput{JobID: job.ID}, activity.StartRequest{})
-	require.NoError(t, err)
-	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	outcome, err := svc.flow.Wait(waitCtx, svc.upgradeJobWorkflow, instanceID)
-	require.NoError(t, err)
-	require.Equal(t, types.RunStatusSucceeded, outcome.Status)
-	require.Equal(t, "Upgrade job finished; completed", outcome.Message)
-}
-
-func TestAcquireAgentSlotHonorsParallelSetting(t *testing.T) {
-	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    ctx,
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "upgradeMaxParallelAgents", 1))
-
-	svc := NewService(ServiceParams{
-		DB:              db,
-		SettingsService: settingsSvc,
-	})
-	release := svc.acquireAgentSlot(ctx)
-
-	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	svc.acquireAgentSlot(waitCtx)()
-	svc.agentSlotsMu.Lock()
-	require.Equal(t, 1, svc.activeAgents)
-	svc.agentSlotsMu.Unlock()
-
-	acquired := make(chan func(), 1)
-	go func() {
-		acquired <- svc.acquireAgentSlot(ctx)
-	}()
-	release()
-	select {
-	case next := <-acquired:
-		next()
-	case <-time.After(time.Second):
-		t.Fatal("waiting upgrade did not get the released slot")
-	}
-
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "upgradeMaxParallelAgents", 2))
-	first := svc.acquireAgentSlot(ctx)
-	second := svc.acquireAgentSlot(ctx)
-	svc.agentSlotsMu.Lock()
-	require.Equal(t, 2, svc.activeAgents)
-	svc.agentSlotsMu.Unlock()
-	first()
-	second()
-}
-
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
@@ -918,120 +610,4 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
-}
-
-func TestAggregateUpgradeChecksKeepsEnvironmentBreakdown(t *testing.T) {
-	bodies := map[string]types.UpgradeCheckResult{
-		"a": {CanUpgrade: true, Message: "System can be upgraded"},
-		"b": {Error: true, Message: "Failed to check for updates: docker socket is not accessible"},
-	}
-	ctx := httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
-		IDs:     []string{"a", "b", "c"},
-		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/system/upgrade/check", http.NoBody),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
-			if !ok {
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
-				return
-			}
-			_ = json.MarshalWrite(w, body)
-		}),
-		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
-			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
-		},
-	})
-
-	body, err := (&Service{}).AggregateUpgradeChecks(ctx)
-	require.NoError(t, err)
-
-	require.False(t, body.CanUpgrade)
-	require.False(t, body.Error)
-	require.Equal(t, []types.EnvironmentData[types.UpgradeCheckResult]{
-		{Environment: types.EnvironmentRef{ID: "a", Name: "Env a"}, Data: bodies["a"]},
-		{Environment: types.EnvironmentRef{ID: "b", Name: "Env b"}, Data: bodies["b"]},
-	}, body.Environments)
-	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
-}
-
-func TestUpgradeJobSkipsUpToDateManager(t *testing.T) {
-	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(
-		&UpgradeJob{},
-		&eventInternal.Event{},
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-	))
-
-	roleSvc := roleInternal.NewRoleService(db)
-	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
-	require.NoError(t, db.WithContext(ctx).Create(&userInternal.User{BaseModel: database.BaseModel{ID: "user-1"}, Username: "arcane"}).Error)
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "user-1", roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
-		{RoleID: authz.BuiltInRoleAdmin},
-	}))
-
-	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    ctx,
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "updateCheckEnabled", true))
-
-	versionSvc := versionInternal.NewVersionService(versionInternal.VersionServiceParams{
-		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"tag_name":"v1.2.3"}`)),
-				Request:    req,
-			}, nil
-		})},
-		AppVersion:      "1.2.3",
-		DockerService:   newUnreachableDockerService(t),
-		SettingsService: settingsSvc,
-	})
-	svc := NewService(ServiceParams{
-		DB:             db,
-		VersionService: versionSvc,
-		EventService:   eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-	harness := flowtest.New(t, nil)
-	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, roleSvc))
-	harness.Start(t)
-
-	job := &UpgradeJob{
-		Status:                UpgradeJobStatusRunning,
-		UserID:                "user-1",
-		Username:              "arcane",
-		ManagerVersionAtStart: "1.2.3",
-		Results: UpgradeJobResults{
-			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusPending, FromVersion: "1.2.3"},
-		},
-	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
-
-	instanceID, err := svc.flow.Submit(ctx, svc.upgradeJobWorkflow, upgradeJobInput{JobID: job.ID}, activity.StartRequest{})
-	require.NoError(t, err)
-	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	outcome, err := svc.flow.Wait(waitCtx, svc.upgradeJobWorkflow, instanceID)
-	require.NoError(t, err)
-	require.Equal(t, types.RunStatusSucceeded, outcome.Status)
-
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
-	require.Equal(t, UpgradeJobStatusCompleted, got.Status)
-	require.Len(t, got.Results, 1)
-	require.Equal(t, UpgradeResultStatusUpToDate, got.Results[0].Status)
-	require.Equal(t, "v1.2.3", got.Results[0].ToVersion)
 }

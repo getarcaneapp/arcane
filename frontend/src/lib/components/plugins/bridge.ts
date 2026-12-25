@@ -18,7 +18,12 @@ const tokens = [
 	'font-code'
 ];
 
-export function bootstrap(context: { pluginId: string; environments: EnvironmentRef[]; target: string; containerId?: string }) {
+export function bootstrap(context: {
+	pluginId: string;
+	environments: EnvironmentRef[];
+	target: string;
+	containerId?: string;
+}) {
 	return `<!doctype html><html${context.target === 'dashboard.widget' ? ' class="widget"' : ''}><meta charset="utf-8">
  <style>
  @font-face {font-family:"Mona Sans Display";src:url("${asset('fonts/MonaSansDisplay.woff2')}");font-weight:200 900}

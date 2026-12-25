@@ -58,7 +58,9 @@
 						<KeyValueCard label={m.containers_mount_label_container()}>{target}</KeyValueCard>
 
 						{#if source && type !== 'tmpfs'}
-							<KeyValueCard label={type === 'volume' ? m.containers_mount_label_volume() : m.containers_mount_label_host()}>
+							<KeyValueCard
+								label={type === 'volume' ? m.containers_mount_label_volume() : m.containers_mount_label_host()}
+							>
 								{source}
 							</KeyValueCard>
 						{/if}

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { startAuthentication } from '@simplewebauthn/browser';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -58,7 +58,10 @@
 		error = null;
 		try {
 			const steppedUp = await tryCatch(stepUpWithPasskey());
-			if (steppedUp.error !== null && !(steppedUp.error instanceof Error && steppedUp.error.name === 'NotAllowedError')) {
+			if (
+				steppedUp.error !== null &&
+				!(steppedUp.error instanceof Error && steppedUp.error.name === 'NotAllowedError')
+			) {
 				error = steppedUp.error instanceof Error ? steppedUp.error.message : m.account_passkey_step_up_failed();
 			}
 		} finally {
@@ -115,16 +118,22 @@
 			{/if}
 
 			{#if passkeySupported}
-				<Button type="button" class="w-full" disabled={busy} onclick={() => void resolveWithPasskey()}>
-					<ApiKeyIcon class="size-4" />
-					{m.account_passkey_step_up_passkey()}
-				</Button>
+				<ArcaneButton
+					action="confirm"
+					icon={ApiKeyIcon}
+					class="w-full"
+					customLabel={m.account_passkey_step_up_passkey()}
+					disabled={busy}
+					onclick={() => void resolveWithPasskey()}
+				/>
 			{/if}
 
 			{#if hasLocalPassword}
 				<div class="relative flex items-center">
 					<div class="w-full border-t border-border/60"></div>
-					<span class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">
+					<span
+						class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
+					>
 						{m.auth_or_continue()}
 					</span>
 				</div>
@@ -142,9 +151,13 @@
 							disabled={busy}
 						/>
 					</InputGroup.Root>
-					<Button type="submit" variant="outline" class="w-full" disabled={busy || !password.trim()}>
-						{m.account_passkey_step_up_password()}
-					</Button>
+					<ArcaneButton
+						action="base"
+						type="submit"
+						class="w-full"
+						customLabel={m.account_passkey_step_up_password()}
+						disabled={busy || !password.trim()}
+					/>
 				</form>
 			{/if}
 		</div>

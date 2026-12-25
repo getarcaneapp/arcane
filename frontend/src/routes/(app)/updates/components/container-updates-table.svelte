@@ -363,7 +363,8 @@
 		href={(item: ContainerUpdateRow) =>
 			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
 				containerId: item.containerId
-			})}
+			})
+		}
 	/>
 {/snippet}
 
@@ -388,7 +389,9 @@
 		bind:open={releaseNotesOpen}
 		environmentId={releaseNotesTarget.environmentId}
 		imageRef={releaseNotesTarget.imageRef}
-		version={releaseNotesTarget.updateInfo?.updateType === 'tag' ? releaseNotesTarget.updateInfo.latestVersion : undefined}
+		version={
+			releaseNotesTarget.updateInfo?.updateType === 'tag' ? releaseNotesTarget.updateInfo.latestVersion : undefined
+		}
 		digest={releaseNotesTarget.updateInfo?.latestDigest}
 	/>
 {/if}

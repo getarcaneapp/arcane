@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { createQueries, queryOptions, useQueryClient } from '@tanstack/svelte-query';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { CheckIcon, CloseIcon, ImagesIcon, LayersIcon, RefreshIcon } from '#lib/icons/index.js';
@@ -42,7 +42,8 @@
 				queryKey: queryKeys.images.patchDeployments(id),
 				queryFn: () => imageService.listPatchDeployments(id),
 				// Older agents reject this route permanently; stop polling them instead of retrying forever.
-				refetchInterval: (query) => (query.state.status === 'error' && isPermanentError(query.state.error) ? false : 15000),
+				refetchInterval: (query) =>
+					query.state.status === 'error' && isPermanentError(query.state.error) ? false : 15000,
 				retry: retryTransient
 			})
 		)
@@ -58,7 +59,8 @@
 		queries
 			.flatMap((query, i) => environmentRows(query.data ?? [], [environments[i]!]))
 			.map((row) => {
-				if (row.status === 'rolled_back') return { ...row, from: row.patchedRef, to: row.rollbackRef ?? row.previousRef };
+				if (row.status === 'rolled_back')
+					return { ...row, from: row.patchedRef, to: row.rollbackRef ?? row.previousRef };
 				if (row.previousRef === row.patchedRef)
 					return {
 						...row,
@@ -78,15 +80,29 @@
 			if (status && !(Array.isArray(status) ? status.includes(row.status) : status === row.status)) return false;
 			return (
 				!query ||
-				[row.workload, row.from, row.to, row.sourceRef, row.environmentName, row.previousImageId, row.patchedImageId].some(
-					(text) => text.toLowerCase().includes(query)
-				)
+				[
+					row.workload,
+					row.from,
+					row.to,
+					row.sourceRef,
+					row.environmentName,
+					row.previousImageId,
+					row.patchedImageId
+				].some((text) => text.toLowerCase().includes(query))
 			);
 		});
 		if (!sort)
-			return filtered.sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.id.localeCompare(a.id));
+			return filtered.sort(
+				(a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.id.localeCompare(a.id)
+			);
 		const column = sort.column === ENVIRONMENT_FILTER ? 'environmentName' : sort.column;
-		if (column === 'environmentName' || column === 'workload' || column === 'from' || column === 'to' || column === 'status') {
+		if (
+			column === 'environmentName' ||
+			column === 'workload' ||
+			column === 'from' ||
+			column === 'to' ||
+			column === 'status'
+		) {
 			filtered.sort((a, b) => a[column].localeCompare(b[column]) * (sort.direction === 'asc' ? 1 : -1));
 		}
 		return filtered;
@@ -135,6 +151,7 @@
 			message,
 			confirmLabel: labels[action],
 			destructive: action !== 'approve',
+			button: 'confirm',
 			sequential: true,
 			setLoading: (loading) => (busy = loading),
 			runInEnvironment: (id, environmentId) => imageService.decidePatchDeployment(environmentId, id, action),
@@ -144,24 +161,33 @@
 				failure: m.patch_deployment_action_failed
 			},
 			onComplete: () =>
-				Promise.all([...agents].map((id) => client.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))),
+				Promise.all(
+					[...agents].map((id) => client.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))
+				),
 			clearSelection: () => (selectedIds = [])
 		});
 	}
 </script>
 
 {#snippet imageCell({ value }: { value: unknown })}<MonoCell value={String(value)} />{/snippet}
-{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm" title={item.error}>
+{#snippet statusCell({ item }: { item: Deployment })}
+	<Badge variant={statuses[item.status].variant} size="sm" title={item.error}>
 		{statuses[item.status].label}
-	</Badge>{/snippet}
+	</Badge>
+{/snippet}
 {#snippet rowActions({ item }: { item: Deployment })}
-	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')}
+	{#if
+		hasPermission('image-updates:apply', item.environmentId) &&
+		(item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')
+	}
 		<RowActionsMenu name={item.workload}>
 			{#if item.status === 'pending'}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
 					<CheckIcon />{m.approve_and_deploy()}
 				</DropdownMenu.Item>
-				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}><CloseIcon />{m.reject()}</DropdownMenu.Item>
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}>
+					<CloseIcon />{m.reject()}
+				</DropdownMenu.Item>
 			{:else if item.status === 'failed' && !item.rollbackRef}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
 					<RefreshIcon />{m.common_retry()}
@@ -190,25 +216,51 @@
 {/snippet}
 
 {#each queries as query, i (environments[i]!.id)}
-	{#if query.error}<p class="mb-3 text-sm text-destructive" role="alert">
+	{#if query.error}
+		<p class="mb-3 text-sm text-destructive" role="alert">
 			{environments[i]!.name}: {extractApiErrorMessage(query.error)}
-		</p>{/if}
+		</p>
+	{/if}
 {/each}
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 	<h2 class="text-base font-semibold">{m.patch_deployments()}</h2>
 	{#if selectedIds.length}
 		<div class="flex flex-wrap items-center gap-2">
-			<span aria-live="polite" class="text-sm text-muted-foreground">{m.selected_count({ count: selectedIds.length })}</span>
-			<Button size="sm" variant="ghost" disabled={busy} onclick={() => (selectedIds = [])}>{m.common_clear()}</Button>
+			<span aria-live="polite" class="text-sm text-muted-foreground">
+				{m.selected_count({ count: selectedIds.length })}
+			</span>
+			<ArcaneButton
+				action="base"
+				tone="ghost"
+				customLabel={m.common_clear()}
+				disabled={busy}
+				onclick={() => (selectedIds = [])}
+			/>
 			{#if selected.length === selectedIds.length && selected.every(canDecide)}
-				<Button size="sm" variant="outline" disabled={busy} onclick={() => decide(selected, 'reject')}>{m.reject()}</Button>
-				<Button size="sm" disabled={busy} onclick={() => decide(selected, 'approve')}>{m.approve_and_deploy()}</Button>
-			{:else}<span class="text-sm text-muted-foreground">{m.select_pending_only()}</span>{/if}
+				<ArcaneButton
+					action="cancel"
+					tone="outline"
+					customLabel={m.reject()}
+					disabled={busy}
+					onclick={() => decide(selected, 'reject')}
+				/>
+				<ArcaneButton
+					action="confirm"
+					customLabel={m.approve_and_deploy()}
+					disabled={busy}
+					onclick={() => decide(selected, 'approve')}
+				/>
+			{:else}
+				<span class="text-sm text-muted-foreground">{m.select_pending_only()}</span>
+			{/if}
 		</div>
 	{:else if pending.length}
-		<Button size="sm" variant="outline" disabled={busy} onclick={() => (selectedIds = pending.map(rowKey))}>
-			{m.select_pending({ count: pending.length })}
-		</Button>
+		<ArcaneButton
+			action="base"
+			customLabel={m.select_pending({ count: pending.length })}
+			disabled={busy}
+			onclick={() => (selectedIds = pending.map(rowKey))}
+		/>
 	{/if}
 </div>
 <ArcaneTable
@@ -222,5 +274,7 @@
 	selectionDisabled={!environments.some(({ id }) => hasPermission('image-updates:apply', id))}
 	loading={queries.some((query) => query.isLoading)}
 >
-	{#snippet emptyState()}<p class="py-10 text-center text-sm text-muted-foreground">{m.no_patch_deployments()}</p>{/snippet}
+	{#snippet emptyState()}
+		<p class="py-10 text-center text-sm text-muted-foreground">{m.no_patch_deployments()}</p>
+	{/snippet}
 </ArcaneTable>

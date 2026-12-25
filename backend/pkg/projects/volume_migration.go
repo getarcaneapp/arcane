@@ -309,6 +309,9 @@ func ComposeVolumeTargetCreateOptions(name string, target types.ComposeVolumeTar
 }
 
 func CreateNewVolume(ctx context.Context, dockerClient *mobyClient.Client, options mobyClient.VolumeCreateOptions) error {
+	if common.HasDotSegment(options.Name) {
+		return common.Classify(common.ErrBadRequest, common.ErrDotSegmentReference)
+	}
 	_, err := dockerClient.VolumeInspect(ctx, options.Name, mobyClient.VolumeInspectOptions{})
 	if err == nil {
 		return common.Classify(common.ErrConflict, fmt.Errorf("volume %s already exists", options.Name))

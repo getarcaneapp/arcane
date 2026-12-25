@@ -99,11 +99,17 @@
 	bind:this={ref}
 	data-slot="badge"
 	{href}
-	class={cn(badgeVariants({ variant, size, minWidth, maxWidth, hoverEffect }), beam && 'relative overflow-visible', className)}
+	class={cn(
+		badgeVariants({ variant, size, minWidth, maxWidth, hoverEffect }),
+		beam && 'relative overflow-visible',
+		className
+	)}
 	{...restProps}
 >
 	{#if beam}
-		<span aria-hidden="true" class="pointer-events-none border-beam absolute -inset-px animate-border-beam rounded-inherit"
+		<span
+			aria-hidden="true"
+			class="pointer-events-none border-beam absolute -inset-px animate-border-beam rounded-inherit"
 		></span>
 	{/if}
 	{@render children?.()}

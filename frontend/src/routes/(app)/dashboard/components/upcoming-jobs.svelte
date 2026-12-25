@@ -40,7 +40,12 @@
 			.flatMap((entry) => {
 				const [group = ''] = entry.job.id.split(':');
 				const nextRun = parseInstant(entry.job.nextRun);
-				if (!USER_JOB_GROUPS.has(group) || !entry.job.enabled || !nextRun || Temporal.Instant.compare(nextRun, now) <= 0) {
+				if (
+					!USER_JOB_GROUPS.has(group) ||
+					!entry.job.enabled ||
+					!nextRun ||
+					Temporal.Instant.compare(nextRun, now) <= 0
+				) {
 					return [];
 				}
 				return [{ ...entry, nextRun }];
@@ -72,7 +77,10 @@
 							<span class="block truncate text-sm font-medium">{jobNameLabel(entry.job)}</span>
 							<EnvironmentCell value={entry.environmentId} />
 						</span>
-						<span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums" title={formatDateTime(entry.nextRun)}>
+						<span
+							class="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+							title={formatDateTime(entry.nextRun)}
+						>
 							{formatRelativeTime(entry.nextRun)}
 						</span>
 					</a>

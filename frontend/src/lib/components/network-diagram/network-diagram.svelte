@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -14,7 +13,6 @@
 		type XYPosition
 	} from '@xyflow/svelte';
 	import { mode } from 'mode-watcher';
-	import { onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
@@ -44,12 +42,6 @@
 		const prefix = `${node.environmentId}/`;
 		return node.id.startsWith(prefix) ? node.id.slice(prefix.length) : node.id;
 	}
-
-	let isReady = $state(false);
-
-	onMount(() => {
-		isReady = true;
-	});
 
 	type DiagramNodeData = {
 		resourceId: string;
@@ -82,12 +74,16 @@
 			.filter((node) => node.type === 'network' && node.metadata.isDefault)
 			.sort((left, right) => left.name.localeCompare(right.name))
 	);
-	const visibleDefaultsCount = $derived(presentDefaults.filter((node) => visibleDefaults.current[node.id] !== false).length);
+	const visibleDefaultsCount = $derived(
+		presentDefaults.filter((node) => visibleDefaults.current[node.id] !== false).length
+	);
 
 	const visibleNetworkIds = $derived(
 		new Set(
 			topology.nodes
-				.filter((node) => node.type === 'network' && (!node.metadata.isDefault || visibleDefaults.current[node.id] !== false))
+				.filter(
+					(node) => node.type === 'network' && (!node.metadata.isDefault || visibleDefaults.current[node.id] !== false)
+				)
 				.map((node) => node.id)
 		)
 	);
@@ -95,7 +91,9 @@
 	const visibleContainerIds = $derived(new Set(visibleEdges.map((edge) => edge.target)));
 	const allEdgeTargets = $derived(new Set(topology.edges.map((edge) => edge.target)));
 
-	const networkNodes = $derived(topology.nodes.filter((node) => node.type === 'network' && visibleNetworkIds.has(node.id)));
+	const networkNodes = $derived(
+		topology.nodes.filter((node) => node.type === 'network' && visibleNetworkIds.has(node.id))
+	);
 	const containerNodes = $derived(
 		topology.nodes.filter(
 			(node) => node.type === 'container' && (visibleContainerIds.has(node.id) || !allEdgeTargets.has(node.id))
@@ -282,7 +280,11 @@
 		return [header, ...details].join('\n');
 	}
 
-	function buildDiagramLayout(networks: TopologyNode[], edges: NetworkTopologyEdge[], containers: TopologyNode[]): DiagramLayout {
+	function buildDiagramLayout(
+		networks: TopologyNode[],
+		edges: NetworkTopologyEdge[],
+		containers: TopologyNode[]
+	): DiagramLayout {
 		const networkPositions: Record<string, XYPosition> = {};
 		const containerPositions: Record<string, XYPosition> = {};
 		const sourcesByContainer = containerSourceMap(edges);
@@ -304,7 +306,10 @@
 				continue;
 			}
 
-			containersByPrimaryNetwork[primaryNetworkId] = [...(containersByPrimaryNetwork[primaryNetworkId] ?? []), container];
+			containersByPrimaryNetwork[primaryNetworkId] = [
+				...(containersByPrimaryNetwork[primaryNetworkId] ?? []),
+				container
+			];
 		}
 
 		for (const groupedContainers of Object.values(containersByPrimaryNetwork)) {
@@ -312,7 +317,8 @@
 		}
 
 		const maxGroupSize = Math.max(...Object.values(containersByPrimaryNetwork).map((group) => group.length), 1);
-		const columns = maxGroupSize <= 2 ? maxGroupSize || 1 : Math.min(4, Math.max(2, Math.ceil(Math.sqrt(maxGroupSize))));
+		const columns =
+			maxGroupSize <= 2 ? maxGroupSize || 1 : Math.min(4, Math.max(2, Math.ceil(Math.sqrt(maxGroupSize))));
 
 		const networkX = 40;
 		const containerStartX = 440;
@@ -499,7 +505,8 @@
 							<DropdownMenu.CheckboxItem
 								checked={visibleDefaults.current[node.id] !== false}
 								onCheckedChange={(checked) =>
-									(visibleDefaults.current = { ...visibleDefaults.current, [node.id]: checked === true })}
+									(visibleDefaults.current = { ...visibleDefaults.current, [node.id]: checked === true })
+								}
 							>
 								{node.name} · {node.environmentName}
 							</DropdownMenu.CheckboxItem>
@@ -514,7 +521,7 @@
 		<div class="rounded-3xl border border-border/70 bg-card px-6 py-16 text-center shadow-sm">
 			<p class="text-base font-medium text-foreground">{m.networks_topology_empty()}</p>
 		</div>
-	{:else if browser && isReady}
+	{:else}
 		<RetryBoundary>
 			<div
 				class="network-diagram-shell overflow-hidden rounded-3xl border"

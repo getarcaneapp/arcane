@@ -89,7 +89,8 @@
 		await Promise.all([
 			onRetry(),
 			sizesEnabled && sizesQuery.refetch({ cancelRefetch: false }),
-			(backupVolumeNamesQuery.isError || backupVolumeNamesQuery.data?.failures.length) && backupVolumeNamesQuery.refetch()
+			(backupVolumeNamesQuery.isError || backupVolumeNamesQuery.data?.failures.length) &&
+				backupVolumeNamesQuery.refetch()
 		]);
 	}
 
@@ -157,7 +158,10 @@
 				void tryCatch(
 					queryClient.invalidateQueries({ queryKey: queryKeys.volumes.listPrefix(scope) }, { throwOnError: true })
 				).then((result) =>
-					handleApiResultWithCallbacks({ result, message: m.common_refresh_failed({ resource: m.resource_volumes_cap() }) })
+					handleApiResultWithCallbacks({
+						result,
+						message: m.common_refresh_failed({ resource: m.resource_volumes_cap() })
+					})
 				);
 			}
 		});
@@ -317,7 +321,9 @@
 			{m.common_unavailable()}
 		</span>
 	{:else}
-		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>-</span>
+		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>
+			-
+		</span>
 	{/if}
 {/snippet}
 
@@ -350,15 +356,19 @@
 				show: mobileFieldVisibility['driver'] ?? true
 			}
 		]}
-		footer={(mobileFieldVisibility['createdAt'] ?? true)
-			? {
-					label: m.common_created(),
-					getValue: (item) => formatDateTimeShort(String(item.createdAt)),
-					icon: CalendarIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item) => formatDateTimeShort(String(item.createdAt)),
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
-		href={() => resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id })}
+		href={() =>
+			resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id })
+		}
 	/>
 {/snippet}
 
@@ -366,7 +376,10 @@
 	<RowActionsMenu resource={{ type: 'volume', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
 			onclick={() =>
-				goto(resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id }))}
+				goto(
+					resolve(`/(app)/volumes/[volumeName]?env=${encodeURIComponent(item.environmentId)}`, { volumeName: item.id })
+				)
+			}
 		>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}

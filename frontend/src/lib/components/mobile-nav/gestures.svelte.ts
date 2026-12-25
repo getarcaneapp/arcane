@@ -53,7 +53,11 @@ export class MobileNavGestures {
 		if (!t) return;
 		const target = e.target as HTMLElement | null;
 
-		if (target && target.closest && target.closest('button, a, input, select, textarea, [role="button"], [contenteditable]')) {
+		if (
+			target &&
+			target.closest &&
+			target.closest('button, a, input, select, textarea, [role="button"], [contenteditable]')
+		) {
 			this.isInteractiveTouch = true;
 			this.touchStartY = null;
 			this.touchStartX = null;
@@ -65,7 +69,8 @@ export class MobileNavGestures {
 	};
 
 	handleTouchMove = (e: TouchEvent) => {
-		if (this.options.menuOpen || this.isInteractiveTouch || this.touchStartY === null || this.touchStartX === null) return;
+		if (this.options.menuOpen || this.isInteractiveTouch || this.touchStartY === null || this.touchStartX === null)
+			return;
 		const t = e.touches?.[0];
 		if (!t) return;
 		const deltaY = t.clientY - this.touchStartY;

@@ -7,7 +7,7 @@ import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { Activity } from '#lib/types/activity.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { hasShownPermission } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -92,7 +92,7 @@ export async function runContainerLifecycleAction({
 	if (handled.error !== null) {
 		const error = handled.error;
 		console.error('Container action failed:', error);
-		toast.error(m.containers_action_error());
+		toast.error(m.containers_action_error(), { description: extractApiErrorMessage(error) });
 		setStatus('');
 	}
 }
@@ -113,7 +113,7 @@ export function confirmAndRemoveContainer({
 	onRefresh
 }: ConfirmAndRemoveContainerOptions) {
 	openConfirmDialog({
-		title: m.containers_remove_confirm_title(),
+		title: m.common_remove_title({ resource: m.resource_container() }),
 		message: m.containers_remove_confirm_message({ resource: containerName }),
 		checkboxes: [
 			{ id: 'force', label: m.containers_remove_force_label(), initialState: false },

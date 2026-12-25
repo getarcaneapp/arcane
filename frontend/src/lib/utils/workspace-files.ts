@@ -10,7 +10,10 @@ import type {
 } from '#lib/types/workspace.js';
 import { tryCatch, trySync } from '#lib/utils/try-catch.js';
 
-export interface WorkspaceDisplayEntry extends Omit<WorkspaceFileDto, 'editable' | 'isSymlink' | 'modTime' | 'readOnlyReason'> {
+export interface WorkspaceDisplayEntry extends Omit<
+	WorkspaceFileDto,
+	'editable' | 'isSymlink' | 'modTime' | 'readOnlyReason'
+> {
 	modTime?: string;
 	editable?: boolean;
 	isSymlink?: boolean;
@@ -45,7 +48,10 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 		(relativePath) => fileContents[relativePath] !== loadedFileContents[relativePath]
 	);
 	const displayPaths = new Map(
-		fileChanges.map((change, index) => [change, workspaceFileDisplayPath(fileChanges.slice(index + 1), change.relativePath)])
+		fileChanges.map((change, index) => [
+			change,
+			workspaceFileDisplayPath(fileChanges.slice(index + 1), change.relativePath)
+		])
 	);
 	const displayPath = (change: T) => displayPaths.get(change) ?? null;
 
@@ -74,7 +80,10 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	};
 
 	for (const change of fileChanges) {
-		if ((change.operation === 'create_file' || change.operation === 'update_file') && change.uploadIndex === undefined) {
+		if (
+			(change.operation === 'create_file' || change.operation === 'update_file') &&
+			change.uploadIndex === undefined
+		) {
 			stageStagedFile(change);
 		}
 	}
@@ -172,7 +181,11 @@ export function validateWorkspaceFileName(name: string): string | null {
 	return trimmed;
 }
 
-export function planWorkspaceFileCreate(existingPaths: ReadonlySet<string>, parentPath: string, name: string): string | null {
+export function planWorkspaceFileCreate(
+	existingPaths: ReadonlySet<string>,
+	parentPath: string,
+	name: string
+): string | null {
 	const normalizedName = validateWorkspaceFileName(name);
 	if (!normalizedName) {
 		toast.error(m.workspace_file_invalid_name());
@@ -227,7 +240,8 @@ export async function readWorkspaceUpload(
 	file: File,
 	maxFileSizeMb: number
 ): Promise<{ content?: string; binary: boolean; error?: string }> {
-	if (file.size > maxFileSizeMb * 1024 * 1024) return { binary: false, error: m.workspace_upload_too_large({ maxFileSizeMb }) };
+	if (file.size > maxFileSizeMb * 1024 * 1024)
+		return { binary: false, error: m.workspace_upload_too_large({ maxFileSizeMb }) };
 
 	const buffer = await tryCatch(file.arrayBuffer());
 	if (buffer.error !== null) return { binary: true };
@@ -276,14 +290,23 @@ export function isWorkspaceFileSelectionUnder(selectedKey: string, rootPath: str
 	return selectedKey.startsWith('file:') && workspaceFilePathMatches(selectedKey.slice(5), rootPath);
 }
 
-export function remapWorkspaceFileRecord<T>(record: Record<string, T>, oldPath: string, newPath: string): Record<string, T> {
+export function remapWorkspaceFileRecord<T>(
+	record: Record<string, T>,
+	oldPath: string,
+	newPath: string
+): Record<string, T> {
 	return Object.fromEntries(
-		Object.entries(record).map(([relativePath, value]) => [remapWorkspaceFilePath(relativePath, oldPath, newPath), value])
+		Object.entries(record).map(([relativePath, value]) => [
+			remapWorkspaceFilePath(relativePath, oldPath, newPath),
+			value
+		])
 	);
 }
 
 export function removeWorkspaceFileRecord<T>(record: Record<string, T>, rootPath: string): Record<string, T> {
-	return Object.fromEntries(Object.entries(record).filter(([relativePath]) => !workspaceFilePathMatches(relativePath, rootPath)));
+	return Object.fromEntries(
+		Object.entries(record).filter(([relativePath]) => !workspaceFilePathMatches(relativePath, rootPath))
+	);
 }
 
 const WORKSPACE_LANGUAGE_EXTENSIONS: Partial<Record<string, CodeLanguage>> = {
@@ -366,7 +389,11 @@ export function flattenWorkspaceRows(
 	return result;
 }
 
-function remapWorkspaceDisplayEntries(entries: Map<string, WorkspaceDisplayEntry>, relativePath: string, newPath: string) {
+function remapWorkspaceDisplayEntries(
+	entries: Map<string, WorkspaceDisplayEntry>,
+	relativePath: string,
+	newPath: string
+) {
 	const remapped = new Map<string, WorkspaceDisplayEntry>();
 	for (const [entryPath, current] of entries.entries()) {
 		if (!workspaceFilePathMatches(entryPath, relativePath)) {
@@ -411,7 +438,11 @@ function workspaceFileDisplayPath(changes: WorkspaceDisplayFileChange[], relativ
 	for (const change of changes) {
 		if (change.operation === 'delete' && workspaceFilePathMatches(current, change.relativePath)) return null;
 		if (change.operation !== 'rename' && change.operation !== 'move') continue;
-		current = remapWorkspaceFilePath(current, change.relativePath, workspaceFileChangeTargetPath(change, change.relativePath));
+		current = remapWorkspaceFilePath(
+			current,
+			change.relativePath,
+			workspaceFileChangeTargetPath(change, change.relativePath)
+		);
 	}
 	return current;
 }

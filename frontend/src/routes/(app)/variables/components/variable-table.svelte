@@ -8,6 +8,7 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { VariableIcon, LockIcon, EditIcon, ClockIcon, GlobeIcon } from '#lib/icons/index.js';
@@ -56,7 +57,8 @@
 		if (query) {
 			list = variables.filter(
 				(variable) =>
-					variable.key.toLowerCase().includes(query) || (!variable.isSecret && variable.value.toLowerCase().includes(query))
+					variable.key.toLowerCase().includes(query) ||
+					(!variable.isSecret && variable.value.toLowerCase().includes(query))
 			);
 		}
 
@@ -83,11 +85,11 @@
 </script>
 
 {#if variables.length === 0}
-	<div class="flex flex-col items-center justify-center py-12 text-sm text-muted-foreground">
-		<VariableIcon class="mb-3 size-10 opacity-40" />
-		<p class="font-medium">{m.variables_no_variables_title()}</p>
-		<p class="mt-1">{m.variables_no_variables_description()}</p>
-	</div>
+	<EmptyState
+		icon={VariableIcon}
+		title={m.variables_no_variables_title()}
+		description={m.variables_no_variables_description()}
+	/>
 {:else}
 	<ArcaneTable
 		persistKey="arcane-variables-table"

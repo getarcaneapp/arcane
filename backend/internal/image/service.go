@@ -893,6 +893,9 @@ func (s *ImageService) RequireLocalImage(ctx context.Context, ref, expectedID st
 }
 
 func (s *ImageService) inspectImage(ctx context.Context, imageName string) (mobyClient.ImageInspectResult, error) {
+	if common.HasDotSegment(imageName) {
+		return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
+	}
 	return s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageName)
 	})

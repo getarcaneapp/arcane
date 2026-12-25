@@ -9,7 +9,7 @@
 	import ComposeTemplateEditor from '#lib/components/compose-template-editor.svelte';
 	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
-	import { ArrowLeftIcon } from '#lib/icons/index.js';
+	import { ArrowLeftIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
@@ -106,21 +106,23 @@
 	}
 </script>
 
-<div class="flex h-full min-h-0 flex-col gap-6 overflow-hidden pb-10">
-	<div class="space-y-3 sm:space-y-4">
-		<ArcaneButton action="base" tone="ghost" onclick={() => goto(resolve('/(app)/projects/templates'))} class="w-fit gap-2">
-			<ArrowLeftIcon class="size-4" />
-			<span>{m.common_back_to({ resource: m.templates_title() })}</span>
-		</ArcaneButton>
-
-		<div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-			<div>
-				<h1 class="text-xl font-semibold wrap-break-word sm:text-2xl">{m.templates_defaults_title()}</h1>
-				<p class="mt-1.5 text-sm wrap-break-word text-muted-foreground sm:text-base">
-					{m.templates_defaults_description()}
-				</p>
+<div class="flex h-full min-h-0 flex-col">
+	<div class="sticky top-0 mb-2 border-b">
+		<div class="mx-auto flex min-h-16 max-w-full flex-wrap items-center justify-between gap-2 px-2 py-2 sm:px-6">
+			<div class="flex min-w-0 items-center gap-4">
+				<ArcaneButton
+					action="base"
+					tone="ghost"
+					class="gap-2 bg-transparent"
+					icon={ArrowLeftIcon}
+					customLabel={m.common_back()}
+					onclick={() => goto(resolve('/(app)/projects/templates'))}
+				/>
+				<div class="hidden h-4 w-px bg-border sm:block"></div>
+				<h1 class="truncate text-sm font-semibold">{m.templates_defaults_title()}</h1>
 			</div>
-			<div class="flex flex-col gap-2 sm:flex-row">
+
+			<div class="flex flex-wrap items-center gap-2">
 				<ArcaneButton
 					action="base"
 					tone="outline"
@@ -129,9 +131,14 @@
 				>
 					{m.common_use_template()}
 				</ArcaneButton>
-				<ArcaneButton action="cancel" onclick={handleReset} disabled={!hasChanges || ui.saving || ui.isLoadingTemplate}>
-					{m.common_reset()}
-				</ArcaneButton>
+				<ArcaneButton
+					action="base"
+					tone="outline"
+					icon={ResetIcon}
+					customLabel={m.common_reset()}
+					onclick={handleReset}
+					disabled={!hasChanges || ui.saving || ui.isLoadingTemplate}
+				/>
 				<ArcaneButton
 					action="save"
 					onclick={handleSave}
@@ -143,18 +150,26 @@
 		</div>
 	</div>
 
-	<ComposeTemplateEditor
-		bind:composeValue={form.inputs.composeContent.value}
-		bind:envValue={form.inputs.envContent.value}
-		originalCompose={originalComposeContent}
-		originalEnv={originalEnvContent}
-		bind:validation
-		{globalVariableMap}
-		fileIdPrefix="templates:defaults"
-		readOnly={ui.saving || ui.isLoadingTemplate}
-		composeError={form.inputs.composeContent.error}
-		envError={form.inputs.envContent.error}
-	/>
+	<div class="flex min-h-0 flex-1 flex-col gap-4 px-2 pt-2 pb-6 sm:px-6">
+		<p class="text-sm text-muted-foreground">{m.templates_defaults_description()}</p>
+
+		<ComposeTemplateEditor
+			bind:composeValue={form.inputs.composeContent.value}
+			bind:envValue={form.inputs.envContent.value}
+			originalCompose={originalComposeContent}
+			originalEnv={originalEnvContent}
+			bind:validation
+			{globalVariableMap}
+			fileIdPrefix="templates:defaults"
+			readOnly={ui.saving || ui.isLoadingTemplate}
+			composeError={form.inputs.composeContent.error}
+			envError={form.inputs.envContent.error}
+		/>
+	</div>
 </div>
 
-<TemplateSelectionDialog bind:open={ui.showTemplateDialog} templates={data.templates || []} onSelect={handleTemplateSelect} />
+<TemplateSelectionDialog
+	bind:open={ui.showTemplateDialog}
+	templates={data.templates || []}
+	onSelect={handleTemplateSelect}
+/>

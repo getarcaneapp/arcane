@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+
 import { expect, type APIResponse, type Page } from 'playwright/test';
+
 import { readApiData, removeApiResource } from './fetch.util';
 
 const HELPER_IMAGE = 'public.ecr.aws/docker/library/alpine:3.20';
@@ -42,11 +44,10 @@ function mountArgs(source: FixtureSource, readOnly: boolean) {
 }
 
 function runHelper(source: FixtureSource, script: string, readOnly = false) {
-	return execFileSync(
-		'docker',
-		['run', '--rm', ...mountArgs(source, readOnly), HELPER_IMAGE, 'sh', '-c', script],
-		{ encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
-	);
+	return execFileSync('docker', ['run', '--rm', ...mountArgs(source, readOnly), HELPER_IMAGE, 'sh', '-c', script], {
+		encoding: 'utf8',
+		maxBuffer: 16 * 1024 * 1024
+	});
 }
 
 export function seedFixture(source: FixtureSource) {
@@ -91,10 +92,7 @@ export function mutate(source: FixtureSource) {
 
 export function withoutMtime(manifest: Manifest, paths: string[]): Manifest {
 	return Object.fromEntries(
-		Object.entries(manifest).map(([path, entry]) => [
-			path,
-			paths.includes(path) ? { ...entry, mtime: '-' } : entry
-		])
+		Object.entries(manifest).map(([path, entry]) => [path, paths.includes(path) ? { ...entry, mtime: '-' } : entry])
 	);
 }
 
@@ -108,11 +106,9 @@ export function pick(manifest: Manifest, prefixes: string[]): Manifest {
 
 export const S3_ENDPOINT = process.env.E2E_S3_ENDPOINT ?? 'http://garage:3900';
 export const S3_BUCKET = process.env.E2E_S3_BUCKET ?? 'arcane-backups';
-export const S3_ACCESS_KEY_ID =
-	process.env.E2E_S3_ACCESS_KEY_ID ?? 'GK0123456789abcdef0123456789abcdef';
+export const S3_ACCESS_KEY_ID = process.env.E2E_S3_ACCESS_KEY_ID ?? 'GK0123456789abcdef0123456789abcdef';
 export const S3_SECRET_ACCESS_KEY =
-	process.env.E2E_S3_SECRET_ACCESS_KEY ??
-	'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+	process.env.E2E_S3_SECRET_ACCESS_KEY ?? '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 export type S3Destination = { id: string; name: string; bucket: string; secretConfigured: boolean };
 
@@ -150,9 +146,7 @@ export async function createDestinationViaApi(
 		data: destinationPayload(overrides)
 	});
 	if (!response.ok()) {
-		throw new Error(
-			`Failed to create S3 destination: ${response.status()} ${await response.text()}`
-		);
+		throw new Error(`Failed to create S3 destination: ${response.status()} ${await response.text()}`);
 	}
 	return (await response.json()) as S3Destination;
 }
@@ -163,9 +157,7 @@ export async function deleteDestinationViaApi(page: Page, destinationId: string)
 
 export async function listBackups(page: Page, volumeName: string): Promise<VolumeBackup[]> {
 	const backups = await readApiData<VolumeBackup[]>(
-		await page.request.get(
-			`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups?limit=100`
-		),
+		await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups?limit=100`),
 		`List backups for ${volumeName}`
 	);
 	expect(Array.isArray(backups)).toBe(true);
@@ -174,10 +166,7 @@ export async function listBackups(page: Page, volumeName: string): Promise<Volum
 
 // S3 and Rustic round trips occasionally return a transient 5xx; retry those
 // while still failing fast on any 4xx so real backend bugs are not masked.
-export async function requestWithTransientRetry(
-	send: () => Promise<APIResponse>,
-	attempts = 3
-): Promise<APIResponse> {
+export async function requestWithTransientRetry(send: () => Promise<APIResponse>, attempts = 3): Promise<APIResponse> {
 	let response = await send();
 	for (let attempt = 1; attempt < attempts && response.status() >= 500; attempt++) {
 		await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -218,10 +207,10 @@ export async function createBackupViaApi(
 	volumeName: string,
 	data: Record<string, unknown>
 ): Promise<VolumeBackup> {
-	const response = await page.request.post(
-		`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups`,
-		{ data, timeout: 180_000 }
-	);
+	const response = await page.request.post(`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups`, {
+		data,
+		timeout: 180_000
+	});
 	if (!response.ok()) {
 		throw new Error(`Failed to create backup: ${response.status()} ${await response.text()}`);
 	}

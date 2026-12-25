@@ -50,11 +50,15 @@
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { ContainerDetails, ContainerNetworkSettings, ContainerStats as ContainerStatsType } from '#lib/types/container.js';
+	import type {
+		ContainerDetails,
+		ContainerNetworkSettings,
+		ContainerStats as ContainerStatsType
+	} from '#lib/types/container.js';
 	import type { ProjectIncludeFile } from '#lib/types/project.js';
 	import type { DashboardWidgetConfig } from '#lib/types/user.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { runContainerLifecycleAction, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
@@ -202,7 +206,9 @@
 
 	// The details response carries the stored check for this container's current
 	// policy; an older agent that omits it reports no status rather than "up to date".
-	const updateInfo = $derived(hasPermission('image-updates:read', currentEnvId) ? (container?.updateInfo ?? null) : null);
+	const updateInfo = $derived(
+		hasPermission('image-updates:read', currentEnvId) ? (container?.updateInfo ?? null) : null
+	);
 	const blockedTitle = $derived(blockedUpdateTitle(updateInfo));
 	const canReadReleaseNotes = $derived(
 		hasPermission('image-updates:read', currentEnvId) && !!container?.image && !container.image.startsWith('sha256:')
@@ -301,7 +307,8 @@
 	const showStats = $derived(!!container?.state?.running);
 	const showShell = $derived(containerStatus === 'running' && canExecShell);
 	const hasHealthcheck = $derived(
-		!!(container?.config?.healthcheck?.test && container.config.healthcheck.test.length > 0) || !!container?.state?.health
+		!!(container?.config?.healthcheck?.test && container.config.healthcheck.test.length > 0) ||
+			!!container?.state?.health
 	);
 
 	const composeInfo = $derived(container?.composeInfo ?? null);
@@ -317,8 +324,9 @@
 		enabled: projectNameQuery.isSuccess && !projectNameQuery.data.data.some((p) => p.name === composeProjectName)
 	}));
 	const matchedProjectId = $derived(
-		[...(projectNameQuery.data?.data ?? []), ...(projectSearchQuery.data?.data ?? [])].find((p) => p.name === composeProjectName)
-			?.id ?? ''
+		[...(projectNameQuery.data?.data ?? []), ...(projectSearchQuery.data?.data ?? [])].find(
+			(p) => p.name === composeProjectName
+		)?.id ?? ''
 	);
 	const projectQuery = createQuery(() => ({
 		...projectDetailQuery(currentEnvId, matchedProjectId),
@@ -567,14 +575,20 @@
 			environmentIds: [currentEnvId],
 			resourceId: container.id
 		};
-		list.push(pinDashboardAction('pin-dashboard', m.pin_to_dashboard(), () => createDashboardWidget('resource', target)));
+		list.push(
+			pinDashboardAction('pin-dashboard', m.pin_to_dashboard(), () => createDashboardWidget('resource', target))
+		);
 		if (showStats) {
 			list.push(
-				pinDashboardAction('pin-stats', m.pin_stats_to_dashboard(), () => createDashboardWidget('containerStats', target))
+				pinDashboardAction('pin-stats', m.pin_stats_to_dashboard(), () =>
+					createDashboardWidget('containerStats', target)
+				)
 			);
 		}
 		if (canViewLogs) {
-			list.push(pinDashboardAction('pin-logs', m.pin_logs_to_dashboard(), () => createDashboardWidget('containerLogs', target)));
+			list.push(
+				pinDashboardAction('pin-logs', m.pin_logs_to_dashboard(), () => createDashboardWidget('containerLogs', target))
+			);
 		}
 		if (canKillContainer && (isContainerRunning || isContainerPaused)) {
 			list.push({
@@ -689,6 +703,7 @@
 						{memoryUsagePercent}
 						loading={!hasInitialStatsLoaded}
 						streamError={statsError}
+						upgradeRequired={scopedStreamNeedsAgentUpgrade(currentEnvId, 'containers:read')}
 					/>
 				{/if}
 				<MetricsHistoryPanel environmentId={currentEnvId} target={{ kind: 'container', containerId: container.id }} />

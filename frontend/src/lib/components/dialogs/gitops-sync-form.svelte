@@ -168,7 +168,9 @@
 		return type === 'swarm_stack' ? 'compose.yml' : 'docker-compose.yml';
 	}
 
-	let selectedTargetType = $state<GitOpsSyncTargetType>(untrack(() => normalizeTargetType(syncToEdit?.targetType ?? targetType)));
+	let selectedTargetType = $state<GitOpsSyncTargetType>(
+		untrack(() => normalizeTargetType(syncToEdit?.targetType ?? targetType))
+	);
 
 	const envFileName = '.env';
 	const bytesPerMegabyte = 1024 * 1024;
@@ -274,7 +276,9 @@
 		};
 	});
 	const branches = $derived<GitBranchInfo[]>(branchesQuery.data?.branches ?? []);
-	const loadingBranches = $derived(!!selectedRepository?.value && (branchesQuery.isPending || branchesQuery.isFetching));
+	const loadingBranches = $derived(
+		!!selectedRepository?.value && (branchesQuery.isPending || branchesQuery.isFetching)
+	);
 
 	function normalizeLifecycleNetworkMode(value: string | undefined | null): string {
 		return value?.trim() || 'none';
@@ -545,7 +549,8 @@
 		return {
 			...(!lockedLimits.files && { maxSyncFiles: data.maxSyncFiles }),
 			...(!lockedLimits.total && { maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb) }),
-			...(!isBidirectionalMode && !lockedLimits.binary && { maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb) })
+			...(!isBidirectionalMode &&
+				!lockedLimits.binary && { maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb) })
 		};
 	}
 
@@ -639,7 +644,10 @@
 			syncInterval: data.syncInterval
 		};
 
-		let payload: GitOpsSyncCreate | GitOpsSyncUpdate = { ...fields, ...(data.projectId ? { projectId: data.projectId } : {}) };
+		let payload: GitOpsSyncCreate | GitOpsSyncUpdate = {
+			...fields,
+			...(data.projectId ? { projectId: data.projectId } : {})
+		};
 		if (isEditMode && syncToEdit) {
 			payload = changedFields<GitOpsSyncUpdate, GitOpsSyncWritable>(
 				{

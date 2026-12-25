@@ -7,6 +7,7 @@
 	import { EllipsisIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { activityCompletionToastsEnabled } from './activity-completion-toasts';
@@ -24,7 +25,7 @@
 					const result = await tryCatch(activityStore.clearHistory());
 					if (result.error !== null) {
 						console.error('Failed to clear activity history:', result.error);
-						toast.error(m.activity_clear_history_failed());
+						toast.error(m.activity_clear_history_failed(), { description: extractApiErrorMessage(result.error) });
 						return;
 					}
 					if (result.data.failed.length > 0) {

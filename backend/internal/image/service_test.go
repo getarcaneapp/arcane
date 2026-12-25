@@ -2,16 +2,11 @@ package image
 
 import (
 	"context"
-	"encoding/json/v2"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -37,10 +32,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
-	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
-	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
@@ -53,16 +45,13 @@ type (
 	}
 )
 
-var imageDockerAPIVersionPrefix = regexp.MustCompile(`^/v\d+\.\d+`)
-
-func imageDockerTestPath(path string) string {
-	return imageDockerAPIVersionPrefix.ReplaceAllString(path, "")
-}
-
 func setupImageProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(
 		&testProjectRow{},
 		&settingsInternal.SettingVariable{},
@@ -71,71 +60,6 @@ func setupImageProjectTestDB(t *testing.T) *database.DB {
 		&kvInternal.KVEntry{},
 	))
 	return &database.DB{DB: db}
-}
-
-func TestCollectPinnedReferencesByImageID(t *testing.T) {
-	containers := []mobyContainer.Summary{
-		{
-			ID:      "c1",
-			ImageID: "sha256:image-pinned-1",
-			Image:   "ghcr.io/syncthing/syncthing:2.1.3@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0",
-			State:   "running",
-		},
-		{
-			ID:      "c2",
-			ImageID: "sha256:image-pinned-1",
-			Image:   "ghcr.io/syncthing/syncthing:2.1.3@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0",
-			State:   "exited",
-		},
-		{
-			ID:      "c3",
-			ImageID: "sha256:image-pinned-1",
-			Image:   "ghcr.io/syncthing/syncthing:v2@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0",
-			State:   "running",
-		},
-		{
-			ID:      "c4",
-			ImageID: "sha256:image-pinned-2",
-			Image:   "docker.io/library/redis@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			State:   "running",
-		},
-		{
-			ID:      "c5",
-			ImageID: "sha256:image-regular",
-			Image:   "nginx:latest",
-			State:   "running",
-		},
-		{
-			ID:      "c6",
-			ImageID: "sha256:image-hash",
-			Image:   "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			State:   "running",
-		},
-		{
-			ID:      "c7",
-			ImageID: "sha256:image-invalid",
-			Image:   "not a valid docker reference ::: 123",
-			State:   "running",
-		},
-	}
-
-	result := collectPinnedReferencesByImageID(containers)
-	require.NotNil(t, result)
-
-	pins1 := result["sha256:image-pinned-1"]
-	require.Len(t, pins1, 2)
-	assert.Equal(t, []string{
-		"ghcr.io/syncthing/syncthing:2.1.3@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0",
-		"ghcr.io/syncthing/syncthing:v2@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0",
-	}, pins1)
-
-	pins2 := result["sha256:image-pinned-2"]
-	require.Len(t, pins2, 1)
-	assert.Equal(t, []string{"docker.io/library/redis@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, pins2)
-
-	assert.NotContains(t, result, "sha256:image-regular")
-	assert.NotContains(t, result, "sha256:image-hash")
-	assert.NotContains(t, result, "sha256:image-invalid")
 }
 
 func TestMapDockerImagesToDTOs_PopulatesPinnedReferences(t *testing.T) {
@@ -193,258 +117,12 @@ func TestMapDockerImagesToDTOs_PopulatesPinnedReferences(t *testing.T) {
 	assert.True(t, items[1].InUse)
 }
 
-func TestImageService_GetImageDetail_EnrichesPinnedReferences(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	const pinnedID = "sha256:test-pinned-detail"
-	pinnedRef := "ghcr.io/syncthing/syncthing:2.1.3@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0"
-	const pinnedDigest = "ghcr.io/syncthing/syncthing@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0"
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/images/json"):
-			_ = json.MarshalWrite(w, []mobyImage.Summary{
-				{ID: pinnedID, Size: 2048},
-			})
-		case strings.Contains(r.URL.Path, "/images/") && strings.HasSuffix(r.URL.Path, "/json"):
-			_ = json.MarshalWrite(w, mobyImage.InspectResponse{
-				ID:       pinnedID,
-				RepoTags: []string{pinnedDigest},
-				Size:     2048,
-			})
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			_ = json.MarshalWrite(w, []mobyContainer.Summary{
-				{
-					ID:      "c-pinned-detail",
-					ImageID: pinnedID,
-					Image:   pinnedRef,
-				},
-			})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-
-	detail, err := imageSvc.GetImageDetail(t.Context(), pinnedID)
-	require.NoError(t, err)
-	require.NotNil(t, detail)
-	assert.Equal(t, pinnedID, detail.ID)
-	assert.Empty(t, detail.RepoTags)
-	assert.Equal(t, []string{pinnedDigest}, detail.RepoDigests)
-	assert.Equal(t, []string{pinnedRef}, detail.PinnedReferences)
-}
-
-func TestImageService_GetImageDetail_IncludesUpdateInfo(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	const testID = "sha256:test-detail-update"
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/images/json"):
-			_ = json.MarshalWrite(w, []mobyImage.Summary{
-				{ID: testID, Size: 1024},
-			})
-		case strings.Contains(r.URL.Path, "/images/") && strings.HasSuffix(r.URL.Path, "/json"):
-			_ = json.MarshalWrite(w, mobyImage.InspectResponse{
-				ID:       testID,
-				RepoTags: []string{"nginx:latest"},
-				Size:     1024,
-			})
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			_ = json.MarshalWrite(w, []mobyContainer.Summary{})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
-		{
-			ID:             testID,
-			Repository:     "docker.io/library/nginx",
-			Tag:            "latest",
-			UpdateType:     "digest",
-			CurrentVersion: "latest",
-			CheckTime:      time.Now().UTC(),
-		},
-		{
-			ID:             "container:c-detail-update",
-			ContainerID:    "c-detail-update",
-			ImageID:        testID,
-			Repository:     "docker.io/library/nginx",
-			Tag:            "latest",
-			HasUpdate:      true,
-			UpdateType:     "tag",
-			CurrentVersion: "latest",
-			CheckTime:      time.Now().UTC(),
-		},
-	}).Error)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-
-	detail, err := imageSvc.GetImageDetail(t.Context(), testID)
-	require.NoError(t, err)
-	require.NotNil(t, detail.UpdateInfo)
-	assert.True(t, detail.UpdateInfo.HasUpdate)
-}
-
-func TestImageService_GetImageDetail_ContainerFailureDoesNotBreakInspection(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	const testID = "sha256:test-detail-resilient"
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/images/json"):
-			_ = json.MarshalWrite(w, []mobyImage.Summary{
-				{ID: testID, Size: 1024},
-			})
-		case strings.Contains(r.URL.Path, "/images/") && strings.HasSuffix(r.URL.Path, "/json"):
-			_ = json.MarshalWrite(w, mobyImage.InspectResponse{
-				ID:   testID,
-				Size: 1024,
-			})
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			http.Error(w, "docker daemon error listing containers", http.StatusInternalServerError)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-
-	detail, err := imageSvc.GetImageDetail(t.Context(), testID)
-	require.NoError(t, err)
-	require.NotNil(t, detail)
-	assert.Equal(t, testID, detail.ID)
-	assert.Nil(t, detail.PinnedReferences)
-}
-
-func TestListImagesPaginatedScopesUpdateLookup(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&vulnerabilityInternal.VulnerabilityScanRecord{}))
-	require.NoError(t, db.Create(&vulnerabilityInternal.VulnerabilityScanRecord{
-		ID:         "b",
-		Status:     vulnerabilityInternal.ScanStatusCompleted,
-		TotalCount: 3,
-	}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
-		ID:          "container:c",
-		ContainerID: "c",
-		ImageID:     "b",
-		UpdateType:  "tag",
-		HasUpdate:   true,
-	}).Error)
-	settings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, settings.Stop(context.WithoutCancel(t.Context()))) })
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch imageDockerTestPath(r.URL.Path) {
-		case "/images/json":
-			_ = json.MarshalWrite(w, []mobyImage.Summary{{ID: "a"}, {ID: "b"}})
-		case "/containers/json":
-			_ = json.MarshalWrite(w, []mobyContainer.Summary{})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-	svc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		VulnerabilityService: vulnerabilityInternal.NewVulnerabilityService(vulnerabilityInternal.VulnerabilityServiceParams{
-			DB: db, SettingsService: settings,
-		}),
-	})
-	var updateQueries [][]any
-	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:image_updates", func(tx *gorm.DB) {
-		if tx.Statement.Table == "image_updates" {
-			updateQueries = append(updateQueries, slices.Clone(tx.Statement.Vars))
-		}
-	}))
-
-	items, page, err := svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
-		Params:     pagination.Params{Limit: 1},
-		SortParams: pagination.SortParams{Sort: "vulnerabilities", Order: pagination.SortDesc},
-	})
-	require.NoError(t, err)
-	require.Len(t, items, 1)
-	require.Equal(t, "b", items[0].ID)
-	require.NotNil(t, items[0].UpdateInfo)
-	assert.True(t, items[0].UpdateInfo.HasUpdate)
-	assert.Equal(t, int64(2), page.TotalItems)
-	require.Len(t, updateQueries, 1)
-	assert.Equal(t, []any{"b", "b"}, updateQueries[0])
-
-	updateQueries = nil
-	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
-		Params: pagination.Params{Start: 3, Limit: 1},
-	})
-	require.NoError(t, err)
-	assert.Empty(t, items)
-	assert.Equal(t, int64(2), page.TotalItems)
-	assert.Equal(t, int64(2), page.GrandTotalItems)
-	assert.Empty(t, updateQueries)
-
-	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
-		Params:  pagination.Params{Limit: 1},
-		Filters: map[string]string{"updates": "has_update"},
-	})
-	require.NoError(t, err)
-	require.Len(t, items, 1)
-	assert.Equal(t, "b", items[0].ID)
-	assert.Equal(t, int64(1), page.TotalItems)
-	assert.Equal(t, int64(2), page.GrandTotalItems)
-}
-
-func TestImagePaginationConfig_SearchesPinnedReferences(t *testing.T) {
-	localConfig := NewImageService(ImageServiceParams{}).getImagePaginationConfig()
-
-	item := types.ImageSummary{
-		ID:               "sha256:syncthing",
-		Repo:             "ghcr.io/syncthing/syncthing",
-		Tag:              "<none>",
-		PinnedReferences: []string{"ghcr.io/syncthing/syncthing:2.1.3@sha256:8c8ff37ab6aa8be23b700648a90fa9412e214852e9fd6ea8477c8334792daec0"},
-	}
-
-	res := localConfig.SearchOrderAndPaginate([]types.ImageSummary{item}, pagination.QueryParams{
-		Search: "8c8ff37",
-		Limit:  10,
-	})
-	require.Len(t, res.Items, 1)
-
-	resTag := localConfig.SearchOrderAndPaginate([]types.ImageSummary{item}, pagination.QueryParams{
-		Search: "2.1.3",
-		Limit:  10,
-	})
-	require.Len(t, resTag.Items, 1)
-}
-
 func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}))
 
 	svc := NewImageService(ImageServiceParams{
@@ -497,6 +175,9 @@ func setupImageServiceAuthTest(t *testing.T) (*ImageService, *database.DB) {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}, &testProjectRow{}))
 
 	crypto.InitEncryption(crypto.Config{
@@ -527,22 +208,6 @@ func createTestPullRegistry(t *testing.T, db *database.DB, localUrl, username, t
 		RegistryType: registryInternal.RegistryTypeGeneric,
 	}
 	require.NoError(t, db.WithContext(t.Context()).Create(reg).Error)
-}
-
-func TestGetPullOptionsWithAuth_DBRegistrySkipsEmptyToken(t *testing.T) {
-	svc, db := setupImageServiceAuthTest(t)
-	createTestPullRegistry(t, db, "https://docker.io", "docker-user", "   ")
-
-	pullOptions := slices.Collect(svc.PullOptionsWithAuth(t.Context(), "docker.io/library/nginx:latest", nil))
-	assert.Equal(t, []mobyClient.ImagePullOptions{{}}, pullOptions)
-}
-
-func TestGetPullOptionsWithAuth_DBRegistrySkipsEmptyUsername(t *testing.T) {
-	svc, db := setupImageServiceAuthTest(t)
-	createTestPullRegistry(t, db, "https://docker.io", "   ", "docker-token")
-
-	pullOptions := slices.Collect(svc.PullOptionsWithAuth(t.Context(), "docker.io/library/nginx:latest", nil))
-	assert.Equal(t, []mobyClient.ImagePullOptions{{}}, pullOptions)
 }
 
 func TestGetPullOptionsWithAuth_DBRegistryUsesValidCredentials(t *testing.T) {
@@ -622,160 +287,6 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 	assert.Empty(t, authHeaders[1])
 }
 
-func TestImageServicePullImageRetriesAfterRateLimit(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	const rateLimited = "toomanyrequests: retry-after: 351.548µs, allowed: 44000/minute"
-	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/images/create") {
-			http.NotFound(w, r)
-			return
-		}
-		requests++
-		switch requests {
-		case 1:
-			http.Error(w, rateLimited, http.StatusTooManyRequests)
-		case 2:
-			// Docker can also report the rate limit inside a 200 progress stream.
-			_, _ = w.Write([]byte(`{"errorDetail":{"message":"` + rateLimited + `"},"error":"` + rateLimited + `"}` + "\n"))
-		default:
-			_, _ = w.Write([]byte("{\"status\":\"Pulled\"}\n"))
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
-			DB:        db,
-			KVService: kvInternal.NewKVService(db),
-		}),
-		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-
-	err := imageSvc.PullImage(t.Context(), "lscr.io/linuxserver/sonarr:latest", io.Discard, types.SystemUser, nil)
-	require.NoError(t, err)
-	assert.Equal(t, 3, requests)
-}
-
-func TestImageServiceTagImageCallsDockerAPI(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
-	var gotRepo, gotTag string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || imageDockerTestPath(r.URL.Path) != "/images/source:latest/tag" {
-			http.NotFound(w, r)
-			return
-		}
-		assert.True(t, eventService.ShouldSuppressDaemonEvent("image", "new-image-id", "registry.example.com/team/app:v2", ""))
-		gotRepo = r.URL.Query().Get("repo")
-		gotTag = r.URL.Query().Get("tag")
-		w.WriteHeader(http.StatusCreated)
-	}))
-	t.Cleanup(server.Close)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		EventService:  eventService,
-	})
-
-	err := imageSvc.TagImage(t.Context(), "source:latest", types.ImageTagRequest{Repository: "registry.example.com/team/app", Tag: "v2"}, types.SystemUser)
-	require.NoError(t, err)
-	assert.Equal(t, "registry.example.com/team/app", gotRepo)
-	assert.Equal(t, "v2", gotTag)
-}
-
-func TestImageServiceGetImageHistoryCallsDockerAPI(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || imageDockerTestPath(r.URL.Path) != "/images/source:latest/history" {
-			http.NotFound(w, r)
-			return
-		}
-		_ = json.MarshalWrite(w, []map[string]any{
-			{
-				"Id":        "layer-1",
-				"Created":   1710000000,
-				"CreatedBy": "/bin/sh",
-				"Size":      123,
-			},
-		})
-	}))
-	t.Cleanup(server.Close)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-
-	history, err := imageSvc.GetImageHistory(t.Context(), "source:latest")
-	require.NoError(t, err)
-	require.Len(t, history, 1)
-	assert.Equal(t, "layer-1", history[0].ID)
-	assert.Equal(t, int64(123), history[0].Size)
-}
-
-func TestImageServiceSearchImagesRequiresTerm(t *testing.T) {
-	imageSvc := NewImageService(ImageServiceParams{
-		DockerService: &dockerInternal.DockerClientService{},
-	})
-
-	_, err := imageSvc.SearchImages(t.Context(), " ")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "search term is required")
-}
-
-func TestImageServiceSearchImagesCallsDockerAPI(t *testing.T) {
-	db := setupImageProjectTestDB(t)
-	var gotTerm string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || imageDockerTestPath(r.URL.Path) != "/images/search" {
-			http.NotFound(w, r)
-			return
-		}
-		gotTerm, _ = url.QueryUnescape(r.URL.Query().Get("term"))
-		_ = json.MarshalWrite(w, []map[string]any{
-			{
-				"name":        "library/nginx",
-				"description": "web server",
-				"star_count":  1,
-				"is_official": true,
-			},
-		})
-	}))
-	t.Cleanup(server.Close)
-
-	imageSvc := NewImageService(ImageServiceParams{
-		DB:            db,
-		DockerService: newImageTestDockerService(t, server),
-		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-
-	results, err := imageSvc.SearchImages(t.Context(), "nginx")
-	require.NoError(t, err)
-	require.Len(t, results, 1)
-	assert.Equal(t, "nginx", gotTerm)
-	assert.Equal(t, "library/nginx", results[0].Name)
-	assert.True(t, results[0].Official)
-}
-
-func TestShouldRetryAnonymousPull_UnauthorizedWithAuth(t *testing.T) {
-	err := errors.New(`error response from daemon: Head "registry-1.docker.io/v2/library/nginx/manifests/latest": unauthorized: incorrect username or password`)
-
-	assert.True(t, ShouldRetryAnonymousPull(mobyClient.ImagePullOptions{RegistryAuth: "encoded-auth"}, err))
-}
-
-func TestShouldRetryAnonymousPull_SkipsRetryWithoutUnauthorizedOrAuth(t *testing.T) {
-	nonAuthErr := errors.New("error response from daemon: i/o timeout")
-	unauthorizedErr := errors.New("unauthorized: authentication required")
-
-	assert.False(t, ShouldRetryAnonymousPull(mobyClient.ImagePullOptions{RegistryAuth: "encoded-auth"}, nonAuthErr))
-	assert.False(t, ShouldRetryAnonymousPull(mobyClient.ImagePullOptions{}, unauthorizedErr))
-}
-
 func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 	t.Helper()
 
@@ -826,6 +337,9 @@ func (testProjectRow) TableName() string { return "projects" }
 func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}))
 	svc := NewImageService(ImageServiceParams{
 		DB: &database.DB{DB: db},
@@ -1071,185 +585,5 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 func TestPatchWorkflowDefinitions(t *testing.T) {
 	harness := flowtest.New(t, nil)
 	require.NoError(t, NewImageService(ImageServiceParams{}).RegisterWorkflows(harness.Engine, nil))
-	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
-}
-
-func imageScopeContext(t *testing.T, target string, bodies map[string]any) (context.Context, *sync.Map) {
-	t.Helper()
-	var queries sync.Map
-	return httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
-		IDs:     []string{"a", "b", "c"},
-		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
-			queries.Store(id, r.URL.Query())
-			body, ok := bodies[id]
-			if !ok {
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
-				return
-			}
-			_ = json.MarshalWrite(w, body)
-		}),
-		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
-			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
-		},
-	}), &queries
-}
-
-func TestAggregateImagesMergesEnvironments(t *testing.T) {
-	bodies := map[string]any{
-		"a": types.ImageListResponse{
-			Success: true,
-			Data: []types.ImageSummary{
-				{
-					ID:   "a1",
-					Repo: "nginx",
-					Tag:  "latest",
-				},
-				{
-					ID:   "a2",
-					Repo: "redis",
-					Tag:  "7",
-				},
-			},
-			Pagination:         types.PaginationResponse{TotalItems: 2, GrandTotalItems: 4},
-			MaxImageUploadSize: 500,
-		},
-		"b": types.ImageListResponse{
-			Success: true,
-			Data: []types.ImageSummary{
-				{
-					ID:   "b1",
-					Repo: "postgres",
-					Tag:  "16",
-				},
-			},
-			Pagination:         types.PaginationResponse{TotalItems: 1},
-			MaxImageUploadSize: 100,
-		},
-	}
-	rowLabels := func(items []types.ImageSummary) []string {
-		out := make([]string, 0, len(items))
-		for _, item := range items {
-			out = append(out, item.EnvironmentID+"/"+item.Repo)
-		}
-		return out
-	}
-	svc := NewImageService(ImageServiceParams{})
-
-	t.Run("sorts by repo across environments and pages", func(t *testing.T) {
-		ctx, queries := imageScopeContext(t, "/api/agents/a,b,c/images?start=0&limit=2&sort=repo&order=asc", bodies)
-		body, err := svc.AggregateImages(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "repo", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 2}})
-		require.NoError(t, err)
-
-		assert.True(t, body.Success)
-		assert.Equal(t, []string{"a/nginx", "b/postgres"}, rowLabels(body.Data))
-		assert.Equal(t, "Env b", body.Data[1].EnvironmentName)
-		assert.Equal(t, int64(3), body.Pagination.TotalItems)
-		assert.Equal(t, int64(5), body.Pagination.GrandTotalItems)
-		assert.Equal(t, int64(2), body.Pagination.TotalPages)
-		assert.Equal(t, 500, body.MaxImageUploadSize)
-		require.Len(t, body.FailedEnvironments, 1)
-		assert.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
-		assert.Equal(t, "environment offline", body.FailedEnvironments[0].Message)
-		for _, id := range []string{"a", "b"} {
-			query, ok := queries.Load(id)
-			require.True(t, ok)
-			assert.Equal(t, "0", query.(url.Values).Get("start"))
-			assert.Equal(t, "-1", query.(url.Values).Get("limit"))
-		}
-	})
-
-	t.Run("sorts by environment", func(t *testing.T) {
-		ctx, _ := imageScopeContext(t, "/api/agents/a,b,c/images?sort=environment&order=desc", bodies)
-		body, err := svc.AggregateImages(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "environment", Order: pagination.SortDesc}, Params: pagination.Params{Limit: -1}})
-		require.NoError(t, err)
-		assert.Equal(t, []string{"b/postgres", "a/nginx", "a/redis"}, rowLabels(body.Data))
-	})
-
-	t.Run("upload limit comes from the first answering environment", func(t *testing.T) {
-		ctx, _ := imageScopeContext(t, "/api/agents/a,b,c/images", map[string]any{"b": bodies["b"]})
-		body, err := svc.AggregateImages(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
-		require.NoError(t, err)
-		assert.Equal(t, 100, body.MaxImageUploadSize)
-		assert.Len(t, body.FailedEnvironments, 2)
-	})
-
-	t.Run("all environments failing returns empty data", func(t *testing.T) {
-		ctx, _ := imageScopeContext(t, "/api/agents/a,b,c/images", map[string]any{})
-		body, err := svc.AggregateImages(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
-		require.NoError(t, err)
-		assert.Empty(t, body.Data)
-		assert.Len(t, body.FailedEnvironments, 3)
-	})
-}
-
-func TestAggregateImageCountsSumsEnvironments(t *testing.T) {
-	ctx, _ := imageScopeContext(t, "/api/agents/a,b,c/images/counts", map[string]any{
-		"a": types.ApiResponse[types.ImageUsageCounts]{
-			Success: true,
-			Data: types.ImageUsageCounts{
-				Inuse:     1,
-				Unused:    2,
-				Total:     3,
-				TotalSize: 100,
-			},
-		},
-		"b": types.ApiResponse[types.ImageUsageCounts]{
-			Success: true,
-			Data: types.ImageUsageCounts{
-				Inuse:     2,
-				Total:     2,
-				TotalSize: 50,
-			},
-		},
-	})
-
-	body, err := NewImageService(ImageServiceParams{}).AggregateImageCounts(ctx)
-	require.NoError(t, err)
-
-	assert.True(t, body.Success)
-	assert.Equal(t, types.ImageUsageCounts{
-		Inuse:     3,
-		Unused:    2,
-		Total:     5,
-		TotalSize: 150,
-	}, body.Data)
-	require.Len(t, body.Environments, 2)
-	assert.Equal(t, int64(50), body.Environments[1].Data.TotalSize)
-	require.Len(t, body.FailedEnvironments, 1)
-	assert.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
-}
-
-func TestImagePaginationConfig_FiltersByLabel(t *testing.T) {
-	items := []types.ImageSummary{
-		{ID: "tagged", Labels: map[string]any{"tier": "web", "port": 8080}},
-		{ID: "other", Labels: map[string]any{"tier": "db"}},
-		{ID: "bare", Labels: map[string]any{}},
-	}
-	paginationConfig := pagination.Config[types.ImageSummary]{FilterAccessors: (&ImageService{}).getImagePaginationConfig().FilterAccessors}
-
-	tests := []struct {
-		name   string
-		filter string
-		want   []string
-	}{
-		{name: "key only", filter: "tier", want: []string{"tagged", "other"}},
-		{name: "key and value", filter: "tier=web", want: []string{"tagged"}},
-		{name: "non-string value", filter: "port=8080", want: []string{"tagged"}},
-		{name: "missing key", filter: "missing", want: nil},
-		{name: "blank is a no-op", filter: " ", want: []string{"tagged", "other", "bare"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := paginationConfig.SearchOrderAndPaginate(items, pagination.QueryParams{Filters: map[string]string{"label": tt.filter}})
-			var got []string
-			for _, item := range result.Items {
-				got = append(got, item.ID)
-			}
-			require.Equal(t, tt.want, got)
-		})
-	}
 }

@@ -3,6 +3,8 @@ package common
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/containerd/errdefs"
 
@@ -34,6 +36,7 @@ var (
 	ErrUnavailable                       = errors.New("kind: service unavailable")
 	ErrInsufficientStorage               = errors.New("kind: insufficient storage")
 	ErrFeatureDisabled                   = Classify(ErrForbidden, errors.New("feature disabled"))
+	ErrDotSegmentReference               = fmt.Errorf("reference must not contain '.' or '..' segments: %w", errdefs.ErrNotFound)
 	ErrInvalidToken                      = errors.New("invalid token")
 	ErrExpiredToken                      = errors.New("token expired")
 	ErrTokenVersionMismatch              = errors.New("token version mismatch")
@@ -182,3 +185,13 @@ func (e *classified) Error() string { return e.err.Error() }
 func (e *classified) Unwrap() error { return e.err }
 
 func (e *classified) Is(target error) bool { return errors.Is(e.kind, target) }
+
+func HasDotSegment(value string) bool {
+	for segment := range strings.SplitSeq(value, "/") {
+		switch strings.TrimSpace(segment) {
+		case ".", "..":
+			return true
+		}
+	}
+	return false
+}

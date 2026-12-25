@@ -72,7 +72,9 @@ export function backupDestinationName(item: Pick<BackupRun, 's3DestinationId' | 
 	return item.s3DestinationName || item.s3DestinationId || '';
 }
 
-export function backupDestinationDisplay(item: Pick<BackupRun, 'destination' | 's3DestinationId' | 's3DestinationName'>): string {
+export function backupDestinationDisplay(
+	item: Pick<BackupRun, 'destination' | 's3DestinationId' | 's3DestinationName'>
+): string {
 	const label = backupDestinationLabel(item.destination);
 	const name = backupDestinationName(item);
 	return name && item.destination !== 'local' ? `${label} · ${name}` : label;
@@ -183,11 +185,15 @@ export async function runAutomaticBackupDiscovery(
 		});
 	const discoverVolumes = (destinationId: string, destination: Exclude<VolumeBackupDestination, 'local_s3'>) =>
 		discover(
-			volumeBackupService.discoverBackups(destinationId, LOCAL_DOCKER_ENVIRONMENT_ID, destination).then((result) => result.count),
+			volumeBackupService
+				.discoverBackups(destinationId, LOCAL_DOCKER_ENVIRONMENT_ID, destination)
+				.then((result) => result.count),
 			m.volume_backups_discover_failed
 		);
 	const discoverSystem = async () => {
-		let found = local ? await discover(systemBackupService.discover('', '', 'local'), m.system_backups_discover_failed) : 0;
+		let found = local
+			? await discover(systemBackupService.discover('', '', 'local'), m.system_backups_discover_failed)
+			: 0;
 		for (const item of destinations) {
 			found += await discover(systemBackupService.discover(item.id, ''), m.system_backups_discover_failed);
 		}

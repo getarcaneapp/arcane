@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { DownloadIcon, EllipsisIcon, TrashIcon } from '#lib/icons/index.js';
+	import { DownloadIcon, EllipsisIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ThemeDefinition } from '#lib/types/ui/theme.js';
@@ -76,10 +77,7 @@
 				{m.images_export()}
 			</DropdownMenu.Item>
 			{#if custom}
-				<DropdownMenu.Item variant="destructive" onclick={deleteTheme}>
-					<TrashIcon class="size-4" />
-					{m.common_delete()}
-				</DropdownMenu.Item>
+				<RemoveMenuItem onclick={deleteTheme} label={m.common_delete()} />
 			{/if}
 		</DropdownMenu.Group>
 	</DropdownMenu.Content>

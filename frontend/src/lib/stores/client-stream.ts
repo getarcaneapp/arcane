@@ -38,7 +38,15 @@ const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 	system: ['system', ...CONTAINER_DOMAINS, ...IMAGE_DOMAINS, ...VOLUME_DOMAINS, ...NETWORK_DOMAINS, 'build-workspace'],
 	user: ['users', 'roles'],
 	federated: ['federated-credentials'],
-	environment: ['environments', 'environment', 'environment-settings', 'settings', 'environment-jobs', 'job-runs', 'job-run'],
+	environment: [
+		'environments',
+		'environment',
+		'environment-settings',
+		'settings',
+		'environment-jobs',
+		'job-runs',
+		'job-run'
+	],
 	webhook: ['webhooks'],
 	lifecycle: ['system', 'environments', 'environment'],
 	podman: ['podman', 'podman-pods', 'podman-quadlets', 'podman-secrets', ...CONTAINER_DOMAINS],
@@ -203,7 +211,8 @@ function createClientStream() {
 			}
 		},
 		onEvent: (envelope) => {
-			const payload = envelope.activity ?? envelope.environment ?? envelope.eventLog ?? envelope.version ?? envelope.upgrade;
+			const payload =
+				envelope.activity ?? envelope.environment ?? envelope.eventLog ?? envelope.version ?? envelope.upgrade;
 			if (!envelope.channel || payload === undefined) {
 				return;
 			}

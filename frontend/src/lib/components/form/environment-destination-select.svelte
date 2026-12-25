@@ -8,7 +8,11 @@
 	import { AlertIcon, ArrowDownIcon, AgentConnectionIcon, EnvironmentsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
-	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import {
+		environmentStore,
+		LOCAL_DOCKER_ENVIRONMENT_ID,
+		type EnvironmentRef
+	} from '#lib/stores/environment.store.svelte.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentName } from '#lib/utils/environments.js';
 
@@ -60,7 +64,7 @@
 {/snippet}
 
 {#snippet prefixSeparator()}
-	<span class="text-sm text-muted-foreground/60">/</span>
+	<span class="self-baseline text-sm text-muted-foreground/60">/</span>
 {/snippet}
 
 {#if variant === 'field'}
@@ -110,7 +114,9 @@
 					<Select.Item value={env.id} label={env.name} disabled={env.offline}>
 						{#if env.offline}
 							<AlertIcon class="size-4 text-warning" />
-							<span class="truncate text-muted-foreground">{env.name}<span class="sr-only"> — {m.common_offline()}</span></span>
+							<span class="truncate text-muted-foreground">
+								{env.name}<span class="sr-only">— {m.common_offline()}</span>
+							</span>
 						{:else}
 							{@render environmentGlyph(env.id)}
 							<span class="truncate">{env.name}</span>
@@ -124,10 +130,13 @@
 		{/if}
 	</div>
 {:else if variant === 'prefix' && currentId}
-	<div class="flex min-w-0 items-center gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0" title={environmentName(currentId)}>
-		<span class="inline-flex min-w-0 items-center gap-1.5">
+	<div
+		class="flex min-w-0 items-center gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0"
+		title={environmentName(currentId)}
+	>
+		<span class="inline-flex min-w-0 items-center gap-1.5 self-baseline">
 			{@render environmentGlyph(currentId)}
-			<span class="max-w-24 truncate sm:max-w-48">{environmentName(currentId)}</span>
+			<span class="max-w-24 self-baseline truncate sm:max-w-48">{environmentName(currentId)}</span>
 		</span>
 		{@render prefixSeparator()}
 	</div>

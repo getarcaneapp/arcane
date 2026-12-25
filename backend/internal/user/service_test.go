@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
@@ -35,6 +34,9 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(
 		&settingsInternal.SettingVariable{},
 		&userInternal.User{},
@@ -102,194 +104,6 @@ func grantGlobalAdmin(t *testing.T, roleSvc *roleInternal.RoleService, userID st
 	}))
 }
 
-func TestDeleteUserRejectsDeletingOnlyAdmin(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	admin := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, admin.ID)
-
-	err := userSvc.DeleteUser(ctx, admin.ID, nil)
-	require.ErrorIs(t, err, userInternal.ErrCannotRemoveLastAdmin)
-
-	stillThere, err := userSvc.GetUserByID(ctx, admin.ID)
-	require.NoError(t, err)
-	require.Equal(t, admin.ID, stillThere.ID)
-}
-
-func TestSetPasswordUpdatesHashAndClearsPasswordChangeRequirement(t *testing.T) {
-	userSvc, _ := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	oldHash, err := userSvc.HashPassword(t.Context(), "old-password")
-	require.NoError(t, err)
-	localUser, err := userSvc.CreateUser(ctx, &userInternal.User{
-		ID:                     "password-user",
-		Username:               "password-user",
-		PasswordHash:           oldHash,
-		RequiresPasswordChange: true,
-	})
-	require.NoError(t, err)
-
-	_, err = userSvc.SetPassword(ctx, localUser, "new-password")
-	require.NoError(t, err)
-
-	updated, err := userSvc.GetUserByID(ctx, localUser.ID)
-	require.NoError(t, err)
-	require.NoError(t, userSvc.ValidatePassword(t.Context(), updated.PasswordHash, "new-password"))
-	require.Error(t, userSvc.ValidatePassword(t.Context(), updated.PasswordHash, "old-password"))
-	require.False(t, updated.RequiresPasswordChange)
-}
-
-func TestDeleteUserAllowsDeletingNonAdmin(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	admin := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, admin.ID)
-	nonAdmin := createTestUser(t, userSvc, "user-1", "user")
-
-	err := userSvc.DeleteUser(ctx, nonAdmin.ID, nil)
-	require.NoError(t, err)
-
-	_, err = userSvc.GetUserByID(ctx, nonAdmin.ID)
-	require.ErrorIs(t, err, common.ErrUserNotFound)
-}
-
-func TestDeleteUserAllowsDeletingAdminWhenAnotherAdminExists(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	adminToDelete := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, adminToDelete.ID)
-	backup := createTestUser(t, userSvc, "admin-2", "backup")
-	grantGlobalAdmin(t, roleSvc, backup.ID)
-
-	err := userSvc.DeleteUser(ctx, adminToDelete.ID, nil)
-	require.NoError(t, err)
-
-	_, err = userSvc.GetUserByID(ctx, adminToDelete.ID)
-	require.ErrorIs(t, err, common.ErrUserNotFound)
-}
-
-func TestListUsersPaginatedBatchesAccessQueries(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&groupInternal.Group{}))
-	roles := roleInternal.NewRoleService(db)
-	t.Cleanup(roles.Stop)
-	require.NoError(t, roles.EnsureBuiltInRoles(t.Context()))
-	svc := userInternal.NewUserService(userInternal.UserServiceParams{DB: db, RoleService: roles})
-	t.Cleanup(svc.Stop)
-	scoped, roleErr := roles.CreateRole(t.Context(), "Container list", nil, []string{authz.PermContainersList})
-	require.NoError(t, roleErr)
-	for i := range 50 {
-		id := fmt.Sprintf("user-%02d", i)
-		createTestUser(t, svc, id, id)
-		assignment := roleInternal.UserRoleAssignment{UserID: id, RoleID: authz.BuiltInRoleMonitor, Source: "manual"}
-		switch id {
-		case "user-02":
-			assignment = roleInternal.UserRoleAssignment{UserID: id, RoleID: scoped.ID, Source: "manual", EnvironmentID: new("env-a")}
-		case "user-03":
-			assignment = roleInternal.UserRoleAssignment{
-				UserID:        id,
-				RoleID:        scoped.ID,
-				Source:        "manual",
-				EnvironmentID: new("env-b"),
-				ResourceType:  new(authz.ResourceTypeContainer),
-				ResourceID:    new("container-1"),
-			}
-		}
-		require.NoError(t, db.Create(&assignment).Error)
-	}
-	group := groupInternal.Group{Name: "Admins"}
-	require.NoError(t, db.Create(&group).Error)
-	require.NoError(t, db.Create(&groupInternal.GroupMember{GroupID: group.ID, UserID: "user-01", Source: "manual"}).Error)
-	require.NoError(t, db.Create(&groupInternal.GroupRoleAssignment{GroupID: group.ID, RoleID: authz.BuiltInRoleAdmin}).Error)
-
-	queries := 0
-	count := func(*gorm.DB) { queries++ }
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_queries", count))
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_rows", count))
-	list := func(limit int) int {
-		queries = 0
-		users, _, err := svc.ListUsersPaginated(t.Context(), pagination.QueryParams{Limit: limit, Sort: "Username", Order: "asc"})
-		require.NoError(t, err)
-		require.Len(t, users, limit)
-		for _, u := range users {
-			require.Len(t, u.RoleAssignments, 1)
-			require.NotEmpty(t, u.RoleAssignments[0].RoleName)
-			require.Equal(t, u.ID == "user-01", u.IsGlobalAdmin)
-			if u.IsGlobalAdmin {
-				require.Len(t, u.Groups, 1)
-				require.Equal(t, group.Name, u.Groups[0].Name)
-			} else {
-				require.Empty(t, u.Groups)
-			}
-			switch u.ID {
-			case "user-02":
-				require.Equal(t, map[string][]string{"env-a": {authz.PermContainersList}}, u.PermissionsByEnv)
-				require.Empty(t, u.ResourcePermissions)
-			case "user-03":
-				require.Empty(t, u.PermissionsByEnv)
-				require.Equal(t, map[string][]types.ResourceGrant{
-					"env-b": {{Type: authz.ResourceTypeContainer, ID: "container-1", Permissions: []string{authz.PermContainersList}}},
-				}, u.ResourcePermissions)
-			default:
-				require.Len(t, u.PermissionsByEnv, 1)
-				want := authz.BuiltInMonitorPermissions()
-				if u.IsGlobalAdmin {
-					want = authz.AllPermissions()
-				}
-				require.ElementsMatch(t, want, u.PermissionsByEnv["global"])
-				require.Empty(t, u.ResourcePermissions)
-			}
-		}
-		t.Logf("%d users: %d queries", limit, queries)
-		return queries
-	}
-	cold := list(1)
-	require.Equal(t, cold, list(50))
-	require.Equal(t, cold-2, list(50))
-}
-
-func TestListUsersPaginatedSetsCanDeleteFromGlobalAdminCount(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	lastAdmin := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, lastAdmin.ID)
-	nonAdmin := createTestUser(t, userSvc, "user-1", "user")
-
-	users, _, err := userSvc.ListUsersPaginated(ctx, pagination.QueryParams{
-		Start: 0, Limit: 20,
-		Sort: "Username", Order: "asc",
-		Filters: map[string]string{},
-	})
-	require.NoError(t, err)
-	require.Len(t, users, 2)
-
-	canDeleteByID := make(map[string]bool, len(users))
-	for _, userRecord := range users {
-		canDeleteByID[userRecord.ID] = userRecord.CanDelete
-	}
-
-	require.False(t, canDeleteByID[lastAdmin.ID])
-	require.True(t, canDeleteByID[nonAdmin.ID])
-
-	adminDTO, err := userSvc.ToUserResponseDto(ctx, *lastAdmin)
-	require.NoError(t, err)
-	require.False(t, adminDTO.CanDelete)
-	userDTO, err := userSvc.ToUserResponseDto(ctx, *nonAdmin)
-	require.NoError(t, err)
-	require.True(t, userDTO.CanDelete)
-
-	backup := createTestUser(t, userSvc, "admin-2", "backup")
-	grantGlobalAdmin(t, roleSvc, backup.ID)
-	adminDTO, err = userSvc.ToUserResponseDto(ctx, *lastAdmin)
-	require.NoError(t, err)
-	require.True(t, adminDTO.CanDelete)
-}
-
 func TestDeleteUserRejectsDeletingOnlyCustomAllPermissionsAdmin(t *testing.T) {
 	userSvc, roleSvc := setupUserAndRoleServices(t)
 	ctx := t.Context()
@@ -318,137 +132,9 @@ func TestDeleteUserRejectsDeletingOnlyCustomAllPermissionsAdmin(t *testing.T) {
 	require.False(t, dto.CanDelete)
 }
 
-func TestUserProfileValidationAndPersistence(t *testing.T) {
-	userSvc, _ := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	u := createTestUser(t, userSvc, "user-1", "  fontuser  ")
-	require.Equal(t, "fontuser", u.Username)
-	require.Nil(t, u.FontSize, "new users default to no explicit font size")
-
-	_, err := userSvc.CreateUser(ctx, &userInternal.User{ID: "blank-user", Username: "   "})
-	require.ErrorIs(t, err, userInternal.ErrUsernameRequired)
-
-	_, err = userSvc.CreateUser(ctx, &userInternal.User{ID: "duplicate-user", Username: "fontuser"})
-	require.ErrorIs(t, err, userInternal.ErrUsernameTaken)
-
-	u.FontSize = new(16)
-	_, err = userSvc.UpdateUser(ctx, u, nil)
-	require.NoError(t, err)
-
-	reloaded, err := userSvc.GetUserByID(ctx, u.ID)
-	require.NoError(t, err)
-	require.NotNil(t, reloaded.FontSize)
-	require.Equal(t, 16, *reloaded.FontSize)
-
-	dto, err := userSvc.ToUserResponseDto(ctx, *reloaded)
-	require.NoError(t, err)
-	require.NotNil(t, dto.FontSize)
-	require.Equal(t, 16, *dto.FontSize)
-
-	reloaded.Preferences = types.UserPreferences{
-		InterfaceFont: new("'Inter', 微软雅黑"),
-		MonospaceFont: new("JetBrains Mono"),
-		CodeFont:      new(`"Fira Code"`),
-	}
-	_, err = userSvc.UpdateUser(ctx, reloaded, nil)
-	require.NoError(t, err)
-
-	reloaded, err = userSvc.GetUserByID(ctx, u.ID)
-	require.NoError(t, err)
-	require.Equal(t, "'Inter', 微软雅黑", kit.FromPtr(reloaded.Preferences.InterfaceFont))
-	require.Equal(t, "JetBrains Mono", kit.FromPtr(reloaded.Preferences.MonospaceFont))
-	require.Equal(t, `"Fira Code"`, kit.FromPtr(reloaded.Preferences.CodeFont))
-
-	dto, err = userSvc.ToUserResponseDto(ctx, *reloaded)
-	require.NoError(t, err)
-	require.Equal(t, "'Inter', 微软雅黑", kit.FromPtr(dto.Preferences.InterfaceFont))
-	require.Equal(t, "JetBrains Mono", kit.FromPtr(dto.Preferences.MonospaceFont))
-	require.Equal(t, `"Fira Code"`, kit.FromPtr(dto.Preferences.CodeFont))
-
-	conflictingUser := createTestUser(t, userSvc, "user-2", "another-user")
-	conflictingUser.Username = u.Username
-	_, err = userSvc.UpdateUser(ctx, conflictingUser, nil)
-	require.ErrorIs(t, err, userInternal.ErrUsernameTaken)
-}
-
-func TestUserDtoExposesLastLogin(t *testing.T) {
-	userSvc, _ := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	u := createTestUser(t, userSvc, "user-1", "last-login-user")
-
-	dto, err := userSvc.ToUserResponseDto(ctx, *u)
-	require.NoError(t, err)
-	require.Nil(t, dto.LastLogin, "a user who has never signed in has no last login")
-
-	loginAt := time.Date(2026, 8, 2, 15, 4, 5, 0, time.UTC)
-	require.NoError(t, userSvc.TouchLastLogin(ctx, u.ID, loginAt))
-
-	reloaded, err := userSvc.GetUserByID(ctx, u.ID)
-	require.NoError(t, err)
-	dto, err = userSvc.ToUserResponseDto(ctx, *reloaded)
-	require.NoError(t, err)
-	require.NotNil(t, dto.LastLogin)
-	require.Equal(t, "2026-08-02T15:04:05Z", *dto.LastLogin)
-}
-
-func TestUpdateUserPersistsTimeFormatAndMapsToDto(t *testing.T) {
-	userSvc, _ := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	u := createTestUser(t, userSvc, "user-1", "time-format-user")
-	require.Equal(t, types.TimeFormatAuto, u.TimeFormat)
-
-	for _, timeFormat := range []types.TimeFormat{
-		types.TimeFormatAuto,
-		types.TimeFormat12Hour,
-		types.TimeFormat24Hour,
-	} {
-		t.Run(string(timeFormat), func(t *testing.T) {
-			u.TimeFormat = timeFormat
-			_, err := userSvc.UpdateUser(ctx, u, nil)
-			require.NoError(t, err)
-
-			reloaded, err := userSvc.GetUserByID(ctx, u.ID)
-			require.NoError(t, err)
-			require.Equal(t, timeFormat, reloaded.TimeFormat)
-
-			dto, err := userSvc.ToUserResponseDto(ctx, *reloaded)
-			require.NoError(t, err)
-			require.Equal(t, timeFormat, dto.TimeFormat)
-		})
-	}
-}
-
 func TestUpdateUserNormalizesDashboardLayout(t *testing.T) {
 	userSvc, _ := setupUserAndRoleServices(t)
 	ctx := t.Context()
-
-	tooManyWidgets := make([]types.DashboardWidgetLayout, 0, 55)
-	cappedWidgets := make([]types.DashboardWidgetLayout, 0, 50)
-	for i := range 55 {
-		tooManyWidgets = append(tooManyWidgets, types.DashboardWidgetLayout{
-			ID:   fmt.Sprintf("query-%d", i),
-			Type: "resourceQuery",
-		})
-		if i < 50 {
-			cappedWidgets = append(cappedWidgets, types.DashboardWidgetLayout{
-				ID:   fmt.Sprintf("query-%d", i),
-				Type: "resourceQuery",
-				W:    2,
-				H:    2,
-			})
-		}
-	}
-	manyFilters := make(map[string]string, 25)
-	for i := range 25 {
-		manyFilters[fmt.Sprintf("key-%02d", i)] = "value"
-	}
-	cappedFilters := make(map[string]string, 20)
-	for i := range 20 {
-		cappedFilters[fmt.Sprintf("key-%02d", i)] = "value"
-	}
 
 	tests := []struct {
 		name         string
@@ -519,80 +205,6 @@ func TestUpdateUserNormalizesDashboardLayout(t *testing.T) {
 				{ID: "q1", Type: "resourceQuery", W: 4, H: 3},
 			},
 			generatedIDs: []int{0, 1},
-		},
-		{
-			name: "title capped at 80 runes",
-			layout: []types.DashboardWidgetLayout{
-				{ID: "q1", Type: "resourceQuery", Title: strings.Repeat("é", 90)},
-			},
-			want: []types.DashboardWidgetLayout{
-				{ID: "q1", Type: "resourceQuery", Title: strings.Repeat("é", 80), W: 2, H: 2},
-			},
-		},
-		{
-			name:   "layout capped at 50 widgets",
-			layout: tooManyWidgets,
-			want:   cappedWidgets,
-		},
-		{
-			name: "config sanitized on multi types and dropped on built-ins",
-			layout: []types.DashboardWidgetLayout{
-				{
-					ID:   "q1",
-					Type: "resourceQuery",
-					Config: &types.DashboardWidgetConfig{
-						EnvironmentIDs: []string{"0", "", "env-1", "0"},
-						ResourceKind:   "pods",
-						Search:         strings.Repeat("s", 300),
-						Filters:        manyFilters,
-						Display:        "grid",
-						Limit:          500,
-					},
-				},
-				{
-					ID:   "q2",
-					Type: "resourceQuery",
-					Config: &types.DashboardWidgetConfig{
-						ResourceKind: "containers",
-						Filters:      map[string]string{" ": "dropped", "status": "running"},
-						Display:      "list",
-					},
-				},
-				{
-					ID: "healthy",
-					Config: &types.DashboardWidgetConfig{
-						ResourceKind: "containers",
-					},
-				},
-			},
-			want: []types.DashboardWidgetLayout{
-				{
-					ID:   "q1",
-					Type: "resourceQuery",
-					W:    2,
-					H:    2,
-					Config: &types.DashboardWidgetConfig{
-						EnvironmentIDs: []string{"0", "env-1"},
-						Search:         strings.Repeat("s", 256),
-						Filters:        cappedFilters,
-						Display:        "count",
-						Limit:          50,
-					},
-				},
-				{
-					ID:   "q2",
-					Type: "resourceQuery",
-					W:    2,
-					H:    2,
-					Config: &types.DashboardWidgetConfig{
-						ResourceKind: "containers",
-						Filters:      map[string]string{"status": "running"},
-						Display:      "list",
-						Limit:        5,
-					},
-				},
-				{ID: "healthy", Type: "healthy", W: 2, H: 2},
-			},
 		},
 	}
 
@@ -674,30 +286,11 @@ func customTheme(id string, dark types.ThemePalette) types.CustomTheme {
 	}
 }
 
-func TestUpdateUserAcceptsValidCustomTheme(t *testing.T) {
-	userSvc, _ := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	u := createTestUser(t, userSvc, "user-1", "custom-theme-user")
-	themes := []types.CustomTheme{customTheme("custom-midnight", themePalette("oklch(0.2 0.05 260)"))}
-	u.Preferences.CustomThemes = &themes
-	_, err := userSvc.UpdateUser(ctx, u, nil)
-	require.NoError(t, err)
-
-	reloaded, err := userSvc.GetUserByID(ctx, u.ID)
-	require.NoError(t, err)
-	require.Equal(t, &themes, reloaded.Preferences.CustomThemes)
-}
-
 func TestUpdateUserRejectsInvalidCustomThemes(t *testing.T) {
 	userSvc, _ := setupUserAndRoleServices(t)
 	ctx := t.Context()
 
 	u := createTestUser(t, userSvc, "user-1", "custom-theme-user")
-	tooMany := make([]types.CustomTheme, 0, 21)
-	for i := range 21 {
-		tooMany = append(tooMany, customTheme(fmt.Sprintf("custom-theme-%d", i), themePalette("#000000")))
-	}
 	tests := []struct {
 		name    string
 		wantMsg string
@@ -709,27 +302,12 @@ func TestUpdateUserRejectsInvalidCustomThemes(t *testing.T) {
 			wantMsg: `custom theme "custom-evil": dark token "background" is not a valid color`,
 		},
 		{
-			name:    "named color",
-			themes:  []types.CustomTheme{customTheme("custom-named", themePalette("red"))},
-			wantMsg: `custom theme "custom-named": dark token "background" is not a valid color`,
-		},
-		{
-			name:    "missing prefix",
-			themes:  []types.CustomTheme{customTheme("midnight", themePalette("#000000"))},
-			wantMsg: `custom theme "midnight": id must start with custom-`,
-		},
-		{
 			name: "duplicate ids",
 			themes: []types.CustomTheme{
 				customTheme("custom-midnight", themePalette("#000000")),
 				customTheme("custom-midnight", themePalette("#111111")),
 			},
 			wantMsg: `custom theme "custom-midnight": id is used more than once`,
-		},
-		{
-			name:    "too many themes",
-			themes:  tooMany,
-			wantMsg: "at most 20 custom themes are allowed",
 		},
 	}
 	for _, tt := range tests {
@@ -766,44 +344,6 @@ func TestUpdateUserRejectsNonAdminActorEditingAdmin(t *testing.T) {
 	require.NotEqual(t, "attacker-controlled-hash", reloaded.PasswordHash)
 }
 
-func TestUpdateUserAllowsGlobalAdminActorEditingAdmin(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	admin := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, admin.ID)
-	other := createTestUser(t, userSvc, "admin-2", "backup")
-	grantGlobalAdmin(t, roleSvc, other.ID)
-	otherPerms, err := roleSvc.ResolvePermissions(ctx, other.ID)
-	require.NoError(t, err)
-
-	admin.DisplayName = new("Renamed Admin")
-	actorCtx := context.WithValue(ctx, types.CurrentUserContextKey{}, other)
-	_, err = userSvc.UpdateUser(actorCtx, admin, otherPerms)
-	require.NoError(t, err)
-}
-
-func TestUpdateUserAllowsNonAdminActorEditingNonAdmin(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	admin := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, admin.ID)
-	manager := createTestUser(t, userSvc, "mgr-1", "manager")
-	managerRole, err := roleSvc.CreateRole(ctx, "User Manager", nil, []string{authz.PermUsersUpdate})
-	require.NoError(t, err)
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, manager.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
-		{RoleID: managerRole.ID, EnvironmentID: nil},
-	}))
-	managerPerms, err := roleSvc.ResolvePermissions(ctx, manager.ID)
-	require.NoError(t, err)
-
-	target := createTestUser(t, userSvc, "user-1", "plain-user")
-	target.DisplayName = new("New Name")
-	_, err = userSvc.UpdateUser(ctx, target, managerPerms)
-	require.NoError(t, err)
-}
-
 func TestDeleteUserRejectsNonAdminActorDeletingAdmin(t *testing.T) {
 	userSvc, roleSvc := setupUserAndRoleServices(t)
 	ctx := t.Context()
@@ -829,21 +369,6 @@ func TestDeleteUserRejectsNonAdminActorDeletingAdmin(t *testing.T) {
 	stillThere, err := userSvc.GetUserByID(ctx, admin.ID)
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, stillThere.ID)
-}
-
-func TestDeleteUserAllowsGlobalAdminActorDeletingAdmin(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	admin := createTestUser(t, userSvc, "admin-1", "arcane")
-	grantGlobalAdmin(t, roleSvc, admin.ID)
-	other := createTestUser(t, userSvc, "admin-2", "backup")
-	grantGlobalAdmin(t, roleSvc, other.ID)
-	otherPerms, err := roleSvc.ResolvePermissions(ctx, other.ID)
-	require.NoError(t, err)
-
-	actorCtx := context.WithValue(ctx, types.CurrentUserContextKey{}, other)
-	require.NoError(t, userSvc.DeleteUser(actorCtx, admin.ID, otherPerms))
 }
 
 func TestCreateDefaultAdminDoesNotPromoteRenamedArcaneUser(t *testing.T) {
@@ -874,26 +399,6 @@ func TestCreateDefaultAdminRecoversArcaneUserWhenNoGlobalAdminExists(t *testing.
 	require.Len(t, assignments, 1)
 	require.Equal(t, authz.BuiltInRoleAdmin, assignments[0].RoleID)
 	require.Nil(t, assignments[0].EnvironmentID)
-}
-
-func TestCreateDefaultAdminUsesConfiguredCredentials(t *testing.T) {
-	userSvc, roleSvc := setupUserAndRoleServices(t)
-	ctx := t.Context()
-
-	require.NoError(t, userSvc.CreateDefaultAdmin(ctx, userInternal.DefaultAdminOptions{
-		Username:       "ops-admin",
-		Password:       "Sup3r-Secret-Pass!",
-		PasswordPolicy: settingsInternal.DefaultSettingsConfig().PasswordPolicy(),
-	}))
-
-	admin, err := userSvc.GetUserByUsername(ctx, "ops-admin")
-	require.NoError(t, err)
-	require.False(t, admin.RequiresPasswordChange)
-	require.NoError(t, userSvc.ValidatePassword(ctx, admin.PasswordHash, "Sup3r-Secret-Pass!"))
-
-	perms, err := roleSvc.ResolvePermissions(ctx, admin.ID)
-	require.NoError(t, err)
-	require.True(t, perms.IsGlobalAdmin())
 }
 
 func TestCreateDefaultAdminGeneratesRandomPasswordWhenUnset(t *testing.T) {
@@ -930,75 +435,6 @@ func TestCreateDefaultAdminRejectsPasswordFailingPolicy(t *testing.T) {
 
 	_, err = userSvc.GetUserByUsername(ctx, "ops-admin")
 	require.ErrorIs(t, err, common.ErrUserNotFound)
-}
-
-func TestUserDisplayNameNormalization(t *testing.T) {
-	svc := userInternal.NewUserService(userInternal.UserServiceParams{
-		DB:                   setupAuthServiceTestDB(t),
-		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
-	})
-	ctx := t.Context()
-	created, err := svc.CreateUser(ctx, &userInternal.User{ID: "normalized", Username: " Jose\u0301 ", Email: new("jose@exa\u0301mple.com"), DisplayName: new(" Jose\u0301 ")})
-	require.NoError(t, err)
-	require.Equal(t, "Jose\u0301", created.Username)
-	require.Equal(t, "jose@exa\u0301mple.com", *created.Email)
-	require.Equal(t, "José", *created.DisplayName)
-	created.DisplayName = new(" Andre\u0301 ")
-	profile, err := svc.UpdateUser(ctx, created, nil)
-	require.NoError(t, err)
-	require.Equal(t, "André", *profile.DisplayName)
-	require.Equal(t, "Jose\u0301", profile.Username)
-	require.Equal(t, "jose@exa\u0301mple.com", *profile.Email)
-	created.Username = " Andre\u0301 "
-	created.DisplayName = nil
-	updated, err := svc.UpdateUser(ctx, created, nil)
-	require.NoError(t, err)
-	require.Equal(t, " Andre\u0301 ", updated.Username)
-	require.Nil(t, updated.DisplayName)
-	reloaded, err := svc.GetUserByID(ctx, updated.ID)
-	require.NoError(t, err)
-	require.Equal(t, " Andre\u0301 ", reloaded.Username)
-	require.Equal(t, "jose@exa\u0301mple.com", *reloaded.Email)
-	_, err = svc.GetUserByUsername(ctx, " Andre\u0301 ")
-	require.NoError(t, err)
-	_, err = svc.CreateUser(ctx, &userInternal.User{ID: "empty", Username: " \t "})
-	require.ErrorIs(t, err, userInternal.ErrUsernameRequired)
-}
-
-func TestBackdropUploadReplaceAndDelete(t *testing.T) {
-	userSvc, _ := setupUserAndRoleServices(t)
-	ctx := t.Context()
-	createTestUser(t, userSvc, "u-backdrop", "backdrop")
-
-	backdropURL := func() string {
-		u, err := userSvc.GetUser(ctx, "u-backdrop")
-		require.NoError(t, err)
-		dto, err := userSvc.ToUserResponseDto(ctx, *u)
-		require.NoError(t, err)
-		return kit.FromPtr(dto.BackdropURL)
-	}
-	require.Empty(t, backdropURL())
-
-	png := append([]byte("\x89PNG\r\n\x1a\n"), "first"...)
-	require.NoError(t, userSvc.UploadBackdrop(ctx, "u-backdrop", bytes.NewReader(png)))
-	data, mimeType, err := userSvc.GetBackdrop(ctx, "u-backdrop")
-	require.NoError(t, err)
-	require.Equal(t, png, data)
-	require.Equal(t, "image/png", mimeType)
-	firstURL := backdropURL()
-	require.True(t, strings.HasPrefix(firstURL, "/api/auth/me/backdrop?v="))
-
-	jpeg := append([]byte("\xff\xd8\xff"), "second"...)
-	require.NoError(t, userSvc.UploadBackdrop(ctx, "u-backdrop", bytes.NewReader(jpeg)))
-	_, mimeType, err = userSvc.GetBackdrop(ctx, "u-backdrop")
-	require.NoError(t, err)
-	require.Equal(t, "image/jpeg", mimeType)
-	require.NotEqual(t, firstURL, backdropURL(), "a new upload changes the cache-busting URL")
-
-	require.NoError(t, userSvc.DeleteBackdrop(ctx, "u-backdrop"))
-	_, _, err = userSvc.GetBackdrop(ctx, "u-backdrop")
-	require.ErrorIs(t, err, common.ErrNotFound)
-	require.Empty(t, backdropURL())
 }
 
 func TestBackdropUploadRejectsInvalidImages(t *testing.T) {

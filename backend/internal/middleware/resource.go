@@ -5,10 +5,14 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/danielgtaylor/huma/v2"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/updater/digest"
@@ -47,6 +51,8 @@ type (
 		RepoDigests []string
 	}
 
+	ContainerLister func(ctx context.Context, live bool) ([]mobyContainer.Summary, error)
+
 	GitOpsSyncAccessInput struct {
 		ProjectID  *string
 		EnvID      string
@@ -55,7 +61,10 @@ type (
 	}
 )
 
-const composeProjectLabel = "com.docker.compose.project"
+const (
+	composeProjectLabel    = "com.docker.compose.project"
+	composeWorkingDirLabel = "com.docker.compose.project.working_dir"
+)
 
 // AllowedProjectIDs returns nil when the caller has unrestricted env/global access for perm
 // (or when no request PermissionSet is present, such as internal background jobs).
@@ -69,7 +78,9 @@ func AllowedProjectIDs(ctx context.Context, envID, perm string) []string {
 
 // AllowedComposeProjects returns (nil, true, nil) when the caller has unrestricted access for perm.
 // Otherwise it returns the lowercase set of canonical compose project names owned by granted projects.
-func AllowedComposeProjects(ctx context.Context, db *database.DB, envID, perm string) (map[string]struct{}, bool, error) {
+// A compose project name is user-controlled, so a name is dropped when another Arcane project resolves
+// to it or when a container carrying it was not deployed from a granted project's directory.
+func AllowedComposeProjects(ctx context.Context, db *database.DB, listContainers ContainerLister, envID, perm string) (map[string]struct{}, bool, error) {
 	ps, ok := PermissionsFromContext(ctx)
 	if !ok || ps.Allows(perm, envID) {
 		return nil, true, nil
@@ -79,28 +90,53 @@ func AllowedComposeProjects(ctx context.Context, db *database.DB, envID, perm st
 		return map[string]struct{}{}, false, nil
 	}
 	type projRow struct {
+		ID                 string  `gorm:"column:id"`
 		ComposeProjectName *string `gorm:"column:compose_project_name"`
 		DirName            *string `gorm:"column:dir_name"`
 		Name               string  `gorm:"column:name"`
+		Path               string  `gorm:"column:path"`
 	}
 	var rows []projRow
 	if err := db.WithContext(ctx).
 		Table("projects").
-		Select("name, dir_name, compose_project_name").
-		Where("id IN ?", projectIDs).
+		Select("id, name, dir_name, compose_project_name, path").
 		Scan(&rows).Error; err != nil {
 		return nil, false, fmt.Errorf("failed to resolve allowed compose projects: %w", err)
 	}
-	allowed := make(map[string]struct{}, len(rows))
+	grantedPaths := make(map[string][]string, len(projectIDs))
+	contested := make(map[string]struct{})
 	for _, r := range rows {
 		dirName := strings.TrimSpace(kit.FromPtr(r.DirName))
-		canonical := cmp.Or(
+		name := strings.ToLower(cmp.Or(
 			strings.TrimSpace(kit.FromPtr(r.ComposeProjectName)),
 			loader.NormalizeProjectName(dirName),
 			dirName,
 			strings.TrimSpace(r.Name),
-		)
-		if name := strings.ToLower(canonical); name != "" {
+		))
+		switch {
+		case name == "":
+		case slices.Contains(projectIDs, r.ID):
+			grantedPaths[name] = append(grantedPaths[name], filepath.Clean(r.Path))
+		default:
+			contested[name] = struct{}{}
+		}
+	}
+	containers, err := listContainers(ctx, true)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to verify compose project ownership: %w", err)
+	}
+	for _, c := range containers {
+		name := strings.ToLower(strings.TrimSpace(c.Labels[composeProjectLabel]))
+		workingDir := filepath.Clean(c.Labels[composeWorkingDirLabel])
+		if paths, granted := grantedPaths[name]; granted && !slices.ContainsFunc(paths, func(projectPath string) bool {
+			return workingDir == projectPath || strings.HasPrefix(workingDir, projectPath+string(filepath.Separator))
+		}) {
+			contested[name] = struct{}{}
+		}
+	}
+	allowed := make(map[string]struct{}, len(grantedPaths))
+	for name := range grantedPaths {
+		if _, taken := contested[name]; !taken {
 			allowed[name] = struct{}{}
 		}
 	}
@@ -243,12 +279,12 @@ func GitOpsSyncPermitted(ps *authz.PermissionSet, in GitOpsSyncAccessInput) bool
 	return false
 }
 
-func RequireComposeResourcePermission(ctx context.Context, db *database.DB, in ComposeResourceAccessInput) error {
+func RequireComposeResourcePermission(ctx context.Context, db *database.DB, listContainers ContainerLister, in ComposeResourceAccessInput) error {
 	ps, _ := PermissionsFromContext(ctx)
 	if ps.Allows(in.Permission, in.EnvID) {
 		return nil
 	}
-	allowedCompose, _, err := AllowedComposeProjects(ctx, db, in.EnvID, in.Permission)
+	allowedCompose, _, err := AllowedComposeProjects(ctx, db, listContainers, in.EnvID, in.Permission)
 	if err != nil {
 		return huma.Error500InternalServerError(err.Error())
 	}

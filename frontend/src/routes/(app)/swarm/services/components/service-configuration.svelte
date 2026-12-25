@@ -47,7 +47,9 @@
 			<Card.Content>
 				<KeyValueGrid>
 					{#if command.length > 0}
-						<KeyValueCard label={m.common_command()} class="lg:col-span-2 2xl:col-span-3">{command.join(' ')}</KeyValueCard>
+						<KeyValueCard label={m.common_command()} class="lg:col-span-2 2xl:col-span-3">
+							{command.join(' ')}
+						</KeyValueCard>
 					{/if}
 
 					{#if args.length > 0}

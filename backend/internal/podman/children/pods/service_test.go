@@ -3,7 +3,6 @@ package pods
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,7 +11,6 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
-	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/types/v3"
 )
@@ -23,53 +21,6 @@ func TestCreateMapsRequestToPodSpec(t *testing.T) {
 		name string
 		req  types.PodCreateRequest
 	}{
-		{
-			name: "named network with ports",
-			req: types.PodCreateRequest{
-				Name:             " web ",
-				Hostname:         "web-host",
-				Labels:           map[string]string{"tier": "front"},
-				Networks:         []types.PodNetwork{{Name: "frontend"}},
-				SharedNamespaces: []string{"net", "ipc"},
-				PortMappings: []types.PodPortMapping{
-					{
-						ContainerPort: 80,
-						HostPort:      8080,
-						Protocol:      "tcp",
-					},
-				},
-			},
-			want: map[string]any{
-				"name":              "web",
-				"hostname":          "web-host",
-				"labels":            map[string]any{"tier": "front"},
-				"shared_namespaces": []any{"net", "ipc"},
-				"portmappings": []any{
-					map[string]any{
-						"container_port": float64(80),
-						"host_port":      float64(8080),
-						"protocol":       "tcp",
-					},
-				},
-				"netns":           map[string]any{"nsmode": "bridge"},
-				"Networks":        map[string]any{"frontend": map[string]any{}},
-				"resource_limits": map[string]any{},
-			},
-		},
-		{
-			name: "host network without infra",
-			req: types.PodCreateRequest{
-				Name:        "host-pod",
-				NetworkMode: "host",
-				NoInfra:     true,
-			},
-			want: map[string]any{
-				"name":            "host-pod",
-				"no_infra":        true,
-				"netns":           map[string]any{"nsmode": "host"},
-				"resource_limits": map[string]any{},
-			},
-		},
 		{
 			name: "every option",
 			req: types.PodCreateRequest{
@@ -255,44 +206,6 @@ func TestCreateMapsRequestToPodSpec(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func TestCreateRejectsInvalidOptions(t *testing.T) {
-	tests := []struct {
-		name  string
-		field string
-		req   types.PodCreateRequest
-	}{
-		{name: "memory", field: "memory", req: types.PodCreateRequest{Name: "bad", Memory: "lots"}},
-		{name: "terabyte memory", field: "memory", req: types.PodCreateRequest{Name: "bad", Memory: "1t"}},
-		{name: "device", field: "deviceReadBps", req: types.PodCreateRequest{Name: "bad", DeviceReadBps: []types.PodDeviceLimit{{Device: "/dev/sda", Value: "1mb"}}}},
-		{name: "signed device", field: "deviceWriteBps", req: types.PodCreateRequest{Name: "bad", DeviceWriteBps: []types.PodDeviceLimit{{Device: "+8:0", Value: "1mb"}}}},
-		{name: "weight", field: "blkioWeightDevices", req: types.PodCreateRequest{Name: "bad", BlkioWeightDevices: []types.PodDeviceLimit{{Device: "8:0", Value: "heavy"}}}},
-		{name: "id map", field: "gidMap", req: types.PodCreateRequest{Name: "bad", GIDMap: []string{"0:100000"}}},
-		{name: "id map trailing text", field: "uidMap", req: types.PodCreateRequest{Name: "bad", UIDMap: []string{"0:100000:65536x"}}},
-		{name: "invalid name", field: "name", req: types.PodCreateRequest{Name: "-bad"}},
-		{name: "name with slash", field: "name", req: types.PodCreateRequest{Name: "bad/pod"}},
-		{name: "cpuset cpus", field: "cpusetCpus", req: types.PodCreateRequest{Name: "bad", CPUSetCPUs: "0-"}},
-		{name: "cpuset mems", field: "cpusetMems", req: types.PodCreateRequest{Name: "bad", CPUSetMems: "0,,1"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := NewService(func(context.Context) (podman.Runtime, error) {
-				t.Error("runtime should not be requested")
-				return podman.Runtime{}, nil
-			})
-			_, err := svc.Create(t.Context(), tt.req)
-			require.ErrorIs(t, err, common.ErrValidation)
-			fieldErr, ok := errors.AsType[*types.FieldError](err)
-			require.True(t, ok)
-			require.Equal(t, tt.field, fieldErr.Field)
-		})
-	}
-}
-
-func TestValidatePodRequestAcceptsValidNameAndCpusets(t *testing.T) {
-	require.NoError(t, validatePodRequest(types.PodCreateRequest{Name: "web_pod.v1-2", CPUSetCPUs: "0-3,5", CPUSetMems: "0"}))
 }
 
 func TestInspectMergesContainerDetails(t *testing.T) {

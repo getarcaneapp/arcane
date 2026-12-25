@@ -5,10 +5,12 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
+	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
-	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
+	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -25,7 +27,7 @@
 		PlayIcon,
 		UpdateIcon
 	} from '#lib/icons/index.js';
-	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
+	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import {
@@ -36,7 +38,7 @@
 		swarmStackTaskListQuery
 	} from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import { extractApiErrorStatus, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, extractApiErrorStatus, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -130,10 +132,12 @@
 		return 'error';
 	});
 	const canViewSource = $derived(canReadStackSource && sourceState !== 'forbidden');
+	const totalServices = $derived(services?.pagination?.totalItems ?? services?.data?.length ?? 0);
+	const totalTasks = $derived(tasks?.pagination?.totalItems ?? tasks?.data?.length ?? 0);
 	const tabItems = $derived<TabItem[]>([
-		...(hasLiveStack ? [{ value: 'services', label: m.services(), icon: ContainersIcon }] : []),
-		...(hasLiveStack ? [{ value: 'tasks', label: m.tasks(), icon: JobsIcon }] : []),
-		...(canViewSource ? [{ value: 'source', label: 'Source', icon: FileTextIcon }] : [])
+		...(hasLiveStack ? [{ value: 'services', label: m.services(), icon: ContainersIcon, badge: totalServices }] : []),
+		...(hasLiveStack ? [{ value: 'tasks', label: m.tasks(), icon: JobsIcon, badge: totalTasks }] : []),
+		...(canViewSource ? [{ value: 'source', label: m.source(), icon: FileTextIcon }] : [])
 	]);
 	const urlTab = useUrlTab<StackTab>({
 		validTabs: () => tabItems.map((tab) => tab.value as StackTab),
@@ -143,9 +147,6 @@
 			return 'services';
 		}
 	});
-	const selectedTab = $derived(urlTab.value);
-	const totalServices = $derived(services?.pagination?.totalItems ?? services?.data?.length ?? 0);
-	const totalTasks = $derived(tasks?.pagination?.totalItems ?? tasks?.data?.length ?? 0);
 	const stackSubtitle = $derived.by(() => {
 		if (!hasLiveStack) {
 			return m.swarm_stack_saved_source({ stackName });
@@ -163,20 +164,28 @@
 			]);
 
 			if (stackResult.isError) {
-				toast.error(m.common_refresh_failed({ resource: `${m.swarm_stack()} "${stackName}"` }));
+				toast.error(m.common_refresh_failed({ resource: `${m.swarm_stack()} "${stackName}"` }), {
+					description: extractApiErrorMessage(stackResult.error)
+				});
 			}
 
 			if (servicesResult.isError) {
-				toast.error(m.common_refresh_failed({ resource: `${m.services()} (${stackName})` }));
+				toast.error(m.common_refresh_failed({ resource: `${m.services()} (${stackName})` }), {
+					description: extractApiErrorMessage(servicesResult.error)
+				});
 			}
 
 			if (tasksResult.isError) {
-				toast.error(m.common_refresh_failed({ resource: `${m.tasks()} (${stackName})` }));
+				toast.error(m.common_refresh_failed({ resource: `${m.tasks()} (${stackName})` }), {
+					description: extractApiErrorMessage(tasksResult.error)
+				});
 			}
 			if (canReadStackSource) {
 				const sourceResult = await sourceQuery.refetch();
 				if (sourceResult.isError && ![403, 404].includes(extractApiErrorStatus(sourceResult.error))) {
-					toast.error(m.common_refresh_failed({ resource: `saved source (${stackName})` }));
+					toast.error(m.common_refresh_failed({ resource: `${m.resource_saved_source()} (${stackName})` }), {
+						description: extractApiErrorMessage(sourceResult.error)
+					});
 				}
 			}
 		} finally {
@@ -220,7 +229,11 @@
 				label: m.common_edit(),
 				icon: EditIcon,
 				onclick: () =>
-					goto(resolve(`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`)),
+					goto(
+						resolve(
+							`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`
+						)
+					),
 				disabled: isMutating
 			});
 		}
@@ -299,143 +312,145 @@
 		});
 		return buttons;
 	});
-
-	const statCards: StatCardConfig[] = $derived([
-		{
-			title: m.services(),
-			value: totalServices,
-			icon: ContainersIcon,
-			iconColor: 'text-info'
-		},
-		{
-			title: m.tasks(),
-			value: totalTasks,
-			icon: JobsIcon,
-			iconColor: 'text-indigo'
-		}
-	]);
 </script>
 
-<ResourcePageLayout title={stackName} subtitle={stackSubtitle} {actionButtons} {statCards}>
-	{#snippet mainContent()}
-		<div class="flex min-h-screen-inset-18 flex-col gap-4">
-			{#if !hasLiveStack && canViewSource}
+<TabbedPageLayout
+	backUrl="/swarm/stacks"
+	backLabel={m.common_back()}
+	{tabItems}
+	selectedTab={urlTab.value}
+	onTabChange={urlTab.select}
+>
+	{#snippet headerInfo()}
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+			<div class="flex min-h-9 min-w-0 items-center">
+				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
+				<h1
+					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+					title={stackName}
+				>
+					{stackName}
+				</h1>
+			</div>
+			<span class="text-sm text-muted-foreground">{stackSubtitle}</span>
+		</div>
+	{/snippet}
+
+	{#snippet headerActions()}
+		<ActionButtonGroup buttons={actionButtons} />
+	{/snippet}
+
+	{#snippet subHeader()}
+		{#if !hasLiveStack && canViewSource}
+			<p class="mt-2 text-sm text-muted-foreground">{m.swarm_stacks_not_deployed_files_found()}</p>
+		{/if}
+	{/snippet}
+
+	{#snippet tabContent(_activeTab)}
+		<Tabs.Content value="services" class="min-h-0 flex-1">
+			<SwarmServicesTable
+				{services}
+				invalidateKey={queryKeys.swarm.stack(envId, data.stackName)}
+				bind:requestOptions={servicesRequestOptions}
+				onRetry={() => servicesQuery.refetch()}
+				persistKey="arcane-swarm-stack-services-table"
+				showEnvironment={false}
+			/>
+		</Tabs.Content>
+		<Tabs.Content value="tasks" class="min-h-0 flex-1">
+			<SwarmTasksTable
+				{tasks}
+				bind:requestOptions={tasksRequestOptions}
+				onRetry={() => tasksQuery.refetch()}
+				persistKey="arcane-swarm-stack-tasks-table"
+				showEnvironment={false}
+			/>
+		</Tabs.Content>
+		<Tabs.Content value="source" class="flex min-h-0 flex-1 flex-col">
+			{#if sourceState === 'available' && source}
+				{const stackSource = $derived(source)}
+				<div class="flex min-h-screen-inset-18 flex-1 flex-col">
+					{#key `arcane.swarm.split:${stackName}:source`}
+						<ResizableSplit
+							class="min-h-0 flex-1"
+							variant="gap"
+							handleSize={12}
+							firstClass="flex min-h-0 flex-col"
+							secondClass="flex min-h-0 flex-col"
+							bind:size={sourceTreeWidth}
+							minSize={200}
+							maxSize={480}
+							minSecondSize={360}
+							defaultRatio={0.2}
+							stackBelow={1024}
+							ariaLabel={m.compose_editor_resize_files_panel()}
+							persistKey={`arcane.swarm.split:${stackName}:source`}
+						>
+							{#snippet first()}
+								<WorkspaceFileTreePanel
+									leadingRows={sourceWorkspaceLeadingRows}
+									entries={[]}
+									selectedFile={selectedSourceFile}
+									onSelect={openSourceTab}
+								/>
+							{/snippet}
+
+							{#snippet second()}
+								<EditorTabStrip
+									tabs={sourceTabs}
+									activeKey={activeSourceTab}
+									onSelect={openSourceTab}
+									onClose={closeSourceTab}
+								>
+									<div class="relative min-h-0 flex-1">
+										{#if activeSourceTab === 'compose' || stackSource.envContent?.trim()}
+											<CodeBlock.Root variant="ghost" class="absolute inset-0">
+												<CodeBlock.Content lineNumbers class="flex-1">
+													{#each sourceLines.current as line, index (index)}
+														<CodeBlock.Line code={line} />
+													{/each}
+												</CodeBlock.Content>
+											</CodeBlock.Root>
+										{:else}
+											<div
+												class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground"
+											>
+												No saved `.env` file was stored for this stack.
+											</div>
+										{/if}
+									</div>
+								</EditorTabStrip>
+							{/snippet}
+						</ResizableSplit>
+					{/key}
+				</div>
+			{:else if sourceState === 'loading'}
 				<Card.Root>
 					<Card.Content>
-						<p class="text-sm">{m.swarm_stacks_not_deployed_files_found()}</p>
+						<p class="text-center text-sm text-muted-foreground">{m.swarm_stack_source_loading()}</p>
+					</Card.Content>
+				</Card.Root>
+			{:else if sourceState === 'missing'}
+				<Card.Root>
+					<Card.Content>
+						<div class="space-y-2 text-sm">
+							<p class="font-medium">{m.saved_source_not_found()}</p>
+							<p class="text-muted-foreground">
+								{m.common_not_found_description({ resource: m.resource_saved_source() })}
+							</p>
+						</div>
+					</Card.Content>
+				</Card.Root>
+			{:else if sourceState === 'error'}
+				<Card.Root>
+					<Card.Content>
+						<div class="space-y-2 text-sm">
+							<p class="font-medium">{m.common_action_failed()}</p>
+							<p class="text-muted-foreground">{m.swarm_stack_source_load_error()}</p>
+						</div>
 					</Card.Content>
 				</Card.Root>
 			{/if}
-
-			<Tabs.Root value={selectedTab} class="flex min-h-0 flex-1 flex-col">
-				<div class="pb-3">
-					<TabBar items={tabItems} onValueChange={urlTab.select} />
-				</div>
-
-				<Tabs.Content value="services" class="min-h-0 flex-1">
-					<SwarmServicesTable
-						{services}
-						invalidateKey={queryKeys.swarm.stack(envId, data.stackName)}
-						bind:requestOptions={servicesRequestOptions}
-						onRetry={() => servicesQuery.refetch()}
-						persistKey="arcane-swarm-stack-services-table"
-						showEnvironment={false}
-					/>
-				</Tabs.Content>
-				<Tabs.Content value="tasks" class="min-h-0 flex-1">
-					<SwarmTasksTable
-						{tasks}
-						bind:requestOptions={tasksRequestOptions}
-						onRetry={() => tasksQuery.refetch()}
-						persistKey="arcane-swarm-stack-tasks-table"
-						showEnvironment={false}
-					/>
-				</Tabs.Content>
-				<Tabs.Content value="source" class="flex min-h-0 flex-1 flex-col">
-					{#if sourceState === 'available' && source}
-						{const stackSource = $derived(source)}
-						<div class="flex min-h-0 flex-1 flex-col">
-							{#key `arcane.swarm.split:${stackName}:source`}
-								<ResizableSplit
-									class="min-h-0 flex-1"
-									variant="gap"
-									handleSize={12}
-									firstClass="flex min-h-0 flex-col"
-									secondClass="flex min-h-0 flex-col"
-									bind:size={sourceTreeWidth}
-									minSize={200}
-									maxSize={480}
-									minSecondSize={360}
-									defaultRatio={0.2}
-									stackBelow={1024}
-									ariaLabel={m.compose_editor_resize_files_panel()}
-									persistKey={`arcane.swarm.split:${stackName}:source`}
-								>
-									{#snippet first()}
-										<WorkspaceFileTreePanel
-											leadingRows={sourceWorkspaceLeadingRows}
-											entries={[]}
-											selectedFile={selectedSourceFile}
-											onSelect={openSourceTab}
-										/>
-									{/snippet}
-
-									{#snippet second()}
-										<EditorTabStrip
-											tabs={sourceTabs}
-											activeKey={activeSourceTab}
-											onSelect={openSourceTab}
-											onClose={closeSourceTab}
-										>
-											<div class="relative min-h-0 flex-1">
-												{#if activeSourceTab === 'compose' || stackSource.envContent?.trim()}
-													<CodeBlock.Root variant="ghost" class="absolute inset-0">
-														<CodeBlock.Content lineNumbers class="flex-1">
-															{#each sourceLines.current as line, index (index)}
-																<CodeBlock.Line code={line} />
-															{/each}
-														</CodeBlock.Content>
-													</CodeBlock.Root>
-												{:else}
-													<div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-														No saved `.env` file was stored for this stack.
-													</div>
-												{/if}
-											</div>
-										</EditorTabStrip>
-									{/snippet}
-								</ResizableSplit>
-							{/key}
-						</div>
-					{:else if sourceState === 'loading'}
-						<Card.Root>
-							<Card.Content>
-								<p class="text-center text-sm text-muted-foreground">{m.swarm_stack_source_loading()}</p>
-							</Card.Content>
-						</Card.Root>
-					{:else if sourceState === 'missing'}
-						<Card.Root>
-							<Card.Content>
-								<div class="space-y-2 text-sm">
-									<p class="font-medium">{m.common_not_found_title({ resource: 'Saved source' })}</p>
-									<p class="text-muted-foreground">
-										{m.common_not_found_description({ resource: 'saved source' })}
-									</p>
-								</div>
-							</Card.Content>
-						</Card.Root>
-					{:else if sourceState === 'error'}
-						<Card.Root>
-							<Card.Content>
-								<div class="space-y-2 text-sm">
-									<p class="font-medium">{m.common_action_failed()}</p>
-									<p class="text-muted-foreground">{m.swarm_stack_source_load_error()}</p>
-								</div>
-							</Card.Content>
-						</Card.Root>
-					{/if}
-				</Tabs.Content>
-			</Tabs.Root>
-		</div>
+		</Tabs.Content>
 	{/snippet}
-</ResourcePageLayout>
+</TabbedPageLayout>

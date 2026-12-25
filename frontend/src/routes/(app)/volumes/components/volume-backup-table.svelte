@@ -5,7 +5,11 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import {
+		backupRunCardFields,
+		backupRunColumns,
+		backupRunMobileFields
+	} from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
@@ -25,7 +29,7 @@
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { LoadingState } from '#lib/components/states/index.js';
+	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -103,7 +107,9 @@
 	const s3Destinations = $derived<S3Destination[]>(
 		canBackupVolume && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
 	);
-	const s3DestinationsError = $derived(s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null);
+	const s3DestinationsError = $derived(
+		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	);
 	let showBackupPolicy = $state(false);
 	let policySession = $state(0);
 	let editingBackupPolicyId = $state<string | undefined>();
@@ -166,7 +172,8 @@
 		(activity) => {
 			const action = activity.metadata?.['action'];
 			return (
-				((action === 'create_volume_backup' || action === 'scheduled_volume_backup') && activity.resourceName === volumeName) ||
+				((action === 'create_volume_backup' || action === 'scheduled_volume_backup') &&
+					activity.resourceName === volumeName) ||
 				(action === 'run_system_volume_backups' &&
 					Array.isArray(activity.metadata?.['volumeNames']) &&
 					activity.metadata['volumeNames'].includes(volumeName))
@@ -357,6 +364,7 @@
 			confirm: {
 				label: m.volumes_backups_restore(),
 				destructive: !!usageWarning || hasWorkspaceChanges,
+				button: 'confirm',
 				action: () =>
 					runBackupAction(
 						() => volumeBackupService.restoreBackup(name, backup.id, environmentId),
@@ -509,6 +517,14 @@
 	</RowActionsMenu>
 {/snippet}
 
+{#snippet BackupsEmptyState()}
+	<EmptyState
+		icon={BackupIcon}
+		title={m.system_backups_empty_title()}
+		description={m.volume_backups_empty_description()}
+	/>
+{/snippet}
+
 {#snippet BackupsLoadingState()}
 	<LoadingState icon={BackupIcon} title={m.loading_backups()} description={m.loading_backups_description()} />
 {/snippet}
@@ -611,13 +627,15 @@
 			<BackupPolicyCard
 				{policy}
 				showStopContainers
-				onEdit={canBackupVolume
-					? () => {
-							editingBackupPolicyId = policy.id;
-							policySession += 1;
-							showBackupPolicy = true;
-						}
-					: undefined}
+				onEdit={
+					canBackupVolume
+						? () => {
+								editingBackupPolicyId = policy.id;
+								policySession += 1;
+								showBackupPolicy = true;
+							}
+						: undefined
+				}
 			/>
 		{/each}
 	</div>
@@ -654,6 +672,7 @@
 		customToolbarActions={ToolbarActions}
 		loadingState={BackupsLoadingState}
 		loading={backupsQuery.isPending}
+		emptyState={backupsQuery.isError ? undefined : BackupsEmptyState}
 	/>
 </div>
 
@@ -762,7 +781,9 @@
 			defaultSchedule="0 2 * * *"
 			showStopContainers
 			destinations={canListS3Destinations && !s3DestinationsError ? s3Destinations : undefined}
-			updatePolicies={async (policies) => (await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies}
+			updatePolicies={async (policies) =>
+				(await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies
+			}
 			messages={{
 				saved: m.volume_backup_policy_saved(),
 				saveFailed: m.volume_backup_policy_save_failed(),
@@ -772,7 +793,8 @@
 				queryClient.setQueryData(volumeBackupPoliciesQuery(currentEnvId, volumeName).queryKey, (current) => ({
 					s3Available: current?.s3Available ?? false,
 					policies
-				}))}
+				}))
+			}
 		/>
 	{/key}
 {/if}

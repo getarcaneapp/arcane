@@ -6,4 +6,9 @@
 	let { ref = $bindable(null), class: className, ...restProps }: DrawerPrimitive.TitleProps = $props();
 </script>
 
-<DrawerPrimitive.Title bind:ref data-slot="drawer-title" class={cn('font-semibold text-foreground', className)} {...restProps} />
+<DrawerPrimitive.Title
+	bind:ref
+	data-slot="drawer-title"
+	class={cn('font-semibold text-foreground', className)}
+	{...restProps}
+/>

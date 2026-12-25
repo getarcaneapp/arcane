@@ -1,10 +1,8 @@
 <script lang="ts">
-	import GitopsDialogFooter from '#lib/components/dialogs/gitops-dialog-footer.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ImportGitOpsSyncRequest } from '#lib/types/gitops.js';
@@ -104,15 +102,11 @@
 	</div>
 
 	{#snippet footer()}
-		<GitopsDialogFooter cancelLabel={m.common_cancel()} {isLoading} onCancel={() => (open = false)}>
-			{#snippet primary()}
-				<Button onclick={handleSubmit} class="flex-1" disabled={isLoading}>
-					{#if isLoading}
-						<Spinner class="mr-2 size-4" />
-					{/if}
-					{m.git_sync_import_button()}
-				</Button>
-			{/snippet}
-		</GitopsDialogFooter>
+		<SheetFooterActions
+			bind:open
+			submitLabel={m.git_sync_import_button()}
+			loading={isLoading}
+			onSubmit={handleSubmit}
+		/>
 	{/snippet}
 </ResponsiveDialog>

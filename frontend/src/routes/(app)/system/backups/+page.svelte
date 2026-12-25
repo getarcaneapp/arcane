@@ -49,7 +49,11 @@
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { environmentStore, isLocalDockerDisabled, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+	import {
+		environmentStore,
+		isLocalDockerDisabled,
+		LOCAL_DOCKER_ENVIRONMENT_ID
+	} from '#lib/stores/environment.store.svelte.js';
 	import type {
 		CreateSystemBackupRequest,
 		RunSystemVolumeBackupsRequest,
@@ -168,7 +172,9 @@
 	const localDockerDisabled = $derived(
 		policyCollection.localDockerEnabled === false || isLocalDockerDisabled(environmentStore.getLocalEnvironment())
 	);
-	const hasRemoteEnvironments = $derived(environmentStore.enabled.some((env) => env.id !== LOCAL_DOCKER_ENVIRONMENT_ID));
+	const hasRemoteEnvironments = $derived(
+		environmentStore.enabled.some((env) => env.id !== LOCAL_DOCKER_ENVIRONMENT_ID)
+	);
 	const canManageAnyBackups = $derived(!localDockerDisabled || hasRemoteEnvironments);
 	const canCreateBackups = $derived(hasPermission('system-backups:create', GLOBAL_SCOPE) && canManageAnyBackups);
 	// Saving sends a whole list of schedules, which only loads with system-backups:read.
@@ -294,6 +300,7 @@
 			confirm: {
 				label: m.system_backups_reset_recovery_key(),
 				destructive: true,
+				button: 'confirm',
 				action: () => generateAndStoreRecoveryKey()
 			}
 		});
@@ -411,7 +418,10 @@
 			const projectQueryKey = queryKeys.projects.environment(environmentId);
 			await queryClient.cancelQueries({ queryKey: projectQueryKey });
 			queryClient.removeQueries({ queryKey: projectQueryKey });
-			toast.success(m.system_backups_restore_selection_success(), activityToastOptions(extractActivityId(restored.data)));
+			toast.success(
+				m.system_backups_restore_selection_success(),
+				activityToastOptions(extractActivityId(restored.data))
+			);
 			closeRestoreFiles();
 			await refresh();
 		} finally {
@@ -562,7 +572,8 @@
 	const projectActivity = useBackupActivity(
 		() => '0',
 		(activity) =>
-			activity.metadata?.['action'] === 'run_project_backups' || activity.metadata?.['action'] === 'scheduled_project_backups',
+			activity.metadata?.['action'] === 'run_project_backups' ||
+			activity.metadata?.['action'] === 'scheduled_project_backups',
 		// A run may disable a schedule's missing S3 destination, so the schedules reload with the history.
 		() =>
 			Promise.all([
@@ -967,7 +978,11 @@
 					{/if}
 				{/if}
 			{/if}
-			{#if action === 'upload' || action === 'discover' || (action === 'create' && backupConfiguration === 'custom' && destination !== 'local')}
+			{#if
+				action === 'upload' ||
+				action === 'discover' ||
+				(action === 'create' && backupConfiguration === 'custom' && destination !== 'local')
+			}
 				<SelectWithLabel
 					id="manual-system-backup-s3"
 					value={s3DestinationId}
@@ -1012,13 +1027,20 @@
 					value={recoveryKey}
 					onChange={(value) => (recoveryKey = value)}
 					label={m.system_backups_recovery_key()}
-					description={policyCollection.recoveryKeyStored
-						? m.system_backups_recovery_key_saved_description()
-						: m.system_backups_recovery_key_enter_description()}
+					description={
+						policyCollection.recoveryKeyStored
+							? m.system_backups_recovery_key_saved_description()
+							: m.system_backups_recovery_key_enter_description()
+					}
 					type="password"
 					autocomplete="current-password"
 				/>
-			{:else if action !== 'delete' && !selectedRemote && !(action === 'create' && backupType === 'volume') && !policyCollection.recoveryKeyStored}
+			{:else if
+				action !== 'delete' &&
+				!selectedRemote &&
+				!(action === 'create' && backupType === 'volume') &&
+				!policyCollection.recoveryKeyStored
+			}
 				<div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
 					<p class="text-sm text-muted-foreground">{m.system_backups_recovery_key_needed()}</p>
 					<ArcaneButton
@@ -1072,9 +1094,11 @@
 							value={restoreFilesRecoveryKey}
 							onChange={updateRestoreFilesRecoveryKey}
 							label={m.system_backups_recovery_key()}
-							description={policyCollection.recoveryKeyStored
-								? m.system_backups_recovery_key_saved_description()
-								: m.system_backups_recovery_key_enter_description()}
+							description={
+								policyCollection.recoveryKeyStored
+									? m.system_backups_recovery_key_saved_description()
+									: m.system_backups_recovery_key_enter_description()
+							}
 							type="password"
 							autocomplete="current-password"
 						/>
@@ -1115,7 +1139,9 @@
 				customLabel={m.volume_restore_files()}
 				onclick={restoreSelectedFiles}
 				loading={restoringFiles}
-				disabled={restoringFiles || !restoreFilesLoaded || (!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0)}
+				disabled={
+					restoringFiles || !restoreFilesLoaded || (!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0)
+				}
 			/>
 		{/snippet}
 	</ResponsiveDialog>
@@ -1197,7 +1223,9 @@
 								{Number(unmanagedBackupRetentionDays) > 0
 									? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
 									: m.unmanaged_backup_retention_disabled_summary()}
-								<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">{m.common_edit()}</a>
+								<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">
+									{m.common_edit()}
+								</a>
 							</p>
 						{/if}
 					</div>

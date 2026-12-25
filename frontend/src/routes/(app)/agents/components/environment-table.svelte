@@ -131,7 +131,7 @@
 			title: m.common_delete_title({ resource: m.resource_environment() }),
 			message: m.environments_delete_message({ name: hostname }),
 			confirm: {
-				label: m.common_remove(),
+				label: m.common_delete(),
 				destructive: true,
 				action: async () => {
 					isLoading.removing = true;
@@ -142,7 +142,9 @@
 						setLoadingState: () => {},
 						onSuccess: async () => {
 							toast.success(m.common_delete_success({ resource: `${m.resource_environment()} "${hostname}"` }));
-							await environmentStore.initialize(environmentStore.available.filter((environment) => environment.id !== id));
+							await environmentStore.initialize(
+								environmentStore.available.filter((environment) => environment.id !== id)
+							);
 							await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 						}
 					});
@@ -220,8 +222,22 @@
 			cell: TemperatureCell
 		},
 		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: CPUCell },
-		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: MemoryCell },
-		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: DiskCell },
+		{
+			id: 'memory',
+			title: m.memory_usage(),
+			accessorFn: (row) => row,
+			align: 'center',
+			card: 'meter',
+			cell: MemoryCell
+		},
+		{
+			id: 'disk',
+			title: m.dashboard_meter_disk(),
+			accessorFn: (row) => row,
+			align: 'center',
+			card: 'meter',
+			cell: DiskCell
+		},
 		{
 			accessorKey: 'status',
 			title: m.common_status(),
@@ -394,7 +410,10 @@
 	{const load5 = $derived(stats?.loadAverage5)}
 	{const load15 = $derived(stats?.loadAverage15)}
 	{#if load1 !== undefined && load5 !== undefined && load15 !== undefined}
-		<span class={['text-sm whitespace-nowrap tabular-nums', stale && 'opacity-60']} title={stale ? m.stats_stale() : undefined}>
+		<span
+			class={['text-sm whitespace-nowrap tabular-nums', stale && 'opacity-60']}
+			title={stale ? m.stats_stale() : undefined}
+		>
 			<span class="text-muted-foreground">{m.load_average_1m()}</span>
 			{load1.toFixed(2)}
 			<span class="ml-1.5 text-muted-foreground">{m.load_average_5m()}</span>
@@ -470,7 +489,9 @@
 				},
 				icon: ThermometerIcon,
 				iconVariant: 'emerald' as const,
-				show: (mobileFieldVisibility['hostStats'] ?? true) && getTemperatureMetric(liveStats.get(item.id)?.stats ?? null) !== null
+				show:
+					(mobileFieldVisibility['hostStats'] ?? true) &&
+					getTemperatureMetric(liveStats.get(item.id)?.stats ?? null) !== null
 			},
 			{
 				// A dropped stream keeps its last readings, so the label says they stopped updating.
@@ -535,7 +556,11 @@
 
 			<DropdownMenu.Separator />
 
-			<DropdownMenu.Item variant="destructive" onclick={() => handleDeleteOne(item.id, item.name)} disabled={isLoading.removing}>
+			<DropdownMenu.Item
+				variant="destructive"
+				onclick={() => handleDeleteOne(item.id, item.name)}
+				disabled={isLoading.removing}
+			>
 				<TrashIcon class="size-4" />
 				{m.common_delete()}
 			</DropdownMenu.Item>

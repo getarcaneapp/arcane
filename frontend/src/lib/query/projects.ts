@@ -21,7 +21,11 @@ const emptyStatusCounts: ProjectStatusCounts = {
 	updatesAvailable: 0
 };
 
-export function projectListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function projectListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.projects.list(scope, requestOptions),
 		queryFn: () =>
@@ -86,7 +90,11 @@ export function projectWorkspaceFolderQuery(environmentId: string, projectId: st
 	});
 }
 
-export function projectBackupListQuery(environmentId: string, projectId: string, requestOptions: SearchPaginationSortRequest) {
+export function projectBackupListQuery(
+	environmentId: string,
+	projectId: string,
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.projects.backupList(environmentId, projectId, requestOptions),
 		queryFn: async () => {

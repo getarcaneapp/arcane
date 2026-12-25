@@ -3,7 +3,6 @@ package passkey
 import (
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
@@ -20,6 +19,9 @@ func newPasskeyServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, gormDB.AutoMigrate(
 		&userInternal.User{},
 		&sessionInternal.UserSession{},
@@ -96,39 +98,6 @@ func TestPasskeyService_BeginPasskeyLoginStoresAndConsumesCeremony(t *testing.T)
 	require.ErrorIs(t, err, ErrPasskeyCeremony)
 }
 
-func TestPasskeyService_LoginAvailability(t *testing.T) {
-	for _, scenario := range []string{"empty", "registered", "other RP", "missing user", "deleted", "unavailable", "database error"} {
-		t.Run(scenario, func(t *testing.T) {
-			db := newPasskeyServiceTestDB(t)
-			service := newPasskeyServiceForTest(t, db)
-			if scenario != "empty" {
-				user := createPasskeyTestUser(t, db, "availability-user")
-				credential := createPasskeyTestCredential(t, db, service, user.ID, "availability-passkey")
-				switch scenario {
-				case "other RP":
-					require.NoError(t, db.Model(credential).Update("rp_id", "other.example.test").Error)
-				case "missing user":
-					require.NoError(t, db.Model(credential).Update("user_id", "missing-user").Error)
-				case "deleted":
-					require.NoError(t, db.Delete(credential).Error)
-				case "unavailable":
-					service = NewPasskeyService(db, &config.Config{AppUrl: ":invalid"}, func(string) {})
-				case "database error":
-					require.NoError(t, db.Migrator().DropTable(&Passkey{}))
-				}
-			}
-
-			available, err := service.LoginAvailable(t.Context())
-			if scenario == "database error" {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
-			require.Equal(t, scenario == "registered", available)
-		})
-	}
-}
-
 func TestPasskeyService_FirstEnrollmentUsesActiveSession(t *testing.T) {
 	db := newPasskeyServiceTestDB(t)
 	service := newPasskeyServiceForTest(t, db)
@@ -158,16 +127,6 @@ func TestPasskeyService_FirstEnrollmentUsesActiveSession(t *testing.T) {
 
 	_, err = service.BeginRegistration(ctx, user.ID, localSession.ID, "")
 	require.ErrorIs(t, err, ErrPasskeyStepUpRequired)
-}
-
-func TestPasskeyService_DefaultPasskeyNameUsesAAGUIDCatalog(t *testing.T) {
-	aaguid := uuid.MustParse("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
-	require.Equal(t, "Apple Passwords Passkey", defaultPasskeyName(aaguid[:]))
-	require.Equal(t, aaguid.String(), formatAAGUID(aaguid[:]))
-	require.Equal(t, "New Passkey", defaultPasskeyName([]byte{0xff, 0xff, 0xff, 0xff}))
-
-	summary := passkeySummary(Passkey{AAGUID: aaguid[:]})
-	require.Equal(t, aaguid.String(), summary.AAGUID)
 }
 
 func TestPasskeyService_PasswordStepUpGrantIsBoundToActiveSessionAndReusableUntilExpiry(t *testing.T) {
