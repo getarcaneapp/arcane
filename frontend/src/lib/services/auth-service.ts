@@ -1,3 +1,4 @@
+import { browser } from '$app/env';
 import { goto, refreshAll } from '$app/navigation';
 import type { QueryClient } from '@tanstack/svelte-query';
 
@@ -41,7 +42,7 @@ class AuthService extends BaseAPIService {
 	constructor() {
 		super();
 		BaseAPIService.setTokenRefreshHandler(() => this.refreshAccessToken());
-		if (typeof window === 'undefined') return;
+		if (!browser) return;
 		try {
 			sessionStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
 			sessionStorage.removeItem(TOKEN_EXPIRY_KEY);
@@ -64,7 +65,6 @@ class AuthService extends BaseAPIService {
 	}
 
 	private storeTokenData(expiresAt: string): void {
-		if (typeof window === 'undefined') return;
 		try {
 			localStorage.setItem(TOKEN_EXPIRY_KEY, expiresAt);
 			this.scheduleTokenRefresh(expiresAt);
@@ -74,7 +74,6 @@ class AuthService extends BaseAPIService {
 	}
 
 	private getStoredExpiry(): string | null {
-		if (typeof window === 'undefined') return null;
 		try {
 			return localStorage.getItem(TOKEN_EXPIRY_KEY);
 		} catch {
@@ -90,7 +89,6 @@ class AuthService extends BaseAPIService {
 	}
 
 	private clearTokenData(): void {
-		if (typeof window === 'undefined') return;
 		try {
 			localStorage.removeItem(TOKEN_EXPIRY_KEY);
 			this.clearRefreshTimer();
@@ -100,8 +98,6 @@ class AuthService extends BaseAPIService {
 	}
 
 	private scheduleTokenRefresh(expiresAt: string): void {
-		if (typeof window === 'undefined') return;
-
 		this.clearRefreshTimer();
 
 		const expiryTime = parseInstant(expiresAt);
@@ -172,7 +168,7 @@ class AuthService extends BaseAPIService {
 		const session = currentSessionSignal();
 		const expiryBefore = this.getStoredExpiry();
 
-		const coordinated = typeof navigator !== 'undefined' && 'locks' in navigator;
+		const coordinated = 'locks' in navigator;
 		let refreshRequest: Promise<string | null>;
 		if (coordinated) {
 			refreshRequest = navigator.locks.request(REFRESH_LOCK_NAME, () =>
