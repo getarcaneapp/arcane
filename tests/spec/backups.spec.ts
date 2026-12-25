@@ -1,6 +1,5 @@
+import { type Activity } from '../../frontend/src/lib/types/activity';
 import { expect, test, type Page, type Route } from '../fixtures/test.fixture';
-import { setCodeMirrorValue } from '../utils/playwright.util';
-import { createVolumeViaApi, removeApiResource, removeVolumeViaApi } from '../utils/fetch.util';
 import {
 	S3_ACCESS_KEY_ID,
 	S3_BUCKET,
@@ -13,8 +12,9 @@ import {
 	waitForBackup,
 	type S3Destination
 } from '../utils/backup.util';
+import { createVolumeViaApi, removeApiResource, removeVolumeViaApi } from '../utils/fetch.util';
+import { setCodeMirrorValue } from '../utils/playwright.util';
 import { openRowActionsMenu } from '../utils/table-actions.util';
-import { type Activity } from '../../frontend/src/lib/types/activity';
 
 test.describe('Workspace restore', () => {
 	const VOLUME_NAME = 'backup-picker-e2e';
@@ -41,12 +41,7 @@ test.describe('Workspace restore', () => {
 		return { success: true, data };
 	}
 
-	function browseResponse(
-		data: BackupFileEntry[],
-		totalItems = data.length,
-		start = 0,
-		limit = 20
-	) {
+	function browseResponse(data: BackupFileEntry[], totalItems = data.length, start = 0, limit = 20) {
 		return {
 			success: true,
 			data,
@@ -144,36 +139,30 @@ test.describe('Workspace restore', () => {
 				})
 			});
 		});
-		await page.route(
-			new RegExp(`/api/agents/0/volumes/${encodedVolume}/backups/policy$`),
-			async (route) => {
-				await route.fulfill({ json: response({ policies: [], s3Available: false }) });
-			}
-		);
-		await page.route(
-			new RegExp(`/api/agents/0/volumes/${encodedVolume}/backups(?:\\?.*)?$`),
-			async (route) => {
-				await route.fulfill({
-					json: {
-						success: true,
-						data: [
-							{
-								id: BACKUP_ID,
-								volumeName: VOLUME_NAME,
-								size: 1024,
-								createdAt: new Date().toISOString(),
-								status: 'succeeded',
-								trigger: 'manual',
-								destination: 'local',
-								format: 'rustic',
-								localSnapshotId: 'snapshot'
-							}
-						],
-						pagination: { currentPage: 1, totalPages: 1, totalItems: 1, itemsPerPage: 10 }
-					}
-				});
-			}
-		);
+		await page.route(new RegExp(`/api/agents/0/volumes/${encodedVolume}/backups/policy$`), async (route) => {
+			await route.fulfill({ json: response({ policies: [], s3Available: false }) });
+		});
+		await page.route(new RegExp(`/api/agents/0/volumes/${encodedVolume}/backups(?:\\?.*)?$`), async (route) => {
+			await route.fulfill({
+				json: {
+					success: true,
+					data: [
+						{
+							id: BACKUP_ID,
+							volumeName: VOLUME_NAME,
+							size: 1024,
+							createdAt: new Date().toISOString(),
+							status: 'succeeded',
+							trigger: 'manual',
+							destination: 'local',
+							format: 'rustic',
+							localSnapshotId: 'snapshot'
+						}
+					],
+					pagination: { currentPage: 1, totalPages: 1, totalItems: 1, itemsPerPage: 10 }
+				}
+			});
+		});
 		await page.route(
 			new RegExp(`/api/agents/0/volumes/backups/${BACKUP_ID}/files/browse(?:\\?.*)?$`),
 			async (route) => {
@@ -206,50 +195,42 @@ test.describe('Workspace restore', () => {
 
 	async function mockVolumeWorkspaceRestore(page: Page, state: VolumeWorkspaceRestoreState) {
 		const encodedVolume = encodeURIComponent(VOLUME_NAME);
+		await page.route(new RegExp(`/api/agents/0/volumes/${encodedVolume}/workspace(?:\\?.*)?$`), async (route) => {
+			state.workspaceRequests += 1;
+			await route.fulfill({
+				json: response({
+					files: [
+						{
+							path: '/workspace.txt',
+							relativePath: 'workspace.txt',
+							name: 'workspace.txt',
+							isDirectory: false,
+							size: state.content.length,
+							mode: '-rw-r--r--',
+							isSymlink: false,
+							editable: true
+						}
+					],
+					fileTreeTruncated: false
+				})
+			});
+		});
+		await page.route(new RegExp(`/api/agents/0/volumes/${encodedVolume}/workspace/file(?:\\?.*)?$`), async (route) => {
+			state.fileRequests += 1;
+			await route.fulfill({
+				json: response({
+					path: '/workspace.txt',
+					relativePath: 'workspace.txt',
+					name: 'workspace.txt',
+					size: state.content.length,
+					mimeType: 'text/plain',
+					content: state.content,
+					editable: true
+				})
+			});
+		});
 		await page.route(
-			new RegExp(`/api/agents/0/volumes/${encodedVolume}/workspace(?:\\?.*)?$`),
-			async (route) => {
-				state.workspaceRequests += 1;
-				await route.fulfill({
-					json: response({
-						files: [
-							{
-								path: '/workspace.txt',
-								relativePath: 'workspace.txt',
-								name: 'workspace.txt',
-								isDirectory: false,
-								size: state.content.length,
-								mode: '-rw-r--r--',
-								isSymlink: false,
-								editable: true
-							}
-						],
-						fileTreeTruncated: false
-					})
-				});
-			}
-		);
-		await page.route(
-			new RegExp(`/api/agents/0/volumes/${encodedVolume}/workspace/file(?:\\?.*)?$`),
-			async (route) => {
-				state.fileRequests += 1;
-				await route.fulfill({
-					json: response({
-						path: '/workspace.txt',
-						relativePath: 'workspace.txt',
-						name: 'workspace.txt',
-						size: state.content.length,
-						mimeType: 'text/plain',
-						content: state.content,
-						editable: true
-					})
-				});
-			}
-		);
-		await page.route(
-			new RegExp(
-				`/api/agents/0/volumes/${encodedVolume}/backups/${BACKUP_ID}\\?action=restorefiles$`
-			),
+			new RegExp(`/api/agents/0/volumes/${encodedVolume}/backups/${BACKUP_ID}\\?action=restorefiles$`),
 			async (route) => {
 				state.restoreBodies.push(route.request().postDataJSON() as Record<string, unknown>);
 				if (state.failRestore) {
@@ -309,29 +290,26 @@ test.describe('Workspace restore', () => {
 		await page.route(/\/api\/agents\/0\/projects\/tags$/, async (route) => {
 			await route.fulfill({ json: response([]) });
 		});
-		await page.route(
-			new RegExp(`/api/agents/0/projects/${encodedProject}/workspace(?:\\?.*)?$`),
-			async (route) => {
-				const state = workspaceState();
-				await route.fulfill({
-					json: response({
-						files: [
-							{
-								path: `/projects/${PROJECT_ID}/workspace.txt`,
-								relativePath: 'workspace.txt',
-								name: 'workspace.txt',
-								isDirectory: false,
-								size: state.content.length,
-								mode: '-rw-r--r--',
-								isSymlink: false,
-								editable: true
-							}
-						],
-						fileTreeTruncated: false
-					})
-				});
-			}
-		);
+		await page.route(new RegExp(`/api/agents/0/projects/${encodedProject}/workspace(?:\\?.*)?$`), async (route) => {
+			const state = workspaceState();
+			await route.fulfill({
+				json: response({
+					files: [
+						{
+							path: `/projects/${PROJECT_ID}/workspace.txt`,
+							relativePath: 'workspace.txt',
+							name: 'workspace.txt',
+							isDirectory: false,
+							size: state.content.length,
+							mode: '-rw-r--r--',
+							isSymlink: false,
+							editable: true
+						}
+					],
+					fileTreeTruncated: false
+				})
+			});
+		});
 		await page.route(
 			new RegExp(`/api/agents/0/projects/${encodedProject}/workspace/file(?:\\?.*)?$`),
 			async (route) => {
@@ -421,28 +399,22 @@ test.describe('Workspace restore', () => {
 		await page.route(/\/api\/backups\/policies$/, async (route) => {
 			await route.fulfill({ json: response({ policies: [], recoveryKeyStored: true }) });
 		});
-		await page.route(
-			new RegExp(`/api/agents/0/backups/${SYSTEM_BACKUP_ID}/files/browse(?:\\?.*)?$`),
-			async (route) => {
-				const url = new URL(route.request().url());
-				await browse(
-					{
-						path: url.searchParams.get('path') ?? '',
-						search: url.searchParams.get('search') ?? '',
-						start: Number(url.searchParams.get('start') ?? 0),
-						limit: url.searchParams.get('limit')
-					},
-					route.request().postDataJSON() as Record<string, unknown>,
-					route
-				);
-			}
-		);
-		await page.route(
-			new RegExp(`/api/agents/0/backups/${SYSTEM_BACKUP_ID}\\?action=restorefiles$`),
-			async (route) => {
-				await restore(route.request().postDataJSON() as Record<string, unknown>, route);
-			}
-		);
+		await page.route(new RegExp(`/api/agents/0/backups/${SYSTEM_BACKUP_ID}/files/browse(?:\\?.*)?$`), async (route) => {
+			const url = new URL(route.request().url());
+			await browse(
+				{
+					path: url.searchParams.get('path') ?? '',
+					search: url.searchParams.get('search') ?? '',
+					start: Number(url.searchParams.get('start') ?? 0),
+					limit: url.searchParams.get('limit')
+				},
+				route.request().postDataJSON() as Record<string, unknown>,
+				route
+			);
+		});
+		await page.route(new RegExp(`/api/agents/0/backups/${SYSTEM_BACKUP_ID}\\?action=restorefiles$`), async (route) => {
+			await restore(route.request().postDataJSON() as Record<string, unknown>, route);
+		});
 		if (!openPage) return;
 
 		await page.goto('/system/backups');
@@ -495,9 +467,7 @@ test.describe('Workspace restore', () => {
 
 			await mockVolumeBackupPage(page, async (_request, route) => {
 				await route.fulfill({
-					json: browseResponse([
-						{ path: 'workspace.txt', name: 'workspace.txt', isDirectory: false }
-					])
+					json: browseResponse([{ path: 'workspace.txt', name: 'workspace.txt', isDirectory: false }])
 				});
 			});
 
@@ -538,9 +508,7 @@ test.describe('Workspace restore', () => {
 			await mockVolumeWorkspaceRestore(page, state);
 			await mockVolumeBackupPage(page, async (_request, route) => {
 				await route.fulfill({
-					json: browseResponse([
-						{ path: 'workspace.txt', name: 'workspace.txt', isDirectory: false }
-					])
+					json: browseResponse([{ path: 'workspace.txt', name: 'workspace.txt', isDirectory: false }])
 				});
 			});
 
@@ -551,9 +519,7 @@ test.describe('Workspace restore', () => {
 
 			await openVolumeRestoreFilesDialog(page);
 			let restoreDialog = await selectVolumeRestoreFile(page);
-			await expect(restoreDialog).toContainText(
-				'discard all unsaved text and staged file operations'
-			);
+			await expect(restoreDialog).toContainText('discard all unsaved text and staged file operations');
 			await restoreDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await expect(restoreDialog).not.toBeVisible();
 			expect(state.restoreBodies).toHaveLength(0);
@@ -565,9 +531,7 @@ test.describe('Workspace restore', () => {
 			state.failRestore = true;
 			await openVolumeRestoreFilesDialog(page);
 			restoreDialog = await selectVolumeRestoreFile(page);
-			await expect(restoreDialog).toContainText(
-				'discard all unsaved text and staged file operations'
-			);
+			await expect(restoreDialog).toContainText('discard all unsaved text and staged file operations');
 			await restoreDialog.getByRole('button', { name: 'Restore files' }).click();
 			await expect.poll(() => state.restoreBodies.length).toBe(1);
 			await restoreDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -580,9 +544,7 @@ test.describe('Workspace restore', () => {
 			state.failRestore = false;
 			await openVolumeRestoreFilesDialog(page);
 			restoreDialog = await selectVolumeRestoreFile(page);
-			await expect(restoreDialog).toContainText(
-				'discard all unsaved text and staged file operations'
-			);
+			await expect(restoreDialog).toContainText('discard all unsaved text and staged file operations');
 			await restoreDialog.getByRole('button', { name: 'Restore files' }).click();
 			await expect.poll(() => state.restoreBodies.length).toBe(2);
 			await expect(restoreDialog).not.toBeVisible();
@@ -605,9 +567,7 @@ test.describe('Workspace restore', () => {
 			await mockVolumeWorkspaceRestore(page, state);
 			await mockVolumeBackupPage(page, async (_request, route) => {
 				await route.fulfill({
-					json: browseResponse([
-						{ path: 'workspace.txt', name: 'workspace.txt', isDirectory: false }
-					])
+					json: browseResponse([{ path: 'workspace.txt', name: 'workspace.txt', isDirectory: false }])
 				});
 			});
 
@@ -620,9 +580,7 @@ test.describe('Workspace restore', () => {
 			await menu.getByRole('menuitem', { name: 'Restore', exact: true }).click();
 
 			const confirmDialog = page.getByRole('dialog', { name: 'Restore Volume' });
-			await expect(confirmDialog).toContainText(
-				'discard all unsaved text and staged file operations'
-			);
+			await expect(confirmDialog).toContainText('discard all unsaved text and staged file operations');
 			await confirmDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await expect(confirmDialog).not.toBeVisible();
 			expect(state.fullRestoreRequests).toBe(0);
@@ -670,10 +628,7 @@ test.describe('Workspace restore', () => {
 			await openSystemRestoreDialog(page);
 
 			const dialog = page.getByRole('dialog', { name: 'Restore files' });
-			await dialog
-				.locator(`[data-path="${PROJECT_ID}/workspace.txt"]`)
-				.getByRole('checkbox')
-				.click();
+			await dialog.locator(`[data-path="${PROJECT_ID}/workspace.txt"]`).getByRole('checkbox').click();
 			await dialog.getByRole('button', { name: 'Restore files' }).click();
 			await expect.poll(() => restoreBodies.length).toBe(1);
 
@@ -696,9 +651,7 @@ test.describe('Workspace restore', () => {
 				requests.push(request);
 				if (request.path === 'folder/nested') {
 					await route.fulfill({
-						json: browseResponse([
-							{ path: 'folder/nested/grandchild.txt', name: 'grandchild.txt', isDirectory: false }
-						])
+						json: browseResponse([{ path: 'folder/nested/grandchild.txt', name: 'grandchild.txt', isDirectory: false }])
 					});
 					return;
 				}
@@ -718,11 +671,7 @@ test.describe('Workspace restore', () => {
 						return;
 					}
 					await route.fulfill({
-						json: browseResponse(
-							[{ path: 'last.txt', name: 'last.txt', isDirectory: false }],
-							21,
-							20
-						)
+						json: browseResponse([{ path: 'last.txt', name: 'last.txt', isDirectory: false }], 21, 20)
 					});
 					return;
 				}
@@ -735,21 +684,11 @@ test.describe('Workspace restore', () => {
 			await expect(tree.locator('[data-path="folder"]')).toBeVisible();
 			expect(await tree.locator('[data-path]').count()).toBeLessThan(40);
 
-			await tree
-				.locator('[data-path="folder"]')
-				.getByRole('button', { name: 'Expand folder' })
-				.click();
-			await expect
-				.poll(() => requests.filter((request) => request.path === 'folder').length)
-				.toBe(1);
+			await tree.locator('[data-path="folder"]').getByRole('button', { name: 'Expand folder' }).click();
+			await expect.poll(() => requests.filter((request) => request.path === 'folder').length).toBe(1);
 			await expect(tree.locator('[data-path="folder/child.txt"]')).toBeVisible();
-			await tree
-				.locator('[data-path="folder/nested"]')
-				.getByRole('button', { name: 'Expand nested' })
-				.click();
-			await expect
-				.poll(() => requests.filter((request) => request.path === 'folder/nested').length)
-				.toBe(1);
+			await tree.locator('[data-path="folder/nested"]').getByRole('button', { name: 'Expand nested' }).click();
+			await expect.poll(() => requests.filter((request) => request.path === 'folder/nested').length).toBe(1);
 			await expect(tree.locator('[data-path="folder/nested/grandchild.txt"]')).toBeVisible();
 
 			await tree.evaluate((element) => {
@@ -778,9 +717,7 @@ test.describe('Workspace restore', () => {
 		}) => {
 			const restoreBodies: Array<Record<string, unknown>> = [];
 			await page.route(
-				new RegExp(
-					`/api/agents/0/volumes/${VOLUME_NAME}/backups/${BACKUP_ID}\\?action=restorefiles$`
-				),
+				new RegExp(`/api/agents/0/volumes/${VOLUME_NAME}/backups/${BACKUP_ID}\\?action=restorefiles$`),
 				async (route) => {
 					restoreBodies.push(route.request().postDataJSON() as Record<string, unknown>);
 					await route.fulfill({ json: response({ message: 'restored' }) });
@@ -870,9 +807,7 @@ test.describe('Workspace restore', () => {
 			await expect.poll(() => tree.locator('[data-path]').count()).toBeLessThan(40);
 		});
 
-		test('uses the same provider selection contract in the system backup dialog', async ({
-			page
-		}) => {
+		test('uses the same provider selection contract in the system backup dialog', async ({ page }) => {
 			const browseRequests: BrowseRequest[] = [];
 			const browseBodies: Array<Record<string, unknown>> = [];
 			const restoreBodies: Array<Record<string, unknown>> = [];
@@ -911,21 +846,16 @@ test.describe('S3 storage', () => {
 		content: string,
 		operation: 'create_file' | 'update_file' = 'create_file'
 	) {
-		const response = await page.request.patch(
-			`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/workspace`,
-			{
-				multipart: {
-					manifest: JSON.stringify({
-						fileChanges: [{ operation, relativePath: fileName, uploadIndex: 0 }]
-					}),
-					files: { name: fileName, mimeType: 'text/plain', buffer: Buffer.from(content) }
-				}
+		const response = await page.request.patch(`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/workspace`, {
+			multipart: {
+				manifest: JSON.stringify({
+					fileChanges: [{ operation, relativePath: fileName, uploadIndex: 0 }]
+				}),
+				files: { name: fileName, mimeType: 'text/plain', buffer: Buffer.from(content) }
 			}
-		);
+		});
 		if (!response.ok()) {
-			throw new Error(
-				`Failed to upload ${fileName}: ${response.status()} ${await response.text()}`
-			);
+			throw new Error(`Failed to upload ${fileName}: ${response.status()} ${await response.text()}`);
 		}
 	}
 
@@ -969,12 +899,8 @@ test.describe('S3 storage', () => {
 					if (await sslSwitch.isChecked()) await sslSwitch.click();
 
 					await dialog.getByRole('button', { name: 'Test Connection', exact: true }).click();
-					await expect(
-						page.getByText(`Connection to ${name} succeeded`, { exact: true })
-					).toBeVisible();
-					await expect(
-						page.getByText('Connection verified. You can now save this destination.')
-					).toBeVisible();
+					await expect(page.getByText(`Connection to ${name} succeeded`, { exact: true })).toBeVisible();
+					await expect(page.getByText('Connection verified. You can now save this destination.')).toBeVisible();
 					await dialog.getByRole('button', { name: 'Add S3 destination', exact: true }).click();
 
 					await expect(page.getByText(`Created ${name}`, { exact: true })).toBeVisible();
@@ -989,9 +915,7 @@ test.describe('S3 storage', () => {
 
 					let menu = await openRowActionsMenu(page, destinationRow);
 					await menu.getByRole('menuitem', { name: 'Test Connection', exact: true }).click();
-					await expect(
-						page.getByText(`Connection to ${name} succeeded`, { exact: true }).last()
-					).toBeVisible();
+					await expect(page.getByText(`Connection to ${name} succeeded`, { exact: true }).last()).toBeVisible();
 
 					menu = await openRowActionsMenu(page, destinationRow);
 					await menu.getByRole('menuitem', { name: 'Edit', exact: true }).click();
@@ -1000,9 +924,7 @@ test.describe('S3 storage', () => {
 					await dialog.getByLabel('Name', { exact: true }).fill(updatedName);
 					await dialog.getByLabel('Path prefix', { exact: true }).fill(`e2e/ui/${suffix}/updated`);
 					await dialog.getByRole('button', { name: 'Test Connection', exact: true }).click();
-					await expect(
-						page.getByText(`Connection to ${updatedName} succeeded`, { exact: true })
-					).toBeVisible();
+					await expect(page.getByText(`Connection to ${updatedName} succeeded`, { exact: true })).toBeVisible();
 					await dialog.getByRole('button', { name: 'Save Changes', exact: true }).click();
 
 					await expect(page.getByText(`Updated ${updatedName}`, { exact: true })).toBeVisible();
@@ -1019,9 +941,7 @@ test.describe('S3 storage', () => {
 					menu = await openRowActionsMenu(page, destinationRow);
 					await menu.getByRole('menuitem', { name: 'Delete', exact: true }).click();
 					const confirmDialog = page.getByRole('dialog', { name: `Delete ${updatedName}` });
-					await expect(
-						confirmDialog.getByRole('heading', { name: `Delete ${updatedName}` })
-					).toBeVisible();
+					await expect(confirmDialog.getByRole('heading', { name: `Delete ${updatedName}` })).toBeVisible();
 					const deleteResponsePromise = page.waitForResponse(
 						(response) =>
 							response.request().method() === 'DELETE' &&
@@ -1063,50 +983,46 @@ test.describe('S3 storage', () => {
 			}
 		});
 
-		test(
-			'blocks deleting a destination a backup still references',
-			{ timeout: 300000 },
-			async ({ page }) => {
-				const volumeName = `e2e-s3-inuse-${Date.now()}`;
-				const destination = await createDestinationViaApi(page);
-				let backupId: string | undefined;
+		test('blocks deleting a destination a backup still references', { timeout: 300000 }, async ({ page }) => {
+			const volumeName = `e2e-s3-inuse-${Date.now()}`;
+			const destination = await createDestinationViaApi(page);
+			let backupId: string | undefined;
 
-				try {
-					await createVolumeViaApi(page, volumeName);
-					await writeVolumeFile(page, volumeName, 'payload.txt', 'in-use');
+			try {
+				await createVolumeViaApi(page, volumeName);
+				await writeVolumeFile(page, volumeName, 'payload.txt', 'in-use');
 
-					const created = await createBackupViaApi(page, volumeName, {
-						destination: 's3',
-						s3DestinationId: destination.id
-					});
-					backupId = created.id;
-					await waitForBackup(page, volumeName, created.id);
+				const created = await createBackupViaApi(page, volumeName, {
+					destination: 's3',
+					s3DestinationId: destination.id
+				});
+				backupId = created.id;
+				await waitForBackup(page, volumeName, created.id);
 
-					const blocked = await page.request.delete(`/api/backups/s3/${destination.id}`);
-					expect(blocked.status()).toBe(409);
+				const blocked = await page.request.delete(`/api/backups/s3/${destination.id}`);
+				expect(blocked.status()).toBe(409);
 
-					const removed = await page.request.delete(`/api/agents/0/volumes/backups/${created.id}`);
-					expect(removed.ok(), await removed.text()).toBe(true);
-					backupId = undefined;
+				const removed = await page.request.delete(`/api/agents/0/volumes/backups/${created.id}`);
+				expect(removed.ok(), await removed.text()).toBe(true);
+				backupId = undefined;
 
-					const remoteEnvironments = await countRemoteEnvironments(page);
-					const allowed = await page.request.delete(`/api/backups/s3/${destination.id}`);
-					if (remoteEnvironments === 0) {
-						expect(allowed.status(), await allowed.text()).toBe(200);
-					} else {
-						// A registered environment that cannot be checked keeps the
-						// destination, so the local reference is no longer the blocker.
-						expect([200, 409]).toContain(allowed.status());
-					}
-				} finally {
-					if (backupId) {
-						await removeApiResource(page, `/api/agents/0/volumes/backups/${backupId}`);
-					}
-					await removeVolumeViaApi(page, volumeName);
-					await deleteDestinationViaApi(page, destination.id);
+				const remoteEnvironments = await countRemoteEnvironments(page);
+				const allowed = await page.request.delete(`/api/backups/s3/${destination.id}`);
+				if (remoteEnvironments === 0) {
+					expect(allowed.status(), await allowed.text()).toBe(200);
+				} else {
+					// A registered environment that cannot be checked keeps the
+					// destination, so the local reference is no longer the blocker.
+					expect([200, 409]).toContain(allowed.status());
 				}
+			} finally {
+				if (backupId) {
+					await removeApiResource(page, `/api/agents/0/volumes/backups/${backupId}`);
+				}
+				await removeVolumeViaApi(page, volumeName);
+				await deleteDestinationViaApi(page, destination.id);
 			}
-		);
+		});
 	});
 });
 
@@ -1247,10 +1163,7 @@ test.describe('System and volume restore', () => {
 		});
 		await page.route(/\/api\/(?:agents\/[^/]+\/)?backups\/history(?:\?.*)?$/, (route) => {
 			const type = new URL(route.request().url()).searchParams.get('type');
-			const rows =
-				type === 'system' || type === 'volume'
-					? history.filter((row) => row.type === type)
-					: history;
+			const rows = type === 'system' || type === 'volume' ? history.filter((row) => row.type === type) : history;
 			return route.fulfill({ json: paginated(rows) });
 		});
 		let resolveCompleted: (activity: Activity) => void = () => undefined;
@@ -1373,9 +1286,7 @@ test.describe('System and volume restore', () => {
 			await expect(backupItem).toBeEnabled({ timeout: 15000 });
 			await page.keyboard.press('Escape');
 			await page.getByRole('tab', { name: 'Backups' }).click();
-			await expect(
-				page.getByRole('table').getByText('completed-batch-volume', { exact: true })
-			).toBeVisible();
+			await expect(page.getByRole('table').getByText('completed-batch-volume', { exact: true })).toBeVisible();
 			expect(mock.runRequests()).toContainEqual({ policyId: 'volume-nightly' });
 
 			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
@@ -1385,11 +1296,7 @@ test.describe('System and volume restore', () => {
 			await page.getByRole('option', { name: 'Volume' }).click();
 			await customBackup.getByLabel('Volume selection').click();
 			await page.getByRole('option', { name: 'Allowlist' }).click();
-			await customBackup
-				.locator('label')
-				.filter({ hasText: liveName })
-				.getByRole('checkbox')
-				.click();
+			await customBackup.locator('label').filter({ hasText: liveName }).getByRole('checkbox').click();
 			await customBackup.getByRole('button', { name: 'Create Backup' }).click();
 			await expect(customBackup).toBeHidden();
 			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
@@ -1434,9 +1341,7 @@ test.describe('System and volume restore', () => {
 				const row = page.getByRole('row').filter({ hasText: volumeName });
 				const menu = await openRowActionsMenu(page, row);
 				await menu.getByRole('menuitem', { name: 'Open volume backups' }).click();
-				await expect(page).toHaveURL(
-					new RegExp(`/volumes/${encodeURIComponent(volumeName)}\\?tab=backups`)
-				);
+				await expect(page).toHaveURL(new RegExp(`/volumes/${encodeURIComponent(volumeName)}\\?tab=backups`));
 			} finally {
 				await removeVolumeViaApi(page, volumeName);
 			}

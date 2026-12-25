@@ -1,8 +1,9 @@
-import { setCodeMirrorValue, waitForDialogReady } from '../utils/playwright.util';
+import { expect as vitestExpect } from 'vite-plus/test';
+
 import { expect, test, type Page } from '../fixtures/test.fixture';
 import { removeApiResource, readApiData } from '../utils/fetch.util';
+import { setCodeMirrorValue, waitForDialogReady } from '../utils/playwright.util';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
-import { expect as vitestExpect } from 'vite-plus/test';
 
 test.describe('Templates', () => {
 	type GlobalVariable = {
@@ -37,10 +38,7 @@ test.describe('Templates', () => {
 	};
 
 	async function listVariables(page: Page): Promise<GlobalVariable[]> {
-		return readApiData<GlobalVariable[]>(
-			await page.request.get('/api/variables'),
-			'List global variables'
-		);
+		return readApiData<GlobalVariable[]>(await page.request.get('/api/variables'), 'List global variables');
 	}
 
 	function variableRow(page: Page, key: string) {
@@ -66,15 +64,10 @@ test.describe('Templates', () => {
 		if (isSecret) await dialog.locator('#variable-secret').click();
 
 		const responsePromise = page.waitForResponse(
-			(response) =>
-				response.request().method() === 'POST' &&
-				new URL(response.url()).pathname === '/api/variables'
+			(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/variables'
 		);
 		await dialog.getByRole('button', { name: 'Add Variable', exact: true }).click();
-		const result = await readApiData<VariableMutation>(
-			await responsePromise,
-			`Create global variable ${key}`
-		);
+		const result = await readApiData<VariableMutation>(await responsePromise, `Create global variable ${key}`);
 		expect(result.variable).toBeDefined();
 		await expect(dialog).toBeHidden();
 		return result.variable!;
@@ -115,11 +108,7 @@ test.describe('Templates', () => {
 				'    command:',
 				'      - sh',
 				'      - -c',
-				'      - test "$' +
-					publicKey +
-					'" = "' +
-					publicValue +
-					'" || exit 1; trap exit TERM; sleep 3600 & wait',
+				'      - test "$' + publicKey + '" = "' + publicValue + '" || exit 1; trap exit TERM; sleep 3600 & wait',
 				'    stop_grace_period: 1s',
 				'    environment:',
 				`      ${publicKey}: \${${publicKey}}`,
@@ -151,9 +140,7 @@ test.describe('Templates', () => {
 					.getByLabel('Paste .env content', { exact: true })
 					.fill(`${bulkKeyOne}=first\n${bulkKeyTwo}=second`);
 				await bulkDialog.getByRole('radio', { name: /Specific Agents/ }).click();
-				const environmentOption = bulkDialog
-					.locator('label')
-					.filter({ hasText: localEnvironment.name });
+				const environmentOption = bulkDialog.locator('label').filter({ hasText: localEnvironment.name });
 				await environmentOption.getByRole('switch').click();
 				await bulkDialog.getByRole('button', { name: 'Add Variable', exact: true }).click();
 				await expect(bulkDialog).toBeHidden();
@@ -204,9 +191,7 @@ test.describe('Templates', () => {
 					Array<{ environmentId: string; status: 'synced' | 'pending' | 'error'; error?: string }>
 				>(await page.request.post('/api/variables/sync'), 'Synchronize global variables');
 				expect(syncResults).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({ environmentId: '0', status: 'synced' })
-					])
+					expect.arrayContaining([expect.objectContaining({ environmentId: '0', status: 'synced' })])
 				);
 
 				await page.goto('/projects/templates/create');
@@ -216,18 +201,14 @@ test.describe('Templates', () => {
 					.filter({ visible: true });
 				await templateNameInput.fill(templateName);
 				await templateNameInput.press('Enter');
-				await page
-					.getByLabel('Description', { exact: true })
-					.fill('Created by the customization browser journey');
+				await page.getByLabel('Description', { exact: true }).fill('Created by the customization browser journey');
 
 				const editors = page.locator('.cm-editor').filter({ visible: true });
 				const composeEditor = editors.first();
 				const envEditor = editors.nth(1);
 				await setCodeMirrorValue(composeEditor, 'services:\n  broken: [\n');
 				await setCodeMirrorValue(envEditor, 'NOT VALID ENV');
-				await expect(
-					page.getByRole('button', { name: 'Create Template', exact: true })
-				).toBeDisabled();
+				await expect(page.getByRole('button', { name: 'Create Template', exact: true })).toBeDisabled();
 
 				await setCodeMirrorValue(composeEditor, composeContent);
 				await setCodeMirrorValue(envEditor, 'TEMPLATE_LOCAL=value\n');
@@ -237,9 +218,7 @@ test.describe('Templates', () => {
 				});
 				await expect(createTemplateButton).toBeEnabled({ timeout: 20_000 });
 				const templateCreateResponsePromise = page.waitForResponse(
-					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/templates'
+					(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/templates'
 				);
 				await createTemplateButton.click();
 				const template = await readApiData<Template>(
@@ -255,9 +234,7 @@ test.describe('Templates', () => {
 					.filter({ visible: true });
 				await editTemplateNameInput.fill(updatedTemplateName);
 				await editTemplateNameInput.press('Enter');
-				await page
-					.getByLabel('Description', { exact: true })
-					.fill('Updated customization template');
+				await page.getByLabel('Description', { exact: true }).fill('Updated customization template');
 				const templateUpdateResponsePromise = page.waitForResponse(
 					(response) =>
 						response.request().method() === 'PATCH' &&
@@ -284,14 +261,10 @@ test.describe('Templates', () => {
 					exact: true
 				});
 				await projectNameButton.click();
-				const projectNameInput = page
-					.getByPlaceholder('My New Project', { exact: true })
-					.filter({ visible: true });
+				const projectNameInput = page.getByPlaceholder('My New Project', { exact: true }).filter({ visible: true });
 				await projectNameInput.fill(projectName);
 				await projectNameInput.press('Enter');
-				await expect(page.locator('.cm-editor').filter({ visible: true }).first()).toContainText(
-					publicKey
-				);
+				await expect(page.locator('.cm-editor').filter({ visible: true }).first()).toContainText(publicKey);
 
 				const createProjectButton = page
 					.getByRole('button', { name: 'Create Project', exact: true })
@@ -299,8 +272,7 @@ test.describe('Templates', () => {
 				await expect(createProjectButton).toBeEnabled({ timeout: 20_000 });
 				const projectCreateResponsePromise = page.waitForResponse(
 					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/agents/0/projects'
+						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/agents/0/projects'
 				);
 				await createProjectButton.click();
 				const project = await readApiData<Project>(
@@ -317,15 +289,9 @@ test.describe('Templates', () => {
 						new URL(response.url()).searchParams.get('action') === 'up',
 					{ timeout: 30_000 }
 				);
-				await page
-					.getByRole('button', { name: 'Up', exact: true })
-					.filter({ visible: true })
-					.first()
-					.click();
+				await page.getByRole('button', { name: 'Up', exact: true }).filter({ visible: true }).first().click();
 				expect((await deployResponsePromise).ok()).toBe(true);
-				await expect
-					.poll(async () => (await getProject(page, project.id)).status, { timeout: 60_000 })
-					.toBe('running');
+				await expect.poll(async () => (await getProject(page, project.id)).status, { timeout: 60_000 }).toBe('running');
 
 				let containerId = '';
 				await expect
@@ -336,8 +302,7 @@ test.describe('Templates', () => {
 								`Get runtime services for ${project.id}`
 							);
 							containerId =
-								runtime.runtimeServices?.find((service) => service.containerName === containerName)
-									?.containerId ?? '';
+								runtime.runtimeServices?.find((service) => service.containerName === containerName)?.containerId ?? '';
 							return containerId;
 						},
 						{ timeout: 30_000 }
@@ -362,10 +327,7 @@ test.describe('Templates', () => {
 						response.request().method() === 'DELETE' &&
 						new URL(response.url()).pathname === `/api/templates/${template.id}`
 				);
-				await page
-					.getByRole('dialog')
-					.getByRole('button', { name: 'Delete Template', exact: true })
-					.click();
+				await page.getByRole('dialog').getByRole('button', { name: 'Delete Template', exact: true }).click();
 				expect((await templateDeleteResponsePromise).ok()).toBe(true);
 				await expect(page).toHaveURL((url) => url.pathname === '/projects/templates');
 				templateId = null;
@@ -479,9 +441,7 @@ test.describe('Registries', () => {
 		});
 
 		test('should display title and refresh', async ({ page }) => {
-			await expect(
-				page.getByRole('heading', { name: 'Registries', exact: true, level: 1 })
-			).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Registries', exact: true, level: 1 })).toBeVisible();
 
 			await page.getByRole('button', { name: 'Refresh' }).click();
 			await expect(
@@ -505,9 +465,7 @@ test.describe('Registries', () => {
 			await expect(dialog).toBeHidden();
 		});
 
-		test('should display registry pull limit usage when headers are available', async ({
-			page
-		}) => {
+		test('should display registry pull limit usage when headers are available', async ({ page }) => {
 			await mockRegistryList(page);
 			await mockRegistryPullUsage(page, { remaining: 76, limit: 100, observedPulls: 4 });
 			await page.goto(route);
@@ -518,9 +476,7 @@ test.describe('Registries', () => {
 			await expect(table.getByText('76/100')).toBeVisible();
 		});
 
-		test('should display observed pull count when registry limit headers are unavailable', async ({
-			page
-		}) => {
+		test('should display observed pull count when registry limit headers are unavailable', async ({ page }) => {
 			await mockRegistryList(page);
 			await mockRegistryPullUsage(page, { observedPulls: 4 });
 			await page.goto(route);
@@ -549,9 +505,7 @@ test.describe('Registries', () => {
 			await desc.fill('E2E test registry');
 
 			const createdPromise = page.waitForResponse(
-				(response) =>
-					response.request().method() === 'POST' &&
-					new URL(response.url()).pathname === '/api/registries'
+				(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/registries'
 			);
 			await dialog.getByRole('button', { name: 'Add Registry', exact: true }).click();
 
@@ -601,9 +555,7 @@ test.describe('Registries', () => {
 			await firstRowCheckbox.check();
 			await page.getByRole('button', { name: 'Remove Selected (1)', exact: true }).click();
 			const confirm = page.getByRole('dialog');
-			await expect(
-				confirm.getByRole('heading', { name: 'Remove 1 Registry(ies)', exact: true })
-			).toBeVisible();
+			await expect(confirm.getByRole('heading', { name: 'Remove 1 Registry(ies)', exact: true })).toBeVisible();
 			await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await expect(confirm).toBeHidden();
 		});

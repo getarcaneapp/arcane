@@ -1,7 +1,8 @@
 import { execFileSync } from 'child_process';
-import path from 'node:path';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { baseURL, captureComposeDiagnostics, composeFile } from '../utils/report';
 import globalTeardown from './global-teardown';
 
@@ -16,10 +17,7 @@ function ensureProjectsDirIsContainerWritable(projectsDir: string) {
 		fs.chmodSync(projectsDir, 0o777);
 		return;
 	} catch (error) {
-		console.warn(
-			'Projects directory is not writable by the test runner, fixing permissions:',
-			error
-		);
+		console.warn('Projects directory is not writable by the test runner, fixing permissions:', error);
 	}
 
 	execFileSync(
@@ -39,10 +37,7 @@ function ensureProjectsDirIsContainerWritable(projectsDir: string) {
 }
 
 function rusticImage() {
-	const source = fs.readFileSync(
-		path.resolve(__dirname, '../../backend/pkg/rustic/image.go'),
-		'utf8'
-	);
+	const source = fs.readFileSync(path.resolve(__dirname, '../../backend/pkg/rustic/image.go'), 'utf8');
 	const image = /DefaultImage\s*=\s*"([^"]+)"/.exec(source)?.[1];
 	if (!image) throw new Error('rustic.DefaultImage not found in backend/pkg/rustic/image.go');
 	return image;
