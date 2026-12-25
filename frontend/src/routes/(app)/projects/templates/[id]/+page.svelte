@@ -134,7 +134,6 @@
 				originalDescription = validated.description;
 				originalCompose = validated.composeContent;
 				originalEnv = validated.envContent;
-				// The schema trims the name and description, so the editors take over what was saved.
 				form.reset(validated);
 				await Promise.all([
 					queryClient.invalidateQueries({

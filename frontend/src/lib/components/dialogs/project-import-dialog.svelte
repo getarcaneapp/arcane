@@ -51,7 +51,6 @@
 	const canStart = $derived(hasPermission('projects:deploy', environmentId));
 	const name = $derived(nameOverride ?? archiveName(file?.name ?? ''));
 	const validation = $derived(importSchema.safeParse({ file, name, start: start && canStart }));
-	// The name starts out empty and is filled in from the archive, so it isn't reported missing before then.
 	const nameError = $derived(
 		file || nameOverride !== null
 			? validation.error?.issues.find((issue) => issue.path[0] === 'name')?.message

@@ -97,7 +97,6 @@
 	});
 
 	const formSchema = composeFilesSchema.extend({ name: createProjectNameSchema() });
-	// A template saved from this page only needs a name, so it can use one a project cannot.
 	const templateSchema = createComposeEditorSchema(m.templates_template_name_required());
 
 	function initialProjectName(): string {

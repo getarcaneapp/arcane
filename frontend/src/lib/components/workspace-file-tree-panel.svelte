@@ -154,7 +154,6 @@
 	let dialogSubmitting = $state(false);
 	let treeScrollElement = $state<HTMLElement | null>(null);
 
-	// The rules depend on the dialog's mode and on the entries already in the tree, read when validation runs.
 	const dialogSchema = z
 		.object({
 			name: z.string().trim(),
