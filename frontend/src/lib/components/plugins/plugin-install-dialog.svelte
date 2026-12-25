@@ -34,7 +34,7 @@
 	let allowPublic = $derived(
 		plugin.publicRoutes.length > 0 && plugin.publicRoutes.every((route) => plugin.approvedRoutes.includes(route))
 	);
-	let result = $state<EnvironmentSyncStatus[]>();
+	let result = $state.raw<EnvironmentSyncStatus[]>();
 	async function install() {
 		if (!trustPlugin) return;
 		saving = true;

@@ -1,7 +1,5 @@
-# Fills /v with files a backup tool can get wrong, so a restore can be compared
+# Fills the current directory with files a backup tool can get wrong, so a restore can be compared
 # against the original with backup-manifest.sh.
-set -e
-cd /v
 
 # Contents: text, a large binary, an empty file, and an empty directory.
 mkdir -p dir/sub empty deep/a/b/c/d
@@ -36,14 +34,14 @@ chmod 2755 dir/sgid
 chmod 1777 sticky
 chmod 2775 setgid
 chmod 700 deep
-chmod 750 /v
+chmod 750 .
 
 # Owners, including ids with no matching user.
-chown 1000:1000 text.txt /v
+chown 1000:1000 text.txt .
 chown -h 1000:1000 rel-link
 chown 12345:54321 bin.dat
 chown 65534:65534 dir/sub dir/sub/f.txt
 chown 0:1000 setgid
 
 # A fixed mtime, so the manifest shows whether a restore kept it.
-find /v -exec touch -h -d "2024-01-02 03:04:05" {} +
+find . -exec touch -h -d "2024-01-02 03:04:05" {} +
