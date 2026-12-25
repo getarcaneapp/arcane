@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import { resolve } from '$app/paths';
 import { error as httpError, redirect } from '@sveltejs/kit';
 
@@ -37,7 +36,7 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 
 	const passkeyAvailability = (await passkeyAvailabilityRequest).data;
 
-	const storedErrorMessage = browser ? sessionStorage.getItem('oidc_login_error') : null;
+	const storedErrorMessage = sessionStorage.getItem('oidc_login_error');
 	if (storedErrorMessage) sessionStorage.removeItem('oidc_login_error');
 	const errorMessage =
 		url.searchParams.get('message') ||
