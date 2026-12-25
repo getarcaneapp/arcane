@@ -99,7 +99,11 @@
 	bind:this={ref}
 	data-slot="badge"
 	{href}
-	class={cn(badgeVariants({ variant, size, minWidth, maxWidth, hoverEffect }), beam && 'relative overflow-visible', className)}
+	class={cn(
+		badgeVariants({ variant, size, minWidth, maxWidth, hoverEffect }),
+		beam && 'relative overflow-visible',
+		className
+	)}
 	{...restProps}
 >
 	{#if beam}

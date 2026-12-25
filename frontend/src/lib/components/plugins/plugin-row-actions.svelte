@@ -11,7 +11,9 @@
 	const actions = $derived(
 		hooks
 			.at(`${type}.actions`)
-			.flatMap(({ title, action, plugin }) => (action ? [{ title, action, pluginId: plugin.id, resource: type, id, envId }] : []))
+			.flatMap(({ title, action, plugin }) =>
+				action ? [{ title, action, pluginId: plugin.id, resource: type, id, envId }] : []
+			)
 	);
 </script>
 

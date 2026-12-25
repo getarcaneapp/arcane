@@ -141,8 +141,11 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 
 		// Track only enabled environments — they are the ones the aggregated
 		// stream serves; a disabled environment would never leave "loading".
-		const included = (environment: Pick<Environment, 'id' | 'name'>) => config.includeEnvironment?.(environment) ?? true;
-		const environments = environmentStore.available.filter((environment) => environment.enabled && included(environment));
+		const included = (environment: Pick<Environment, 'id' | 'name'>) =>
+			config.includeEnvironment?.(environment) ?? true;
+		const environments = environmentStore.available.filter(
+			(environment) => environment.enabled && included(environment)
+		);
 		const targetIds = environments.map((environment) => environment.id || LOCAL_DOCKER_ENVIRONMENT_ID);
 
 		for (const environmentId of Object.keys(_environmentStates)) {

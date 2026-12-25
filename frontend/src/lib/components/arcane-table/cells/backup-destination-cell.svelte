@@ -4,7 +4,8 @@
 	import type { BackupRun } from '#lib/types/ui/backup.js';
 	import { backupDestinationLabel, backupDestinationName } from '#lib/utils/backups.js';
 
-	let { item }: { item: Pick<BackupRun, 'destination' | 's3DestinationId' | 's3DestinationName' | 'remoteAvailable'> } = $props();
+	let { item }: { item: Pick<BackupRun, 'destination' | 's3DestinationId' | 's3DestinationName' | 'remoteAvailable'> } =
+		$props();
 </script>
 
 <div class="flex items-center gap-2">

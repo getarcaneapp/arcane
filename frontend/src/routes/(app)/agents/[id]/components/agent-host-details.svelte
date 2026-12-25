@@ -13,7 +13,11 @@
 			{ label: m.docker_info_kernel_version_label(), value: host.kernelVersion, mono: false },
 			{ label: m.common_architecture(), value: host.architecture, mono: false },
 			{ label: m.common_cpus(), value: host.cpus ? String(host.cpus) : undefined, mono: false },
-			{ label: m.docker_info_memory_label(), value: host.memoryBytes ? bytes.format(host.memoryBytes) : undefined, mono: false },
+			{
+				label: m.docker_info_memory_label(),
+				value: host.memoryBytes ? bytes.format(host.memoryBytes) : undefined,
+				mono: false
+			},
 			{ label: m.common_docker_version(), value: host.dockerVersion, mono: false },
 			{ label: m.agent_version(), value: host.agentVersion, mono: false },
 			{ label: m.public_ip(), value: host.publicIp, mono: true }

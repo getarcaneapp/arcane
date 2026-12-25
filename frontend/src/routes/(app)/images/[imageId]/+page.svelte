@@ -61,7 +61,9 @@
 	const queryClient = useQueryClient();
 	const detailQuery = createQuery(() => imageDetailQuery(data.envId, data.imageId));
 	const image = $derived(
-		detailQuery.error instanceof APIError && detailQuery.error.status === 404 ? undefined : (detailQuery.data ?? data.image)
+		detailQuery.error instanceof APIError && detailQuery.error.status === 404
+			? undefined
+			: (detailQuery.data ?? data.image)
 	);
 
 	const currentEnvId = $derived(data.envId);
@@ -73,7 +75,12 @@
 			{ value: 'history', label: m.images_history_title(), icon: LayersIcon },
 			{ value: 'attestations', label: m.images_attestations_title(), icon: InspectIcon },
 			{ value: 'hardened', label: m.docker_hardened_image(), icon: ShieldCheckIcon, visible: !!image?.hardened },
-			{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldCheckIcon, visible: vulnerabilityManagementEnabled }
+			{
+				value: 'vulnerabilities',
+				label: m.vuln_title(),
+				icon: ShieldCheckIcon,
+				visible: vulnerabilityManagementEnabled
+			}
 		],
 		defaultTab: () => 'overview'
 	});
@@ -131,12 +138,16 @@
 				.map((activity) => `${activity.id}:${activity.status}:${activity.updatedAt}:${activity.latestMessage}`)
 				.join('|');
 			if (seen !== undefined && next !== seen) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.vulnerabilities.scanResult(currentEnvId, image?.id ?? '') });
+				void queryClient.invalidateQueries({
+					queryKey: queryKeys.vulnerabilities.scanResult(currentEnvId, image?.id ?? '')
+				});
 			}
 			seen = next;
 		});
 	});
-	const scanReportError = $derived(scanQuery.isError && scanQuery.data ? extractApiErrorMessage(scanQuery.error) : null);
+	const scanReportError = $derived(
+		scanQuery.isError && scanQuery.data ? extractApiErrorMessage(scanQuery.error) : null
+	);
 
 	const scanMutation = createMutation(() => ({
 		mutationFn: ({ imageId, environmentId }: { imageId: string; environmentId: string }) =>
@@ -363,7 +374,13 @@
 	});
 </script>
 
-<ResourceDetailLayout backUrl="/images" backLabel={m.images()} environmentId={currentEnvId} title={detailTitle} {actions}>
+<ResourceDetailLayout
+	backUrl="/images"
+	backLabel={m.images()}
+	environmentId={currentEnvId}
+	title={detailTitle}
+	{actions}
+>
 	{#if image}
 		{#snippet kvTile(label: string, value: string, wide = false)}
 			<KeyValueCard {label} class={wide ? 'sm:col-span-2 lg:col-span-3' : undefined} valueTitle={value}>
@@ -401,7 +418,9 @@
 
 						{#if hasPinnedRefs}
 							<div class="space-y-2">
-								<span class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+								<span
+									class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+								>
 									<TagIcon class="size-4" />
 									{m.images_pinned_references()}
 								</span>
@@ -410,7 +429,10 @@
 										<div
 											class="flex max-w-2xl items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/40 p-2.5"
 										>
-											<span class="font-mono text-xs break-all text-foreground select-all" title={m.common_click_to_select()}>
+											<span
+												class="font-mono text-xs break-all text-foreground select-all"
+												title={m.common_click_to_select()}
+											>
 												{pin}
 											</span>
 											<CopyButton text={pin} size="icon" class="size-7 shrink-0" />
@@ -422,7 +444,9 @@
 
 						{#if hasTags}
 							<div class="flex flex-wrap items-center gap-2">
-								<span class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+								<span
+									class="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+								>
 									<TagIcon class="size-4" />
 									{m.common_tags()}
 								</span>

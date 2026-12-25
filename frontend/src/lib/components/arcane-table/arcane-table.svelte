@@ -1,6 +1,11 @@
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
 	import { createTable, createTableState, renderComponent, renderSnippet } from '@tanstack/svelte-table';
-	import type { ColumnFiltersState, RowSelectionState, SortingState, ColumnVisibilityState } from '@tanstack/table-core';
+	import type {
+		ColumnFiltersState,
+		RowSelectionState,
+		SortingState,
+		ColumnVisibilityState
+	} from '@tanstack/table-core';
 	import { onDestroy, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import type { Component } from 'svelte';
@@ -157,7 +162,9 @@
 			?.filterOptions?.map((option) => ({ id: String(option.value), name: option.label }))
 	);
 	const showEnvironmentColumn = $derived((environmentFilterScope ?? environmentStore.shown).length > 1);
-	const activeColumns = $derived(showEnvironmentColumn ? columns : columns.filter((col) => col.id !== ENVIRONMENT_FILTER));
+	const activeColumns = $derived(
+		showEnvironmentColumn ? columns : columns.filter((col) => col.id !== ENVIRONMENT_FILTER)
+	);
 	const columnFilters = $derived(
 		fromFilterMap(requestOptions?.filters, environmentFilterScope).filter(
 			(filter) => showEnvironmentColumn || filter.id !== ENVIRONMENT_FILTER
@@ -236,7 +243,8 @@
 		const ancestors: HTMLElement[] = [];
 		for (let el = node.parentElement; el; el = el.parentElement) ancestors.push(el);
 		const scrollContainer =
-			ancestors.find((el) => ['auto', 'scroll', 'overlay'].includes(getComputedStyle(el).overflowY)) ?? document.documentElement;
+			ancestors.find((el) => ['auto', 'scroll', 'overlay'].includes(getComputedStyle(el).overflowY)) ??
+			document.documentElement;
 		let frame = 0;
 		const update = () => {
 			cancelAnimationFrame(frame);
@@ -246,7 +254,8 @@
 				for (const el of ancestors) {
 					const style = getComputedStyle(el);
 					top += el.scrollTop;
-					bottomGap += parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) + parseFloat(style.marginBottom);
+					bottomGap +=
+						parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) + parseFloat(style.marginBottom);
 				}
 				const available = window.innerHeight - top - bottomGap;
 				node.style.maxHeight = `${Math.max(available, window.innerHeight / 2)}px`;
@@ -363,11 +372,15 @@
 		const ids = orderedRowIds;
 		const orderKey = ids.join('\0');
 		const anchor =
-			modifiers?.shiftKey && rangeAnchor?.orderKey === orderKey && rangeAnchor.selection === selectedIds ? rangeAnchor : null;
+			modifiers?.shiftKey && rangeAnchor?.orderKey === orderKey && rangeAnchor.selection === selectedIds
+				? rangeAnchor
+				: null;
 		const anchorIndex = anchor ? ids.indexOf(anchor.id) : -1;
 		const targetIndex = anchor ? ids.indexOf(id) : -1;
 		const useRange = anchorIndex >= 0 && targetIndex >= 0;
-		const rangeIds = useRange ? ids.slice(Math.min(anchorIndex, targetIndex), Math.max(anchorIndex, targetIndex) + 1) : [id];
+		const rangeIds = useRange
+			? ids.slice(Math.min(anchorIndex, targetIndex), Math.max(anchorIndex, targetIndex) + 1)
+			: [id];
 		if (checked) {
 			selectedIds = Array.from(new Set([...(selectedIds ?? []), ...rangeIds]));
 		} else {
@@ -642,7 +655,9 @@
 		const { rows, rowsById } = table.getRowModel();
 		if (!groups || groups.length === 0) return rows.map((row) => row.id);
 		return groups.flatMap((group) =>
-			(groupCollapsedState[group.groupName] ?? true) ? [] : getTableRowsForItems(rowsById, group.items).map((row) => row.id)
+			(groupCollapsedState[group.groupName] ?? true)
+				? []
+				: getTableRowsForItems(rowsById, group.items).map((row) => row.id)
 		);
 	});
 
@@ -766,7 +781,9 @@
 	const showSkeleton = $derived(loading && !loadingState);
 	const failedEnvironments = $derived(items.failedEnvironments ?? []);
 	const excludedEnvironments = $derived(items.excludedEnvironments ?? []);
-	const hasTableIssues = $derived(failedEnvironments.length > 0 || excludedEnvironments.length > 0 || Boolean(refreshError));
+	const hasTableIssues = $derived(
+		failedEnvironments.length > 0 || excludedEnvironments.length > 0 || Boolean(refreshError)
+	);
 	const issuesPillLabel = $derived.by(() => {
 		if (failedEnvironments.length > 0) return m.count_unavailable({ count: failedEnvironments.length });
 		if (excludedEnvironments.length > 0) return m.count_not_shown({ count: excludedEnvironments.length });
@@ -778,7 +795,9 @@
 	<ArcaneButton
 		action="refresh"
 		customLabel={m.common_retry()}
-		onClickPromise={async () => handleApiResultWithCallbacks({ result: await tryCatch(retry()), message: m.common_failed() })}
+		onClickPromise={async () =>
+			handleApiResultWithCallbacks({ result: await tryCatch(retry()), message: m.common_failed() })
+		}
 	/>
 {/snippet}
 

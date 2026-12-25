@@ -27,7 +27,9 @@
 	const largestTotal = $derived(
 		Math.max(
 			1,
-			...environments.flatMap(({ data }) => data.repositories.map((repository) => backupStorageMetrics(repository).totalBytes))
+			...environments.flatMap(({ data }) =>
+				data.repositories.map((repository) => backupStorageMetrics(repository).totalBytes)
+			)
 		)
 	);
 </script>
@@ -42,10 +44,20 @@
 	</div>
 {/snippet}
 
-<ResponsiveDialog bind:open variant="sheet" title={m.storage_by_repository()} description={m.storage_by_repository_description()}>
+<ResponsiveDialog
+	bind:open
+	variant="sheet"
+	title={m.storage_by_repository()}
+	description={m.storage_by_repository_description()}
+>
 	<div class="space-y-5 pt-1 pb-6">
 		<div class="flex items-center gap-2">
-			<ArcaneButton action="refresh" loading={refreshing} onclick={onRefresh} data-testid="backup-storage-breakdown-refresh" />
+			<ArcaneButton
+				action="refresh"
+				loading={refreshing}
+				onclick={onRefresh}
+				data-testid="backup-storage-breakdown-refresh"
+			/>
 			{#if updatedAt}
 				<span class="text-xs text-muted-foreground">{m.updated_time({ time: formatRelativeTime(updatedAt) })}</span>
 			{/if}
@@ -82,7 +94,10 @@
 										{repository.kind === 'system' ? m.system() : m.volumes_and_projects()}
 									</Badge>
 								</div>
-								<div class="w-(--total-share)" style:--total-share="{Math.max((metrics.totalBytes / largestTotal) * 100, 8)}%">
+								<div
+									class="w-(--total-share)"
+									style:--total-share="{Math.max((metrics.totalBytes / largestTotal) * 100, 8)}%"
+								>
 									<BackupStorageBar segments={metrics} size="slim" />
 								</div>
 								<p class="text-xs-plus tabular-nums">

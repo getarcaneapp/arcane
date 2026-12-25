@@ -96,7 +96,11 @@ export function quadletCompletions(context: CompletionContext, ctx: QuadletConte
 		return {
 			from,
 			options: [sectionName(ctx.type), ...generic].map((name) =>
-				snippetCompletion(`[${name}]\n\${}`, { label: `[${name}]`, type: 'class', info: m.section_snippet({ section: name }) })
+				snippetCompletion(`[${name}]\n\${}`, {
+					label: `[${name}]`,
+					type: 'class',
+					info: m.section_snippet({ section: name })
+				})
 			)
 		};
 	}
@@ -228,7 +232,12 @@ export function analyzeQuadlet(source: string, type: string) {
 		}
 		if (!value || continuation || /[%$"']/.test(value)) continue;
 		if (flags.has(key) && !/^(?:true|false|yes|no|1|0|on|off)$/i.test(value))
-			diagnostics.push({ from: to - value.length, to, severity: 'error', message: m.expected_values({ values: 'true, false' }) });
+			diagnostics.push({
+				from: to - value.length,
+				to,
+				severity: 'error',
+				message: m.expected_values({ values: 'true, false' })
+			});
 		if (key === 'Restart' && !choices['Restart']?.includes(value))
 			diagnostics.push({
 				from: to - value.length,
@@ -236,7 +245,10 @@ export function analyzeQuadlet(source: string, type: string) {
 				severity: 'error',
 				message: m.expected_values({ values: choices['Restart']?.join(', ') ?? '' })
 			});
-		if (key === 'PublishPort' && !/^(?:(?:\[[^\]]+\]|[\d.]+):)?(?:[\d-]*:)?\d+(?:-\d+)?(?:\/(?:tcp|udp|sctp))?$/.test(value))
+		if (
+			key === 'PublishPort' &&
+			!/^(?:(?:\[[^\]]+\]|[\d.]+):)?(?:[\d-]*:)?\d+(?:-\d+)?(?:\/(?:tcp|udp|sctp))?$/.test(value)
+		)
 			diagnostics.push({ from, to, severity: 'warning', message: m.port_format() });
 	}
 	// Warnings, not errors: systemd drop-ins can supply these, so they must not block saving.

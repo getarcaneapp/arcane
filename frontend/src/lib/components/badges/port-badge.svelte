@@ -111,7 +111,9 @@
 	const published = $derived(visiblePorts.filter((p) => p.isPublished));
 	const exposedOnly = $derived(hideExposed ? [] : visiblePorts.filter((p) => !p.isPublished));
 	const hiddenCount = $derived(
-		hideExposed ? allPorts.filter((p) => p.isPublished).length - published.length : allPorts.length - visiblePorts.length
+		hideExposed
+			? allPorts.filter((p) => p.isPublished).length - published.length
+			: allPorts.length - visiblePorts.length
 	);
 </script>
 
@@ -153,7 +155,9 @@
 					{/if}
 					{#each p.ips as ip (ip)}
 						<p class="text-xs">
-							{m.published()}: {ip.includes(':') ? `[${ip}]` : ip}:{p.hostPort} → {p.containerPort}{p.proto ? `/${p.proto}` : ''}
+							{m.published()}: {ip.includes(':') ? `[${ip}]` : ip}:{p.hostPort} → {p.containerPort}{p.proto
+								? `/${p.proto}`
+								: ''}
 						</p>
 					{/each}
 					<p class="mt-1 text-xs text-muted-foreground">

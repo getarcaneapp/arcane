@@ -50,7 +50,9 @@
 								<div class="flex items-center gap-2">
 									<a
 										class="min-w-0 truncate font-medium hover:underline"
-										href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: member.id })}
+										href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, {
+											containerId: member.id
+										})}
 									>
 										{member.name}
 									</a>
@@ -61,7 +63,9 @@
 							</Table.Cell>
 							<Table.Cell><span class="font-mono text-xs break-all">{member.image || '—'}</span></Table.Cell>
 							<Table.Cell>
-								<Badge variant={getStateBadgeVariant(member.state)} minWidth="20">{getContainerStatusLabel(member.state)}</Badge>
+								<Badge variant={getStateBadgeVariant(member.state)} minWidth="20">
+									{getContainerStatusLabel(member.state)}
+								</Badge>
 							</Table.Cell>
 							{#if hasStatus}
 								<Table.Cell><span class="text-muted-foreground">{member.status || '—'}</span></Table.Cell>

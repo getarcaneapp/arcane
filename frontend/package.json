@@ -1,21 +1,21 @@
 {
 	"name": "arcane-frontend",
-	"private": true,
 	"version": "3.5.0",
+	"private": true,
 	"type": "module",
 	"imports": {
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vp dev --port 3000 --host",
 		"build": "vp build",
-		"preview": "vp preview --port 3000",
 		"check": "svelte-kit sync && svelte-check --tsgo --incremental --tsconfig ./tsconfig.json",
+		"dev": "vp dev --port 3000 --host",
+		"fallow": "fallow",
 		"format": "vp fmt ./src",
 		"format:check": "vp fmt --check ./src",
-		"fallow": "fallow",
 		"lint": "vp lint src/ && oxvelte lint src/ && eslint 'src/**/*.svelte'",
-		"lint:fix": "vp lint --fix src/ && oxvelte lint --fix src/ && eslint --fix 'src/**/*.svelte'"
+		"lint:fix": "vp lint --fix src/ && oxvelte lint --fix src/ && eslint --fix 'src/**/*.svelte'",
+		"preview": "vp preview --port 3000"
 	},
 	"dependencies": {
 		"@codemirror/autocomplete": "^6.20.4",

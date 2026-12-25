@@ -36,7 +36,9 @@
 		error = null;
 		try {
 			const credential = await tryCatch(
-				startAuthentication({ optionsJSON: $state.snapshot(challenge.options) as PublicKeyCredentialRequestOptionsJSON })
+				startAuthentication({
+					optionsJSON: $state.snapshot(challenge.options) as PublicKeyCredentialRequestOptionsJSON
+				})
 			);
 			if (credential.error !== null) {
 				if (!isCancelledError(credential.error)) {
@@ -107,7 +109,9 @@
 
 	<div class="relative flex items-center">
 		<div class="w-full border-t border-border/60"></div>
-		<span class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">
+		<span
+			class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
+		>
 			{m.auth_or_continue()}
 		</span>
 	</div>

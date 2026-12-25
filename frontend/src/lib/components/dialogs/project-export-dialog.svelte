@@ -40,7 +40,9 @@
 	let exporting = $state(false);
 
 	const canBackupVolumes = $derived(hasPermission('volumes:backup', environmentId));
-	const canStop = $derived(hasPermission('projects:down', environmentId) && hasPermission('projects:deploy', environmentId));
+	const canStop = $derived(
+		hasPermission('projects:down', environmentId) && hasPermission('projects:deploy', environmentId)
+	);
 	const selectable = (volume: ProjectVolume) => canBackupVolumes && volume.included;
 	const selectedVolumes = $derived(
 		(options?.volumes ?? []).filter((volume) => selectable(volume) && (checkedOverrides[volume.key] ?? volume.included))

@@ -92,7 +92,14 @@
 	const totalConnections = $derived.by(() => {
 		const s = diag?.websocket?.snapshot;
 		if (!s) return 0;
-		return s.projectLogsActive + s.containerLogsActive + s.containerStats + s.containerExec + s.systemStats + s.serviceLogsActive;
+		return (
+			s.projectLogsActive +
+			s.containerLogsActive +
+			s.containerStats +
+			s.containerExec +
+			s.systemStats +
+			s.serviceLogsActive
+		);
 	});
 
 	const wsCounts = $derived.by(() => {
@@ -430,7 +437,11 @@
 									</h4>
 									{#if heapBar}
 										<div class="flex h-2 overflow-hidden rounded-full bg-muted/40">
-											<div class="w-(--seg) bg-primary" style="--seg: {heapBar.inuse}%" title={m.diagnostics_mem_in_use()}></div>
+											<div
+												class="w-(--seg) bg-primary"
+												style="--seg: {heapBar.inuse}%"
+												title={m.diagnostics_mem_in_use()}
+											></div>
 											<div class="w-(--seg) bg-primary/40" style="--seg: {heapBar.idle}%" title={m.idle()}></div>
 											<div
 												class="w-(--seg) bg-muted-foreground/40"
@@ -503,7 +514,9 @@
 
 				<Tabs.Content value="connections" class="mt-6">
 					<div class="space-y-4">
-						{@render sectionHeading(m.diagnostics_section_connections({ count: diag.websocket.connections?.length ?? 0 }))}
+						{@render sectionHeading(
+							m.diagnostics_section_connections({ count: diag.websocket.connections?.length ?? 0 })
+						)}
 						<div class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-7">
 							{#each wsCounts as c (c.label)}
 								<div>
@@ -531,7 +544,9 @@
 												<Table.Cell>
 													<span class="font-mono text-xs text-muted-foreground">{c.resourceId || '—'}</span>
 												</Table.Cell>
-												<Table.Cell><span class="font-mono text-xs text-muted-foreground">{c.clientIp || '—'}</span></Table.Cell>
+												<Table.Cell>
+													<span class="font-mono text-xs text-muted-foreground">{c.clientIp || '—'}</span>
+												</Table.Cell>
 												<Table.Cell><span class="text-xs text-muted-foreground">{c.userId || '—'}</span></Table.Cell>
 												<Table.Cell>
 													<span class="text-xs text-muted-foreground tabular-nums">
@@ -600,14 +615,18 @@
 															class="flex w-full items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-sm font-medium hover:bg-muted/30"
 														>
 															{d.label}
-															<ArrowDownIcon class={cn('size-4 transition-transform', dumpOpen[d.id] && '-rotate-180')} />
+															<ArrowDownIcon
+																class={cn('size-4 transition-transform', dumpOpen[d.id] && '-rotate-180')}
+															/>
 														</button>
 													{/snippet}
 												</Collapsible.Trigger>
 												<Collapsible.Content>
 													<CodeBlock.Root size="sm" class="mt-1">
 														<CodeBlock.Content
-															code={dumpLoading[d.id] ? m.common_loading() : dumpText[d.id] || m.diagnostics_dump_empty()}
+															code={
+																dumpLoading[d.id] ? m.common_loading() : dumpText[d.id] || m.diagnostics_dump_empty()
+															}
 															class="max-h-96"
 														/>
 													</CodeBlock.Root>

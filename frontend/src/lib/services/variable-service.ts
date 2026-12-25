@@ -23,12 +23,17 @@ class VariableService extends BaseAPIService {
 	}
 
 	async update(id: string, dto: GlobalVariableUpdate): Promise<GlobalVariableMutationResponse> {
-		const response = await this.api.patch<{ data?: GlobalVariableMutationResponse }>(`/variables/${encodeURIComponent(id)}`, dto);
+		const response = await this.api.patch<{ data?: GlobalVariableMutationResponse }>(
+			`/variables/${encodeURIComponent(id)}`,
+			dto
+		);
 		return response.data?.data ?? {};
 	}
 
 	async delete(id: string): Promise<GlobalVariableMutationResponse> {
-		const response = await this.api.delete<{ data?: GlobalVariableMutationResponse }>(`/variables/${encodeURIComponent(id)}`);
+		const response = await this.api.delete<{ data?: GlobalVariableMutationResponse }>(
+			`/variables/${encodeURIComponent(id)}`
+		);
 		return response.data?.data ?? {};
 	}
 }

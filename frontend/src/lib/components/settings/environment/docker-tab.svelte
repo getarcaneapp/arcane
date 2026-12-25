@@ -79,11 +79,14 @@
 		const versions = toolsVersions.data?.versions ?? [];
 		const selected = formInputs.toolsImageVersion.value;
 		const options = versions.map((version) => ({ value: version, label: version }));
-		if (selected && selected !== 'latest' && !versions.includes(selected)) options.push({ value: selected, label: selected });
+		if (selected && selected !== 'latest' && !versions.includes(selected))
+			options.push({ value: selected, label: selected });
 		return [{ value: 'latest', label: m.images_tag_latest(), badge: toolsVersions.data?.latest }, ...options];
 	});
 	const updateCheckRegistryOptions = arcaneUpdateCheckRegistryOptions();
-	const updateCheckImage = $derived(arcaneUpdateCheckImage(formInputs.updateCheckRegistry.value, environmentId === '0'));
+	const updateCheckImage = $derived(
+		arcaneUpdateCheckImage(formInputs.updateCheckRegistry.value, environmentId === '0')
+	);
 
 	const pruneContainerModes = [
 		{ value: 'none', label: m.none() },
@@ -137,7 +140,10 @@
 					onValueChange={handleShellSelectChange}
 					label={m.docker_default_shell_label()}
 					placeholder={mixed('defaultShell') ? m.mixed() : m.select_shell_placeholder()}
-					options={[...shellOptions, { value: 'custom', label: m.custom(), description: m.docker_shell_custom_description() }]}
+					options={[
+						...shellOptions,
+						{ value: 'custom', label: m.custom(), description: m.docker_shell_custom_description() }
+					]}
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>

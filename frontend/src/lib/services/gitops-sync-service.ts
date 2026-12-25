@@ -24,10 +24,13 @@ class GitOpsSyncService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>>(`/agents/${environmentId}/gitops/syncs`, {
-			...config,
-			params
-		});
+		const res = await this.api.get<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>>(
+			`/agents/${environmentId}/gitops/syncs`,
+			{
+				...config,
+				params
+			}
+		);
 		return res.data;
 	}
 
@@ -93,7 +96,9 @@ class GitOpsSyncService extends BaseAPIService {
 		syncId: string,
 		request: GitOpsResolveBackupConflictRequest
 	): Promise<GitOpsSyncResult> {
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/syncs/${syncId}/backup/resolve`, request));
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/gitops/syncs/${syncId}/backup/resolve`, request)
+		);
 	}
 }
 

@@ -37,7 +37,8 @@
 	let isSecure = $state(true);
 
 	onMount(() => {
-		isSecure = window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+		isSecure =
+			window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 	});
 </script>
 

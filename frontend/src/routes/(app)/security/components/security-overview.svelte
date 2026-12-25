@@ -43,7 +43,12 @@
 	const exposureSegments = $derived<ShareBarSegment[]>([
 		{ key: 'running', label: m.security_exposure_running(), count: overview.exposure.running, barClass: 'bg-primary' },
 		{ key: 'stopped', label: m.security_image_stopped(), count: overview.exposure.stopped, barClass: 'bg-primary/50' },
-		{ key: 'unused', label: m.security_image_unused(), count: overview.exposure.unused, barClass: 'bg-muted-foreground/40' },
+		{
+			key: 'unused',
+			label: m.security_image_unused(),
+			count: overview.exposure.unused,
+			barClass: 'bg-muted-foreground/40'
+		},
 		{ key: 'unknown', label: m.common_unknown(), count: overview.exposure.unknown, barClass: 'bg-muted-foreground/20' }
 	]);
 
@@ -153,7 +158,11 @@
 <EnvironmentAlerts {overview} {onRetry} />
 
 {#if overview.drivers.imagesScanned === 0}
-	<EmptyState icon={SearchIcon} title={m.security_not_scanned_title()} description={m.security_not_scanned_description()} />
+	<EmptyState
+		icon={SearchIcon}
+		title={m.security_not_scanned_title()}
+		description={m.security_not_scanned_description()}
+	/>
 {:else}
 	<div class="space-y-12 py-6">
 		<section class="grid items-center gap-10 lg:grid-cols-4 lg:gap-12">
@@ -301,7 +310,9 @@
 												<Badge variant="red" size="xs">{m.vuln_ransomware_badge()}</Badge>
 											{/if}
 											{#if finding.epss !== undefined && finding.epss >= 0.01}
-												<Badge variant="gray" size="xs">{m.vuln_epss_value({ value: Math.round(finding.epss * 100) })}</Badge>
+												<Badge variant="gray" size="xs">
+													{m.vuln_epss_value({ value: Math.round(finding.epss * 100) })}
+												</Badge>
 											{/if}
 										</span>
 										<EnvironmentCell value={finding.environmentId} />
@@ -318,7 +329,9 @@
 									<span class="text-right">
 										{#if findingRank === 'risk'}
 											<span class="block text-sm font-semibold tabular-nums">{Math.round(finding.risk * 10)}</span>
-											<span class="block text-3xs text-muted-foreground">{m.vuln_cvss()} {finding.cvss.toFixed(1)}</span>
+											<span class="block text-3xs text-muted-foreground">
+												{m.vuln_cvss()} {finding.cvss.toFixed(1)}
+											</span>
 										{:else}
 											<span class="block text-sm font-semibold tabular-nums">{finding.imagesAffected}</span>
 											<span class="block text-3xs text-muted-foreground">
@@ -340,9 +353,12 @@
 						{const band = $derived(getRiskBandDisplay(image.riskBand, image.scoreStatus))}
 						<li>
 							<a
-								href={resolve(`/(app)/images/[imageId]?tab=vulnerabilities&env=${encodeURIComponent(image.environmentId)}`, {
-									imageId: image.imageId
-								})}
+								href={resolve(
+									`/(app)/images/[imageId]?tab=vulnerabilities&env=${encodeURIComponent(image.environmentId)}`,
+									{
+										imageId: image.imageId
+									}
+								)}
 								class="-mx-2 grid grid-cols-content-action items-center gap-4 rounded-md px-2 py-3 transition-colors hover:bg-muted/40"
 							>
 								<span class="min-w-0 space-y-1">

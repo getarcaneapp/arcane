@@ -1,8 +1,9 @@
 import { execFileSync } from 'child_process';
-import { captureComposeDiagnostics, composeFile } from '../utils/report';
-import path from 'node:path';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { captureComposeDiagnostics, composeFile } from '../utils/report';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,11 +41,7 @@ async function globalTeardown() {
 					try {
 						fs.rmSync(itemPath, { recursive: true, force: true });
 					} catch (err) {
-						if (
-							err instanceof Error &&
-							'code' in err &&
-							(err.code === 'EACCES' || err.code === 'EPERM')
-						) {
+						if (err instanceof Error && 'code' in err && (err.code === 'EACCES' || err.code === 'EPERM')) {
 							// Arcane container creates files as root, fallback to docker to remove them
 							execFileSync(
 								'docker',

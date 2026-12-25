@@ -93,7 +93,9 @@
 </script>
 
 {#if hasShownPermission('git-repositories:create')}
-	<div class="flex justify-end"><ArcaneButton action="create" customLabel={m.add_credential()} onclick={() => edit()} /></div>
+	<div class="flex justify-end">
+		<ArcaneButton action="create" customLabel={m.add_credential()} onclick={() => edit()} />
+	</div>
 {/if}
 {#if credentials.isPending}
 	<p>{m.common_loading()}</p>
@@ -131,9 +133,15 @@
 					<Table.Cell>
 						<div class="flex gap-2">
 							{#if item.authType === 'ssh'}
-								<ArcaneButton action="inspect" customLabel={m.ssh_public_key()} onClickPromise={() => showPublicKey(item)} />
+								<ArcaneButton
+									action="inspect"
+									customLabel={m.ssh_public_key()}
+									onClickPromise={() => showPublicKey(item)}
+								/>
 							{/if}
-							{#if hasShownPermission('git-repositories:update')}<ArcaneButton action="edit" onclick={() => edit(item)} />{/if}
+							{#if hasShownPermission('git-repositories:update')}
+								<ArcaneButton action="edit" onclick={() => edit(item)} />
+							{/if}
 							{#if hasShownPermission('git-repositories:delete')}
 								<ArcaneButton action="remove" disabled={item.repositoryCount > 0} onclick={() => remove(item)} />
 							{/if}
@@ -176,7 +184,9 @@
 	>
 		<form class="grid gap-4 pb-4 text-sm" onsubmit={save}>
 			<label>{m.common_name()}<Input name="name" required value={current?.name ?? ''} /></label>
-			<label>{m.allowed_git_host()}<Input name="host" required readonly={!!current} value={current?.host ?? ''} /></label>
+			<label>
+				{m.allowed_git_host()}<Input name="host" required readonly={!!current} value={current?.host ?? ''} />
+			</label>
 			<fieldset class="flex disabled:opacity-50" disabled={!!current}>
 				<legend class="mb-1">{m.authentication()}</legend>
 				<SegmentToggle
@@ -197,7 +207,9 @@
 						placeholder={current ? m.common_keep_placeholder() : ''}
 					/>
 				</label>
-				<label>{m.common_token()}<Input name="token" type="password" autocomplete="new-password" required={!current} /></label>
+				<label>
+					{m.common_token()}<Input name="token" type="password" autocomplete="new-password" required={!current} />
+				</label>
 			{:else}
 				<label>{m.git_repository_ssh_key_label()}<Textarea name="sshKey" rows={6} required={!current} /></label>
 				<label>{m.ssh_key_passphrase()}<Input name="passphrase" type="password" autocomplete="new-password" /></label>

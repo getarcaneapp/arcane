@@ -264,7 +264,8 @@
 			},
 			{
 				label: m.common_updated(),
-				getValue: (row: SecretRow) => (row.updatedAt ? formatDateTime(row.updatedAt) || row.updatedAt : m.common_never()),
+				getValue: (row: SecretRow) =>
+					row.updatedAt ? formatDateTime(row.updatedAt) || row.updatedAt : m.common_never(),
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['updatedAt'] ?? true

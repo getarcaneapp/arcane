@@ -130,7 +130,9 @@
 			</div>
 		{:else}
 			<div class="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60">
-				{#each attestations as attestation (attestation.digest + attestation.predicateType + (attestation.platform ?? ''))}
+				{#each
+					attestations as attestation (attestation.digest + attestation.predicateType + (attestation.platform ?? ''))
+				}
 					<button
 						type="button"
 						onclick={() => openDetails(attestation)}

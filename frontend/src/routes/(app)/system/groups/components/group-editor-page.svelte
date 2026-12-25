@@ -40,7 +40,16 @@
 		environments: Environment[];
 	};
 
-	let { title, group, members = [], roleAssignments = [], idpMappings = [], users, roles, environments }: Props = $props();
+	let {
+		title,
+		group,
+		members = [],
+		roleAssignments = [],
+		idpMappings = [],
+		users,
+		roles,
+		environments
+	}: Props = $props();
 
 	const queryClient = useQueryClient();
 
@@ -213,7 +222,9 @@
 						<div class="max-h-64 space-y-1 overflow-y-auto">
 							{#each filteredUsers as user (user.id)}
 								{const synced = $derived(syncedMemberIds.has(user.id))}
-								<label class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40">
+								<label
+									class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40"
+								>
 									<div class="flex min-w-0 items-center gap-3">
 										<Checkbox
 											checked={manualMemberIds.has(user.id)}

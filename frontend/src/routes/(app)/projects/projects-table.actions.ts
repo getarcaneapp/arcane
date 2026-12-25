@@ -59,7 +59,8 @@ type ProjectActions = {
 const projectActionConfigs: Record<ProjectActionKind, ProjectActionConfig> = {
 	start: {
 		status: 'starting',
-		run: (id, environmentId) => projectService.deployProject(id, 'up', deployOptionsStore.takeRequestOptions(), environmentId),
+		run: (id, environmentId) =>
+			projectService.deployProject(id, 'up', deployOptionsStore.takeRequestOptions(), environmentId),
 		success: () => m.compose_start_success(),
 		failure: () => m.compose_start_failed()
 	},
@@ -225,7 +226,12 @@ export function createProjectActions({
 			label: m.common_up(),
 			loadingKey: 'up',
 			run: (id, environmentId) =>
-				projectService.deployProject(id, 'up', (deployOptions ??= deployOptionsStore.takeRequestOptions()), environmentId),
+				projectService.deployProject(
+					id,
+					'up',
+					(deployOptions ??= deployOptionsStore.takeRequestOptions()),
+					environmentId
+				),
 			success: (count) => m.projects_bulk_up_success({ count }),
 			partial: (success, total, failed) => m.projects_bulk_up_partial({ success, total, failed }),
 			failure: () => m.compose_start_failed()
@@ -254,7 +260,12 @@ export function createProjectActions({
 			label: m.compose_pull_redeploy(),
 			loadingKey: 'redeploy',
 			run: (id, environmentId) =>
-				projectService.deployProject(id, 'redeploy', (deployOptions ??= deployOptionsStore.takeRequestOptions()), environmentId),
+				projectService.deployProject(
+					id,
+					'redeploy',
+					(deployOptions ??= deployOptionsStore.takeRequestOptions()),
+					environmentId
+				),
 			success: (count) => m.projects_bulk_redeploy_success({ count }),
 			partial: (success, total, failed) => m.projects_bulk_redeploy_partial({ success, total, failed }),
 			failure: () => m.compose_pull_failed()

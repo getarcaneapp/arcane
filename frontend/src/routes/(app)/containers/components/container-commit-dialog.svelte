@@ -25,7 +25,14 @@
 		onCommitted?: () => Promise<void> | void;
 	};
 
-	let { open = $bindable(false), containerId, containerName, environmentId, onOpenChange, onCommitted }: Props = $props();
+	let {
+		open = $bindable(false),
+		containerId,
+		containerName,
+		environmentId,
+		onOpenChange,
+		onCommitted
+	}: Props = $props();
 
 	const schema = z.object({
 		repository: z.string().optional().default(''),

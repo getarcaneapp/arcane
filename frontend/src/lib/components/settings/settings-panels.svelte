@@ -41,7 +41,10 @@
 	<div class="min-w-0 space-y-4 xl:flex-1">
 		{#each panels as panel, i (panel.content)}
 			{#if panel.available !== false}
-				<div id="{uid}-{i}" class={active !== i ? 'hidden has-[[aria-invalid=true]]:block' : '[&_[data-section-title]]:sr-only'}>
+				<div
+					id="{uid}-{i}"
+					class={active !== i ? 'hidden has-[[aria-invalid=true]]:block' : '[&_[data-section-title]]:sr-only'}
+				>
 					{@render panel.content()}
 				</div>
 			{/if}

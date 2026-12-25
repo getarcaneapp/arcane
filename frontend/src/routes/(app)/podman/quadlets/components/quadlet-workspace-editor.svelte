@@ -1,7 +1,11 @@
 <script lang="ts" module>
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import type { QuadletFile } from '#lib/types/podman.js';
-	import { planWorkspaceFileCreate, planWorkspaceFileMove, planWorkspaceFileRename } from '#lib/utils/workspace-files.js';
+	import {
+		planWorkspaceFileCreate,
+		planWorkspaceFileMove,
+		planWorkspaceFileRename
+	} from '#lib/utils/workspace-files.js';
 
 	export function createQuadletWorkspace(files: QuadletFile[] = []): WorkspaceDraftState {
 		return new WorkspaceDraftState({
@@ -45,7 +49,11 @@
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { composeTreeSplitProps } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { validateWorkspaceFileName, workspaceFileBasename, workspaceFileLanguage } from '#lib/utils/workspace-files.js';
+	import {
+		validateWorkspaceFileName,
+		workspaceFileBasename,
+		workspaceFileLanguage
+	} from '#lib/utils/workspace-files.js';
 
 	let {
 		workspace,
@@ -88,7 +96,10 @@
 		}))
 	);
 
-	const resources = createQuery(() => ({ ...quadletResourcesQuery(environmentId), enabled: !readOnly && !!environmentId }));
+	const resources = createQuery(() => ({
+		...quadletResourcesQuery(environmentId),
+		enabled: !readOnly && !!environmentId
+	}));
 	const activeName = $derived(activeTab === 'main' ? mainFileName : activeTab.slice(5));
 	const type = $derived(PODMAN_QUADLET_TYPES.find((t) => activeName.endsWith(`.${t}`)));
 	const activeAnalysis = $derived.by(() => {
@@ -245,7 +256,9 @@
 			<p role="status" class={['text-sm font-medium', { 'text-destructive': !preview.valid }]}>
 				{preview.valid ? m.generator_passed() : m.generator_failed()}
 			</p>
-			{#if preview.diagnostics}<pre class="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">{preview.diagnostics}</pre>{/if}
+			{#if preview.diagnostics}
+				<pre class="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">{preview.diagnostics}</pre>
+			{/if}
 			{#if preview.generated}
 				<h3 class="font-medium">{m.generated_service()}</h3>
 				<pre class="overflow-auto rounded-md bg-muted p-3 text-xs">{preview.generated}</pre>

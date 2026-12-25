@@ -86,7 +86,8 @@ export class ContainerStatsManager {
 				this.open(environmentId, rowKeys);
 				continue;
 			}
-			const unchanged = stream.rowKeys.size === rowKeys.size && [...rowKeys.keys()].every((id) => stream.rowKeys.has(id));
+			const unchanged =
+				stream.rowKeys.size === rowKeys.size && [...rowKeys.keys()].every((id) => stream.rowKeys.has(id));
 			if (unchanged) continue;
 
 			this.forget([...stream.rowKeys].filter(([id]) => !rowKeys.has(id)).map(([, key]) => key));

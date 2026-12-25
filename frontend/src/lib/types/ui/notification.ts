@@ -222,9 +222,9 @@ function getStringRecord(config: ProviderConfig, key: string): Record<string, st
 	const value = config[key];
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
 	return Object.fromEntries(
-		Object.entries(value as Record<string, unknown>).filter(([, entryValue]) => typeof entryValue === 'string') as Array<
-			[string, string]
-		>
+		Object.entries(value as Record<string, unknown>).filter(
+			([, entryValue]) => typeof entryValue === 'string'
+		) as Array<[string, string]>
 	);
 }
 

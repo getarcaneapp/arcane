@@ -86,6 +86,11 @@
 		{#if !isReadOnly}
 			<ArcaneButton action="save" loading={isSaving} disabled={!isDirty} onclick={handleSave} />
 		{/if}
-		<ArcaneButton action="base" href={projectHref} icon={ExternalLinkIcon} customLabel={m.container_compose_view_project()} />
+		<ArcaneButton
+			action="base"
+			href={projectHref}
+			icon={ExternalLinkIcon}
+			customLabel={m.container_compose_view_project()}
+		/>
 	</div>
 </div>

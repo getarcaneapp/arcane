@@ -42,7 +42,8 @@
 				queryKey: queryKeys.images.patchDeployments(id),
 				queryFn: () => imageService.listPatchDeployments(id),
 				// Older agents reject this route permanently; stop polling them instead of retrying forever.
-				refetchInterval: (query) => (query.state.status === 'error' && isPermanentError(query.state.error) ? false : 15000),
+				refetchInterval: (query) =>
+					query.state.status === 'error' && isPermanentError(query.state.error) ? false : 15000,
 				retry: retryTransient
 			})
 		)
@@ -58,7 +59,8 @@
 		queries
 			.flatMap((query, i) => environmentRows(query.data ?? [], [environments[i]!]))
 			.map((row) => {
-				if (row.status === 'rolled_back') return { ...row, from: row.patchedRef, to: row.rollbackRef ?? row.previousRef };
+				if (row.status === 'rolled_back')
+					return { ...row, from: row.patchedRef, to: row.rollbackRef ?? row.previousRef };
 				if (row.previousRef === row.patchedRef)
 					return {
 						...row,
@@ -78,15 +80,29 @@
 			if (status && !(Array.isArray(status) ? status.includes(row.status) : status === row.status)) return false;
 			return (
 				!query ||
-				[row.workload, row.from, row.to, row.sourceRef, row.environmentName, row.previousImageId, row.patchedImageId].some(
-					(text) => text.toLowerCase().includes(query)
-				)
+				[
+					row.workload,
+					row.from,
+					row.to,
+					row.sourceRef,
+					row.environmentName,
+					row.previousImageId,
+					row.patchedImageId
+				].some((text) => text.toLowerCase().includes(query))
 			);
 		});
 		if (!sort)
-			return filtered.sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.id.localeCompare(a.id));
+			return filtered.sort(
+				(a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.id.localeCompare(a.id)
+			);
 		const column = sort.column === ENVIRONMENT_FILTER ? 'environmentName' : sort.column;
-		if (column === 'environmentName' || column === 'workload' || column === 'from' || column === 'to' || column === 'status') {
+		if (
+			column === 'environmentName' ||
+			column === 'workload' ||
+			column === 'from' ||
+			column === 'to' ||
+			column === 'status'
+		) {
 			filtered.sort((a, b) => a[column].localeCompare(b[column]) * (sort.direction === 'asc' ? 1 : -1));
 		}
 		return filtered;
@@ -145,7 +161,9 @@
 				failure: m.patch_deployment_action_failed
 			},
 			onComplete: () =>
-				Promise.all([...agents].map((id) => client.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))),
+				Promise.all(
+					[...agents].map((id) => client.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))
+				),
 			clearSelection: () => (selectedIds = [])
 		});
 	}
@@ -167,7 +185,9 @@
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
 					<CheckIcon />{m.approve_and_deploy()}
 				</DropdownMenu.Item>
-				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}><CloseIcon />{m.reject()}</DropdownMenu.Item>
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}>
+					<CloseIcon />{m.reject()}
+				</DropdownMenu.Item>
 			{:else if item.status === 'failed' && !item.rollbackRef}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
 					<RefreshIcon />{m.common_retry()}
@@ -197,14 +217,18 @@
 
 {#each queries as query, i (environments[i]!.id)}
 	{#if query.error}
-		<p class="mb-3 text-sm text-destructive" role="alert">{environments[i]!.name}: {extractApiErrorMessage(query.error)}</p>
+		<p class="mb-3 text-sm text-destructive" role="alert">
+			{environments[i]!.name}: {extractApiErrorMessage(query.error)}
+		</p>
 	{/if}
 {/each}
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 	<h2 class="text-base font-semibold">{m.patch_deployments()}</h2>
 	{#if selectedIds.length}
 		<div class="flex flex-wrap items-center gap-2">
-			<span aria-live="polite" class="text-sm text-muted-foreground">{m.selected_count({ count: selectedIds.length })}</span>
+			<span aria-live="polite" class="text-sm text-muted-foreground">
+				{m.selected_count({ count: selectedIds.length })}
+			</span>
 			<ArcaneButton
 				action="base"
 				tone="ghost"
@@ -250,5 +274,7 @@
 	selectionDisabled={!environments.some(({ id }) => hasPermission('image-updates:apply', id))}
 	loading={queries.some((query) => query.isLoading)}
 >
-	{#snippet emptyState()}<p class="py-10 text-center text-sm text-muted-foreground">{m.no_patch_deployments()}</p>{/snippet}
+	{#snippet emptyState()}
+		<p class="py-10 text-center text-sm text-muted-foreground">{m.no_patch_deployments()}</p>
+	{/snippet}
 </ArcaneTable>

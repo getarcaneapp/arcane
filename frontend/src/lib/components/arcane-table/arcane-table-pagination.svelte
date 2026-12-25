@@ -28,7 +28,10 @@
 	const singlePage = $derived(totalPages >= 0 && totalPages <= 1 && currentPage <= 1);
 </script>
 
-<nav aria-label={m.table_pagination()} class="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground sm:text-sm">
+<nav
+	aria-label={m.table_pagination()}
+	class="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground sm:text-sm"
+>
 	<span class="px-1 tabular-nums">
 		{#if totalItems >= 0}
 			{m.table_range_of_total({ start, end, total: totalItems })}

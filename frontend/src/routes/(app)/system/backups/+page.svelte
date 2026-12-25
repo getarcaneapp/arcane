@@ -49,7 +49,11 @@
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { environmentStore, isLocalDockerDisabled, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+	import {
+		environmentStore,
+		isLocalDockerDisabled,
+		LOCAL_DOCKER_ENVIRONMENT_ID
+	} from '#lib/stores/environment.store.svelte.js';
 	import type {
 		CreateSystemBackupRequest,
 		RunSystemVolumeBackupsRequest,
@@ -168,7 +172,9 @@
 	const localDockerDisabled = $derived(
 		policyCollection.localDockerEnabled === false || isLocalDockerDisabled(environmentStore.getLocalEnvironment())
 	);
-	const hasRemoteEnvironments = $derived(environmentStore.enabled.some((env) => env.id !== LOCAL_DOCKER_ENVIRONMENT_ID));
+	const hasRemoteEnvironments = $derived(
+		environmentStore.enabled.some((env) => env.id !== LOCAL_DOCKER_ENVIRONMENT_ID)
+	);
 	const canManageAnyBackups = $derived(!localDockerDisabled || hasRemoteEnvironments);
 	const canCreateBackups = $derived(hasPermission('system-backups:create', GLOBAL_SCOPE) && canManageAnyBackups);
 	// Saving sends a whole list of schedules, which only loads with system-backups:read.
@@ -412,7 +418,10 @@
 			const projectQueryKey = queryKeys.projects.environment(environmentId);
 			await queryClient.cancelQueries({ queryKey: projectQueryKey });
 			queryClient.removeQueries({ queryKey: projectQueryKey });
-			toast.success(m.system_backups_restore_selection_success(), activityToastOptions(extractActivityId(restored.data)));
+			toast.success(
+				m.system_backups_restore_selection_success(),
+				activityToastOptions(extractActivityId(restored.data))
+			);
 			closeRestoreFiles();
 			await refresh();
 		} finally {
@@ -563,7 +572,8 @@
 	const projectActivity = useBackupActivity(
 		() => '0',
 		(activity) =>
-			activity.metadata?.['action'] === 'run_project_backups' || activity.metadata?.['action'] === 'scheduled_project_backups',
+			activity.metadata?.['action'] === 'run_project_backups' ||
+			activity.metadata?.['action'] === 'scheduled_project_backups',
 		// A run may disable a schedule's missing S3 destination, so the schedules reload with the history.
 		() =>
 			Promise.all([
@@ -1129,7 +1139,9 @@
 				customLabel={m.volume_restore_files()}
 				onclick={restoreSelectedFiles}
 				loading={restoringFiles}
-				disabled={restoringFiles || !restoreFilesLoaded || (!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0)}
+				disabled={
+					restoringFiles || !restoreFilesLoaded || (!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0)
+				}
 			/>
 		{/snippet}
 	</ResponsiveDialog>
@@ -1211,7 +1223,9 @@
 								{Number(unmanagedBackupRetentionDays) > 0
 									? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
 									: m.unmanaged_backup_retention_disabled_summary()}
-								<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">{m.common_edit()}</a>
+								<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">
+									{m.common_edit()}
+								</a>
 							</p>
 						{/if}
 					</div>

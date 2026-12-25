@@ -201,7 +201,9 @@
 	{const StateIcon = $derived(stateVisual.icon)}
 	<div class="space-y-4">
 		<div class="flex flex-wrap items-center gap-4 rounded-xl border border-border/70 bg-card/10 p-4">
-			<div class={cn('flex size-12 shrink-0 items-center justify-center rounded-full ring-1 ring-inset', stateVisual.bg)}>
+			<div
+				class={cn('flex size-12 shrink-0 items-center justify-center rounded-full ring-1 ring-inset', stateVisual.bg)}
+			>
 				<StateIcon class={cn('size-6', stateVisual.color)} />
 			</div>
 			<div class="min-w-0 flex-1 space-y-1">
@@ -270,7 +272,9 @@
 		{/if}
 
 		{#if showError}
-			<p class="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm break-words text-destructive">
+			<p
+				class="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm break-words text-destructive"
+			>
 				{sync.lastSyncError}
 			</p>
 		{/if}
@@ -323,7 +327,12 @@
 						{isBidirectional ? m.recent_syncs() : m.recent_backups()}
 					</h3>
 					{#if recentEntries.length > 0}
-						<ArcaneButton action="base" tone="ghost" customLabel={m.common_view_all()} onclick={() => (historyOpen = true)} />
+						<ArcaneButton
+							action="base"
+							tone="ghost"
+							customLabel={m.common_view_all()}
+							onclick={() => (historyOpen = true)}
+						/>
 					{/if}
 				</div>
 				{#if history.isPending}

@@ -128,6 +128,12 @@
 		{/if}
 	</div>
 	{#snippet footer()}
-		<ArcaneButton action="base" tone="outline" customLabel={m.common_close()} icon={null} onclick={() => (open = false)} />
+		<ArcaneButton
+			action="base"
+			tone="outline"
+			customLabel={m.common_close()}
+			icon={null}
+			onclick={() => (open = false)}
+		/>
 	{/snippet}
 </ResponsiveDialog>

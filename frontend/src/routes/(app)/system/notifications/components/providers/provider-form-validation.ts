@@ -1,6 +1,7 @@
 import type { z } from 'zod/v4';
 
-export type ProviderFieldErrors<T extends object> = Partial<Record<keyof T, string>> & Record<string, string | undefined>;
+export type ProviderFieldErrors<T extends object> = Partial<Record<keyof T, string>> &
+	Record<string, string | undefined>;
 
 export function mapZodFieldErrors<T extends object>(validation: z.ZodSafeParseResult<T>): ProviderFieldErrors<T> {
 	const errors: Record<string, string | undefined> = {};

@@ -17,7 +17,13 @@
 	</Empty.Header>
 	{#if onClear}
 		<Empty.Content>
-			<ArcaneButton action="base" tone="outline" icon={ResetIcon} customLabel={m.common_clear_filters()} onclick={onClear} />
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				icon={ResetIcon}
+				customLabel={m.common_clear_filters()}
+				onclick={onClear}
+			/>
 		</Empty.Content>
 	{/if}
 </Empty.Root>

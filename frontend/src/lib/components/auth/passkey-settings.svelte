@@ -132,7 +132,11 @@
 
 		const actionResult = await tryCatch(action(grant.token));
 		if (actionResult.error !== null) {
-			showPasskeyError(m.account_passkey_step_up_failed(), actionResult.error, m.account_passkey_request_failed_description());
+			showPasskeyError(
+				m.account_passkey_step_up_failed(),
+				actionResult.error,
+				m.account_passkey_request_failed_description()
+			);
 		}
 	}
 
@@ -154,8 +158,15 @@
 			adding = true;
 			try {
 				const registered = await tryCatch(registerPasskey(stepUpToken));
-				if (registered.error !== null && !(registered.error instanceof Error && registered.error.name === 'NotAllowedError')) {
-					showPasskeyError(m.account_passkey_add_failed(), registered.error, m.account_passkey_add_failed_description());
+				if (
+					registered.error !== null &&
+					!(registered.error instanceof Error && registered.error.name === 'NotAllowedError')
+				) {
+					showPasskeyError(
+						m.account_passkey_add_failed(),
+						registered.error,
+						m.account_passkey_add_failed_description()
+					);
 				}
 			} finally {
 				adding = false;
@@ -181,7 +192,11 @@
 		await runWithStepUp(async (stepUpToken) => {
 			const renameResult = await tryCatch(passkeyService.rename(passkey.id, editingName, stepUpToken));
 			if (renameResult.error !== null) {
-				showPasskeyError(m.account_passkey_rename_failed(), renameResult.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_rename_failed(),
+					renameResult.error,
+					m.account_passkey_request_failed_description()
+				);
 				return;
 			}
 			const updated = renameResult.data;
@@ -204,7 +219,11 @@
 					void runWithStepUp(async (stepUpToken) => {
 						const deleted = await tryCatch(passkeyService.deleteMine(passkey.id, stepUpToken));
 						if (deleted.error !== null) {
-							showPasskeyError(m.account_passkey_delete_failed(), deleted.error, m.account_passkey_request_failed_description());
+							showPasskeyError(
+								m.account_passkey_delete_failed(),
+								deleted.error,
+								m.account_passkey_request_failed_description()
+							);
 							return;
 						}
 						queryClient.setQueryData(passkeysQuery().queryKey, (current = []) =>
@@ -213,7 +232,11 @@
 						toast.success(m.account_passkey_deleted());
 						const reloaded = await tryCatch(loadAccountData());
 						if (reloaded.error !== null) {
-							showPasskeyError(m.account_passkey_delete_failed(), reloaded.error, m.account_passkey_request_failed_description());
+							showPasskeyError(
+								m.account_passkey_delete_failed(),
+								reloaded.error,
+								m.account_passkey_request_failed_description()
+							);
 						}
 					});
 				}
@@ -225,14 +248,22 @@
 		await runWithStepUp(async (stepUpToken) => {
 			const generated = await tryCatch(passkeyService.enableMFA(stepUpToken));
 			if (generated.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_enable_failed(), generated.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_enable_failed(),
+					generated.error,
+					m.account_passkey_request_failed_description()
+				);
 				return;
 			}
 			recoveryCodes = generated.data.codes;
 			toast.success(m.account_passkey_mfa_enabled());
 			const reloaded = await tryCatch(loadAccountData());
 			if (reloaded.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_enable_failed(), reloaded.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_enable_failed(),
+					reloaded.error,
+					m.account_passkey_request_failed_description()
+				);
 			}
 		});
 	}
@@ -241,14 +272,22 @@
 		await runWithStepUp(async (stepUpToken) => {
 			const disabled = await tryCatch(passkeyService.disableMFA(stepUpToken));
 			if (disabled.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_disable_failed(), disabled.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_disable_failed(),
+					disabled.error,
+					m.account_passkey_request_failed_description()
+				);
 				return;
 			}
 			recoveryCodes = [];
 			toast.success(m.account_passkey_mfa_disabled());
 			const reloaded = await tryCatch(loadAccountData());
 			if (reloaded.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_disable_failed(), reloaded.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_disable_failed(),
+					reloaded.error,
+					m.account_passkey_request_failed_description()
+				);
 			}
 		});
 	}
@@ -277,7 +316,9 @@
 	}
 
 	async function copyRecoveryCodes() {
-		const copyResult = await tryCatch(Promise.resolve().then(() => navigator.clipboard.writeText(recoveryCodes.join('\n'))));
+		const copyResult = await tryCatch(
+			Promise.resolve().then(() => navigator.clipboard.writeText(recoveryCodes.join('\n')))
+		);
 		if (copyResult.error !== null) {
 			toast.error(m.common_copy_failed());
 			return;
@@ -344,7 +385,12 @@
 							icon={CopyIcon}
 							onclick={() => void copyRecoveryCodes()}
 						/>
-						<ArcaneButton action="cancel" tone="ghost" customLabel={m.common_ive_saved_it()} onclick={dismissRecoveryCodes} />
+						<ArcaneButton
+							action="cancel"
+							tone="ghost"
+							customLabel={m.common_ive_saved_it()}
+							onclick={dismissRecoveryCodes}
+						/>
 					</div>
 				</Alert.Description>
 			</Alert.Root>
@@ -357,7 +403,12 @@
 				<Alert.Description>
 					<div class="space-y-3">
 						<p>{loadError}</p>
-						<ArcaneButton action="refresh" tone="outline" customLabel={m.common_retry()} onclick={() => void loadAccountData()} />
+						<ArcaneButton
+							action="refresh"
+							tone="outline"
+							customLabel={m.common_retry()}
+							onclick={() => void loadAccountData()}
+						/>
 					</div>
 				</Alert.Description>
 			</Alert.Root>

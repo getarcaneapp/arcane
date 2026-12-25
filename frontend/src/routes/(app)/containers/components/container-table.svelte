@@ -268,7 +268,9 @@
 		const cpuVisible = columnVisibility['cpuUsage'] !== false;
 		const memoryVisible = columnVisibility['memoryUsage'] !== false;
 		// The network columns and card fields are hidden by default.
-		const networkVisible = ['networkRx', 'networkTx'].some((id) => columnVisibility[id] === true || mobileFieldVisibility[id]);
+		const networkVisible = ['networkRx', 'networkTx'].some(
+			(id) => columnVisibility[id] === true || mobileFieldVisibility[id]
+		);
 		const statsVisible = cpuVisible || memoryVisible || networkVisible || viewMode === 'grid';
 
 		if (!statsVisible) {
@@ -312,7 +314,10 @@
 
 	const activeUpdateKeys = $derived(activityStore.activeUpdateKeys);
 
-	function networkRateLabel(item: ContainerSummary, field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'): string {
+	function networkRateLabel(
+		item: ContainerSummary,
+		field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'
+	): string {
 		if (item.state !== 'running') return m.common_na();
 		const rate = (resourceSortActive ? item.resourceSample : statsManager.getSample(rowKey(item)))?.[field];
 		if (rate !== undefined) return m.bytes_per_second({ value: bytes.format(rate) ?? '' });
@@ -700,7 +705,9 @@
 		<div class="flex items-baseline justify-between gap-2 text-xs">
 			<span class="truncate text-muted-foreground">{title}</span>
 			<span class="font-medium text-foreground tabular-nums">
-				{!stopped && unavailable && percent === undefined ? m.common_unavailable() : formatUsagePercent(percent, stopped)}
+				{!stopped && unavailable && percent === undefined
+					? m.common_unavailable()
+					: formatUsagePercent(percent, stopped)}
 			</span>
 		</div>
 		<Progress value={meterValue} max={100} class="h-1.5" tone={getUsageTone(meterValue)} />
@@ -743,7 +750,8 @@
 		{@render UsageTile({
 			item,
 			title: m.memory_usage(),
-			percent: memoryData?.usage !== undefined && memoryData.limit ? (memoryData.usage / memoryData.limit) * 100 : undefined,
+			percent:
+				memoryData?.usage !== undefined && memoryData.limit ? (memoryData.usage / memoryData.limit) * 100 : undefined,
 			unavailable: resourceSortActive ? !item.resourceSample : statsManager.hasError(rowKey(item))
 		})}
 	{:else if resourceSortActive}
@@ -864,7 +872,13 @@
 			/>
 			<div class="flex min-w-0 flex-1 flex-col">
 				<div class="flex min-w-0 items-center gap-2">
-					<ContainerTableName {name} {dockerName} {href} class="font-medium" watchHostname={() => watchHostname(item)} />
+					<ContainerTableName
+						{name}
+						{dockerName}
+						{href}
+						class="font-medium"
+						watchHostname={() => watchHostname(item)}
+					/>
 					{@render NameBadges(item)}
 					{#if projectLabel}
 						<Badge variant="gray" size="sm" class="max-w-40" title={projectLabel}>
@@ -877,7 +891,9 @@
 				<a
 					class="block w-0 min-w-full truncate font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
 					title={item.image}
-					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
+					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, {
+						imageId: item.imageId
+					})}
 				>
 					{item.image}
 				</a>
@@ -1045,7 +1061,10 @@
 				getValue: (item: ContainerSummary) => item.status,
 				icon: ClockIcon,
 				iconVariant: 'purple' as const,
-				show: (mobileFieldVisibility['status'] ?? true) && !(mobileFieldVisibility['state'] ?? true) && item.status !== undefined
+				show:
+					(mobileFieldVisibility['status'] ?? true) &&
+					!(mobileFieldVisibility['state'] ?? true) &&
+					item.status !== undefined
 			},
 			{
 				label: m.common_ports(),
@@ -1145,7 +1164,10 @@
 		{#if view === 'grid'}
 			{@render StateActions(item, getRowActionStatus(item))}
 		{/if}
-		<RowActionsMenu resource={{ type: 'container', id: item.id, envId: item.environmentId }} name={getContainerDisplayName(item)}>
+		<RowActionsMenu
+			resource={{ type: 'container', id: item.id, envId: item.environmentId }}
+			name={getContainerDisplayName(item)}
+		>
 			<DropdownMenu.Item
 				onclick={() =>
 					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))
@@ -1159,7 +1181,9 @@
 			{#if hasPermission('containers:update', envId) && !item.redeployDisabled && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
 					onclick={() =>
-						goto(resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id }))
+						goto(
+							resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id })
+						)
 					}
 					disabled={isBulkActionRunning || !!status}
 				>
@@ -1170,7 +1194,9 @@
 
 			{#if canConvertToCompose && hasPermission('projects:create', envId) && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
-					onclick={() => goto(resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`))}
+					onclick={() =>
+						goto(resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`))
+					}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<ProjectsIcon class="size-4" />

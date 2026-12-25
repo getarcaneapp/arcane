@@ -5,7 +5,12 @@ import { EditorView } from '@codemirror/view';
 
 import type { CodeLanguage } from './analysis/types';
 
-function getYamlIndent(state: EditorState, textBeforeCursor: string, currentIndent: string, isCursorAtLineEnd: boolean): string {
+function getYamlIndent(
+	state: EditorState,
+	textBeforeCursor: string,
+	currentIndent: string,
+	isCursorAtLineEnd: boolean
+): string {
 	if (!isCursorAtLineEnd) return currentIndent;
 
 	const trimmedBeforeCursor = textBeforeCursor.trimEnd();

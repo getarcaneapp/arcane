@@ -91,11 +91,15 @@ function updateAppearanceCache(partial: AppearanceCache): void {
 		return;
 	}
 
-	const stored = trySync(() => JSON.parse(localStorage.getItem(APPEARANCE_CACHE_KEY) ?? '{}') as { v?: AppearanceCache });
+	const stored = trySync(
+		() => JSON.parse(localStorage.getItem(APPEARANCE_CACHE_KEY) ?? '{}') as { v?: AppearanceCache }
+	);
 	const v: AppearanceCache = { ...stored.data?.v, ...partial };
 
 	const attr = v.appTheme ?? '';
-	const cls = [v.oled && OLED_CLASS, v.noBlur && 'no-blur', v.reduceEffects && 'reduce-effects'].filter(Boolean).join(' ');
+	const cls = [v.oled && OLED_CLASS, v.noBlur && 'no-blur', v.reduceEffects && 'reduce-effects']
+		.filter(Boolean)
+		.join(' ');
 	const css = Object.entries({
 		'--primary': v.accent?.primary,
 		'--primary-foreground': v.accent?.primaryForeground,
@@ -160,7 +164,8 @@ export function applyApplicationTheme(themeValue?: string | null): void {
 
 	const themeCss = buildThemeCss(definition);
 	const style =
-		existingStyle ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: APP_THEME_STYLE_ID }));
+		existingStyle ??
+		document.head.appendChild(Object.assign(document.createElement('style'), { id: APP_THEME_STYLE_ID }));
 	style.textContent = themeCss;
 	document.documentElement.setAttribute(APP_THEME_ATTRIBUTE, theme);
 	updateAppearanceCache({ appTheme: theme, themeCss });

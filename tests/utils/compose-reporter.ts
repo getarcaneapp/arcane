@@ -1,4 +1,5 @@
 import type { Reporter, TestCase } from 'vite-plus/test/node';
+
 import { captureComposeDiagnostics, composeFile } from './report';
 
 export default class ComposeReporter implements Reporter {

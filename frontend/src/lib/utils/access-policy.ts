@@ -72,7 +72,9 @@ function canReachSurface(
 
 	if (surface.accessMode === 'any-child') {
 		visiting.add(surfaceId);
-		const reachable = (surface.children ?? []).some((childId) => canReachSurface(surfaces, childId, user, envId, visiting));
+		const reachable = (surface.children ?? []).some((childId) =>
+			canReachSurface(surfaces, childId, user, envId, visiting)
+		);
 		visiting.delete(surfaceId);
 		return reachable;
 	}

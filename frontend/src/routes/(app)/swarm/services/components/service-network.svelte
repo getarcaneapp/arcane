@@ -180,7 +180,9 @@
 			{/if}
 			{#if cfg.ipRange}
 				<div class="flex flex-col sm:flex-row sm:items-center">
-					<span class="w-full text-sm font-medium text-muted-foreground sm:w-16">{m.networks_ipam_iprange_label()}:</span>
+					<span class="w-full text-sm font-medium text-muted-foreground sm:w-16">
+						{m.networks_ipam_iprange_label()}:
+					</span>
 					<code
 						class="cursor-pointer rounded-xl bg-muted px-1.5 py-0.5 font-mono text-xs break-all text-muted-foreground select-all sm:text-sm"
 					>
@@ -193,9 +195,16 @@
 {/snippet}
 
 <div class="space-y-6">
-	<DetailCard icon={GlobeIcon} title={m.common_port_mappings()} empty={ports.length === 0} emptyMessage={m.containers_no_ports()}>
+	<DetailCard
+		icon={GlobeIcon}
+		title={m.common_port_mappings()}
+		empty={ports.length === 0}
+		emptyMessage={m.containers_no_ports()}
+	>
 		<div class="flex flex-wrap gap-2">
-			{#each ports as port (`${port.publishedPort ?? 'internal'}:${port.targetPort}/${port.protocol}:${port.publishMode ?? ''}`)}
+			{#each
+				ports as port (`${port.publishedPort ?? 'internal'}:${port.targetPort}/${port.protocol}:${port.publishMode ?? ''}`)
+			}
 				<Badge variant="gray">{formatPort(port)}</Badge>
 			{/each}
 		</div>

@@ -58,7 +58,9 @@
 	});
 	const rootLoading = $derived(pages['']?.loading === true && pages['']?.entries.length === 0);
 	const rootError = $derived(
-		pages[''] !== undefined && !pages['']?.loading && pages['']?.entries.length === 0 ? (pages['']?.error ?? null) : null
+		pages[''] !== undefined && !pages['']?.loading && pages['']?.entries.length === 0
+			? (pages['']?.error ?? null)
+			: null
 	);
 	const rootEmpty = $derived(
 		pages[''] !== undefined && !pages['']?.loading && !pages['']?.error && pages['']?.entries.length === 0
@@ -259,7 +261,9 @@
 			expandLabel={m.workspace_file_expand_folder({ name: row.entry.name })}
 			collapseLabel={m.workspace_file_collapse_folder({ name: row.entry.name })}
 			onToggle={() => toggleFolder(row.entry.path)}
-			onActivate={() => (row.entry.isDirectory ? toggleFolder(row.entry.path) : toggleEntry(row.entry, !entryChecked(row.entry)))}
+			onActivate={() =>
+				row.entry.isDirectory ? toggleFolder(row.entry.path) : toggleEntry(row.entry, !entryChecked(row.entry))
+			}
 			onCheckedChange={(checked) => toggleEntry(row.entry, checked)}
 		/>
 	{:else}
@@ -309,7 +313,10 @@
 				<Spinner tone="muted" class="size-5" />
 			</div>
 		{:else if rootError !== null}
-			<div class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center text-sm" data-backup-file-root-error>
+			<div
+				class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center text-sm"
+				data-backup-file-root-error
+			>
 				<span class="font-medium">{m.backup_file_browser_load_failed()}</span>
 				<span class="text-xs text-muted-foreground">{rootError}</span>
 				<ArcaneButton action="base" tone="ghost" customLabel={m.common_retry()} onclick={() => loadPage('', 0, true)} />

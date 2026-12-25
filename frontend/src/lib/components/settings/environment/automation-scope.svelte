@@ -57,11 +57,15 @@
 	let references = $state('');
 	const imageEnvironments = $derived(environments.filter(({ id }) => hasPermission('images:list', id)));
 	const projectQuery = createQuery(() => ({
-		...projectListQuery(environments.map(({ id }) => id).join(','), environments, { pagination: { page: 1, limit: -1 } }),
+		...projectListQuery(environments.map(({ id }) => id).join(','), environments, {
+			pagination: { page: 1, limit: -1 }
+		}),
 		enabled: open && projects && environments.length === 1 && hasPermission('projects:list', environments[0]!.id)
 	}));
 	const imageQuery = createQuery(() => ({
-		...imageListQuery(imageEnvironments.map(({ id }) => id).join(','), imageEnvironments, { pagination: { page: 1, limit: -1 } }),
+		...imageListQuery(imageEnvironments.map(({ id }) => id).join(','), imageEnvironments, {
+			pagination: { page: 1, limit: -1 }
+		}),
 		enabled: open && kind === 'images' && imageEnvironments.length > 0
 	}));
 	const inventory = $derived.by(() => {
@@ -228,7 +232,9 @@
 			{#if !projects || selection.size}
 				<div class="flex items-center justify-between gap-2 text-sm">
 					<span aria-live="polite">
-						{kind === 'images' && !selection.size ? m.all_eligible_images() : m.selected_count({ count: selection.size })}
+						{kind === 'images' && !selection.size
+							? m.all_eligible_images()
+							: m.selected_count({ count: selection.size })}
 					</span>
 					<ArcaneButton
 						action="base"

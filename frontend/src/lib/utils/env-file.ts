@@ -40,7 +40,10 @@ export function parseEnvText(text: string): ParsedEnvResult {
 		}
 
 		let value = line.slice(eqIndex + 1).trim();
-		if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+		if (
+			value.length >= 2 &&
+			((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+		) {
 			value = value.slice(1, -1);
 		} else {
 			const commentIndex = value.indexOf(' #');

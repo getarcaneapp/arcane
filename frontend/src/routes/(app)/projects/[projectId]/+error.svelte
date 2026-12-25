@@ -4,4 +4,8 @@
 	import ResourceErrorPage from '#lib/components/resource-error-page.svelte';
 </script>
 
-<ResourceErrorPage fallbackTitle="Failed to load project" backLabel="Back to Projects" backHref={resolve('/(app)/projects')} />
+<ResourceErrorPage
+	fallbackTitle="Failed to load project"
+	backLabel="Back to Projects"
+	backHref={resolve('/(app)/projects')}
+/>

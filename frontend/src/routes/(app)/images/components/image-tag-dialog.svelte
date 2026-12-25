@@ -21,7 +21,14 @@
 		onTagged?: () => Promise<void> | void;
 	};
 
-	let { open = $bindable(false), imageId, environmentId, defaultRepository = '', onOpenChange, onTagged }: Props = $props();
+	let {
+		open = $bindable(false),
+		imageId,
+		environmentId,
+		defaultRepository = '',
+		onOpenChange,
+		onTagged
+	}: Props = $props();
 
 	const schema = z.object({
 		repository: z.string().min(1, m.images_tag_repository_required()),

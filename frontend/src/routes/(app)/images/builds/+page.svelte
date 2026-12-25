@@ -102,7 +102,9 @@
 	let remoteContextSource = $state('');
 	// Snapshot defaults once per destination. A background refetch must not replace edits.
 	let restoredFor = $state('');
-	const defaultsFor = $derived(restoredFor !== buildEnvironmentId && buildSettingsQuery.data ? buildEnvironmentId : undefined);
+	const defaultsFor = $derived(
+		restoredFor !== buildEnvironmentId && buildSettingsQuery.data ? buildEnvironmentId : undefined
+	);
 	const defaults = $derived(defaultsFor ? untrack(() => buildSettingsQuery.data?.values) : undefined);
 	let showBuildOptions = $derived(Boolean(defaults?.buildDefaultPlatforms));
 	let showRuntimeOptions = $derived(Boolean(defaults?.buildDefaultPull));
@@ -201,7 +203,9 @@
 				label: m.build_history(),
 				icon: ClockIcon,
 				badge:
-					(historyCountQuery.data?.pagination.totalItems ?? -1) >= 0 ? historyCountQuery.data?.pagination.totalItems : undefined
+					(historyCountQuery.data?.pagination.totalItems ?? -1) >= 0
+						? historyCountQuery.data?.pagination.totalItems
+						: undefined
 			}
 		],
 		defaultTab: () => 'build',
@@ -237,10 +241,14 @@
 	async function applyBuildConfig(build: ImageBuildRecord, environmentId: string) {
 		const apply = ++latestApply;
 		const remote = isGitBuildContextSource(build.contextDir);
-		const settings = remote ? undefined : await tryCatch(queryClient.ensureQueryData(mergedSettingsQuery(environmentId)));
+		const settings = remote
+			? undefined
+			: await tryCatch(queryClient.ensureQueryData(mergedSettingsQuery(environmentId)));
 		if (apply !== latestApply) return;
 		if (settings?.error) {
-			toast.error(m.common_load_failed({ resource: m.settings() }), { description: extractApiErrorMessage(settings.error) });
+			toast.error(m.common_load_failed({ resource: m.settings() }), {
+				description: extractApiErrorMessage(settings.error)
+			});
 			return;
 		}
 		// History doesn't contain the user's push destination.
@@ -268,7 +276,9 @@
 			[build.buildArgs, build.labels].some((values) => Object.keys(values ?? {}).length > 0);
 		showRuntimeOptions =
 			[build.network, build.isolation, build.privileged, build.pull].some(Boolean) ||
-			[build.cacheFrom, build.cacheTo, build.entitlements, build.extraHosts].some((values) => (values?.length ?? 0) > 0) ||
+			[build.cacheFrom, build.cacheTo, build.entitlements, build.extraHosts].some(
+				(values) => (values?.length ?? 0) > 0
+			) ||
 			Object.keys(build.ulimits ?? {}).length > 0 ||
 			(build.shmSize ?? 0) > 0;
 
@@ -375,7 +385,11 @@
 							<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
 						{/if}
 					{/if}
-					<fieldset disabled={!buildSettingsQuery.data} inert={!buildSettingsQuery.data} class="min-w-0 disabled:opacity-50">
+					<fieldset
+						disabled={!buildSettingsQuery.data}
+						inert={!buildSettingsQuery.data}
+						class="min-w-0 disabled:opacity-50"
+					>
 						<BuildConfigPanel
 							environmentId={buildEnvironmentId}
 							bind:inputs
@@ -400,7 +414,10 @@
 									onEditFiles={() => mainUrlTab.select('files')}
 								>
 									{#snippet history()}
-										<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
+										<RecentBuildsMenu
+											onApplyBuild={applyBuildConfig}
+											onOpenHistory={() => mainUrlTab.select('history')}
+										/>
 									{/snippet}
 								</BuildSourceSection>
 							{/snippet}
