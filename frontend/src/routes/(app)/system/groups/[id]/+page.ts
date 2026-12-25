@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { error, redirect } from '@sveltejs/kit';
 
 import {
@@ -17,7 +18,7 @@ export const load: PageLoad = async ({ parent, params }) => {
 	const { queryClient, user } = await parent();
 
 	if (!userIsGlobalAdmin(user)) {
-		throw redirect(302, '/system/groups');
+		redirect(302, resolve('/(app)/system/groups'));
 	}
 
 	const groupResult = await tryCatch(queryClient.query(groupDetailQuery(params.id)));

@@ -27,7 +27,7 @@ export const load: PageLoad = async ({
 	);
 	if (templateLoad.error !== null) {
 		console.error('Failed to load template:', templateLoad.error);
-		throw error(404, 'Template not found');
+		error(404, 'Template not found');
 	}
 	const [templateData, allTemplates, globalVariables] = templateLoad.data;
 
