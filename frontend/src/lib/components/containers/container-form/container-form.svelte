@@ -145,7 +145,6 @@
 		} else if (rowErrors.networks || inputs.hostname.error) {
 			selectedTab = 'networks';
 		} else if (Object.values(inputs).some((input) => input.error)) {
-			// Every other field that can fail validation is on this tab.
 			selectedTab = 'advanced';
 		}
 	}

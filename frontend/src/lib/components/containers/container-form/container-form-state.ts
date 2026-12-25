@@ -111,7 +111,6 @@ export const containerFormSchema = z
 		healthStartPeriod: emptyAsZero(z.number()),
 		healthRetries: emptyAsZero(z.number())
 	})
-	// These fields are only on screen for one restart policy or health mode, so a hidden value can't block saving.
 	.superRefine((values, ctx) => {
 		const visibleFields = [
 			...(values.restartPolicy === 'on-failure' ? (['restartMaxRetries'] as const) : []),
@@ -165,7 +164,6 @@ const containerRowsSchema = z.object({
 			// Mount rows only come from Docker, and their paths can't be edited here.
 			if (row.kind === 'mount') return true;
 			if (!row.target) return !row.source;
-			// A volume without a source is an anonymous volume.
 			return row.source || row.kind === 'volume';
 		}, incompleteRow)
 	),
@@ -290,7 +288,6 @@ export function formValuesFromEditConfig(cfg: ContainerEditConfig): ContainerFor
 
 export function parseBindString(bind: string): VolumeMountRow {
 	const parts = bind.split(':');
-	// A lone path is where an anonymous volume is mounted.
 	if (parts.length === 1) return { kind: 'volume', source: '', target: bind, readOnly: false };
 	const source = parts[0] ?? '';
 	const target = parts[1] ?? '';

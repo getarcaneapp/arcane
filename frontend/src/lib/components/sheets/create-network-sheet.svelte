@@ -55,7 +55,6 @@
 			ipRange: z.string().trim(),
 			gateway: z.string().trim()
 		})
-		// The IPAM fields are hidden and not sent while IPAM is off.
 		.superRefine((values, ctx) => {
 			if (!values.enableIpam) return;
 			for (const field of ['subnet', 'ipRange'] as const) {
