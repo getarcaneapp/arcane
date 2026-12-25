@@ -440,7 +440,7 @@ function createDiagnosticsStreamWebSocket<T>(
 export function debounced<T extends (...args: never[]) => void>(func: T, delay: number) {
 	let debounceTimeout: ReturnType<typeof setTimeout>;
 
-	return (...args: Parameters<T>) => {
+	const run = (...args: Parameters<T>) => {
 		if (debounceTimeout !== undefined) {
 			clearTimeout(debounceTimeout);
 		}
@@ -449,4 +449,5 @@ export function debounced<T extends (...args: never[]) => void>(func: T, delay: 
 			func(...args);
 		}, delay);
 	};
+	return Object.assign(run, { cancel: () => clearTimeout(debounceTimeout) });
 }

@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { toast } from 'svelte-sonner';
+
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import { UseClipboard } from '#lib/hooks/use-clipboard.svelte.js';
 	import { ArrowDownIcon, ArrowRightIcon, CheckIcon, CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import StructuredLogJson from './structured-log-json.svelte';
 
@@ -21,7 +22,7 @@
 	let { data, rawJson }: Props = $props();
 
 	let showDetails = $state(false);
-	let copied = $state(false);
+	const clipboard = new UseClipboard({ delay: 2000 });
 
 	const SUMMARY_LIMIT = 6;
 
@@ -247,16 +248,7 @@
 	const hasDetails = $derived(summaryFields.length > SUMMARY_LIMIT || summaryFields.length > 0 || !!rawJson);
 
 	async function copyToClipboard() {
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(navigator.clipboard.writeText(jsonString)),
-			message: m.common_copy_failed(),
-			onSuccess: () => {
-				copied = true;
-				setTimeout(() => {
-					copied = false;
-				}, 2000);
-			}
-		});
+		if ((await clipboard.copy(jsonString)) === 'failure') toast.error(m.common_copy_failed());
 	}
 </script>
 
@@ -325,9 +317,9 @@
 			type="button"
 			onclick={copyToClipboard}
 			class="shrink-0 rounded-xl p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
-			title={copied ? 'Copied' : 'Copy JSON'}
+			title={clipboard.status === 'success' ? 'Copied' : 'Copy JSON'}
 		>
-			{#if copied}
+			{#if clipboard.status === 'success'}
 				<CheckIcon class="size-3.5 text-success" />
 			{:else}
 				<CopyIcon class="size-3.5" />

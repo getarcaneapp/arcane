@@ -2,6 +2,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
+	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
@@ -69,6 +70,7 @@
 	}
 
 	const search = debounced((value: string) => navigate({ search: value.trim(), page: 1 }), 300);
+	onDestroy(search.cancel);
 
 	function submitRepositoryQuery(event: SubmitEvent) {
 		event.preventDefault();

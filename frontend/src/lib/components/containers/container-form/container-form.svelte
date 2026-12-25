@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { onDestroy } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
@@ -91,6 +92,7 @@
 
 	let imageSuggestions = $state.raw<ImageSearchResult[]>([]);
 	let imageSearchTimer: ReturnType<typeof setTimeout> | undefined;
+	onDestroy(() => clearTimeout(imageSearchTimer));
 	function onImageInput() {
 		clearTimeout(imageSearchTimer);
 		const term = inputs.image.value.trim();

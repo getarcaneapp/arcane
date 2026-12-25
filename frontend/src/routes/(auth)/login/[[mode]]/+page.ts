@@ -36,13 +36,8 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 
 	const passkeyAvailability = (await passkeyAvailabilityRequest).data;
 
-	const storedErrorMessage = sessionStorage.getItem('oidc_login_error');
-	if (storedErrorMessage) sessionStorage.removeItem('oidc_login_error');
 	const errorMessage =
-		url.searchParams.get('message') ||
-		url.searchParams.get('error_message') ||
-		url.searchParams.get('errorMessage') ||
-		storedErrorMessage;
+		url.searchParams.get('message') || url.searchParams.get('error_message') || url.searchParams.get('errorMessage');
 
 	return {
 		passkeyLoginAvailable: passkeyAvailability?.available === true,

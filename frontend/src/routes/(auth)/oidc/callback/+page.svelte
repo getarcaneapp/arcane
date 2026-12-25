@@ -71,6 +71,8 @@
 		await finalizeAuthentication(user, pendingRedirect);
 	}
 
+	let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 	const callbackMutation = createMutation(() => ({
 		mutationFn: async () => {
 			const code = page.url.searchParams.get('code');
@@ -157,7 +159,11 @@
 			}
 
 			error = userMessage;
-			setTimeout(() => goto(resolve(`/(auth)/login/[[mode]]?${buildLoginQuery(redirectCode, userMessage)}`, {})), 3000);
+			if (destroyed) return;
+			redirectTimer = setTimeout(
+				() => goto(resolve(`/(auth)/login/[[mode]]?${buildLoginQuery(redirectCode, userMessage)}`, {})),
+				3000
+			);
 		}
 	}));
 
@@ -165,6 +171,10 @@
 
 	onMount(() => {
 		callbackMutation.mutate();
+		return () => {
+			destroyed = true;
+			clearTimeout(redirectTimer);
+		};
 	});
 </script>
 
