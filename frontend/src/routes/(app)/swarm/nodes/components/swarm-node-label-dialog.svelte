@@ -33,7 +33,6 @@
 		value: z.string().trim()
 	});
 	const validation = $derived(labelSchema.safeParse({ key, value }));
-	// The empty key only keeps the button disabled, so opening the dialog does not start with an error.
 	const keyError = $derived(key.trim() && validation.error ? validation.error.issues[0]?.message : undefined);
 
 	async function addLabel(label: z.infer<typeof labelSchema>) {

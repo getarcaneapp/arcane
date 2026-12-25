@@ -166,7 +166,6 @@
 	async function handleInit() {
 		const values = initForm.validate();
 		if (!values) {
-			// Only the spec can be invalid, and it sits in the collapsed settings.
 			initAdvancedOpen = true;
 			return;
 		}

@@ -4,7 +4,6 @@ import { m } from '#lib/paraglide/messages.js';
 
 const MAX_PORT = 65535;
 
-/** A port typed as text. Empty is allowed; the form decides whether it is required. */
 export function portText(min: 0 | 1) {
 	return z
 		.string()

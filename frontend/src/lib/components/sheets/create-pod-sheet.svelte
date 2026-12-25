@@ -141,7 +141,6 @@
 			shmSize: text,
 			shmSizeSystemd: text
 		})
-		// The field is hidden for every other policy, so an old value there must not block the form.
 		.refine((data) => data.restartPolicy !== 'on-failure' || isOptionalInteger(data.restartRetries), {
 			path: ['restartRetries'],
 			...nonNegativeInteger
@@ -232,7 +231,6 @@
 		{ value: 'path', label: m.podman_pod_network_mode_path() }
 	];
 
-	// Fields the schema or the server can reject, by the accordion section that shows them.
 	const sectionFields = {
 		networking: ['networks', 'portMappings'],
 		dns: ['addHosts'],

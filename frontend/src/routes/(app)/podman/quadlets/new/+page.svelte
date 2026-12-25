@@ -88,7 +88,6 @@
 
 	const fileName = $derived(`${baseName.trim()}.${quadletType}`);
 	const analysis = $derived(analyzeQuadlet(content, quadletType));
-	// createForm trims every string, which would change the file content, so the page parses its own state.
 	const installSchema = z.object({
 		name: z
 			.string()

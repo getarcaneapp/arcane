@@ -44,7 +44,6 @@
 	let labels = $state(recordToKeyValueRows(initial?.labels));
 	let value = $state('');
 	let submitting = $state(false);
-	// The button stays disabled until the form is valid, so a field reports its error once the user leaves it.
 	const touched = $state({ name: false, value: false });
 
 	const environmentId = $derived(
@@ -55,7 +54,6 @@
 	);
 	const valueLabel = $derived(existing ? m.podman_secrets_new_value_label() : m.value());
 
-	// createForm trims every string, which would change the stored value, so this sheet parses its own state.
 	const formSchema = z.object({
 		name: z
 			.string()

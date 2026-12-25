@@ -137,7 +137,6 @@
 				.trim()
 				.min(1, { error: () => m.image_is_required() }),
 			mode: z.enum(['replicated', 'global', 'replicated-job', 'global-job']),
-			// A cleared number input holds null, which only matters while the field is shown.
 			replicas: z
 				.number()
 				.nullable()
@@ -311,7 +310,6 @@
 		assignOptional(containerSpec, 'User', data.user);
 		assignOptional(containerSpec, 'Hostname', data.hostname);
 
-		// Only blank rows are left out here; the schema reports half-filled ones.
 		const envVars = data.envVars.filter((entry) => entry.key.trim());
 		if (envVars.length > 0) {
 			containerSpec['Env'] = envVars.map((entry) =>

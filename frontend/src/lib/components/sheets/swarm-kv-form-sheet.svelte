@@ -54,7 +54,6 @@
 
 	const dataLabel = $derived(isSecret ? m.value() : m.swarm_configs_content_label());
 
-	// createForm trims every string, which would change the stored value, so this sheet parses its own state.
 	const createSchema = z.object({
 		name: z
 			.string()
