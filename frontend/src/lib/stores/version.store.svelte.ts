@@ -12,21 +12,24 @@ type VersionStreamEvent = {
 
 function createVersionStore() {
 	let current = $state.raw<VersionInfo | undefined>();
-	let loaded = $state.raw<VersionInfo | undefined>();
-	const buildChanged = $derived(
-		!!loaded?.currentVersion &&
-			!!current?.currentVersion &&
-			(current.currentVersion !== loaded.currentVersion || current.revision !== loaded.revision)
-	);
-	let snapshots = $state(0);
+	let loaded: VersionInfo | undefined;
+	let snapshots = 0;
 	let started = false;
 	let unsubscribeChannel: (() => void) | null = null;
 	let onBuildChanged: (() => void) | null = null;
 
+	function buildChanged(): boolean {
+		return (
+			!!loaded?.currentVersion &&
+			!!current?.currentVersion &&
+			(current.currentVersion !== loaded.currentVersion || current.revision !== loaded.revision)
+		);
+	}
+
 	function setCurrent(info: VersionInfo) {
-		const changedBefore = buildChanged;
+		const changedBefore = buildChanged();
 		current = info;
-		if (buildChanged && !changedBefore) onBuildChanged?.();
+		if (buildChanged() && !changedBefore) onBuildChanged?.();
 	}
 
 	return {
@@ -38,7 +41,7 @@ function createVersionStore() {
 		},
 		watchBuild(listener: () => void) {
 			onBuildChanged = listener;
-			if (buildChanged) listener();
+			if (buildChanged()) listener();
 			return () => {
 				if (onBuildChanged === listener) onBuildChanged = null;
 			};

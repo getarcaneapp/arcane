@@ -22,9 +22,9 @@ function isUpgradeJob(value: unknown): value is UpgradeJob {
 function createUpgradeJobStore() {
 	let job = $state.raw<UpgradeJob | null>(null);
 	let followedJobId: string | null = null;
-	let followedActive = $state(false);
-	let followsManager = $state(false);
-	let settledAtSnapshot = $state(0);
+	let followedActive = false;
+	let followsManager = false;
+	let settledAtSnapshot = 0;
 	let watchers = 0;
 	let unsubscribeChannel: (() => void) | null = null;
 	let releaseFollowWatch: (() => void) | null = null;

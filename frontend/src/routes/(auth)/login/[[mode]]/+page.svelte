@@ -37,7 +37,7 @@
 	let error = $state<string | null>(null);
 	let username = $state('');
 	let password = $state('');
-	let mfaChallenge = $state<MFAChallengeData | null>(null);
+	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
 	const showPasskeyLoginButton = $derived(browserSupportsWebAuthn() && data.passkeyLoginAvailable === true);
 	const queryClient = useQueryClient();
 
