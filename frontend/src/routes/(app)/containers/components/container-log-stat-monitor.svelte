@@ -83,7 +83,8 @@
 								'h-(--bar-height) min-w-0 flex-1 rounded-xs opacity-(--bar-opacity) transition-opacity',
 								disabled ? 'bg-muted' : barColorClass
 							)}
-							style={`--bar-height: ${Math.max(disabled ? 12 : Math.min(Math.max(sample.percent, 6), 100), 6)}%; --bar-opacity: ${disabled ? 0.35 : 0.45 + Math.min(sample.percent, 100) / 180};`}
+							style:--bar-height="{Math.max(disabled ? 12 : Math.min(Math.max(sample.percent, 6), 100), 6)}%"
+							style:--bar-opacity={disabled ? 0.35 : 0.45 + Math.min(sample.percent, 100) / 180}
 						></div>
 					</ArcaneTooltip.Trigger>
 					<ArcaneTooltip.Content side="top">
