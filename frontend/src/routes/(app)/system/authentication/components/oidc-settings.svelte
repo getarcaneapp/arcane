@@ -1,23 +1,3 @@
-<script lang="ts" module>
-	import type { Settings } from '#lib/types/settings.js';
-
-	export type OidcSettingsFormValues = Pick<
-		Settings,
-		| 'oidcClientId'
-		| 'oidcIssuerUrl'
-		| 'oidcScopes'
-		| 'oidcGroupsClaim'
-		| 'oidcProviderName'
-		| 'oidcProviderLogoUrl'
-		| 'oidcMergeAccounts'
-		| 'oidcSkipTlsVerify'
-		| 'oidcAutoRedirectToProvider'
-	> & {
-		oidcClientSecret: string;
-		oidcClearClientSecret: boolean;
-	};
-</script>
-
 <script lang="ts">
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
@@ -29,6 +9,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
 
+	import type { AuthenticationFormValues } from '../authentication-form-schema';
 	import SettingsTextRows, { type SettingsTextField } from './settings-text-rows.svelte';
 
 	type TextFieldKey =
@@ -46,7 +27,7 @@
 		hasStoredClientSecret,
 		storedMergeAccounts
 	}: {
-		formInputs: FormInputs<OidcSettingsFormValues>;
+		formInputs: FormInputs<AuthenticationFormValues>;
 		hasStoredClientSecret: boolean;
 		storedMergeAccounts: boolean;
 	} = $props();

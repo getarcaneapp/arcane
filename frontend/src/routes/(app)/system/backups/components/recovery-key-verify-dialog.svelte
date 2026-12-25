@@ -19,6 +19,8 @@
 	import { backupDestinationLabel, backupDestinationName } from '#lib/utils/backups.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import { recoveryKeySchema } from '../backup-form-schemas';
+
 	let { open = $bindable(false), recoveryKeyStored }: { open: boolean; recoveryKeyStored: boolean } = $props();
 
 	const statusBadges: Record<RecoveryKeyCheckStatus, { label: () => string; variant: BadgeVariant }> = {
@@ -33,7 +35,7 @@
 	let verifying = $state(false);
 	let result = $state.raw<SystemBackupRecoveryKeyCheck | null>(null);
 	let session = 0;
-	const keyMissing = $derived(!recoveryKeyStored && !recoveryKey.trim());
+	const key = $derived(recoveryKeySchema({ optional: recoveryKeyStored }).safeParse(recoveryKey));
 	const rejected = $derived(result?.repositories.filter((item) => item.status === 'invalid').length ?? 0);
 	const unreachable = $derived(result?.repositories.filter((item) => item.status === 'error').length ?? 0);
 	const opened = $derived(result?.repositories.filter((item) => item.status === 'valid').length ?? 0);
@@ -48,12 +50,12 @@
 
 	async function verify(event?: SubmitEvent) {
 		event?.preventDefault();
-		if (verifying || keyMissing) return;
+		if (verifying || !key.success) return;
 		result = null;
 		verifying = true;
 		const requestSession = session;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(systemBackupService.verifyRecoveryKey(recoveryKey.trim())),
+			result: await tryCatch(systemBackupService.verifyRecoveryKey(key.data)),
 			message: m.verify_recovery_key_failed(),
 			setLoadingState: (value) => {
 				verifying = value;
@@ -80,6 +82,7 @@
 			description={
 				recoveryKeyStored ? m.system_backups_recovery_key_saved_description() : m.system_backups_recovery_key_required()
 			}
+			error={recoveryKey.trim() ? key.error?.issues[0]?.message : undefined}
 			type={textSecurity ? 'text' : 'password'}
 			bind:value={recoveryKey}
 			onChange={() => (result = null)}
@@ -167,7 +170,7 @@
 			customLabel={m.verify_recovery_key()}
 			onclick={() => verify()}
 			loading={verifying}
-			disabled={verifying || keyMissing}
+			disabled={verifying || !key.success}
 		/>
 	{/snippet}
 </ResponsiveDialog>

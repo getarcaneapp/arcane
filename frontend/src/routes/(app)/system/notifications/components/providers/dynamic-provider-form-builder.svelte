@@ -15,7 +15,7 @@
 	interface Props {
 		values: T;
 		schema: ProviderFormSchema<T>;
-		errors?: Partial<Record<keyof T, string>>;
+		errors?: { [K in keyof T]?: { errors: string[] } };
 		disabled?: boolean;
 	}
 
@@ -27,7 +27,7 @@
 
 	function getFieldError(field: ProviderFormField<T>): string | undefined {
 		const key = (field.errorKey ?? field.key) as keyof T;
-		return errors[key];
+		return errors[key]?.errors[0];
 	}
 
 	function getInputValue(key: ProviderFieldKey<T>): string | number {

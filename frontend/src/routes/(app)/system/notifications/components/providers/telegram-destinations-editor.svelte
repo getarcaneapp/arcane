@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { z } from 'zod/v4';
+
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
@@ -8,11 +10,11 @@
 
 	let {
 		destinations = $bindable([]),
-		errors = {},
+		errors,
 		disabled = false
 	}: {
 		destinations: TelegramDestination[];
-		errors?: Record<string, string | undefined>;
+		errors?: z.core.$ZodErrorTree<TelegramDestination[]>;
 		disabled?: boolean;
 	} = $props();
 
@@ -28,7 +30,7 @@
 <SettingsRow
 	label={m.notifications_telegram_destinations_label()}
 	description={m.notifications_telegram_destinations_help()}
-	error={errors['destinations']}
+	error={errors?.errors[0]}
 	layout="wide"
 >
 	{#snippet children({ describedBy, errorId })}
@@ -41,7 +43,7 @@
 						onChange={(value) => (destination.chatId = value)}
 						label={m.notifications_telegram_chat_id_label()}
 						placeholder={m.notifications_telegram_chat_id_placeholder()}
-						error={errors[`destinations.${index}.chatId`]}
+						error={errors?.items?.[index]?.properties?.chatId?.errors[0]}
 						{disabled}
 						aria-describedby={describedBy}
 						aria-errormessage={errorId}
@@ -54,7 +56,7 @@
 						onChange={(value) => (destination.topicId = value)}
 						label={m.notifications_telegram_topic_id_label()}
 						placeholder={m.notifications_telegram_topic_id_placeholder()}
-						error={errors[`destinations.${index}.topicId`]}
+						error={errors?.items?.[index]?.properties?.topicId?.errors[0]}
 						{disabled}
 						aria-describedby={describedBy}
 						aria-errormessage={errorId}

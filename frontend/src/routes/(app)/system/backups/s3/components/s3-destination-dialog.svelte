@@ -26,32 +26,36 @@
 		onSubmit: (input: Required<S3DestinationCreate>) => Promise<void>;
 	} = $props();
 
+	// The backend takes a bare host such as minio:9000 as well as an http(s) URL.
+	function isEndpoint(value: string) {
+		const candidate = value.includes('://') ? value : `https://${value}`;
+		if (!z.url({ protocol: /^https?$/ }).safeParse(candidate).success) return false;
+		const url = new URL(candidate);
+		return !url.username && !url.password && !url.search && !url.hash;
+	}
+
 	const formSchema = z
 		.object({
 			name: z.string().trim().min(1, m.common_name_required()),
-			endpoint: z.string(),
+			endpoint: z
+				.string()
+				.trim()
+				.refine((value) => !value || isEndpoint(value), m.s3_endpoint_invalid()),
 			bucket: z.string().trim().min(1, m.backups_s3_bucket_required()),
-			region: z.string(),
+			region: z.string().trim(),
 			accessKeyId: z.string().trim().min(1, m.backups_s3_access_key_required()),
 			secretAccessKey: z.string(),
-			prefix: z.string(),
+			prefix: z.string().trim(),
 			useSsl: z.boolean(),
 			forcePathStyle: z.boolean()
 		})
 		.superRefine((data, ctx) => {
-			if (!data.endpoint.trim() && !data.region.trim()) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					message: m.backups_s3_region_required(),
-					path: ['region']
-				});
+			if (!data.endpoint && !data.region) {
+				ctx.addIssue({ code: 'custom', message: m.backups_s3_region_required(), path: ['region'] });
 			}
+			// A saved secret is never sent back, so a blank field keeps it.
 			if (!destination?.secretConfigured && !data.secretAccessKey.trim()) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					message: m.backups_s3_secret_key_required(),
-					path: ['secretAccessKey']
-				});
+				ctx.addIssue({ code: 'custom', message: m.backups_s3_secret_key_required(), path: ['secretAccessKey'] });
 			}
 		});
 
@@ -67,22 +71,11 @@
 		forcePathStyle: destination?.forcePathStyle ?? true
 	}));
 
-	const form = createForm<typeof formSchema>(formSchema, formData);
+	const form = createForm(formSchema, formData);
 	let inputs = $derived(form.inputs);
 	let testing = $state(false);
 	let testedConfiguration = $state<string | null>(null);
-	const currentConfiguration = $derived(
-		JSON.stringify({
-			endpoint: inputs.endpoint.value.trim(),
-			bucket: inputs.bucket.value.trim(),
-			region: inputs.region.value.trim(),
-			accessKeyId: inputs.accessKeyId.value.trim(),
-			secretAccessKey: inputs.secretAccessKey.value.trim(),
-			prefix: inputs.prefix.value.trim(),
-			useSsl: inputs.useSsl.value,
-			forcePathStyle: inputs.forcePathStyle.value
-		})
-	);
+	const currentConfiguration = $derived(JSON.stringify({ ...form.data(), name: undefined }));
 	const connectionVerified = $derived(testedConfiguration === currentConfiguration);
 	const submitAction = $derived.by(() => {
 		if (!connectionVerified) return 'test';
