@@ -9,6 +9,7 @@ import { passkeyService } from '#lib/services/passkey-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
 import { ALL_ENVIRONMENTS_REQUEST, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
+import { versionStore } from '#lib/stores/version.store.svelte.js';
 import type { Session } from '#lib/types/auth.js';
 import type { User } from '#lib/types/user.js';
 import { isAuthRejectionError } from '#lib/utils/api.js';
@@ -37,7 +38,9 @@ async function openSession({ client, signal }: { client: QueryClient; signal: Ab
 		if (!rejected && userStore.current) throw loaded.error;
 
 		void client.prefetchQuery(publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID));
-		const version = await client.query({ ...appVersionQuery(), retry: false }).catch(() => toAppVersionInformation({}));
+		const version = await client
+			.query({ ...appVersionQuery(), retry: false })
+			.catch(() => versionStore.current ?? toAppVersionInformation({}));
 		let user: User | null = null;
 		if (version.signInProvider) {
 			user = await authService.attemptSignIn('plugins').catch(() => null);
@@ -49,9 +52,8 @@ async function openSession({ client, signal }: { client: QueryClient; signal: Ab
 		if (user) loaded = await tryCatch(authService.getSessionBootstrap());
 		signal.throwIfAborted();
 		if (loaded.error !== null) {
-			await adoptUser(client, user);
-			if (user) throw loaded.error;
-			return { user, version };
+			await adoptUser(client, null);
+			return { user: null, version };
 		}
 	}
 
