@@ -220,9 +220,11 @@ func (q *Coordinator) summaries(ctx context.Context) ([]coordinatorSummary, erro
 	if err != nil {
 		return nil, err
 	}
-	acknowledged, err := q.acknowledgements(ctx)
-	if err != nil {
-		return nil, err
+	var acknowledged map[string]map[string]time.Time
+	if slices.ContainsFunc(entries, func(entry stateEntry[coordinatorSummary]) bool { return len(entry.State.PendingActivitySync) > 0 }) {
+		if acknowledged, err = q.acknowledgements(ctx); err != nil {
+			return nil, err
+		}
 	}
 	summaries := make([]coordinatorSummary, 0, len(entries))
 	for _, entry := range entries {
@@ -340,7 +342,7 @@ func (q *Coordinator) UpdateRun(ctx context.Context, run types.SchedulerRun, cha
 	if err == nil && wake {
 		q.signal()
 	}
-	if err == nil {
+	if err == nil && run.ActivityID != "" {
 		q.observeRun(ctx, run)
 	}
 	return err
