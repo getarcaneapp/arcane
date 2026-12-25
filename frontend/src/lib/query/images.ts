@@ -4,7 +4,6 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { buildWorkspaceService } from '#lib/services/build-workspace-service.js';
 import { imageService } from '#lib/services/image-service.js';
 import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { parseImageRef } from '#lib/utils/docker.js';
 import { environmentRows, fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
@@ -104,10 +103,7 @@ export function imageUploadLimitQuery(environmentId: string) {
 export function imageHistoryQuery(environmentId: string, imageId: string) {
 	return queryOptions({
 		queryKey: queryKeys.images.history(environmentId ?? '', imageId),
-		queryFn: async () => {
-			await environmentStore.ready;
-			return imageService.getImageHistory(imageId, environmentId);
-		}
+		queryFn: () => imageService.getImageHistory(imageId, environmentId)
 	});
 }
 

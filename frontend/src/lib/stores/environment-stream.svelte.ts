@@ -212,7 +212,7 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 
 			lifecycle.start((signal) => {
 				lifecycleSignal = signal;
-				void environmentStore.ready.then(() => {
+				queueMicrotask(() => {
 					if (signal.aborted) {
 						return;
 					}

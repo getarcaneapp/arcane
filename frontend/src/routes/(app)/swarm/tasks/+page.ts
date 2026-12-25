@@ -4,7 +4,6 @@ import type { SwarmEnvironments } from '#lib/components/swarm/swarm-environments
 import { m } from '#lib/paraglide/messages.js';
 import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 import { swarmTaskListQuery } from '#lib/query/swarm.js';
-import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import { environmentName, resolveDetailEnvironmentId } from '#lib/utils/environments.js';
@@ -17,7 +16,7 @@ async function taskEnvironments(queryClient: QueryClient, nodeId: string, url: U
 	if (!nodeId) {
 		return queryClient.query(swarmEnvironmentsQuery('swarm:read'));
 	}
-	const envId = await resolveDetailEnvironmentId(url);
+	const envId = resolveDetailEnvironmentId(url);
 	return {
 		environments: [{ id: envId, name: environmentName(envId) }],
 		managers: [{ id: envId, name: environmentName(envId) }],
@@ -27,7 +26,7 @@ async function taskEnvironments(queryClient: QueryClient, nodeId: string, url: U
 }
 
 export const load: PageLoad = async ({ parent, url }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const searchParam = url.searchParams.get('search') || '';
 	const nodeId = url.searchParams.get('nodeId') || '';
 	const requestOptions = resolveInitialTableRequest('arcane-swarm-tasks-table', {

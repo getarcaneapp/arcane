@@ -10,6 +10,6 @@ interface ContainerLoadEvent {
 
 export async function containerLoadContext({ params, parent, url }: ContainerLoadEvent) {
 	const { queryClient } = await parent();
-	const envId = await resolveDetailEnvironmentId(url);
+	const envId = resolveDetailEnvironmentId(url);
 	return { queryClient, envId, containerId: params.containerId };
 }

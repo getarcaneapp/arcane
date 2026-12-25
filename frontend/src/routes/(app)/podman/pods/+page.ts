@@ -10,7 +10,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	const [{ queryClient, podmanStatuses }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient, podmanStatuses } = await parent();
 	const scope = environmentStore.shownKey;
 
 	const requestOptions = resolveInitialTableRequest('arcane-podman-pods-table', {

@@ -6,7 +6,7 @@ import { settingsService, emptySettings } from '#lib/services/settings-service.j
 import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 import { volumeService } from '#lib/services/volume-service.js';
 import { volumeWorkspaceService } from '#lib/services/volume-workspace-service.js';
-import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -42,10 +42,7 @@ export function volumeBackupListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.volumes.backupList(environmentId, volumeName, requestOptions),
-		queryFn: async () => {
-			await environmentStore.ready;
-			return volumeBackupService.listBackups(volumeName, requestOptions, environmentId);
-		}
+		queryFn: () => volumeBackupService.listBackups(volumeName, requestOptions, environmentId)
 	});
 }
 
@@ -59,10 +56,7 @@ export function volumeWorkspaceFolderQuery(environmentId: string, volumeName: st
 export function volumeBackupPoliciesQuery(environmentId: string, volumeName: string) {
 	return queryOptions({
 		queryKey: queryKeys.volumeBackupPolicies.list(environmentId, volumeName),
-		queryFn: async () => {
-			await environmentStore.ready;
-			return volumeBackupService.getPolicies(volumeName, environmentId);
-		}
+		queryFn: () => volumeBackupService.getPolicies(volumeName, environmentId)
 	});
 }
 

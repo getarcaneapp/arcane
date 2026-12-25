@@ -16,12 +16,15 @@ import { isSessionCancelledError } from '#lib/services/api-service.js';
 import { authService } from '#lib/services/auth-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
-import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import {
+	ALL_ENVIRONMENTS_REQUEST,
+	environmentStore,
+	LOCAL_DOCKER_ENVIRONMENT_ID
+} from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
 import type { SessionBootstrap } from '#lib/types/auth.js';
-import type { Environment } from '#lib/types/environment.js';
 import { type PodmanStatus } from '#lib/types/podman.js';
 import type { PermissionsManifest } from '#lib/types/role.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
@@ -45,13 +48,11 @@ let authenticatedUserId: string | null | undefined;
 const ROOT_STALE_TIME = 30_000;
 const ROOT_DEPENDENCY = 'app:root';
 const SECONDARY_DISCOVERY_TIMEOUT = 1_500;
-const ENVIRONMENT_LIST_OPTIONS = { pagination: { page: 1, limit: -1 } };
 let knownPodmanStatuses: Record<string, PodmanStatus> = {};
 let knownSwarmEnabled: boolean | undefined;
 let knownSwarmScope = '';
 // Query results last pushed into the stores, so a cached repeat never overwrites newer local or streamed state.
 let appliedUser: User | undefined;
-let appliedEnvironments: Environment[] | undefined;
 let seededBootstrap: SessionBootstrap | undefined;
 let rootRevalidated = false;
 
@@ -160,7 +161,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	if (bootstrap && bootstrap !== seededBootstrap) {
 		queryClient.setQueryData(queryKeys.auth.currentUser(), bootstrap.user);
 		queryClient.setQueryData(queryKeys.system.appVersion(), bootstrap.version);
-		queryClient.setQueryData(queryKeys.environments.list(ENVIRONMENT_LIST_OPTIONS), bootstrap.environments);
+		queryClient.setQueryData(queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST), bootstrap.environments);
 	}
 	seededBootstrap = bootstrap ?? undefined;
 
@@ -177,24 +178,15 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	let permissionsManifestLoadFailed = false;
 	if (user) {
 		let environmentsRequest;
-		if (bootstrap) {
-			environmentsRequest = tryCatch(Promise.resolve(bootstrap.environments));
-		} else {
+		if (!bootstrap) {
 			environmentsRequest = tryCatch(
-				queryClient.query({ ...environmentListQuery(ENVIRONMENT_LIST_OPTIONS), ...rootQuery })
+				queryClient.query({ ...environmentListQuery(ALL_ENVIRONMENTS_REQUEST), ...rootQuery })
 			);
 		}
 		const permissionsManifestRequest = dataOrNull(
 			queryClient.query({ ...permissionsManifestQuery(), retry: false, staleTime: Infinity })
 		);
-		const environments = await environmentsRequest;
-		if (!environments.error) {
-			// The live environment stream keeps the store newer than a cached list.
-			if (environments.data.data !== appliedEnvironments) await environmentStore.initialize(environments.data.data);
-			appliedEnvironments = environments.data.data;
-		} else {
-			await environmentStore.initialize(environmentStore.available);
-		}
+		await environmentsRequest;
 
 		let settingsRequest;
 		if (passwordChangePending) {
@@ -286,8 +278,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		permissionsManifest = loadedPermissionsManifest;
 		permissionsManifestLoadFailed = loadedPermissionsManifest === null;
 	} else {
-		await environmentStore.initialize([]);
-
 		settings =
 			(await signedOutSettingsRequest) ??
 			(await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })));

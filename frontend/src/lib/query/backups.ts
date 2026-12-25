@@ -114,8 +114,6 @@ export function backupActivityIdsQuery(
 	return queryOptions({
 		queryKey: queryKeys.backupActivities.active(environmentId, resourceKey, !!discover),
 		queryFn: async ({ signal }): Promise<string[]> => {
-			await environmentStore.ready;
-			signal.throwIfAborted();
 			if (discover) return discover(environmentId);
 			const activities: Activity[] = [];
 			for (const status of ['queued', 'running']) {
