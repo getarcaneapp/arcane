@@ -28,7 +28,6 @@ export default defineConfig({
 					printWidth: 130,
 					sortImports: true,
 					sortPackageJson: false,
-					svelte: true,
 					sortTailwindcss: {
 						stylesheet: './frontend/src/routes/layout.css',
 						attributes: ['class'],
