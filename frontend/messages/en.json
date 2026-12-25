@@ -5478,5 +5478,6 @@
   "federated_credential_subject_too_broad": "A glob pattern cannot be only *",
   "http_url_invalid": "Enter a full URL that starts with http:// or https://.",
   "https_url_invalid": "Enter a full URL that starts with https://.",
-  "positive_integer": "Enter a whole number greater than zero."
+  "positive_integer": "Enter a whole number greater than zero.",
+  "git_sync_import_invalid_schedule": "Item at index {index} needs autoSync set to true or false and syncInterval set to a whole number"
 }

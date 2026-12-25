@@ -63,7 +63,7 @@
 		const [index, field] = path;
 		if (typeof index !== 'number') return message;
 		if (field === undefined || field in requiredTextFields.shape) return m.git_sync_import_missing_fields({ index });
-		return m.git_sync_import_invalid_json({ error: `[${index}].${String(field)}: ${message}` });
+		return m.git_sync_import_invalid_schedule({ index });
 	}
 
 	function handleSubmit() {
