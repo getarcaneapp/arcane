@@ -488,7 +488,7 @@
 
 {#snippet environmentHeader()}
 	<div class="flex min-w-0 flex-col gap-1">
-		<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+		<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 			<EditableName
 				bind:value={formInputs.name.value}
 				bind:ref={nameInputRef}
