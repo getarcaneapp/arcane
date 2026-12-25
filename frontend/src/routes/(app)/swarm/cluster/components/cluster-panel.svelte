@@ -181,6 +181,7 @@
 			confirm: {
 				label: m.swarm_cluster_leave_action(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isLoading.leave = true;
 					await handleApiResultWithCallbacks({
@@ -225,6 +226,7 @@
 			confirm: {
 				label: m.swarm_cluster_rotate_tokens(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isLoading.rotateTokens = true;
 					await handleApiResultWithCallbacks({

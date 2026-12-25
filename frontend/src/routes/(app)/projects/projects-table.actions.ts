@@ -7,7 +7,7 @@ import { projectService } from '#lib/services/project-service.js';
 import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { bulkConfirmAndRun, bulkConfirmTableAction } from '#lib/utils/bulk-actions.js';
 import { rowKey } from '#lib/utils/environments.js';
 import type { TableActionConfig, TableBulkActionConfig } from '#lib/utils/table-action-types.js';
@@ -128,7 +128,7 @@ export async function runProjectAction({
 		})
 	);
 	if (handled.error !== null) {
-		toast.error(m.common_action_failed());
+		toast.error(m.common_action_failed(), { description: extractApiErrorMessage(handled.error) });
 		setStatus('');
 	}
 }
@@ -156,8 +156,8 @@ export function createProjectActions({
 	async function handleDestroyProject(id: string, environmentId: string): Promise<void> {
 		const key = rowKey({ id, environmentId, environmentTagged: true });
 		openConfirmDialog({
-			title: m.common_confirm_removal_title(),
-			message: m.compose_confirm_removal_message(),
+			title: m.common_destroy_title({ resource: m.resource_project() }),
+			message: m.common_confirm_destroy_message({ type: m.project() }),
 			checkboxes: [
 				{
 					id: 'volumes',

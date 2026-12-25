@@ -205,6 +205,7 @@
 			message: bidirectional ? m.disconnect_git_sync_message() : m.disconnect_backup_message(),
 			confirmLabel: m.common_disconnect(),
 			destructive: true,
+			button: 'confirm',
 			setLoading: (loading) => (isLoading.removing = loading),
 			run: () => gitOpsSyncService.deleteSync(sync.environmentId, sync.id),
 			failureMessage: bidirectional ? m.disconnect_git_sync_failed() : m.disconnect_backup_failed(),

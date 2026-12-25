@@ -78,6 +78,7 @@
 			confirm: {
 				label: m.podman_pods_prune(),
 				destructive: true,
+				button: 'prune',
 				action: async () => {
 					await tryCatch(prunePodsMutation.mutateAsync(environments));
 				}

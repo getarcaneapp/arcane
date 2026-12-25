@@ -114,6 +114,7 @@
 					<ArcaneButton
 						class="min-w-20"
 						action={dialog.confirm.button ?? (dialog.confirm.destructive ? 'remove' : 'confirm')}
+						tone={dialog.confirm.destructive ? 'outline-destructive' : undefined}
 						customLabel={dialog.confirm.label}
 						onclick={handleConfirm}
 					/>

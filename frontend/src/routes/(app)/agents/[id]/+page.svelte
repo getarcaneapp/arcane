@@ -423,6 +423,7 @@
 			confirm: {
 				label: m.restart_tunnel(),
 				destructive: true,
+				button: 'restart',
 				action: async () => {
 					isRestartingTunnel = true;
 					const result = await tryCatch(environmentManagementService.restartTunnel(environment.id));
@@ -451,6 +452,7 @@
 			confirm: {
 				label: m.generate_enrollment_token(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isGeneratingToken = true;
 					await handleApiResultWithCallbacks({

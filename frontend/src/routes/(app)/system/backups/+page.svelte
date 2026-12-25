@@ -294,6 +294,7 @@
 			confirm: {
 				label: m.system_backups_reset_recovery_key(),
 				destructive: true,
+				button: 'confirm',
 				action: () => generateAndStoreRecoveryKey()
 			}
 		});

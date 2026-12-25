@@ -47,6 +47,7 @@ export function bringDownStack({ name, environmentId, setLoading, onSuccess }: S
 		message: m.bring_down_stack_confirm_message(),
 		confirmLabel: m.common_down(),
 		destructive: true,
+		button: 'stop',
 		setLoading,
 		run: () => swarmService.downStack(name, environmentId),
 		failureMessage: m.failed_to_bring_down_stack({ name }),

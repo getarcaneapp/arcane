@@ -802,8 +802,8 @@
 			summarizeUpdateCheckResult(result);
 			await Promise.all([refreshProjectDetails(), invalidateProjectListQueries(currentEnvId)]);
 		},
-		onError: () => {
-			toast.error(m.containers_check_updates_failed());
+		onError: (error) => {
+			toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(error) });
 		}
 	}));
 
@@ -1333,7 +1333,7 @@
 	function confirmRemoveFile(name: string, action: () => Promise<void>) {
 		openConfirmDialog({
 			title: m.delete_name({ name }),
-			message: m.common_remove_confirm({ resource: name }),
+			message: m.common_delete_confirm({ resource: name }),
 			confirm: {
 				label: m.common_delete(),
 				destructive: true,

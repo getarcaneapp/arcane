@@ -102,7 +102,7 @@
 		openConfirmDialog({
 			title: m.replace_draft(),
 			message: m.replace_draft_description(),
-			confirm: { label: m.replace(), destructive: true, action: async () => apply() }
+			confirm: { label: m.replace(), destructive: true, button: 'confirm', action: async () => apply() }
 		});
 	}
 	function loadExample() {

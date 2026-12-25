@@ -140,6 +140,7 @@
 			confirm: {
 				label: m.common_down(),
 				destructive: true,
+				button: 'stop',
 				action: async (checkboxStates) => {
 					loading.down = true;
 					await handleApiResultWithCallbacks({
@@ -171,7 +172,7 @@
 		openConfirmDialog({
 			title: m.replace_yaml_title(),
 			message: m.replace_yaml_description(),
-			confirm: { label: m.replace(), destructive: true, action: generate }
+			confirm: { label: m.replace(), destructive: true, button: 'confirm', action: generate }
 		});
 	}
 

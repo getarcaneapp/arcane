@@ -34,7 +34,7 @@
 	import { networkService } from '#lib/services/network-service.js';
 	import type { NetworkInspect, NetworkIPAMConfig } from '#lib/types/network.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -69,7 +69,7 @@
 			);
 			if (sorted.error !== null) {
 				console.error('Failed to sort network containers:', sorted.error);
-				toast.error(m.common_action_failed());
+				toast.error(m.common_action_failed(), { description: extractApiErrorMessage(sorted.error) });
 			} else {
 				network = sorted.data;
 			}
@@ -91,20 +91,20 @@
 		// The dialog outlives navigation, so it removes the network it was opened for.
 		const target = { id: network.id, environmentId: data.envId };
 		openConfirmDialog({
-			title: m.common_remove_title({ resource: m.resource_network() }),
-			message: m.networks_remove_confirm_message({ name: network?.name ?? shortId }),
+			title: m.common_delete_title({ resource: m.resource_network() }),
+			message: m.networks_delete_confirm_message({ name: network?.name ?? shortId }),
 			confirm: {
-				label: m.common_remove(),
+				label: m.common_delete(),
 				destructive: true,
 				action: async () => {
 					isRemoving = true;
 					await handleApiResultWithCallbacks({
 						result: await tryCatch(networkService.deleteNetwork(target.id, target.environmentId)),
-						message: m.networks_remove_failed({ name: network?.name ?? shortId }),
+						message: m.common_delete_failed({ resource: `${m.resource_network()} "${network?.name ?? shortId}"` }),
 						setLoadingState: (value) => (isRemoving = value),
 						onSuccess: async (data) => {
 							toast.success(
-								m.networks_remove_success({ name: network?.name ?? shortId }),
+								m.common_delete_success({ resource: `${m.resource_network()} "${network?.name ?? shortId}"` }),
 								activityToastOptions(extractActivityId(data))
 							);
 							goto(resolve('/(app)/networks'));
@@ -126,7 +126,7 @@
 			group: 'danger',
 			destructive: true,
 			placement: 'secondary',
-			label: m.common_remove(),
+			label: m.common_delete(),
 			loading: isRemoving,
 			disabled: isRemoving || isPredefined,
 			onclick: triggerRemove

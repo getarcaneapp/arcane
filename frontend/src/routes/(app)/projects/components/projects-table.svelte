@@ -50,6 +50,7 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Project, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { getStatusVariant, getThemedIconUrl, parseRuntimePorts } from '#lib/utils/docker.js';
@@ -132,7 +133,7 @@
 		try {
 			const checked = await tryCatch(checkProjectUpdates(project));
 			if (checked.error !== null) {
-				toast.error(m.containers_check_updates_failed());
+				toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(checked.error) });
 			}
 		} finally {
 			checkingProjectIds = {

@@ -131,7 +131,7 @@
 			title: m.common_delete_title({ resource: m.resource_environment() }),
 			message: m.environments_delete_message({ name: hostname }),
 			confirm: {
-				label: m.common_remove(),
+				label: m.common_delete(),
 				destructive: true,
 				action: async () => {
 					isLoading.removing = true;

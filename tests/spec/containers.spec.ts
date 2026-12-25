@@ -278,7 +278,7 @@ test.describe('Management', () => {
 			const dialog = page.getByRole('dialog');
 			await expect(dialog).toBeVisible();
 			await expect(
-				dialog.getByRole('heading', { name: 'Confirm Container Removal', exact: true })
+				dialog.getByRole('heading', { name: 'Remove container', exact: true })
 			).toBeVisible();
 
 			await page.getByRole('button', { name: 'Cancel' }).click();

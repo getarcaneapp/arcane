@@ -100,8 +100,8 @@ test.describe('Networks Page', () => {
 
 			await page.goto(`/networks/${encodeURIComponent(networkId)}?env=0`);
 			await expect(page.getByRole('heading', { name: networkName, level: 1 })).toBeVisible();
-			await page.getByRole('button', { name: 'Remove', exact: true }).click();
-			await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+			await page.getByRole('button', { name: 'Delete', exact: true }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 			await expect(page).toHaveURL('/networks');
 			await expect(page.getByRole('heading', { name: 'Networks', level: 1 })).toBeVisible();
 			await expect
@@ -134,8 +134,8 @@ test.describe('Networks Page', () => {
 		await createNetworkViaApi(page, networkName);
 		await page.goto(`/networks/${encodeURIComponent(networkName)}?env=0`);
 		await expect(page).toHaveURL(/\/networks\/.+/);
-		await page.getByRole('button', { name: 'Remove', exact: true }).click();
-		await page.getByRole('button', { name: 'Remove', exact: true }).last().click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).last().click();
 		await expect(
 			page.getByRole('region', { name: 'Notifications alt+T', exact: true }).getByRole('listitem')
 		).toBeVisible();
@@ -158,7 +158,7 @@ test.describe('Networks Page', () => {
 		await bridgeLink.click();
 		await page.waitForLoadState('load');
 
-		const removeBtn = page.getByRole('button', { name: 'Remove' });
+		const removeBtn = page.getByRole('button', { name: 'Delete' });
 		await expect(removeBtn).toBeDisabled();
 	});
 

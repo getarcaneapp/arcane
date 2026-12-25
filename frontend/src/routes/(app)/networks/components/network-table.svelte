@@ -177,7 +177,7 @@
 		return [
 			{
 				id: 'remove',
-				label: m.common_remove_selected_count({ count: selectedIds?.length ?? 0 }),
+				label: m.registries_delete_tags_selected_count({ count: selectedIds?.length ?? 0 }),
 				action: 'remove',
 				onclick: handleDeleteSelectedNetworks,
 				loading: isLoading.remove,

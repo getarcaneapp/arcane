@@ -29,6 +29,7 @@
 			message: token ? m.rotate_token_message() : m.generate_token_message(),
 			confirmLabel: token ? m.rotate_token() : m.generate_token(),
 			destructive: !!token,
+			button: 'confirm',
 			setLoading: (loading) => (busy = loading),
 			run: () => scimService.rotateToken(),
 			failureMessage: m.failed_to_update_the_scim_token(),

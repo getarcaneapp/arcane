@@ -2,6 +2,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import {
@@ -74,6 +75,18 @@
 				await userStore.setUser(user);
 				await saveUserPreferences({ backdrop: BACKDROP_CUSTOM });
 				toast.success(m.background_upload_success());
+			}
+		});
+	}
+
+	function confirmRemove() {
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: m.resource_background_image() }),
+			message: m.common_remove_confirm({ resource: m.resource_background_image() }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: remove
 			}
 		});
 	}
@@ -156,14 +169,13 @@
 			<img src={backdropUrl} alt={m.uploaded_background()} class="h-13 w-21 rounded-xl border border-border/70 object-cover" />
 			<ArcaneButton
 				action="base"
-				size="sm"
 				icon={UploadIcon}
 				customLabel={m.replace()}
 				loading={uploading}
 				disabled={uploading || removing}
 				onclick={() => fileInput?.click()}
 			/>
-			<ArcaneButton action="remove" size="sm" loading={removing} disabled={uploading || removing} onclick={remove} />
+			<ArcaneButton action="remove" loading={removing} disabled={uploading || removing} onclick={confirmRemove} />
 		</div>
 	</SettingsRow>
 {/if}

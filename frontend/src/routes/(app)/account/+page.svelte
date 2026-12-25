@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
@@ -172,6 +173,18 @@
 		toast.error(m.account_avatar_crop_failed());
 	}
 
+	function confirmRemoveAvatar() {
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: m.resource_profile_picture() }),
+			message: m.common_remove_confirm({ resource: m.resource_profile_picture() }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: removeAvatar
+			}
+		});
+	}
+
 	async function removeAvatar() {
 		if (!currentUser?.avatarUrl) return;
 		avatarUploading = true;
@@ -270,7 +283,7 @@
 													customLabel={m.common_remove()}
 													showLabel={true}
 													class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-													onclick={removeAvatar}
+													onclick={confirmRemoveAvatar}
 													disabled={avatarUploading}
 												/>
 											</div>

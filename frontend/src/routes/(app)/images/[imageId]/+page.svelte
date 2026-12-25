@@ -217,7 +217,7 @@
 				}
 			],
 			confirm: {
-				label: m.common_delete(),
+				label: m.common_remove(),
 				destructive: true,
 				action: async (checkboxStates) => {
 					const force = !!checkboxStates['force'];
