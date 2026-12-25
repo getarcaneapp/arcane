@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -17,8 +18,7 @@
 	const isPasswordManaged = $derived(
 		Boolean(currentUser?.oidcSubjectId) || (Boolean(currentUser?.ldapId) && settingsStore.current?.ldapEnabled === true)
 	);
-	const autoLogin = settingsStore.autoLoginEnabled;
-	const autoLoginEnabled = $derived(autoLogin.current);
+	const autoLoginEnabled = $derived(page.data['autoLoginEnabled'] === true);
 
 	let currentPassword = $state('');
 	let newPassword = $state('');

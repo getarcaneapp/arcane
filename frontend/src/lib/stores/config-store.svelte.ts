@@ -1,3 +1,5 @@
+import { DEFAULT_CACHE_MINUTES, queryClient } from '#lib/query/client.js';
+import { queryKeys } from '#lib/query/query-keys.js';
 import { settingsService } from '#lib/services/settings-service.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { SettingKey, Settings } from '#lib/types/settings.js';
@@ -5,18 +7,28 @@ import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 
 let resolved = $state.raw<ResolvedSettings>();
 
-const reload = async () => {
-	set(await settingsService.getSettingsForEnvironmentMerged(LOCAL_DOCKER_ENVIRONMENT_ID));
-};
-
-const set = (settings: ResolvedSettings) => {
-	resolved = settings;
-};
+const mergedKey = queryKeys.settings.byEnvironment(LOCAL_DOCKER_ENVIRONMENT_ID);
+const publicKey = queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID);
+queryClient.setQueryDefaults(mergedKey, { gcTime: Infinity });
+queryClient.getQueryCache().subscribe(({ type, query: { queryKey } }) => {
+	const [domain, environmentId] = queryKey;
+	if (type !== 'updated' || domain !== mergedKey[0] || environmentId !== LOCAL_DOCKER_ENVIRONMENT_ID) return;
+	const loaded =
+		queryClient.getQueryData<ResolvedSettings>(mergedKey) ?? queryClient.getQueryData<ResolvedSettings>(publicKey);
+	if (!loaded || loaded === resolved) return;
+	resolved = loaded;
+	queryClient.setDefaultOptions({
+		queries: {
+			...queryClient.getDefaultOptions().queries,
+			gcTime: (Number(loaded.values.frontendCacheMinutes) || DEFAULT_CACHE_MINUTES) * 60_000
+		}
+	});
+});
 
 const save = async (changes: Partial<Settings>) => {
 	const base = resolved ?? (await settingsService.getSettingsForEnvironmentMerged(LOCAL_DOCKER_ENVIRONMENT_ID));
 	const updated = await settingsService.updateSettingsForEnvironment(LOCAL_DOCKER_ENVIRONMENT_ID, base, changes);
-	set(updated);
+	queryClient.setQueryData(mergedKey, updated);
 	return updated;
 };
 
@@ -24,9 +36,6 @@ const lock = (key: SettingKey) => {
 	const meta = resolved?.meta[key];
 	return meta?.locked ? meta : undefined;
 };
-
-let autoLoginEnabled = $state(false);
-let passwordChangePending = $state(false);
 
 export default {
 	get current() {
@@ -45,23 +54,5 @@ export default {
 	isLocked(key: SettingKey) {
 		return lock(key) !== undefined;
 	},
-	reload,
-	set,
-	save,
-	passwordChangePending: {
-		get current() {
-			return passwordChangePending;
-		},
-		set: (pending: boolean) => {
-			passwordChangePending = pending;
-		}
-	},
-	autoLoginEnabled: {
-		get current() {
-			return autoLoginEnabled;
-		},
-		set(enabled: boolean) {
-			autoLoginEnabled = enabled;
-		}
-	}
+	save
 };

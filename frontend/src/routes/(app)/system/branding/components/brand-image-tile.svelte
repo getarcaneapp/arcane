@@ -36,8 +36,10 @@
 	let pending = $state<'upload' | 'remove' | null>(null);
 
 	async function refresh() {
-		await settingsStore.reload();
-		await queryClient.invalidateQueries({ queryKey: queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID) });
+		await queryClient.invalidateQueries(
+			{ queryKey: queryKeys.settings.byEnvironment(LOCAL_DOCKER_ENVIRONMENT_ID), refetchType: 'all' },
+			{ throwOnError: true }
+		);
 	}
 
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {

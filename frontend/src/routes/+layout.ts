@@ -1,9 +1,10 @@
 import { invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import { redirect } from '@sveltejs/kit';
-import { QueryClient, type QueryExecuteOptions, type QueryKey } from '@tanstack/svelte-query';
+import type { QueryExecuteOptions, QueryKey } from '@tanstack/svelte-query';
 
 import { autoLoginAttemptQuery, autoLoginConfigQuery, sessionBootstrapQuery } from '#lib/query/auth.js';
+import { queryClient } from '#lib/query/client.js';
 import { environmentListQuery } from '#lib/query/environments.js';
 import { podmanStatusQuery } from '#lib/query/podman.js';
 import { queryKeys } from '#lib/query/query-keys.js';
@@ -25,10 +26,9 @@ import type { Environment } from '#lib/types/environment.js';
 import { type PodmanStatus } from '#lib/types/podman.js';
 import type { PermissionsManifest } from '#lib/types/role.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
-import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { SWARM_STATUS_DEPENDENCY } from '#lib/types/ui/swarm.js';
 import type { User } from '#lib/types/user.js';
-import { extractApiErrorStatus, isAuthRejectionError } from '#lib/utils/api.js';
+import { isAuthRejectionError } from '#lib/utils/api.js';
 import { getAuthRedirectPath } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
 import { readableEnvironments } from '#lib/utils/environments.js';
@@ -39,24 +39,6 @@ import { migrateLegacyLocalStoragePreferences, registerUserCacheSync } from '#li
 import type { LayoutLoad } from './$types';
 
 export const ssr = false;
-
-const DEFAULT_CACHE_MINUTES = 10;
-
-const queryClient = new QueryClient({
-	defaultOptions: {
-		queries: {
-			staleTime: 15_000,
-			gcTime: DEFAULT_CACHE_MINUTES * 60_000,
-			refetchOnMount: true,
-			refetchOnWindowFocus: true,
-			refetchOnReconnect: 'always',
-			retry: (failureCount, error) => {
-				const status = extractApiErrorStatus(error, 0);
-				return (status < 400 || status >= 500) && failureCount < 2;
-			}
-		}
-	}
-});
 
 let authenticatedUserId: string | null | undefined;
 
@@ -71,7 +53,6 @@ let knownSwarmScope = '';
 // Query results last pushed into the stores, so a cached repeat never overwrites newer local or streamed state.
 let appliedUser: User | undefined;
 let appliedEnvironments: Environment[] | undefined;
-let appliedSettings: ResolvedSettings | undefined;
 let seededBootstrap: SessionBootstrap | undefined;
 let rootRevalidated = false;
 
@@ -120,6 +101,8 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			permissionsManifestLoadFailed: false,
 			versionInformation: versionStore.current ?? toAppVersionInformation({}),
 			queryClient,
+			autoLoginEnabled: false,
+			passwordChangePending: false,
 			swarmEnabled: undefined,
 			podmanStatuses: {},
 			podmanUnavailableReasons: {}
@@ -155,7 +138,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		autoLoginConfig = await dataOrNull(queryClient.query(autoLoginConfigQuery()));
 	}
 
-	settingsStore.autoLoginEnabled.set(autoLoginConfig?.enabled === true);
 	if (!user && versionInformation.signInProvider) {
 		user = await authService.attemptSignIn('plugins');
 	} else if (autoLoginConfig?.enabled && !user) {
@@ -187,7 +169,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	const usesAutoLogin =
 		autoLoginConfig?.enabled === true && user?.username.toLowerCase() === autoLoginConfig.username.toLowerCase();
 	const passwordChangePending = user?.requiresPasswordChange === true && !usesAutoLogin;
-	settingsStore.passwordChangePending.set(passwordChangePending);
 
 	let settings = null;
 	let swarmEnabled: boolean | undefined;
@@ -317,18 +298,6 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 			(await dataOrNull(queryClient.query({ ...publicSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), ...rootQuery })));
 	}
 
-	// Settings saves update the store directly, so only new results replace it.
-	if (settings && settings !== appliedSettings) {
-		settingsStore.set(settings);
-		appliedSettings = settings;
-	}
-	queryClient.setDefaultOptions({
-		queries: {
-			...queryClient.getDefaultOptions().queries,
-			gcTime: (Number(settingsStore.current?.frontendCacheMinutes) || DEFAULT_CACHE_MINUTES) * 60_000
-		}
-	});
-
 	const redirectPath = getAuthRedirectPath(
 		url.pathname,
 		user,
@@ -348,6 +317,8 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		permissionsManifestLoadFailed,
 		versionInformation,
 		queryClient,
+		autoLoginEnabled: autoLoginConfig?.enabled === true,
+		passwordChangePending,
 		swarmEnabled,
 		podmanStatuses,
 		podmanUnavailableReasons

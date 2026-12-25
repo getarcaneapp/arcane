@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { tick, type ComponentProps } from 'svelte';
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
@@ -12,7 +13,6 @@
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { PodmanStatus } from '#lib/types/podman.js';
 	import type { PermissionsManifest } from '#lib/types/role.js';
@@ -47,8 +47,7 @@
 		onOpenSearch: () => void;
 	} = $props();
 
-	const autoLogin = settingsStore.autoLoginEnabled;
-	const autoLoginEnabled = $derived(autoLogin.current);
+	const autoLoginEnabled = $derived(page.data['autoLoginEnabled'] === true);
 
 	const sidebar = useSidebar();
 
