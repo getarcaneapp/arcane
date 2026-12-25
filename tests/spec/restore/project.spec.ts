@@ -36,7 +36,7 @@ volumes:
   data: {}
 `;
 
-test.describe.concurrent('Project backup and restore', () => {
+test.describe('Project backup and restore', () => {
 	type CreatedProject = { id: string; path: string };
 
 	async function createProject(page: Page, name: string): Promise<CreatedProject> {
