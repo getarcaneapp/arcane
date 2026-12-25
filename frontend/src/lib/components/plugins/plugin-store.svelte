@@ -42,7 +42,7 @@
 	const failed = $derived(sources.some((r) => r.lastFetchError));
 	const busy = $state({ updating: {} as Record<string, boolean>, removing: {} as Record<string, boolean> });
 	let uploading = $state(false);
-	let reviewing = $state<PluginInfo>();
+	let reviewing = $state.raw<PluginInfo>();
 	let search = $derived(selectedPlugin);
 	let filter = $state('all');
 	let page = $state(1);

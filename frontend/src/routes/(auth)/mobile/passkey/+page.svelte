@@ -37,7 +37,7 @@
 	const logoUrl = $derived(getApplicationLogo(false, undefined, undefined, branding));
 	let status = $state<CeremonyStatus>('preparing');
 	let pageError = $state<PageError>('invalid_request');
-	let request = $state<MobilePasskeyBridgeRequest | null>(null);
+	let request: MobilePasskeyBridgeRequest | null = null;
 	let callbackTimer: number | undefined;
 
 	onMount(() => {
@@ -75,7 +75,7 @@
 		let credential: MobilePasskeyCredential;
 		if (ceremonyRequest.operation === 'authenticate') {
 			credential = await startAuthentication({
-				optionsJSON: $state.snapshot(ceremonyRequest.options) as unknown as PublicKeyCredentialRequestOptionsJSON
+				optionsJSON: ceremonyRequest.options as unknown as PublicKeyCredentialRequestOptionsJSON
 			});
 			if (ceremonyRequest.mobileLogin) {
 				const completion = await passkeyService.finishMobileLogin(
@@ -88,7 +88,7 @@
 			}
 		} else {
 			credential = await startRegistration({
-				optionsJSON: $state.snapshot(ceremonyRequest.options) as unknown as PublicKeyCredentialCreationOptionsJSON
+				optionsJSON: ceremonyRequest.options as unknown as PublicKeyCredentialCreationOptionsJSON
 			});
 		}
 
