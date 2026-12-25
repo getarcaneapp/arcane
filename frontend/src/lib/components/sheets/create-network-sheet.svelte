@@ -26,7 +26,10 @@
 
 	let { open = $bindable(false), onSubmit, isLoading }: CreateNetworkFormProps = $props();
 
-	let pickedEnvironmentId = $state('');
+	let pickedEnvironmentId = $derived.by(() => {
+		void open;
+		return '';
+	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'networks:create'));
 
 	const drivers = [
@@ -49,19 +52,26 @@
 		gateway: z.string().optional().default('')
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
-		networkName: '',
-		networkDriver: 'bridge',
-		internal: false,
-		networkLabels: '',
-		driverOptions: '',
-		enableIpam: false,
-		subnet: '',
-		ipRange: '',
-		gateway: ''
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(formSchema, {
+			networkName: '',
+			networkDriver: 'bridge',
+			internal: false,
+			networkLabels: '',
+			driverOptions: '',
+			enableIpam: false,
+			subnet: '',
+			ipRange: '',
+			gateway: ''
+		});
 	});
 
-	let labels = $state<KeyValueRow[]>([{ key: '', value: '' }]);
+	let labels = $derived.by(() => {
+		void open;
+		const rows = $state<KeyValueRow[]>([{ key: '', value: '' }]);
+		return rows;
+	});
 
 	function handleSubmit() {
 		const data = form.validate();
@@ -101,20 +111,10 @@
 
 		onSubmit(data.networkName.trim(), options, environmentId);
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			pickedEnvironmentId = '';
-			form.reset();
-			labels = [{ key: '', value: '' }];
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={m.create_network_title()}
 	description={m.create_network_description()}
@@ -285,7 +285,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			submitDisabled={isLoading}
 			submitLoading={isLoading}

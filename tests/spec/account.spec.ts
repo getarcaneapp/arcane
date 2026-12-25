@@ -9,7 +9,7 @@ import {
 	type Page
 } from '../fixtures/test.fixture';
 import { removeApiResource, readApiData } from '../utils/fetch.util';
-import { waitForDialogReady } from '../utils/playwright.util';
+import { disableBackdropBlur, waitForDialogReady } from '../utils/playwright.util';
 import { baseURL } from '../utils/report';
 
 const AVATAR_PATH = fileURLToPath(new URL('../../backend/resources/images/icon-128x128.png', import.meta.url));
@@ -103,6 +103,7 @@ test.concurrent(
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});
+			await disableBackdropBlur(accountContext);
 			const accountPage = await accountContext.newPage();
 			accountPage.setDefaultTimeout(12_000);
 			const pageErrors = installPageErrorCollector(accountPage);
@@ -365,6 +366,7 @@ test.concurrent(
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});
+			await disableBackdropBlur(passkeyContext);
 			const passkeyPage = await passkeyContext.newPage();
 			passkeyPage.setDefaultTimeout(15_000);
 			const cdp = await passkeyContext.newCDPSession(passkeyPage);

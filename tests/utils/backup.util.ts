@@ -1,9 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 
 import { expect, type APIResponse, type Page } from 'playwright/test';
 
 import { readApiData, removeApiResource } from './fetch.util';
+
+const execFileAsync = promisify(execFile);
 
 const HELPER_IMAGE = 'public.ecr.aws/docker/library/alpine:3.20';
 
@@ -23,39 +26,35 @@ export type Manifest = Record<string, ManifestEntry>;
 
 export type FixtureSource = string | { volume: string; subpath: string };
 
-function mountArgs(source: FixtureSource, readOnly: boolean) {
-	if (typeof source === 'string') return ['-v', `${source}:/v${readOnly ? ':ro' : ''}`];
-	if (!readOnly) {
-		execFileSync('docker', [
+async function runHelper(source: FixtureSource, script: string, readOnly = false) {
+	const [volume, directory] = typeof source === 'string' ? [source, '/v'] : [source.volume, `/v/${source.subpath}`];
+	const { stdout } = await execFileAsync(
+		'docker',
+		[
 			'run',
 			'--rm',
 			'-v',
-			`${source.volume}:/volume`,
+			`${volume}:/v${readOnly ? ':ro' : ''}`,
 			HELPER_IMAGE,
-			'mkdir',
-			'-p',
-			`/volume/${source.subpath}`
-		]);
-	}
-	return [
-		'--mount',
-		`type=volume,src=${source.volume},dst=/v,volume-subpath=${source.subpath}${readOnly ? ',readonly' : ''}`
-	];
+			'sh',
+			'-c',
+			`set -e\n${readOnly ? '' : `mkdir -p ${directory}\n`}cd ${directory}\n${script}`
+		],
+		{ encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+	);
+	return stdout;
 }
 
-function runHelper(source: FixtureSource, script: string, readOnly = false) {
-	return execFileSync('docker', ['run', '--rm', ...mountArgs(source, readOnly), HELPER_IMAGE, 'sh', '-c', script], {
-		encoding: 'utf8',
-		maxBuffer: 16 * 1024 * 1024
-	});
+async function changeAndRead(source: FixtureSource, script: string) {
+	return parseManifest(await runHelper(source, `${script}\n${MANIFEST_SCRIPT}`));
 }
 
-export function seedFixture(source: FixtureSource) {
-	runHelper(source, FIXTURE_SCRIPT);
+export function seedFixture(source: FixtureSource, extraScript = '') {
+	return changeAndRead(source, `${FIXTURE_SCRIPT}\n${extraScript}`);
 }
 
-export function runInSource(source: FixtureSource, script: string) {
-	runHelper(source, `set -e\ncd /v\n${script}`);
+export async function runInSource(source: FixtureSource, script: string) {
+	await runHelper(source, script);
 }
 
 const MUTATE = String.raw`
@@ -75,9 +74,9 @@ chown 0:0 .
 chmod 777 .
 `;
 
-export function readManifest(source: FixtureSource): Manifest {
+function parseManifest(output: string): Manifest {
 	const manifest: Manifest = {};
-	for (const line of runHelper(source, MANIFEST_SCRIPT, true).split('\n')) {
+	for (const line of output.split('\n')) {
 		if (!line) continue;
 		const [path, type, mode, owner, size, mtime, content] = line.split('\t');
 		manifest[path] = { type, mode, owner, size, mtime, content } as ManifestEntry;
@@ -85,9 +84,12 @@ export function readManifest(source: FixtureSource): Manifest {
 	return manifest;
 }
 
+export async function readManifest(source: FixtureSource) {
+	return parseManifest(await runHelper(source, MANIFEST_SCRIPT, true));
+}
+
 export function mutate(source: FixtureSource) {
-	runInSource(source, MUTATE);
-	return readManifest(source);
+	return changeAndRead(source, MUTATE);
 }
 
 export function withoutMtime(manifest: Manifest, paths: string[]): Manifest {
@@ -188,7 +190,7 @@ export async function waitForCompletion<T extends { status: string; error?: stri
 				last = await read();
 				return last?.status ?? 'missing';
 			},
-			{ timeout: 180_000, intervals: [250, 500, 1000] }
+			{ timeout: 180_000, intervals: [100, 250] }
 		)
 		.not.toBe('running');
 	expect(last?.status, `${what} failed: ${last?.error ?? 'unknown error'}`).toBe('succeeded');

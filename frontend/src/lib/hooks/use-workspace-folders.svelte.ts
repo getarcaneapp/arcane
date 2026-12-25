@@ -35,7 +35,7 @@ export function useWorkspaceFolders<TQueryKey extends QueryKey>({
 }: UseWorkspaceFoldersOptions<TQueryKey>) {
 	const queryClient = useQueryClient();
 	const scope = $derived(hashKey(folderQuery('').queryKey));
-	let opened = $state({ scope: '', paths: [''] });
+	let opened = $state.raw({ scope: '', paths: [''] });
 	const paths = $derived(opened.scope === scope ? opened.paths : ['']);
 	const queries = createQueries(() => ({
 		queries: paths.map((path) => ({ ...folderQuery(path), enabled: enabled() }))

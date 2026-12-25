@@ -258,24 +258,14 @@ test.describe('Settings', () => {
 				? `${originalBaseServerUrl}-2`
 				: `${originalBaseServerUrl}/e2e`;
 
-			try {
-				await baseServerUrlInput.fill(updatedBaseServerUrl);
-				await expect(baseServerUrlInput).toHaveValue(updatedBaseServerUrl);
-				await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
+			await baseServerUrlInput.fill(updatedBaseServerUrl);
+			await expect(baseServerUrlInput).toHaveValue(updatedBaseServerUrl);
+			await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
 
-				await page.reload();
-				await expect(page.locator('#base-server-url')).toHaveValue(updatedBaseServerUrl, {
-					timeout: 15000
-				});
-			} finally {
-				if (!page.isClosed()) {
-					const currentValue = await page.locator('#base-server-url').inputValue();
-					if (currentValue !== originalBaseServerUrl) {
-						await page.locator('#base-server-url').fill(originalBaseServerUrl);
-						await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
-					}
-				}
-			}
+			await page.reload();
+			await expect(page.locator('#base-server-url')).toHaveValue(updatedBaseServerUrl, {
+				timeout: 15000
+			});
 		});
 
 		test('should update and save the follow project symlinks setting from Storage & Limits', async ({ page }) => {
@@ -287,43 +277,36 @@ test.describe('Settings', () => {
 			const originalChecked = (await followProjectSymlinksSwitch.getAttribute('aria-checked')) === 'true';
 			const updatedChecked = !originalChecked;
 
-			try {
-				await followProjectSymlinksSwitch.click();
-				await expect(followProjectSymlinksSwitch).toHaveAttribute('aria-checked', String(updatedChecked));
+			await followProjectSymlinksSwitch.click();
+			await expect(followProjectSymlinksSwitch).toHaveAttribute('aria-checked', String(updatedChecked));
 
-				const saveButton = page.getByRole('button', { name: 'Save', exact: true }).first();
-				await expect(saveButton).toBeEnabled();
+			const saveButton = page.getByRole('button', { name: 'Save', exact: true }).first();
+			await expect(saveButton).toBeEnabled();
 
-				const responsePromise = page.waitForResponse((response) => {
-					const request = response.request();
-					if (request.method() !== 'PATCH') return false;
-					const url = new URL(response.url());
-					return url.pathname === `/api/agents/${LOCAL_ENV_ID}/settings`;
-				});
+			const responsePromise = page.waitForResponse((response) => {
+				const request = response.request();
+				if (request.method() !== 'PATCH') return false;
+				const url = new URL(response.url());
+				return url.pathname === `/api/agents/${LOCAL_ENV_ID}/settings`;
+			});
 
-				await saveButton.click();
-				const response = await responsePromise;
-				expect(response.ok()).toBeTruthy();
+			await saveButton.click();
+			const response = await responsePromise;
+			expect(response.ok()).toBeTruthy();
 
-				await page.reload();
-				await expect(page.locator('#follow-project-symlinks')).toHaveAttribute('aria-checked', String(updatedChecked));
-			} finally {
-				if (!page.isClosed()) {
-					const currentChecked =
-						(await page.locator('#follow-project-symlinks').getAttribute('aria-checked')) === 'true';
-					if (currentChecked !== originalChecked) {
-						await page.locator('#follow-project-symlinks').click();
-						await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
-					}
-				}
-			}
+			await page.reload();
+			await expect(page.locator('#follow-project-symlinks')).toHaveAttribute('aria-checked', String(updatedChecked));
 		});
 
 		test('should reset unsaved environment detail changes', async ({ page, registerCleanup }) => {
 			const envName = `settings-reset-${Date.now().toString().slice(-5)}`;
 			const environmentIds = new Set<string>();
 			registerCleanup(() => removeCreatedEnvironments(page, environmentIds, envName));
-			const { id: environmentId } = await createAgentEnvironmentViaUI(page, envName, environmentIds);
+			const { id: environmentId } = await readApiData<{ id: string }>(
+				await page.request.post('/api/agents', { data: { name: envName } }),
+				`Create agent environment ${envName}`
+			);
+			environmentIds.add(environmentId);
 			await openEnvironment(page, environmentId);
 			const titleButton = environmentTitleButton(page);
 			await renameEnvironmentInHeader(page, `${envName}-pending`);
@@ -365,24 +348,14 @@ test.describe('Settings', () => {
 			const originalValue = (await pullPolicyTrigger.textContent())?.trim() || 'Missing';
 			const updatedValue = originalValue.includes('Always') ? 'Never' : 'Always';
 
-			try {
-				await selectSettingOption(page, pullPolicyTrigger, updatedValue);
-				await expect(pullPolicyTrigger).toContainText(updatedValue);
-				await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
+			await selectSettingOption(page, pullPolicyTrigger, updatedValue);
+			await expect(pullPolicyTrigger).toContainText(updatedValue);
+			await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
 
-				await page.reload();
-				await expect(page.locator('#defaultDeployPullPolicy')).toContainText(updatedValue, {
-					timeout: 15000
-				});
-			} finally {
-				if (!page.isClosed()) {
-					const currentValue = ((await page.locator('#defaultDeployPullPolicy').textContent()) || '').trim();
-					if (!currentValue.includes(originalValue)) {
-						await selectSettingOption(page, page.locator('#defaultDeployPullPolicy'), originalValue);
-						await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
-					}
-				}
-			}
+			await page.reload();
+			await expect(page.locator('#defaultDeployPullPolicy')).toContainText(updatedValue, {
+				timeout: 15000
+			});
 		});
 
 		test('should save decimal trivy CPU limits and reject negative values', { timeout: 120_000 }, async ({ page }) => {
@@ -459,35 +432,25 @@ test.describe('Settings', () => {
 			const originalValue = ((await trivyNetworkTrigger.textContent()) || '').trim();
 			const updatedValue = originalValue.includes('bridge') ? 'Auto' : 'bridge';
 
-			try {
-				await selectSettingOption(page, trivyNetworkTrigger, updatedValue);
-				await expect(trivyNetworkTrigger).toContainText(updatedValue);
+			await selectSettingOption(page, trivyNetworkTrigger, updatedValue);
+			await expect(trivyNetworkTrigger).toContainText(updatedValue);
 
-				const saveButton = page.getByRole('button', { name: 'Save', exact: true }).first();
-				await expect(saveButton).toBeEnabled();
+			const saveButton = page.getByRole('button', { name: 'Save', exact: true }).first();
+			await expect(saveButton).toBeEnabled();
 
-				const responsePromise = page.waitForResponse((response) => {
-					const request = response.request();
-					if (request.method() !== 'PATCH') return false;
-					const url = new URL(response.url());
-					return url.pathname === `/api/agents/${LOCAL_ENV_ID}/settings`;
-				});
+			const responsePromise = page.waitForResponse((response) => {
+				const request = response.request();
+				if (request.method() !== 'PATCH') return false;
+				const url = new URL(response.url());
+				return url.pathname === `/api/agents/${LOCAL_ENV_ID}/settings`;
+			});
 
-				await saveButton.click();
-				const response = await responsePromise;
-				expect(response.ok()).toBeTruthy();
+			await saveButton.click();
+			const response = await responsePromise;
+			expect(response.ok()).toBeTruthy();
 
-				await page.reload();
-				await expect(page.locator('#trivyNetwork')).toContainText(updatedValue);
-			} finally {
-				if (!page.isClosed()) {
-					const currentValue = ((await page.locator('#trivyNetwork').textContent()) || '').trim();
-					if (!currentValue.includes(originalValue)) {
-						await selectSettingOption(page, page.locator('#trivyNetwork'), originalValue);
-						await saveAndWaitForPatch(page, `/api/agents/${LOCAL_ENV_ID}/settings`);
-					}
-				}
-			}
+			await page.reload();
+			await expect(page.locator('#trivyNetwork')).toContainText(updatedValue);
 		});
 	});
 });
@@ -783,7 +746,7 @@ test.describe('Environment filter', () => {
 	});
 });
 
-test.describe('Agents', () => {
+test.describe.concurrent('Agents', () => {
 	const ROUTES = {
 		environments: '/agents'
 	};

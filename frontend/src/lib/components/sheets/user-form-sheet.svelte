@@ -108,22 +108,19 @@
 			)
 	});
 
-	const form = createForm<typeof formSchema>(
-		formSchema,
-		untrack(() => ({
-			username: userToEdit?.username || '',
-			password: '',
-			displayName: userToEdit?.displayName || '',
-			email: userToEdit?.email || '',
-			roleAssignments: availableRoleAssignments
-		}))
-	);
-
-	async function submitUser(data: UserFormSubmission) {
-		if (await onSubmit(data)) {
-			form.reset();
-		}
-	}
+	const form = $derived.by(() => {
+		void open;
+		return createForm<typeof formSchema>(
+			formSchema,
+			untrack(() => ({
+				username: userToEdit?.username || '',
+				password: '',
+				displayName: userToEdit?.displayName || '',
+				email: userToEdit?.email || '',
+				roleAssignments: availableRoleAssignments
+			}))
+		);
+	});
 
 	async function handleSubmit() {
 		const data = form.validate();
@@ -139,7 +136,7 @@
 		if (!data) return;
 
 		if (isExternallyManaged) {
-			await submitUser({
+			await onSubmit({
 				user: { roleAssignments: data.roleAssignments },
 				isEditMode,
 				userId: userToEdit?.id
@@ -148,7 +145,7 @@
 		}
 
 		if (!userToEdit) {
-			await submitUser({
+			await onSubmit({
 				user: {
 					username: data.username,
 					password,
@@ -175,7 +172,7 @@
 			}
 		);
 
-		await submitUser({
+		await onSubmit({
 			user: {
 				...profile,
 				...(password ? { password } : {}),
@@ -185,18 +182,10 @@
 			userId: userToEdit.id
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset();
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
-	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.users_edit_title() : m.users_create_new_title()}
 	description={sheetDescription}
@@ -285,7 +274,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			editing={isEditMode}
 			submitDisabled={isLoading}

@@ -36,7 +36,7 @@ volumes:
   data: {}
 `;
 
-test.describe('Project backup and restore', () => {
+test.describe.concurrent('Project backup and restore', () => {
 	type CreatedProject = { id: string; path: string };
 
 	async function createProject(page: Page, name: string): Promise<CreatedProject> {
@@ -101,7 +101,7 @@ test.describe('Project backup and restore', () => {
 	}
 
 	async function removeProject(page: Page, project: CreatedProject) {
-		runInSource(path.dirname(fixtureDir(project)), 'rm -rf fixture');
+		await runInSource(path.dirname(fixtureDir(project)), 'rm -rf fixture');
 		const projectId = project.id;
 		const backups = await readApiData<SnapshotRecord[]>(
 			await page.request.get(`/api/agents/0/projects/${projectId}/backups`, {
@@ -128,19 +128,16 @@ test.describe('Project backup and restore', () => {
 				projects.push(project);
 				const files = fixtureDir(project);
 				const volume = await dataVolume(page, project.id);
-				seedFixture(files);
-				seedFixture(volume);
-				const originalFiles = readManifest(files);
-				const originalVolume = readManifest(volume);
+				const [originalFiles, originalVolume] = await Promise.all([seedFixture(files), seedFixture(volume)]);
 
 				const snapshot = await backup(page, project.id, { destination: 'local' });
 				expect(snapshot.localSnapshotId).toBeTruthy();
 
-				mutate(files);
-				mutate(volume);
+				await Promise.all([mutate(files), mutate(volume)]);
 				await restore(page, project.id, snapshot.id, { files: true, redeploy: false });
-				expect(readManifest(files)).toEqual(originalFiles);
-				expect(withoutMtime(readManifest(volume), ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
+				const [restoredFiles, restoredVolume] = await Promise.all([readManifest(files), readManifest(volume)]);
+				expect(restoredFiles).toEqual(originalFiles);
+				expect(withoutMtime(restoredVolume, ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
 
 				const copy = await readApiData<CreatedProject>(
 					await page.request.post(`/api/agents/0/projects/${project.id}/backups/${snapshot.id}/restore-as-new`, {
@@ -150,10 +147,13 @@ test.describe('Project backup and restore', () => {
 					'Restore project as new'
 				);
 				projects.push(copy);
-				expect(readManifest(fixtureDir(copy))).toEqual(originalFiles);
-				expect(withoutMtime(readManifest(await dataVolume(page, copy.id)), ['.'])).toEqual(
-					withoutMtime(originalVolume, ['.'])
-				);
+				const copyVolume = await dataVolume(page, copy.id);
+				const [copiedFiles, copiedVolume] = await Promise.all([
+					readManifest(fixtureDir(copy)),
+					readManifest(copyVolume)
+				]);
+				expect(copiedFiles).toEqual(originalFiles);
+				expect(withoutMtime(copiedVolume, ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
 			} finally {
 				for (const created of projects.reverse()) await removeProject(page, created);
 			}
@@ -168,9 +168,7 @@ test.describe('Project backup and restore', () => {
 			project = await createProject(page, name);
 			const files = fixtureDir(project);
 			const volume = await dataVolume(page, project.id);
-			seedFixture(files);
-			seedFixture(volume);
-			const originalVolume = readManifest(volume);
+			const [, originalVolume] = await Promise.all([seedFixture(files), seedFixture(volume)]);
 
 			const snapshot = await backup(page, project.id, {
 				destination: 's3',
@@ -178,8 +176,7 @@ test.describe('Project backup and restore', () => {
 			});
 			expect(snapshot.remoteSnapshotId).toBeTruthy();
 
-			const mutatedFiles = mutate(files);
-			mutate(volume);
+			const [mutatedFiles] = await Promise.all([mutate(files), mutate(volume)]);
 			await restore(page, project.id, snapshot.id, {
 				files: false,
 				volumes: ['data'],
@@ -197,8 +194,9 @@ test.describe('Project backup and restore', () => {
 					{ timeout: 60_000 }
 				)
 				.toBe('running');
-			expect(withoutMtime(readManifest(volume), ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
-			expect(readManifest(files)).toEqual(mutatedFiles);
+			const [restoredFiles, restoredVolume] = await Promise.all([readManifest(files), readManifest(volume)]);
+			expect(withoutMtime(restoredVolume, ['.'])).toEqual(withoutMtime(originalVolume, ['.']));
+			expect(restoredFiles).toEqual(mutatedFiles);
 		} finally {
 			if (project) await removeProject(page, project);
 			await deleteDestinationViaApi(page, destination.id);
