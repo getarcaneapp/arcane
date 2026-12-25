@@ -840,7 +840,7 @@
 		});
 		const cur = prefs.current ?? {};
 		const userSelectedTabForProject = userSelectedTabProjectId === project.id;
-		const requestedTab = page.url.searchParams.get('tab');
+		const requestedTab = (page.shallow?.url ?? page.url).searchParams.get('tab');
 		const urlTabValue = validTabs.find((tab) => tab === requestedTab);
 		if (!userSelectedTabForProject) {
 			selectedTab = urlTabValue ?? cur.tab ?? defaultComposeUIPrefs.tab;

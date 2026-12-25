@@ -17,7 +17,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ProjectStatusCounts } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
@@ -31,7 +30,7 @@
 		settleAcrossEnvironments,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 
@@ -51,19 +50,14 @@
 		};
 	}
 
-	let baseProjectRequestOptions = $state.raw(
+	const pageState = new ResourceListPageState(
 		untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived))
 	);
 	let isManualRefreshing = $state(false);
 	const queryClient = useQueryClient();
-	const scope = $derived(environmentStore.shownKey);
-	// A pick must not carry over to environments the list no longer shows.
-	let selectedIds = $derived.by<string[]>(() => {
-		void scope;
-		return [];
-	});
+	const scope = $derived(pageState.scope);
 	const showArchived = $derived(page.url.searchParams.get('archived') === 'true');
-	const projectRequestOptions = $derived(withArchivedFilter(baseProjectRequestOptions, showArchived));
+	const projectRequestOptions = $derived(withArchivedFilter(pageState.requestOptions, showArchived));
 	const countsFallback: ProjectStatusCounts = {
 		runningProjects: 0,
 		stoppedProjects: 0,
@@ -317,10 +311,10 @@
 			<ProjectsTable
 				projects={withFailedEnvironments(projects, relatedFailures)}
 				emptyState={projectsEmptyState}
-				bind:selectedIds
+				bind:selectedIds={pageState.selectedIds}
 				bind:requestOptions={
 					() => projectRequestOptions,
-					(options) => (baseProjectRequestOptions = withArchivedFilter(options, showArchived))
+					(options) => (pageState.requestOptions = withArchivedFilter(options, showArchived))
 				}
 				{showArchived}
 				availableTags={projectTags}
