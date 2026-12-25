@@ -1,17 +1,18 @@
 import { z } from 'zod/v4';
 
-import { environmentNameSchema } from '#lib/utils/environment-name.js';
+import { m } from '#lib/paraglide/messages.js';
 
-export function environmentFormSchema(savedName: () => string) {
-	return z.object({
-		name: environmentNameSchema(savedName),
-		enabled: z.boolean(),
-		featureVulnerabilityManagementEnabled: z.boolean(),
-		metricsEnabled: z.boolean(),
-		dockerDiskUsageEnabled: z.boolean(),
-		containerStatsEnabled: z.boolean(),
-		featureSwarmEnabled: z.boolean()
-	});
-}
+export const environmentFormSchema = z.object({
+	name: z
+		.string()
+		.trim()
+		.min(1, { error: () => m.environments_name_required() }),
+	enabled: z.boolean(),
+	featureVulnerabilityManagementEnabled: z.boolean(),
+	metricsEnabled: z.boolean(),
+	dockerDiskUsageEnabled: z.boolean(),
+	containerStatsEnabled: z.boolean(),
+	featureSwarmEnabled: z.boolean()
+});
 
-export type EnvironmentFormValues = z.infer<ReturnType<typeof environmentFormSchema>>;
+export type EnvironmentFormValues = z.infer<typeof environmentFormSchema>;

@@ -242,9 +242,9 @@ test.describe('Settings', () => {
 			await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
 			await expect(page.getByText(generated.enrollmentToken, { exact: true })).toBeHidden();
 
-			await renameEnvironmentInHeader(page, `${envName}-again`);
+			await renameEnvironmentInHeader(page, `${updatedName}-again`);
 			const secondNameRequest = await saveAndWaitForPatch(page, environmentPath);
-			expect(secondNameRequest.postDataJSON()).toEqual({ name: `${envName}-again` });
+			expect(secondNameRequest.postDataJSON()).toEqual({ name: `${updatedName}-again` });
 		});
 
 		test('should update and save the base server URL in Docker settings', async ({ page }) => {

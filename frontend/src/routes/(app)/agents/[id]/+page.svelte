@@ -364,7 +364,7 @@
 
 	const { form, formInputs, settingsForm, resetForm, onSubmit } = untrack(() =>
 		createSettingsForm({
-			schema: environmentFormSchema(() => environment.name),
+			schema: environmentFormSchema,
 			currentSettings,
 			getCurrentSettings: () => currentSettings,
 			onSave: saveEnvironmentSettings,
