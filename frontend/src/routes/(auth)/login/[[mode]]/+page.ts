@@ -1,4 +1,5 @@
 import { browser } from '$app/env';
+import { resolve } from '$app/paths';
 import { error as httpError, redirect } from '@sveltejs/kit';
 
 import { passkeyService } from '#lib/services/passkey-service.js';
@@ -27,9 +28,15 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 		throw redirect(302, redirectTo ?? getEffectiveLandingPage());
 	}
 
+	const error = url.searchParams.get('error');
+	const autoRedirect = data.settings?.oidcEnabled === true && data.settings.oidcAutoRedirectToProvider === true;
+	if (autoRedirect && !error && params.mode !== 'backup') {
+		const query = redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : '';
+		redirect(302, `${resolve('/(auth)/oidc/login')}${query}`);
+	}
+
 	const passkeyAvailability = (await passkeyAvailabilityRequest).data;
 
-	const error = url.searchParams.get('error');
 	const storedErrorMessage = browser ? sessionStorage.getItem('oidc_login_error') : null;
 	if (storedErrorMessage) sessionStorage.removeItem('oidc_login_error');
 	const errorMessage =
@@ -39,7 +46,6 @@ export const load: PageLoad = async ({ parent, url, params }) => {
 		storedErrorMessage;
 
 	return {
-		isBackupLogin: params.mode === 'backup',
 		passkeyLoginAvailable: passkeyAvailability?.available === true,
 		settings: data.settings,
 		redirectTo,

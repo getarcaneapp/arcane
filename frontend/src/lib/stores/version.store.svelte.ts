@@ -21,6 +21,13 @@ function createVersionStore() {
 	let snapshots = $state(0);
 	let started = false;
 	let unsubscribeChannel: (() => void) | null = null;
+	let onBuildChanged: (() => void) | null = null;
+
+	function setCurrent(info: VersionInfo) {
+		const changedBefore = buildChanged;
+		current = info;
+		if (buildChanged && !changedBefore) onBuildChanged?.();
+	}
 
 	return {
 		get current(): VersionInfo | undefined {
@@ -29,12 +36,16 @@ function createVersionStore() {
 		get snapshots(): number {
 			return snapshots;
 		},
-		get buildChanged(): boolean {
-			return buildChanged;
+		watchBuild(listener: () => void) {
+			onBuildChanged = listener;
+			if (buildChanged) listener();
+			return () => {
+				if (onBuildChanged === listener) onBuildChanged = null;
+			};
 		},
 		seed(info: VersionInfo) {
 			loaded ??= info;
-			if (snapshots === 0) current = info;
+			if (snapshots === 0) setCurrent(info);
 		},
 		start() {
 			if (!browser || started) {
@@ -47,8 +58,8 @@ function createVersionStore() {
 					if (event.type !== 'snapshot' || !event.info) {
 						return;
 					}
-					current = toAppVersionInformation(event.info);
 					snapshots++;
+					setCurrent(toAppVersionInformation(event.info));
 				}
 			});
 		},
