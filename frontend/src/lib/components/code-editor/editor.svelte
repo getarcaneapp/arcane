@@ -62,7 +62,6 @@
 </script>
 
 <script lang="ts">
-	import { browser } from '$app/env';
 	import { acceptCompletion, autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 	import { foldAll, unfoldAll, foldKeymap, indentUnit } from '@codemirror/language';
 	import {
@@ -161,9 +160,9 @@
 
 	const statusHost = hasEditorStatusHost() ? getEditorStatusHost() : null;
 
-	let activeOutlineItems = $state<OutlineItem[]>([]);
+	let activeOutlineItems = $state.raw<OutlineItem[]>([]);
 	let activeView = $state<EditorView | null>(null);
-	let schemaState = $state<ComposeSchemaContext | null>(null);
+	let schemaState = $state.raw<ComposeSchemaContext | null>(null);
 	let shortcutsEnabled = $derived(userStore.current?.preferences?.keyboardShortcutsEnabled !== false);
 	const tabWidth = $derived(userStore.current?.preferences?.editorTabWidth ?? 2);
 	let schemaHoverSuppressedUntil = 0;
@@ -308,7 +307,7 @@
 	}
 
 	function persistEditorState(view: EditorView) {
-		if (!browser || !storageKey) return;
+		if (!storageKey) return;
 		try {
 			const payload = {
 				head: view.state.selection.main.head,
@@ -321,7 +320,7 @@
 	}
 
 	function restoreEditorState(view: EditorView) {
-		if (!browser || !storageKey) return;
+		if (!storageKey) return;
 		try {
 			const raw = sessionStorage.getItem(storageKey);
 			if (!raw) return;
@@ -977,7 +976,7 @@
 	});
 </script>
 
-<div class="arcane-code-editor {autoHeight ? 'auto-height' : 'full-height'}">
+<div class={['arcane-code-editor', autoHeight ? 'auto-height' : 'full-height']}>
 	<ContextMenu.Root>
 		<ContextMenu.Trigger>
 			{#snippet child({ props })}
