@@ -108,8 +108,8 @@ export function resolveEnvironmentsBoardView(
 
 function readPersistedEnvironmentsLayout(environmentCount: number): EnvironmentsLayoutOptions {
 	const pref: EnvironmentsBoardViewPref = userStore.current?.preferences?.dashboardEnvironmentsView ?? 'table';
-	const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-	const hasTwoCardColumns = typeof window !== 'undefined' && window.matchMedia('(width >= 80rem)').matches;
+	const isMobile = window.matchMedia('(max-width: 767px)').matches;
+	const hasTwoCardColumns = window.matchMedia('(width >= 80rem)').matches;
 	return {
 		view: resolveEnvironmentsBoardView(pref, environmentCount, isMobile),
 		cardColumns: hasTwoCardColumns ? 2 : 1
