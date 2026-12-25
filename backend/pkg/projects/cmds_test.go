@@ -7,16 +7,25 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/go-openapi/testify/v2/require"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/types/v3"
 )
+
+type composeWaitService struct {
+	api.Compose
+
+	polls [][]api.ContainerSummary
+}
 
 func TestDetachFromHTTPContext(t *testing.T) {
 	t.Run("survives parent cancellation", func(t *testing.T) {
@@ -73,6 +82,48 @@ func TestComposeUpOptions_RemoveOrphans(t *testing.T) {
 		require.True(t, upOptions.Create.RemoveOrphans)
 		require.True(t, upOptions.Create.IgnoreOrphans)
 	})
+}
+
+func (s *composeWaitService) Ps(context.Context, string, api.PsOptions) ([]api.ContainerSummary, error) {
+	containers := s.polls[0]
+	if len(s.polls) > 1 {
+		s.polls = s.polls[1:]
+	}
+	return containers, nil
+}
+
+func TestClientWaitForServices(t *testing.T) {
+	finished := api.ContainerSummary{Name: "app-migrate-1", State: mobyContainer.StateExited}
+	running := api.ContainerSummary{Name: "app-web-1", State: mobyContainer.StateRunning}
+	starting := api.ContainerSummary{Name: "app-web-1", State: mobyContainer.StateRunning, Health: mobyContainer.Starting}
+	unhealthy := api.ContainerSummary{Name: "app-web-1", State: mobyContainer.StateRunning, Health: mobyContainer.Unhealthy}
+	healthy := api.ContainerSummary{Name: "app-web-1", State: mobyContainer.StateRunning, Health: mobyContainer.Healthy}
+	failed := api.ContainerSummary{Name: "app-migrate-1", State: mobyContainer.StateExited, ExitCode: 3}
+
+	tests := []struct {
+		name    string
+		wantErr string
+		polls   [][]api.ContainerSummary
+	}{
+		{name: "one-shot finished cleanly", polls: [][]api.ContainerSummary{{finished, running}}},
+		{name: "keeps waiting for health after a one-shot finished", polls: [][]api.ContainerSummary{{finished, starting}, {finished, healthy}}},
+		{name: "reports a later failure after a one-shot finished", polls: [][]api.ContainerSummary{{finished, starting}, {finished, unhealthy}}, wantErr: "container app-web-1 is unhealthy"},
+		{name: "one-shot failed", polls: [][]api.ContainerSummary{{failed, running}}, wantErr: "container app-migrate-1 exited (3)"},
+		{name: "never healthy", polls: [][]api.ContainerSummary{{starting}}, wantErr: "application not healthy after 1m0s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := &Client{svc: &composeWaitService{polls: tt.polls}}
+				err := client.waitForServices(t.Context(), &composeTypes.Project{Name: "app"}, time.Minute)
+				if tt.wantErr == "" {
+					require.NoError(t, err)
+					return
+				}
+				require.EqualError(t, err, tt.wantErr)
+			})
+		})
+	}
 }
 
 func TestApplyPodmanKeepGroups(t *testing.T) {
