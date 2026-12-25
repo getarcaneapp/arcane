@@ -42,7 +42,7 @@ export type BackupPolicy = {
 export type BackupPolicyForm = {
 	enabled: boolean;
 	schedule: string;
-	retentionCount: number;
+	retentionCount: number | null;
 	destination: SystemBackupDestination;
 	s3DestinationId: string;
 	stopContainers?: boolean;

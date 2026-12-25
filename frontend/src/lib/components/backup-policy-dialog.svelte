@@ -2,6 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import BackupPolicyFields from '#lib/components/backup-policy-fields.svelte';
@@ -19,8 +20,6 @@
 		backupPolicyUpdateFromPolicy
 	} from '#lib/utils/backups.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-
-	type PolicyForm = BackupPolicyForm & { id: string; serverError?: string };
 
 	let {
 		open = $bindable(),
@@ -86,10 +85,9 @@
 		destinationsQuery.error ? extractApiErrorMessage(destinationsQuery.error) : null
 	);
 	const initialPolicy = untrack(() => policies.find((item) => item.id === policyId));
-	function initialForm(): PolicyForm {
+	function initialForm(): BackupPolicyForm {
 		if (!initialPolicy) return newPolicy();
 		return {
-			id: initialPolicy.id,
 			enabled: initialPolicy.enabled,
 			schedule: initialPolicy.schedule,
 			retentionCount: initialPolicy.retentionCount,
@@ -98,33 +96,45 @@
 			destination: backupDestinationFromFlags(initialPolicy.localEnabled, initialPolicy.s3Enabled)
 		};
 	}
-	let form = $state<PolicyForm>(initialForm());
+	let form = $state<BackupPolicyForm>(initialForm());
+	let scheduleServerError = $state<string | null>(null);
 
 	const destinationList = $derived(destinations ?? loadedDestinations);
-	const scheduleError = $derived.by(() => {
-		if (!form.schedule.trim()) return m.jobs_cron_required();
-		return form.serverError ?? null;
-	});
-	const retentionError = $derived.by(() => {
-		if (Number.isInteger(Number(form.retentionCount)) && form.retentionCount >= 0 && form.retentionCount <= 3650)
-			return null;
-		return m.volume_backup_retention_invalid();
-	});
-	const destinationError = $derived.by(() => {
-		if (form.destination === 'local' || destinationsLoading) return null;
-		if (!form.s3DestinationId) return m.volume_backup_s3_destination_required();
-		// A destination that could not be enumerated is retained as configured.
-		if (!destinationsAccessible || destinationsLoadError) return null;
-		if (!destinations && !loadedDestinations.some((item) => item.id === form.s3DestinationId))
-			return m.volume_backup_destination_unavailable();
-		return null;
-	});
-	const activeEnabledError = $derived(form.enabled ? enabledError : null);
-	const formInvalid = $derived(Boolean(scheduleError || retentionError || destinationError || activeEnabledError));
+	// 0 keeps every backup, so an empty field must not be read as 0.
+	const retentionError = { error: () => m.volume_backup_retention_invalid() };
+	const policySchema = z
+		.object({
+			enabled: z.boolean(),
+			schedule: z
+				.string()
+				.trim()
+				.min(1, { error: () => m.jobs_cron_required() }),
+			retentionCount: z.int(retentionError).min(0, retentionError).max(3650, retentionError),
+			stopContainers: z.boolean(),
+			destination: z.enum(['local', 's3', 'local_s3']),
+			s3DestinationId: z.string()
+		})
+		.superRefine((data, ctx) => {
+			if (data.enabled && enabledError) ctx.addIssue({ code: 'custom', path: ['enabled'], message: enabledError });
+			if (data.destination === 'local' || destinationsLoading) return;
+			const addDestinationIssue = (message: string) =>
+				ctx.addIssue({ code: 'custom', path: ['s3DestinationId'], message });
+			if (!data.s3DestinationId) {
+				addDestinationIssue(m.volume_backup_s3_destination_required());
+				return;
+			}
+			// A destination that could not be enumerated is retained as configured.
+			if (destinations || !destinationsAccessible || destinationsLoadError) return;
+			if (!loadedDestinations.some((item) => item.id === data.s3DestinationId)) {
+				addDestinationIssue(m.volume_backup_destination_unavailable());
+			}
+		});
+	const validation = $derived(policySchema.safeParse(form));
+	const errors = $derived(validation.error ? z.flattenError(validation.error).fieldErrors : {});
+	const canSave = $derived(validation.success && !scheduleServerError);
 
-	function newPolicy(): PolicyForm {
+	function newPolicy(): BackupPolicyForm {
 		return {
-			id: '',
 			enabled: defaultEnabled,
 			schedule: defaultSchedule,
 			retentionCount: 7,
@@ -135,20 +145,22 @@
 	}
 
 	function updateForm(values: Partial<BackupPolicyForm>) {
-		form = { ...form, ...values, serverError: undefined };
+		form = { ...form, ...values };
+		scheduleServerError = null;
 	}
 
 	async function savePolicies() {
-		if (formInvalid) return;
+		if (!validation.success || !canSave) return;
+		const { enabled, schedule, retentionCount, stopContainers, destination, s3DestinationId } = validation.data;
 		saving = true;
 		try {
 			const current = extendUpdate({
-				id: form.id,
-				enabled: form.enabled,
-				schedule: form.schedule,
-				retentionCount: Number(form.retentionCount),
-				...backupPolicyDestinationValues(form.destination, form.s3DestinationId),
-				...(showStopContainers ? { stopContainers: form.stopContainers ?? false } : {})
+				id: initialPolicy?.id ?? '',
+				enabled,
+				schedule,
+				retentionCount,
+				...backupPolicyDestinationValues(destination, s3DestinationId),
+				...(showStopContainers ? { stopContainers } : {})
 			});
 			const existing = policies.map(policyPayload);
 			let next = [...existing, current];
@@ -157,8 +169,7 @@
 			}
 			const saved = await tryCatch(updatePolicies(next));
 			if (saved.error !== null) {
-				if (extractApiErrorField(saved.error) === 'schedule')
-					form = { ...form, serverError: extractApiErrorMessage(saved.error) };
+				if (extractApiErrorField(saved.error) === 'schedule') scheduleServerError = extractApiErrorMessage(saved.error);
 				else toast.error(messages.saveFailed, { description: extractApiErrorMessage(saved.error) });
 				return;
 			}
@@ -204,10 +215,10 @@
 			{idPrefix}
 			{form}
 			destinations={destinationList}
-			{scheduleError}
-			{retentionError}
-			{destinationError}
-			enabledError={activeEnabledError}
+			scheduleError={errors.schedule?.[0] ?? scheduleServerError}
+			retentionError={errors.retentionCount?.[0]}
+			destinationError={errors.s3DestinationId?.[0]}
+			enabledError={errors.enabled?.[0]}
 			{enabledDescription}
 			schedulePlaceholder={defaultSchedule}
 			{showStopContainers}
@@ -233,6 +244,6 @@
 			/>
 		{/if}
 		<ArcaneButton action="cancel" onclick={() => (open = false)} />
-		<ArcaneButton action="save" onclick={savePolicies} loading={saving} disabled={saving || deleting || formInvalid} />
+		<ArcaneButton action="save" onclick={savePolicies} loading={saving} disabled={saving || deleting || !canSave} />
 	{/snippet}
 </ResponsiveDialog>
