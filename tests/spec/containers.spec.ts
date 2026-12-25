@@ -5,7 +5,7 @@ import { request, type APIRequestContext } from 'playwright';
 import { test, expect, type Page, type Locator } from '../fixtures/test.fixture';
 import { ContainerSummary } from '../types/containers.type';
 import { readApiData, removeApiResource, waitForActivity, type Paginated } from '../utils/fetch.util';
-import { getUserPreferences, patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
+import { addStyles, getUserPreferences, patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
 import { authStateFile, baseURL } from '../utils/report';
 import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
 
@@ -990,6 +990,7 @@ test.describe('Lifecycle', () => {
 		async ({ page, registerCleanup }) => {
 			page.setDefaultTimeout(15_000);
 			page.setDefaultNavigationTimeout(20_000);
+			await addStyles(page, '[data-sonner-toast] { pointer-events: none !important; }');
 
 			const suffix = Date.now().toString(36);
 			const containerName = `e2e-container-${suffix}`;

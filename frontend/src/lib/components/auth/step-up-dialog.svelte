@@ -26,20 +26,20 @@
 		onCancel?: () => void;
 	} = $props();
 
-	let password = $state('');
+	let password = $derived.by(() => {
+		void open;
+		return '';
+	});
 	let busy = $state(false);
-	let error = $state<string | null>(null);
-
-	function reset() {
-		password = '';
-		busy = false;
-		error = null;
-	}
+	let error = $derived.by<string | null>(() => {
+		void open;
+		return null;
+	});
 
 	function handleOpenChange(nextOpen: boolean) {
 		open = nextOpen;
 		if (!nextOpen) {
-			reset();
+			busy = false;
 			onCancel?.();
 		}
 	}
