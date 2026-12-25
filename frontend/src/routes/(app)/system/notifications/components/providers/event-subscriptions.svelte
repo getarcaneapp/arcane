@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ResourceList from '#lib/components/form/resource-list.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -68,17 +68,15 @@
 </script>
 
 <SettingsRow label={m.notifications_events_title()} description={m.selected_count({ count: enabled.length })} layout="switch">
-	<Button
-		type="button"
-		variant="outline"
+	<ArcaneButton
+		action="base"
+		customLabel={m.choose_events()}
 		onclick={() => {
 			selected.clear();
 			for (const event of enabled) selected.add(event.key);
 			open = true;
 		}}
-	>
-		{m.choose_events()}
-	</Button>
+	/>
 </SettingsRow>
 <ResponsiveDialog bind:open variant="sheet" title={m.notifications_events_title()} contentClass="sm:max-w-xl">
 	<ResourceList
@@ -102,17 +100,23 @@
 	{#snippet footer()}
 		<div class="flex w-full flex-wrap items-center gap-2">
 			<span class="mr-auto text-sm">{m.selected_count({ count: selected.size })}</span>
-			<Button variant="ghost" disabled={disabled || !selected.size} onclick={() => selected.clear()}>{m.common_clear()}</Button>
-			<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
-			<Button
+			<ArcaneButton
+				action="base"
+				tone="ghost"
+				customLabel={m.common_clear()}
+				disabled={disabled || !selected.size}
+				onclick={() => selected.clear()}
+			/>
+			<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
+			<ArcaneButton
+				action="confirm"
+				customLabel={m.apply()}
 				{disabled}
 				onclick={() => {
 					onApply(selected);
 					open = false;
 				}}
-			>
-				{m.apply()}
-			</Button>
+			/>
 		</div>
 	{/snippet}
 </ResponsiveDialog>

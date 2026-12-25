@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -62,28 +62,25 @@
 			{#snippet children({ describedBy, errorId })}
 				<div class="flex flex-wrap items-center justify-end gap-2">
 					{#if !mixed(key) && formInputs[key].value !== seconds}
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
+						<ArcaneButton
+							action="base"
+							tone="ghost"
+							customLabel={m.common_reset()}
 							title={m.timeout_default({ seconds })}
 							aria-label={`${m.reset_to_default()}: ${label} (${seconds} ${m.seconds_unit()})`}
 							onclick={() => (formInputs[key].value = seconds)}
-						>
-							{m.common_reset()}
-						</Button>
+						/>
 					{/if}
 					<ButtonGroup.Root class="w-40" aria-label={label}>
-						<Button
-							type="button"
-							variant="outline"
+						<ArcaneButton
+							action="base"
 							size="icon"
 							aria-label={m.decrease_timeout({ label })}
 							disabled={!Number.isFinite(value) || value <= min!}
 							onclick={() => (formInputs[key].value = value - 1)}
 						>
 							−
-						</Button>
+						</ArcaneButton>
 						<Input
 							{id}
 							class="appearance-none text-center [&::-webkit-inner-spin-button]:appearance-none"
@@ -96,16 +93,15 @@
 							aria-describedby={describedBy}
 							aria-errormessage={errorId}
 						/>
-						<Button
-							type="button"
-							variant="outline"
+						<ArcaneButton
+							action="base"
 							size="icon"
 							aria-label={m.increase_timeout({ label })}
 							disabled={!Number.isFinite(value) || value >= max!}
 							onclick={() => (formInputs[key].value = value + 1)}
 						>
 							+
-						</Button>
+						</ArcaneButton>
 					</ButtonGroup.Root>
 				</div>
 			{/snippet}

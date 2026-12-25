@@ -1,10 +1,8 @@
 <script lang="ts">
-	import GitopsDialogFooter from '#lib/components/dialogs/gitops-dialog-footer.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { FileDropZone, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
@@ -223,15 +221,12 @@
 	</div>
 
 	{#snippet footer()}
-		<GitopsDialogFooter cancelLabel={m.common_cancel()} {isLoading} onCancel={close}>
-			{#snippet primary()}
-				<Button onclick={handleSubmit} class="flex-1" disabled={atLimit || isLoading}>
-					{#if isLoading}
-						<Spinner class="mr-2 size-4" />
-					{/if}
-					{m.import()}
-				</Button>
-			{/snippet}
-		</GitopsDialogFooter>
+		<SheetFooterActions
+			onCancel={close}
+			submitLabel={m.import()}
+			submitDisabled={atLimit}
+			loading={isLoading}
+			onSubmit={handleSubmit}
+		/>
 	{/snippet}
 </ResponsiveDialog>

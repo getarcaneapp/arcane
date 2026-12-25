@@ -3,9 +3,9 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { z } from 'zod';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ResourceList from '#lib/components/form/resource-list.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -143,17 +143,14 @@
 {:else}
 	<div class="flex flex-wrap items-center gap-3 md:justify-end">
 		<span class="text-sm text-muted-foreground">{summary}</span>
-		<Button
-			type="button"
-			variant="outline"
-			size="sm"
+		<ArcaneButton
+			action="base"
+			customLabel={actions[kind]}
 			{disabled}
 			aria-label="{actions[kind]}: {title}"
 			aria-describedby={describedBy}
 			onclick={edit}
-		>
-			{actions[kind]}
-		</Button>
+		/>
 	</div>
 {/if}
 
@@ -168,17 +165,16 @@
 					placeholder={m.paste_image_references()}
 					bind:value={references}
 				/>
-				<Button
-					size="sm"
-					variant="outline"
+				<ArcaneButton
+					action="create"
+					tone="outline"
+					customLabel={m.common_add()}
 					disabled={!references.trim()}
 					onclick={() => {
 						for (const ref of references.split(/[\s,]+/)) if (ref) selection.add(ref);
 						references = '';
 					}}
-				>
-					{m.common_add()}
-				</Button>
+				/>
 			</details>
 		{/if}
 		{#if error || inventory?.error}
@@ -231,25 +227,34 @@
 					<span aria-live="polite">
 						{kind === 'images' && !selection.size ? m.all_eligible_images() : m.selected_count({ count: selection.size })}
 					</span>
-					<Button variant="ghost" size="sm" disabled={!selection.size} onclick={() => selection.clear()}>
-						{m.common_clear()}
-					</Button>
+					<ArcaneButton
+						action="base"
+						tone="ghost"
+						customLabel={m.common_clear()}
+						disabled={!selection.size}
+						onclick={() => selection.clear()}
+					/>
 				</div>
 			{/if}
 			{#if projects && selection.size}
 				<div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
 					{#each ['automatic', 'approval', 'disabled'] as const as policy (policy)}
-						<Button size="sm" variant="outline" onclick={() => setPolicy(policy)}>{policies[policy]}</Button>
+						<ArcaneButton action="base" customLabel={policies[policy]} onclick={() => setPolicy(policy)} />
 					{/each}
-					<Button size="sm" variant="outline" onclick={() => setPolicy()}>{m.reset_to_default()}</Button>
+					<ArcaneButton action="base" customLabel={m.reset_to_default()} onclick={() => setPolicy()} />
 				</div>
 			{/if}
 			<div class="flex items-center justify-end gap-2">
 				{#if projects}<span class="mr-auto text-xs text-muted-foreground">
 						{m.project_overrides_count({ count: overrides.size })}
 					</span>{/if}
-				<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
-				<Button disabled={disabled || (projects && !!selection.size) || !!references.trim()} onclick={apply}>{m.apply()}</Button>
+				<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
+				<ArcaneButton
+					action="confirm"
+					customLabel={m.apply()}
+					disabled={disabled || (projects && !!selection.size) || !!references.trim()}
+					onclick={apply}
+				/>
 			</div>
 		</div>
 	{/snippet}

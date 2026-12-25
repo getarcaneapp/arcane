@@ -4,9 +4,9 @@
 	import { z } from 'zod/v4';
 
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
+	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import EnvironmentScopeSelect from '#lib/components/sheets/environment-scope-select.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
@@ -204,25 +204,16 @@
 >
 	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
 		{#if !isEditMode}
-			<div class="inline-flex w-fit items-center gap-1 rounded-lg border border-border/50 bg-muted/30 p-1">
-				<Button
-					type="button"
-					size="sm"
-					variant={entryMode === 'single' ? 'secondary' : 'ghost'}
-					class="h-7"
-					onclick={() => (entryMode = 'single')}
-				>
-					{m.single()}
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					variant={entryMode === 'bulk' ? 'secondary' : 'ghost'}
-					class="h-7"
-					onclick={() => (entryMode = 'bulk')}
-				>
-					{m.paste_env()}
-				</Button>
+			<div class="flex">
+				<SegmentToggle
+					label={dialogTitle}
+					options={[
+						{ value: 'single', label: m.single() },
+						{ value: 'bulk', label: m.paste_env() }
+					]}
+					current={entryMode}
+					onSelect={(value) => (entryMode = value as 'single' | 'bulk')}
+				/>
 			</div>
 		{/if}
 

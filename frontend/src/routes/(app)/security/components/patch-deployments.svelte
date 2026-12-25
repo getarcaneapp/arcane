@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { createQueries, queryOptions, useQueryClient } from '@tanstack/svelte-query';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { CheckIcon, CloseIcon, ImagesIcon, LayersIcon, RefreshIcon } from '#lib/icons/index.js';
@@ -200,16 +200,36 @@
 	{#if selectedIds.length}
 		<div class="flex flex-wrap items-center gap-2">
 			<span aria-live="polite" class="text-sm text-muted-foreground">{m.selected_count({ count: selectedIds.length })}</span>
-			<Button size="sm" variant="ghost" disabled={busy} onclick={() => (selectedIds = [])}>{m.common_clear()}</Button>
+			<ArcaneButton
+				action="base"
+				tone="ghost"
+				customLabel={m.common_clear()}
+				disabled={busy}
+				onclick={() => (selectedIds = [])}
+			/>
 			{#if selected.length === selectedIds.length && selected.every(canDecide)}
-				<Button size="sm" variant="outline" disabled={busy} onclick={() => decide(selected, 'reject')}>{m.reject()}</Button>
-				<Button size="sm" disabled={busy} onclick={() => decide(selected, 'approve')}>{m.approve_and_deploy()}</Button>
+				<ArcaneButton
+					action="cancel"
+					tone="outline"
+					customLabel={m.reject()}
+					disabled={busy}
+					onclick={() => decide(selected, 'reject')}
+				/>
+				<ArcaneButton
+					action="confirm"
+					customLabel={m.approve_and_deploy()}
+					disabled={busy}
+					onclick={() => decide(selected, 'approve')}
+				/>
 			{:else}<span class="text-sm text-muted-foreground">{m.select_pending_only()}</span>{/if}
 		</div>
 	{:else if pending.length}
-		<Button size="sm" variant="outline" disabled={busy} onclick={() => (selectedIds = pending.map(rowKey))}>
-			{m.select_pending({ count: pending.length })}
-		</Button>
+		<ArcaneButton
+			action="base"
+			customLabel={m.select_pending({ count: pending.length })}
+			disabled={busy}
+			onclick={() => (selectedIds = pending.map(rowKey))}
+		/>
 	{/if}
 </div>
 <ArcaneTable

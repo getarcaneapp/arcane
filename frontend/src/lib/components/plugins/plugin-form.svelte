@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -87,7 +87,7 @@
 			/>
 		</div>
 	{/each}
-	<Button type="submit" aria-busy={busy} disabled={busy || !canExecute}>{busy ? m.common_loading() : form.submit}</Button>
+	<ArcaneButton action="confirm" type="submit" customLabel={form.submit} aria-busy={busy} disabled={!canExecute} loading={busy} />
 	{#if output && form.results}
 		<dl aria-live="polite" class="grid gap-4 border-t pt-4 sm:grid-cols-2">
 			{#each Object.entries(form.results) as [key, label] (key)}

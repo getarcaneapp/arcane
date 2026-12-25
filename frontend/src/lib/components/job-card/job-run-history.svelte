@@ -2,6 +2,7 @@
 	import { createQuery, createMutation } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -111,7 +112,8 @@
 				visible:
 					hasPermission('jobs:retry', environmentId) &&
 					['failed', 'partial', 'needs_attention'].includes(selectedRun?.status ?? ''),
-				variant: 'default' as const,
+				action: 'refresh' as const,
+				tone: 'outline-primary' as const,
 				label: m.jobs_retry_run()
 			},
 			{
@@ -121,7 +123,8 @@
 					selectedRun?.status === 'queued' &&
 					selectedRun.attemptCount === 0 &&
 					!selectedRun.remoteDeliveryAttempted,
-				variant: 'outline' as const,
+				action: 'cancel' as const,
+				tone: 'outline' as const,
 				label: m.jobs_cancel_run()
 			}
 		].filter((item) => item.visible)
@@ -182,12 +185,18 @@
 			</div>
 			{#if hasPrev || hasNext}
 				<div class="flex justify-between gap-2">
-					<Button variant="outline" size="sm" disabled={!hasPrev || runs.isFetching} onclick={() => changePage(-1)}>
-						{m.jobs_run_previous()}
-					</Button>
-					<Button variant="outline" size="sm" disabled={!hasNext || runs.isFetching} onclick={() => changePage(1)}>
-						{m.jobs_run_next()}
-					</Button>
+					<ArcaneButton
+						action="base"
+						customLabel={m.jobs_run_previous()}
+						disabled={!hasPrev || runs.isFetching}
+						onclick={() => changePage(-1)}
+					/>
+					<ArcaneButton
+						action="base"
+						customLabel={m.jobs_run_next()}
+						disabled={!hasNext || runs.isFetching}
+						onclick={() => changePage(1)}
+					/>
 				</div>
 			{/if}
 		</div>
@@ -263,18 +272,17 @@
 					{#if availableActions.length > 0}
 						<div class="flex flex-wrap gap-2">
 							{#each availableActions as item (item.id)}
-								<Button
-									variant={item.variant}
-									size="sm"
+								<ArcaneButton
+									action={item.action}
+									tone={item.tone}
+									customLabel={item.label}
 									disabled={action.isPending}
 									onclick={() =>
 										action.mutate({
 											runId: run.id,
 											action: item.id
 										})}
-								>
-									{item.label}
-								</Button>
+								/>
 							{/each}
 						</div>
 					{/if}

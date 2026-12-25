@@ -4,8 +4,8 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { slide } from 'svelte/transition';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
@@ -609,14 +609,12 @@
 							{m.images_update_check_failed()}: {failedPlanEnvironments.map((env) => env.name).join(', ')}
 						</span>
 					</div>
-					<Button
-						size="sm"
-						variant="outline"
+					<ArcaneButton
+						action="refresh"
+						customLabel={m.common_retry()}
 						disabled={versionQueries.isFetching}
 						onclick={() => void versionQueries.refetchFailed()}
-					>
-						{m.common_retry()}
-					</Button>
+					/>
 				</div>
 			{/if}
 
@@ -785,19 +783,25 @@
 					<p class="text-xs text-muted-foreground sm:mr-auto sm:self-center">
 						{managerMessage}
 					</p>
-					<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
+					<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
 					{#if canConfirm}
-						<Button disabled={!debugDemo && (checkingPlan || planEnvironments.length === 0)} onclick={() => handleConfirm()}>
-							{m.update_all()}
-						</Button>
+						<ArcaneButton
+							action="update"
+							customLabel={m.update_all()}
+							disabled={!debugDemo && (checkingPlan || planEnvironments.length === 0)}
+							onclick={() => handleConfirm()}
+						/>
 					{/if}
 				{:else}
 					{#if phase === 'finished' && canConfirm && !debugDemo && failedIds.length > 0}
-						<Button variant="outline" disabled={starting} onclick={() => handleConfirm(failedIds)}>
-							{m.environments_update_all_retry_failed()}
-						</Button>
+						<ArcaneButton
+							action="refresh"
+							customLabel={m.environments_update_all_retry_failed()}
+							disabled={starting}
+							onclick={() => handleConfirm(failedIds)}
+						/>
 					{/if}
-					<Button variant="outline" onclick={handleClose}>{m.common_close()}</Button>
+					<ArcaneButton action="base" customLabel={m.common_close()} onclick={handleClose} />
 				{/if}
 			</Dialog.Footer>
 		{/if}
