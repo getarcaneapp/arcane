@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -14,7 +13,6 @@
 		type XYPosition
 	} from '@xyflow/svelte';
 	import { mode } from 'mode-watcher';
-	import { onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
@@ -44,12 +42,6 @@
 		const prefix = `${node.environmentId}/`;
 		return node.id.startsWith(prefix) ? node.id.slice(prefix.length) : node.id;
 	}
-
-	let isReady = $state(false);
-
-	onMount(() => {
-		isReady = true;
-	});
 
 	type DiagramNodeData = {
 		resourceId: string;
@@ -529,7 +521,7 @@
 		<div class="rounded-3xl border border-border/70 bg-card px-6 py-16 text-center shadow-sm">
 			<p class="text-base font-medium text-foreground">{m.networks_topology_empty()}</p>
 		</div>
-	{:else if browser && isReady}
+	{:else}
 		<RetryBoundary>
 			<div
 				class="network-diagram-shell overflow-hidden rounded-3xl border"
