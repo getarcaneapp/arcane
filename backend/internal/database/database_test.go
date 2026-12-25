@@ -1234,7 +1234,7 @@ func migratedSQLiteDB(t *testing.T, version int64) *stdsql.DB {
 	require.NoError(t, os.WriteFile(path, sqliteSnapshots[start], 0o600))
 	db, _ := newSQLiteSQLDB(t, dir, "arcane.db")
 	require.NoError(t, migrateDatabase(t.Context(), db, dbProviderSQLite, MigrationOptions{}, version))
-	if start != version {
+	if version-start >= 10 {
 		snapshot, err := os.ReadFile(path)
 		require.NoError(t, err)
 		sqliteSnapshots[version] = snapshot
