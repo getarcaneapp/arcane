@@ -53,11 +53,7 @@
 	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import ConnectionAgentTab from './components/connection-agent-tab.svelte';
 	import EngineInfoTab from './components/engine-info-tab.svelte';
-	import {
-		environmentFormSchema,
-		environmentUpdateSchema,
-		type EnvironmentFormValues
-	} from './components/environment-form-schema';
+	import { environmentFormSchema, type EnvironmentFormValues } from './components/environment-form-schema';
 	import EnvironmentJobHistoryTab from './components/environment-job-history-tab.svelte';
 	import EnvironmentStatusSummary from './components/environment-status-summary.svelte';
 
@@ -268,7 +264,7 @@
 	});
 	const activeTab = $derived(urlTab.value);
 
-	const currentSettings = $derived({
+	const currentSettings = $derived<EnvironmentFormValues>({
 		featureVulnerabilityManagementEnabled: Boolean(settings?.values.featureVulnerabilityManagementEnabled),
 		featureSwarmEnabled: Boolean(settings?.values.featureSwarmEnabled),
 		metricsEnabled: Boolean(settings?.values.metricsEnabled),
@@ -276,7 +272,7 @@
 		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
 		name: environment.name,
 		enabled: environment.enabled
-	} as EnvironmentFormValues);
+	});
 
 	let lastEdits: Partial<EnvironmentFormValues> = {};
 	let edits = $derived.by(() => {
@@ -313,7 +309,7 @@
 			throw new Error(m.features_unavailable());
 		}
 		if (formData.name !== environment.name || formData.enabled !== environment.enabled) {
-			const update = changedFields(environment, environmentUpdateSchema.parse(formData));
+			const update = changedFields(environment, { name: formData.name, enabled: formData.enabled });
 			const result = await tryCatch(environmentManagementService.update(environmentId, update));
 			if (result.error) {
 				throw new Error(result.error.message);
@@ -368,7 +364,7 @@
 
 	const { form, formInputs, settingsForm, resetForm, onSubmit } = untrack(() =>
 		createSettingsForm({
-			schema: environmentFormSchema,
+			schema: environmentFormSchema(() => environment.name),
 			currentSettings,
 			getCurrentSettings: () => currentSettings,
 			onSave: saveEnvironmentSettings,
@@ -556,6 +552,9 @@
 				{versionInformation}
 			/>
 		</div>
+		{#if formInputs.name.error}
+			<p class="px-1 text-xs font-medium text-destructive">{formInputs.name.error}</p>
+		{/if}
 		{@render apiUrlLine()}
 	</div>
 {/snippet}

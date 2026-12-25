@@ -17,51 +17,18 @@
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { SettingKey, Settings } from '#lib/types/settings.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { arcaneImageRegistryOptions, arcaneTrivyDbImages } from '#lib/utils/registry.js';
 
-	type TrivySecurityFormValues = Pick<
-		Settings,
-		| 'trivyDbRegistry'
-		| 'trivyNetwork'
-		| 'trivySecurityOpts'
-		| 'trivyPrivileged'
-		| 'trivyResourceLimitsEnabled'
-		| 'trivyCpuLimit'
-		| 'trivyMemoryLimitMb'
-		| 'trivyConcurrentScanContainers'
-		| 'trivyServerEnabled'
-		| 'trivyServerUrl'
-		| 'trivyServerToken'
-		| 'trivyIgnoreUnfixed'
-		| 'vulnerabilityThreatIntelEnabled'
-		| 'trivyConfig'
-		| 'trivyIgnore'
-	>;
-
-	type FormField<T> = {
-		value: T;
-		error: string | null;
-	};
-
-	type TrivySecurityFormInputs = Record<string, FormField<unknown>> & {
-		[K in keyof TrivySecurityFormValues]: FormField<TrivySecurityFormValues[K]>;
-	};
+	import type { FormTabProps } from './environment/tab-props';
 
 	let {
 		formInputs = $bindable(),
 		environmentId,
 		updateGate,
 		mixed
-	}: {
-		formInputs: TrivySecurityFormInputs;
-		environmentId: string;
-		updateGate?: Snippet;
-		mixed: (key: SettingKey) => MixedSettingValue[] | undefined;
-	} = $props();
+	}: FormTabProps & { environmentId: string; updateGate?: Snippet } = $props();
 
 	type TrivyNetworkOption = {
 		value: string;
@@ -410,7 +377,8 @@
 					/>
 				{/snippet}
 			</SettingsRow>
-			{#if formInputs.trivyResourceLimitsEnabled.value}
+			<!-- The scan count is still saved with the limits off, so an invalid one has to stay reachable. -->
+			{#if formInputs.trivyResourceLimitsEnabled.value || formInputs.trivyConcurrentScanContainers?.error}
 				<SettingsRow
 					for="trivyCpuLimit"
 					label={m.security_trivy_cpu_limit_label()}

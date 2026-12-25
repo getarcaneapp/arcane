@@ -1,16 +1,17 @@
 import { z } from 'zod/v4';
 
-export const environmentUpdateSchema = z.object({
-	name: z.string().min(1),
-	enabled: z.boolean()
-});
+import { environmentNameSchema } from '#lib/utils/environment-name.js';
 
-export const environmentFormSchema = environmentUpdateSchema.extend({
-	featureVulnerabilityManagementEnabled: z.boolean(),
-	metricsEnabled: z.boolean(),
-	dockerDiskUsageEnabled: z.boolean(),
-	containerStatsEnabled: z.boolean(),
-	featureSwarmEnabled: z.boolean()
-});
+export function environmentFormSchema(savedName: () => string) {
+	return z.object({
+		name: environmentNameSchema(savedName),
+		enabled: z.boolean(),
+		featureVulnerabilityManagementEnabled: z.boolean(),
+		metricsEnabled: z.boolean(),
+		dockerDiskUsageEnabled: z.boolean(),
+		containerStatsEnabled: z.boolean(),
+		featureSwarmEnabled: z.boolean()
+	});
+}
 
-export type EnvironmentFormValues = z.infer<typeof environmentFormSchema>;
+export type EnvironmentFormValues = z.infer<ReturnType<typeof environmentFormSchema>>;

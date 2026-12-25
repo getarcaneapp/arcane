@@ -17,6 +17,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { EnvironmentCreate } from '#lib/types/ui/environment.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { environmentNameSchema } from '#lib/utils/environment-name.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
 	type NewEnvironmentSheetProps = {
@@ -56,13 +57,7 @@
 
 	let agentMTLSEnabled = $state(false);
 
-	const agentFormSchema = z.object({
-		name: z.string().min(1, m.environments_name_required()).max(25, m.environments_name_too_long())
-	});
-
-	const agentForm = createForm<typeof agentFormSchema>(agentFormSchema, {
-		name: ''
-	});
+	const agentForm = createForm(z.object({ name: environmentNameSchema() }), { name: '' });
 	let agentInputs = $derived(agentForm.inputs);
 
 	function handleAgentSubmit() {

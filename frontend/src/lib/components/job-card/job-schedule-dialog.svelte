@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
@@ -9,6 +10,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 
 	let {
 		name,
@@ -30,8 +32,9 @@
 		onUpdate?: () => void;
 	} = $props();
 
-	let scheduleValue = $state('');
-	let error = $state<string | null>(null);
+	// The server checks the expression itself, and its error is shown at the same field.
+	const form = createForm(z.object({ schedule: z.string().trim().min(1, m.jobs_cron_required()) }), { schedule: '' });
+	const input = $derived(form.inputs.schedule);
 	const saveMutation = createMutation(() => ({
 		mutationFn: save,
 		onSuccess: () => {
@@ -39,7 +42,7 @@
 			onUpdate?.();
 		},
 		onError: (err) => {
-			if (extractApiErrorField(err) === settingsKey) error = extractApiErrorMessage(err);
+			if (extractApiErrorField(err) === settingsKey) input.error = extractApiErrorMessage(err);
 			else toast.error(m.jobs_schedule_update_failed(), { description: extractApiErrorMessage(err) });
 		}
 	}));
@@ -52,34 +55,20 @@
 		{ label: m.jobs_cron_example_daily(), value: '0 0 * * *' }
 	];
 
-	function validateCron(value: string): boolean {
-		error = value.trim() ? null : m.jobs_cron_required();
-		return !error;
-	}
-
 	function submit() {
-		if (!validateCron(scheduleValue)) {
-			return;
-		}
+		const data = form.validate();
+		if (!data) return;
 
 		if (!settingsKey) {
 			toast.error(m.jobs_schedule_update_unavailable());
 			return;
 		}
 
-		saveMutation.mutate({ [settingsKey]: scheduleValue });
-	}
-
-	function useCronExample(value: string) {
-		scheduleValue = value;
-		error = null;
+		saveMutation.mutate({ [settingsKey]: data.schedule });
 	}
 
 	function handleOpenChange(isOpen: boolean) {
-		if (isOpen) {
-			scheduleValue = schedule;
-			error = null;
-		}
+		if (isOpen) form.reset({ schedule });
 	}
 
 	handleOpenChange(open);
@@ -98,12 +87,12 @@
 			<Label for="schedule">{m.jobs_cron_expression()}</Label>
 			<Input
 				id="schedule"
-				bind:value={scheduleValue}
+				bind:value={input.value}
 				placeholder={mixed ? m.mixed() : '*/15 * * * *'}
-				aria-invalid={!!error}
+				aria-invalid={!!input.error}
 			/>
-			{#if error}
-				<p class="text-sm text-destructive">{error}</p>
+			{#if input.error}
+				<p class="text-sm text-destructive">{input.error}</p>
 			{:else}
 				<p class="text-sm text-muted-foreground">{m.jobs_cron_expression_help()}</p>
 			{/if}
@@ -118,7 +107,7 @@
 				{#each cronExamples as example (example.value)}
 					<ArcaneButton
 						action="base"
-						onclick={() => useCronExample(example.value)}
+						onclick={() => form.reset({ schedule: example.value })}
 						class="min-h-12 items-start justify-start whitespace-normal"
 					>
 						<div class="text-left">

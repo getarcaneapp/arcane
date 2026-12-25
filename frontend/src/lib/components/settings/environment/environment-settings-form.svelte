@@ -59,6 +59,8 @@
 			key !== 'trivyNetwork' &&
 			!(environmentSettingsSchema.shape[key] instanceof z.ZodEnum)
 	);
+	// These fields start as null, shown as "Mixed" or as an unset Git limit, and null leaves each saved value alone.
+	// Clearing one puts it back in that state. Any other number field rejects null, because there it was cleared.
 	// An empty Git limit leaves per-sync values in control. Entering the placeholder makes it agent-wide.
 	const nullableKeys = untrack(() =>
 		formKeys.filter((key) => {
@@ -82,11 +84,7 @@
 
 	const schema = environmentSettingsSchema
 		.pick(Object.fromEntries(formKeys.map((key) => [key, true] as const)) as Partial<Record<SettingsFormKey, true>>)
-		.extend(
-			Object.fromEntries(
-				nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key]).default(null)])
-			)
-		)
+		.extend(Object.fromEntries(nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key])])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
 			requireDiskCriticalAboveWarning(

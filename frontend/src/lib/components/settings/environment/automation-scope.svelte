@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { z } from 'zod';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ResourceList from '#lib/components/form/resource-list.svelte';
@@ -46,11 +46,16 @@
 		describedBy?: string;
 	} = $props();
 
-	const policies = { automatic: m.automatic(), approval: m.require_approval(), disabled: m.common_disabled() };
-	const schema = z.record(z.string(), z.enum(['automatic', 'approval', 'disabled']));
-	type Policy = keyof typeof policies;
+	const policySchema = z.enum(['automatic', 'approval', 'disabled']);
+	const overridesSchema = z.record(z.string(), policySchema);
+	type Policy = z.infer<typeof policySchema>;
+	const policies: Record<Policy, string> = {
+		automatic: m.automatic(),
+		approval: m.require_approval(),
+		disabled: m.common_disabled()
+	};
 	const projects = $derived(kind === 'projects');
-	const stored = $derived(trySync(() => schema.parse(JSON.parse(projects && value ? value : '{}'))));
+	const stored = $derived(trySync(() => overridesSchema.parse(JSON.parse(projects && value ? value : '{}'))));
 	const listed = $derived(parseAutomationList(projects ? '' : value));
 	const overrides = new SvelteMap<string, Policy>();
 	const selection = new SvelteSet<string>();
@@ -247,7 +252,7 @@
 			{/if}
 			{#if projects && selection.size}
 				<div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-					{#each ['automatic', 'approval', 'disabled'] as const as policy (policy)}
+					{#each policySchema.options as policy (policy)}
 						<ArcaneButton action="base" customLabel={policies[policy]} onclick={() => setPolicy(policy)} />
 					{/each}
 					<ArcaneButton action="base" customLabel={m.reset_to_default()} onclick={() => setPolicy()} />
