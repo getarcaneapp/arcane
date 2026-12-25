@@ -140,7 +140,7 @@
 		lockedLabel = m.workspace_file_read_only()
 	}: Props = $props();
 
-	let openFolders = $state<Record<string, boolean>>({});
+	let openFolders = $state.raw<Record<string, boolean>>({});
 	let activeFolderPath = $state('');
 	const dialogFormId = $props.id();
 	let dialogOpen = $state(false);
@@ -149,8 +149,8 @@
 	let dialogParentPath = $state('');
 	let dialogTargetPath = $state('');
 	let dialogDestinationPath = $state('');
-	let destinationOpenFolders = $state<Record<string, boolean>>({});
-	let uploadFiles = $state<File[]>([]);
+	let destinationOpenFolders = $state.raw<Record<string, boolean>>({});
+	let uploadFiles = $state.raw<File[]>([]);
 	let uploadInputKey = $state(0);
 	let dialogSubmitting = $state(false);
 	let dialogError = $state<string | null>(null);
@@ -853,7 +853,7 @@
 			dialogDestinationPath === option.relativePath && !option.disabled && 'bg-accent',
 			option.disabled ? 'opacity-45' : 'hover:bg-accent'
 		)}
-		style={`--indent: ${0.5 + option.depth * 1.25}rem`}
+		style:--indent="{0.5 + option.depth * 1.25}rem"
 	>
 		{#if option.relativePath && option.hasChildren}
 			<button

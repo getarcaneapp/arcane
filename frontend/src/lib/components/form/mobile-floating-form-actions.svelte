@@ -20,7 +20,7 @@
 {#if isMobile.current}
 	<div
 		class="fixed right-4 bottom-(--fab-bottom) z-(--arcane-z-app-chrome) flex flex-col gap-3 transition-all duration-300 ease-out"
-		style="--fab-bottom: {navigation.visible ? 'calc(var(--mobile-floating-nav-offset, 6rem) + 1rem)' : '1rem'};"
+		style:--fab-bottom={navigation.visible ? 'calc(var(--mobile-floating-nav-offset, 6rem) + 1rem)' : '1rem'}
 	>
 		{#if hasChanges}
 			<ArcaneButton

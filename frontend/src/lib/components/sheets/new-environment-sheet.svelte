@@ -27,7 +27,7 @@
 	let { open = $bindable(false), onEnvironmentCreated }: NewEnvironmentSheetProps = $props();
 	const queryClient = useQueryClient();
 
-	let createdEnvironment = $state<{ id: string; useMTLS: boolean } | null>(null);
+	let createdEnvironment = $state.raw<{ id: string; useMTLS: boolean } | null>(null);
 
 	const snippetsMutation = createMutation(() => ({
 		mutationFn: (environmentId: string) => environmentManagementService.generateDeploymentSnippets(environmentId)
