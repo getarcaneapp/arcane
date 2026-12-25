@@ -11,6 +11,8 @@
 	import { authService } from '#lib/services/auth-service.js';
 
 	let error = $state('');
+	let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 
 	const oidcLoginMutation = createMutation(() => ({
 		mutationFn: async () => {
@@ -47,8 +49,12 @@
 			}
 
 			error = serverMessage || fallback;
-			if (serverMessage) sessionStorage.setItem('oidc_login_error', serverMessage);
-			setTimeout(() => goto(resolve(`/(auth)/login/[[mode]]?error=${redirectError}`, {})), 3000);
+			if (destroyed) return;
+			const query = new URLSearchParams({
+				error: redirectError,
+				...(serverMessage ? { message: serverMessage } : {})
+			});
+			redirectTimer = setTimeout(() => goto(resolve(`/(auth)/login/[[mode]]?${query}`, {})), 3000);
 		}
 	}));
 
@@ -56,6 +62,10 @@
 
 	onMount(() => {
 		oidcLoginMutation.mutate();
+		return () => {
+			destroyed = true;
+			clearTimeout(redirectTimer);
+		};
 	});
 </script>
 

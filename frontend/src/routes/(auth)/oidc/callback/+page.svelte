@@ -23,6 +23,8 @@
 	let error = $state('');
 	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
 	let pendingRedirect: ResolvedPathname | null = null;
+	let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 	const queryClient = useQueryClient();
 
 	const buildLoginQuery = (errorCode: string, message?: string) =>
@@ -157,7 +159,11 @@
 			}
 
 			error = userMessage;
-			setTimeout(() => goto(resolve(`/(auth)/login/[[mode]]?${buildLoginQuery(redirectCode, userMessage)}`, {})), 3000);
+			if (destroyed) return;
+			redirectTimer = setTimeout(
+				() => goto(resolve(`/(auth)/login/[[mode]]?${buildLoginQuery(redirectCode, userMessage)}`, {})),
+				3000
+			);
 		}
 	}));
 
@@ -165,6 +171,10 @@
 
 	onMount(() => {
 		callbackMutation.mutate();
+		return () => {
+			destroyed = true;
+			clearTimeout(redirectTimer);
+		};
 	});
 </script>
 
