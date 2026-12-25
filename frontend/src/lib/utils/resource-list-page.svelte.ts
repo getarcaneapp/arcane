@@ -12,11 +12,15 @@ export class ResourceListPageState<TReq extends SearchPaginationSortRequest> {
 		return [];
 	});
 
-	#request = $state.raw() as { scope: string; options: TReq };
+	#options = $state.raw() as TReq;
+	#page = $derived.by(() => {
+		void this.scope;
+		return 1;
+	});
 	#requestOptions = $derived.by((): TReq => {
-		const { scope, options } = this.#request;
-		if (scope === this.scope || !options.pagination) return options;
-		return { ...options, pagination: { ...options.pagination, page: 1 } };
+		const options = this.#options;
+		if (!options.pagination || options.pagination.page === this.#page) return options;
+		return { ...options, pagination: { ...options.pagination, page: this.#page } };
 	});
 
 	constructor(requestOptions: TReq) {
@@ -28,7 +32,8 @@ export class ResourceListPageState<TReq extends SearchPaginationSortRequest> {
 	}
 
 	set requestOptions(options: TReq) {
-		this.#request = { scope: this.scope, options };
+		this.#options = options;
+		this.#page = options.pagination?.page ?? 1;
 	}
 }
 
