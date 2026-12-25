@@ -4,7 +4,6 @@ import { m } from '#lib/paraglide/messages.js';
 import type { SettingKey, Settings } from '#lib/types/settings.js';
 
 const httpUrl = z.url({ protocol: /^https?$/ });
-// The schemes the backend's LDAP client can dial.
 const ldapUrl = z.url({ protocol: /^(ldaps?|ldapi|cldap)$/ });
 
 const authenticationFields = z.object({

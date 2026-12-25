@@ -5,7 +5,6 @@ import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelt
 import type { SystemBackupPolicy, SystemVolumeSelectionMode } from '#lib/types/backup.js';
 
 // Arcane generates every recovery key in this format, and the backend rejects anything else.
-// Spaces around a pasted key are never part of it.
 const requiredRecoveryKey = z
 	.string()
 	.trim()

@@ -237,8 +237,7 @@
 		})
 	);
 	const importKey = $derived(recoveryKeySchema({ optional: false }).safeParse(importKeyInput));
-	// These actions only ever use the stored key, so there is no field to fill in. Deleting is always allowed;
-	// the backend only asks for the key when the run still has snapshots to forget.
+	// Deleting is always allowed: the backend only asks for the key when the run still has snapshots to forget.
 	const storedKeyMissing = $derived(
 		!policyCollection.recoveryKeyStored &&
 			!actionNeedsTypedKey &&
@@ -267,7 +266,6 @@
 		actionForm.success ? {} : z.flattenError(actionForm.error).fieldErrors
 	);
 
-	// A blank key keeps the button disabled; the field only shows an error once something is typed.
 	function typedKeyError(value: string, message?: string) {
 		return value.trim() ? message : undefined;
 	}
