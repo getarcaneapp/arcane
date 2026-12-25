@@ -79,14 +79,15 @@
 		<h1 class="m-0 flex w-full items-center">
 			<button
 				type="button"
-				class="min-h-8 w-full rounded-md bg-transparent px-1 py-1 text-center text-base font-semibold transition-colors hover:bg-muted/50 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {error
-					? 'border border-destructive'
-					: ''}"
+				class={[
+					'min-h-8 w-full rounded-md bg-transparent px-1 py-1 text-center text-base font-semibold transition-colors hover:bg-muted/50 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+					error && 'border border-destructive'
+				]}
 				title={canEdit ? `${shownValue || placeholder} (tap to edit)` : shownValue || placeholder}
 				onclick={beginEdit}
 				disabled={!canEdit}
 			>
-				<span class="block truncate {!shownValue && placeholder ? 'text-muted-foreground' : ''}">
+				<span class={['block truncate', !shownValue && placeholder && 'text-muted-foreground']}>
 					{shownValue || placeholder}
 				</span>
 			</button>
