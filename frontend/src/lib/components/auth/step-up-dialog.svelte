@@ -27,7 +27,6 @@
 		onCancel?: () => void;
 	} = $props();
 
-	// The backend checks the password exactly as typed, and one made only of spaces can be valid.
 	const passwordSchema = z.string().min(1);
 
 	let password = $derived.by(() => {

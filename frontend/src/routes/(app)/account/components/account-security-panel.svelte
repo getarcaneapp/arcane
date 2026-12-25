@@ -26,7 +26,6 @@
 		newPassword: '',
 		confirmPassword: ''
 	};
-	// Not a createForm: it trims every value, and spaces are part of a password.
 	let passwords = $state({ ...emptyPasswords });
 	let passwordSaving = $state(false);
 	let revokingAll = $state(false);

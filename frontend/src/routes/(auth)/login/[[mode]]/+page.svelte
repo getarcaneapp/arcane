@@ -36,7 +36,7 @@
 	let { data }: PageProps = $props();
 
 	let error = $state<string | null>(null);
-	// Both are matched exactly as typed, so neither is trimmed. Not a createForm, which trims every value.
+	// The server matches both exactly as typed, so neither is trimmed.
 	const loginSchema = z.object({
 		username: z.string().min(1, { error: () => m.common_field_required({ field: m.username_or_email() }) }),
 		password: z.string().min(1, { error: () => m.common_field_required({ field: m.common_password() }) })

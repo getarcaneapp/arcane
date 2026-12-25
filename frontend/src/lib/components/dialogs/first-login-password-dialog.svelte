@@ -22,7 +22,6 @@
 		onSuccess?: () => void;
 	} = $props();
 
-	// Not a createForm: it trims every value, and spaces are part of a password.
 	let passwords = $state<z.input<typeof changePasswordSchema>>({
 		currentPassword: '',
 		newPassword: '',

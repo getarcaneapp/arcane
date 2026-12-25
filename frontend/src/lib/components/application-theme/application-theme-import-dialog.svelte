@@ -76,7 +76,6 @@
 		);
 	}
 
-	// Reports missing and invalid tokens as one message each. Unknown tokens are dropped.
 	const paletteSchema = z
 		.record(z.string(), z.unknown())
 		.catch({})
@@ -94,7 +93,6 @@
 
 	const themeSchema = z
 		.record(z.string(), z.unknown(), { error: () => m.theme_json_object_required() })
-		// A theme without a custom- ID gets one from its name.
 		.transform((theme) => {
 			if (typeof theme['id'] === 'string' && theme['id'].startsWith('custom-')) return theme;
 			const name = typeof theme['name'] === 'string' ? theme['name'] : '';
