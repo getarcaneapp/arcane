@@ -220,7 +220,7 @@ func buildCleanNetworkingConfig(containerInspect mobyContainer.InspectResponse, 
 		}
 
 		endpointsConfig[networkName] = &mobyNetwork.EndpointSettings{ //exhaustruct:enforce
-			IPAMConfig:          nil,
+			IPAMConfig:          endpoint.IPAMConfig,
 			Links:               endpoint.Links,
 			Aliases:             endpoint.Aliases,
 			DriverOpts:          endpoint.DriverOpts,
@@ -245,6 +245,28 @@ func buildCleanNetworkingConfig(containerInspect mobyContainer.InspectResponse, 
 	return &mobyNetwork.NetworkingConfig{
 		EndpointsConfig: endpointsConfig,
 	}
+}
+
+func (s *ContainerService) inspectForRecreate(ctx context.Context, containerID string) (mobyClient.ContainerInspectResult, error) {
+	return s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspected, err := compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
+		if err != nil || !kit.FromPtr(inspected.Container.State).Running {
+			return inspected, err
+		}
+		for name, endpoint := range kit.FromPtr(inspected.Container.NetworkSettings).Networks {
+			if kit.FromPtr(endpoint).IPAMConfig == nil {
+				continue
+			}
+			network, networkErr := compat.NetworkInspectWithCompatibility(ctx, dockerClient, name, mobyClient.NetworkInspectOptions{})
+			if networkErr != nil {
+				return inspected, fmt.Errorf("inspect network %s: %w", name, networkErr)
+			}
+			if network.Network.Scope == "swarm" {
+				endpoint.IPAMConfig = nil
+			}
+		}
+		return inspected, nil
+	})
 }
 
 func (s *ContainerService) pullRedeployImage(
@@ -699,9 +721,7 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 	}
 	defer unlock()
 
-	containerJSON, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
-		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
-	})
+	containerJSON, err := s.inspectForRecreate(ctx, containerID)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeContainerError,
@@ -1450,9 +1470,7 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 	}
 	defer unlock()
 
-	containerJSON, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
-		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
-	})
+	containerJSON, err := s.inspectForRecreate(ctx, containerID)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeContainerError,

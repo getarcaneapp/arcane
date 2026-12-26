@@ -433,7 +433,10 @@ function buildMounts(rows: ContainerFormRows): ContainerMountCreate[] {
 	return [...mounts, ...anonymousVolumes];
 }
 
-function buildEndpoints(rows: ContainerFormRows): Record<string, ContainerEndpointSettingsCreate> {
+function buildEndpoints(
+	rows: ContainerFormRows,
+	current?: ContainerEditConfig
+): Record<string, ContainerEndpointSettingsCreate> {
 	const endpoints: Record<string, ContainerEndpointSettingsCreate> = {};
 	for (const row of rows.networks) {
 		if (!row.network.trim()) continue;
@@ -444,6 +447,8 @@ function buildEndpoints(rows: ContainerFormRows): Record<string, ContainerEndpoi
 			.filter(Boolean);
 		if (aliases.length > 0) endpoint.aliases = aliases;
 		if (row.ipv4Address.trim()) endpoint.ipv4Address = row.ipv4Address.trim();
+		const ipv6Address = current?.networks?.[row.network.trim()]?.ipv6Address;
+		if (ipv6Address) endpoint.ipv6Address = ipv6Address;
 		endpoints[row.network.trim()] = endpoint;
 	}
 	return endpoints;
@@ -542,7 +547,7 @@ export function toEditRequest(
 		healthcheck: healthcheckUnchanged ? undefined : healthcheck,
 		clearHealthcheck: values.healthMode === 'inherit' && initial.healthMode !== 'inherit',
 		hostConfig,
-		networkingConfig: { endpointsConfig: buildEndpoints(rows) }
+		networkingConfig: { endpointsConfig: buildEndpoints(rows, current) }
 	};
 }
 

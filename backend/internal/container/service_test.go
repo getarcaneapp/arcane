@@ -208,7 +208,7 @@ func TestBuildCleanNetworkingConfigPreservesEndpointSettings(t *testing.T) {
 	require.Contains(t, out.EndpointsConfig, "bridge")
 	require.Equal(t, []string{"svc"}, out.EndpointsConfig["bridge"].Aliases)
 	require.Equal(t, netip.MustParseAddr("172.17.0.2"), out.EndpointsConfig["bridge"].IPAddress)
-	require.Nil(t, out.EndpointsConfig["bridge"].IPAMConfig)
+	require.Equal(t, netip.MustParseAddr("172.17.0.5"), out.EndpointsConfig["bridge"].IPAMConfig.IPv4Address)
 }
 
 func newGroupedContainerSummary(name, localProject string) types.ContainerSummary {
