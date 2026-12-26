@@ -25,6 +25,11 @@ version mode="" channel="next":
         exit 1
     fi
 
+    if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] && [ -z "$(git log --since='6 hours ago' -E --grep='^(feat|fix|perf)[(:!]' --format=%h)" ]; then
+        echo "No features, fixes or performance changes in the last 6 hours." >&2
+        exit 0
+    fi
+
     PREVIOUS_TAG=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n1)
     BASE_VERSION="${PREVIOUS_TAG#v}"
     if [ -z "$PREVIOUS_TAG" ]; then
@@ -35,11 +40,6 @@ version mode="" channel="next":
 
     BREAKING=$(jq '[.[].commits[]? | select(.breaking == true)] | length' <<<"$CONTEXT")
     FEATURES=$(jq '[.[].commits[]? | select((.group // "") | test("New features"))] | length' <<<"$CONTEXT")
-    CHANGES=$(jq '[.[].commits[]? | select(.breaking == true or ((.group // "") | test("features|fixes|Performance")))] | length' <<<"$CONTEXT")
-    if [ "$CHANGES" -eq 0 ]; then
-        echo "No features, fixes or performance changes since ${PREVIOUS_TAG}." >&2
-        exit 0
-    fi
 
     IFS='.' read -r MAJOR MINOR PATCH <<<"$BASE_VERSION"
     if [ "$BREAKING" -gt 0 ]; then
