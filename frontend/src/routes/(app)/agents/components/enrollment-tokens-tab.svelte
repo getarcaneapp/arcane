@@ -125,7 +125,7 @@
 <section class="space-y-5">
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
-			<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.enrollment_tokens()}</h2>
+			<h2 class="text-base font-semibold sm:text-lg">{m.enrollment_tokens()}</h2>
 			<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.enrollment_tokens_description()}</p>
 		</div>
 		{#if !createdToken}

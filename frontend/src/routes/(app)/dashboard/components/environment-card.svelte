@@ -81,7 +81,7 @@
 			<div class="flex flex-col gap-3 border-b border-border/60 pb-4 sm:flex-row sm:items-start sm:justify-between">
 				<div class="min-w-0 space-y-2">
 					<div class="flex min-w-0 flex-wrap items-center gap-2">
-						<div class="max-w-full min-w-0 text-base font-semibold tracking-tight break-words">{environment.name}</div>
+						<div class="max-w-full min-w-0 text-base font-semibold break-words">{environment.name}</div>
 						<Badge variant={roleBadge.variant} size="sm">{roleBadge.text}</Badge>
 						{#if overview.podCount !== undefined}
 							<Badge variant="purple" size="sm">{m.podman()}</Badge>

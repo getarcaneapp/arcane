@@ -46,7 +46,7 @@
 				<Icon class={cn('size-4', disabled ? 'text-muted-foreground' : iconColorClass)} />
 			</div>
 			<div class="min-w-0">
-				<div class="text-2xs font-medium tracking-normal text-muted-foreground">{label}</div>
+				<div class="text-2xs font-medium text-muted-foreground">{label}</div>
 				{#if loading}
 					<Skeleton class="mt-1 h-5 w-20" />
 				{:else}
