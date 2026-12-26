@@ -57,7 +57,7 @@
 			<Dialog.Header>
 				<div class="space-y-3">
 					<Dialog.Title>
-						<span class="flex items-start gap-3 leading-tight">
+						<span class="flex items-start gap-3 pr-6 leading-tight">
 							<AlertIcon class="mt-0.5 size-5 shrink-0 text-destructive" />
 							<span class="min-w-0 break-words">
 								{dialog.title}
@@ -115,7 +115,7 @@
 			{/if}
 
 			<Dialog.Footer class="mt-6">
-				<div class="flex w-full justify-end gap-3">
+				<div class="flex w-full flex-wrap justify-end gap-3">
 					<ArcaneButton class="min-w-20" action="cancel" onclick={handleCancel} />
 					<ArcaneButton
 						class="min-w-20"

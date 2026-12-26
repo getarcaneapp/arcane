@@ -60,14 +60,14 @@
 				{#if title || description}
 					<Sheet.Header class="shrink-0 px-6 pt-6">
 						{#if title}
-							<Sheet.Title>{@render renderTitle()}</Sheet.Title>
+							<Sheet.Title class="pr-6">{@render renderTitle()}</Sheet.Title>
 						{/if}
 						{#if description}
 							<Sheet.Description>{description}</Sheet.Description>
 						{/if}
 					</Sheet.Header>
 				{/if}
-				<div class={cn('min-h-0 flex-1 overflow-y-auto px-6', className)}>
+				<div class={cn('min-h-0 flex-1 overflow-y-auto px-6 [&>form]:grid-cols-1', className)}>
 					{@render children()}
 				</div>
 				{#if footer}
@@ -98,14 +98,14 @@
 				{#if title || description}
 					<Dialog.Header class="shrink-0 px-6 pt-6">
 						{#if title}
-							<Dialog.Title>{@render renderTitle()}</Dialog.Title>
+							<Dialog.Title class="pr-6">{@render renderTitle()}</Dialog.Title>
 						{/if}
 						{#if description}
 							<Dialog.Description>{description}</Dialog.Description>
 						{/if}
 					</Dialog.Header>
 				{/if}
-				<div class={cn('min-h-0 overflow-y-auto px-6', className)}>
+				<div class={cn('min-h-0 overflow-y-auto px-6 [&>form]:grid-cols-1', className)}>
 					{@render children()}
 				</div>
 				{#if footer}
@@ -137,18 +137,18 @@
 			{#if title || description}
 				<Drawer.Header class="shrink-0 text-left">
 					{#if title}
-						<Drawer.Title>{@render renderTitle()}</Drawer.Title>
+						<Drawer.Title class={cn(!footer && 'pr-8')}>{@render renderTitle()}</Drawer.Title>
 					{/if}
 					{#if description}
 						<Drawer.Description>{description}</Drawer.Description>
 					{/if}
 				</Drawer.Header>
 			{/if}
-			<div class={cn('min-h-0 flex-1 overflow-y-auto', className ?? 'px-4 pb-4')}>
+			<div class={cn('min-h-0 flex-1 overflow-y-auto [&>form]:grid-cols-1', className ?? 'px-4 pb-4')}>
 				{@render children()}
 			</div>
 			{#if footer}
-				<Drawer.Footer class="shrink-0 pt-2">
+				<Drawer.Footer class="shrink-0 pt-2 [&_button]:h-auto [&_button]:min-h-9 [&_button]:whitespace-normal">
 					{@render footer()}
 				</Drawer.Footer>
 			{/if}

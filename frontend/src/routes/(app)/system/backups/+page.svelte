@@ -859,8 +859,10 @@
 
 {#snippet recoveryKeySummary()}
 	{#if !policyCollection.recoveryKeyStored}
-		<div class="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 px-3 py-2">
-			<div class="flex min-w-0 items-center gap-2">
+		<div
+			class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 px-3 py-2"
+		>
+			<div class="flex min-w-0 flex-1 basis-48 items-center gap-2">
 				<LockIcon class="size-4 shrink-0 text-warning" />
 				<p class="text-sm">{m.system_backups_recovery_key_needed()}</p>
 			</div>
@@ -868,6 +870,7 @@
 				<ArcaneButton
 					action="edit"
 					customLabel={m.system_backups_setup_recovery_key()}
+					class="h-auto min-h-9 max-w-full whitespace-normal"
 					loading={generatingKey}
 					onclick={openRecoveryKey}
 					disabled={isReadOnly}
@@ -1048,11 +1051,12 @@
 					autocomplete="current-password"
 				/>
 			{:else if storedKeyMissing}
-				<div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-					<p class="text-sm text-muted-foreground">{m.system_backups_recovery_key_needed()}</p>
+				<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2">
+					<p class="flex-1 basis-48 text-sm text-muted-foreground">{m.system_backups_recovery_key_needed()}</p>
 					<ArcaneButton
 						action="edit"
 						customLabel={m.system_backups_setup_recovery_key()}
+						class="h-auto min-h-9 max-w-full whitespace-normal"
 						loading={generatingKey}
 						onclick={() => {
 							actionOpen = false;

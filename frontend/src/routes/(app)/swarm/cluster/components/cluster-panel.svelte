@@ -458,8 +458,10 @@
 				<Card.Header>
 					<Card.Title>{m.swarm_cluster_update_spec_title()}</Card.Title>
 					<Card.Description>{m.swarm_cluster_update_spec_subtitle()}</Card.Description>
-					<Card.Action>
-						<div class="flex flex-wrap items-center justify-end gap-4">
+				</Card.Header>
+				<Card.Content>
+					<div class="flex flex-col gap-4">
+						<div class="flex flex-wrap items-center gap-4">
 							<label class="flex items-center gap-2 text-sm whitespace-nowrap">
 								<Switch id="rotate-worker-token" bind:checked={updateForm.inputs.rotateWorkerToken.value} />
 								<span>{m.swarm_cluster_rotate_worker_token()}</span>
@@ -478,10 +480,6 @@
 								onclick={loadCurrentSpec}
 							/>
 						</div>
-					</Card.Action>
-				</Card.Header>
-				<Card.Content>
-					<div class="flex flex-col gap-4">
 						<div>
 							<Input
 								placeholder={m.swarm_cluster_version_placeholder()}

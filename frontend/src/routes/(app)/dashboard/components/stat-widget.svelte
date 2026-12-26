@@ -45,7 +45,7 @@
 </script>
 
 <Card.Root class="h-full min-w-0">
-	<dl class="flex h-full w-full items-start justify-center p-3 lg:px-5">
+	<dl class="flex h-full w-full items-start justify-center px-1 py-3 sm:px-3 lg:px-5">
 		{#if id === 'healthy'}
 			<StatStrip.Item
 				label={m.online_environments()}

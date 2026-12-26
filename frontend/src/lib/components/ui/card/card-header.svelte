@@ -58,7 +58,7 @@
 	data-slot="card-header"
 	data-variant={headerVariant}
 	class={cn(
-		'@container/card-header relative grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 px-6 has-[[data-slot=card-action]]:grid-cols-content-action',
+		'@container/card-header relative grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 px-6 wrap-anywhere has-[[data-slot=card-action]]:grid-cols-content-action',
 		icon && 'flex flex-row items-center space-y-0',
 		headerPaddingClasses[headerVariant],
 		divider && 'border-b',

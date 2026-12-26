@@ -247,7 +247,7 @@
 						<h3 class="text-sm font-semibold">{m.network_connect()}</h3>
 						<p class="mt-1 text-xs text-muted-foreground">{m.network_live_change_note()}</p>
 					</div>
-					<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+					<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
 						<SearchableSelect
 							items={connectableNetworks}
 							bind:value={connectForm.inputs.network.value}
@@ -261,7 +261,7 @@
 							bind:value={connectForm.inputs.aliases.value}
 							disabled={connectPending}
 							mono
-							class="flex-1"
+							class="flex-1 sm:min-w-36"
 							title={m.aliases_note()}
 						/>
 						<Input
@@ -271,7 +271,7 @@
 							aria-invalid={!!connectForm.inputs.ipv4Address.error}
 							disabled={connectPending}
 							mono
-							class="flex-1"
+							class="flex-1 sm:min-w-36"
 						/>
 						<ArcaneButton
 							action="base"

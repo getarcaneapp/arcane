@@ -50,7 +50,7 @@
 	{#if Icon}
 		<Icon class="size-3.5 shrink-0" />
 	{/if}
-	<span class="line-clamp-2 sm:line-clamp-1">{label}</span>
+	<span class="line-clamp-2 min-w-0 wrap-anywhere sm:line-clamp-1">{label}</span>
 {/snippet}
 
 <div class="group relative flex min-w-0 flex-col items-center px-2 text-center sm:px-4">

@@ -11,6 +11,11 @@
 	}: WithElementRef<HTMLAttributes<HTMLParagraphElement>> = $props();
 </script>
 
-<p bind:this={ref} data-slot="card-description" class={cn('text-sm text-muted-foreground', className)} {...restProps}>
+<p
+	bind:this={ref}
+	data-slot="card-description"
+	class={cn('col-start-1 text-sm text-muted-foreground', className)}
+	{...restProps}
+>
 	{@render children?.()}
 </p>

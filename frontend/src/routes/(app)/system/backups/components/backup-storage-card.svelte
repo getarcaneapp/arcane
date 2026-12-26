@@ -100,8 +100,8 @@
 	data-testid="backup-storage-card"
 >
 	<div class="p-4 @lg:px-5 @lg:pt-5">
-		<div class="flex items-center justify-between gap-3">
-			<h2 class="truncate text-sm font-semibold">{m.backup_storage()}</h2>
+		<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+			<h2 class="text-sm font-semibold">{m.backup_storage()}</h2>
 			<div class="flex shrink-0 items-center gap-2">
 				{#if updatedAt}
 					<span class="hidden text-xs text-muted-foreground @lg:inline">

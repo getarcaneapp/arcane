@@ -33,13 +33,13 @@
 {:else}
 	<span
 		class={[
-			'inline-flex min-w-0 items-center gap-1.5 text-sm',
+			'inline-flex max-w-full min-w-0 items-center gap-1.5 text-sm',
 			color ? 'environment-colored' : 'text-muted-foreground'
 		]}
 		style:--environment-color={color}
 	>
 		<Icon class="size-3.5 shrink-0" />
-		<span class="whitespace-nowrap">{environmentName(environmentId)}</span>
+		<span class="truncate">{environmentName(environmentId)}</span>
 	</span>
 {/if}
 

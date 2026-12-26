@@ -404,7 +404,12 @@
 {#snippet emptyState()}
 	<Table.Row variant="static">
 		<Table.Cell colspan={columnsCount} class="h-48">
-			{@render empty()}
+			<div
+				class="sticky left-0 -mx-6 w-(--visible-width)"
+				style:--visible-width={layoutWidth ? `${layoutWidth}px` : undefined}
+			>
+				{@render empty()}
+			</div>
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
