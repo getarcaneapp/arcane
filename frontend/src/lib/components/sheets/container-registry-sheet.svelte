@@ -8,7 +8,7 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerRegistry, RegistryType } from '#lib/types/containerregistry.js';
+	import type { ContainerRegistry } from '#lib/types/containerregistry.js';
 	import type { ContainerRegistryCreate, ContainerRegistryUpdate } from '#lib/types/ui/containerregistry.js';
 	import { parseLines } from '#lib/utils/form-parsers.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -32,88 +32,71 @@
 
 	const formSchema = z
 		.object({
-			registryType: z.enum(['generic', 'ecr']).default('generic'),
-			url: z.string().min(1, m.registry_url_is_required()),
-			username: z.string().optional(),
-			token: z.string().optional(),
-			description: z.string().optional(),
-			repositoryNames: z.string().optional(),
-			insecure: z.boolean().default(false),
-			enabled: z.boolean().default(true),
-			awsAccessKeyId: z.string().optional(),
-			awsSecretAccessKey: z.string().optional(),
-			awsRegion: z.string().optional()
+			registryType: z.enum(['generic', 'ecr']),
+			url: z.string().trim().min(1, m.registry_url_is_required()),
+			username: z.string().trim(),
+			token: z.string().trim(),
+			description: z.string().trim(),
+			repositoryNames: z.string(),
+			insecure: z.boolean(),
+			enabled: z.boolean(),
+			awsAccessKeyId: z.string().trim(),
+			awsSecretAccessKey: z.string().trim(),
+			awsRegion: z.string().trim()
 		})
 		.superRefine((data, ctx) => {
-			if (data.registryType === 'ecr') {
-				// Both key fields empty means the host's IAM role is used; otherwise they must come as a pair.
-				const hasKeyId = !!data.awsAccessKeyId?.trim();
-				const hasSecret = !!data.awsSecretAccessKey?.trim();
-				const storedSecretKept = isEditMode && !!registryToEdit?.awsAccessKeyId;
-				if (!data.awsRegion?.trim()) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						message: m.registries_aws_region_required(),
-						path: ['awsRegion']
-					});
-				}
-				if (hasSecret && !hasKeyId) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						message: m.registries_aws_access_key_id_required(),
-						path: ['awsAccessKeyId']
-					});
-				}
-				if (hasKeyId && !hasSecret && !storedSecretKept) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						message: m.registries_aws_secret_access_key_required(),
-						path: ['awsSecretAccessKey']
-					});
-				}
-			} else {
-				if (!data.username?.trim()) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						message: m.common_username_required(),
-						path: ['username']
-					});
-				}
-				if (!isEditMode && !data.token?.trim()) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						message: m.registries_token_required(),
-						path: ['token']
-					});
-				}
+			const addIssue = (field: keyof typeof data, message: string) =>
+				ctx.addIssue({ code: 'custom', path: [field], message });
+
+			if (data.registryType === 'generic') {
+				if (!data.username) addIssue('username', m.common_username_required());
+				if (!isEditMode && !data.token) addIssue('token', m.registries_token_required());
+				return;
+			}
+
+			// Both key fields empty means the host's IAM role is used; otherwise they must come as a pair.
+			const storedSecretKept = isEditMode && !!registryToEdit?.awsAccessKeyId;
+			if (!data.awsRegion) addIssue('awsRegion', m.registries_aws_region_required());
+			if (data.awsSecretAccessKey && !data.awsAccessKeyId) {
+				addIssue('awsAccessKeyId', m.registries_aws_access_key_id_required());
+			}
+			if (data.awsAccessKeyId && !data.awsSecretAccessKey && !storedSecretKept) {
+				addIssue('awsSecretAccessKey', m.registries_aws_secret_access_key_required());
 			}
 		});
 
-	function formValues() {
+	type RegistryFormValues = z.infer<typeof formSchema>;
+
+	function formValues(): RegistryFormValues {
 		return {
-			registryType: (registryToEdit ? (registryToEdit.registryType ?? 'generic') : 'generic') as RegistryType,
-			url: registryToEdit ? registryToEdit.url : '',
-			username: registryToEdit ? registryToEdit.username : '',
+			registryType: registryToEdit?.registryType ?? 'generic',
+			url: registryToEdit?.url ?? '',
+			username: registryToEdit?.username ?? '',
 			token: '',
-			description: registryToEdit ? registryToEdit.description || '' : '',
-			repositoryNames: registryToEdit ? (registryToEdit.repositoryNames?.join('\n') ?? '') : '',
-			insecure: registryToEdit ? (registryToEdit.insecure ?? false) : false,
-			enabled: registryToEdit ? (registryToEdit.enabled ?? true) : true,
-			awsAccessKeyId: registryToEdit ? (registryToEdit.awsAccessKeyId ?? '') : '',
+			description: registryToEdit?.description ?? '',
+			repositoryNames: registryToEdit?.repositoryNames?.join('\n') ?? '',
+			insecure: registryToEdit?.insecure ?? false,
+			enabled: registryToEdit?.enabled ?? true,
+			awsAccessKeyId: registryToEdit?.awsAccessKeyId ?? '',
 			awsSecretAccessKey: '',
-			awsRegion: registryToEdit ? (registryToEdit.awsRegion ?? '') : ''
+			awsRegion: registryToEdit?.awsRegion ?? ''
 		};
 	}
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+		return createForm(formSchema, untrack(formValues));
 	});
 
 	let isECR = $derived(form.inputs.registryType.value === 'ecr');
 
-	function registryFields(values: z.infer<typeof formSchema>): ContainerRegistryCreate {
-		return { ...values, repositoryNames: parseLines(values.repositoryNames ?? '') };
+	function registryFields(values: RegistryFormValues): ContainerRegistryCreate {
+		return {
+			...values,
+			// ECR hides this switch and the server rejects it there, so a value set before switching types must not be sent.
+			insecure: values.registryType === 'generic' && values.insecure,
+			repositoryNames: parseLines(values.repositoryNames)
+		};
 	}
 
 	function handleSubmit() {

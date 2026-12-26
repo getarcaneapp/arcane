@@ -5,6 +5,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { FormInput } from '#lib/types/ui/form.js';
 
 	import type { BuildWorkspaceDraft } from '../build-workspace-draft.svelte';
 	import BuildFolderPicker from './build-folder-picker.svelte';
@@ -25,7 +26,7 @@
 		buildsRoot: string;
 		loading: boolean;
 		contextMode: 'workspace' | 'remote';
-		remoteContext: string;
+		remoteContext: FormInput<string>;
 		onEditFiles: () => void;
 		history: Snippet;
 	} = $props();
@@ -56,7 +57,7 @@
 	</div>
 
 	{#if contextMode === 'remote'}
-		<BuildRemoteContext bind:value={remoteContext} />
+		<BuildRemoteContext bind:input={remoteContext} />
 	{:else}
 		<div class="space-y-2">
 			<Label for="build-context-dir">{m.build_context()}</Label>
