@@ -21,7 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.next-version.outputs.version }}
       previous-tag: ${{ steps.next-version.outputs.previous_tag }}
-      published-commit: ${{ steps.published.outputs.commit }}
+      changes: ${{ steps.changes.outputs.count }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,18 +35,25 @@ jobs:
         with:
           version: 1.5.0
 
-      # Quay only gets images after the whole build succeeds; GHCR is tagged partway through it.
+      # Docker Hub only gets images after the whole build succeeds; GHCR is tagged partway through it.
       - name: Read the published commit
         id: published
-        run: echo "commit=$(oras manifest fetch-config --platform linux/amd64 quay.io/getarcaneapp/agent:next | jq -r '.config.Labels["org.opencontainers.image.revision"]')" >> "$GITHUB_OUTPUT"
+        run: echo "commit=$(oras manifest fetch-config --platform linux/amd64 docker.io/getarcaneapp/agent:next | jq -r '.config.Labels["org.opencontainers.image.revision"]')" >> "$GITHUB_OUTPUT"
 
       - name: Compute next image version
         id: next-version
         run: just release version github-output
 
+      - name: Count unpublished features, fixes and performance changes
+        id: changes
+        env:
+          PUBLISHED_COMMIT: ${{ steps.published.outputs.commit }}
+          PREVIOUS_TAG: ${{ steps.next-version.outputs.previous_tag }}
+        run: echo "count=$(git cliff --offline --context "${PUBLISHED_COMMIT:-$PREVIOUS_TAG}..HEAD" | jq '[.[].commits[] | select(.breaking or (.group | test("features|fixes|Performance")))] | length')" >> "$GITHUB_OUTPUT"
+
   build-next-images:
     needs: next-version
-    if: github.event_name != 'schedule' || needs.next-version.outputs.published-commit != github.sha
+    if: github.event_name != 'schedule' || needs.next-version.outputs.changes != '0'
     outputs:
       manager-digest: ${{ steps.digests.outputs.manager }}
       agent-digest: ${{ steps.digests.outputs.agent }}
