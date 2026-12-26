@@ -21,7 +21,6 @@ jobs:
     outputs:
       version: ${{ steps.next-version.outputs.version }}
       previous-tag: ${{ steps.next-version.outputs.previous_tag }}
-      changes: ${{ steps.changes.outputs.count }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,29 +29,13 @@ jobs:
           github-server-url: https://g7r5wqb57k.code.depot.dev
           token: ${{ env.DEPOT_TOKEN }}
 
-      - name: Setup ORAS
-        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
-        with:
-          version: 1.5.0
-
-      - name: Read the published commit
-        id: published
-        run: echo "commit=$(oras manifest fetch-config --platform linux/amd64 docker.io/getarcaneapp/agent:next | jq -r '.config.Labels["org.opencontainers.image.revision"]')" >> "$GITHUB_OUTPUT"
-
       - name: Compute next image version
         id: next-version
         run: just release version github-output
 
-      - name: Count unpublished features, fixes and performance changes
-        id: changes
-        env:
-          PUBLISHED_COMMIT: ${{ steps.published.outputs.commit }}
-          PREVIOUS_TAG: ${{ steps.next-version.outputs.previous_tag }}
-        run: echo "count=$(git cliff --offline --context "${PUBLISHED_COMMIT:-$PREVIOUS_TAG}..HEAD" | jq '[.[].commits[] | select(.breaking or (.group | test("features|fixes|Performance")))] | length')" >> "$GITHUB_OUTPUT"
-
   build-next-images:
     needs: next-version
-    if: github.event_name != 'schedule' || needs.next-version.outputs.changes != '0'
+    if: needs.next-version.outputs.version != ''
     outputs:
       manager-digest: ${{ steps.digests.outputs.manager }}
       agent-digest: ${{ steps.digests.outputs.agent }}
@@ -187,23 +170,21 @@ jobs:
       size: 4x16
       image: g7r5wqb57k.registry.depot.dev/ci:latest
     strategy:
-      fail-fast: true
-      max-parallel: 1
+      fail-fast: false
       matrix:
         include:
           - registry: ghcr.io
             username-secret: GHCR_USERNAME
             password-secret: ARCANE_BOT_TOKEN
+          - registry: docker.io
+            username-secret: DOCKER_USER
+            password-secret: DOCKER_PAT
           - registry: quay.io
             username-secret: QUAY_USERNAME
             password-secret: QUAY_TOKEN
           - registry: public.ecr.aws
             username-secret: ECR_PUBLIC_ACCESS_KEY_ID
             password-secret: ECR_PUBLIC_SECRET_ACCESS_KEY
-          # Keep Docker Hub last: scheduled runs treat its next tag as proof that every registry was published.
-          - registry: docker.io
-            username-secret: DOCKER_USER
-            password-secret: DOCKER_PAT
 
     steps:
       - name: Checkout code

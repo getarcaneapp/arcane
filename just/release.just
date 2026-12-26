@@ -35,6 +35,11 @@ version mode="" channel="next":
 
     BREAKING=$(jq '[.[].commits[]? | select(.breaking == true)] | length' <<<"$CONTEXT")
     FEATURES=$(jq '[.[].commits[]? | select((.group // "") | test("New features"))] | length' <<<"$CONTEXT")
+    CHANGES=$(jq '[.[].commits[]? | select(.breaking == true or ((.group // "") | test("features|fixes|Performance")))] | length' <<<"$CONTEXT")
+    if [ "$CHANGES" -eq 0 ]; then
+        echo "No features, fixes or performance changes since ${PREVIOUS_TAG}." >&2
+        exit 0
+    fi
 
     IFS='.' read -r MAJOR MINOR PATCH <<<"$BASE_VERSION"
     if [ "$BREAKING" -gt 0 ]; then
