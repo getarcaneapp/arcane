@@ -287,7 +287,7 @@
   "scheduled_prune_volumes_description": "Choose whether to prune only anonymous volumes or all unused volumes.",
   "scheduled_prune_volumes_warning": "Warning: This may delete important data. Only enable if you're sure.",
   "scheduled_prune_networks_description": "Choose whether to prune unused networks immediately or only older unused networks.",
-  "scheduled_prune_build_cache_description": "Choose whether to prune unused build cache, all build cache, or only older cache entries.",
+  "scheduled_prune_build_cache_description": "Choose whether to prune unused build cache, all build cache, or only older cache entries. On Podman, this also removes dangling images.",
   "prune_mode_older_than": "Older Than",
   "prune_volumes_mode_anonymous": "Anonymous Only",
   "prune_build_cache_mode_unused": "Unused Only",

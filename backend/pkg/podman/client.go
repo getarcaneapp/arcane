@@ -11,8 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
+	"github.com/moby/moby/api/types/build"
+
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -35,20 +39,10 @@ type (
 	}
 
 	Features struct {
-		AutoUpdateMode       types.PodmanAutoUpdateMode
-		QuadletsSupported    bool
-		QuadletAppsSupported bool
-	}
-
-	BuildCachePruneReport struct {
-		CachesDeleted  []string
-		SpaceReclaimed uint64
-	}
-
-	pruneReportEntry struct {
-		ID   string `json:"Id"`
-		Err  string `json:"Err,omitempty"`
-		Size uint64 `json:"Size"`
+		AutoUpdateMode           types.PodmanAutoUpdateMode
+		CacheMountPruneSupported bool
+		QuadletsSupported        bool
+		QuadletAppsSupported     bool
 	}
 
 	ContainerInspectResponse struct {
@@ -66,6 +60,12 @@ type (
 		query       url.Values
 		body        io.Reader
 		contentType string
+	}
+
+	pruneReport struct {
+		ID   string `json:"Id"`
+		Err  string `json:"Err"`
+		Size uint64 `json:"Size"`
 	}
 
 	apiError struct {
@@ -119,8 +119,9 @@ func NewClient(host string) (*Client, error) {
 func DetectFeatures(version string, systemdAvailable bool) Features {
 	v := semver.MajorMinor(strings.TrimSpace(version))
 	return Features{
-		QuadletsSupported:    semver.Compare(v, "5.8") >= 0,
-		QuadletAppsSupported: semver.Compare(v, "6.1") >= 0,
+		CacheMountPruneSupported: semver.Compare(v, "5.3") >= 0,
+		QuadletsSupported:        semver.Compare(v, "5.8") >= 0,
+		QuadletAppsSupported:     semver.Compare(v, "6.1") >= 0,
 		AutoUpdateMode: func() types.PodmanAutoUpdateMode {
 			switch {
 			case semver.Compare(v, "6.2") >= 0:
@@ -191,48 +192,35 @@ func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (Contain
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
 }
 
-func pruneBuildCacheQuery(until string) (url.Values, error) {
-	base := url.Values{"buildcache": {"true"}}
-	trimmed := strings.TrimSpace(until)
-	if trimmed == "" {
-		return base, nil
-	}
-	return filtersQuery(base, map[string][]string{"until": {trimmed}})
-}
-
-func (c *Client) PruneBuildCache(ctx context.Context, until string) (BuildCachePruneReport, error) {
-	query, err := pruneBuildCacheQuery(until)
+func (c *Client) PruneBuildCache(ctx context.Context, options types.PruneBuildCacheOptions) (build.CachePruneReport, error) {
+	query, err := filtersQuery(
+		url.Values{"buildcache": {strconv.FormatBool(options.Mode == types.PruneBuildCacheModeAll)}},
+		map[string][]string{"until": kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, []string{options.Until}, nil)},
+	)
 	if err != nil {
-		return BuildCachePruneReport{}, err
+		return build.CachePruneReport{}, err
 	}
 
-	entries, err := c.doJSON[[]pruneReportEntry](ctx, request{
+	pruned, err := c.doJSON[[]pruneReport](ctx, request{
 		method: http.MethodPost,
 		path:   "/images/prune",
 		query:  query,
 	})
 	if err != nil {
-		return BuildCachePruneReport{}, err
+		return build.CachePruneReport{}, err
 	}
 
-	var (
-		report BuildCachePruneReport
-		errs   []error
-	)
-	for _, entry := range entries {
-		if trimmedErr := strings.TrimSpace(entry.Err); trimmedErr != "" {
-			errs = append(errs, errors.New(trimmedErr))
+	var report build.CachePruneReport
+	var errs []error
+	for _, item := range pruned {
+		if item.Err != "" {
+			errs = append(errs, errors.New(item.Err))
 			continue
 		}
-		report.SpaceReclaimed += entry.Size
-		if entry.ID != "" {
-			report.CachesDeleted = append(report.CachesDeleted, entry.ID)
-		}
+		report.CachesDeleted = append(report.CachesDeleted, "sha256:"+item.ID)
+		report.SpaceReclaimed += item.Size
 	}
-	if len(errs) > 0 {
-		return report, errors.Join(errs...)
-	}
-	return report, nil
+	return report, errors.Join(errs...)
 }
 
 func (c *Client) ContainerTop(ctx context.Context, nameOrID string) (types.ContainerProcesses, error) {
