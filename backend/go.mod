@@ -93,12 +93,12 @@ require (
 	gorm.io/plugin/opentelemetry v0.1.16
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/builds v0.7.2
-	kit.getarcane.app/docker v0.4.2
-	kit.getarcane.app/docker/convert v0.5.1
-	kit.getarcane.app/sys/cgroup v0.4.4
+	kit.getarcane.app/builds v0.7.3
+	kit.getarcane.app/docker v0.4.3
+	kit.getarcane.app/docker/convert v0.5.2
+	kit.getarcane.app/sys/cgroup v0.4.5
 	kit.getarcane.app/tripwire v0.2.5
-	kit.getarcane.app/updater v0.15.2
+	kit.getarcane.app/updater v0.15.3
 	modernc.org/sqlite v1.64.0
 )
 
@@ -199,7 +199,7 @@ require (
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mattn/go-runewidth v0.0.34 // indirect
-	github.com/mattn/go-shellwords v1.0.17 // indirect
+	github.com/mattn/go-shellwords v1.0.18 // indirect
 	github.com/mattn/go-sqlite3 v1.14.24 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
