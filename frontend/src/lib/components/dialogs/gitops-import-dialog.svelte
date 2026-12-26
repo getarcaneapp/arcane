@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { z } from 'zod/v4';
+
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -25,35 +27,49 @@
 		return null;
 	});
 
+	const requiredText = z.string().trim().min(1);
+	const requiredTextFields = z.object({
+		syncName: requiredText,
+		gitRepo: requiredText,
+		branch: requiredText,
+		dockerComposePath: requiredText
+	});
+	const importSchema = z
+		.string()
+		.trim()
+		.min(1, m.git_sync_import_json_required())
+		.transform((json, ctx): unknown => {
+			try {
+				return JSON.parse(json);
+			} catch (e) {
+				ctx.addIssue({
+					code: 'custom',
+					message: m.git_sync_import_invalid_json({ error: e instanceof Error ? e.message : String(e) })
+				});
+				return z.NEVER;
+			}
+		})
+		.pipe(
+			z
+				.array(
+					z.looseObject({ ...requiredTextFields.shape, autoSync: z.boolean(), syncInterval: z.int() }),
+					m.git_sync_import_json_invalid_array()
+				)
+				.min(1, m.git_sync_import_json_empty())
+		);
+
+	function importErrorMessage({ path, message }: z.core.$ZodIssue): string {
+		const [index, field] = path;
+		if (typeof index !== 'number') return message;
+		if (field === undefined || field in requiredTextFields.shape) return m.git_sync_import_missing_fields({ index });
+		return m.git_sync_import_invalid_schedule({ index });
+	}
+
 	function handleSubmit() {
-		error = null;
-		try {
-			if (!jsonContent.trim()) {
-				error = m.git_sync_import_json_required();
-				return;
-			}
-			const data = JSON.parse(jsonContent);
-			if (!Array.isArray(data)) {
-				error = m.git_sync_import_json_invalid_array();
-				return;
-			}
-			if (data.length === 0) {
-				error = m.git_sync_import_json_empty();
-				return;
-			}
-
-			for (let i = 0; i < data.length; i++) {
-				const item = data[i];
-				if (!item.syncName || !item.gitRepo || !item.branch || !item.dockerComposePath) {
-					error = m.git_sync_import_missing_fields({ index: i });
-					return;
-				}
-			}
-
-			onSubmit(data as ImportGitOpsSyncRequest[]);
-		} catch (e) {
-			error = m.git_sync_import_invalid_json({ error: e instanceof Error ? e.message : String(e) });
-		}
+		const result = importSchema.safeParse(jsonContent);
+		const issue = result.error?.issues[0];
+		error = issue ? importErrorMessage(issue) : null;
+		if (result.success) onSubmit(result.data);
 	}
 
 	function handleFileUpload(event: Event) {

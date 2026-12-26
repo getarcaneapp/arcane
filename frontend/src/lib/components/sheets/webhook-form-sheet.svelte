@@ -103,27 +103,66 @@
 	const environmentId = $derived(
 		existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'webhooks:create')
 	);
-	let selectedTargetType = $state<WebhookTargetType>(initial?.targetType ?? 'container');
-	let selectedActionType = $state<WebhookActionType>(initial?.actionType ?? 'update');
-	let pickedTargetId = $state('');
-	let targetMode = $state<WebhookTargetMode>(initial?.targetMode || 'selected');
-	let resourceIds = $state.raw<string[]>(
-		initial?.resourceIds?.length ? [...initial.resourceIds] : [initial?.targetId ?? ''].filter(Boolean)
-	);
-	let repositoryId = $state(initial?.repositoryId ?? '');
-	let branch = $state(initial?.branch ?? '');
-	let changedFilesOnly = $state(initial?.changedFilesOnly ?? false);
-	let skipDisabled = $state(initial?.skipDisabled ?? false);
-	const multiTarget = $derived(selectedTargetType === 'project' || selectedTargetType === 'gitops');
+
+	const targetFields = ['targetId', 'resourceIds', 'repositoryId'] as const;
+	const formSchema = z
+		.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, m.common_field_required({ field: m.common_name() })),
+			targetType: z.enum(['container', 'project', 'updater', 'gitops', 'provider']),
+			actionType: z.enum(['update', 'start', 'stop', 'restart', 'redeploy', 'up', 'down', 'run', 'sync', 'refresh']),
+			targetMode: z.enum(['selected', 'all', 'repository']),
+			targetId: z.string(),
+			resourceIds: z.array(z.string()),
+			repositoryId: z.string(),
+			branch: z.string().trim(),
+			changedFilesOnly: z.boolean(),
+			skipDisabled: z.boolean()
+		})
+		.superRefine((data, ctx) => {
+			if (data.targetType === 'updater' || data.targetMode === 'all') return;
+			const addTargetIssue = (field: (typeof targetFields)[number]) =>
+				ctx.addIssue({ code: 'custom', path: [field], message: m.webhook_target_resource_placeholder() });
+
+			if (data.targetMode === 'repository') {
+				if (!targetIds.has(data.repositoryId)) addTargetIssue('repositoryId');
+			} else if (multiTarget) {
+				if (data.resourceIds.length === 0 || !data.resourceIds.every((id) => targetIds.has(id))) {
+					addTargetIssue('resourceIds');
+				}
+			} else if (!targetIds.has(selectedTargetId)) {
+				addTargetIssue('targetId');
+			}
+		});
+
+	const form = createForm(formSchema, {
+		name: initial?.name ?? '',
+		targetType: initial?.targetType ?? 'container',
+		actionType: initial?.actionType ?? 'update',
+		targetMode: initial?.targetMode || 'selected',
+		targetId: '',
+		resourceIds: initial?.resourceIds?.length ? [...initial.resourceIds] : [initial?.targetId ?? ''].filter(Boolean),
+		repositoryId: initial?.repositoryId ?? '',
+		branch: initial?.branch ?? '',
+		changedFilesOnly: initial?.changedFilesOnly ?? false,
+		skipDisabled: initial?.skipDisabled ?? false
+	});
+	const inputs = form.inputs;
+	const targetType = $derived(inputs.targetType.value);
+	const targetMode = $derived(inputs.targetMode.value);
+	const resourceIds = $derived(inputs.resourceIds.value);
+	const multiTarget = $derived(targetType === 'project' || targetType === 'gitops');
 	const modeOptions = $derived([
 		{ value: 'selected', label: m.selected_resources() },
 		{ value: 'all', label: m.all_on_this_agent() },
-		...(selectedTargetType === 'gitops' ? [{ value: 'repository', label: m.resource_repository_cap() }] : [])
+		...(targetType === 'gitops' ? [{ value: 'repository', label: m.resource_repository_cap() }] : [])
 	]);
 	const targetQuery = createQuery(() => ({
-		queryKey: ['webhook-target-options', selectedTargetType, environmentId, targetMode],
-		queryFn: () => fetchTargetOptions(selectedTargetType, environmentId, targetMode),
-		enabled: open && selectedTargetType !== 'updater' && targetMode !== 'all'
+		queryKey: ['webhook-target-options', targetType, environmentId, targetMode],
+		queryFn: () => fetchTargetOptions(targetType, environmentId, targetMode),
+		enabled: open && targetType !== 'updater' && targetMode !== 'all'
 	}));
 	const targetOptions = $derived(targetQuery.data ?? []);
 	const targetOptionsLoading = $derived(targetQuery.isLoading);
@@ -131,7 +170,7 @@
 	// A single-target webhook defaults to the first resource until the user picks one.
 	const selectedTargetId = $derived.by(() => {
 		if (multiTarget) return '';
-		if (targetOptions.some((option) => option.value === pickedTargetId)) return pickedTargetId;
+		if (targetOptions.some((option) => option.value === inputs.targetId.value)) return inputs.targetId.value;
 		return targetOptions[0]?.value ?? '';
 	});
 	const resourceOptions = $derived(
@@ -140,29 +179,19 @@
 	const selectedNames = $derived(
 		resourceIds.map((id) => targetOptions.find((option) => option.value === id)?.label ?? id)
 	);
-	const hasTarget = $derived.by(() => {
-		if (selectedTargetType === 'updater' || targetMode === 'all') return true;
-		if (targetOptionsLoading || loadError) return false;
-		if (targetMode === 'repository') return targetOptions.some((option) => option.value === repositoryId);
-		if (multiTarget)
-			return (
-				resourceIds.length > 0 && resourceOptions.filter((option) => option.selected).length === resourceIds.length
-			);
-		return !!selectedTargetId;
-	});
-	let actionTypeOptions = $derived(getActionTypeOptions(selectedTargetType));
+	const targetIds = $derived(new Set(loadError ? [] : targetOptions.map((option) => option.value)));
+	const hasTarget = $derived(
+		!form.schema
+			.safeParse(form.data())
+			.error?.issues.some((issue) => targetFields.some((field) => field === issue.path[0]))
+	);
+	let actionTypeOptions = $derived(getActionTypeOptions(targetType));
 	const targetLabel = $derived.by(() => {
-		if (selectedTargetType === 'container') return m.container();
-		if (selectedTargetType === 'project') return m.projects_title();
-		if (selectedTargetType === 'provider') return m.provider();
+		if (targetType === 'container') return m.container();
+		if (targetType === 'project') return m.projects_title();
+		if (targetType === 'provider') return m.provider();
 		return m.git_syncs_title();
 	});
-
-	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() }))
-	});
-
-	const form = createForm<typeof formSchema>(formSchema, { name: initial?.name ?? '' });
 
 	async function fetchTargetOptions(type: WebhookTargetType, envId: string, mode: WebhookTargetMode) {
 		const request = { pagination: { page: 1, limit: -1 } };
@@ -190,37 +219,43 @@
 	}
 
 	function handleTargetTypeChange(value: string) {
-		selectedTargetType = value as WebhookTargetType;
-		selectedActionType = getDefaultActionType(selectedTargetType);
-		targetMode = 'selected';
-		resourceIds = [];
-		repositoryId = '';
+		inputs.targetType.value = value as WebhookTargetType;
+		inputs.actionType.value = getDefaultActionType(inputs.targetType.value);
+		resetTarget();
 	}
 
 	function handleEnvironmentChange(value: string) {
 		pickedEnvironmentId = value;
-		resourceIds = [];
-		repositoryId = '';
-		targetMode = 'selected';
+		resetTarget();
+	}
+
+	function resetTarget() {
+		inputs.targetMode.value = 'selected';
+		inputs.resourceIds.value = [];
+		inputs.repositoryId.value = '';
+		for (const field of targetFields) inputs[field].error = null;
 	}
 
 	function handleSubmit() {
+		if (isLoading) return;
 		const data = form.validate();
 		if (!data) return;
-		if (!hasTarget || isLoading) return;
 
 		onSubmit(
 			{
 				name: data.name,
-				targetType: selectedTargetType,
-				actionType: selectedActionType,
+				targetType: data.targetType,
+				actionType: data.actionType,
 				targetId: selectedTargetId,
-				...(multiTarget && { targetMode, resourceIds: targetMode === 'selected' ? resourceIds : [] }),
-				...(selectedTargetType === 'gitops' && {
-					repositoryId: targetMode === 'repository' ? repositoryId : '',
-					branch: branch.trim(),
-					changedFilesOnly,
-					skipDisabled
+				...(multiTarget && {
+					targetMode: data.targetMode,
+					resourceIds: data.targetMode === 'selected' ? data.resourceIds : []
+				}),
+				...(data.targetType === 'gitops' && {
+					repositoryId: data.targetMode === 'repository' ? data.repositoryId : '',
+					branch: data.branch,
+					changedFilesOnly: data.changedFilesOnly,
+					skipDisabled: data.skipDisabled
 				})
 			},
 			environmentId
@@ -247,14 +282,14 @@
 				type="text"
 				placeholder={m.webhook_name_placeholder()}
 				description={m.webhook_name_description()}
-				bind:input={form.inputs.name}
+				bind:input={inputs.name}
 			/>
 
 			<SelectWithLabel
 				id="webhook-target-type"
 				label={m.target_type()}
 				description={m.webhook_target_type_description()}
-				value={selectedTargetType}
+				value={targetType}
 				options={targetTypeOptions}
 				onValueChange={handleTargetTypeChange}
 			/>
@@ -263,9 +298,9 @@
 				id="webhook-action-type"
 				label={m.webhook_action_type_label()}
 				description={m.webhook_action_type_description()}
-				value={selectedActionType}
+				value={inputs.actionType.value}
 				options={actionTypeOptions}
-				onValueChange={(value) => (selectedActionType = value as WebhookActionType)}
+				onValueChange={(value) => (inputs.actionType.value = value as WebhookActionType)}
 				disabled={actionTypeOptions.length === 1}
 			/>
 		{/if}
@@ -275,7 +310,7 @@
 				label={m.target_mode()}
 				value={targetMode}
 				options={modeOptions}
-				onValueChange={(mode) => (targetMode = mode as WebhookTargetMode)}
+				onValueChange={(mode) => (inputs.targetMode.value = mode as WebhookTargetMode)}
 			/>
 			{#if targetMode === 'selected'}
 				<div class="grid min-w-0 gap-2">
@@ -288,40 +323,51 @@
 						selectText={m.webhook_target_resource_placeholder()}
 						displayText={selectedNames.join(', ')}
 						onSelect={(id) =>
-							(resourceIds = resourceIds.includes(id) ? resourceIds.filter((v) => v !== id) : [...resourceIds, id])
+							(inputs.resourceIds.value = resourceIds.includes(id)
+								? resourceIds.filter((v) => v !== id)
+								: [...resourceIds, id])
 						}
 					/>
+					{#if inputs.resourceIds.error}
+						<p class="text-xs font-medium text-destructive">{inputs.resourceIds.error}</p>
+					{/if}
 				</div>
 			{:else if targetMode === 'repository'}
 				<SelectWithLabel
 					id="webhook-repository"
 					label={m.resource_repository_cap()}
-					bind:value={repositoryId}
+					bind:value={inputs.repositoryId.value}
+					error={inputs.repositoryId.error}
 					options={targetOptions}
 					disabled={targetOptionsLoading || !targetOptions.length}
 				/>
 			{/if}
-			{#if selectedTargetType === 'gitops'}
+			{#if targetType === 'gitops'}
 				<TextInputWithLabel
 					id="webhook-branch"
 					label={m.git_sync_branch()}
-					bind:value={branch}
+					bind:value={inputs.branch.value}
 					placeholder={m.any_branch()}
 				/>
 				<SwitchWithLabel
 					id="webhook-changed-files"
 					label={m.changed_managed_files_only()}
-					bind:checked={changedFilesOnly}
+					bind:checked={inputs.changedFilesOnly.value}
 				/>
-				<SwitchWithLabel id="webhook-skip-disabled" label={m.skip_disabled_syncs()} bind:checked={skipDisabled} />
+				<SwitchWithLabel
+					id="webhook-skip-disabled"
+					label={m.skip_disabled_syncs()}
+					bind:checked={inputs.skipDisabled.value}
+				/>
 			{/if}
-		{:else if selectedTargetType !== 'updater'}
+		{:else if targetType !== 'updater'}
 			<SelectWithLabel
 				id="webhook-target-id"
 				label={targetLabel}
 				description={m.webhook_target_resource_description()}
 				value={selectedTargetId}
-				onValueChange={(value) => (pickedTargetId = value)}
+				error={inputs.targetId.error}
+				onValueChange={(value) => (inputs.targetId.value = value)}
 				options={targetOptions}
 				disabled={targetOptionsLoading || targetOptions.length === 0}
 				placeholder={
