@@ -2224,7 +2224,7 @@ func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.Res
 		case updater.StatusFailed:
 			slog.WarnContext(ctx, "container update failed", "container", name, "image", result.NewImage, "status", result.Status, "error", errorText)
 		}
-	}	
+	}
 	status := cmp.Or(map[updater.ResourceStatus]types.RunStatus{
 		updater.StatusUpdated:   types.RunStatusSucceeded,
 		updater.StatusRestarted: types.RunStatusSucceeded,
