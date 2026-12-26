@@ -164,8 +164,8 @@
 		</SettingsRow>
 	</SettingsSection>
 
-	<div class="grid grid-cols-2 gap-3">
-		<ArcaneButton action="cancel" onclick={handleCancel} disabled={isPruning} class="w-full" />
+	<div class="flex flex-wrap gap-3">
+		<ArcaneButton action="cancel" onclick={handleCancel} disabled={isPruning} class="flex-1" />
 		<ArcaneButton
 			action="remove"
 			onclick={handleConfirm}
@@ -173,7 +173,7 @@
 			loading={isPruning}
 			customLabel={m.prune_button({ count: selectedCount })}
 			loadingLabel={m.common_action_pruning()}
-			class="w-full"
+			class="flex-1"
 		/>
 	</div>
 </div>

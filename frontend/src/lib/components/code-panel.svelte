@@ -239,7 +239,7 @@
 	</div>
 {:else}
 	<Card.Root class={['flex min-h-0 flex-col overflow-hidden', !effectiveAutoHeight && 'flex-1']} data-open={open}>
-		<Card.Header icon={CodeIcon} class="flex-shrink-0">
+		<Card.Header icon={CodeIcon} class="flex-shrink-0 flex-wrap">
 			<Card.Title>
 				<h2>{title}</h2>
 			</Card.Title>

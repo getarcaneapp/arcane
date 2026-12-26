@@ -108,7 +108,7 @@
 			</div>
 		</div>
 	{/each}
-	<div class="flex gap-2">
+	<div class="flex flex-wrap gap-2">
 		<ArcaneButton
 			action="base"
 			tone="outline"

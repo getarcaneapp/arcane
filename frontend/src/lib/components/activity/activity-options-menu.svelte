@@ -52,7 +52,7 @@
 			</ActivityIconButton>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-56">
+	<DropdownMenu.Content align="end" class="min-w-56">
 		<DropdownMenu.Group>
 			<DropdownMenu.Label>{m.activity_layout_label()}</DropdownMenu.Label>
 			<DropdownMenu.RadioGroup

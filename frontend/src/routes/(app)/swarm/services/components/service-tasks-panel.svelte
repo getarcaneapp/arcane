@@ -38,7 +38,7 @@
 
 <Card.Root>
 	<Card.Header icon={JobsIcon}>
-		<div class="flex flex-1 items-center justify-between">
+		<div class="flex flex-1 flex-wrap items-center justify-between gap-3">
 			<div class="flex flex-col gap-1.5">
 				<Card.Title>
 					<h2>{m.tasks()}</h2>

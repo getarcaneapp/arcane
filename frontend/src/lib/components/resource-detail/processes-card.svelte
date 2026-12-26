@@ -52,8 +52,8 @@
 </script>
 
 <Card.Root>
-	<Card.Header icon={LayoutListIcon}>
-		<div class="flex flex-col space-y-1.5">
+	<Card.Header icon={LayoutListIcon} class="flex-wrap">
+		<div class="flex min-w-0 flex-1 basis-32 flex-col space-y-1.5">
 			<Card.Title>
 				<h2>{m.containers_processes_title()}</h2>
 			</Card.Title>

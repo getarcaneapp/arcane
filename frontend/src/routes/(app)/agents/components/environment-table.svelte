@@ -315,7 +315,7 @@
 				]}
 			></div>
 		</div>
-		<div class="flex flex-col gap-0.5 leading-tight">
+		<div class="flex min-w-0 flex-col gap-0.5 leading-tight">
 			<a
 				class="text-sm leading-tight font-medium text-foreground hover:underline"
 				href={resolve('/(app)/agents/[id]', { id: item.id })}
@@ -323,7 +323,7 @@
 				{item.name}
 			</a>
 			<!-- Long manager URLs truncate so they do not widen every row. -->
-			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
+			<span class="max-w-64 min-w-0 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
 				{item.apiUrl}
 			</span>
 		</div>

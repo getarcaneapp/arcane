@@ -59,7 +59,7 @@
 						class="-mx-2 grid grid-cols-content-action items-center gap-3 rounded-md hover-glow px-2 py-2.5"
 					>
 						<span class="flex min-w-0 flex-col items-start gap-1">
-							<ResourceName name={getContainerDisplayName(container)} class="text-sm font-medium" />
+							<ResourceName name={getContainerDisplayName(container)} maxWidth="full" class="text-sm font-medium" />
 							<EnvironmentCell value={container.environmentId} />
 						</span>
 						{@render value(container)}

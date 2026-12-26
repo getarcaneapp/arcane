@@ -46,7 +46,7 @@
 	}
 </script>
 
-<div class="flex w-full flex-row gap-2">
+<div class="flex w-full flex-row flex-wrap gap-2">
 	<ArcaneButton
 		action="cancel"
 		tone="outline"

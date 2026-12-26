@@ -108,7 +108,7 @@
 					<ArcaneButton
 						action="base"
 						onclick={() => form.reset({ schedule: example.value })}
-						class="min-h-12 items-start justify-start whitespace-normal"
+						class="h-auto min-h-12 items-start justify-start whitespace-normal"
 					>
 						<div class="text-left">
 							<div class="text-xs leading-4 font-medium">{example.label}</div>

@@ -37,7 +37,7 @@
 	const inputs = $derived(form.inputs);
 </script>
 
-<div class="grid gap-3 sm:grid-cols-content-aside-48">
+<div class="grid grid-cols-1 gap-3 sm:grid-cols-content-aside-48">
 	<div class="space-y-2">
 		<Label for="repository">{m.git_sync_repository()}</Label>
 		<Select.Root

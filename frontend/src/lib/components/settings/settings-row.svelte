@@ -84,13 +84,13 @@
 <div class={cn('flex flex-col gap-4 px-5 py-4', info && !description && 'py-3', className)}>
 	<div
 		class={cn(
-			'grid gap-x-8 gap-y-2',
+			'gap-x-8 gap-y-2',
+			layout === 'switch' ? 'flex flex-wrap items-center justify-between' : 'grid grid-cols-1',
 			layout === 'default' && 'md:grid-cols-settings-row',
-			layout === 'default' && (description ? 'md:items-start' : 'md:items-center'),
-			layout === 'switch' && 'grid-cols-content-action items-center'
+			layout === 'default' && (description ? 'md:items-start' : 'md:items-center')
 		)}
 	>
-		<div class="min-w-0">
+		<div class={cn('min-w-0', layout === 'switch' && 'flex-1 basis-32')}>
 			<div class="flex flex-wrap items-center gap-2">
 				<Label for={htmlFor} weight="semibold" leading="snug">{label}</Label>
 				{#if info}

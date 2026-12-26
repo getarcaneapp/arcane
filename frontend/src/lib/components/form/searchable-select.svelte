@@ -159,7 +159,7 @@
 			</ArcaneButton>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content class="w-(--bits-popover-anchor-width)">
+	<Popover.Content class="w-(--bits-popover-anchor-width) min-w-56">
 		<Command.Root shouldFilter={false}>
 			{#if !disableSearch}
 				<Command.Input placeholder={m.common_search()} bind:value={searchText} {oninput} />
