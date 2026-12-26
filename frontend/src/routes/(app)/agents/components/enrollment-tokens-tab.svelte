@@ -34,19 +34,23 @@
 
 	const tokensQuery = createQuery(() => enrollmentTokensQuery());
 
+	const maxUsesSchema = z.int().min(1).max(10000);
 	const tokenForm = createForm(
 		z
 			.object({
 				name: z
 					.string()
+					.trim()
 					.min(1, m.common_name_required())
 					.max(100, m.common_max_length({ field: m.common_name(), maxLength: 100 })),
 				unlimited: z.boolean(),
-				maxUses: z.number().optional().catch(undefined)
+				maxUses: z
+					.number()
+					.nullish()
+					.transform((value) => value ?? undefined)
 			})
 			.superRefine((data, ctx) => {
-				const maxUses = data.maxUses ?? 0;
-				if (data.unlimited || (Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 10000)) return;
+				if (data.unlimited || maxUsesSchema.safeParse(data.maxUses).success) return;
 				ctx.addIssue({ code: 'custom', path: ['maxUses'], message: m.max_uses_invalid() });
 			}),
 		{ name: '', unlimited: true, maxUses: undefined }

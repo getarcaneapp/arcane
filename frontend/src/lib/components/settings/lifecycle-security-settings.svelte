@@ -6,29 +6,10 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SettingKey } from '#lib/types/settings.js';
-	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 
-	type LifecycleSecurityFormValues = {
-		lifecycleEnabled: boolean;
-		lifecycleDefaultRunnerImage: string;
-		lifecycleMaxTimeoutSec: number;
-	};
+	import type { FormTabProps } from './environment/tab-props';
 
-	type FormField<T> = {
-		value: T;
-		error: string | null;
-	};
-
-	type LifecycleSecurityFormInputs = Record<string, FormField<unknown>> & {
-		[K in keyof LifecycleSecurityFormValues]: FormField<LifecycleSecurityFormValues[K]>;
-	};
-
-	let {
-		formInputs = $bindable(),
-		mixed
-	}: { formInputs: LifecycleSecurityFormInputs; mixed: (key: SettingKey) => MixedSettingValue[] | undefined } =
-		$props();
+	let { formInputs = $bindable(), mixed }: FormTabProps = $props();
 </script>
 
 <SettingsSection title={m.security_lifecycle_hooks_heading()}>

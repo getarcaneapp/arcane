@@ -56,13 +56,12 @@
 
 	let agentMTLSEnabled = $state(false);
 
-	const agentFormSchema = z.object({
-		name: z.string().min(1, m.environments_name_required()).max(25, m.environments_name_too_long())
-	});
-
-	const agentForm = createForm<typeof agentFormSchema>(agentFormSchema, {
-		name: ''
-	});
+	const agentForm = createForm(
+		z.object({
+			name: z.string().trim().min(1, m.environments_name_required()).max(25, m.environments_name_too_long())
+		}),
+		{ name: '' }
+	);
 	let agentInputs = $derived(agentForm.inputs);
 
 	function handleAgentSubmit() {
