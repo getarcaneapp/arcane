@@ -35,7 +35,6 @@ jobs:
         with:
           version: 1.5.0
 
-      # Docker Hub only gets images after the whole build succeeds; GHCR is tagged partway through it.
       - name: Read the published commit
         id: published
         run: echo "commit=$(oras manifest fetch-config --platform linux/amd64 docker.io/getarcaneapp/agent:next | jq -r '.config.Labels["org.opencontainers.image.revision"]')" >> "$GITHUB_OUTPUT"
@@ -188,21 +187,23 @@ jobs:
       size: 4x16
       image: g7r5wqb57k.registry.depot.dev/ci:latest
     strategy:
-      fail-fast: false
+      fail-fast: true
+      max-parallel: 1
       matrix:
         include:
           - registry: ghcr.io
             username-secret: GHCR_USERNAME
             password-secret: ARCANE_BOT_TOKEN
-          - registry: docker.io
-            username-secret: DOCKER_USER
-            password-secret: DOCKER_PAT
           - registry: quay.io
             username-secret: QUAY_USERNAME
             password-secret: QUAY_TOKEN
           - registry: public.ecr.aws
             username-secret: ECR_PUBLIC_ACCESS_KEY_ID
             password-secret: ECR_PUBLIC_SECRET_ACCESS_KEY
+          # Keep Docker Hub last: scheduled runs treat its next tag as proof that every registry was published.
+          - registry: docker.io
+            username-secret: DOCKER_USER
+            password-secret: DOCKER_PAT
 
     steps:
       - name: Checkout code
