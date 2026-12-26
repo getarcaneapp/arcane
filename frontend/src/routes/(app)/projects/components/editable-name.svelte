@@ -76,7 +76,7 @@
 			disabled={!canEdit}
 		/>
 	{:else if variant === 'block'}
-		<h1 class="m-0 flex w-full items-center">
+		<h1 class="m-0 flex w-full items-center pt-3">
 			<button
 				type="button"
 				class={[

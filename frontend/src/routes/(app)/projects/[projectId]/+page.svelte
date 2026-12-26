@@ -2708,7 +2708,7 @@
 		/>
 		<div class="min-w-0 flex-1">
 			<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-				<div class="flex min-w-0 items-center">
+				<div class="flex min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
 					<ProjectDirectorySelect value={project.projectsRoot} environmentId={envId} readonly />
 					<EditableName
@@ -2721,7 +2721,7 @@
 						canEdit={canEditName}
 						disabledMessage={nameDisabledMessage}
 						onCommit={saveNameIfChanged}
-						class="max-w-40 min-w-0 sm:max-w-56 md:max-w-72 lg:max-w-88"
+						class="min-w-0 sm:max-w-56 md:max-w-72 lg:max-w-88"
 					/>
 				</div>
 				{@render projectStatus(project)}
