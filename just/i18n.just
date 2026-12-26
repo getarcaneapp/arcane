@@ -53,7 +53,7 @@ add locale native_name settings="frontend/project.inlang/settings.json" picker="
         exit 1
     fi
 
-    start_line="$(rg -n -F "const locales: Record<string, string> = {" "$picker_path" | head -n1 | cut -d: -f1)"
+    start_line="$(rg -n -F "const locales: Record<string, string> = {" "$picker_path" | head -n1 | cut -d: -f1 || true)"
     if [ -z "$start_line" ]; then
         echo "Unable to find locales map in $picker_path"
         exit 1
@@ -73,7 +73,7 @@ add locale native_name settings="frontend/project.inlang/settings.json" picker="
 
     entries_tmp="$(mktemp)"
     while IFS= read -r line; do
-        if [[ $line =~ ^[[:space:]]*\'?([^\'\":]+)\'?[[:space:]]*:[[:space:]]*\'(.*)\'[[:space:]]*,[[:space:]]*$ ]]; then
+        if [[ $line =~ ^[[:space:]]*\'?([^\'\":]+)\'?[[:space:]]*:[[:space:]]*\'(.*)\'[[:space:]]*,?[[:space:]]*$ ]]; then
             key="${BASH_REMATCH[1]}"
             value="${BASH_REMATCH[2]}"
             if [ "$key" != "{{ locale }}" ]; then
@@ -84,10 +84,17 @@ add locale native_name settings="frontend/project.inlang/settings.json" picker="
 
     printf '%s\t%s\n' "{{ locale }}" "{{ native_name }}" >> "$entries_tmp"
 
+    mapfile -t sorted_entries < <(LC_ALL=C sort -f -t $'\t' -k1,1 "$entries_tmp")
+    rm -f "$entries_tmp"
+
     new_block="${const_indent}const locales: Record<string, string> = {"
     new_block+=$'\n'
-    while IFS=$'\t' read -r key value; do
+    entry_count="${#sorted_entries[@]}"
+    entry_index=0
+    for entry in "${sorted_entries[@]}"; do
+        IFS=$'\t' read -r key value <<< "$entry"
         [ -z "$key" ] && continue
+        entry_index=$((entry_index + 1))
         if [[ $key =~ ^[A-Za-z_$][A-Za-z0-9_$]*$ ]]; then
             out_key="$key"
         else
@@ -97,11 +104,12 @@ add locale native_name settings="frontend/project.inlang/settings.json" picker="
         fi
         esc_value="${value//\\/\\\\}"
         esc_value="${esc_value//\'/\\\'}"
-        new_block+="${entry_indent}${out_key}: '${esc_value}',"
+        comma=","
+        [ "$entry_index" -eq "$entry_count" ] && comma=""
+        new_block+="${entry_indent}${out_key}: '${esc_value}'${comma}"
         new_block+=$'\n'
-    done < <(LC_ALL=C sort -f -t $'\t' -k1,1 "$entries_tmp")
+    done
     new_block+="${const_indent}};"
-    rm -f "$entries_tmp"
 
     block_tmp="$(mktemp)"
     printf '%s\n' "$new_block" > "$block_tmp"
@@ -114,62 +122,89 @@ add locale native_name settings="frontend/project.inlang/settings.json" picker="
     rm -f "$block_tmp"
 
     formatting_path="frontend/src/lib/utils/formatting.ts"
-    if [ ! -f "$formatting_path" ]; then
-        echo "Warning: $formatting_path not found; add the date-fns loader for '{{ locale }}' manually."
-    elif rg -q "date-fns/locale/{{ locale }}'" "$formatting_path"; then
-        echo "date-fns loader for '{{ locale }}' already present in $formatting_path"
-    else
-        f_start="$(rg -n -F "const dateFnsLocaleLoaders" "$formatting_path" | head -n1 | cut -d: -f1)"
-        if [ -z "$f_start" ]; then
-            echo "Warning: unable to find dateFnsLocaleLoaders in $formatting_path; add '{{ locale }}' manually."
-        else
-            f_end="$(awk -v s="$f_start" 'NR>s && $0 ~ /^[[:space:]]*};/ { print NR; exit }' "$formatting_path")"
-            if [ -z "$f_end" ]; then
-                echo "Warning: unable to find end of dateFnsLocaleLoaders in $formatting_path; add '{{ locale }}' manually."
-            else
-                f_const_indent="$(sed -n "${f_start}p" "$formatting_path" | sed -E 's/^([[:space:]]*).*/\1/')"
-                f_entry_indent="$(sed -n "$((f_start+1)),$((f_end-1))p" "$formatting_path" | awk 'NF { match($0, /^[[:space:]]*/); print substr($0, RSTART, RLENGTH); exit }')"
-                if [ -z "$f_entry_indent" ]; then
-                    f_entry_indent="${f_const_indent}	"
-                fi
+    zod_locales_dir="frontend/node_modules/zod/v4/locales"
 
+    if [ ! -f "$formatting_path" ]; then
+        echo "Warning: $formatting_path not found; add the zod locale loader for '{{ locale }}' manually."
+    else
+        f_start="$(rg -n -F "const zodLocaleLoaders" "$formatting_path" | head -n1 | cut -d: -f1 || true)"
+        f_end=""
+        if [ -n "$f_start" ]; then
+            f_end="$(awk -v s="$f_start" 'NR>s && $0 ~ /^[[:space:]]*};/ { print NR; exit }' "$formatting_path")"
+        fi
+
+        if [ -z "$f_start" ] || [ -z "$f_end" ]; then
+            echo "Warning: unable to find zodLocaleLoaders in $formatting_path; add '{{ locale }}' manually."
+        elif sed -n "$((f_start + 1)),$((f_end - 1))p" "$formatting_path" | grep -qE "^[[:space:]]*'?{{ locale }}'?[[:space:]]*:"; then
+            echo "zod locale loader for '{{ locale }}' already present in $formatting_path"
+        else
+            zod_mod="{{ locale }}"
+            if [ -d "$zod_locales_dir" ]; then
+                if [ ! -f "${zod_locales_dir}/${zod_mod}.js" ]; then
+                    base_lang="${zod_mod%%-*}"
+                    if [ "$base_lang" != "$zod_mod" ] && [ -f "${zod_locales_dir}/${base_lang}.js" ]; then
+                        echo "zod has no '${zod_mod}' locale; mapping it to '${base_lang}', as pt-PT maps to pt."
+                        zod_mod="$base_lang"
+                    else
+                        zod_mod=""
+                    fi
+                fi
+            else
+                echo "Note: $zod_locales_dir not found; assuming zod ships a '{{ locale }}' locale."
+            fi
+
+            if [ -z "$zod_mod" ]; then
+                echo "Warning: zod ships no locale for '{{ locale }}'."
+                echo "         zodLocaleLoaders is typed Record<Exclude<Locale, 'en'>, ...>, so TypeScript needs"
+                echo "         an entry: add one by hand mapping '{{ locale }}' to the closest zod locale."
+            else
                 f_entries="$(mktemp)"
                 while IFS= read -r line; do
-                    if [[ $line =~ ^[[:space:]]*\'?([^\'\":]+)\'?:.*date-fns/locale/([A-Za-z-]+) ]]; then
+                    if [[ $line =~ ^[[:space:]]*\'?([^\'\":]+)\'?[[:space:]]*:.*zod/v4/locales/([A-Za-z0-9-]+)\.js ]]; then
                         key="${BASH_REMATCH[1]}"
                         mod="${BASH_REMATCH[2]}"
                         if [ "$key" != "{{ locale }}" ]; then
                             printf '%s\t%s\n' "$key" "$mod" >> "$f_entries"
                         fi
                     fi
-                done < <(sed -n "$((f_start+1)),$((f_end-1))p" "$formatting_path")
-                printf '%s\t%s\n' "{{ locale }}" "{{ locale }}" >> "$f_entries"
+                done < <(sed -n "$((f_start + 1)),$((f_end - 1))p" "$formatting_path")
+                printf '%s\t%s\n' "{{ locale }}" "$zod_mod" >> "$f_entries"
+
+                mapfile -t f_sorted < <(LC_ALL=C sort -f -t $'\t' -k1,1 "$f_entries")
+                rm -f "$f_entries"
+
+                f_const_indent="$(sed -n "${f_start}p" "$formatting_path" | sed -E 's/^([[:space:]]*).*/\1/')"
+                f_entry_indent="$(sed -n "$((f_start + 1)),$((f_end - 1))p" "$formatting_path" | awk 'NF { match($0, /^[[:space:]]*/); print substr($0, RSTART, RLENGTH); exit }')"
+                if [ -z "$f_entry_indent" ]; then
+                    f_entry_indent="${f_const_indent}	"
+                fi
 
                 f_block="$(sed -n "${f_start}p" "$formatting_path")"
                 f_block+=$'\n'
-                while IFS=$'\t' read -r key mod; do
+                f_count="${#f_sorted[@]}"
+                f_index=0
+                for entry in "${f_sorted[@]}"; do
+                    IFS=$'\t' read -r key mod <<< "$entry"
                     [ -z "$key" ] && continue
+                    f_index=$((f_index + 1))
                     if [[ $key =~ ^[A-Za-z_$][A-Za-z0-9_$]*$ ]]; then
                         out_key="$key"
                     else
                         out_key="'${key}'"
                     fi
-                    f_block+="${f_entry_indent}${out_key}: () => resolveDateFnsLocale(() => import('date-fns/locale/${mod}')),"
+                    f_comma=","
+                    [ "$f_index" -eq "$f_count" ] && f_comma=""
+                    f_block+="${f_entry_indent}${out_key}: () => import('zod/v4/locales/${mod}.js')${f_comma}"
                     f_block+=$'\n'
-                done < <(LC_ALL=C sort -f -t $'\t' -k1,1 "$f_entries")
+                done
                 f_block+="${f_const_indent}};"
-                rm -f "$f_entries"
 
                 f_tmp="$(mktemp)"
-                sed -n "1,$((f_start-1))p" "$formatting_path" > "$f_tmp"
+                sed -n "1,$((f_start - 1))p" "$formatting_path" > "$f_tmp"
                 printf '%s\n' "$f_block" >> "$f_tmp"
-                tail -n "+$((f_end+1))" "$formatting_path" >> "$f_tmp"
+                tail -n "+$((f_end + 1))" "$formatting_path" >> "$f_tmp"
                 mv "$f_tmp" "$formatting_path"
-                echo "Added date-fns loader for '{{ locale }}' to $formatting_path"
-
-                if [ ! -e "frontend/node_modules/date-fns/locale/{{ locale }}.js" ] && [ ! -d "frontend/node_modules/date-fns/locale/{{ locale }}" ]; then
-                    echo "Warning: date-fns may not ship a '{{ locale }}' locale (check the module name, e.g. en uses en-US)."
-                fi
+                echo "Added zod locale loader for '{{ locale }}' to $formatting_path"
             fi
         fi
     fi
