@@ -525,7 +525,7 @@
 
 {#snippet ToolbarActions()}
 	{#if canBackupVolume}
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center justify-end gap-2">
 			<ArcaneButton
 				action="create"
 				customLabel={m.volume_backup_add_schedule()}
