@@ -1684,19 +1684,19 @@ func (s *ProjectService) DownProject(ctx context.Context, projectID string, user
 	if err != nil {
 		return err
 	}
-	return s.downProject(ctx, projectFromDb, user)
+	proj, err := s.loadComposeProjectForProject(ctx, projectFromDb, nil)
+	if err != nil {
+		return fmt.Errorf("failed to load compose project: %w", err)
+	}
+	return s.downProject(ctx, projectFromDb, proj, user)
 }
 
-func (s *ProjectService) downProject(ctx context.Context, projectFromDb *Project, user types.Actor) error {
+func (s *ProjectService) downProject(ctx context.Context, projectFromDb *Project, proj *composeTypes.Project, user types.Actor) error {
 	dockerHost, err := s.dockerService.DockerHost()
 	if err != nil {
 		return err
 	}
 	projectID := projectFromDb.ID
-	proj, lerr := s.loadComposeProjectForProject(ctx, projectFromDb, nil)
-	if lerr != nil {
-		return fmt.Errorf("failed to load compose project: %w", lerr)
-	}
 
 	if updateProjectStatusErr := s.updateProjectStatus(ctx, projectID, ProjectStatusStopped); updateProjectStatusErr != nil {
 		return fmt.Errorf("failed to update project status to stopping: %w", updateProjectStatusErr)
@@ -2134,39 +2134,40 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 		}
 	}
 
-	// Stops at the first real failure; missing Docker resources or compose file leave nothing to tear down.
-	missing := func(err error) bool {
-		return errdefs.IsNotFound(err) || errors.Is(err, common.ErrProjectComposeFileNotFound)
+	var compProj *composeTypes.Project
+	if !opts.KeepContainers || opts.RemoveVolumes {
+		var loadErr error
+		if compProj, loadErr = s.loadComposeProjectForProject(ctx, proj, nil); loadErr != nil {
+			slog.WarnContext(ctx, "compose file could not be loaded; identifying the project by its container labels", "projectId", projectID, "path", proj.Path, "error", loadErr)
+			if compProj, err = s.deployedComposeProject(ctx, proj, opts.RemoveVolumes); err != nil {
+				return fmt.Errorf("failed to identify the project's containers: %w", err)
+			}
+		}
 	}
-	if !opts.KeepContainers {
-		if downErr := s.downProject(ctx, proj, types.SystemUser); downErr != nil && !missing(downErr) {
+
+	if compProj != nil && !opts.KeepContainers {
+		if downErr := s.downProject(ctx, proj, compProj, types.SystemUser); downErr != nil && !errdefs.IsNotFound(downErr) {
 			return fmt.Errorf("failed to bring down project: %w", downErr)
 		}
 	}
 
-	if opts.RemoveVolumes {
-		compProj, lerr := s.loadComposeProjectForProject(ctx, proj, nil)
-		switch {
-		case lerr == nil:
-			dockerHost, hostErr := s.dockerService.DockerHost()
-			if hostErr != nil {
-				return hostErr
-			}
-			release, prepareErr := opts.PrepareVolumeRemoval(ctx, removableVolumeNames(compProj))
-			if prepareErr != nil {
-				return fmt.Errorf("failed to prepare project volumes for removal: %w", prepareErr)
-			}
-			defer release()
-			defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
-			if derr := projects.ComposeDown(ctx, types.ComposeDownOptions{
-				Project:       compProj,
-				DockerHost:    dockerHost,
-				RemoveVolumes: true,
-			}); derr != nil && !missing(derr) {
-				return fmt.Errorf("failed to remove project volumes: %w", derr)
-			}
-		case !missing(lerr):
-			return fmt.Errorf("failed to load compose project for volume removal: %w", lerr)
+	if compProj != nil && opts.RemoveVolumes {
+		dockerHost, hostErr := s.dockerService.DockerHost()
+		if hostErr != nil {
+			return hostErr
+		}
+		release, prepareErr := opts.PrepareVolumeRemoval(ctx, removableVolumeNames(compProj))
+		if prepareErr != nil {
+			return fmt.Errorf("failed to prepare project volumes for removal: %w", prepareErr)
+		}
+		defer release()
+		defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
+		if derr := projects.ComposeDown(ctx, types.ComposeDownOptions{
+			Project:       compProj,
+			DockerHost:    dockerHost,
+			RemoveVolumes: true,
+		}); derr != nil && !errdefs.IsNotFound(derr) {
+			return fmt.Errorf("failed to remove project volumes: %w", derr)
 		}
 	}
 
@@ -2213,6 +2214,80 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}, "could not log project destroy action")
 
 	return nil
+}
+
+func (s *ProjectService) deployedComposeProject(ctx context.Context, proj *Project, removeVolumes bool) (*composeTypes.Project, error) {
+	containers, err := s.dockerService.ListContainers(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{filepath.Clean(proj.Path)}
+	if mapper := s.projectPathMapper(ctx); mapper != nil {
+		hostPath, _, mapErr := mapper.ContainerToHost(proj.Path)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		dirs = append(dirs, filepath.Clean(hostPath))
+	}
+
+	deployed := ""
+	mounted := make(map[string]struct{})
+	for _, c := range containers {
+		name := docker.ComposeProjectLabel(c.Labels)
+		if name == "" || !slices.Contains(dirs, filepath.Clean(c.Labels[composeapi.WorkingDirLabel])) {
+			continue
+		}
+		if deployed != "" && deployed != name {
+			return nil, common.Classify(common.ErrConflict, fmt.Errorf(
+				"the compose file can't be loaded, and %s has containers from two Compose projects, %q and %q, so some may belong to another project; "+
+					"repair the compose file, then delete the project again. Only remove containers yourself if you know they belong to this project",
+				proj.Path, deployed, name,
+			))
+		}
+		deployed = name
+		for _, mount := range c.Mounts {
+			mounted[mount.Name] = struct{}{}
+		}
+	}
+
+	name := cmp.Or(deployed, kit.FromPtr(proj.ComposeProjectName), projects.NormalizeProjectName(proj.Name))
+	for _, c := range containers {
+		if docker.ComposeProjectLabel(c.Labels) == name && !slices.Contains(dirs, filepath.Clean(c.Labels[composeapi.WorkingDirLabel])) {
+			return nil, common.Classify(common.ErrConflict, fmt.Errorf(
+				"the compose file can't be loaded, and container %s of Compose project %q was started from %q instead of %s, so it may belong to another project; "+
+					"repair the compose file and give this project a unique name, then delete it again. Only remove the container if you know it belongs to this project",
+				docker.ContainerNameFromNames(c.Names), name, c.Labels[composeapi.WorkingDirLabel], proj.Path,
+			))
+		}
+	}
+
+	removable := composeTypes.Volumes{}
+	if removeVolumes {
+		listed, listErr := s.dockerService.ListVolumes(ctx)
+		if listErr != nil {
+			return nil, fmt.Errorf("failed to list volumes: %w", listErr)
+		}
+		for _, volume := range listed.Items {
+			if docker.ComposeProjectLabel(volume.Labels) != name {
+				continue
+			}
+			if _, ok := mounted[volume.Name]; !ok {
+				return nil, common.Classify(common.ErrConflict, fmt.Errorf(
+					"the compose file can't be loaded, and no container of this project uses volume %s, so it may belong to another project named %q; "+
+						"delete the project without removing volumes. Only remove the volume yourself if you know it belongs to this project",
+					volume.Name, name,
+				))
+			}
+			removable[volume.Name] = composeTypes.VolumeConfig{Name: volume.Name}
+		}
+	}
+	if deployed == "" {
+		return nil, nil
+	}
+	return &composeTypes.Project{
+		Name:    name,
+		Volumes: removable,
+	}, nil
 }
 
 func removableVolumeNames(compProj *composeTypes.Project) []string {

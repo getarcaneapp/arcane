@@ -509,6 +509,7 @@ func TestProjectService_DestroyProject_PreservesFilesWhenRequested(t *testing.T)
 	}
 	require.NoError(t, db.Create(project).Error)
 
+	svc.dockerService = newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil)))
 	require.NoError(t, svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{}, types.Actor{}))
 
 	assert.DirNotExists(t, projectPath)
@@ -520,6 +521,42 @@ func TestProjectService_DestroyProject_PreservesFilesWhenRequested(t *testing.T)
 	trashName := entries[0].Name()
 	require.True(t, strings.HasPrefix(trashName, ".arcane-trash-demo-preserve-"), "trash dir name: %s", trashName)
 	assert.FileExists(t, filepath.Join(projectsDir, trashName, "project-data.txt"))
+}
+
+func TestProjectService_DestroyProject_RefusesUnloadableProjectSharingComposeName(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+	svc.dockerService = newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, []mobyContainer.Summary{
+		{
+			ID:    "other-container",
+			Names: []string{"/shared-web-1"},
+			State: mobyContainer.StateRunning,
+			Labels: map[string]string{
+				api.ProjectLabel:    "shared",
+				api.ServiceLabel:    "web",
+				api.WorkingDirLabel: "/srv/other/shared",
+			},
+		},
+	})))
+
+	projectPath := filepath.Join(projectsDir, "shared")
+	require.NoError(t, os.MkdirAll(projectPath, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services: [\n"), 0o644))
+	require.NoError(t, db.Create(&Project{
+		ID:      "project-destroy-shared-name",
+		Name:    "shared",
+		DirName: new("shared"),
+		Path:    projectPath,
+		Status:  ProjectStatusRunning,
+	}).Error)
+
+	err := svc.DestroyProject(ctx, "project-destroy-shared-name", types.ProjectDestroyOptions{RemoveFiles: true}, types.Actor{})
+	require.ErrorIs(t, err, common.ErrConflict)
+	assert.Contains(t, err.Error(), "/srv/other/shared")
+
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", "project-destroy-shared-name").Error)
+	assert.DirExists(t, projectPath)
 }
 
 func TestProjectService_DestroyProject_KeepsRowWhenDownFails(t *testing.T) {
