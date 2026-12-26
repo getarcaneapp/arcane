@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -30,6 +31,7 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import {
 		compareWorkspaceNames,
 		flattenWorkspaceRows,
@@ -145,16 +147,38 @@
 	const dialogFormId = $props.id();
 	let dialogOpen = $state(false);
 	let dialogMode = $state<DialogMode>('create_file');
-	let dialogName = $state('');
 	let dialogParentPath = $state('');
 	let dialogTargetPath = $state('');
-	let dialogDestinationPath = $state('');
 	let destinationOpenFolders = $state.raw<Record<string, boolean>>({});
-	let uploadFiles = $state.raw<File[]>([]);
 	let uploadInputKey = $state(0);
 	let dialogSubmitting = $state(false);
-	let dialogError = $state<string | null>(null);
 	let treeScrollElement = $state<HTMLElement | null>(null);
+
+	const dialogSchema = z
+		.object({
+			name: z.string().trim(),
+			destination: z.string(),
+			files: z.array(z.file())
+		})
+		.superRefine(({ name, destination, files }, ctx) => {
+			const report = (field: 'name' | 'destination' | 'files', message: string | null | undefined) => {
+				if (message) ctx.addIssue({ code: 'custom', path: [field], message });
+			};
+			if (dialogMode === 'move') {
+				const option = allDestinationOptions.find((candidate) => candidate.relativePath === destination);
+				if (!option || option.disabled) {
+					report('destination', option?.reason ?? m.workspace_file_invalid_move_destination());
+				}
+			} else if (dialogMode === 'upload' && files.length === 0) {
+				report('files', m.workspace_upload_file_required());
+			} else if (dialogMode === 'upload' && multipleUploads) {
+				report('files', files.map((file) => entryNameError(file.name, destination)).find(Boolean));
+			} else {
+				report('name', entryNameError(name, dialogMode === 'rename' ? dialogParentPath : destination));
+			}
+		});
+	const dialogForm = createForm(dialogSchema, { name: '', destination: '', files: [] });
+	const dialogDestinationPath = $derived(dialogForm.inputs.destination.value);
 
 	const entryByPath = $derived.by(() => new Map(entries.map((entry) => [entry.relativePath, entry])));
 	const leadingRowLabels = $derived.by(() => new Set(leadingRows.map((row) => row.label)));
@@ -229,27 +253,21 @@
 	) {
 		if (disabled) return;
 		dialogMode = mode;
-		dialogName = '';
+		dialogForm.reset({ name: '', destination: parentPath, files: [] });
 		dialogParentPath = '';
 		dialogTargetPath = '';
-		dialogDestinationPath = parentPath;
 		destinationOpenFolders = parentPath ? openAncestorDestinationFolders(parentPath) : {};
-		uploadFiles = [];
 		dialogSubmitting = false;
-		dialogError = null;
 		dialogOpen = true;
 	}
 
 	function openRenameDialog(relativePath: string) {
 		if (disabled) return;
 		dialogMode = 'rename';
-		dialogName = workspaceFileBasename(relativePath);
+		dialogForm.reset({ name: workspaceFileBasename(relativePath), destination: '', files: [] });
 		dialogParentPath = workspaceFileParentPath(relativePath);
 		dialogTargetPath = relativePath;
-		dialogDestinationPath = '';
-		uploadFiles = [];
 		dialogSubmitting = false;
-		dialogError = null;
 		dialogOpen = true;
 	}
 
@@ -367,163 +385,96 @@
 		const destinations = buildMoveDestinationOptions(relativePath);
 		const selectedDestinationPath = destinations.find((destination) => !destination.disabled)?.relativePath ?? '';
 		dialogMode = 'move';
-		dialogName = '';
+		dialogForm.reset({ name: '', destination: selectedDestinationPath, files: [] });
 		dialogParentPath = '';
 		dialogTargetPath = relativePath;
-		dialogDestinationPath = selectedDestinationPath;
 		destinationOpenFolders = selectedDestinationPath ? openAncestorDestinationFolders(selectedDestinationPath) : {};
-		uploadFiles = [];
 		dialogSubmitting = false;
-		dialogError = null;
 		dialogOpen = true;
 	}
 
 	function openUploadDialog(parentPath = selectedParentPath) {
 		if (disabled) return;
 		dialogMode = 'upload';
-		dialogName = '';
+		dialogForm.reset({ name: '', destination: parentPath, files: [] });
 		dialogParentPath = '';
 		dialogTargetPath = '';
-		dialogDestinationPath = parentPath;
 		destinationOpenFolders = parentPath ? openAncestorDestinationFolders(parentPath) : {};
-		uploadFiles = [];
 		uploadInputKey += 1;
 		dialogSubmitting = false;
-		dialogError = null;
 		dialogOpen = true;
 	}
 
 	function handleUploadFileChange(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
-		uploadFiles = input.files ? [...input.files] : [];
-		if (uploadFiles.length === 1) {
-			dialogName = uploadFiles[0]?.name ?? '';
+		const files = input.files ? [...input.files] : [];
+		dialogForm.setValue('files', files);
+		if (files.length === 1) {
+			dialogForm.setValue('name', files[0]?.name ?? '');
 		}
-		dialogError = null;
+		clearDialogErrors();
+	}
+
+	function clearDialogErrors() {
+		for (const input of Object.values(dialogForm.inputs)) input.error = null;
 	}
 
 	function hasExistingPath(targetPath: string): boolean {
 		return entryByPath.has(targetPath) || (!targetPath.includes('/') && leadingRowLabels.has(targetPath));
 	}
 
-	function normalizeDialogName(name: string, parentPath: string): string | null {
-		return validateName ? validateName(name, parentPath, dialogMode) : validateWorkspaceFileName(name);
+	function entryNameError(rawName: string, parentPath: string): string | null {
+		const name = validateWorkspaceFileName(rawName);
+		if (!name) return m.workspace_file_invalid_name();
+
+		const targetPath = joinWorkspaceFilePath(parentPath, name);
+		const allowDuplicate = dialogMode === 'upload' && allowUploadOverwrite;
+		if (!allowDuplicate && targetPath !== dialogTargetPath && hasExistingPath(targetPath)) {
+			return m.workspace_file_duplicate_name();
+		}
+
+		if (validateName && !validateName(name, parentPath, dialogMode)) return m.workspace_file_invalid_name();
+		return null;
 	}
 
-	function validateDialogEntryName(
-		rawName: string,
-		parentPath: string,
-		currentPath = '',
-		allowDuplicate = false
-	): { name?: string; error?: string } {
-		const basicName = validateWorkspaceFileName(rawName);
-		if (!basicName) return { error: m.workspace_file_invalid_name() };
-
-		const targetPath = joinWorkspaceFilePath(parentPath, basicName);
-		if (!allowDuplicate && targetPath !== currentPath && hasExistingPath(targetPath)) {
-			return { error: m.workspace_file_duplicate_name() };
-		}
-
-		const name = normalizeDialogName(basicName, parentPath);
-		return name ? { name } : { error: m.workspace_file_invalid_name() };
-	}
-
-	function submitMove() {
-		const destination = allDestinationOptions.find((option) => option.relativePath === dialogDestinationPath);
-		if (!destination || destination.disabled) {
-			dialogError = destination?.reason ?? m.workspace_file_invalid_move_destination();
-			return;
-		}
-
-		onMove?.(dialogTargetPath, dialogDestinationPath);
-		if (dialogDestinationPath) {
-			openFolders = {
-				...openFolders,
-				[dialogDestinationPath]: true
-			};
-		}
+	function closeDialogAt(destination: string) {
+		if (destination) openFolders = { ...openFolders, [destination]: true };
 		dialogOpen = false;
-		return;
 	}
 
-	function submitRename() {
-		const { name, error } = validateDialogEntryName(dialogName, dialogParentPath, dialogTargetPath);
-		if (!name) {
-			dialogError = error ?? m.workspace_file_invalid_name();
-			return;
-		}
-
-		if (joinWorkspaceFilePath(dialogParentPath, name) !== dialogTargetPath) onRename?.(dialogTargetPath, name);
-		dialogOpen = false;
-		return;
-	}
-
-	async function submitUpload() {
-		if (uploadFiles.length === 0) {
-			dialogError = m.workspace_upload_file_required();
-			return;
-		}
-		const rawNames = multipleUploads ? uploadFiles.map((file) => file.name) : [dialogName];
-		const results = rawNames.map((rawName) =>
-			validateDialogEntryName(rawName, dialogDestinationPath, '', allowUploadOverwrite)
-		);
-		const firstError = results.find((result) => result.error)?.error;
-		if (firstError) {
-			dialogError = firstError;
-			return;
-		}
-		const normalizedNames = results.map((result) => result.name!);
-
+	async function submitUpload(name: string, destination: string, files: File[]) {
 		dialogSubmitting = true;
 		try {
-			let selectedFiles = uploadFiles;
+			let selectedFiles = files;
 			if (!multipleUploads) {
-				selectedFiles = [
-					new File([uploadFiles[0]!], normalizedNames[0]!, {
-						type: uploadFiles[0]!.type,
-						lastModified: uploadFiles[0]!.lastModified
-					})
-				];
+				selectedFiles = [new File([files[0]!], name, { type: files[0]!.type, lastModified: files[0]!.lastModified })];
 			}
-			const error = await onUpload?.(dialogDestinationPath, selectedFiles);
+			const error = await onUpload?.(destination, selectedFiles);
 			if (typeof error === 'string' && error) {
-				dialogError = error;
+				dialogForm.inputs.files.error = error;
 				return;
 			}
-			if (dialogDestinationPath) {
-				openFolders = { ...openFolders, [dialogDestinationPath]: true };
-			}
-			dialogOpen = false;
+			closeDialogAt(destination);
 		} finally {
 			dialogSubmitting = false;
 		}
-		return;
 	}
 
 	async function handleDialogSubmit() {
-		if (dialogMode === 'move') return submitMove();
-		if (dialogMode === 'rename') return submitRename();
-		if (dialogMode === 'upload') return submitUpload();
+		const values = dialogForm.validate();
+		if (!values) return;
+		const { name, destination, files } = values;
 
-		const { name, error } = validateDialogEntryName(dialogName, dialogDestinationPath);
-		if (!name) {
-			dialogError = error ?? m.workspace_file_invalid_name();
+		if (dialogMode === 'upload') return submitUpload(name, destination, files);
+		if (dialogMode === 'rename') {
+			if (joinWorkspaceFilePath(dialogParentPath, name) !== dialogTargetPath) onRename?.(dialogTargetPath, name);
+			dialogOpen = false;
 			return;
 		}
-
-		if (dialogMode === 'create_folder') {
-			onCreateFolder?.(dialogDestinationPath, name);
-		} else {
-			onCreateFile?.(dialogDestinationPath, name);
-		}
-		if (dialogDestinationPath) {
-			openFolders = {
-				...openFolders,
-				[dialogDestinationPath]: true
-			};
-		}
-
-		dialogOpen = false;
+		if (dialogMode === 'move') onMove?.(dialogTargetPath, destination);
+		else if (dialogMode === 'create_folder') onCreateFolder?.(destination, name);
+		else onCreateFile?.(destination, name);
+		closeDialogAt(destination);
 	}
 
 	function workspaceRowActions(row: TreeRow) {
@@ -881,8 +832,8 @@
 			disabled={option.disabled}
 			title={option.relativePath || option.label}
 			onclick={() => {
-				dialogDestinationPath = option.relativePath;
-				dialogError = null;
+				dialogForm.setValue('destination', option.relativePath);
+				clearDialogErrors();
 			}}
 		>
 			<FolderOpenIcon class="size-4 shrink-0 text-warning" />
@@ -894,6 +845,12 @@
 	</div>
 {/snippet}
 
+{#snippet workspaceDialogError(error: string | null)}
+	{#if error}
+		<p class="text-xs font-medium text-destructive">{error}</p>
+	{/if}
+{/snippet}
+
 {#snippet workspaceDestinations()}
 	{#if hasDestinationPicker}
 		<div class="min-h-0 space-y-2">
@@ -903,6 +860,7 @@
 					{@render workspaceDestination(option)}
 				{/each}
 			</div>
+			{@render workspaceDialogError(dialogForm.inputs.destination.error)}
 		</div>
 	{/if}
 {/snippet}
@@ -917,9 +875,10 @@
 					type="file"
 					multiple={multipleUploads}
 					onchange={handleUploadFileChange}
-					aria-invalid={!!dialogError}
+					aria-invalid={!!dialogForm.inputs.files.error}
 				/>
 			{/key}
+			{@render workspaceDialogError(dialogForm.inputs.files.error)}
 		</div>
 	{/if}
 
@@ -928,12 +887,13 @@
 			<Label for="workspace-file-name">{m.common_name()}</Label>
 			<Input
 				id="workspace-file-name"
-				bind:value={dialogName}
+				bind:value={dialogForm.inputs.name.value}
 				placeholder={
 					dialogMode === 'create_folder' ? m.workspace_folder_name_placeholder() : m.workspace_file_name_placeholder()
 				}
-				aria-invalid={!!dialogError}
+				aria-invalid={!!dialogForm.inputs.name.error}
 			/>
+			{@render workspaceDialogError(dialogForm.inputs.name.error)}
 		</div>
 	{/if}
 {/snippet}
@@ -945,21 +905,10 @@
 		description={dialogDescription}
 		contentClass="sm:max-w-2xl"
 	>
-		<form
-			id={dialogFormId}
-			class="flex flex-col gap-4 pb-1"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void handleDialogSubmit();
-			}}
-		>
+		<form id={dialogFormId} class="flex flex-col gap-4 pb-1" onsubmit={preventDefault(handleDialogSubmit)}>
 			{@render workspaceDialogFields()}
 
 			{@render workspaceDestinations()}
-
-			{#if dialogError}
-				<p class="text-sm text-destructive">{dialogError}</p>
-			{/if}
 		</form>
 
 		{#snippet footer()}
@@ -973,7 +922,7 @@
 				disabled={
 					dialogSubmitting ||
 					(dialogMode === 'move' && !hasValidDestination) ||
-					(dialogMode === 'upload' && uploadFiles.length === 0)
+					(dialogMode === 'upload' && dialogForm.inputs.files.value.length === 0)
 				}
 			/>
 		{/snippet}

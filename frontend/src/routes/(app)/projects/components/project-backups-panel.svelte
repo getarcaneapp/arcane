@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -160,9 +161,40 @@
 		)
 	);
 	const needsS3Destination = $derived(destination !== 'local');
+	const backupFields = { volumes: z.array(z.string()), stopContainers: z.boolean() };
+	const createSchema = z.discriminatedUnion('destination', [
+		z.object({ ...backupFields, destination: z.literal('local') }),
+		z.object({
+			...backupFields,
+			destination: z.enum(['s3', 'local_s3']),
+			s3DestinationId: z.string().min(1, { error: () => m.volume_backup_s3_destination_required() })
+		})
+	]);
+	const createValidation = $derived(
+		createSchema.safeParse({
+			volumes: selectedVolumes.map((volume) => volume.key),
+			stopContainers,
+			destination,
+			s3DestinationId
+		})
+	);
 	const restoreVolumes = $derived(restorableVolumes(restoreItem?.volumes ?? []));
 	const selectedRestoreVolumes = $derived(
 		restoreVolumes.filter((volume) => restoreOverrides[volume.key] ?? restoreDefault(volume))
+	);
+	const restoreSchema = z
+		.object({
+			files: z.boolean(),
+			volumes: z.array(z.string()),
+			redeploy: z.boolean().optional()
+		})
+		.refine(({ files, volumes }) => files || volumes.length > 0);
+	const restoreValidation = $derived(
+		restoreSchema.safeParse({
+			files: restoreFiles,
+			volumes: selectedRestoreVolumes.map((volume) => volume.key),
+			redeploy: running ? redeploy : undefined
+		})
 	);
 
 	const queryClient = useQueryClient();
@@ -238,21 +270,10 @@
 	}
 
 	async function handleCreate() {
-		if (!options || creating) return;
+		if (!options || creating || !createValidation.success) return;
 		creating = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(
-				projectService.createBackup(
-					projectId,
-					{
-						volumes: selectedVolumes.map((volume) => volume.key),
-						stopContainers,
-						destination,
-						s3DestinationId: needsS3Destination ? s3DestinationId : undefined
-					},
-					environmentId
-				)
-			),
+			result: await tryCatch(projectService.createBackup(projectId, createValidation.data, environmentId)),
 			message: m.failed_to_start_project_backup(),
 			setLoadingState: (value) => (creating = value),
 			onSuccess: (data) => {
@@ -332,27 +353,17 @@
 	}
 
 	async function handleRestore() {
-		if (!restoreItem || restoring) return;
+		if (!restoreItem || restoring || !restoreValidation.success) return;
+		const request = restoreValidation.data;
 		restoring = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(
-				projectService.restoreBackup(
-					projectId,
-					restoreItem.id,
-					{
-						files: restoreFiles,
-						volumes: selectedRestoreVolumes.map((volume) => volume.key),
-						redeploy: running ? redeploy : undefined
-					},
-					environmentId
-				)
-			),
+			result: await tryCatch(projectService.restoreBackup(projectId, restoreItem.id, request, environmentId)),
 			message: m.failed_to_restore_backup(),
 			setLoadingState: (value) => (restoring = value),
 			onSuccess: (data) => {
 				restoreOpen = false;
 				// Only activities say when a restore ends; without them the server still refuses a second one.
-				onRestoreStarted(canTrackActivities ? data.activityId : undefined, restoreFiles);
+				onRestoreStarted(canTrackActivities ? data.activityId : undefined, request.files);
 				toast.success(
 					m.restore_started(),
 					canReadActivities ? activityToastOptions(data.activityId, false) : undefined
@@ -621,6 +632,7 @@
 						value={s3DestinationId}
 						onValueChange={(value) => (s3DestinationId = value)}
 						label={m.volume_backup_s3_destination_label()}
+						error={createValidation.error?.issues.find((issue) => issue.path[0] === 's3DestinationId')?.message}
 						options={s3DestinationOptions(s3Destinations)}
 						disabled={creating}
 					/>
@@ -636,7 +648,7 @@
 			customLabel={m.back_up_now()}
 			onclick={handleCreate}
 			loading={creating}
-			disabled={!options || creating || (needsS3Destination && !s3DestinationId)}
+			disabled={!options || creating || !createValidation.success}
 			data-testid="project-backup-submit"
 		/>
 	{/snippet}
@@ -779,7 +791,7 @@
 			customLabel={m.volumes_backups_restore()}
 			onclick={handleRestore}
 			loading={restoring}
-			disabled={restoring || (!restoreFiles && selectedRestoreVolumes.length === 0)}
+			disabled={restoring || !restoreValidation.success}
 			data-testid="project-restore-submit"
 		/>
 	{/snippet}
