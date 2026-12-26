@@ -36,6 +36,7 @@ type (
 		FixableCount int    `json:"fixableCount"`
 		TotalCount   int    `json:"totalCount"`
 		LocalOnly    bool   `json:"localOnly,omitempty"`
+		PatchRemoved bool   `json:"patchRemoved,omitempty"`
 	}
 
 	PatchDeployment struct {

@@ -26,6 +26,7 @@ export interface PatchTarget {
 	fixableCount: number;
 	totalCount: number;
 	localOnly?: boolean;
+	patchRemoved?: boolean;
 }
 
 export type PatchDecision = 'approve' | 'reject' | 'rollback';
