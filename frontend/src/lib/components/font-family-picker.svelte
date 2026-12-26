@@ -163,7 +163,7 @@
 	<p
 		class={[
 			'truncate text-sm text-muted-foreground',
-			previewFamily ? 'font-(family-name:--preview-font)' : PREVIEW_CLASSES[kind]
+			previewFamily ? 'font-(family-name:--preview-font) tracking-normal' : PREVIEW_CLASSES[kind]
 		]}
 		style:--preview-font={previewFamily && `${previewFamily}, ${PREVIEW_FALLBACKS[kind]}`}
 	>

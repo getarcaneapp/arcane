@@ -282,7 +282,7 @@
 					<p class="text-sm font-medium tracking-wide text-muted-foreground">
 						{isBidirectional ? m.files_in_last_sync() : m.files_in_last_backup()}
 					</p>
-					<h3 class="text-2xl font-semibold tracking-tight tabular-nums">{snapshotFiles}</h3>
+					<h3 class="text-2xl font-semibold tabular-nums">{snapshotFiles}</h3>
 					{#if fileLimit > 0}
 						<p class="text-xs text-muted-foreground">{m.file_limit({ limit: fileLimit })}</p>
 					{/if}

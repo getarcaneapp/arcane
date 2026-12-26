@@ -75,7 +75,7 @@
 				<p class="text-sm font-medium tracking-wide text-muted-foreground">
 					{title}
 				</p>
-				<h3 class="text-2xl font-semibold tracking-tight tabular-nums">
+				<h3 class="text-2xl font-semibold tabular-nums">
 					{value}
 				</h3>
 				{#if subtitle}

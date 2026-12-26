@@ -72,7 +72,7 @@
 {#if !isPasswordManaged}
 	<section class="space-y-5">
 		<div>
-			<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.common_password()}</h2>
+			<h2 class="text-base font-semibold sm:text-lg">{m.common_password()}</h2>
 			<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.account_password_desc()}</p>
 		</div>
 		<TextInputWithLabel
@@ -118,7 +118,7 @@
 {#if !autoLoginEnabled}
 	<section class="space-y-5">
 		<div>
-			<h2 class="flex items-center gap-2 text-base font-semibold tracking-tight sm:text-lg">
+			<h2 class="flex items-center gap-2 text-base font-semibold sm:text-lg">
 				<ShieldAlertIcon class="size-4 text-destructive" />
 				{m.danger_zone()}
 			</h2>

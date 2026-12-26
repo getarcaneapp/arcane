@@ -343,7 +343,7 @@
 <section class="space-y-5">
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
-			<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.account_passkeys_title()}</h2>
+			<h2 class="text-base font-semibold sm:text-lg">{m.account_passkeys_title()}</h2>
 			<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.account_passkeys_description()}</p>
 		</div>
 		<div class="flex shrink-0 flex-wrap items-center justify-end gap-2">

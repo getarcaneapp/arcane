@@ -154,7 +154,7 @@
 			</p>
 		{:else}
 			<div class="mt-4 mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
-				<span class="text-2xl leading-none font-semibold tracking-tight tabular-nums @lg:text-3xl">
+				<span class="text-2xl leading-none font-semibold tabular-nums @lg:text-3xl">
 					{bytes.format(metrics.storedBytes)}
 				</span>
 				<span class="text-sm text-muted-foreground">
