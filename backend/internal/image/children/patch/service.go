@@ -901,9 +901,25 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 		return nil, pagination.Response{}, err
 	}
 
+	images, imagesErr := s.dockerService.ListImages(ctx)
+	if imagesErr != nil {
+		slog.WarnContext(ctx, "failed to check for removed patched images", "error", imagesErr)
+	}
+	var localTags []string
+	for _, image := range images {
+		for _, tag := range image.RepoTags {
+			localTags = append(localTags, refs.NormalizeImageUpdateRef(tag)+"-")
+		}
+	}
+
 	targets := make([]types.PatchTarget, 0, len(scans))
 	for i := range scans {
 		scan := &scans[i]
+		latest := kit.FromPtr(lastPatchByImageID[scan.ID])
+		patchedTag := refs.NormalizeImageUpdateRef(latest.PatchedRef) + "-"
+		patchExists := slices.ContainsFunc(localTags, func(tag string) bool {
+			return strings.HasPrefix(tag, patchedTag)
+		})
 		targets = append(targets, types.PatchTarget{
 			ImageID:      scan.ID,
 			ImageRef:     scan.ImageName,
@@ -919,6 +935,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 				return new(lastPatch.ToDto())
 			}(),
 			LastPatchScan: lastPatchScanByImageID[scan.ID],
+			PatchRemoved:  imagesErr == nil && latest.Status == string(types.PatchStatusCompleted) && !patchExists,
 		})
 	}
 
