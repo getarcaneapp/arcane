@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: build-next-images
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -35,7 +35,6 @@ jobs:
 
   build-next-images:
     needs: next-version
-    if: needs.next-version.outputs.version != ''
     outputs:
       manager-digest: ${{ steps.digests.outputs.manager }}
       agent-digest: ${{ steps.digests.outputs.agent }}

@@ -25,11 +25,6 @@ version mode="" channel="next":
         exit 1
     fi
 
-    if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] && [ -z "$(git log --since='6 hours ago' -E --grep='^(feat|fix|perf)[(:!]' --format=%h)" ]; then
-        echo "No features, fixes or performance changes in the last 6 hours." >&2
-        exit 0
-    fi
-
     PREVIOUS_TAG=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n1)
     BASE_VERSION="${PREVIOUS_TAG#v}"
     if [ -z "$PREVIOUS_TAG" ]; then
