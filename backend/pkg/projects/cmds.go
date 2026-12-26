@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
@@ -336,8 +339,89 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 	if err != nil {
 		return "", err
 	}
+	apiClient := c.dockerCli.Client()
+	version, err := apiClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
+	if err != nil {
+		return "", fmt.Errorf("failed to get server version: %w", err)
+	}
+	builtinNetworks := []string{"bridge", "host", "none"}
+	if compat.DetectEngineCompatibility(version, mobySystem.Info{}).Name == "podman" {
+		builtinNetworks = append(builtinNetworks, "podman")
+	}
+	for _, containerID := range containerIDs {
+		inspected, inspectErr := apiClient.ContainerInspect(ctx, containerID, mobyClient.ContainerInspectOptions{})
+		if inspectErr != nil {
+			return "", inspectErr
+		}
+		ctr := inspected.Container
+		image, imageErr := apiClient.ImageInspect(ctx, ctr.Image)
+		if imageErr != nil && !cerrdefs.IsNotFound(imageErr) {
+			return "", imageErr
+		}
+		defaults := kit.FromPtr(image.Config)
+
+		name := cmp.Or(ctr.Config.Labels[api.ServiceLabel], strings.TrimPrefix(ctr.Name, "/"))
+		svc := model.Services[name]
+		if !slices.Equal(ctr.Config.Entrypoint, defaults.Entrypoint) {
+			svc.Entrypoint = composeTypes.ShellCommand(ctr.Config.Entrypoint)
+			svc.Command = composeTypes.ShellCommand(ctr.Config.Cmd)
+		}
+		if !slices.Equal(ctr.Config.Cmd, defaults.Cmd) {
+			svc.Command = composeTypes.ShellCommand(ctr.Config.Cmd)
+		}
+		for _, env := range defaults.Env {
+			if slices.Contains(ctr.Config.Env, env) {
+				key, _, _ := strings.Cut(env, "=")
+				delete(svc.Environment, key)
+			}
+		}
+		svc.User = ctr.Config.User
+		svc.WorkingDir = ctr.Config.WorkingDir
+		svc.Tty = ctr.Config.Tty
+		svc.StdinOpen = ctr.Config.OpenStdin
+		svc.Privileged = ctr.HostConfig.Privileged
+		svc.CapAdd = ctr.HostConfig.CapAdd
+		svc.Devices = nil
+		for _, device := range ctr.HostConfig.Devices {
+			svc.Devices = append(svc.Devices, composeTypes.DeviceMapping{
+				Source:      device.PathOnHost,
+				Target:      device.PathInContainer,
+				Permissions: device.CgroupPermissions,
+			})
+		}
+		svc.Restart = string(ctr.HostConfig.RestartPolicy.Name)
+		if retries := ctr.HostConfig.RestartPolicy.MaximumRetryCount; retries > 0 {
+			svc.Restart = fmt.Sprintf("%s:%d", svc.Restart, retries)
+		}
+		for i := range svc.Ports {
+			if svc.Ports[i].HostIP == (netip.Addr{}).String() {
+				svc.Ports[i].HostIP = ""
+			}
+		}
+		for _, builtin := range builtinNetworks {
+			delete(svc.Networks, builtin)
+		}
+		if len(svc.Networks) == 0 || ctr.HostConfig.NetworkMode.IsContainer() {
+			svc.Networks = nil
+			svc.NetworkMode = string(ctr.HostConfig.NetworkMode)
+		}
+		model.Services[name] = svc
+	}
+	model = model.WithoutUnnecessaryResources()
+	for name := range model.Networks {
+		model.Networks[name] = composeTypes.NetworkConfig{
+			Name:     name,
+			External: true,
+		}
+	}
+	for name := range model.Volumes {
+		model.Volumes[name] = composeTypes.VolumeConfig{
+			Name:     name,
+			External: true,
+		}
+	}
 	content, err := model.MarshalYAML()
-	return string(content), err
+	return strings.ReplaceAll(string(content), "$", "$$"), err
 }
 
 func ComposeDown(ctx context.Context, opts types.ComposeDownOptions) error {
@@ -348,6 +432,7 @@ func ComposeDown(ctx context.Context, opts types.ComposeDownOptions) error {
 	defer done()
 
 	return c.svc.Down(composeCtx, opts.Project.Name, api.DownOptions{
+		Project:       kit.Ternary(opts.RemoveVolumes, opts.Project, nil),
 		RemoveOrphans: true,
 		Volumes:       opts.RemoveVolumes,
 	})
