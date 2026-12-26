@@ -115,8 +115,7 @@
 		0 24px 48px -24px color-mix(in oklch, var(--glass-shadow-color) 45%, transparent);
 
 	--shell-background: color-mix(in oklch, var(--background) 96%, var(--foreground));
-	--shell-glass: color-mix(in oklch, var(--background) 75%, transparent);
-	--shell-glass-blur: blur(64px) saturate(1.3) brightness(1.08);
+	--shell-glass: var(--background);
 	--shell-glass-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 2px 16px -4px oklch(0 0 0 / 0.12);
 
 	--arcane-z-content: 0;
@@ -213,7 +212,6 @@
 		0 24px 48px -24px color-mix(in oklch, var(--glass-shadow-color) 50%, transparent);
 
 	--shell-background: var(--background);
-	--shell-glass: var(--background);
 	--shell-glass-shadow:
 		inset 0 1px 0 oklch(1 0 0 / 0.1), 0 0 0 1px oklch(1 0 0 / 0.08), 0 2px 16px -4px oklch(0 0 0 / 0.5);
 }
@@ -239,19 +237,16 @@
 
 html[data-backdrop] {
 	--shell-glass: color-mix(in oklch, var(--background) 72%, transparent);
-	--shell-glass-blur: none;
 }
 
 html.dark[data-backdrop] {
 	--shell-glass: rgb(17 17 17 / 0.7);
-	--shell-glass-blur: none;
 	--shell-glass-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 48px -12px #000;
 	--table-head: #1b1b1b;
 }
 
 html.dark[data-backdrop] [data-slot='sidebar-inner'].shell-glass {
 	--shell-glass: rgb(22 22 22 / 0.7);
-	--shell-glass-blur: none;
 }
 
 html.no-blur[data-backdrop] {
@@ -671,8 +666,6 @@ html.reduce-effects *::after {
 	.shell-glass {
 		background-color: var(--shell-glass);
 		box-shadow: var(--shell-glass-shadow);
-		-webkit-backdrop-filter: var(--shell-glass-blur);
-		backdrop-filter: var(--shell-glass-blur);
 	}
 
 	.bubble-shadow-lg {
