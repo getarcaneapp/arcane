@@ -24,10 +24,11 @@ import (
 const (
 	diagnosticsStreamInterval = 2 * time.Second
 	// actorDiagnosticsStreamInterval is slower because each push queries every environment.
-	actorDiagnosticsStreamInterval = 10 * time.Second
-	diagnosticsReadLimit           = 512
-	diagnosticsPingWait            = 10 * time.Second
-	diagnosticsPingPeriod          = 54 * time.Second
+	actorDiagnosticsStreamInterval    = 10 * time.Second
+	databaseDiagnosticsStreamInterval = 10 * time.Second
+	diagnosticsReadLimit              = 512
+	diagnosticsPingWait               = 10 * time.Second
+	diagnosticsPingPeriod             = 54 * time.Second
 )
 
 var defaultLogBroadcaster = logs.New(logs.Config{Capacity: 1000})
@@ -63,6 +64,12 @@ func (h *WebSocketHandler) diagnosticsRoutes() []middleware.EchoRoute {
 		},
 		{
 			Method:     http.MethodGet,
+			Path:       "/diagnostics/database/stream",
+			Permission: authz.PermDiagnosticsRead,
+			Handler:    h.DatabaseDiagnosticsStream,
+		},
+		{
+			Method:     http.MethodGet,
 			Path:       "/diagnostics/logs/stream",
 			Permission: authz.PermDiagnosticsRead,
 			Handler:    h.ServerLogsStream,
@@ -94,6 +101,16 @@ func (h *WebSocketHandler) DiagnosticsStream(c *echo.Context) error {
 func (h *WebSocketHandler) ActorDiagnosticsStream(c *echo.Context) error {
 	return h.streamSnapshots(c, actorDiagnosticsStreamInterval, func(ctx context.Context) any {
 		return h.diagnosticsService.CollectAllActors(ctx)
+	}, nil)
+}
+
+func (h *WebSocketHandler) DatabaseDiagnosticsStream(c *echo.Context) error {
+	return h.streamSnapshots(c, databaseDiagnosticsStreamInterval, func(ctx context.Context) any {
+		d, err := h.diagnosticsService.CollectDatabase(ctx)
+		if err != nil {
+			d.Error = err.Error()
+		}
+		return d
 	}, nil)
 }
 

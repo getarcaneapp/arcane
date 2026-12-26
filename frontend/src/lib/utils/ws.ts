@@ -4,6 +4,7 @@ import type { ContainerResourceSampleBatch, ContainerStats } from '#lib/types/co
 import type {
 	SystemStats,
 	ActorDiagnostics,
+	DatabaseDiagnostics,
 	Diagnostics,
 	DiagnosticsCommand,
 	DiagnosticsMessage,
@@ -399,6 +400,16 @@ export function createActorDiagnosticsWebSocket(opts: {
 	maxBackoff?: number;
 }) {
 	return createDiagnosticsStreamWebSocket('/api/diagnostics/actors/stream', opts);
+}
+
+export function createDatabaseDiagnosticsWebSocket(opts: {
+	onMessage: (data: DatabaseDiagnostics) => void;
+	onOpen?: () => void;
+	onClose?: () => void;
+	onError?: (err: Event | Error) => void;
+	maxBackoff?: number;
+}) {
+	return createDiagnosticsStreamWebSocket('/api/diagnostics/database/stream', opts);
 }
 
 export function createBackendLogsWebSocket(opts: {

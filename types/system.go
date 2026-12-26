@@ -53,6 +53,46 @@ type (
 		Line     int    `json:"line"`
 	}
 
+	DatabaseDiagnostics struct {
+		Provider             string         `json:"provider"`
+		Version              string         `json:"version"`
+		Error                string         `json:"error,omitempty"`
+		Databases            []DatabaseInfo `json:"databases"`
+		Pools                []DatabasePool `json:"pools"`
+		SchemaVersion        int64          `json:"schemaVersion"`
+		CacheHitRatio        float64        `json:"cacheHitRatio"`
+		ServerConnections    int            `json:"serverConnections"`
+		MaxServerConnections int            `json:"maxServerConnections"`
+	}
+
+	DatabaseInfo struct {
+		Name        string          `json:"name"`
+		JournalMode string          `json:"journalMode,omitempty"`
+		Tables      []DatabaseTable `json:"tables"`
+		SizeBytes   int64           `json:"sizeBytes"`
+		FreeBytes   int64           `json:"freeBytes"`
+		WALBytes    int64           `json:"walBytes"`
+	}
+
+	DatabaseTable struct {
+		Name       string `json:"name"`
+		Rows       int64  `json:"rows"`
+		DataBytes  int64  `json:"dataBytes"`
+		IndexBytes int64  `json:"indexBytes"`
+		Indexes    int    `json:"indexes"`
+		DeadRows   int64  `json:"deadRows"`
+	}
+
+	DatabasePool struct {
+		Name           string `json:"name"`
+		MaxOpen        int    `json:"maxOpen"`
+		Open           int    `json:"open"`
+		InUse          int    `json:"inUse"`
+		Idle           int    `json:"idle"`
+		WaitCount      int64  `json:"waitCount"`
+		WaitDurationNs int64  `json:"waitDurationNs"`
+	}
+
 	MemoryInfo struct {
 		Alloc         uint64  `json:"alloc"`
 		TotalAlloc    uint64  `json:"totalAlloc"`

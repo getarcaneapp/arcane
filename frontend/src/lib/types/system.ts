@@ -168,6 +168,46 @@ export interface GoroutineProfile {
 	capturedAt: string;
 }
 
+export interface DatabaseTable {
+	name: string;
+	rows: number;
+	dataBytes: number;
+	indexBytes: number;
+	indexes: number;
+	deadRows: number;
+}
+
+export interface DatabaseInfo {
+	name: string;
+	journalMode?: string;
+	tables: DatabaseTable[];
+	sizeBytes: number;
+	freeBytes: number;
+	walBytes: number;
+}
+
+export interface DatabasePool {
+	name: 'read' | 'write' | 'shared';
+	maxOpen: number;
+	open: number;
+	inUse: number;
+	idle: number;
+	waitCount: number;
+	waitDurationNs: number;
+}
+
+export interface DatabaseDiagnostics {
+	error?: string;
+	provider: 'sqlite' | 'postgres';
+	version: string;
+	databases: DatabaseInfo[];
+	pools: DatabasePool[];
+	schemaVersion: number;
+	cacheHitRatio: number;
+	serverConnections: number;
+	maxServerConnections: number;
+}
+
 export type PprofProfile =
 	| 'heap'
 	| 'goroutine'
