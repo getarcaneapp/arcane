@@ -1,14 +1,13 @@
 name: Build Next Versions of Arcane and CLI
 
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 concurrency:
   group: build-next-images
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -22,6 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.next-version.outputs.version }}
       previous-tag: ${{ steps.next-version.outputs.previous_tag }}
+      published-commit: ${{ steps.published.outputs.commit }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,12 +30,23 @@ jobs:
           github-server-url: https://g7r5wqb57k.code.depot.dev
           token: ${{ env.DEPOT_TOKEN }}
 
+      - name: Setup ORAS
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          version: 1.5.0
+
+      # Quay only gets images after the whole build succeeds; GHCR is tagged partway through it.
+      - name: Read the published commit
+        id: published
+        run: echo "commit=$(oras manifest fetch-config --platform linux/amd64 quay.io/getarcaneapp/agent:next | jq -r '.config.Labels["org.opencontainers.image.revision"]')" >> "$GITHUB_OUTPUT"
+
       - name: Compute next image version
         id: next-version
         run: just release version github-output
 
   build-next-images:
     needs: next-version
+    if: github.event_name != 'schedule' || needs.next-version.outputs.published-commit != github.sha
     outputs:
       manager-digest: ${{ steps.digests.outputs.manager }}
       agent-digest: ${{ steps.digests.outputs.agent }}
