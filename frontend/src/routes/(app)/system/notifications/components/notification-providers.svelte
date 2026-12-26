@@ -44,9 +44,7 @@
 	let pendingTestAction: (() => Promise<void>) | null = $state(null);
 	let providerTab = $state('general');
 
-	type ProviderFormRef = { isValid: () => boolean };
-
-	const providerFormRefs = $state<Partial<Record<NotificationProviderKey, ProviderFormRef>>>({});
+	const providerFormRefs = $state<Partial<Record<NotificationProviderKey, BuiltInProviderForm>>>({});
 	let savedSettings = $state.raw<NotificationSettingsByProvider>(createNotificationSettingsByProvider());
 	let providerValues = $state<NotificationProviderFormState>(createNotificationProviderFormState());
 	let providerBaselines = $state.raw<NotificationProviderFormState>(createNotificationProviderFormState());
@@ -101,7 +99,7 @@
 	});
 
 	async function onSubmit() {
-		const invalid = changedProviders.find((provider) => providerFormRefs[provider]?.isValid() === false);
+		const invalid = changedProviders.find((provider) => !providerFormRefs[provider]?.validate());
 		if (invalid) {
 			providerTab = invalid;
 			toast.error(m.common_form_errors());
@@ -111,7 +109,10 @@
 		isLoading = true;
 		const errors: string[] = [];
 		for (const provider of changedProviders) {
-			const settings = notificationProviderFormValuesToSettings(provider, providerValues[provider]);
+			// Read again, so edits made while an earlier provider was saving are sent too.
+			const values = providerFormRefs[provider]?.validate();
+			if (!values) continue;
+			const settings = notificationProviderFormValuesToSettings(provider, values);
 			const result = await tryCatch(notificationService.updateSettings(settings));
 			if (result.error !== null) {
 				errors.push(

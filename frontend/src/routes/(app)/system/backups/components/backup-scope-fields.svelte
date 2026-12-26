@@ -47,6 +47,7 @@
 		ignoreAnonymous = false,
 		options,
 		loading = false,
+		error,
 		onChange
 	}: {
 		idPrefix: string;
@@ -56,6 +57,7 @@
 		ignoreAnonymous?: boolean;
 		options: SystemBackupOption[] | SystemVolumeBackupOption[] | GlobalProjectBackupOption[];
 		loading?: boolean;
+		error?: string;
 		onChange: (values: {
 			selectionMode?: SystemVolumeSelectionMode;
 			selected?: string[];
@@ -213,8 +215,8 @@
 </script>
 
 <SettingsSection class="pt-2">
-	<SettingsRow for={`${idPrefix}-selection-mode`} label={text.mode} description={text.modeDescription}>
-		{#snippet children({ describedBy })}
+	<SettingsRow for={`${idPrefix}-selection-mode`} label={text.mode} description={text.modeDescription} {error}>
+		{#snippet children({ describedBy, errorId })}
 			<SelectWithLabel
 				id={`${idPrefix}-selection-mode`}
 				hideLabel
@@ -223,6 +225,7 @@
 				label={text.mode}
 				options={selectionOptions}
 				aria-describedby={describedBy}
+				aria-errormessage={errorId}
 			/>
 		{/snippet}
 	</SettingsRow>
