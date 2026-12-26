@@ -64,7 +64,7 @@
 {/snippet}
 
 {#snippet prefixSeparator()}
-	<span class="self-baseline text-sm text-muted-foreground/60">/</span>
+	<span class="text-sm text-muted-foreground/60">/</span>
 {/snippet}
 
 {#if variant === 'field'}
@@ -78,7 +78,7 @@
 	{/if}
 {:else if hasChoice}
 	<Label for="page-environment" class="sr-only">{m.resource_environment_cap()}</Label>
-	<div class={variant === 'prefix' ? 'flex shrink-0 items-center gap-1 pr-2' : 'flex shrink-0 items-center'}>
+	<div class={variant === 'prefix' ? 'flex shrink-0 items-center pr-3' : 'flex shrink-0 items-center'}>
 		<Select.Root type="single" bind:value={() => currentId, pick}>
 			<SelectPrimitive.Trigger id="page-environment">
 				{#snippet child({ props })}
@@ -131,10 +131,10 @@
 	</div>
 {:else if variant === 'prefix' && currentId}
 	<div
-		class="flex min-w-0 items-center gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0"
+		class="flex min-w-0 items-baseline gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0"
 		title={environmentName(currentId)}
 	>
-		<span class="inline-flex min-w-0 items-center gap-1.5 self-baseline">
+		<span class="inline-flex min-w-0 items-center gap-1.5">
 			{@render environmentGlyph(currentId)}
 			<span class="max-w-24 self-baseline truncate sm:max-w-48">{environmentName(currentId)}</span>
 		</span>

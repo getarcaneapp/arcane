@@ -609,10 +609,10 @@
 			class="size-5"
 			containerClass="size-9"
 		/>
-		<div class="flex min-w-0 items-center">
+		<div class="flex min-w-0 items-center @max-xl:contents">
 			<EnvironmentDestinationSelect value={currentEnvId} variant="prefix" readonly />
 			<h1
-				class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
+				class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
 				title={containerDisplayName}
 			>
 				{containerDisplayName}

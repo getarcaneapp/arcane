@@ -74,7 +74,7 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center gap-4 px-6">
+		<div class="mx-auto flex min-h-16 max-w-full items-center gap-x-4 gap-y-2 px-6 py-2 max-sm:flex-wrap">
 			<ArcaneButton
 				action="base"
 				tone="ghost"
@@ -84,7 +84,7 @@
 				customLabel={m.common_back()}
 			/>
 			<div class="hidden h-4 w-px bg-border sm:block"></div>
-			<div class="flex min-w-0 items-center">
+			<div class="flex min-w-0 items-center max-sm:flex-wrap">
 				<EnvironmentDestinationSelect value={data.envId} variant="prefix" readonly />
 				<h1 class="truncate text-sm font-semibold">{m.common_edit()} · {data.editConfig.name}</h1>
 			</div>

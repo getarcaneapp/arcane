@@ -262,12 +262,9 @@
 >
 	{#snippet headerInfo()}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-			<div class="flex min-h-9 min-w-0 items-center">
+			<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-				<h1
-					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
-					title={quadlet.name}
-				>
+				<h1 class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={quadlet.name}>
 					{quadlet.name}
 				</h1>
 			</div>
