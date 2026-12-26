@@ -138,7 +138,7 @@
 						onCheckedChange={(checked) => togglePreset(preset, checked === true)}
 					/>
 					<div class="flex flex-col gap-0.5">
-						<span class="text-sm leading-none font-medium">{presetLabel(preset)}</span>
+						<span class="text-sm leading-tight font-medium">{presetLabel(preset)}</span>
 						{#if preset.description}
 							<span class="text-xs text-muted-foreground">{presetDescription(preset)}</span>
 						{/if}
@@ -204,7 +204,7 @@
 										class="mt-0.5"
 									/>
 									<div class="flex flex-col gap-0.5">
-										<span class="text-sm leading-none font-medium">{action.label}</span>
+										<span class="text-sm leading-tight font-medium">{action.label}</span>
 										<code class="text-xs text-muted-foreground">{action.permission}</code>
 										{#if action.description}
 											<span class="text-xs text-muted-foreground">{action.description}</span>

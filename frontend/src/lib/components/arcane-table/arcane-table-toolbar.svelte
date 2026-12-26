@@ -224,9 +224,9 @@
 	</ArcaneTooltip.Root>
 {/snippet}
 
-<div class={cn('flex flex-wrap items-center gap-2 px-4 py-3 md:flex-nowrap', className)}>
-	<div class="order-1 flex min-w-0 flex-1 items-center gap-2 md:flex-wrap">
-		<InputGroup.Root class="min-w-0 flex-1 md:w-64 md:flex-none">
+<div class={cn('flex flex-wrap items-center gap-2 px-4 py-3', className)}>
+	<div class="order-1 flex flex-1 items-center gap-2 md:flex-auto md:flex-wrap">
+		<InputGroup.Root class="min-w-40 flex-1 md:w-64 md:flex-none">
 			<InputGroup.Addon>
 				<SearchIcon aria-hidden="true" />
 			</InputGroup.Addon>
@@ -242,7 +242,7 @@
 		</InputGroup.Root>
 
 		{#if hasFilterColumns}
-			<div class="hidden items-center gap-1.5 md:flex">
+			<div class="hidden md:contents">
 				{@render filterList()}
 			</div>
 
@@ -290,11 +290,11 @@
 		{/if}
 	</div>
 
-	<div class="contents md:order-2 md:ml-auto md:flex md:shrink-0 md:items-center md:gap-2">
+	<div class="contents md:order-2 md:ml-auto md:flex md:flex-wrap md:items-center md:justify-end md:gap-2">
 		<ArcaneTableBulkActions {selectedIds} {selectionDisabled} {bulkActions} />
 
 		{#if customToolbarActions}
-			<div class="order-4 flex w-full items-center justify-end md:order-none md:w-auto md:shrink-0">
+			<div class="order-4 flex w-full items-center justify-end md:order-none md:w-auto">
 				{@render customToolbarActions()}
 			</div>
 		{/if}
@@ -306,7 +306,7 @@
 		{/if}
 
 		{#if pagination}
-			<div class="order-5 flex w-full items-center justify-end md:order-none md:w-auto md:shrink-0">
+			<div class="order-5 flex grow items-center justify-end md:order-none md:grow-0">
 				{@render pagination()}
 			</div>
 		{/if}

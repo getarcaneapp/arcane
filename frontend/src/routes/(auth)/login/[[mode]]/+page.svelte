@@ -189,7 +189,7 @@
 							src={markUrl}
 							alt={m.layout_title()}
 						/>
-						<h1 class="text-2xl font-semibold tracking-tight">
+						<h1 class="text-2xl font-semibold">
 							{m.auth_signin_button()}
 						</h1>
 						<p class="mt-1.5 text-sm text-balance text-muted-foreground">

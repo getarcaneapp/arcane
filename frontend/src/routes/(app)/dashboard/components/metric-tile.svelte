@@ -37,7 +37,7 @@
 			<Icon class="size-3.5 text-muted-foreground" />
 			{title}
 		</p>
-		<p class="text-base font-semibold tracking-tight tabular-nums">{value}</p>
+		<p class="text-base font-semibold tabular-nums">{value}</p>
 	</div>
 	<p class={cn('mt-0.5 text-xs text-muted-foreground tabular-nums', labelClass)}>{label}</p>
 

@@ -15,7 +15,8 @@ const tokens = [
 	'button-shadow',
 	'font-sans',
 	'font-mono',
-	'font-code'
+	'font-code',
+	'interface-tracking'
 ];
 
 export function bootstrap(context: {

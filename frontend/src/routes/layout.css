@@ -130,6 +130,11 @@
 	--arcane-z-loading: 9999;
 
 	--safe-area-bottom: env(safe-area-inset-bottom);
+	--interface-tracking: 0.022rem;
+}
+
+:root[style*='--font-sans-user'] {
+	--interface-tracking: 0px;
 }
 
 .dark {
@@ -400,6 +405,7 @@ html.reduce-effects *::after {
 	--spacing-table-update: 8rem;
 	--spacing-table-security: 10rem;
 	--container-settings-description: 65ch;
+	--tracking-wide: calc(var(--interface-tracking) + 0.025em);
 	--tracking-ultrawide: 0.2em;
 	--blur-2xs: 2px;
 
@@ -535,6 +541,30 @@ html.reduce-effects *::after {
 	html {
 		@apply font-sans;
 		font-size: 15px;
+	}
+
+	html,
+	button,
+	input,
+	select,
+	textarea {
+		text-rendering: geometricPrecision;
+	}
+
+	html,
+	.font-sans {
+		letter-spacing: var(--interface-tracking);
+	}
+
+	code,
+	kbd,
+	pre,
+	samp,
+	.font-mono,
+	.font-code,
+	.cm-scroller,
+	.xterm {
+		letter-spacing: normal;
 	}
 
 	button {

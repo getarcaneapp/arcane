@@ -236,7 +236,7 @@
 
 <div class="space-y-6 pb-5 md:space-y-8 md:pb-5">
 	<header>
-		<h1 class="text-2xl font-semibold tracking-tight">{m.common_account()}</h1>
+		<h1 class="text-2xl font-semibold">{m.common_account()}</h1>
 		<p class="mt-1 text-sm text-muted-foreground">{m.account_subtitle()}</p>
 	</header>
 
@@ -248,7 +248,7 @@
 				<div class="space-y-10">
 					<section class="space-y-5">
 						<div>
-							<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.account_profile_title()}</h2>
+							<h2 class="text-base font-semibold sm:text-lg">{m.account_profile_title()}</h2>
 							<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.account_profile_description()}</p>
 						</div>
 						<ImageCropper.Root
@@ -261,7 +261,7 @@
 						>
 							<ImageCropper.Dialog>
 								<div class="space-y-1">
-									<h3 class="text-base font-semibold tracking-tight">{m.account_avatar_crop_title()}</h3>
+									<h3 class="text-base font-semibold">{m.account_avatar_crop_title()}</h3>
 									<p class="text-sm text-muted-foreground">{m.account_avatar_crop_description()}</p>
 								</div>
 								<div class="h-72 overflow-hidden rounded-lg border bg-muted/40">

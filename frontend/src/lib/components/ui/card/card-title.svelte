@@ -14,7 +14,7 @@
 <div
 	bind:this={ref}
 	data-slot="card-title"
-	class={cn('flex flex-row gap-2 text-2xl leading-none font-semibold', className)}
+	class={cn('flex flex-row gap-2 text-2xl leading-tight font-semibold', className)}
 	{...restProps}
 >
 	{@render children?.()}

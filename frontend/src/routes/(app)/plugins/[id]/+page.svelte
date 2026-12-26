@@ -13,7 +13,7 @@
 
 <div class="space-y-4">
 	<div class="flex items-center justify-between gap-3">
-		<h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
+		<h1 class="text-2xl font-semibold">{title}</h1>
 		<ArcaneButton action="base" icon={ArrowLeftIcon} customLabel={m.common_back()} href={resolve('/(app)/plugins')} />
 	</div>
 	{#each data.failures as failure (failure.environment.id)}

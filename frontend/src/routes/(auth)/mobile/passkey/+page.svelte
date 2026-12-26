@@ -157,7 +157,7 @@
 		{#if status === 'preparing'}
 			<div class="flex min-h-64 flex-col items-center justify-center text-center">
 				<Spinner tone="primary" class="size-10" />
-				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold tracking-tight">
+				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold">
 					{m.mobile_passkey_preparing_title()}
 				</h1>
 				<p class="mt-2 text-sm text-muted-foreground">{m.mobile_passkey_preparing_description()}</p>
@@ -169,7 +169,7 @@
 				>
 					<SuccessIcon class="size-7" />
 				</div>
-				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold tracking-tight">
+				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold">
 					{m.mobile_passkey_returning_title()}
 				</h1>
 				<p class="mt-2 text-sm text-muted-foreground">{m.mobile_passkey_returning_description()}</p>
@@ -177,7 +177,7 @@
 		{:else if status === 'error'}
 			<div class="space-y-5">
 				<div>
-					<h1 id="mobile-passkey-title" class="text-2xl font-semibold tracking-tight">
+					<h1 id="mobile-passkey-title" class="text-2xl font-semibold">
 						{m.mobile_passkey_error_title()}
 					</h1>
 					<p class="mt-2 text-sm text-muted-foreground">{m.mobile_passkey_error_description()}</p>
@@ -192,7 +192,7 @@
 			</div>
 		{:else}
 			<div>
-				<h1 id="mobile-passkey-title" class="text-3xl font-semibold tracking-tight text-balance">
+				<h1 id="mobile-passkey-title" class="text-3xl font-semibold text-balance">
 					{m.mobile_passkey_title()}
 				</h1>
 				<p class="mt-2 text-sm leading-relaxed text-muted-foreground">{m.mobile_passkey_description()}</p>

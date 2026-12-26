@@ -4,7 +4,7 @@
 	import { tv, cn } from '#lib/utils.js';
 
 	export const labelVariants = tv({
-		base: 'text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70',
+		base: 'text-sm leading-tight font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70',
 		variants: {
 			variant: {
 				default: '',
@@ -22,7 +22,7 @@
 				semibold: 'font-semibold'
 			},
 			leading: {
-				none: '',
+				tight: '',
 				snug: 'leading-5'
 			}
 		},
@@ -30,7 +30,7 @@
 			variant: 'default',
 			size: 'default',
 			weight: 'medium',
-			leading: 'none'
+			leading: 'tight'
 		}
 	});
 
@@ -49,7 +49,7 @@
 		variant = 'default',
 		size = 'default',
 		weight = 'medium',
-		leading = 'none',
+		leading = 'tight',
 		...restProps
 	}: LabelPrimitive.RootProps & {
 		variant?: LabelVariant;
