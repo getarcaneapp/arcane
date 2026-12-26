@@ -62,6 +62,7 @@ export { default as ContainersIcon } from 'virtual:icons/solar/box-bold';
 export { default as ImagesIcon } from 'virtual:icons/solar/three-squares-bold';
 export { default as NetworksIcon } from 'virtual:icons/solar/signal-linear';
 export { default as VolumesIcon } from 'virtual:icons/solar/ssd-round-bold';
+export { default as DatabaseIcon } from 'virtual:icons/solar/database-bold';
 export { default as EventsIcon } from 'virtual:icons/solar/clipboard-list-bold';
 export { default as ActivityIcon } from 'virtual:icons/solar/pulse-2-bold';
 export { default as AgentIcon } from 'virtual:icons/solar/cloud-bold';

@@ -19,6 +19,7 @@
 		MemoryStickIcon,
 		ClockIcon,
 		ConnectionIcon,
+		DatabaseIcon,
 		DownloadIcon,
 		EnvironmentsIcon,
 		ArrowDownIcon,
@@ -41,11 +42,12 @@
 	import { createDiagnosticsWebSocket, type DiagnosticsWebSocket } from '#lib/utils/ws.js';
 
 	import DiagnosticActorPanel from './components/diagnostic-actor-panel.svelte';
+	import DiagnosticDatabasePanel from './components/diagnostic-database-panel.svelte';
 	import DiagnosticGoroutinePanel from './components/diagnostic-goroutine-panel.svelte';
 	import DiagnosticLeakPanel from './components/diagnostic-leak-panel.svelte';
 	import DiagnosticLogPanel from './components/diagnostic-log-panel.svelte';
 
-	type DiagnosticsTab = 'overview' | 'connections' | 'actors' | 'goroutines' | 'logs' | 'profiling';
+	type DiagnosticsTab = 'overview' | 'connections' | 'actors' | 'database' | 'goroutines' | 'logs' | 'profiling';
 
 	let diag = $state.raw<Diagnostics | null>(null);
 	let paused = $state(false);
@@ -127,6 +129,7 @@
 					badge: totalConnections || undefined
 				},
 				{ value: 'actors', label: m.diagnostics_tab_actors(), icon: EnvironmentsIcon },
+				{ value: 'database', label: m.diagnostics_tab_database(), icon: DatabaseIcon },
 				{ value: 'goroutines', label: m.goroutines(), icon: LayersIcon },
 				{ value: 'logs', label: m.common_logs(), icon: ActivityIcon },
 				{
@@ -568,6 +571,12 @@
 
 				<Tabs.Content value="actors" class="mt-6">
 					<DiagnosticActorPanel />
+				</Tabs.Content>
+
+				<Tabs.Content value="database" class="mt-6">
+					{#if activeTab === 'database'}
+						<DiagnosticDatabasePanel {statusList} />
+					{/if}
 				</Tabs.Content>
 
 				<Tabs.Content value="goroutines" class="mt-6">
