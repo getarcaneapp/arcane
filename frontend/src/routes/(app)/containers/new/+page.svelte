@@ -46,7 +46,7 @@
 	}));
 
 	function handleSubmit() {
-		const values = form.validate();
+		const values = containerForm.validate();
 		if (!values) return;
 		createContainerMutation.mutate({
 			request: toCreateRequest(values, containerForm.rows),
@@ -81,6 +81,7 @@
 			{form}
 			{environmentId}
 			bind:rows={containerForm.rows}
+			rowErrors={containerForm.rowErrors}
 			submitting={createContainerMutation.isPending}
 			onSubmit={handleSubmit}
 		/>

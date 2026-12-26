@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
@@ -33,12 +33,18 @@
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import { LINUX_CAPABILITIES, containerFormSchema, type ContainerFormRows } from './container-form-state';
+	import {
+		LINUX_CAPABILITIES,
+		containerFormSchema,
+		type ContainerFormRows,
+		type ContainerRowErrors
+	} from './container-form-state';
 
 	let {
 		mode,
 		form,
 		rows = $bindable(),
+		rowErrors,
 		submitting = false,
 		cancelHref = resolve('/(app)/containers'),
 		environmentId,
@@ -49,6 +55,7 @@
 		environmentId: string;
 		form: ReturnType<typeof createForm<typeof containerFormSchema>>;
 		rows: ContainerFormRows;
+		rowErrors: ContainerRowErrors;
 		submitting?: boolean;
 		cancelHref?: string;
 		hostnamePlaceholder?: string;
@@ -115,12 +122,30 @@
 		imageSuggestions = [];
 	}
 
-	function handleSubmit() {
+	async function handleSubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		// A number input reports text such as "1e" as empty, so the schema can't reject it. The browser can.
+		const numberInputs = event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="number"]');
+		const unreadable = [...numberInputs].find((input) => input.validity.badInput);
+		if (unreadable) {
+			selectedTab = 'advanced';
+			await tick();
+			unreadable.reportValidity();
+			return;
+		}
+
 		onSubmit();
 		if (inputs.name.error || inputs.image.error) {
 			selectedTab = 'general';
-		} else if (inputs.hostname.error) {
+		} else if (rowErrors.env || rowErrors.labels) {
+			selectedTab = 'environment';
+		} else if (rowErrors.ports) {
+			selectedTab = 'ports';
+		} else if (rowErrors.volumes) {
+			selectedTab = 'volumes';
+		} else if (rowErrors.networks || inputs.hostname.error) {
 			selectedTab = 'networks';
+		} else if (Object.values(inputs).some((input) => input.error)) {
+			selectedTab = 'advanced';
 		}
 	}
 
@@ -162,6 +187,12 @@
 	</div>
 {/snippet}
 
+{#snippet rowsError(errors: string[] | undefined)}
+	{#if errors?.[0]}
+		<p class="text-xs font-medium text-destructive">{errors[0]}</p>
+	{/if}
+{/snippet}
+
 {#snippet groupTitle(title: string, description?: string)}
 	<div>
 		<h3 class="text-base font-semibold">{title}</h3>
@@ -171,7 +202,7 @@
 	</div>
 {/snippet}
 
-<form class="flex min-h-0 flex-col" onsubmit={preventDefault(handleSubmit)}>
+<form class="flex min-h-0 flex-col" onsubmit={preventDefault(handleSubmit)} novalidate>
 	<Tabs.Root value={selectedTab} class="flex min-h-0 flex-1 flex-col">
 		<TabBar items={tabItems} onValueChange={(value) => (selectedTab = value)} />
 
@@ -275,6 +306,7 @@
 					<div class="space-y-4">
 						{@render groupTitle(m.common_environment_variables())}
 						<KeyValueEditor bind:rows={rows.env} disabled={submitting} />
+						{@render rowsError(rowErrors.env)}
 					</div>
 					<div class="space-y-4">
 						{@render groupTitle(m.common_labels())}
@@ -284,6 +316,7 @@
 							keyPlaceholder="com.example.key"
 							valuePlaceholder="value"
 						/>
+						{@render rowsError(rowErrors.labels)}
 					</div>
 				</div>
 			</Tabs.Content>
@@ -292,6 +325,7 @@
 				<div class="space-y-4">
 					{@render groupTitle(m.common_port_mappings())}
 					<PortMappingEditor bind:rows={rows.ports} disabled={submitting} />
+					{@render rowsError(rowErrors.ports)}
 				</div>
 			</Tabs.Content>
 
@@ -299,6 +333,7 @@
 				<div class="space-y-4">
 					{@render groupTitle(m.resource_volumes_cap(), mode === 'edit' ? m.mount_options_note() : undefined)}
 					<VolumeMountEditor bind:rows={rows.volumes} volumes={volumeNames} disabled={submitting} />
+					{@render rowsError(rowErrors.volumes)}
 				</div>
 			</Tabs.Content>
 
@@ -306,6 +341,7 @@
 				<div class="space-y-4">
 					{@render groupTitle(m.resource_networks_cap(), m.aliases_note())}
 					<NetworkAttachmentEditor bind:rows={rows.networks} networks={networkNames} disabled={submitting} />
+					{@render rowsError(rowErrors.networks)}
 					<FormInput
 						label={m.hostname()}
 						type="text"
@@ -357,6 +393,7 @@
 								label={m.restart_policy_label()}
 								options={restartPolicies}
 								placeholder={m.container_select_restart_policy()}
+								error={inputs.restartPolicy.error}
 								disabled={submitting}
 							/>
 							{#if inputs.restartPolicy.value === 'on-failure'}
@@ -401,6 +438,7 @@
 								bind:value={inputs.healthMode.value}
 								label={m.common_mode()}
 								options={healthModes}
+								error={inputs.healthMode.error}
 								disabled={submitting}
 							/>
 							{#if inputs.healthMode.value === 'custom'}

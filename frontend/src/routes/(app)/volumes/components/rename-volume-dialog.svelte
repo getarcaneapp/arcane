@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { z } from 'zod/v4';
 
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
@@ -9,6 +10,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Volume } from '#lib/types/volume.js';
 	import { getManagedByLabel } from '#lib/utils/docker.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
 	let {
 		open = $bindable(false),
@@ -22,28 +24,25 @@
 		onSubmit: (newName: string) => void;
 	} = $props();
 
-	let newName = $state(untrack(() => volume?.name ?? ''));
-	let error = $state<string | null>(null);
+	const schema = z.object({
+		newName: z
+			.string()
+			.trim()
+			.min(1, m.volume_name_required())
+			.refine((name) => name !== volume?.name, m.volumes_rename_same_name())
+	});
+	const form = createForm(schema, { newName: untrack(() => volume?.name ?? '') });
 
 	const isManaged = $derived(Boolean(getManagedByLabel(volume?.labels)));
-	const normalizedName = $derived(newName.trim());
-	const canRename = $derived(Boolean(volume && normalizedName && normalizedName !== volume.name));
+	const canRename = $derived(volume !== null && schema.safeParse(form.data()).success);
 
 	function handleOpenChange(isOpen: boolean) {
-		if (!isOpen) error = null;
+		if (!isOpen) form.inputs.newName.error = null;
 	}
 
 	function submit() {
-		if (!normalizedName) {
-			error = m.volume_name_required();
-			return;
-		}
-		if (normalizedName === volume?.name) {
-			error = m.volumes_rename_same_name();
-			return;
-		}
-		error = null;
-		onSubmit(normalizedName);
+		const data = form.validate();
+		if (data) onSubmit(data.newName);
 	}
 </script>
 
@@ -54,19 +53,12 @@
 	description={m.volumes_rename_description()}
 	contentClass="sm:max-w-125"
 >
-	<form
-		id="rename-volume-form"
-		onsubmit={(event) => {
-			event.preventDefault();
-			submit();
-		}}
-		class="space-y-4 py-4"
-	>
+	<form id="rename-volume-form" onsubmit={preventDefault(submit)} class="space-y-4 py-4">
 		<TextInputWithLabel
 			id="rename-volume-name"
-			bind:value={newName}
+			bind:value={form.inputs.newName.value}
 			label={m.volumes_rename_new_name()}
-			{error}
+			error={form.inputs.newName.error}
 			disabled={isLoading}
 			autocomplete="off"
 		/>

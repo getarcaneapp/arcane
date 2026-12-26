@@ -2,6 +2,7 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -67,6 +68,7 @@
 	import { s3DestinationOptions as buildS3DestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -115,7 +117,10 @@
 	let editingBackupPolicyId = $state<string | undefined>();
 	let showS3DestinationDialog = $state(false);
 	let onDemandDestination: 's3' | 'local_s3' = 's3';
-	let onDemandS3DestinationId = $state('');
+	const s3BackupSchema = z.object({
+		s3DestinationId: z.string().min(1, m.volume_backup_s3_destination_required())
+	});
+	const s3BackupForm = createForm(s3BackupSchema, { s3DestinationId: '' });
 	const s3DestinationOptions = $derived(buildS3DestinationOptions(s3Destinations));
 
 	let requestOptions = $state.raw<SearchPaginationSortRequest>({
@@ -215,7 +220,7 @@
 			}
 			if (!active || environmentId !== currentEnvId || name !== volumeName) return false;
 			showS3DestinationDialog = false;
-			onDemandS3DestinationId = '';
+			s3BackupForm.reset();
 			creating = false;
 			let activityId: string | undefined = created.data.id;
 			if (tracksActivities) activityId = extractActivityId(created.data);
@@ -234,20 +239,14 @@
 
 	function openS3DestinationDialog(destination: 's3' | 'local_s3') {
 		onDemandDestination = destination;
-		onDemandS3DestinationId = s3Destinations.length === 1 ? (s3Destinations[0]?.id ?? '') : '';
+		s3BackupForm.reset({ s3DestinationId: s3Destinations.length === 1 ? (s3Destinations[0]?.id ?? '') : '' });
 		showS3DestinationDialog = true;
 	}
 
 	async function createS3Backup() {
-		if (!onDemandS3DestinationId) return;
-		const created = await handleCreate({
-			destination: onDemandDestination,
-			s3DestinationId: onDemandS3DestinationId
-		});
-		if (created) {
-			showS3DestinationDialog = false;
-			onDemandS3DestinationId = '';
-		}
+		const data = s3BackupForm.validate();
+		if (!data) return;
+		await handleCreate({ destination: onDemandDestination, s3DestinationId: data.s3DestinationId });
 	}
 
 	async function handleDelete(backup: VolumeBackupEntry) {
@@ -743,8 +742,8 @@
 	<div class="py-2">
 		<SelectWithLabel
 			id="on-demand-volume-backup-s3-destination"
-			value={onDemandS3DestinationId}
-			onValueChange={(value) => (onDemandS3DestinationId = value)}
+			bind:value={s3BackupForm.inputs.s3DestinationId.value}
+			error={s3BackupForm.inputs.s3DestinationId.error}
 			label={m.volume_backup_s3_destination_label()}
 			description={m.volume_backup_s3_destination_description()}
 			options={s3DestinationOptions}
@@ -760,7 +759,9 @@
 			customLabel={m.volumes_backup_create()}
 			onclick={createS3Backup}
 			loading={creating}
-			disabled={creating || backupActivity.activeIds.length > 0 || !onDemandS3DestinationId}
+			disabled={
+				creating || backupActivity.activeIds.length > 0 || !s3BackupSchema.safeParse(s3BackupForm.data()).success
+			}
 		/>
 	{/snippet}
 </ResponsiveDialog>

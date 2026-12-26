@@ -55,7 +55,7 @@
 	}));
 
 	function handleSubmit() {
-		const values = form.validate();
+		const values = containerForm.validate();
 		if (!values) return;
 		const request = toEditRequest(values, containerForm.rows, data.editConfig);
 		openConfirmDialog({
@@ -99,6 +99,7 @@
 			mode="edit"
 			{form}
 			bind:rows={containerForm.rows}
+			rowErrors={containerForm.rowErrors}
 			cancelHref={environmentHref(`/containers/${data.containerId}`, data.envId)}
 			environmentId={data.envId}
 			hostnamePlaceholder={data.editConfig.id.slice(0, 12)}

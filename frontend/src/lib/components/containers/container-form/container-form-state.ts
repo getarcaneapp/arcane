@@ -17,6 +17,7 @@ import type {
 } from '#lib/types/container.js';
 import type { ContainerCreate } from '#lib/types/ui/container.js';
 import type { FormInputs } from '#lib/types/ui/form.js';
+import { portText } from '#lib/utils/port-schema.js';
 
 export const LINUX_CAPABILITIES = [
 	'AUDIT_CONTROL',
@@ -62,32 +63,64 @@ export const LINUX_CAPABILITIES = [
 	'WAKE_ALARM'
 ] as const;
 
-export const containerFormSchema = z.object({
-	name: z.string().min(1, m.container_name_required()),
-	image: z.string().min(1, m.image_is_required()),
-	command: z.string().optional().default(''),
-	entrypoint: z.string().optional().default(''),
-	workingDir: z.string().optional().default(''),
-	user: z.string().optional().default(''),
-	hostname: z.string().optional().default(''),
-	restartPolicy: z.string().default('no'),
-	restartMaxRetries: z.coerce.number().min(0).default(0),
-	memoryMb: z.coerce.number().min(0).default(0),
-	memorySwapMb: z.coerce.number().default(0),
-	cpus: z.coerce.number().min(0).default(0),
-	cpuShares: z.coerce.number().min(0).default(0),
-	openStdin: z.boolean().default(false),
-	tty: z.boolean().default(false),
-	privileged: z.boolean().default(false),
-	readonlyRootfs: z.boolean().default(false),
-	autoRemove: z.boolean().default(false),
-	healthMode: z.enum(['inherit', 'custom', 'disable']).default('inherit'),
-	healthTest: z.string().optional().default(''),
-	healthInterval: z.coerce.number().min(0).default(0),
-	healthTimeout: z.coerce.number().min(0).default(0),
-	healthStartPeriod: z.coerce.number().min(0).default(0),
-	healthRetries: z.coerce.number().min(0).default(0)
-});
+const wholeNumber = z.int().min(0);
+const HEALTH_NUMBER_FIELDS = ['healthInterval', 'healthTimeout', 'healthStartPeriod', 'healthRetries'] as const;
+
+// A cleared number input holds null. In these fields 0 already means "no limit" or "use Docker's default".
+function emptyAsZero(schema: z.ZodType<number>) {
+	return schema.nullable().transform((value) => value ?? 0);
+}
+
+export const containerFormSchema = z
+	.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.container_name_required() }),
+		image: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.image_is_required() }),
+		command: z.string().trim(),
+		entrypoint: z.string().trim(),
+		workingDir: z.string().trim(),
+		user: z.string().trim(),
+		hostname: z.string().trim(),
+		restartPolicy: z.enum(['no', 'always', 'unless-stopped', 'on-failure']),
+		// Docker reads 0 as unlimited retries, so an empty field stays undefined and is rejected below.
+		restartMaxRetries: z
+			.number()
+			.nullable()
+			.transform((value) => value ?? undefined),
+		memoryMb: emptyAsZero(z.number().min(0, { error: () => m.podman_pod_invalid_number() })),
+		// No lower bound: the request builders send a negative value as "no limit".
+		memorySwapMb: emptyAsZero(z.number()),
+		cpus: emptyAsZero(z.number().min(0, { error: () => m.podman_pod_invalid_number() })),
+		cpuShares: emptyAsZero(
+			z.int({ error: () => m.non_negative_integer() }).min(0, { error: () => m.non_negative_integer() })
+		),
+		openStdin: z.boolean(),
+		tty: z.boolean(),
+		privileged: z.boolean(),
+		readonlyRootfs: z.boolean(),
+		autoRemove: z.boolean(),
+		healthMode: z.enum(['inherit', 'custom', 'disable']),
+		healthTest: z.string().trim(),
+		healthInterval: emptyAsZero(z.number()),
+		healthTimeout: emptyAsZero(z.number()),
+		healthStartPeriod: emptyAsZero(z.number()),
+		healthRetries: emptyAsZero(z.number())
+	})
+	.superRefine((values, ctx) => {
+		const visibleFields = [
+			...(values.restartPolicy === 'on-failure' ? (['restartMaxRetries'] as const) : []),
+			...(values.healthMode === 'custom' ? HEALTH_NUMBER_FIELDS : [])
+		];
+		for (const field of visibleFields) {
+			if (wholeNumber.safeParse(values[field]).success) continue;
+			ctx.addIssue({ code: 'custom', path: [field], message: m.non_negative_integer() });
+		}
+	});
 
 export type ContainerFormSchema = typeof containerFormSchema;
 export type ContainerFormValues = z.infer<ContainerFormSchema>;
@@ -101,6 +134,68 @@ export type ContainerFormRows = {
 	capAdd: string[];
 	capDrop: string[];
 };
+
+const rowText = z.string().trim();
+const incompleteRow = { error: () => m.incomplete_rows() };
+const keyValueRow = z.object({ key: rowText, value: rowText }).refine((row) => row.key || !row.value, incompleteRow);
+
+// Docker also takes a host port range such as 8000-8010 and publishes on a free port from it.
+function isHostPort(value: string): boolean {
+	const [first = '', last, ...rest] = value.split('-');
+	if (last === undefined) return portText(0).safeParse(value).success;
+	const isPort = (port: string) => port !== '' && portText(1).safeParse(port).success;
+	return rest.length === 0 && isPort(first) && isPort(last) && Number(first) <= Number(last);
+}
+
+const containerRowsSchema = z.object({
+	env: z.array(keyValueRow),
+	labels: z.array(keyValueRow),
+	ports: z.array(
+		z
+			.object({
+				hostIp: rowText.pipe(z.union([z.literal(''), z.ipv4(), z.ipv6()], { error: () => m.invalid_ip_address() })),
+				hostPort: rowText.refine(isHostPort, { error: () => m.whole_number_range({ min: 0, max: 65535 }) }),
+				containerPort: portText(1)
+			})
+			.refine((row) => row.containerPort || !(row.hostIp || row.hostPort), incompleteRow)
+	),
+	volumes: z.array(
+		z.object({ kind: z.enum(['bind', 'volume', 'mount']), source: rowText, target: rowText }).refine((row) => {
+			// Mount rows only come from Docker, and their paths can't be edited here.
+			if (row.kind === 'mount') return true;
+			if (!row.target) return !row.source;
+			return row.source || row.kind === 'volume';
+		}, incompleteRow)
+	),
+	networks: z.array(
+		z
+			.object({
+				network: rowText,
+				aliases: rowText,
+				ipv4Address: rowText.pipe(z.union([z.literal(''), z.ipv4({ error: () => m.invalid_ipv4_address() })]))
+			})
+			.refine((row) => row.network || !(row.aliases || row.ipv4Address), incompleteRow)
+	)
+});
+
+export type ContainerRowErrors = Partial<Record<keyof z.infer<typeof containerRowsSchema>, string[]>>;
+
+// Rows still as they were loaded are skipped, so a container Docker already runs can always be saved.
+export function containerRowErrors(rows: ContainerFormRows, loaded: ContainerFormRows): ContainerRowErrors {
+	function edited<T>(current: T[], original: T[]): T[] {
+		const known = new Set(original.map((row) => JSON.stringify(row)));
+		return current.filter((row) => !known.has(JSON.stringify(row)));
+	}
+
+	const { error } = containerRowsSchema.safeParse({
+		env: edited(rows.env, loaded.env),
+		labels: edited(rows.labels, loaded.labels),
+		ports: edited(rows.ports, loaded.ports),
+		volumes: edited(rows.volumes, loaded.volumes),
+		networks: edited(rows.networks, loaded.networks)
+	});
+	return error ? z.flattenError(error).fieldErrors : {};
+}
 
 function splitShellWords(input: string): string[] {
 	const words: string[] = [];
@@ -193,6 +288,7 @@ export function formValuesFromEditConfig(cfg: ContainerEditConfig): ContainerFor
 
 export function parseBindString(bind: string): VolumeMountRow {
 	const parts = bind.split(':');
+	if (parts.length === 1) return { kind: 'volume', source: '', target: bind, readOnly: false };
 	const source = parts[0] ?? '';
 	const target = parts[1] ?? '';
 	const optionTokens = (parts[2] ?? '').split(',').filter(Boolean);
@@ -322,7 +418,7 @@ export function buildBinds(rows: ContainerFormRows): string[] {
 }
 
 function buildMounts(rows: ContainerFormRows): ContainerMountCreate[] {
-	return rows.volumes
+	const mounts = rows.volumes
 		.filter((row) => row.kind === 'mount')
 		.map((row) => ({
 			type: row.mountType ?? 'volume',
@@ -330,6 +426,11 @@ function buildMounts(rows: ContainerFormRows): ContainerMountCreate[] {
 			target: row.target,
 			readOnly: row.readOnly
 		}));
+	// A volume without a source is an anonymous volume. Docker Desktop refuses those as binds.
+	const anonymousVolumes = rows.volumes
+		.filter((row) => row.kind === 'volume' && !row.source.trim() && row.target.trim())
+		.map((row) => ({ type: 'volume', source: '', target: row.target.trim(), readOnly: row.readOnly }));
+	return [...mounts, ...anonymousVolumes];
 }
 
 function buildEndpoints(rows: ContainerFormRows): Record<string, ContainerEndpointSettingsCreate> {
@@ -350,7 +451,7 @@ function buildEndpoints(rows: ContainerFormRows): Record<string, ContainerEndpoi
 
 function buildRestartPolicy(values: ContainerFormValues) {
 	return {
-		name: values.restartPolicy as 'no' | 'always' | 'on-failure' | 'unless-stopped',
+		name: values.restartPolicy,
 		maximumRetryCount: values.restartPolicy === 'on-failure' ? values.restartMaxRetries : undefined
 	};
 }
@@ -360,10 +461,12 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 	const labels = buildLabels(rows);
 	const portBindings = buildPortBindings(rows);
 	const binds = buildBinds(rows);
+	const mounts = buildMounts(rows);
 	const endpoints = buildEndpoints(rows);
 
 	const hostConfig: ContainerHostConfigCreate = {
 		binds: binds.length > 0 ? binds : undefined,
+		mounts: mounts.length > 0 ? mounts : undefined,
 		portBindings: Object.keys(portBindings).length > 0 ? portBindings : undefined,
 		restartPolicy: values.restartPolicy !== 'no' ? buildRestartPolicy(values) : undefined,
 		privileged: values.privileged || undefined,
@@ -378,15 +481,15 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 	};
 
 	return {
-		name: values.name.trim(),
-		image: values.image.trim(),
-		cmd: values.command.trim() ? splitShellWords(values.command.trim()) : undefined,
+		name: values.name,
+		image: values.image,
+		cmd: values.command ? splitShellWords(values.command) : undefined,
 		openStdin: values.openStdin,
 		tty: values.tty,
-		entrypoint: values.entrypoint.trim() ? splitShellWords(values.entrypoint.trim()) : undefined,
-		workingDir: values.workingDir.trim() || undefined,
-		user: values.user.trim() || undefined,
-		hostname: values.hostname.trim() || undefined,
+		entrypoint: values.entrypoint ? splitShellWords(values.entrypoint) : undefined,
+		workingDir: values.workingDir || undefined,
+		user: values.user || undefined,
+		hostname: values.hostname || undefined,
 		env: env.length > 0 ? env : undefined,
 		labels: Object.keys(labels).length > 0 ? labels : undefined,
 		healthcheck: buildHealthcheck(values),
@@ -426,19 +529,14 @@ export function toEditRequest(
 	};
 
 	return {
-		name: values.name.trim(),
-		image: values.image.trim(),
-		workingDir: values.workingDir.trim(),
-		user: values.user.trim(),
-		hostname: values.hostname.trim(),
-		command:
-			values.command.trim() === initial.command.trim()
-				? (current.command ?? [])
-				: splitShellWords(values.command.trim()),
+		name: values.name,
+		image: values.image,
+		workingDir: values.workingDir,
+		user: values.user,
+		hostname: values.hostname,
+		command: values.command === initial.command.trim() ? (current.command ?? []) : splitShellWords(values.command),
 		entrypoint:
-			values.entrypoint.trim() === initial.entrypoint.trim()
-				? (current.entrypoint ?? [])
-				: splitShellWords(values.entrypoint.trim()),
+			values.entrypoint === initial.entrypoint.trim() ? (current.entrypoint ?? []) : splitShellWords(values.entrypoint),
 		environment: buildEnv(rows),
 		labels: buildLabels(rows),
 		healthcheck: healthcheckUnchanged ? undefined : healthcheck,

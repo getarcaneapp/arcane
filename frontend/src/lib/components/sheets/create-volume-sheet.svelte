@@ -37,15 +37,15 @@
 	];
 
 	const formSchema = z.object({
-		volumeName: z.string().min(1, m.volume_name_required()),
+		volumeName: z.string().trim().min(1, m.volume_name_required()),
 		volumeDriver: z.string().min(1, m.common_driver_required()),
-		volumeOptText: z.string().optional().default(''),
-		volumeLabels: z.string().optional().default('')
+		volumeOptText: z.string(),
+		volumeLabels: z.string()
 	});
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, {
+		return createForm(formSchema, {
 			volumeName: '',
 			volumeDriver: 'local',
 			volumeOptText: '',
@@ -57,11 +57,11 @@
 		const data = form.validate();
 		if (!data) return;
 
-		const options = parseKeyValuePairs(data.volumeOptText || '');
-		const labels = parseKeyValuePairs(data.volumeLabels || '');
+		const options = parseKeyValuePairs(data.volumeOptText);
+		const labels = parseKeyValuePairs(data.volumeLabels);
 
 		const volumeOptions: VolumeCreate = {
-			name: data.volumeName.trim(),
+			name: data.volumeName,
 			driver: data.volumeDriver,
 			options: Object.keys(options).length ? options : undefined,
 			labels: Object.keys(labels).length ? labels : undefined
@@ -101,6 +101,7 @@
 			description={m.volume_driver_description()}
 			options={drivers}
 			placeholder={m.select_a_driver_placeholder()}
+			error={form.inputs.volumeDriver.error}
 		/>
 
 		<Accordion.Root type="single" class="w-full">

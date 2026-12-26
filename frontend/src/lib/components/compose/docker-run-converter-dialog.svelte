@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -10,6 +11,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { systemService } from '#lib/services/system-service.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	type ConvertedDockerRun = {
@@ -30,29 +32,31 @@
 		onConverted: (data: ConvertedDockerRun) => void;
 	} = $props();
 
-	let dockerRunCommand = $state('');
+	const schema = z.object({
+		dockerRunCommand: z.string().trim().min(1, m.compose_enter_docker_run_command())
+	});
+	const form = createForm(schema, { dockerRunCommand: '' });
+	const canConvert = $derived(schema.safeParse(form.data()).success);
 	const exampleCommands = [m.compose_example_command_1(), m.compose_example_command_2(), m.compose_example_command_3()];
 
 	function useExample(command: string) {
-		dockerRunCommand = command;
+		form.setValue('dockerRunCommand', command);
 	}
 
 	async function handleConvertDockerRun() {
-		if (!dockerRunCommand.trim()) {
-			toast.error(m.compose_enter_docker_run_command());
-			return;
-		}
+		const data = form.validate();
+		if (!data) return;
 
 		converting = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(systemService.convert(dockerRunCommand, environmentId)),
+			result: await tryCatch(systemService.convert(data.dockerRunCommand, environmentId)),
 			message: m.compose_convert_failed(),
 			setLoadingState: (value) => (converting = value),
-			onSuccess: async (data) => {
-				onConverted(data);
+			onSuccess: async (converted) => {
+				onConverted(converted);
 				await tick();
 				toast.success(m.compose_convert_success());
-				dockerRunCommand = '';
+				form.reset();
 				open = false;
 			}
 		});
@@ -70,12 +74,16 @@
 			<Label for="dockerRunCommand">{m.docker_run_command()}</Label>
 			<Textarea
 				id="dockerRunCommand"
-				bind:value={dockerRunCommand}
+				bind:value={form.inputs.dockerRunCommand.value}
+				aria-invalid={!!form.inputs.dockerRunCommand.error}
 				placeholder={m.compose_docker_run_placeholder()}
 				rows={3}
 				disabled={converting}
 				mono
 			/>
+			{#if form.inputs.dockerRunCommand.error}
+				<p class="text-xs text-destructive">{form.inputs.dockerRunCommand.error}</p>
+			{/if}
 		</div>
 
 		<div class="space-y-2">
@@ -99,7 +107,7 @@
 		<ArcaneButton action="cancel" onclick={() => (open = false)} disabled={converting} />
 		<ArcaneButton
 			action="create"
-			disabled={!dockerRunCommand.trim() || converting}
+			disabled={!canConvert || converting}
 			onclick={handleConvertDockerRun}
 			loading={converting}
 			customLabel={m.compose_convert_action()}
