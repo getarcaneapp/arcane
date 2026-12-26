@@ -4105,8 +4105,8 @@ func (s *ProjectService) RecordAppliedSyncEnv(ctx context.Context, gitOpsSync *G
 	return nil
 }
 
-func (s *ProjectService) ApplyGitSyncEnvToDirectory(ctx context.Context, projectPath, projectsDirectory string, gitEnvContent *string) (before, after string, err error) {
-	return projectsync.ApplyGitSyncEnv(ctx, projectPath, projectsDirectory, gitEnvContent)
+func (s *ProjectService) ApplyGitSyncEnvToDirectory(ctx context.Context, projectPath, projectsDirectory string, gitEnvContent *string, keepLocal bool) (before, after string, err error) {
+	return projectsync.ApplyGitSyncEnv(ctx, projectPath, projectsDirectory, gitEnvContent, keepLocal)
 }
 
 func (s *ProjectService) reconcileComposeTagsForProject(ctx context.Context, projectModel *Project, identity types.ComposeIdentity, env *projectMetadataEnv) error {
@@ -4516,7 +4516,7 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	beforePath, beforeResolveErr := s.identifyProjectComposeFile(ctx, proj, s.newProjectMetadataEnv(ctx, nil))
 	beforeCompose, beforeEnv, beforeOverride, beforeErr := projectContent(ctx, proj.Path, beforePath, beforeResolveErr)
 
-	envUpdate, err := projectsync.PrepareGitSyncEnvUpdate(ctx, proj.Path, gitEnvContent)
+	envUpdate, err := projectsync.PrepareGitSyncEnvUpdate(ctx, proj.Path, gitEnvContent, false)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to resolve git env state: %w", err)
 	}

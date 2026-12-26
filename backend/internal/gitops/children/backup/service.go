@@ -99,11 +99,13 @@ type (
 	}
 
 	PullPlan struct {
-		Baseline map[string]string
-		Expected map[string]string
-		Checkout *git.WriteCheckout
-		Files    []projects.SyncFile
-		Removed  []string
+		Baseline   map[string]string
+		Expected   map[string]string
+		Checkout   *git.WriteCheckout
+		Env        *string
+		Files      []projects.SyncFile
+		Removed    []string
+		EnvChanged bool
 	}
 
 	pullMerge struct {
@@ -498,6 +500,18 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (plan *PullPlan, er
 			fmt.Errorf("%d file(s) changed in both Arcane and the repository since the last sync: %s", len(conflicts), changedPathList(conflicts)),
 			true,
 		)
+	}
+	envPath := path.Join(req.Sync.BackupDirectory, projects.EffectiveEnvFileName)
+	if s.repoService.FileExists(ctx, checkout.RepoPath, envPath) {
+		content, readErr := s.repoService.ReadFile(ctx, checkout.RepoPath, envPath)
+		if readErr != nil {
+			return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureRepository, "Failed to read remote backup", readErr, false)
+		}
+		state, stateErr := projects.ReadProjectEnvState(ctx, project.Path)
+		if stateErr != nil {
+			return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureUnreadableFiles, "Failed to inspect project files", stateErr, false)
+		}
+		plan.Env, plan.EnvChanged = &content, content != state.GitContent
 	}
 	return plan, nil
 }
