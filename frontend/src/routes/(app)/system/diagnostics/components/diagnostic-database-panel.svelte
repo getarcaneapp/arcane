@@ -13,7 +13,8 @@
 	let { statusList }: { statusList: Snippet<[StatusRow[]]> } = $props();
 
 	let diagnostics = $state.raw<DatabaseDiagnostics | null>(null);
-	let connected = $state(false);
+	let disconnected = $state(false);
+	const error = $derived(diagnostics?.error ?? (!diagnostics && disconnected ? m.disconnected() : undefined));
 	const isPostgres = $derived(diagnostics?.provider === 'postgres');
 
 	const poolLabels: Record<DatabasePool['name'], string> = {
@@ -77,8 +78,8 @@
 	onMount(() => {
 		const ws = createDatabaseDiagnosticsWebSocket({
 			onMessage: (data) => (diagnostics = data),
-			onOpen: () => (connected = true),
-			onClose: () => (connected = false)
+			onOpen: () => (disconnected = false),
+			onClose: () => (disconnected = true)
 		});
 		ws.connect();
 		return () => ws.close();
@@ -86,16 +87,16 @@
 </script>
 
 <div class="space-y-8">
-	{#if diagnostics?.error}
+	{#if error}
 		<Alert.Root variant="destructive">
 			<Alert.Title>{m.common_unavailable()}</Alert.Title>
-			<Alert.Description>{diagnostics.error}</Alert.Description>
+			<Alert.Description>{error}</Alert.Description>
 		</Alert.Root>
 	{:else if diagnostics}
 		<section class="space-y-4">
 			<div class="flex flex-wrap items-center gap-2">
 				<h3 class="text-sm font-semibold">{m.common_overview()}</h3>
-				{#if !connected}
+				{#if disconnected}
 					<span class="text-xs text-warning">{m.disconnected()}</span>
 				{/if}
 			</div>
