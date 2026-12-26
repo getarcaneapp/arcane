@@ -1,9 +1,8 @@
 name: Build Next Versions of Arcane and CLI
 
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -36,6 +35,7 @@ jobs:
 
   build-next-images:
     needs: next-version
+    if: needs.next-version.outputs.version != ''
     outputs:
       manager-digest: ${{ steps.digests.outputs.manager }}
       agent-digest: ${{ steps.digests.outputs.agent }}
