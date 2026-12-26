@@ -11,8 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
+	"github.com/moby/moby/api/types/build"
+
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -35,9 +39,10 @@ type (
 	}
 
 	Features struct {
-		AutoUpdateMode       types.PodmanAutoUpdateMode
-		QuadletsSupported    bool
-		QuadletAppsSupported bool
+		AutoUpdateMode           types.PodmanAutoUpdateMode
+		CacheMountPruneSupported bool
+		QuadletsSupported        bool
+		QuadletAppsSupported     bool
 	}
 
 	ContainerInspectResponse struct {
@@ -55,6 +60,12 @@ type (
 		query       url.Values
 		body        io.Reader
 		contentType string
+	}
+
+	pruneReport struct {
+		ID   string `json:"Id"`
+		Err  string `json:"Err"`
+		Size uint64 `json:"Size"`
 	}
 
 	apiError struct {
@@ -108,8 +119,9 @@ func NewClient(host string) (*Client, error) {
 func DetectFeatures(version string, systemdAvailable bool) Features {
 	v := semver.MajorMinor(strings.TrimSpace(version))
 	return Features{
-		QuadletsSupported:    semver.Compare(v, "5.8") >= 0,
-		QuadletAppsSupported: semver.Compare(v, "6.1") >= 0,
+		CacheMountPruneSupported: semver.Compare(v, "5.3") >= 0,
+		QuadletsSupported:        semver.Compare(v, "5.8") >= 0,
+		QuadletAppsSupported:     semver.Compare(v, "6.1") >= 0,
 		AutoUpdateMode: func() types.PodmanAutoUpdateMode {
 			switch {
 			case semver.Compare(v, "6.2") >= 0:
@@ -178,6 +190,37 @@ func (c *Client) ContainerList(ctx context.Context, labels, pods []string) ([]ty
 
 func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (ContainerInspectResponse, error) {
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
+}
+
+func (c *Client) PruneBuildCache(ctx context.Context, options types.PruneBuildCacheOptions) (build.CachePruneReport, error) {
+	query, err := filtersQuery(
+		url.Values{"buildcache": {strconv.FormatBool(options.Mode == types.PruneBuildCacheModeAll)}},
+		map[string][]string{"until": kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, []string{options.Until}, nil)},
+	)
+	if err != nil {
+		return build.CachePruneReport{}, err
+	}
+
+	pruned, err := c.doJSON[[]pruneReport](ctx, request{
+		method: http.MethodPost,
+		path:   "/images/prune",
+		query:  query,
+	})
+	if err != nil {
+		return build.CachePruneReport{}, err
+	}
+
+	var report build.CachePruneReport
+	var errs []error
+	for _, item := range pruned {
+		if item.Err != "" {
+			errs = append(errs, errors.New(item.Err))
+			continue
+		}
+		report.CachesDeleted = append(report.CachesDeleted, "sha256:"+item.ID)
+		report.SpaceReclaimed += item.Size
+	}
+	return report, errors.Join(errs...)
 }
 
 func (c *Client) ContainerTop(ctx context.Context, nameOrID string) (types.ContainerProcesses, error) {
