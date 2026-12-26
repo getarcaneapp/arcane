@@ -17,7 +17,9 @@ export function useBackupActivity(
 	getDiscovery: () => ((environmentId: string) => Promise<string[]>) | undefined = () => undefined
 ) {
 	const queryClient = useQueryClient();
-	const activeQueryOptions = $derived(backupActivityIdsQuery(getEnvironmentId(), getResourceKey(), matches, getDiscovery()));
+	const activeQueryOptions = $derived(
+		backupActivityIdsQuery(getEnvironmentId(), getResourceKey(), matches, getDiscovery())
+	);
 	const queryKey = $derived(activeQueryOptions.queryKey);
 	const activeQuery = createQuery(() => ({
 		...activeQueryOptions,
@@ -51,11 +53,14 @@ export function useBackupActivity(
 				else if (event.activity) activities = [event.activity];
 				const relevant = activities.some(
 					(activity) =>
-						(activity.sourceEnvironmentId || activity.environmentId || event.environmentId || LOCAL_DOCKER_ENVIRONMENT_ID) ===
-							environmentId && matches(activity)
+						(activity.sourceEnvironmentId ||
+							activity.environmentId ||
+							event.environmentId ||
+							LOCAL_DOCKER_ENVIRONMENT_ID) === environmentId && matches(activity)
 				);
 				const activeSnapshot = event.type === 'snapshot' && activeIds.length > 0;
-				const activeMessage = event.type === 'message' && activeIds.includes(event.message?.activityId ?? event.activityId ?? '');
+				const activeMessage =
+					event.type === 'message' && activeIds.includes(event.message?.activityId ?? event.activityId ?? '');
 				if (!relevant && !activeSnapshot && !activeMessage) return;
 				const key = queryKey;
 				void queryClient.cancelQueries({ queryKey: key, exact: true });

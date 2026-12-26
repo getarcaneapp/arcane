@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
@@ -35,39 +34,12 @@
 
 <Sidebar.Menu>
 	<Sidebar.MenuItem>
-		{#key sidebar.state === 'collapsed'}
-			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Sidebar.MenuButton {...props}>
-							{#key user?.updatedAt}
-								<Avatar.Root class="size-5.5">
-									{#if user?.avatarUrl}
-										<Avatar.Image src={`${user.avatarUrl}?t=${user.updatedAt}`} alt={displayLabel} />
-									{:else if settingsStore.current?.enableGravatar}
-										{#await getGravatarUrl(user?.email ?? undefined)}
-											<!-- Loading gravatar, show fallback -->
-										{:then url}
-											<Avatar.Image src={url} alt={displayLabel} />
-										{:catch}
-											<!-- Gravatar failed, show fallback -->
-										{/await}
-									{/if}
-									<Avatar.Fallback>
-										{displayLabel.charAt(0).toUpperCase()}
-									</Avatar.Fallback>
-								</Avatar.Root>
-							{/key}
-							{#if !isCollapsed}
-								<span class="truncate">{displayLabel}</span>
-							{/if}
-						</Sidebar.MenuButton>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content class="min-w-60" side="right" align="end" sideOffset={12}>
-					<div class="flex items-center gap-2.5 px-2 py-2">
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<Sidebar.MenuButton {...props}>
 						{#key user?.updatedAt}
-							<Avatar.Root>
+							<Avatar.Root class="size-5.5">
 								{#if user?.avatarUrl}
 									<Avatar.Image src={`${user.avatarUrl}?t=${user.updatedAt}`} alt={displayLabel} />
 								{:else if settingsStore.current?.enableGravatar}
@@ -84,50 +56,67 @@
 								</Avatar.Fallback>
 							</Avatar.Root>
 						{/key}
-						<div class="grid min-w-0 flex-1 leading-tight">
-							<span class="truncate text-sm font-medium">{displayLabel}</span>
-							<span class="truncate text-xs text-muted-foreground">{user.email}</span>
-						</div>
+						{#if !isCollapsed}
+							<span class="truncate">{displayLabel}</span>
+						{/if}
+					</Sidebar.MenuButton>
+				{/snippet}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content class="min-w-60" side="right" align="end" sideOffset={12}>
+				<div class="flex items-center gap-2.5 px-2 py-2">
+					{#key user?.updatedAt}
+						<Avatar.Root>
+							{#if user?.avatarUrl}
+								<Avatar.Image src={`${user.avatarUrl}?t=${user.updatedAt}`} alt={displayLabel} />
+							{:else if settingsStore.current?.enableGravatar}
+								{#await getGravatarUrl(user?.email ?? undefined)}
+									<!-- Loading gravatar, show fallback -->
+								{:then url}
+									<Avatar.Image src={url} alt={displayLabel} />
+								{:catch}
+									<!-- Gravatar failed, show fallback -->
+								{/await}
+							{/if}
+							<Avatar.Fallback>
+								{displayLabel.charAt(0).toUpperCase()}
+							</Avatar.Fallback>
+						</Avatar.Root>
+					{/key}
+					<div class="grid min-w-0 flex-1 leading-tight">
+						<span class="truncate text-sm font-medium">{displayLabel}</span>
+						<span class="truncate text-xs text-muted-foreground">{user.email}</span>
 					</div>
+				</div>
 
-					<DropdownMenu.Separator class="my-1" />
+				<DropdownMenu.Separator class="my-1" />
 
-					<DropdownMenu.Item
-						onSelect={() => {
-							goto(resolve('/(app)/account'));
-						}}
-					>
-						<UserIcon class="size-4 shrink-0 text-muted-foreground" />
-						<span>{m.common_account()}</span>
-					</DropdownMenu.Item>
+				<DropdownMenu.Item href={resolve('/(app)/account')}>
+					<UserIcon class="size-4 shrink-0 text-muted-foreground" />
+					<span>{m.common_account()}</span>
+				</DropdownMenu.Item>
 
-					<DropdownMenu.Item
-						onSelect={() => {
-							goto(resolve('/(app)/account?tab=preferences'));
-						}}
-					>
-						<SettingsIcon class="size-4 shrink-0 text-muted-foreground" />
-						<span>{m.account_preferences()}</span>
-					</DropdownMenu.Item>
+				<DropdownMenu.Item href={resolve('/(app)/account?tab=preferences')}>
+					<SettingsIcon class="size-4 shrink-0 text-muted-foreground" />
+					<span>{m.account_preferences()}</span>
+				</DropdownMenu.Item>
 
-					<DropdownMenu.Item onSelect={() => (sidebar.editing = true)}>
-						<EditIcon class="size-4 shrink-0 text-muted-foreground" />
-						<span>{m.customize_sidebar()}</span>
-					</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => (sidebar.editing = true)}>
+					<EditIcon class="size-4 shrink-0 text-muted-foreground" />
+					<span>{m.customize_sidebar()}</span>
+				</DropdownMenu.Item>
 
-					{#if !autoLoginEnabled}
-						<form action="/logout" method="POST" class="w-full">
-							<button
-								type="submit"
-								class="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
-							>
-								<LogoutIcon class="size-4 shrink-0" />
-								<span>{m.common_log_out()}</span>
-							</button>
-						</form>
-					{/if}
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
-		{/key}
+				{#if !autoLoginEnabled}
+					<form action="/logout" method="POST" class="w-full">
+						<button
+							type="submit"
+							class="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
+						>
+							<LogoutIcon class="size-4 shrink-0" />
+							<span>{m.common_log_out()}</span>
+						</button>
+					</form>
+				{/if}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
 	</Sidebar.MenuItem>
 </Sidebar.Menu>

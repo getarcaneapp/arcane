@@ -9,7 +9,9 @@ const chunkRetryDelayMs = 1000;
 
 class UploadService extends BaseAPIService {
 	async createSession(envId: string, kind: UploadKind, file: File): Promise<UploadSession> {
-		return this.handleResponse(this.api.post(`/agents/${envId}/uploads/${kind}`, { filename: file.name, size: file.size }));
+		return this.handleResponse(
+			this.api.post(`/agents/${envId}/uploads/${kind}`, { filename: file.name, size: file.size })
+		);
 	}
 
 	async sendChunk(envId: string, kind: UploadKind, uploadId: string, index: number, chunk: Blob): Promise<Set<number>> {
@@ -22,7 +24,9 @@ class UploadService extends BaseAPIService {
 	}
 
 	async receivedChunks(envId: string, kind: UploadKind, uploadId: string): Promise<Set<number>> {
-		const session = await this.handleResponse<UploadSession>(this.api.get(`/agents/${envId}/uploads/${kind}/${uploadId}`));
+		const session = await this.handleResponse<UploadSession>(
+			this.api.get(`/agents/${envId}/uploads/${kind}/${uploadId}`)
+		);
 		return new Set(session.receivedChunks);
 	}
 

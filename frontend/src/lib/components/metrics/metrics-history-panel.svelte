@@ -21,10 +21,21 @@
 		type IconType
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { containerMetricsQuery, hostMetricsQuery, isAgentOutdatedError, projectMetricsQuery } from '#lib/query/metrics.js';
+	import {
+		containerMetricsQuery,
+		hostMetricsQuery,
+		isAgentOutdatedError,
+		projectMetricsQuery
+	} from '#lib/query/metrics.js';
 	import type { HostMetricPoint, MetricsHistory, MetricsRange, ResourceMetricPoint } from '#lib/types/metrics.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { bytes, formatDate, formatDateTimeShort, formatTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
+	import {
+		bytes,
+		formatDate,
+		formatDateTimeShort,
+		formatTime,
+		instantEpochMilliseconds
+	} from '#lib/utils/formatting.js';
 
 	type Target = { kind: 'host' } | { kind: 'container'; containerId: string } | { kind: 'project'; projectId: string };
 
@@ -149,9 +160,24 @@
 				formatValue: formatLoad,
 				area: false,
 				series: [
-					{ key: 'load1', label: m.load_average_1m(), colorClass: 'text-success', values: points.map((p) => p.loadAverage1) },
-					{ key: 'load5', label: m.load_average_5m(), colorClass: 'text-info', values: points.map((p) => p.loadAverage5) },
-					{ key: 'load15', label: m.load_average_15m(), colorClass: 'text-warning', values: points.map((p) => p.loadAverage15) }
+					{
+						key: 'load1',
+						label: m.load_average_1m(),
+						colorClass: 'text-success',
+						values: points.map((p) => p.loadAverage1)
+					},
+					{
+						key: 'load5',
+						label: m.load_average_5m(),
+						colorClass: 'text-info',
+						values: points.map((p) => p.loadAverage5)
+					},
+					{
+						key: 'load15',
+						label: m.load_average_15m(),
+						colorClass: 'text-warning',
+						values: points.map((p) => p.loadAverage15)
+					}
 				]
 			},
 			{
@@ -160,7 +186,9 @@
 				icon: CpuIcon,
 				formatValue: formatPercent,
 				max: 100,
-				series: [{ key: 'cpu', label: m.cpu_usage(), colorClass: 'text-metric-cpu', values: points.map((p) => p.cpuPercent) }]
+				series: [
+					{ key: 'cpu', label: m.cpu_usage(), colorClass: 'text-metric-cpu', values: points.map((p) => p.cpuPercent) }
+				]
 			},
 			{
 				key: 'memory',
@@ -169,7 +197,12 @@
 				formatValue: formatPercent,
 				max: 100,
 				series: [
-					{ key: 'memory', label: m.memory_usage(), colorClass: 'text-metric-memory', values: points.map((p) => p.memoryPercent) }
+					{
+						key: 'memory',
+						label: m.memory_usage(),
+						colorClass: 'text-metric-memory',
+						values: points.map((p) => p.memoryPercent)
+					}
 				]
 			},
 			{
@@ -199,7 +232,9 @@
 				title: m.cpu_usage(),
 				icon: CpuIcon,
 				formatValue: formatPercent,
-				series: [{ key: 'cpu', label: m.cpu_usage(), colorClass: 'text-metric-cpu', values: points.map((p) => p.cpuPercent) }]
+				series: [
+					{ key: 'cpu', label: m.cpu_usage(), colorClass: 'text-metric-cpu', values: points.map((p) => p.cpuPercent) }
+				]
 			},
 			{
 				key: 'memory',

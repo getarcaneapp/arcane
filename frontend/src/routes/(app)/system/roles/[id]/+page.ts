@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { error, redirect } from '@sveltejs/kit';
 
 import { permissionsManifestQuery, roleDetailQuery } from '#lib/query/roles.js';
@@ -10,7 +11,7 @@ export const load: PageLoad = async ({ parent, params }) => {
 	const { queryClient, user } = await parent();
 
 	if (!userIsGlobalAdmin(user)) {
-		throw redirect(302, '/system/roles');
+		redirect(302, resolve('/(app)/system/roles'));
 	}
 
 	const [role, permissionsManifest] = await Promise.all([
@@ -19,7 +20,7 @@ export const load: PageLoad = async ({ parent, params }) => {
 	]);
 
 	if (!role) {
-		throw error(404, 'Role not found');
+		error(404, 'Role not found');
 	}
 
 	return {

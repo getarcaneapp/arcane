@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: just
 
@@ -146,7 +146,7 @@ jobs:
           run-install: true
 
       - name: Setup Just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: just
 
@@ -156,7 +156,15 @@ jobs:
       - name: Build frontend
         run: just build single frontend
 
+      - name: Cache Oxvelte
+        id: oxvelte-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/oxvelte
+          key: arcane-oxvelte-${{ runner.os }}-${{ hashFiles('just/deps/install.just') }}
+
       - name: Install Oxvelte
+        if: steps.oxvelte-cache.outputs.cache-hit != 'true'
         run: just deps install oxvelte
 
       - name: Run workspace type checks and lint
@@ -164,7 +172,7 @@ jobs:
 
   e2e-tests:
     name: E2E Tests (${{ matrix.database.name }})
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 45
     env:
       PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY: g7r5wqb57k.registry.depot.dev/mirrors/playwright

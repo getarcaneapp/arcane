@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -25,7 +24,9 @@
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 
 	const stacksScope = $derived(swarmStacksScope(swarm));
-	const stacksQuery = createQuery(() => scopedQueryOptions(stacksScope, swarmStackListQuery(swarm, pageState.requestOptions)));
+	const stacksQuery = createQuery(() =>
+		scopedQueryOptions(stacksScope, swarmStackListQuery(swarm, pageState.requestOptions))
+	);
 	const stacks = $derived(stacksQuery.data?.value ?? data.stacks);
 	const isRefreshing = $derived(stacksQuery.isFetching && !stacksQuery.isPending);
 
@@ -46,7 +47,7 @@
 			create: {
 				allowed: canCreateStack,
 				label: m.common_create_button({ resource: m.swarm_stack() }),
-				onclick: () => goto(resolve('/(app)/swarm/stacks/new'))
+				href: resolve('/(app)/swarm/stacks/new')
 			},
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,

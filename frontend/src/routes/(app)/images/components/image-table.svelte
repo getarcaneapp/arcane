@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -98,7 +97,7 @@
 	const canPatchImage = $derived(hasShownPermission('images:patch'));
 	const canReadImage = $derived(hasShownPermission('images:read'));
 
-	let tagDialogImage = $state<ImageRow | null>(null);
+	let tagDialogImage = $state.raw<ImageRow | null>(null);
 
 	function invalidateImages() {
 		return queryClient.invalidateQueries({ queryKey: queryKeys.images.listPrefix(environmentStore.shownKey) });
@@ -116,8 +115,10 @@
 				imageService.deleteImage(id, { force: !!checkboxStates['force'] }, environmentId),
 			messages: {
 				success: (count) => (count === 1 ? m.image_removed_successfully() : m.images_remove_success_many({ count })),
-				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.images() }),
-				failure: () => (ids.length === 1 ? m.failed_to_remove_image() : m.images_remove_failed_many({ count: ids.length }))
+				partial: (success, total, failed) =>
+					m.common_bulk_remove_partial({ success, total, failed, resource: m.images() }),
+				failure: () =>
+					ids.length === 1 ? m.failed_to_remove_image() : m.images_remove_failed_many({ count: ids.length })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async (result) => {
@@ -345,7 +346,9 @@
 		}
 	] satisfies ColumnSpec<ImageRow>[]);
 
-	const columns = $derived(allColumns.filter((column) => vulnerabilityManagementEnabled || column.id !== 'vulnerabilities'));
+	const columns = $derived(
+		allColumns.filter((column) => vulnerabilityManagementEnabled || column.id !== 'vulnerabilities')
+	);
 
 	const allMobileFields = [
 		{ id: 'id', label: m.common_id(), defaultVisible: false },
@@ -385,7 +388,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet RepoCell({ item }: { item: ImageRow })}
@@ -503,9 +506,7 @@
 				<Tooltip.Provider>
 					<Tooltip.Root>
 						<Tooltip.Trigger>
-							<Badge variant="outline">
-								+{overflowUsage.length}
-							</Badge>
+							<Badge variant="outline">+{overflowUsage.length}</Badge>
 						</Tooltip.Trigger>
 						<Tooltip.Content class="pointer-events-auto">
 							<div class="flex max-w-xs flex-wrap gap-1.5">
@@ -601,7 +602,8 @@
 				}
 				if (blockedUpdateTitle(item.updateInfo)) return { variant: 'amber' as const, text: m.blocked() };
 				if (item.updateInfo?.hasUpdate) return { variant: 'blue' as const, text: m.images_has_updates() };
-				if (item.updateInfo?.updateType === 'local') return { variant: 'gray' as const, text: m.image_update_local_title() };
+				if (item.updateInfo?.updateType === 'local')
+					return { variant: 'gray' as const, text: m.image_update_local_title() };
 				if (item.updateInfo?.error) return { variant: 'red' as const, text: m.common_error() };
 				if (item.updateInfo) return { variant: 'green' as const, text: m.images_no_updates() };
 				return { variant: 'gray' as const, text: m.common_unknown() };
@@ -632,16 +634,20 @@
 				show: mobileFieldVisibility['usedBy'] ?? false
 			}
 		]}
-		footer={(mobileFieldVisibility['created'] ?? true)
-			? {
-					label: m.common_created(),
-					getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
-					icon: ClockIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['created'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item) =>
+							formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
+						icon: ClockIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={(item: ImageRow) =>
-			resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.id })}
+			resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -651,9 +657,7 @@
 		resource={{ type: 'image', id: item.id, envId: item.environmentId }}
 		name={item.repo && item.repo !== '<none>' ? `${item.repo}:${item.tag}` : item.id}
 	>
-		<DropdownMenu.Item
-			onclick={() => goto(resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(envId)}`, { imageId: item.id }))}
-		>
+		<DropdownMenu.Item href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(envId)}`, { imageId: item.id })}>
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>
@@ -685,7 +689,11 @@
 			</DropdownMenu.Item>
 		{/if}
 
-		{#if canScanImage && featureStore.isEnabled('vulnerabilityManagement', envId) && hasPermission('vulnerabilities:scan', envId)}
+		{#if
+			canScanImage &&
+			featureStore.isEnabled('vulnerabilityManagement', envId) &&
+			hasPermission('vulnerabilities:scan', envId)
+		}
 			<DropdownMenu.Item onclick={() => handleInlineVulnerabilityScan(item)}>
 				<SearchIcon class="size-4" />
 				{m.vuln_scan()}
@@ -708,7 +716,11 @@
 		{#if canDeleteImage && hasPermission('images:delete', envId)}
 			<DropdownMenu.Separator />
 
-			<DropdownMenu.Item variant="destructive" onclick={() => deleteImage(item.id, envId)} disabled={isLoading.removing}>
+			<DropdownMenu.Item
+				variant="destructive"
+				onclick={() => deleteImage(item.id, envId)}
+				disabled={isLoading.removing}
+			>
 				{#if isLoading.removing}
 					<Spinner class="size-4" />
 				{:else}

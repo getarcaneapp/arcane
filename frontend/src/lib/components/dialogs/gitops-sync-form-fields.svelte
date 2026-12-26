@@ -58,6 +58,12 @@
 
 	const inputs = $derived(form.inputs);
 
+	let limitsOpen = $state(false);
+	let lifecycleOpen = $state(false);
+	const limitsInvalid = $derived(
+		!!(inputs.maxSyncFiles.error || inputs.maxSyncTotalSizeMb.error || inputs.maxSyncBinarySizeMb.error)
+	);
+
 	let envFileInput = $state<HTMLInputElement>();
 
 	async function loadEnvFile(event: Event & { currentTarget: HTMLInputElement }) {
@@ -104,12 +110,20 @@
 	});
 
 	const newProjectOption = '__new__';
-	const deployProjectOptions = $derived([{ value: newProjectOption, label: m.create_new_project() }, ...projectOptions]);
+	const deployProjectOptions = $derived([
+		{ value: newProjectOption, label: m.create_new_project() },
+		...projectOptions
+	]);
 </script>
 
 {#if !bidirectional}
 	<div class="grid gap-3 sm:grid-cols-2">
-		<FormInput label={m.git_sync_name()} type="text" placeholder={m.common_name_placeholder()} bind:input={inputs.name} />
+		<FormInput
+			label={m.git_sync_name()}
+			type="text"
+			placeholder={m.common_name_placeholder()}
+			bind:input={inputs.name}
+		/>
 
 		<SelectWithLabel
 			id="targetType"
@@ -213,7 +227,10 @@
 	</div>
 </div>
 
-<Collapsible.Root class="group/collapsible">
+<Collapsible.Root
+	bind:open={() => limitsOpen || limitsInvalid, (open) => (limitsOpen = open)}
+	class="group/collapsible"
+>
 	<Collapsible.Trigger>
 		{#snippet child({ props })}
 			<button
@@ -262,7 +279,10 @@
 </Collapsible.Root>
 
 {#if lifecycleEnabled && canManageLifecycle && selectedTargetType === 'project'}
-	<Collapsible.Root class="group/collapsible">
+	<Collapsible.Root
+		bind:open={() => lifecycleOpen || !!inputs.preDeployTimeoutSec.error, (open) => (lifecycleOpen = open)}
+		class="group/collapsible"
+	>
 		<Collapsible.Trigger>
 			{#snippet child({ props })}
 				<button
@@ -359,7 +379,9 @@
 	</p>
 {:else if lifecycleEnabled}
 	<p class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-		<span><span class="font-medium">{m.git_sync_pre_deploy_title()}</span> · {m.git_sync_pre_deploy_managed_hint()}</span>
+		<span>
+			<span class="font-medium">{m.git_sync_pre_deploy_title()}</span> · {m.git_sync_pre_deploy_managed_hint()}
+		</span>
 		<span class="inline-flex shrink-0 items-center gap-1.5">
 			{#if hookConfigured}
 				<CodeIcon class="size-3.5" />

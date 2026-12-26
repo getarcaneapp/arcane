@@ -11,18 +11,15 @@
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 
 	const formSchema = z.object({
-		allEnvironmentsLimit: z.coerce
-			.number()
+		allEnvironmentsLimit: z
 			.int(m.all_environments_limit_help())
 			.min(2, m.all_environments_limit_help())
 			.max(256, m.all_environments_limit_help()),
-		upgradeMaxParallelAgents: z.coerce
-			.number()
+		upgradeMaxParallelAgents: z
 			.int(m.upgrade_max_parallel_agents_help())
 			.min(1, m.upgrade_max_parallel_agents_help())
 			.max(16, m.upgrade_max_parallel_agents_help()),
-		frontendCacheMinutes: z.coerce
-			.number()
+		frontendCacheMinutes: z
 			.int(m.cached_data_lifetime_help())
 			.min(1, m.cached_data_lifetime_help())
 			.max(120, m.cached_data_lifetime_help())
@@ -48,7 +45,11 @@
 	);
 </script>
 
-<SettingsPageLayout title={m.connectivity()} description={m.connectivity_description()} showReadOnlyTag={settingsStore.readOnly}>
+<SettingsPageLayout
+	title={m.connectivity()}
+	description={m.connectivity_description()}
+	showReadOnlyTag={settingsStore.readOnly}
+>
 	{#snippet mainContent()}
 		<fieldset disabled={settingsStore.readOnly} class="contents">
 			<SettingsSection>

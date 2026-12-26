@@ -13,8 +13,8 @@
 		getDefaultNotificationProviderTestOptions
 	} from './notification-provider-test-menu.svelte';
 	import type { ProviderFormSchema } from './provider-form-schema';
-	import { mapZodFieldErrors } from './provider-form-validation';
 	import ProviderFormWrapper from './provider-form-wrapper.svelte';
+	import { EVENT_KEYS, providerSchemas } from './provider-schemas';
 	import TelegramDestinationsEditor from './telegram-destinations-editor.svelte';
 
 	type AnyBuiltInValues = ProviderFormValuesMap[NotificationProviderKey];
@@ -47,292 +47,6 @@
 		hasExistingToken = false,
 		onTest
 	}: Props = $props();
-
-	const eventSubscriptionSchemaFields = {
-		eventImageUpdate: z.boolean(),
-		eventContainerUpdate: z.boolean(),
-		eventVulnerabilityFound: z.boolean(),
-		eventPruneReport: z.boolean(),
-		eventAutoHeal: z.boolean(),
-		eventMetricsAlert: z.boolean(),
-		eventContainerOom: z.boolean(),
-		eventContainerDied: z.boolean(),
-		eventContainerUnhealthy: z.boolean(),
-		eventDeploymentSuccessful: z.boolean(),
-		eventDeploymentFailed: z.boolean()
-	};
-
-	function addCustomFieldIssue(ctx: z.RefinementCtx, path: string, message: string) {
-		ctx.addIssue({ code: 'custom', message, path: [path] });
-	}
-
-	function addRequiredTrimmedFieldIssue(ctx: z.RefinementCtx, value: string, path: string, message: string) {
-		if (!value.trim()) {
-			addCustomFieldIssue(ctx, path, message);
-		}
-	}
-
-	function addRequiredCredentialIssue(ctx: z.RefinementCtx, value: string, path: string, message: string) {
-		if (!value.trim() && !hasExistingCredentials) {
-			addCustomFieldIssue(ctx, path, message);
-		}
-	}
-
-	const providerSchemas: Record<NotificationProviderKey, z.ZodTypeAny> = {
-		discord: z
-			.object({
-				enabled: z.boolean(),
-				webhookId: z.string(),
-				token: z.string(),
-				username: z.string(),
-				avatarUrl: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-				addRequiredTrimmedFieldIssue(ctx, d.webhookId, 'webhookId', m.common_required());
-				addRequiredCredentialIssue(ctx, d.token, 'token', m.common_required());
-			}),
-		email: z
-			.object({
-				enabled: z.boolean(),
-				smtpHost: z.string(),
-				smtpPort: z.coerce.number().int().min(1).max(65535),
-				smtpUsername: z.string(),
-				smtpPassword: z.string(),
-				fromAddress: z.string(),
-				toAddresses: z.string(),
-				tlsMode: z.enum(['none', 'starttls', 'ssl']),
-				authMode: z.enum(['none', 'auto', 'plain', 'login', 'crammd5']),
-				subjectTemplate: z.string(),
-				bodyTemplate: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-				if (!d.smtpHost.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.common_required(), path: ['smtpHost'] });
-				}
-				if (!d.fromAddress.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.common_required(), path: ['fromAddress'] });
-				}
-				if (!d.toAddresses.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.common_required(), path: ['toAddresses'] });
-				}
-			}),
-		telegram: z
-			.object({
-				enabled: z.boolean(),
-				botToken: z.string(),
-				destinations: z.array(z.object({ chatId: z.string(), topicId: z.string() })),
-				preview: z.boolean(),
-				notification: z.boolean(),
-				title: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-				addRequiredCredentialIssue(ctx, d.botToken, 'botToken', m.common_required());
-				const destinations = d.destinations.map((row) => ({ chatId: row.chatId.trim(), topicId: row.topicId.trim() }));
-				if (!destinations.some((row) => row.chatId || row.topicId)) {
-					addCustomFieldIssue(ctx, 'destinations', m.common_required());
-				}
-				destinations.forEach((row, index) => {
-					if (!row.chatId && !row.topicId) return;
-					if (!row.chatId) {
-						ctx.addIssue({ code: 'custom', message: m.common_required(), path: ['destinations', index, 'chatId'] });
-					} else if (row.chatId.includes(':')) {
-						ctx.addIssue({
-							code: 'custom',
-							message: m.notifications_telegram_chat_id_invalid(),
-							path: ['destinations', index, 'chatId']
-						});
-					}
-				});
-			}),
-		signal: z
-			.object({
-				enabled: z.boolean(),
-				host: z.string(),
-				port: z.number().min(1).max(65535),
-				user: z.string(),
-				password: z.string(),
-				token: z.string(),
-				source: z.string(),
-				recipients: z.string(),
-				disableTls: z.boolean(),
-				notifySelf: z.boolean(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-
-				if (!d.host.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.notifications_signal_host_required(), path: ['host'] });
-				}
-
-				if (d.port < 1 || d.port > 65535) {
-					ctx.addIssue({ code: 'custom', message: m.notifications_signal_port_invalid(), path: ['port'] });
-				}
-
-				if (!d.source.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.notifications_signal_source_required(), path: ['source'] });
-				} else if (!d.source.startsWith('+')) {
-					ctx.addIssue({ code: 'custom', message: m.notifications_signal_source_format(), path: ['source'] });
-				}
-
-				if (!d.recipients.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.notifications_signal_recipients_required(), path: ['recipients'] });
-				}
-
-				const wantsBasicAuth = Boolean(d.user.trim() || d.password.trim());
-				const hasBasicAuth = Boolean(d.user.trim() && (d.password.trim() || hasExistingPassword));
-				const hasTokenAuth = Boolean(d.token.trim() || (!wantsBasicAuth && hasExistingToken));
-				if (d.user.trim() && !d.password.trim() && !hasExistingPassword) {
-					ctx.addIssue({
-						code: 'custom',
-						message: m.notifications_signal_auth_required(),
-						path: ['password']
-					});
-				}
-				if (!hasBasicAuth && !hasTokenAuth) {
-					ctx.addIssue({
-						code: 'custom',
-						message: m.notifications_signal_auth_required(),
-						path: ['user']
-					});
-				}
-				if (hasBasicAuth && hasTokenAuth) {
-					ctx.addIssue({
-						code: 'custom',
-						message: m.notifications_signal_auth_conflict(),
-						path: ['token']
-					});
-				}
-			}),
-		slack: z
-			.object({
-				enabled: z.boolean(),
-				token: z.string(),
-				botName: z.string(),
-				icon: z.string(),
-				color: z.string(),
-				title: z.string(),
-				channel: z.string(),
-				threadTs: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-				addRequiredCredentialIssue(ctx, d.token, 'token', m.notifications_slack_token_required());
-			}),
-		ntfy: z
-			.object({
-				enabled: z.boolean(),
-				host: z.string(),
-				port: z.number().min(0).max(65535),
-				topic: z.string(),
-				username: z.string(),
-				password: z.string(),
-				clearPassword: z.boolean(),
-				title: z.string(),
-				priority: z.string(),
-				autoPriority: z.boolean(),
-				tags: z.string(),
-				icon: z.string(),
-				cache: z.boolean(),
-				firebase: z.boolean(),
-				disableTls: z.boolean(),
-				disableTlsVerification: z.boolean(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-				addRequiredTrimmedFieldIssue(ctx, d.topic, 'topic', m.common_required());
-				if (d.port > 0 && (d.port < 1 || d.port > 65535)) {
-					addCustomFieldIssue(ctx, 'port', m.notifications_signal_port_invalid());
-				}
-			}),
-		pushover: z
-			.object({
-				enabled: z.boolean(),
-				token: z.string(),
-				user: z.string(),
-				devices: z.string(),
-				priority: z.coerce.number().int().min(-2).max(2),
-				autoPriority: z.boolean(),
-				title: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine((d, ctx) => {
-				if (!d.enabled) return;
-				addRequiredCredentialIssue(ctx, d.token, 'token', m.common_required());
-				addRequiredTrimmedFieldIssue(ctx, d.user, 'user', m.common_required());
-			}),
-		gotify: z
-			.object({
-				enabled: z.boolean(),
-				host: z.string(),
-				port: z.coerce.number().int().min(0).max(65535),
-				token: z.string(),
-				path: z.string(),
-				priority: z.coerce.number().int().min(-2).max(10),
-				autoPriority: z.boolean(),
-				title: z.string(),
-				disableTls: z.boolean(),
-				insecureSkipVerify: z.boolean(),
-				useHeader: z.boolean(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine(validateHostCredentialProvider('token')),
-		matrix: z
-			.object({
-				enabled: z.boolean(),
-				host: z.string(),
-				port: z.coerce.number().int().min(0).max(65535),
-				rooms: z.string(),
-				username: z.string(),
-				password: z.string(),
-				disableTlsVerification: z.boolean(),
-				insecureSkipVerify: z.boolean(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine(validateHostCredentialProvider('password')),
-		googlechat: z
-			.object({
-				enabled: z.boolean(),
-				webhookUrl: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine(validateWebhookProvider),
-		generic: z
-			.object({
-				enabled: z.boolean(),
-				webhookUrl: z.string(),
-				method: z.string(),
-				contentType: z.string(),
-				titleKey: z.string(),
-				messageKey: z.string(),
-				customHeaders: z.string(),
-				payloadTemplate: z.string(),
-				successBodyContains: z.string(),
-				...eventSubscriptionSchemaFields
-			})
-			.superRefine(validateWebhookProvider)
-	};
-
-	function validateWebhookProvider(data: { enabled: boolean; webhookUrl: string }, context: z.RefinementCtx) {
-		if (!data.enabled) return;
-		addRequiredTrimmedFieldIssue(context, data.webhookUrl, 'webhookUrl', m.common_required());
-	}
-
-	function validateHostCredentialProvider<K extends string>(credentialKey: K) {
-		return (data: { enabled: boolean; host: string } & Record<K, string>, context: z.RefinementCtx) => {
-			if (!data.enabled) return;
-			addRequiredTrimmedFieldIssue(context, data.host, 'host', m.common_required());
-			addRequiredCredentialIssue(context, data[credentialKey], credentialKey, m.common_required());
-		};
-	}
 
 	const providerFormSchemas: { [K in NotificationProviderKey]: ProviderFormSchema<ProviderFormValuesMap[K]> } = {
 		discord: [
@@ -1105,9 +819,16 @@
 
 	const testOptions: NotificationProviderTestOption[] = getDefaultNotificationProviderTestOptions();
 
-	const validation = $derived.by(() => providerSchemas[provider].safeParse(values));
-	const fieldErrors = $derived.by(() =>
-		mapZodFieldErrors<AnyBuiltInValues>(validation as z.ZodSafeParseResult<AnyBuiltInValues>)
+	const validation = $derived(
+		providerSchemas[provider]({
+			credentials: hasExistingCredentials,
+			password: hasExistingPassword,
+			token: hasExistingToken
+		}).safeParse(values)
+	);
+	// treeifyError keeps the row index of Telegram destinations, which flattenError drops.
+	const fieldErrors = $derived(
+		validation.success ? undefined : z.treeifyError<AnyBuiltInValues>(validation.error).properties
 	);
 	const selectedSchema = $derived(
 		(providerFormSchemas[provider] as ProviderFormSchema<ProviderFormValuesMap['ntfy']>).filter(
@@ -1116,8 +837,8 @@
 	);
 	const selectedMeta = $derived(getNotificationProviderDefinition(provider));
 
-	export function isValid(): boolean {
-		return validation.success;
+	export function validate(): AnyBuiltInValues | null {
+		return validation.success ? validation.data : null;
 	}
 </script>
 
@@ -1131,20 +852,26 @@
 	<DynamicProviderFormBuilder bind:values {disabled} errors={fieldErrors} schema={selectedSchema} />
 
 	{#if provider === 'telegram' && 'destinations' in values}
-		<TelegramDestinationsEditor bind:destinations={values.destinations} errors={fieldErrors} {disabled} />
+		<TelegramDestinationsEditor
+			bind:destinations={values.destinations}
+			errors={fieldErrors && 'destinations' in fieldErrors ? fieldErrors.destinations : undefined}
+			{disabled}
+		/>
 	{/if}
 
 	{#if provider === 'email' && 'bodyTemplate' in values}
-		<EmailTemplateEditor bind:subjectTemplate={values.subjectTemplate} bind:bodyTemplate={values.bodyTemplate} {disabled} />
+		<EmailTemplateEditor
+			bind:subjectTemplate={values.subjectTemplate}
+			bind:bodyTemplate={values.bodyTemplate}
+			{disabled}
+		/>
 	{/if}
 
 	<EventSubscriptions
 		{values}
 		{disabled}
 		onApply={(selected) => {
-			for (const key of Object.keys(eventSubscriptionSchemaFields) as (keyof typeof eventSubscriptionSchemaFields)[]) {
-				values[key] = selected.has(key);
-			}
+			for (const key of EVENT_KEYS) values[key] = selected.has(key);
 		}}
 	/>
 

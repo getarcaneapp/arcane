@@ -55,9 +55,9 @@ class GroupAPIService extends BaseAPIService {
 	}
 
 	async getIdpMappings(groupId?: string): Promise<GroupIdpMapping[]> {
-		return this.handleResponse(this.api.get('/groups/idp-mappings', { params: groupId ? { groupId } : undefined })) as Promise<
-			GroupIdpMapping[]
-		>;
+		return this.handleResponse(
+			this.api.get('/groups/idp-mappings', { params: groupId ? { groupId } : undefined })
+		) as Promise<GroupIdpMapping[]>;
 	}
 
 	async createIdpMapping(payload: GroupIdpMappingCreate): Promise<GroupIdpMapping> {

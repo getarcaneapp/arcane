@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -19,6 +20,7 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let { environmentId, onChanged }: { environmentId: string; onChanged?: () => void | Promise<void> } = $props();
@@ -55,31 +57,81 @@
 	let securityDialogOpen = $state(false);
 	const isSwarmInitialized = $derived(!!swarmInfo?.id);
 
-	const initForm = $state({
+	function jsonObjectText(label: () => string) {
+		return z
+			.string()
+			.trim()
+			.superRefine((text, ctx) => {
+				try {
+					if (z.record(z.string(), z.unknown()).safeParse(parseSpec(text)).success) return;
+					ctx.addIssue({ code: 'custom', message: m.swarm_cluster_json_object_error({ label: label() }) });
+				} catch {
+					ctx.addIssue({ code: 'custom', message: m.swarm_cluster_json_invalid_error({ label: label() }) });
+				}
+			});
+	}
+
+	function parseSpec(text: string): Record<string, unknown> {
+		return JSON.parse(text || '{}');
+	}
+
+	const initSchema = z.object({
+		listenAddr: z.string().trim(),
+		advertiseAddr: z.string().trim(),
+		spec: jsonObjectText(m.swarm_cluster_init_spec_label),
+		autoLockManagers: z.boolean(),
+		forceNewCluster: z.boolean()
+	});
+	const initForm = createForm(initSchema, {
 		listenAddr: '',
 		advertiseAddr: '',
 		spec: '{}',
 		autoLockManagers: false,
 		forceNewCluster: false
 	});
+	let initAdvancedOpen = $state(false);
 
-	const joinForm = $state({
-		remoteAddrs: '',
-		joinToken: '',
-		listenAddr: '',
-		advertiseAddr: ''
+	const joinSchema = z.object({
+		remoteAddrs: z.string().refine((text) => parseList(text).length > 0, { error: () => m.common_required() }),
+		joinToken: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.common_field_required({ field: m.swarm_cluster_join_token_placeholder() }) }),
+		listenAddr: z.string().trim(),
+		advertiseAddr: z.string().trim()
 	});
+	const joinForm = createForm(joinSchema, { remoteAddrs: '', joinToken: '', listenAddr: '', advertiseAddr: '' });
 
-	let leaveForce = $state(false);
-	let unlockInput = $state('');
-	let specDraft = $state<string | null>(null);
-	const updateSpec = $derived(specDraft ?? JSON.stringify(swarmInfo?.spec ?? {}, null, 2));
-	const updateForm = $state({
+	const unlockSchema = z.object({
+		key: z
+			.string()
+			.trim()
+			.min(1, { error: () => m.swarm_cluster_unlock_key_required() })
+	});
+	const unlockForm = createForm(unlockSchema, { key: '' });
+
+	const updateSchema = z.object({
+		version: z
+			.string()
+			.trim()
+			.regex(/^\d*$/, { error: () => m.non_negative_integer() }),
+		// null until edited, so the editor follows the live spec.
+		spec: jsonObjectText(m.swarm_cluster_spec_label).nullable(),
+		rotateWorkerToken: z.boolean(),
+		rotateManagerToken: z.boolean(),
+		rotateManagerUnlockKey: z.boolean()
+	});
+	const updateForm = createForm(updateSchema, {
 		version: '',
+		spec: null,
 		rotateWorkerToken: false,
 		rotateManagerToken: false,
 		rotateManagerUnlockKey: false
 	});
+	const liveSpec = $derived(swarmInfo?.spec ?? {});
+	const liveSpecText = $derived(JSON.stringify(liveSpec, null, 2));
+
+	let leaveForce = $state(false);
 
 	const isLoading = $state({
 		refresh: false,
@@ -91,23 +143,8 @@
 		updateSpec: false
 	});
 
-	function parseObjectJSON(raw: string, label: string): Record<string, unknown> | null {
-		try {
-			const parsed = JSON.parse(raw || '{}');
-			if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-				toast.error(m.swarm_cluster_json_object_error({ label }));
-				return null;
-			}
-			return parsed as Record<string, unknown>;
-		} catch {
-			toast.error(m.swarm_cluster_json_invalid_error({ label }));
-			return null;
-		}
-	}
-
 	function loadCurrentSpec() {
-		const currentSpec = swarmInfo?.spec ?? {};
-		specDraft = JSON.stringify(currentSpec, null, 2);
+		updateForm.setValue('spec', liveSpecText);
 	}
 
 	async function refresh() {
@@ -117,7 +154,8 @@
 		try {
 			const requests: Promise<unknown>[] = [];
 			if (hasPermission('swarm:read', environmentId)) requests.push(infoQuery.refetch());
-			if (hasPermission('swarm:unlock', environmentId)) requests.push(joinTokensQuery.refetch(), unlockKeyQuery.refetch());
+			if (hasPermission('swarm:unlock', environmentId))
+				requests.push(joinTokensQuery.refetch(), unlockKeyQuery.refetch());
 			await Promise.all(requests);
 			await onChanged?.();
 		} finally {
@@ -126,14 +164,19 @@
 	}
 
 	async function handleInit() {
-		const spec = parseObjectJSON(initForm.spec, m.swarm_cluster_init_spec_label());
-		if (!spec) return;
+		const values = initForm.validate();
+		if (!values) {
+			initAdvancedOpen = true;
+			return;
+		}
 
-		const request: SwarmInitRequest = { spec };
-		if (initForm.listenAddr.trim()) request.listenAddr = initForm.listenAddr.trim();
-		if (initForm.advertiseAddr.trim()) request.advertiseAddr = initForm.advertiseAddr.trim();
-		request.autoLockManagers = initForm.autoLockManagers;
-		request.forceNewCluster = initForm.forceNewCluster;
+		const request: SwarmInitRequest = {
+			spec: parseSpec(values.spec),
+			listenAddr: values.listenAddr || undefined,
+			advertiseAddr: values.advertiseAddr || undefined,
+			autoLockManagers: values.autoLockManagers,
+			forceNewCluster: values.forceNewCluster
+		};
 
 		isLoading.init = true;
 		await handleApiResultWithCallbacks({
@@ -148,18 +191,15 @@
 	}
 
 	async function handleJoin() {
-		const remoteAddrs = parseList(joinForm.remoteAddrs);
-		if (remoteAddrs.length === 0 || !joinForm.joinToken.trim()) {
-			toast.error(m.swarm_cluster_join_required_error());
-			return;
-		}
+		const values = joinForm.validate();
+		if (!values) return;
 
 		const request: SwarmJoinRequest = {
-			remoteAddrs,
-			joinToken: joinForm.joinToken.trim()
+			remoteAddrs: parseList(values.remoteAddrs),
+			joinToken: values.joinToken,
+			listenAddr: values.listenAddr || undefined,
+			advertiseAddr: values.advertiseAddr || undefined
 		};
-		if (joinForm.listenAddr.trim()) request.listenAddr = joinForm.listenAddr.trim();
-		if (joinForm.advertiseAddr.trim()) request.advertiseAddr = joinForm.advertiseAddr.trim();
 
 		isLoading.join = true;
 		await handleApiResultWithCallbacks({
@@ -181,6 +221,7 @@
 			confirm: {
 				label: m.swarm_cluster_leave_action(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isLoading.leave = true;
 					await handleApiResultWithCallbacks({
@@ -199,19 +240,17 @@
 	}
 
 	async function handleUnlock() {
-		if (!unlockInput.trim()) {
-			toast.error(m.swarm_cluster_unlock_key_required());
-			return;
-		}
+		const values = unlockForm.validate();
+		if (!values) return;
 
 		isLoading.unlock = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(swarmService.unlockSwarm({ key: unlockInput.trim() }, environmentId)),
+			result: await tryCatch(swarmService.unlockSwarm(values, environmentId)),
 			message: m.swarm_cluster_unlock_failed(),
 			setLoadingState: (value) => (isLoading.unlock = value),
 			onSuccess: async () => {
 				toast.success(m.swarm_cluster_unlock_success());
-				unlockInput = '';
+				unlockForm.reset();
 				securityDialogOpen = false;
 				await refresh();
 			}
@@ -225,6 +264,7 @@
 			confirm: {
 				label: m.swarm_cluster_rotate_tokens(),
 				destructive: true,
+				button: 'confirm',
 				action: async () => {
 					isLoading.rotateTokens = true;
 					await handleApiResultWithCallbacks({
@@ -250,20 +290,17 @@
 	}
 
 	async function handleUpdateSpec() {
-		const spec = parseObjectJSON(updateSpec, m.swarm_cluster_spec_label());
-		if (!spec) return;
+		const values = updateForm.validate();
+		if (!values) return;
 
-		const parsedVersion = Number.parseInt(updateForm.version, 10);
 		const request: SwarmUpdateRequest = {
-			spec,
-			rotateWorkerToken: updateForm.rotateWorkerToken,
-			rotateManagerToken: updateForm.rotateManagerToken,
-			rotateManagerUnlockKey: updateForm.rotateManagerUnlockKey
+			// The backend uses the current version when none is sent.
+			version: Number(values.version) || undefined,
+			spec: values.spec === null ? liveSpec : parseSpec(values.spec),
+			rotateWorkerToken: values.rotateWorkerToken,
+			rotateManagerToken: values.rotateManagerToken,
+			rotateManagerUnlockKey: values.rotateManagerUnlockKey
 		};
-
-		if (Number.isFinite(parsedVersion) && parsedVersion > 0) {
-			request.version = parsedVersion;
-		}
 
 		isLoading.updateSpec = true;
 		await handleApiResultWithCallbacks({
@@ -277,6 +314,12 @@
 		});
 	}
 </script>
+
+{#snippet fieldError(error: string | null)}
+	{#if error}
+		<p class="mt-1 text-xs font-medium text-destructive">{error}</p>
+	{/if}
+{/snippet}
 
 <div class="space-y-6">
 	<div class="flex justify-end">
@@ -308,7 +351,9 @@
 						<div class="divide-y divide-border/60 text-sm">
 							<div class="grid gap-1 py-3 sm:grid-cols-aside-35 sm:gap-4">
 								<span class="text-muted-foreground">{m.swarm_cluster_id_label()}</span>
-								<span class="font-mono break-all sm:text-right">{swarmInfo?.id ?? m.swarm_cluster_not_initialized()}</span>
+								<span class="font-mono break-all sm:text-right">
+									{swarmInfo?.id ?? m.swarm_cluster_not_initialized()}
+								</span>
 							</div>
 							<div class="grid gap-1 py-3 sm:grid-cols-aside-35 sm:gap-4">
 								<span class="text-muted-foreground">{m.common_created()}</span>
@@ -331,7 +376,9 @@
 								action="restart"
 								customLabel={m.swarm_cluster_rotate_tokens()}
 								onclick={handleRotateTokens}
-								disabled={!hasPermission('swarm:unlock', environmentId) || !isSwarmInitialized || isLoading.rotateTokens}
+								disabled={
+									!hasPermission('swarm:unlock', environmentId) || !isSwarmInitialized || isLoading.rotateTokens
+								}
 								loading={isLoading.rotateTokens}
 							/>
 						</Card.Action>
@@ -414,32 +461,50 @@
 					<Card.Action>
 						<div class="flex flex-wrap items-center justify-end gap-4">
 							<label class="flex items-center gap-2 text-sm whitespace-nowrap">
-								<Switch id="rotate-worker-token" bind:checked={updateForm.rotateWorkerToken} />
+								<Switch id="rotate-worker-token" bind:checked={updateForm.inputs.rotateWorkerToken.value} />
 								<span>{m.swarm_cluster_rotate_worker_token()}</span>
 							</label>
 							<label class="flex items-center gap-2 text-sm whitespace-nowrap">
-								<Switch id="rotate-manager-token" bind:checked={updateForm.rotateManagerToken} />
+								<Switch id="rotate-manager-token" bind:checked={updateForm.inputs.rotateManagerToken.value} />
 								<span>{m.swarm_cluster_rotate_manager_token()}</span>
 							</label>
 							<label class="flex items-center gap-2 text-sm whitespace-nowrap">
-								<Switch id="rotate-unlock-key" bind:checked={updateForm.rotateManagerUnlockKey} />
+								<Switch id="rotate-unlock-key" bind:checked={updateForm.inputs.rotateManagerUnlockKey.value} />
 								<span>{m.swarm_cluster_rotate_unlock_key()}</span>
 							</label>
-							<ArcaneButton action="inspect" customLabel={m.swarm_cluster_load_current_spec()} onclick={loadCurrentSpec} />
+							<ArcaneButton
+								action="inspect"
+								customLabel={m.swarm_cluster_load_current_spec()}
+								onclick={loadCurrentSpec}
+							/>
 						</div>
 					</Card.Action>
 				</Card.Header>
 				<Card.Content>
 					<div class="flex flex-col gap-4">
-						<Input placeholder={m.swarm_cluster_version_placeholder()} bind:value={updateForm.version} class="max-w-sm" />
-						<Textarea
-							rows={22}
-							placeholder={m.swarm_cluster_spec_placeholder()}
-							bind:value={() => updateSpec, (value) => (specDraft = value)}
-							mono
-							size="sm"
-							class="min-h-136"
-						/>
+						<div>
+							<Input
+								placeholder={m.swarm_cluster_version_placeholder()}
+								bind:value={updateForm.inputs.version.value}
+								aria-invalid={!!updateForm.inputs.version.error}
+								class="max-w-sm"
+							/>
+							{@render fieldError(updateForm.inputs.version.error)}
+						</div>
+						<div>
+							<Textarea
+								rows={22}
+								placeholder={m.swarm_cluster_spec_placeholder()}
+								bind:value={
+									() => updateForm.inputs.spec.value ?? liveSpecText, (value) => updateForm.setValue('spec', value)
+								}
+								aria-invalid={!!updateForm.inputs.spec.error}
+								mono
+								size="sm"
+								class="min-h-136"
+							/>
+							{@render fieldError(updateForm.inputs.spec.error)}
+						</div>
 						<div class="flex justify-end border-t pt-4">
 							<ArcaneButton
 								action="save"
@@ -473,29 +538,39 @@
 							<div class="flex flex-1 flex-col gap-5">
 								<p class="text-sm leading-relaxed text-muted-foreground">{m.swarm_cluster_initialize_hint()}</p>
 
-								<details class="rounded-lg border border-border/60 bg-muted/15">
+								<details bind:open={initAdvancedOpen} class="rounded-lg border border-border/60 bg-muted/15">
 									<summary class="cursor-pointer px-4 py-3 text-sm font-medium select-none">
 										{m.swarm_cluster_advanced_settings()}
 									</summary>
 									<div class="space-y-4 border-t px-4 py-4">
 										<div class="grid gap-3 sm:grid-cols-2">
-											<Input placeholder={m.swarm_cluster_listen_addr_placeholder()} bind:value={initForm.listenAddr} />
-											<Input placeholder={m.swarm_cluster_advertise_addr_placeholder()} bind:value={initForm.advertiseAddr} />
+											<Input
+												placeholder={m.swarm_cluster_listen_addr_placeholder()}
+												bind:value={initForm.inputs.listenAddr.value}
+											/>
+											<Input
+												placeholder={m.swarm_cluster_advertise_addr_placeholder()}
+												bind:value={initForm.inputs.advertiseAddr.value}
+											/>
 										</div>
-										<Textarea
-											rows={5}
-											placeholder={m.swarm_cluster_spec_placeholder()}
-											bind:value={initForm.spec}
-											mono
-											size="sm"
-										/>
+										<div>
+											<Textarea
+												rows={5}
+												placeholder={m.swarm_cluster_spec_placeholder()}
+												bind:value={initForm.inputs.spec.value}
+												aria-invalid={!!initForm.inputs.spec.error}
+												mono
+												size="sm"
+											/>
+											{@render fieldError(initForm.inputs.spec.error)}
+										</div>
 										<div class="grid gap-3 sm:grid-cols-2">
 											<label class="flex items-center gap-2 text-sm">
-												<input type="checkbox" bind:checked={initForm.autoLockManagers} />
+												<Switch bind:checked={initForm.inputs.autoLockManagers.value} />
 												{m.swarm_cluster_auto_lock_managers()}
 											</label>
 											<label class="flex items-center gap-2 text-sm">
-												<input type="checkbox" bind:checked={initForm.forceNewCluster} />
+												<Switch bind:checked={initForm.inputs.forceNewCluster.value} />
 												{m.swarm_cluster_force_new_cluster()}
 											</label>
 										</div>
@@ -526,11 +601,23 @@
 							<div class="flex flex-1 flex-col gap-4">
 								<label class="space-y-2">
 									<span class="text-sm font-medium">{m.swarm_cluster_manager_addresses_label()}</span>
-									<Input placeholder={m.swarm_cluster_join_remote_addrs_placeholder()} bind:value={joinForm.remoteAddrs} />
+									<Input
+										placeholder={m.swarm_cluster_join_remote_addrs_placeholder()}
+										bind:value={joinForm.inputs.remoteAddrs.value}
+										aria-invalid={!!joinForm.inputs.remoteAddrs.error}
+									/>
+									{@render fieldError(joinForm.inputs.remoteAddrs.error)}
 								</label>
 								<label class="space-y-2">
 									<span class="text-sm font-medium">{m.swarm_cluster_join_token_placeholder()}</span>
-									<Input placeholder={m.swarm_cluster_join_token_placeholder()} bind:value={joinForm.joinToken} mono size="sm" />
+									<Input
+										placeholder={m.swarm_cluster_join_token_placeholder()}
+										bind:value={joinForm.inputs.joinToken.value}
+										aria-invalid={!!joinForm.inputs.joinToken.error}
+										mono
+										size="sm"
+									/>
+									{@render fieldError(joinForm.inputs.joinToken.error)}
 								</label>
 
 								<details class="rounded-lg border border-border/60 bg-muted/15">
@@ -538,8 +625,14 @@
 										{m.swarm_cluster_advanced_settings()}
 									</summary>
 									<div class="grid gap-3 border-t px-4 py-4 sm:grid-cols-2">
-										<Input placeholder={m.swarm_cluster_listen_addr_placeholder()} bind:value={joinForm.listenAddr} />
-										<Input placeholder={m.swarm_cluster_advertise_addr_placeholder()} bind:value={joinForm.advertiseAddr} />
+										<Input
+											placeholder={m.swarm_cluster_listen_addr_placeholder()}
+											bind:value={joinForm.inputs.listenAddr.value}
+										/>
+										<Input
+											placeholder={m.swarm_cluster_advertise_addr_placeholder()}
+											bind:value={joinForm.inputs.advertiseAddr.value}
+										/>
 									</div>
 								</details>
 
@@ -569,12 +662,23 @@
 		<div class="space-y-6 py-4">
 			<div class="space-y-3">
 				{#if unlockKey}
-					<div class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm">
+					<div
+						class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm"
+					>
 						<span class="text-muted-foreground">{m.swarm_cluster_stat_unlock_key()}</span>
 						<CopyButton text={unlockKey} />
 					</div>
 				{/if}
-				<Input placeholder={m.swarm_cluster_unlock_key_placeholder()} bind:value={unlockInput} mono size="sm" />
+				<div>
+					<Input
+						placeholder={m.swarm_cluster_unlock_key_placeholder()}
+						bind:value={unlockForm.inputs.key.value}
+						aria-invalid={!!unlockForm.inputs.key.error}
+						mono
+						size="sm"
+					/>
+					{@render fieldError(unlockForm.inputs.key.error)}
+				</div>
 				<div class="flex items-center gap-2">
 					<ArcaneButton
 						action="save"
@@ -588,7 +692,7 @@
 
 			<div class="space-y-3 border-t pt-4">
 				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" bind:checked={leaveForce} />
+					<Switch bind:checked={leaveForce} />
 					{m.swarm_cluster_force_leave()}
 				</label>
 				<ArcaneButton

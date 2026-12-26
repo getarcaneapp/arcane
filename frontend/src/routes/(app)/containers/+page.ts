@@ -9,7 +9,7 @@ import { tablePreferencesState } from '#lib/utils/user-preferences.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const scope = environmentStore.shownKey;
 
 	const persistKey = 'arcane-container-table';

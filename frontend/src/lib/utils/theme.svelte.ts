@@ -87,15 +87,15 @@ type AppearanceCache = {
 };
 
 function updateAppearanceCache(partial: AppearanceCache): void {
-	if (typeof localStorage === 'undefined') {
-		return;
-	}
-
-	const stored = trySync(() => JSON.parse(localStorage.getItem(APPEARANCE_CACHE_KEY) ?? '{}') as { v?: AppearanceCache });
+	const stored = trySync(
+		() => JSON.parse(localStorage.getItem(APPEARANCE_CACHE_KEY) ?? '{}') as { v?: AppearanceCache }
+	);
 	const v: AppearanceCache = { ...stored.data?.v, ...partial };
 
 	const attr = v.appTheme ?? '';
-	const cls = [v.oled && OLED_CLASS, v.noBlur && 'no-blur', v.reduceEffects && 'reduce-effects'].filter(Boolean).join(' ');
+	const cls = [v.oled && OLED_CLASS, v.noBlur && 'no-blur', v.reduceEffects && 'reduce-effects']
+		.filter(Boolean)
+		.join(' ');
 	const css = Object.entries({
 		'--primary': v.accent?.primary,
 		'--primary-foreground': v.accent?.primaryForeground,
@@ -141,10 +141,6 @@ export function applyApplicationTheme(themeValue?: string | null): void {
 	const theme = resolveApplicationTheme(themeValue);
 	appearanceState.theme = theme;
 
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	ensureThemeColorSyncObserver();
 
 	const definition = findApplicationTheme(theme);
@@ -160,7 +156,8 @@ export function applyApplicationTheme(themeValue?: string | null): void {
 
 	const themeCss = buildThemeCss(definition);
 	const style =
-		existingStyle ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: APP_THEME_STYLE_ID }));
+		existingStyle ??
+		document.head.appendChild(Object.assign(document.createElement('style'), { id: APP_THEME_STYLE_ID }));
 	style.textContent = themeCss;
 	document.documentElement.setAttribute(APP_THEME_ATTRIBUTE, theme);
 	updateAppearanceCache({ appTheme: theme, themeCss });
@@ -174,7 +171,7 @@ function isDefaultApplicationTheme(root: HTMLElement): boolean {
 }
 
 function ensureThemeColorSyncObserver(): void {
-	if (typeof document === 'undefined' || htmlClassObserver) {
+	if (htmlClassObserver) {
 		return;
 	}
 
@@ -189,10 +186,6 @@ function ensureThemeColorSyncObserver(): void {
 }
 
 function syncBrowserThemeColor(): void {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	const root = document.documentElement;
 	const isDarkMode = root.classList.contains(DARK_CLASS);
 	const activeMeta = document.querySelector<HTMLMetaElement>(
@@ -219,10 +212,6 @@ export function applyAccentColor(accentValue: string) {
 	const normalizedAccent = accentValue === 'theme' ? 'default' : accentValue;
 	const resolvedAccent = normalizedAccent === 'default' ? DEFAULT_ACCENT_COLOR : normalizedAccent;
 	appearanceState.accent = normalizedAccent;
-
-	if (typeof document === 'undefined') {
-		return;
-	}
 
 	if (normalizedAccent === 'default') {
 		document.documentElement.style.removeProperty('--primary');
@@ -279,10 +268,6 @@ function getColorBrightness(color: string): number {
 }
 
 export function applyOledMode(enabled: boolean): void {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	if (enabled) {
 		document.documentElement.classList.add(OLED_CLASS);
 	} else {
@@ -298,19 +283,11 @@ const NO_BLUR_CLASS = 'no-blur';
 const REDUCE_EFFECTS_CLASS = 'reduce-effects';
 
 export function applyGlassEffects(enabled: boolean): void {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	document.documentElement.classList.toggle(NO_BLUR_CLASS, !enabled);
 	updateAppearanceCache({ noBlur: !enabled });
 }
 
 export function applyInterfaceAnimations(enabled: boolean): void {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	document.documentElement.classList.toggle(REDUCE_EFFECTS_CLASS, !enabled);
 	updateAppearanceCache({ reduceEffects: !enabled });
 }
@@ -320,10 +297,6 @@ export const FONT_SIZE_MAX = 20;
 export const FONT_SIZE_DEFAULT = 15;
 
 export function applyFontSize(px?: number | null): void {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	const root = document.documentElement;
 
 	if (px == null || px === FONT_SIZE_DEFAULT) {
@@ -397,10 +370,6 @@ export function toFontFamily(value?: string | null): string | null {
 }
 
 export function applyFonts(fonts: FontFamilies): void {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
 	const resolved: Record<FontSlot, string | null> = {
 		interface: toFontFamily(fonts.interface),
 		monospace: toFontFamily(fonts.monospace),

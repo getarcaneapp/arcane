@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { watch } from 'runed';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -28,7 +27,11 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { publicSettingsQuery } from '#lib/query/settings.js';
 	import { dockerInfoQuery } from '#lib/query/system.js';
-	import { patchTargetListQuery, vulnerabilityListQuery, vulnerabilityOverviewQuery } from '#lib/query/vulnerabilities.js';
+	import {
+		patchTargetListQuery,
+		vulnerabilityListQuery,
+		vulnerabilityOverviewQuery
+	} from '#lib/query/vulnerabilities.js';
 	import { runWithActivityBatchId } from '#lib/services/api-service.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
@@ -47,6 +50,7 @@
 		hasShownPermission,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
+	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { streamCacheBuster } from '#lib/utils/streaming.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import {
@@ -77,8 +81,12 @@
 	}));
 	const overview = $derived<MergedRiskOverview | null>(overviewQuery.data ?? null);
 
-	let requestOptions = $state<SearchPaginationSortRequest>(untrack(() => data.vulnerabilityRequestOptions));
-	let selectedVulnerabilityIds = $state<string[]>([]);
+	const vulnerabilityList = new ResourceListPageState(untrack(() => data.vulnerabilityRequestOptions));
+	// A pick must not carry over to environments the list no longer shows.
+	let selectedVulnerabilityIds = $derived.by<string[]>(() => {
+		void [scope, vulnerabilityList.requestOptions, vulnerabilityManagementEnabled];
+		return [];
+	});
 	let vulnerabilitySession = $state(0);
 	let showIgnored = $state(false);
 	let fixAvailable = $state(false);
@@ -101,7 +109,11 @@
 	const vulnerabilitiesQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
-			...vulnerabilityListQuery(queryScope, vulnerabilityEnvironments(), vulnerabilityRequest(requestOptions)),
+			...vulnerabilityListQuery(
+				queryScope,
+				vulnerabilityEnvironments(),
+				vulnerabilityRequest(vulnerabilityList.requestOptions)
+			),
 			placeholderData: (previous, query) => (query?.queryKey[1] === queryScope ? previous : undefined),
 			enabled: vulnerabilityManagementEnabled
 		};
@@ -134,11 +146,11 @@
 	const activeTab = $derived(urlTab.value);
 	let destroyed = false;
 
-	let patchRequestOptions = $state<SearchPaginationSortRequest>(untrack(() => data.patchRequestOptions));
+	const patchList = new ResourceListPageState(untrack(() => data.patchRequestOptions));
 	const patchTargetsQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
-			...patchTargetListQuery(queryScope, vulnerabilityEnvironments(), patchRequestOptions),
+			...patchTargetListQuery(queryScope, vulnerabilityEnvironments(), patchList.requestOptions),
 			placeholderData: (previous, query) => (query?.queryKey[1] === queryScope ? previous : undefined),
 			enabled: vulnerabilityManagementEnabled
 		};
@@ -152,7 +164,7 @@
 
 	const patchEnvironments = $derived.by(() => {
 		const all = vulnerabilityEnvironments();
-		const filteredIds = environmentFilterIds(patchRequestOptions.filters?.[ENVIRONMENT_FILTER], all);
+		const filteredIds = environmentFilterIds(patchList.requestOptions.filters?.[ENVIRONMENT_FILTER], all);
 		return filteredIds.length > 0 ? all.filter((env) => filteredIds.includes(env.id)) : all;
 	});
 
@@ -177,7 +189,9 @@
 		const result = await patchTargetsQuery.refetch();
 		if (result.error) {
 			console.error('Failed to load image patch targets:', result.error);
-			toast.error(m.common_refresh_failed({ resource: m.patches() }), { description: extractApiErrorMessage(result.error) });
+			toast.error(m.common_refresh_failed({ resource: m.patches() }), {
+				description: extractApiErrorMessage(result.error)
+			});
 		}
 	}
 
@@ -187,7 +201,9 @@
 		if (!vulnerabilityManagementEnabled) return;
 		const result = await overviewQuery.refetch();
 		if (result.error) {
-			toast.error(m.common_refresh_failed({ resource: m.security() }), { description: extractApiErrorMessage(result.error) });
+			toast.error(m.common_refresh_failed({ resource: m.security() }), {
+				description: extractApiErrorMessage(result.error)
+			});
 		}
 	}
 
@@ -196,54 +212,36 @@
 		selectedVulnerabilityIds = [];
 		showIgnored = false;
 		fixAvailable = false;
-		requestOptions = {
-			...requestOptions,
+		vulnerabilityList.requestOptions = {
+			...vulnerabilityList.requestOptions,
 			search: vulnerabilityId,
-			pagination: { ...(requestOptions.pagination ?? { limit: 20 }), page: 1 }
+			pagination: { ...(vulnerabilityList.requestOptions.pagination ?? { limit: 20 }), page: 1 }
 		};
 		urlTab.select('vulnerabilities');
 	}
 
-	// reset drops retained data first so a failed reload leaves the page empty rather than stale.
-	async function refreshAll(reset = false) {
+	async function refreshAll() {
 		const requestedScope = scopeKey();
 		selectedVulnerabilityIds = [];
 		await featureStore.refresh(environmentStore.shown.map((env) => env.id));
 		if (destroyed || !vulnerabilityManagementEnabled || requestedScope !== scopeKey()) return;
 		if (activeTab === 'deployments') {
 			await Promise.all(
-				deploymentEnvironments.map(({ id }) => queryClient.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))
+				deploymentEnvironments.map(({ id }) =>
+					queryClient.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) })
+				)
 			);
 		}
 		const overviewRefresh = refreshOverview();
 		await parallelRefresh(
 			{
 				vulnerabilities: {
-					fetch: () => {
-						if (!reset) {
-							return vulnerabilitiesQuery.refetch({ throwOnError: true });
-						}
-						return queryClient.resetQueries(
-							{
-								queryKey: queryKeys.vulnerabilities.allByEnvironment(requestedScope, vulnerabilityRequest(requestOptions)),
-								exact: true
-							},
-							{ throwOnError: true }
-						);
-					},
+					fetch: () => vulnerabilitiesQuery.refetch({ throwOnError: true }),
 					onSuccess: () => {},
 					errorMessage: m.common_refresh_failed({ resource: m.vuln_title() })
 				},
 				patches: {
-					fetch: () => {
-						if (!reset) {
-							return patchTargetsQuery.refetch({ throwOnError: true });
-						}
-						return queryClient.resetQueries(
-							{ queryKey: queryKeys.images.patchTargets(requestedScope, patchRequestOptions), exact: true },
-							{ throwOnError: true }
-						);
-					},
+					fetch: () => patchTargetsQuery.refetch({ throwOnError: true }),
 					onSuccess: () => {},
 					errorMessage: m.common_refresh_failed({ resource: m.patches() })
 				}
@@ -291,8 +289,10 @@
 			(env) => hasPermission('vulnerabilities:scan', env.id) && hasPermission('images:list', env.id)
 		);
 		const fetchImagesPage = (page: number) =>
-			fetchAcrossEnvironments(environments, { pagination: { page, limit: BULK_FETCH_PAGE_SIZE } }, (id, request, config) =>
-				imageService.getImagesForEnvironment(id, request, config)
+			fetchAcrossEnvironments(
+				environments,
+				{ pagination: { page, limit: BULK_FETCH_PAGE_SIZE } },
+				(id, request, config) => imageService.getImagesForEnvironment(id, request, config)
 			);
 		const firstPage = await fetchImagesPage(1);
 		const imagePages = [firstPage];
@@ -384,7 +384,7 @@
 			const scanned = await tryCatch(scanImagesInScope(requestedScope));
 			if (scanned.error !== null) {
 				console.error('Error during scan all:', scanned.error);
-				toast.error(m.security_scan_all_error());
+				toast.error(m.security_scan_all_error(), { description: extractApiErrorMessage(scanned.error) });
 			}
 		} finally {
 			isLoading.scanningAll = false;
@@ -393,20 +393,6 @@
 	}
 
 	const scopeKey = () => environmentStore.shownKey;
-	// A pick must not carry over to environments the list no longer shows.
-	watch(
-		scopeKey,
-		() => {
-			selectedVulnerabilityIds = [];
-		},
-		{ lazy: true }
-	);
-	watch(
-		() => vulnerabilityManagementEnabled,
-		(enabled, wasEnabled) => {
-			if (enabled && wasEnabled === false) void refreshAll(true);
-		}
-	);
 	const canScanVuln = $derived(
 		vulnerabilityManagementEnabled &&
 			vulnerabilityEnvironments().some(
@@ -453,9 +439,17 @@
 			actionHref="/images"
 		/>
 	{:else if overview?.drivers.imagesScanned === 0}
-		<EmptyState icon={SearchIcon} title={m.security_not_scanned_title()} description={m.security_not_scanned_description()} />
+		<EmptyState
+			icon={SearchIcon}
+			title={m.security_not_scanned_title()}
+			description={m.security_not_scanned_description()}
+		/>
 	{:else if !showIgnored && !fixAvailable && vulnerabilities.pagination.totalItems === 0}
-		<EmptyState icon={ShieldCheckIcon} title={m.vuln_no_vulnerabilities()} description={m.security_no_findings_description()} />
+		<EmptyState
+			icon={ShieldCheckIcon}
+			title={m.vuln_no_vulnerabilities()}
+			description={m.security_no_findings_description()}
+		/>
 	{:else}
 		<EmptyState title={m.common_no_results_found()} description={m.common_no_results_hint()} />
 	{/if}
@@ -504,7 +498,7 @@
 						<SecurityVulnerabilityTable
 							emptyState={vulnerabilitiesEmptyState}
 							{vulnerabilities}
-							bind:requestOptions
+							bind:requestOptions={vulnerabilityList.requestOptions}
 							bind:selectedIds={selectedVulnerabilityIds}
 							{showIgnored}
 							onToggleIgnored={toggleIgnored}
@@ -536,14 +530,12 @@
 					{/if}
 					<SecurityPatchTable
 						targets={patchTargets}
-						bind:requestOptions={patchRequestOptions}
+						bind:requestOptions={patchList.requestOptions}
 						onRetry={() => patchTargetsQuery.refetch()}
 					/>
 				</Tabs.Content>
 				<Tabs.Content value="deployments" class="mt-4">
-					{#key scope}
-						<PatchDeployments environments={deploymentEnvironments} />
-					{/key}
+					<PatchDeployments environments={deploymentEnvironments} />
 				</Tabs.Content>
 			</Tabs.Root>
 		{/if}

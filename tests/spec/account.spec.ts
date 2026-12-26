@@ -1,5 +1,5 @@
-import { waitForDialogReady } from '../utils/playwright.util';
 import { fileURLToPath } from 'node:url';
+
 import {
 	expect,
 	formatPageErrors,
@@ -9,11 +9,10 @@ import {
 	type Page
 } from '../fixtures/test.fixture';
 import { removeApiResource, readApiData } from '../utils/fetch.util';
+import { disableBackdropBlur, waitForDialogReady } from '../utils/playwright.util';
 import { baseURL } from '../utils/report';
 
-const AVATAR_PATH = fileURLToPath(
-	new URL('../../backend/resources/images/icon-128x128.png', import.meta.url)
-);
+const AVATAR_PATH = fileURLToPath(new URL('../../backend/resources/images/icon-128x128.png', import.meta.url));
 
 type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';
@@ -59,9 +58,7 @@ function readRootFontVariable(page: Page, variable: string) {
 
 async function waitForProfileUpdate(page: Page, action: () => Promise<void>) {
 	const responsePromise = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'PATCH' &&
-			new URL(response.url()).pathname === '/api/auth/me/profile'
+		(response) => response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/auth/me/profile'
 	);
 	await action();
 	return responsePromise;
@@ -106,6 +103,7 @@ test.concurrent(
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});
+			await disableBackdropBlur(accountContext);
 			const accountPage = await accountContext.newPage();
 			accountPage.setDefaultTimeout(12_000);
 			const pageErrors = installPageErrorCollector(accountPage);
@@ -120,17 +118,12 @@ test.concurrent(
 				const profileResponse = await waitForProfileUpdate(accountPage, () =>
 					accountPage.getByRole('button', { name: 'Save profile', exact: true }).click()
 				);
-				const updatedProfile = await readApiData<AccountUser>(
-					profileResponse,
-					'Update account profile'
-				);
+				const updatedProfile = await readApiData<AccountUser>(profileResponse, 'Update account profile');
 				expect(updatedProfile).toMatchObject({ displayName, email });
 
 				await accountPage.getByLabel('Display Name', { exact: true }).fill('Unsaved account name');
 				await accountPage.getByRole('button', { name: 'Reset', exact: true }).click();
-				await expect(accountPage.getByLabel('Display Name', { exact: true })).toHaveValue(
-					displayName
-				);
+				await expect(accountPage.getByLabel('Display Name', { exact: true })).toHaveValue(displayName);
 
 				await accountPage.locator('#account-avatar-cropper').setInputFiles(AVATAR_PATH);
 				const cropDialog = accountPage
@@ -139,14 +132,10 @@ test.concurrent(
 				await expect(cropDialog).toBeVisible();
 				const avatarUploadResponsePromise = accountPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/auth/me/avatar'
+						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/me/avatar'
 				);
 				await cropDialog.getByRole('button', { name: 'Crop photo', exact: true }).click();
-				const avatarUser = await readApiData<AccountUser>(
-					await avatarUploadResponsePromise,
-					'Upload account avatar'
-				);
+				const avatarUser = await readApiData<AccountUser>(await avatarUploadResponsePromise, 'Upload account avatar');
 				expect(avatarUser.avatarUrl).toBeTruthy();
 
 				const profileSection = accountPage
@@ -154,10 +143,13 @@ test.concurrent(
 					.filter({ has: accountPage.getByRole('heading', { name: 'Profile', exact: true }) });
 				const avatarDeleteResponsePromise = accountPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'DELETE' &&
-						new URL(response.url()).pathname === '/api/auth/me/avatar'
+						response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/api/auth/me/avatar'
 				);
 				await profileSection.getByRole('button', { name: 'Remove', exact: true }).click();
+				await accountPage
+					.getByRole('dialog', { name: 'Remove profile picture' })
+					.getByRole('button', { name: 'Remove', exact: true })
+					.click();
 				const avatarRemovedUser = await readApiData<AccountUser>(
 					await avatarDeleteResponsePromise,
 					'Remove account avatar'
@@ -171,14 +163,10 @@ test.concurrent(
 				await keyDialog.getByLabel('Description', { exact: true }).fill('Account browser journey');
 				const keyCreateResponsePromise = accountPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/auth/me/apikeys'
+						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/me/apikeys'
 				);
 				await keyDialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
-				const createdKey = await readApiData<PersonalApiKey>(
-					await keyCreateResponsePromise,
-					'Create personal API key'
-				);
+				const createdKey = await readApiData<PersonalApiKey>(await keyCreateResponsePromise, 'Create personal API key');
 				expect(createdKey.name).toBe(keyName);
 				expect(createdKey.key).toBeTruthy();
 				await accountPage.getByRole('button', { name: "I've saved it", exact: true }).click();
@@ -191,10 +179,7 @@ test.concurrent(
 						response.request().method() === 'DELETE' &&
 						new URL(response.url()).pathname === `/api/auth/me/apikeys/${createdKey.id}`
 				);
-				await accountPage
-					.getByRole('dialog')
-					.getByRole('button', { name: 'Delete', exact: true })
-					.click();
+				await accountPage.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 				expect((await keyDeleteResponsePromise).ok()).toBe(true);
 				await expect(keyRow).toHaveCount(0);
 
@@ -225,8 +210,7 @@ test.concurrent(
 
 				const navigation = preferences.getByRole('button', { name: 'Layout & Navigation' });
 				await navigation.click();
-				const landingPage =
-					original.preferences?.defaultLandingPage === '/containers' ? '/dashboard' : '/containers';
+				const landingPage = original.preferences?.defaultLandingPage === '/containers' ? '/dashboard' : '/containers';
 				const landingLabel = landingPage === '/containers' ? 'Containers' : 'Dashboard';
 				const landingResponse = await waitForProfileUpdate(accountPage, async () => {
 					await accountPage.locator('#account-default-landing-page').click();
@@ -237,8 +221,7 @@ test.concurrent(
 				});
 
 				await preferences.getByRole('button', { name: 'Editor', exact: true }).click();
-				const projectEditorLayout =
-					original.preferences?.defaultProjectEditorLayout === 'classic' ? 'tree' : 'classic';
+				const projectEditorLayout = original.preferences?.defaultProjectEditorLayout === 'classic' ? 'tree' : 'classic';
 				const projectEditorLayoutResponse = await waitForProfileUpdate(accountPage, async () => {
 					await accountPage.locator('#account-project-editor-layout').click();
 					await accountPage
@@ -267,15 +250,11 @@ test.concurrent(
 				await accountPage.getByRole('option', { name: 'Custom', exact: true }).click();
 				const customFontInput = accountPage.getByLabel('Custom font', { exact: true });
 				await customFontInput.fill('0xProto');
-				const interfaceFontResponse = await waitForProfileUpdate(accountPage, () =>
-					customFontInput.press('Enter')
-				);
+				const interfaceFontResponse = await waitForProfileUpdate(accountPage, () => customFontInput.press('Enter'));
 				expect(interfaceFontResponse.request().postDataJSON()).toEqual({
 					preferences: { interfaceFont: '0xProto' }
 				});
-				await expect
-					.poll(() => readRootFontVariable(accountPage, '--font-sans-user'))
-					.toBe('"0xProto"');
+				await expect.poll(() => readRootFontVariable(accountPage, '--font-sans-user')).toBe('"0xProto"');
 
 				const persisted = await readApiData<AccountUser>(
 					await accountPage.request.get('/api/auth/me'),
@@ -300,9 +279,7 @@ test.concurrent(
 				);
 				await fonts.click();
 				await expect(customFontInput).toHaveValue('0xProto');
-				await expect
-					.poll(() => readRootFontVariable(accountPage, '--font-sans-user'))
-					.toBe('"0xProto"');
+				await expect.poll(() => readRootFontVariable(accountPage, '--font-sans-user')).toBe('"0xProto"');
 
 				const defaultFontResponse = await waitForProfileUpdate(accountPage, async () => {
 					await interfaceFontTrigger.click();
@@ -317,12 +294,9 @@ test.concurrent(
 				await accountPage.getByRole('tab', { name: 'Account', exact: true }).click();
 				const logoutOtherResponsePromise = accountPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'DELETE' &&
-						new URL(response.url()).pathname === '/api/auth/sessions'
+						response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/api/auth/sessions'
 				);
-				await accountPage
-					.getByRole('button', { name: 'Sign out other sessions', exact: true })
-					.click();
+				await accountPage.getByRole('button', { name: 'Sign out other sessions', exact: true }).click();
 				expect((await logoutOtherResponsePromise).ok()).toBe(true);
 
 				await accountPage.getByLabel('Current password', { exact: true }).fill(initialPassword);
@@ -330,8 +304,7 @@ test.concurrent(
 				await accountPage.getByLabel('Confirm new password', { exact: true }).fill(updatedPassword);
 				const passwordResponsePromise = accountPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/auth/password'
+						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/password'
 				);
 				await accountPage.getByRole('button', { name: 'Update password', exact: true }).click();
 				expect((await passwordResponsePromise).ok()).toBe(true);
@@ -344,10 +317,7 @@ test.concurrent(
 				await login(accountPage, username, updatedPassword, landingPage);
 			} finally {
 				pageErrors.stop();
-				expect(
-					pageErrors.errors,
-					`Account journey page errors:\n${formatPageErrors(pageErrors.errors)}`
-				).toEqual([]);
+				expect(pageErrors.errors, `Account journey page errors:\n${formatPageErrors(pageErrors.errors)}`).toEqual([]);
 			}
 		} finally {
 			await accountContext?.close();
@@ -396,6 +366,7 @@ test.concurrent(
 				storageState: { cookies: [], origins: [] },
 				extraHTTPHeaders: { 'X-Forwarded-For': '198.18.0.1' }
 			});
+			await disableBackdropBlur(passkeyContext);
 			const passkeyPage = await passkeyContext.newPage();
 			passkeyPage.setDefaultTimeout(15_000);
 			const cdp = await passkeyContext.newCDPSession(passkeyPage);
@@ -426,10 +397,7 @@ test.concurrent(
 						new URL(response.url()).pathname === '/api/auth/me/passkeys/register/finish'
 				);
 				await addPasskeyButton.click();
-				const registered = await readApiData<Passkey>(
-					await registrationResponsePromise,
-					'Register virtual passkey'
-				);
+				const registered = await readApiData<Passkey>(await registrationResponsePromise, 'Register virtual passkey');
 				const passkeyRow = passkeyPage.locator('li').filter({ hasText: registered.name });
 				await expect(passkeyRow).toBeVisible();
 
@@ -438,21 +406,14 @@ test.concurrent(
 				await passkeyPage.getByRole('button', { name: 'Save', exact: true }).click();
 				const stepUpDialog = passkeyPage.getByRole('dialog', { name: 'Confirm your identity' });
 				await expect(stepUpDialog).toBeVisible();
-				await stepUpDialog
-					.getByPlaceholder('Enter your current password', { exact: true })
-					.fill(password);
+				await stepUpDialog.getByPlaceholder('Enter your current password', { exact: true }).fill(password);
 				const renameResponsePromise = passkeyPage.waitForResponse(
 					(response) =>
 						response.request().method() === 'PATCH' &&
 						new URL(response.url()).pathname === `/api/auth/me/passkeys/${registered.id}`
 				);
-				await stepUpDialog
-					.getByRole('button', { name: 'Continue with password', exact: true })
-					.click();
-				const renamed = await readApiData<Passkey>(
-					await renameResponsePromise,
-					'Rename virtual passkey'
-				);
+				await stepUpDialog.getByRole('button', { name: 'Continue with password', exact: true }).click();
+				const renamed = await readApiData<Passkey>(await renameResponsePromise, 'Rename virtual passkey');
 				expect(renamed.name).toBe(renamedPasskey);
 				const renamedRow = passkeyPage.locator('li').filter({ hasText: renamedPasskey });
 				await expect(renamedRow).toBeVisible();
@@ -462,14 +423,10 @@ test.concurrent(
 				await expect(mfaDialog).toBeVisible();
 				const mfaEnableResponsePromise = passkeyPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/auth/me/mfa/enable'
+						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/me/mfa/enable'
 				);
 				await mfaDialog.getByRole('button', { name: 'Enable MFA', exact: true }).click();
-				const recovery = await readApiData<{ codes: string[] }>(
-					await mfaEnableResponsePromise,
-					'Enable passkey MFA'
-				);
+				const recovery = await readApiData<{ codes: string[] }>(await mfaEnableResponsePromise, 'Enable passkey MFA');
 				expect(recovery.codes).toHaveLength(10);
 				const recoveryCodes = passkeyPage
 					.getByRole('heading', { name: 'Recovery codes', exact: true })
@@ -506,9 +463,7 @@ test.concurrent(
 				await passkeyPage.getByRole('button', { name: 'Passkey', exact: true }).click();
 				await expect
 					.poll(
-						async () =>
-							new URL(passkeyPage.url()).pathname === '/dashboard' ||
-							(await usePasskeyButton.isVisible())
+						async () => new URL(passkeyPage.url()).pathname === '/dashboard' || (await usePasskeyButton.isVisible())
 					)
 					.toBe(true);
 				if (await usePasskeyButton.isVisible()) {
@@ -526,16 +481,11 @@ test.concurrent(
 				await expect(disableStepUp).toBeVisible();
 				const mfaDisableResponsePromise = passkeyPage.waitForResponse(
 					(response) =>
-						response.request().method() === 'POST' &&
-						new URL(response.url()).pathname === '/api/auth/me/mfa/disable'
+						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/me/mfa/disable'
 				);
-				await disableStepUp
-					.getByRole('button', { name: 'Continue with passkey', exact: true })
-					.click();
+				await disableStepUp.getByRole('button', { name: 'Continue with passkey', exact: true }).click();
 				expect((await mfaDisableResponsePromise).ok()).toBe(true);
-				await expect(
-					passkeyPage.getByRole('button', { name: 'Enable MFA', exact: true })
-				).toBeVisible();
+				await expect(passkeyPage.getByRole('button', { name: 'Enable MFA', exact: true })).toBeVisible();
 
 				const finalPasskeyRow = passkeyPage.locator('li').filter({ hasText: renamedPasskey });
 				await finalPasskeyRow.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -550,10 +500,7 @@ test.concurrent(
 				await expect(finalPasskeyRow).toHaveCount(0);
 			} finally {
 				pageErrors.stop();
-				expect(
-					pageErrors.errors,
-					`Passkey journey page errors:\n${formatPageErrors(pageErrors.errors)}`
-				).toEqual([]);
+				expect(pageErrors.errors, `Passkey journey page errors:\n${formatPageErrors(pageErrors.errors)}`).toEqual([]);
 				await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
 				await cdp.send('WebAuthn.disable');
 			}

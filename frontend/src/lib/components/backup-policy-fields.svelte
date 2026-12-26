@@ -77,8 +77,8 @@
 	/>
 	<TextInputWithLabel
 		id={`${idPrefix}-retention`}
-		value={form.retentionCount}
-		onChange={(retentionCount) => onChange({ retentionCount: Number(retentionCount) })}
+		value={form.retentionCount ?? ''}
+		onChange={(value) => onChange({ retentionCount: value === '' ? null : Number(value) })}
 		error={retentionError}
 		label={m.backups_retention_label()}
 		description={retentionDescription ?? m.backups_retention_description()}

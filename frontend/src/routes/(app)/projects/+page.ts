@@ -10,7 +10,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent, url }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const environments = readableEnvironments('projects:list');
 	const scope = environmentStore.shownKey;
 	const showArchived = url.searchParams.get('archived') === 'true';
@@ -36,7 +36,10 @@ export const load: PageLoad = async ({ parent, url }) => {
 	void queryClient.prefetchQuery(projectStatusCountsQuery(scope, environments));
 	void queryClient.prefetchQuery(projectTagsQuery(scope, environments));
 	const projects = await tryCatch(
-		queryClient.ensureQueryData({ ...projectListQuery(scope, environments, projectRequestOptions), revalidateIfStale: true })
+		queryClient.ensureQueryData({
+			...projectListQuery(scope, environments, projectRequestOptions),
+			revalidateIfStale: true
+		})
 	);
 	if (projects.error !== null) {
 		throwPageLoadError(projects.error, 'Failed to load projects');

@@ -62,9 +62,12 @@
 	const filteredTemplates = $derived.by(() => {
 		if (!normalizedQuery) return allTemplates;
 		return allTemplates.filter((template) =>
-			[template.name, template.description ?? '', registryLabel(template), ...normalizeTags(template.metadata?.tags)].some(
-				(field) => field.toLowerCase().includes(normalizedQuery)
-			)
+			[
+				template.name,
+				template.description ?? '',
+				registryLabel(template),
+				...normalizeTags(template.metadata?.tags)
+			].some((field) => field.toLowerCase().includes(normalizedQuery))
 		);
 	});
 
@@ -359,7 +362,11 @@
 								<Card>
 									<Collapsible.Trigger>
 										{#snippet child({ props })}
-											<button {...props} type="button" class="flex w-full items-center justify-between px-4 py-3 text-left">
+											<button
+												{...props}
+												type="button"
+												class="flex w-full items-center justify-between px-4 py-3 text-left"
+											>
 												<div class="flex items-center gap-2">
 													<ArrowDownIcon class="hidden size-4 data-[state=open]:block" />
 													<ArrowRightIcon class="block size-4 data-[state=open]:hidden" />

@@ -28,8 +28,7 @@
 
 	const queryClient = useQueryClient();
 	// The form is intentionally seeded once from the load-time snapshot.
-	// svelte-ignore state_referenced_locally
-	const initialValues = formValuesFromEditConfig(data.editConfig);
+	const initialValues = untrack(() => formValuesFromEditConfig(data.editConfig));
 	const containerForm = useContainerForm(
 		initialValues,
 		untrack(() => rowsFromEditConfig(data.editConfig))
@@ -44,7 +43,9 @@
 			queryClient.removeQueries({ queryKey: queryKeys.containers.detail(data.envId, data.containerId) });
 			queryClient.removeQueries({ queryKey: queryKeys.containers.editConfig(data.envId, data.containerId) });
 			if (leaveGuard.allowLeave()) {
-				goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(data.envId)}`, { containerId: details.id }));
+				goto(
+					resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(data.envId)}`, { containerId: details.id })
+				);
 			}
 		},
 		onError: (error) => {
@@ -54,7 +55,7 @@
 	}));
 
 	function handleSubmit() {
-		const values = form.validate();
+		const values = containerForm.validate();
 		if (!values) return;
 		const request = toEditRequest(values, containerForm.rows, data.editConfig);
 		openConfirmDialog({
@@ -98,6 +99,7 @@
 			mode="edit"
 			{form}
 			bind:rows={containerForm.rows}
+			rowErrors={containerForm.rowErrors}
 			cancelHref={environmentHref(`/containers/${data.containerId}`, data.envId)}
 			environmentId={data.envId}
 			hostnamePlaceholder={data.editConfig.id.slice(0, 12)}

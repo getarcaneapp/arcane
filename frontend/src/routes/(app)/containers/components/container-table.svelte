@@ -29,7 +29,7 @@
 	import {
 		PlayIcon,
 		StopIcon,
-		RefreshIcon,
+		RestartIcon,
 		TrashIcon,
 		ContainersIcon,
 		ClockIcon,
@@ -225,12 +225,12 @@
 	const isAnyLoading = $derived(hasAnyLoadingState(actionStatus, isBulkLoading));
 	const isBulkActionRunning = $derived(Object.values(isBulkLoading).some(Boolean));
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	let tablePreferences = $state<{
 		persistCustomSettings(settings: Record<string, unknown>): void;
 		persistSort(sort: SortState | undefined): void;
 	}>();
-	let customSettings = $state<Record<string, unknown>>({});
+	let customSettings = $state.raw<Record<string, unknown>>({});
 	const groupByProject = $derived(requestOptions.groupByProject === true);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
 	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
@@ -239,7 +239,7 @@
 	});
 	const collapsedGroupsState = userPreferenceState('containerGroupsCollapsed', {});
 	let collapsedGroups = $derived(collapsedGroupsState.current);
-	let columnVisibility = $state<Record<string, boolean>>({});
+	let columnVisibility = $state.raw<Record<string, boolean>>({});
 	let viewMode = $state<TableViewMode>('list');
 	const backendGroupedRows = $derived(
 		containers.groups?.map((group) => ({
@@ -268,7 +268,9 @@
 		const cpuVisible = columnVisibility['cpuUsage'] !== false;
 		const memoryVisible = columnVisibility['memoryUsage'] !== false;
 		// The network columns and card fields are hidden by default.
-		const networkVisible = ['networkRx', 'networkTx'].some((id) => columnVisibility[id] === true || mobileFieldVisibility[id]);
+		const networkVisible = ['networkRx', 'networkTx'].some(
+			(id) => columnVisibility[id] === true || mobileFieldVisibility[id]
+		);
 		const statsVisible = cpuVisible || memoryVisible || networkVisible || viewMode === 'grid';
 
 		if (!statsVisible) {
@@ -312,7 +314,10 @@
 
 	const activeUpdateKeys = $derived(activityStore.activeUpdateKeys);
 
-	function networkRateLabel(item: ContainerSummary, field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'): string {
+	function networkRateLabel(
+		item: ContainerSummary,
+		field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'
+	): string {
 		if (item.state !== 'running') return m.common_na();
 		const rate = (resourceSortActive ? item.resourceSample : statsManager.getSample(rowKey(item)))?.[field];
 		if (rate !== undefined) return m.bytes_per_second({ value: bytes.format(rate) ?? '' });
@@ -361,7 +366,7 @@
 	}
 
 	// Mounted only while a row is targeted, so each open gets fresh state.
-	let killTarget = $state<ContainerRow | null>(null);
+	let killTarget = $state.raw<ContainerRow | null>(null);
 
 	function openKillDialog(container: ContainerRow) {
 		killTarget = container;
@@ -597,7 +602,7 @@
 				onclick: handleBulkRestart,
 				loading: isBulkLoading.restart,
 				disabled: !resourcesCurrent || isAnyLoading,
-				icon: RefreshIcon
+				icon: RestartIcon
 			});
 		}
 		if (canDeleteContainers) {
@@ -700,7 +705,9 @@
 		<div class="flex items-baseline justify-between gap-2 text-xs">
 			<span class="truncate text-muted-foreground">{title}</span>
 			<span class="font-medium text-foreground tabular-nums">
-				{!stopped && unavailable && percent === undefined ? m.common_unavailable() : formatUsagePercent(percent, stopped)}
+				{!stopped && unavailable && percent === undefined
+					? m.common_unavailable()
+					: formatUsagePercent(percent, stopped)}
 			</span>
 		</div>
 		<Progress value={meterValue} max={100} class="h-1.5" tone={getUsageTone(meterValue)} />
@@ -743,7 +750,8 @@
 		{@render UsageTile({
 			item,
 			title: m.memory_usage(),
-			percent: memoryData?.usage !== undefined && memoryData.limit ? (memoryData.usage / memoryData.limit) * 100 : undefined,
+			percent:
+				memoryData?.usage !== undefined && memoryData.limit ? (memoryData.usage / memoryData.limit) * 100 : undefined,
 			unavailable: resourceSortActive ? !item.resourceSample : statsManager.hasError(rowKey(item))
 		})}
 	{:else if resourceSortActive}
@@ -864,7 +872,13 @@
 			/>
 			<div class="flex min-w-0 flex-1 flex-col">
 				<div class="flex min-w-0 items-center gap-2">
-					<ContainerTableName {name} {dockerName} {href} class="font-medium" watchHostname={() => watchHostname(item)} />
+					<ContainerTableName
+						{name}
+						{dockerName}
+						{href}
+						class="font-medium"
+						watchHostname={() => watchHostname(item)}
+					/>
 					{@render NameBadges(item)}
 					{#if projectLabel}
 						<Badge variant="gray" size="sm" class="max-w-40" title={projectLabel}>
@@ -877,7 +891,9 @@
 				<a
 					class="block w-0 min-w-full truncate font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
 					title={item.image}
-					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
+					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, {
+						imageId: item.imageId
+					})}
 				>
 					{item.image}
 				</a>
@@ -969,9 +985,11 @@
 		imageRef={item.image}
 		containerId={item.id}
 		environmentId={item.environmentId}
-		tagUpdates={item.updateStrategy
-			? item.updateStrategy !== 'digest'
-			: item.labels?.['com.getarcaneapp.arcane.updater.strategy']?.trim() === 'tag'}
+		tagUpdates={
+			item.updateStrategy
+				? item.updateStrategy !== 'digest'
+				: item.labels?.['com.getarcaneapp.arcane.updater.strategy']?.trim() === 'tag'
+		}
 		repo={imageRef.repo}
 		tag={imageRef.tag}
 		debugHasUpdate={false}
@@ -1043,7 +1061,10 @@
 				getValue: (item: ContainerSummary) => item.status,
 				icon: ClockIcon,
 				iconVariant: 'purple' as const,
-				show: (mobileFieldVisibility['status'] ?? true) && !(mobileFieldVisibility['state'] ?? true) && item.status !== undefined
+				show:
+					(mobileFieldVisibility['status'] ?? true) &&
+					!(mobileFieldVisibility['state'] ?? true) &&
+					item.status !== undefined
 			},
 			{
 				label: m.common_ports(),
@@ -1094,11 +1115,11 @@
 					if (item.state !== 'running') return m.common_na();
 					if (resourceSortActive) {
 						const usage = item.resourceSample?.memoryUsageBytes;
-						return usage === undefined ? m.common_unavailable() : `${(usage / 1024 / 1024).toFixed(0)} MB`;
+						return usage === undefined ? m.common_unavailable() : bytes.format(usage);
 					}
 					const memData = statsManager.getMemoryUsage(rowKey(item));
 					if (!memData?.usage) return statsManager.hasError(rowKey(item)) ? m.common_unavailable() : '...';
-					return `${(memData.usage / 1024 / 1024).toFixed(0)} MB`;
+					return bytes.format(memData.usage);
 				},
 				icon: ClockIcon,
 				iconVariant: 'purple' as const,
@@ -1119,16 +1140,19 @@
 				show: mobileFieldVisibility['networkTx'] ?? false
 			}
 		]}
-		footer={(mobileFieldVisibility['created'] ?? false)
-			? {
-					label: m.common_created(),
-					getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)),
-					icon: ClockIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['created'] ?? false)
+				? {
+						label: m.common_created(),
+						getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)),
+						icon: ClockIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 		href={(item: ContainerRow) =>
-			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, { containerId: item.id })}
+			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, { containerId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -1140,10 +1164,12 @@
 		{#if view === 'grid'}
 			{@render StateActions(item, getRowActionStatus(item))}
 		{/if}
-		<RowActionsMenu resource={{ type: 'container', id: item.id, envId: item.environmentId }} name={getContainerDisplayName(item)}>
+		<RowActionsMenu
+			resource={{ type: 'container', id: item.id, envId: item.environmentId }}
+			name={getContainerDisplayName(item)}
+		>
 			<DropdownMenu.Item
-				onclick={() =>
-					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}
+				href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id })}
 				disabled={isBulkActionRunning || !!status}
 			>
 				<InspectIcon class="size-4" />
@@ -1152,8 +1178,9 @@
 
 			{#if hasPermission('containers:update', envId) && !item.redeployDisabled && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
-					onclick={() =>
-						goto(resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}
+					href={resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, {
+						containerId: item.id
+					})}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<EditIcon class="size-4" />
@@ -1163,7 +1190,7 @@
 
 			{#if canConvertToCompose && hasPermission('projects:create', envId) && !item.labels?.[COMPOSE_PROJECT_LABEL]}
 				<DropdownMenu.Item
-					onclick={() => goto(resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`))}
+					href={resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`)}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<ProjectsIcon class="size-4" />
@@ -1217,7 +1244,7 @@
 
 				<IfPermitted perm="containers:restart" {envId}>
 					<ActionMenuItem
-						icon={RefreshIcon}
+						icon={RestartIcon}
 						label={m.common_restart()}
 						onclick={() => performContainerAction('restart', item.id, envId)}
 						loading={status === 'restarting'}

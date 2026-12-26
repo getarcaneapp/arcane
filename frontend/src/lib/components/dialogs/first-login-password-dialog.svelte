@@ -12,7 +12,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { authService } from '#lib/services/auth-service.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { passwordRequirements } from '#lib/utils/password-policy.js';
+	import { changePasswordSchema, passwordRequirements } from '#lib/utils/password-policy.js';
 
 	let {
 		open = $bindable(false),
@@ -22,26 +22,21 @@
 		onSuccess?: () => void;
 	} = $props();
 
-	let currentPassword = $state('');
-	let newPassword = $state('');
-	let confirmPassword = $state('');
+	let passwords = $state<z.input<typeof changePasswordSchema>>({
+		currentPassword: '',
+		newPassword: '',
+		confirmPassword: ''
+	});
 	let error = $state('');
 	let showCurrentPassword = $state(false);
 	let showNewPassword = $state(false);
 	let showConfirmPassword = $state(false);
 
 	const requirements = $derived(passwordRequirements());
-	const formSchema = z
-		.object({
-			currentPassword: z.string().min(1, m.common_required()),
-			newPassword: z.string().min(1, m.common_required()),
-			confirmPassword: z.string()
-		})
-		.refine((data) => data.newPassword === data.confirmPassword, {
-			message: m.first_login_error_mismatch(),
-			path: ['confirmPassword']
-		});
-	const validation = $derived(formSchema.safeParse({ currentPassword, newPassword, confirmPassword }));
+	const validation = $derived(changePasswordSchema.safeParse(passwords));
+	const fieldErrors = $derived(validation.error && z.flattenError(validation.error).fieldErrors);
+	const newPasswordError = $derived(passwords.newPassword ? fieldErrors?.newPassword?.[0] : undefined);
+	const confirmPasswordError = $derived(passwords.confirmPassword ? fieldErrors?.confirmPassword?.[0] : undefined);
 	const changePasswordMutation = createMutation(() => ({
 		mutationFn: ({ currentPassword, newPassword }: { currentPassword: string; newPassword: string }) =>
 			authService.changePassword(currentPassword, newPassword),
@@ -58,10 +53,7 @@
 	const isLoading = $derived(changePasswordMutation.isPending);
 
 	function handleSubmit() {
-		if (!validation.success) {
-			error = validation.error.issues[0]?.message ?? m.first_login_error_failed();
-			return;
-		}
+		if (!validation.success) return;
 
 		error = '';
 		changePasswordMutation.mutate(validation.data);
@@ -96,7 +88,7 @@
 				<InputGroup.Input
 					id="current-password"
 					type={showCurrentPassword ? 'text' : 'password'}
-					bind:value={currentPassword}
+					bind:value={passwords.currentPassword}
 					placeholder={m.first_login_current_password_placeholder()}
 					required
 					disabled={isLoading}
@@ -125,8 +117,9 @@
 				<InputGroup.Input
 					id="new-password"
 					type={showNewPassword ? 'text' : 'password'}
-					bind:value={newPassword}
+					bind:value={passwords.newPassword}
 					placeholder={m.users_password_enter()}
+					aria-invalid={!!newPasswordError}
 					aria-describedby="new-password-requirements"
 					required
 					disabled={isLoading}
@@ -149,7 +142,12 @@
 			</InputGroup.Root>
 		</div>
 
-		<p id="new-password-requirements" class="text-sm text-muted-foreground">{requirements}</p>
+		<p
+			id="new-password-requirements"
+			class={['text-sm', newPasswordError ? 'text-destructive' : 'text-muted-foreground']}
+		>
+			{newPasswordError ?? requirements}
+		</p>
 
 		<div class="space-y-2">
 			<Label for="confirm-password">{m.first_login_confirm_password()}</Label>
@@ -157,8 +155,10 @@
 				<InputGroup.Input
 					id="confirm-password"
 					type={showConfirmPassword ? 'text' : 'password'}
-					bind:value={confirmPassword}
+					bind:value={passwords.confirmPassword}
 					placeholder={m.first_login_confirm_password_placeholder()}
+					aria-invalid={!!confirmPasswordError}
+					aria-describedby={confirmPasswordError ? 'confirm-password-error' : undefined}
 					required
 					disabled={isLoading}
 				/>
@@ -178,6 +178,9 @@
 					</InputGroup.Button>
 				</InputGroup.Addon>
 			</InputGroup.Root>
+			{#if confirmPasswordError}
+				<p id="confirm-password-error" class="text-xs font-medium text-destructive">{confirmPasswordError}</p>
+			{/if}
 		</div>
 	</form>
 

@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { z } from 'zod/v4';
+
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import PruneModePicker from '#lib/components/prune/prune-mode-picker.svelte';
+	import PruneModePicker, { defaultPruneDuration } from '#lib/components/prune/prune-mode-picker.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -16,31 +18,45 @@
 
 	let { defaults = null, isPruning = false, onConfirm = () => {}, onCancel = () => {} }: Props = $props();
 
+	const skipped = z.object({ mode: z.literal('none') }).transform(() => undefined);
+	const olderThan = z.object({ mode: z.literal('olderThan'), until: z.string().trim().min(1) });
+	const requestSchema = z
+		.object({
+			containers: z.discriminatedUnion('mode', [skipped, z.object({ mode: z.literal('stopped') }), olderThan]),
+			images: z.discriminatedUnion('mode', [skipped, z.object({ mode: z.literal(['dangling', 'all']) }), olderThan]),
+			networks: z.discriminatedUnion('mode', [skipped, z.object({ mode: z.literal('unused') }), olderThan]),
+			volumes: z.discriminatedUnion('mode', [skipped, z.object({ mode: z.literal(['anonymous', 'all']) })]),
+			buildCache: z.discriminatedUnion('mode', [skipped, z.object({ mode: z.literal(['unused', 'all']) }), olderThan])
+		})
+		.transform((groups) => {
+			const request: PruneAllRequest = { ...groups };
+			for (const key of Object.keys(groups) as (keyof typeof groups)[]) if (!groups[key]) delete request[key];
+			return request;
+		});
+
 	function getInitialSelection() {
 		return {
-			containerMode: defaults?.pruneContainerMode ?? 'stopped',
-			containerUntil: defaults?.pruneContainerUntil ?? '',
-			imageMode: defaults?.pruneImageMode ?? 'dangling',
-			imageUntil: defaults?.pruneImageUntil ?? '',
-			networkMode: defaults?.pruneNetworkMode ?? 'unused',
-			networkUntil: defaults?.pruneNetworkUntil ?? '',
-			volumeMode: defaults?.pruneVolumeMode ?? 'none',
-			buildCacheMode: defaults?.pruneBuildCacheMode ?? 'none',
-			buildCacheUntil: defaults?.pruneBuildCacheUntil ?? ''
-		} as const;
+			containers: {
+				mode: defaults?.pruneContainerMode ?? 'stopped',
+				until: defaults?.pruneContainerUntil || defaultPruneDuration
+			},
+			images: {
+				mode: defaults?.pruneImageMode ?? 'dangling',
+				until: defaults?.pruneImageUntil || defaultPruneDuration
+			},
+			networks: {
+				mode: defaults?.pruneNetworkMode ?? 'unused',
+				until: defaults?.pruneNetworkUntil || defaultPruneDuration
+			},
+			volumes: { mode: defaults?.pruneVolumeMode ?? 'none' },
+			buildCache: {
+				mode: defaults?.pruneBuildCacheMode ?? 'none',
+				until: defaults?.pruneBuildCacheUntil || defaultPruneDuration
+			}
+		};
 	}
 
-	const initialSelection = getInitialSelection();
-
-	let containerMode = $state<'none' | 'stopped' | 'olderThan'>(initialSelection.containerMode);
-	let containerUntil = $state(initialSelection.containerUntil);
-	let imageMode = $state<'none' | 'dangling' | 'all' | 'olderThan'>(initialSelection.imageMode);
-	let imageUntil = $state(initialSelection.imageUntil);
-	let networkMode = $state<'none' | 'unused' | 'olderThan'>(initialSelection.networkMode);
-	let networkUntil = $state(initialSelection.networkUntil);
-	let volumeMode = $state<'none' | 'anonymous' | 'all'>(initialSelection.volumeMode);
-	let buildCacheMode = $state<'none' | 'unused' | 'all' | 'olderThan'>(initialSelection.buildCacheMode);
-	let buildCacheUntil = $state(initialSelection.buildCacheUntil);
+	let selection = $state(getInitialSelection());
 
 	const containerModes = [
 		{ value: 'none', label: m.none() },
@@ -70,45 +86,11 @@
 		{ value: 'olderThan', label: m.prune_mode_older_than() }
 	];
 
-	function buildPruneRequest(): PruneAllRequest {
-		const request: PruneAllRequest = {};
-		if (containerMode !== 'none') {
-			request.containers = {
-				mode: containerMode,
-				...(containerMode === 'olderThan' ? { until: containerUntil } : {})
-			};
-		}
-		if (imageMode !== 'none') {
-			request.images = {
-				mode: imageMode,
-				...(imageMode === 'olderThan' ? { until: imageUntil } : {})
-			};
-		}
-		if (networkMode !== 'none') {
-			request.networks = {
-				mode: networkMode,
-				...(networkMode === 'olderThan' ? { until: networkUntil } : {})
-			};
-		}
-		if (volumeMode !== 'none') {
-			request.volumes = { mode: volumeMode };
-		}
-		if (buildCacheMode !== 'none') {
-			request.buildCache = {
-				mode: buildCacheMode,
-				...(buildCacheMode === 'olderThan' ? { until: buildCacheUntil } : {})
-			};
-		}
-		return request;
-	}
-
-	let selectedCount = $derived(Object.keys(buildPruneRequest()).length);
+	const request = $derived(requestSchema.safeParse(selection));
+	const selectedCount = $derived(Object.keys(request.data ?? {}).length);
 
 	function handleConfirm() {
-		const pruneRequest = buildPruneRequest();
-		if (Object.keys(pruneRequest).length > 0 && !isPruning) {
-			onConfirm(pruneRequest);
-		}
+		if (request.success && selectedCount > 0 && !isPruning) onConfirm(request.data);
 	}
 
 	function handleCancel() {
@@ -124,8 +106,8 @@
 			{#snippet children({ describedBy })}
 				<PruneModePicker
 					modeOptions={containerModes}
-					bind:value={containerMode}
-					bind:untilValue={containerUntil}
+					bind:value={selection.containers.mode}
+					bind:untilValue={selection.containers.until}
 					disabled={isPruning}
 					aria-describedby={describedBy}
 				/>
@@ -135,8 +117,8 @@
 			{#snippet children({ describedBy })}
 				<PruneModePicker
 					modeOptions={imageModes}
-					bind:value={imageMode}
-					bind:untilValue={imageUntil}
+					bind:value={selection.images.mode}
+					bind:untilValue={selection.images.until}
 					disabled={isPruning}
 					aria-describedby={describedBy}
 				/>
@@ -146,8 +128,8 @@
 			{#snippet children({ describedBy })}
 				<PruneModePicker
 					modeOptions={networkModes}
-					bind:value={networkMode}
-					bind:untilValue={networkUntil}
+					bind:value={selection.networks.mode}
+					bind:untilValue={selection.networks.until}
 					disabled={isPruning}
 					aria-describedby={describedBy}
 				/>
@@ -157,12 +139,14 @@
 			{#snippet children({ describedBy })}
 				<PruneModePicker
 					modeOptions={volumeModes}
-					bind:value={volumeMode}
+					bind:value={selection.volumes.mode}
 					disabled={isPruning}
 					warningTitle={m.prune_volumes_warning_title()}
-					warningDescription={volumeMode === 'all'
-						? m.prune_volumes_warning_description_all()
-						: m.prune_volumes_warning_description()}
+					warningDescription={
+						selection.volumes.mode === 'all'
+							? m.prune_volumes_warning_description_all()
+							: m.prune_volumes_warning_description()
+					}
 					aria-describedby={describedBy}
 				/>
 			{/snippet}
@@ -171,8 +155,8 @@
 			{#snippet children({ describedBy })}
 				<PruneModePicker
 					modeOptions={buildCacheModes}
-					bind:value={buildCacheMode}
-					bind:untilValue={buildCacheUntil}
+					bind:value={selection.buildCache.mode}
+					bind:untilValue={selection.buildCache.until}
 					disabled={isPruning}
 					aria-describedby={describedBy}
 				/>

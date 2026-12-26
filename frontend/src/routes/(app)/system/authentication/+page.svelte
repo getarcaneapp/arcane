@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { z } from 'zod/v4';
 
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
@@ -18,6 +17,7 @@
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 
 	import type { PageProps } from './$types';
+	import { authenticationFormSchema, type AuthenticationFormValues } from './authentication-form-schema';
 	import FederatedCredentialsTab from './components/federated-credentials-tab.svelte';
 	import GeneralSettings from './components/general-settings.svelte';
 	import LdapSettings from './components/ldap-settings.svelte';
@@ -48,99 +48,9 @@
 	const isReadOnly = $derived(settingsStore.readOnly);
 	const isOidcLocked = $derived(settingsStore.isLocked('oidcEnabled'));
 	const isLdapLocked = $derived(settingsStore.isLocked('ldapEnabled'));
-	const isAutoLoginEnabled = $derived(settingsStore.autoLoginEnabled.current);
+	const isAutoLoginEnabled = $derived(data.autoLoginEnabled);
 
-	const formSchema = z
-		.object({
-			authLocalEnabled: z.boolean(),
-			authSessionTimeout: z.coerce
-				.number()
-				.int(m.security_session_timeout_integer())
-				.min(15, m.security_session_timeout_min())
-				.max(525600, m.security_session_timeout_max()),
-			authPasswordMinLength: z.coerce
-				.number()
-				.int(m.minimum_length_range())
-				.min(8, m.minimum_length_range())
-				.max(128, m.minimum_length_range()),
-			authPasswordRequireUppercase: z.boolean(),
-			authPasswordRequireLowercase: z.boolean(),
-			authPasswordRequireNumber: z.boolean(),
-			authPasswordRequireSymbol: z.boolean(),
-			hstsEnabled: z.boolean(),
-			oidcEnabled: z.boolean(),
-			oidcMergeAccounts: z.boolean(),
-			oidcSkipTlsVerify: z.boolean(),
-			oidcAutoRedirectToProvider: z.boolean(),
-			oidcClientId: z.string(),
-			oidcClientSecret: z.string(),
-			oidcClearClientSecret: z.boolean(),
-			oidcIssuerUrl: z.string(),
-			oidcScopes: z.string(),
-			oidcGroupsClaim: z.string(),
-			oidcProviderName: z.string(),
-			oidcProviderLogoUrl: z.string(),
-			ldapEnabled: z.boolean(),
-			ldapUrl: z.string(),
-			ldapBindDn: z.string(),
-			ldapBindPassword: z.string(),
-			ldapClearBindPassword: z.boolean(),
-			ldapBase: z.string(),
-			ldapUserSearchFilter: z.string(),
-			ldapUserGroupSearchFilter: z.string(),
-			ldapSkipCertVerify: z.boolean(),
-			ldapStartTls: z.boolean(),
-			ldapAttributeUserUniqueIdentifier: z.string(),
-			ldapAttributeUserUsername: z.string(),
-			ldapAttributeUserEmail: z.string(),
-			ldapAttributeUserDisplayName: z.string(),
-			ldapAttributeUserProfilePicture: z.string(),
-			ldapAttributeGroupMember: z.string(),
-			ldapAttributeGroupName: z.string(),
-			ldapSoftDeleteUsers: z.boolean(),
-			ldapSyncInterval: z.string(),
-			scimEnabled: z.boolean()
-		})
-		.superRefine((formData, ctx) => {
-			const oidcEnabledForAuthValidation = isOidcLocked ? currentSettings.oidcEnabled : formData.oidcEnabled;
-			const ldapEnabledForAuthValidation = isLdapLocked ? currentSettings.ldapEnabled : formData.ldapEnabled;
-			if (!oidcEnabledForAuthValidation && !ldapEnabledForAuthValidation && !formData.authLocalEnabled) {
-				ctx.addIssue({
-					code: 'custom',
-					message: m.security_enable_one_provider(),
-					path: ['authLocalEnabled']
-				});
-			}
-			if (formData.oidcEnabled && !isOidcLocked) {
-				for (const field of ['oidcClientId', 'oidcIssuerUrl'] as const) {
-					if (!formData[field].trim()) {
-						ctx.addIssue({ code: 'custom', message: m.security_oidc_required_fields(), path: [field] });
-					}
-				}
-				if ((!currentSettings.oidcClientSecret || formData.oidcClearClientSecret) && !formData.oidcClientSecret.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.security_oidc_required_fields(), path: ['oidcClientSecret'] });
-				}
-			}
-			if (formData.ldapEnabled && !isLdapLocked) {
-				for (const field of [
-					'ldapUrl',
-					'ldapBindDn',
-					'ldapBase',
-					'ldapAttributeUserUniqueIdentifier',
-					'ldapAttributeUserUsername',
-					'ldapSyncInterval'
-				] as const) {
-					if (!formData[field].trim()) {
-						ctx.addIssue({ code: 'custom', message: m.required_when_ldap_is_enabled(), path: [field] });
-					}
-				}
-				if ((!currentSettings.ldapBindPassword || formData.ldapClearBindPassword) && !formData.ldapBindPassword.trim()) {
-					ctx.addIssue({ code: 'custom', message: m.required_when_ldap_is_enabled(), path: ['ldapBindPassword'] });
-				}
-			}
-		});
-
-	function readFormValues() {
+	function readFormValues(): AuthenticationFormValues {
 		const source = settingsStore.current || data.settings!;
 		return {
 			authLocalEnabled: source.authLocalEnabled,
@@ -204,7 +114,10 @@
 
 	const { formInputs } = untrack(() =>
 		createSettingsForm({
-			schema: formSchema,
+			schema: authenticationFormSchema({
+				values: () => currentSettings,
+				isLocked: (key) => settingsStore.isLocked(key)
+			}),
 			currentSettings: readFormValues(),
 			getCurrentSettings: readFormValues,
 			onSave: async ({ oidcClientSecret, oidcClearClientSecret, ldapBindPassword, ldapClearBindPassword, ...rest }) => {
@@ -285,7 +198,11 @@
 					{#if isAutoLoginEnabled}
 						{@render autoLoginAlert()}
 					{/if}
-					<GeneralSettings {formInputs} showLocalAuth={!isAutoLoginEnabled} onLocalAuthChange={handleLocalSwitchChange} />
+					<GeneralSettings
+						{formInputs}
+						showLocalAuth={!isAutoLoginEnabled}
+						onLocalAuthChange={handleLocalSwitchChange}
+					/>
 				</fieldset>
 			</Tabs.Content>
 

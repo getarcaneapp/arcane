@@ -3,27 +3,22 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
-	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
+	import { createMutation } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import MFAChallenge from '#lib/components/auth/mfa-challenge.svelte';
 	import OidcStatusPanel from '#lib/components/oidc-status-panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { mergedSettingsQuery } from '#lib/query/settings.js';
 	import { authService } from '#lib/services/auth-service.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { AuthenticationResponse, MFAChallenge as MFAChallengeData } from '#lib/types/auth.js';
 	import type { User } from '#lib/types/user.js';
 	import { getAuthRedirectPath, isInAppPath, normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let error = $state('');
-	let mfaChallenge = $state<MFAChallengeData | null>(null);
-	let pendingRedirect = $state<ResolvedPathname | null>(null);
-	const queryClient = useQueryClient();
+	let mfaChallenge = $state.raw<MFAChallengeData | null>(null);
+	let pendingRedirect: ResolvedPathname | null = null;
 
 	const buildLoginQuery = (errorCode: string, message?: string) =>
 		new URLSearchParams({ error: errorCode, ...(message ? { message } : {}) }).toString();
@@ -44,12 +39,6 @@
 
 	async function finalizeAuthentication(user: User, redirectTo: ResolvedPathname | null) {
 		await refreshAll();
-		const settings = await tryCatch(queryClient.query(mergedSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID)));
-		if (settings.error !== null) {
-			console.warn('Skipping post-login settings fetch:', settings.error);
-		} else {
-			settingsStore.set(settings.data);
-		}
 		toast.success(m.auth_login_success());
 		const landingUser = page.data['user'] ?? user;
 		const landingPage = getEffectiveLandingPage();
@@ -71,6 +60,8 @@
 		await finalizeAuthentication(user, pendingRedirect);
 	}
 
+	let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 	const callbackMutation = createMutation(() => ({
 		mutationFn: async () => {
 			const code = page.url.searchParams.get('code');
@@ -157,7 +148,11 @@
 			}
 
 			error = userMessage;
-			setTimeout(() => goto(resolve(`/(auth)/login/[[mode]]?${buildLoginQuery(redirectCode, userMessage)}`, {})), 3000);
+			if (destroyed) return;
+			redirectTimer = setTimeout(
+				() => goto(resolve(`/(auth)/login/[[mode]]?${buildLoginQuery(redirectCode, userMessage)}`, {})),
+				3000
+			);
 		}
 	}));
 
@@ -165,6 +160,10 @@
 
 	onMount(() => {
 		callbackMutation.mutate();
+		return () => {
+			destroyed = true;
+			clearTimeout(redirectTimer);
+		};
 	});
 </script>
 

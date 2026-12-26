@@ -252,7 +252,7 @@ func (s *Service) enrichServiceMounts(
 	volumes := make(map[string]mobyClient.VolumeInspectResult)
 	for _, serviceMount := range containerSpec.Mounts {
 		volumeInfo := func() mobyClient.VolumeInspectResult {
-			if serviceMount.Type != "volume" || serviceMount.Source == "" {
+			if serviceMount.Type != "volume" || serviceMount.Source == "" || common.HasDotSegment(serviceMount.Source) {
 				return mobyClient.VolumeInspectResult{}
 			}
 			if cached, ok := volumes[serviceMount.Source]; ok {

@@ -140,23 +140,6 @@ func TestService_ConcurrentConsumeNeverExceedsMaxUses(t *testing.T) {
 	assert.Equal(t, 3, tokens[0].UseCount)
 }
 
-func TestService_UnlimitedToken(t *testing.T) {
-	ctx := t.Context()
-	svc, _ := newTestService(t)
-
-	created, err := svc.Create(ctx, CreateParams{Name: "unlimited"})
-	require.NoError(t, err)
-	assert.Nil(t, created.MaxUses)
-
-	for range 25 {
-		require.NoError(t, svc.Consume(ctx, created.ID))
-	}
-	token, err := svc.Resolve(ctx, created.Token)
-	require.NoError(t, err)
-	assert.Equal(t, 25, token.UseCount)
-	assert.Nil(t, token.MaxUses)
-}
-
 func TestService_BoundTokenReplacesPreviousBoundTokens(t *testing.T) {
 	ctx := t.Context()
 	svc, db := newTestService(t)

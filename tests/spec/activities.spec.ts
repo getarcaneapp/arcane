@@ -1,6 +1,6 @@
+import { test, expect, type Locator, type Page, type Route } from '../fixtures/test.fixture';
 import { removeApiResource } from '../utils/fetch.util';
 import { waitForDialogReady } from '../utils/playwright.util';
-import { test, expect, type Locator, type Page, type Route } from '../fixtures/test.fixture';
 
 type MockEnvironment = {
 	id: string;
@@ -97,8 +97,7 @@ function activityEnvironmentIdsFromPath(pathname: string): string[] {
 
 function environmentNameFor(environmentId: string): string {
 	return (
-		[localEnvironment, remoteEnvironment].find((environment) => environment.id === environmentId)
-			?.name ?? environmentId
+		[localEnvironment, remoteEnvironment].find((environment) => environment.id === environmentId)?.name ?? environmentId
 	);
 }
 
@@ -217,9 +216,7 @@ async function mockActivityReads(
 				status: failedEnvironmentIds.has(environmentId) ? failedActivityStatus : 200,
 				contentType: 'application/json',
 				body: JSON.stringify(
-					failedEnvironmentIds.has(environmentId)
-						? failure
-						: paginated(activitiesByEnvironment[environmentId] ?? [])
+					failedEnvironmentIds.has(environmentId) ? failure : paginated(activitiesByEnvironment[environmentId] ?? [])
 				)
 			});
 			return;
@@ -252,8 +249,7 @@ function waitForActivityRead(page: Page, environmentId: string) {
 	return page.waitForResponse((response) => {
 		const url = new URL(response.url());
 		return (
-			response.request().method() === 'GET' &&
-			activityEnvironmentIdsFromPath(url.pathname).includes(environmentId)
+			response.request().method() === 'GET' && activityEnvironmentIdsFromPath(url.pathname).includes(environmentId)
 		);
 	});
 }
@@ -299,10 +295,7 @@ async function createNetworkViaUI(page: Page, networkName: string) {
 	const createRequest = page.waitForResponse(
 		(response) => {
 			const request = response.request();
-			return (
-				request.method() === 'POST' &&
-				/\/api\/agents\/[^/]+\/networks$/.test(new URL(response.url()).pathname)
-			);
+			return request.method() === 'POST' && /\/api\/agents\/[^/]+\/networks$/.test(new URL(response.url()).pathname);
 		},
 		{ timeout: 15000 }
 	);
@@ -335,18 +328,12 @@ function waitForActivityStream(page: Page) {
 	return page.waitForResponse((response) => {
 		const url = new URL(response.url());
 		const channels = url.searchParams.get('channels')?.split(',') ?? [];
-		return (
-			response.request().method() === 'GET' &&
-			url.pathname === '/api/stream' &&
-			channels.includes('activities')
-		);
+		return response.request().method() === 'GET' && url.pathname === '/api/stream' && channels.includes('activities');
 	});
 }
 
 test.describe('Activity Center', () => {
-	test('scopes aggregate activity and dashboard counts to permitted environments', async ({
-		page
-	}) => {
+	test('scopes aggregate activity and dashboard counts to permitted environments', async ({ page }) => {
 		const onlineRemoteEnvironment = { ...remoteEnvironment, status: 'online' as const };
 		const scopedUser = user('scoped-stream-user', {
 			global: [],
@@ -365,9 +352,7 @@ test.describe('Activity Center', () => {
 			page,
 			{
 				'0': [activity('local-activity', '0', 'Local', 'local-network', 5)],
-				'remote-activity-test': [
-					activity('remote-activity', 'remote-activity-test', 'Remote Lab', 'remote-network', 1)
-				]
+				'remote-activity-test': [activity('remote-activity', 'remote-activity-test', 'Remote Lab', 'remote-network', 1)]
 			},
 			new Set(),
 			503,
@@ -417,9 +402,7 @@ test.describe('Activity Center', () => {
 		await page.goto('/dashboard');
 		await expect(page.getByRole('button', { name: 'Card view', exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Open activity center' })).toHaveCount(0);
-		await expect
-			.poll(() => streamChannels.some((channels) => channels.includes('version')))
-			.toBe(true);
+		await expect.poll(() => streamChannels.some((channels) => channels.includes('version'))).toBe(true);
 		expect(streamChannels.some((channels) => channels.includes('activities'))).toBe(false);
 	});
 
@@ -433,8 +416,7 @@ test.describe('Activity Center', () => {
 			resolveUser: () => user(activeUserId, permissions)
 		});
 		await page.context().route(/\/api\/stream(?:\?.*)?$/, async (route) => {
-			const channels =
-				new URL(route.request().url()).searchParams.get('channels')?.split(',') ?? [];
+			const channels = new URL(route.request().url()).searchParams.get('channels')?.split(',') ?? [];
 			const requestedBy = activeUserId;
 			if (channels.includes('activities')) {
 				streamedUsers.push(requestedBy);
@@ -457,9 +439,7 @@ test.describe('Activity Center', () => {
 			await route.fulfill({
 				status: 200,
 				contentType: 'application/json',
-				body: JSON.stringify(
-					paginated([activity(`${requestedBy}-activity`, '0', 'Local', resourceName, 1)])
-				)
+				body: JSON.stringify(paginated([activity(`${requestedBy}-activity`, '0', 'Local', resourceName, 1)]))
 			});
 		});
 		await page.context().route(/\/api\/auth\/logout$/, async (route) => {
@@ -502,9 +482,7 @@ test.describe('Activity Center', () => {
 		await mockSession(page, { environments: [localEnvironment, remoteEnvironment] });
 		await mockActivityReads(page, {
 			'0': [activity('local-activity', '0', 'Local', 'local-network', 5)],
-			'remote-activity-test': [
-				activity('remote-activity', 'remote-activity-test', 'Remote Lab', 'remote-network', 1)
-			]
+			'remote-activity-test': [activity('remote-activity', 'remote-activity-test', 'Remote Lab', 'remote-network', 1)]
 		});
 
 		const activityStream = waitForActivityStream(page);
@@ -539,9 +517,7 @@ test.describe('Activity Center', () => {
 		await page.waitForLoadState('load');
 		await page.waitForTimeout(250);
 
-		await expect(
-			page.locator('li[data-sonner-toast]').filter({ hasText: 'Access denied' })
-		).toHaveCount(0, {
+		await expect(page.locator('li[data-sonner-toast]').filter({ hasText: 'Access denied' })).toHaveCount(0, {
 			timeout: 500
 		});
 
@@ -551,15 +527,11 @@ test.describe('Activity Center', () => {
 		await expect(activityCenter.getByText('Could not load activity from Remote Lab')).toBeVisible();
 	});
 
-	test('clears history for every configured environment and reports partial failures', async ({
-		page
-	}) => {
+	test('clears history for every configured environment and reports partial failures', async ({ page }) => {
 		await mockSession(page, { environments: [localEnvironment, remoteEnvironment] });
 		await mockActivityReads(page, {
 			'0': [activity('local-activity', '0', 'Local', 'local-network', 5)],
-			'remote-activity-test': [
-				activity('remote-activity', 'remote-activity-test', 'Remote Lab', 'remote-network', 1)
-			]
+			'remote-activity-test': [activity('remote-activity', 'remote-activity-test', 'Remote Lab', 'remote-network', 1)]
 		});
 
 		const deletedEnvironments: string[] = [];
@@ -618,8 +590,7 @@ test.describe('Activity Center', () => {
 			expect(environmentResponse.ok()).toBeTruthy();
 			expect(userResponse.ok()).toBeTruthy();
 			const { data: environment }: { data: { name: string } } = await environmentResponse.json();
-			const { data: currentUser }: { data: { username: string; displayName?: string } } =
-				await userResponse.json();
+			const { data: currentUser }: { data: { username: string; displayName?: string } } = await userResponse.json();
 			const startedBy = currentUser.displayName?.trim() || currentUser.username;
 			expect(environment.name).toBeTruthy();
 			expect(startedBy).toBeTruthy();
@@ -629,9 +600,7 @@ test.describe('Activity Center', () => {
 			await activityCenter.getByRole('button', { name: 'Open full view' }).click();
 			await expect(activityCenter.getByPlaceholder('Search activity…')).toBeVisible();
 			await expect(activityCenter.getByRole('button', { name: 'Filter' })).toBeVisible();
-			await expect(
-				activityCenter.getByRole('heading', { name: 'Today', exact: true })
-			).toBeVisible();
+			await expect(activityCenter.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 
 			const activityItem = activityRow(activityCenter, networkName);
 			await expect(activityItem).toBeVisible();
@@ -648,10 +617,7 @@ test.describe('Activity Center', () => {
 			await expect(detailPanel.getByText('Output', { exact: true })).toBeVisible();
 			await expect(detailPanel.getByText('Network created successfully').first()).toBeVisible();
 		} finally {
-			await removeApiResource(
-				page,
-				`/api/agents/0/networks/${encodeURIComponent(networkId ?? networkName)}`
-			);
+			await removeApiResource(page, `/api/agents/0/networks/${encodeURIComponent(networkId ?? networkName)}`);
 		}
 	});
 });

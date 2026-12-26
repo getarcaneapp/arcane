@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
+	import type { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
@@ -11,6 +11,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
+	import type { namedTemplateSchema } from '#lib/utils/template-editor.js';
 
 	import EditableName from '../../components/editable-name.svelte';
 
@@ -20,13 +21,6 @@
 		composeValidationReady: boolean;
 		envValidationReady: boolean;
 	}
-
-	type NamedTemplateValues = {
-		name: string;
-		description: string;
-		composeContent: string;
-		envContent: string;
-	};
 
 	let {
 		inputs = $bindable(),
@@ -41,7 +35,7 @@
 		onSubmit,
 		toolbarActions
 	}: {
-		inputs: FormInputs<NamedTemplateValues>;
+		inputs: FormInputs<z.infer<typeof namedTemplateSchema>>;
 		validation: ValidationState;
 		originalName?: string;
 		originalCompose?: string;
@@ -69,7 +63,7 @@
 					class="gap-2 bg-transparent"
 					icon={ArrowLeftIcon}
 					customLabel={m.common_back()}
-					onclick={() => goto(resolve('/(app)/projects/templates'))}
+					href={resolve('/(app)/projects/templates')}
 				/>
 				<div class="hidden h-4 w-px bg-border sm:block"></div>
 				<div class="hidden min-w-0 items-center gap-3 sm:flex">

@@ -8,7 +8,8 @@
 > [!IMPORTANT]
 > If you discover a security vulnerability, do not open a public GitHub issue. Public disclosure can expose users to risk before a fix is available.
 
-- Report vulnerabilities privately by emailing [info@getarcane.app](mailto:info@getarcane.app).
+- Report vulnerabilities privately through [GitHub security advisories](https://github.com/getarcaneapp/arcane/security/advisories/new). This is the preferred method.
+- If you cannot use GitHub, email [info@getarcane.app](mailto:info@getarcane.app) instead.
 - For regular bugs or feature requests, use the [GitHub issue tracker](https://github.com/getarcaneapp/arcane/issues).
 
 ## Trust model and scope

@@ -139,6 +139,10 @@ func (h *StreamHandler) StreamClient(ctx context.Context, input *StreamClientInp
 		slog.DebugContext(ctx, "could not bound client stream dead-peer timeout", "error", timeoutErr)
 	}
 	defer releaseDeadPeerTimeout()
+	if err := send.Comment("connected"); err != nil {
+		slog.DebugContext(ctx, "client stream disconnected", "error", err)
+		return
+	}
 
 	requested := make(map[string]bool, 6)
 	for name := range strings.SplitSeq(input.Channels, ",") {

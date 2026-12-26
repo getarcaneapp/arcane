@@ -10,7 +10,7 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const { queryClient } = await parent();
-	const envId = await resolveDetailEnvironmentId(url);
+	const envId = resolveDetailEnvironmentId(url);
 
 	const volume = await tryCatch(queryClient.query(volumeDetailQuery(envId, params.volumeName)));
 	if (volume.error !== null) {
@@ -23,7 +23,9 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	const needsLookup =
 		containerNames === undefined &&
 		envId !== LOCAL_DOCKER_ENVIRONMENT_ID &&
-		!environmentStore.available.find((env) => env.id === envId)?.agentCapabilities?.includes('volume-container-names-v1');
+		!environmentStore.available
+			.find((env) => env.id === envId)
+			?.agentCapabilities?.includes('volume-container-names-v1');
 	const containersDetailed = needsLookup
 		? await Promise.all(
 				ids.map(async (id) => {

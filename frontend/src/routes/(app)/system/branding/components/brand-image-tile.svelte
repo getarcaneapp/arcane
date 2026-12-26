@@ -7,6 +7,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -35,8 +36,10 @@
 	let pending = $state<'upload' | 'remove' | null>(null);
 
 	async function refresh() {
-		await settingsStore.reload();
-		await queryClient.invalidateQueries({ queryKey: queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID) });
+		await queryClient.invalidateQueries(
+			{ queryKey: queryKeys.settings.byEnvironment(LOCAL_DOCKER_ENVIRONMENT_ID), refetchType: 'all' },
+			{ throwOnError: true }
+		);
 	}
 
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {
@@ -76,6 +79,18 @@
 		} finally {
 			pending = null;
 		}
+	}
+
+	function confirmRemove() {
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: label }),
+			message: m.common_remove_confirm({ resource: label }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: remove
+			}
+		});
 	}
 
 	async function remove() {
@@ -121,7 +136,7 @@
 				action="remove"
 				loading={pending === 'remove'}
 				disabled={pending !== null || settingsStore.readOnly}
-				onclick={remove}
+				onclick={confirmRemove}
 			/>
 		{/if}
 	</div>

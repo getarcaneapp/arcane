@@ -9,7 +9,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const scope = environmentStore.shownKey;
 	const environments = readableEnvironments('images:list');
 	const imageRequestOptions = resolveInitialListPageRequest('arcane-image-table', {
@@ -20,7 +20,10 @@ export const load: PageLoad = async ({ parent }) => {
 	void queryClient.prefetchQuery(imageUsageCountsQuery(scope, environments));
 	const result = await tryCatch(
 		Promise.all([
-			queryClient.ensureQueryData({ ...imageListQuery(scope, environments, imageRequestOptions), revalidateIfStale: true }),
+			queryClient.ensureQueryData({
+				...imageListQuery(scope, environments, imageRequestOptions),
+				revalidateIfStale: true
+			}),
 			featureStore.load(environments.map((env) => env.id))
 		])
 	);

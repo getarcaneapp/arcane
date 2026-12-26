@@ -40,7 +40,9 @@
 		placeholderData: (previous) => previous
 	}));
 	const loadedEnvironments = $derived(environmentsQuery.data ?? data.environments);
-	const liveEnvironments = $derived(new Map(environmentStore.available.map((environment) => [environment.id, environment])));
+	const liveEnvironments = $derived(
+		new Map(environmentStore.available.map((environment) => [environment.id, environment]))
+	);
 	const environments = $derived({
 		...loadedEnvironments,
 		data: loadedEnvironments.data.map((environment) => liveEnvironments.get(environment.id) ?? environment)
@@ -104,7 +106,9 @@
 			setLoading: (loading) => (isDeleting = loading),
 			onComplete: async ({ success }) => {
 				if (success === 0) return;
-				await environmentStore.initialize(environmentStore.available.filter((environment) => !removedIds.has(environment.id)));
+				environmentStore.setAvailable(
+					environmentStore.available.filter((environment) => !removedIds.has(environment.id))
+				);
 				await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 			},
 			clearSelection: () => (pageState.selectedIds = []),

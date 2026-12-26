@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { page } from '$app/state';
+
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import LocalePicker from '#lib/components/locale-picker.svelte';
 	import ThemeModeSelector from '#lib/components/theme-mode/theme-mode-selector.svelte';
 	import { ArrowDownIcon, LogoutIcon, LanguageIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { User } from '#lib/types/user.js';
 	import { cn } from '#lib/utils.js';
@@ -16,7 +17,7 @@
 
 	let { user, class: className = '' }: Props = $props();
 
-	const autoLoginEnabled = settingsStore.autoLoginEnabled;
+	const autoLoginEnabled = $derived(page.data['autoLoginEnabled'] === true);
 
 	let userCardExpanded = $state(false);
 
@@ -44,11 +45,14 @@
 			<div
 				role="button"
 				aria-label={m.nav_expand_user_card()}
-				class={cn('text-muted-foreground/60 transition-transform duration-200', userCardExpanded && 'rotate-180 transform')}
+				class={cn(
+					'text-muted-foreground/60 transition-transform duration-200',
+					userCardExpanded && 'rotate-180 transform'
+				)}
 			>
 				<ArrowDownIcon class="size-8" />
 			</div>
-			{#if !autoLoginEnabled.current}
+			{#if !autoLoginEnabled}
 				<form action="/logout" method="POST">
 					<ArcaneButton
 						action="base"

@@ -515,6 +515,8 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	requested := kit.TrimNonEmpty(options.ResourceIds)
 	scope := strings.ToLower(strings.TrimSpace(options.Type))
 	switch {
+	case (scope == "" || scope == "container") && slices.ContainsFunc(requested, common.HasDotSegment):
+		return nil, nil, nil, nil, common.Classify(common.ErrBadRequest, common.ErrDotSegmentReference)
 	case len(requested) == 0, scope == "", scope == "container":
 		return requested, nil, nil, nil, nil
 	case scope != "project" && scope != "image":
@@ -1162,18 +1164,6 @@ func (s *UpdaterService) restartPatches(ctx context.Context, plan patch.Plan) ([
 	// Only selected IDs are eligible. A clean patch can change the tag without changing the image ID.
 	results, err := s.engine.RestartContainersUsingOldImages(runCtx, updater.RestartTargets{ByOldRef: plan.Targets, Force: true})
 	return resultFromModule(&updater.Result{Items: results}).Items, err
-}
-
-func (s *UpdaterService) TriggerSelfUpdateViaCLI(ctx context.Context, source, containerID, containerName string, labelMap map[string]string) error {
-	if !labels.IsArcaneContainer(labelMap) {
-		return fmt.Errorf("%s: container is not an Arcane self-update target", source)
-	}
-	return s.TriggerSelfUpdate(ctx, updater.SelfUpdateTarget{
-		ContainerID:   containerID,
-		ContainerName: containerName,
-		InstanceType:  kit.Ternary(labels.IsArcaneAgentContainer(labelMap), "agent", "server"),
-		Labels:        labelMap,
-	})
 }
 
 func (s *UpdaterService) recordAutoUpdateEvent(ctx context.Context, severity eventInternal.EventSeverity, metadata database.JSON) {
@@ -2716,6 +2706,9 @@ func (s *UpdaterService) checkProjectService(
 
 func (s *UpdaterService) checkServiceSource(ctx context.Context, service composeTypes.ServiceConfig, runtime []types.ProjectRuntimeService) (buildInternal.SourceCheck, error) {
 	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		if common.HasDotSegment(service.Image) {
+			return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
+		}
 		return dockerClient.ImageInspect(ctx, service.Image)
 	})
 	if err != nil && !errdefs.IsNotFound(err) {

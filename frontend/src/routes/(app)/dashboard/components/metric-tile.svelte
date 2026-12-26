@@ -46,7 +46,10 @@
 			<div class={cn('relative h-1.5 overflow-hidden rounded-full bg-muted/45', metricColorClass(variant, tone))}>
 				<div class="pointer-events-none absolute inset-0">
 					{#each [25, 50, 75] as tick (tick)}
-						<span class="absolute top-0 left-(--tick) h-full w-px bg-foreground/15 opacity-60" style={`--tick: ${tick}%`}></span>
+						<span
+							class="absolute top-0 left-(--tick) h-full w-px bg-foreground/15 opacity-60"
+							style:--tick="{tick}%"
+						></span>
 					{/each}
 				</div>
 				<div
@@ -54,7 +57,7 @@
 						'absolute inset-y-0 left-0 w-(--meter) rounded-full bg-gradient-to-r transition-all duration-700 ease-out motion-reduce:transition-none',
 						'from-current/65 to-current'
 					)}
-					style={`--meter: ${meterPercent}%`}
+					style:--meter="{meterPercent}%"
 				></div>
 				{#if meterPercent > 0}
 					<div
@@ -62,7 +65,7 @@
 							'absolute top-1/2 left-(--meter) size-2 -translate-x-1 -translate-y-1/2 rounded-full ring-2 ring-background transition-all duration-700 ease-out motion-reduce:transition-none',
 							'bg-current'
 						)}
-						style={`--meter: ${meterPercent}%`}
+						style:--meter="{meterPercent}%"
 					></div>
 				{/if}
 			</div>

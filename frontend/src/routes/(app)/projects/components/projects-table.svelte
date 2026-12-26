@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
@@ -14,7 +13,9 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { PortBadge } from '#lib/components/badges/index.js';
-	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
+	import ProjectTransferDialog, {
+		projectTransferTargets
+	} from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
@@ -50,6 +51,7 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Project, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { getStatusVariant, getThemedIconUrl, parseRuntimePorts } from '#lib/utils/docker.js';
@@ -94,9 +96,9 @@
 	} = $props();
 
 	const actionStatus = $state<Record<string, ActionStatus>>({});
-	let checkingProjectIds = $state<Record<string, boolean>>({});
+	let checkingProjectIds = $state.raw<Record<string, boolean>>({});
 	let transferOpen = $state(false);
-	let transferProject = $state<ProjectRow | null>(null);
+	let transferProject = $state.raw<ProjectRow | null>(null);
 	let tagCatalog = $derived(availableTags);
 
 	const isBulkLoading = $state({
@@ -132,7 +134,7 @@
 		try {
 			const checked = await tryCatch(checkProjectUpdates(project));
 			if (checked.error !== null) {
-				toast.error(m.containers_check_updates_failed());
+				toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(checked.error) });
 			}
 		} finally {
 			checkingProjectIds = {
@@ -155,7 +157,9 @@
 		const configurationError = project.configurationError;
 		if (!configurationError) return undefined;
 		const params = { path: configurationError.path, uid: configurationError.uid, gid: configurationError.gid };
-		return configurationError.blocksOperations ? m.env_file_unreadable_blocked(params) : m.env_file_unreadable_ignored(params);
+		return configurationError.blocksOperations
+			? m.env_file_unreadable_blocked(params)
+			: m.env_file_unreadable_ignored(params);
 	}
 
 	function getStatusTooltip(project: Project): string | undefined {
@@ -172,7 +176,7 @@
 		);
 	}
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	const canDeployProject = $derived(hasShownPermission('projects:deploy'));
 	const canDownProject = $derived(hasShownPermission('projects:down'));
 	const canArchiveProject = $derived(hasShownPermission('projects:archive'));
@@ -361,7 +365,9 @@
 		/>
 		<a
 			class="font-medium hover:underline"
-			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+				projectId: item.id
+			})}
 		>
 			{item.name}
 		</a>
@@ -398,7 +404,10 @@
 	<div class="flex items-center gap-2">
 		{#if item.gitOpsManagedBy}
 			<GitBranchIcon class="size-4" />
-			<a class="font-medium hover:underline" href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}>
+			<a
+				class="font-medium hover:underline"
+				href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}
+			>
 				{m.git()}
 			</a>
 		{:else}
@@ -545,15 +554,19 @@
 				show: mobileFieldVisibility['serviceCount'] ?? true
 			}
 		]}
-		footer={(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
-			? {
-					label: m.common_created(),
-					getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
-					icon: CalendarIcon
-				}
-			: undefined}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
+				? {
+						label: m.common_created(),
+						getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
-		href={() => resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })}
+		href={() =>
+			resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.id })
+		}
 	/>
 {/snippet}
 
@@ -565,14 +578,18 @@
 	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
 	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
 		<DropdownMenu.Item
-			onclick={() => goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))}
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id })}
 			disabled={isBulkActionRunning || !!status}
 		>
 			<EditIcon class="size-4" />
 			{m.common_edit()}
 		</DropdownMenu.Item>
 
-		{#if item.gitOpsManagedBy && hasPermission('gitops:sync', envId) && (item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))}
+		{#if
+			item.gitOpsManagedBy &&
+			hasPermission('gitops:sync', envId) &&
+			(item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))
+		}
 			<ActionMenuItem
 				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
 				disabled={isBulkActionRunning || !!status}
@@ -720,4 +737,8 @@
 	mobileCard={ProjectMobileCardSnippet}
 />
 
-<ProjectTransferDialog bind:open={transferOpen} project={transferProject} environmentId={transferProject?.environmentId ?? ''} />
+<ProjectTransferDialog
+	bind:open={transferOpen}
+	project={transferProject}
+	environmentId={transferProject?.environmentId ?? ''}
+/>

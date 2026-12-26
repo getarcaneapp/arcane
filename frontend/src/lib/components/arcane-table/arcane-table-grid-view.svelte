@@ -45,6 +45,7 @@
 		expandedRows,
 		onToggleRowExpanded,
 		scrollElement,
+		layoutWidth,
 		initialScrollTop = 0,
 		loading = false,
 		empty
@@ -63,6 +64,7 @@
 		expandedRows?: Set<string>;
 		onToggleRowExpanded?: (rowId: string) => void;
 		scrollElement?: HTMLElement;
+		layoutWidth: number;
 		initialScrollTop?: number;
 		loading?: boolean;
 		empty: Snippet;
@@ -79,7 +81,9 @@
 			.filter((column) => !CONTROL_COLUMNS.has(column.id))
 			.map((column): [string, CardSlot] => [column.id, getCardSlot(column.id, column.columnDef.meta?.card)]);
 		const titleId =
-			slots.find(([, slot]) => slot === 'title')?.[0] ?? slots.find(([, slot]) => slot === 'field')?.[0] ?? slots[0]?.[0];
+			slots.find(([, slot]) => slot === 'title')?.[0] ??
+			slots.find(([, slot]) => slot === 'field')?.[0] ??
+			slots[0]?.[0];
 		return new Map<string, CardSlot>(slots.map(([id, slot]) => [id, id === titleId ? 'title' : slot]));
 	});
 	const layoutCounts = $derived.by(() => {
@@ -123,20 +127,8 @@
 		return cell.column.columnDef.meta?.title ?? cell.column.id;
 	}
 
-	let containerWidth = $state(0);
-	const columnCount = $derived(Math.max(1, Math.floor(containerWidth / MIN_CARD_WIDTH)));
-	const gridColumnsStyle = $derived(`--grid-cols: repeat(${columnCount}, minmax(0, 1fr))`);
-
-	$effect(() => {
-		const container = scrollElement;
-		if (!container) return;
-		containerWidth = container.clientWidth;
-		const observer = new ResizeObserver(() => {
-			containerWidth = container.clientWidth;
-		});
-		observer.observe(container);
-		return () => observer.disconnect();
-	});
+	const columnCount = $derived(Math.max(1, Math.floor(layoutWidth / MIN_CARD_WIDTH)));
+	const gridColumns = $derived(`repeat(${columnCount}, minmax(0, 1fr))`);
 
 	const displayEntries = $derived(getTableDisplayEntries(table.getRowModel(), groupedRows, groupCollapsedState));
 
@@ -205,8 +197,8 @@
 </script>
 
 {#snippet gridSkeleton()}
-	<div class="grid grid-cols-(--grid-cols) gap-2.5 p-3" style={gridColumnsStyle}>
-		{#each Array.from({ length: columnCount * 2 }, (_, i) => i) as r (r)}
+	<div class="grid grid-cols-(--grid-cols) gap-2.5 p-3" style:--grid-cols={gridColumns}>
+		{#each { length: columnCount * 2 }, r (r)}
 			<div class="flex flex-col gap-3 rounded-xl border border-border p-3.5">
 				<div class="flex items-center gap-3 border-b border-border/40 pb-3">
 					<Skeleton class="size-10" />
@@ -363,7 +355,7 @@
 	{#if entry.kind === 'group'}
 		{@render groupHeader(entry.group)}
 	{:else}
-		<div class="grid grid-cols-(--grid-cols) items-stretch gap-2.5 px-3 py-1.5" style={gridColumnsStyle}>
+		<div class="grid grid-cols-(--grid-cols) items-stretch gap-2.5 px-3 py-1.5" style:--grid-cols={gridColumns}>
 			{#each entry.rows as row (row.id)}
 				{@render gridCard(row)}
 			{/each}

@@ -43,7 +43,7 @@
 	{#if entry.kind === 'info'}
 		<div class="grid grid-cols-label-value items-baseline gap-x-4 py-2">
 			<span class="text-sm text-muted-foreground">{entry.label}</span>
-			<span class="text-right text-sm wrap-anywhere {entry.mono ? 'font-mono' : ''}">
+			<span class={['text-right text-sm wrap-anywhere', entry.mono && 'font-mono']}>
 				{entry.value === undefined || entry.value === null || entry.value === '' ? '-' : entry.value}
 			</span>
 		</div>
@@ -52,7 +52,7 @@
 			{#if entry.label}
 				<span class="text-sm text-muted-foreground">{entry.label}</span>
 			{/if}
-			<div class="flex flex-wrap gap-1.5 {entry.label ? 'justify-end' : ''}">
+			<div class={['flex flex-wrap gap-1.5', entry.label && 'justify-end']}>
 				{#each withOccurrenceKeys(entry.items) as { value: item, key } (key)}
 					<Badge variant="outline">{item}</Badge>
 				{:else}
@@ -63,7 +63,9 @@
 	{:else if entry.kind === 'block'}
 		<div class="space-y-1.5 py-2.5">
 			<div class="text-sm text-muted-foreground">{entry.label}</div>
-			<div class="max-h-48 overflow-y-auto rounded-md bg-muted/30 px-3 py-2 font-mono text-xs leading-relaxed break-all">
+			<div
+				class="max-h-48 overflow-y-auto rounded-md bg-muted/30 px-3 py-2 font-mono text-xs leading-relaxed break-all"
+			>
 				{entry.value}
 			</div>
 		</div>

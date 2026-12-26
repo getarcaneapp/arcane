@@ -1,7 +1,6 @@
 import { version as currentVersion } from '$app/env';
 
 import type { VersionInfo } from '#lib/types/version.js';
-import { tryCatch } from '#lib/utils/try-catch.js';
 
 import { apiClient } from './api-service';
 
@@ -31,15 +30,13 @@ export function toAppVersionInformation(data: Partial<VersionInfo>): VersionInfo
 		newestDigest: data.newestDigest,
 		updateAvailable: data.updateAvailable || false,
 		releaseUrl: data.releaseUrl,
-		releaseNotes: data.releaseNotes,
 		releasedAt: data.releasedAt
 	};
 }
 
 async function getVersionInformation(): Promise<VersionInfo> {
-	const response = await tryCatch(apiClient.get<Partial<VersionInfo>>('/app/version', { timeout: 2000 }));
-	if (response.error !== null) return toAppVersionInformation({});
-	return toAppVersionInformation(response.data.data);
+	const response = await apiClient.get<Partial<VersionInfo>>('/app/version?releaseNotes=false', { timeout: 2000 });
+	return toAppVersionInformation(response.data);
 }
 
 async function getLatestGitHubRelease(): Promise<{ tag: string; body: string; publishedAt: string; url: string }> {

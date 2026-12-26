@@ -28,7 +28,13 @@ export function shouldLoadEnvironment(environment: Environment): boolean {
 export function createBaseEnvironmentOverview(environment: Environment): DashboardEnvironmentOverview {
 	return {
 		environment,
-		containers: { runningContainers: 0, stoppedContainers: 0, totalContainers: 0, unhealthyContainers: 0, updatesAvailable: 0 },
+		containers: {
+			runningContainers: 0,
+			stoppedContainers: 0,
+			totalContainers: 0,
+			unhealthyContainers: 0,
+			updatesAvailable: 0
+		},
 		imageUsageCounts: { imagesInuse: 0, imagesUnused: 0, totalImages: 0, totalImageSize: 0 },
 		updates: 0,
 		vulnerabilities: 0
@@ -79,8 +85,10 @@ export function getAgentConnectionStateLabel(environment: Environment): string {
 }
 
 function getActivityLabelAndValue(environment: Environment): { label: string; raw: string } | null {
-	if (environment.lastHeartbeat) return { label: m.environments_agent_last_heartbeat_label(), raw: environment.lastHeartbeat };
-	if (environment.connectedAt) return { label: m.environments_agent_connected_since_label(), raw: environment.connectedAt };
+	if (environment.lastHeartbeat)
+		return { label: m.environments_agent_last_heartbeat_label(), raw: environment.lastHeartbeat };
+	if (environment.connectedAt)
+		return { label: m.environments_agent_connected_since_label(), raw: environment.connectedAt };
 	if (environment.lastSeen) return { label: m.dashboard_all_last_seen(), raw: environment.lastSeen };
 	return null;
 }
@@ -96,7 +104,11 @@ export function getActivityMeta(environment: Environment): { label: string; valu
 	if (!labelAndValue?.raw) return { label: m.activity(), value: m.common_never(), title: m.common_never() };
 	const parsed = parseInstant(labelAndValue.raw);
 	if (!parsed) return { label: labelAndValue.label, value: m.common_unknown(), title: m.common_unknown() };
-	return { label: labelAndValue.label, value: formatRelativeTime(parsed, { past: true }), title: formatDateTime(parsed) };
+	return {
+		label: labelAndValue.label,
+		value: formatRelativeTime(parsed, { past: true }),
+		title: formatDateTime(parsed)
+	};
 }
 
 export function formatPercent(value: number | null | undefined): string {
@@ -275,7 +287,10 @@ export function collapseActivities(activities: Activity[]): CollapsedActivity[] 
 	for (const activity of activities) {
 		const key = activityGroupKey(activity);
 		const existing = groups.get(key);
-		groups.set(key, existing ? { ...existing, ids: [...existing.ids, activity.id] } : { key, activity, ids: [activity.id] });
+		groups.set(
+			key,
+			existing ? { ...existing, ids: [...existing.ids, activity.id] } : { key, activity, ids: [activity.id] }
+		);
 	}
 	return [...groups.values()];
 }
@@ -297,7 +312,9 @@ function failingActivityHref(activity: Activity, environmentId: string): string 
 		});
 	}
 	if (activity.resourceId && activity.type.startsWith('project_')) {
-		return resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, { projectId: activity.resourceId });
+		return resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, {
+			projectId: activity.resourceId
+		});
 	}
 	return environmentDetailHref(environmentId);
 }
@@ -305,7 +322,9 @@ function failingActivityHref(activity: Activity, environmentId: string): string 
 function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionItem[] {
 	const cutoff = sources.now.subtract({ hours: REPEATED_FAILURE_WINDOW_HOURS });
 	const failedGroups = sources.activityGroups.filter(({ activity }) => activity.status === 'failed');
-	const failedJobs = sources.jobs.filter(({ job }) => job.lastRun !== undefined && FAILED_RUN_STATUSES.has(job.lastRun.status));
+	const failedJobs = sources.jobs.filter(
+		({ job }) => job.lastRun !== undefined && FAILED_RUN_STATUSES.has(job.lastRun.status)
+	);
 	const failedGroupIndex = new Map<string, number>();
 	if (failedJobs.length > 0) {
 		for (const [index, group] of failedGroups.entries()) {
@@ -426,7 +445,9 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 	}
 	return failing.map(({ key, entry: { environmentId, event, at }, name: displayName }): AttentionItem => {
 		const sharedName = (nameCounts.get(`${environmentId}:${displayName}`) ?? 0) > 1;
-		const name = sharedName ? m.name_with_short_id({ name: displayName, id: (event.resourceId ?? '').slice(0, 8) }) : displayName;
+		const name = sharedName
+			? m.name_with_short_id({ name: displayName, id: (event.resourceId ?? '').slice(0, 8) })
+			: displayName;
 		const oom = event.type === 'container.oom';
 		let title = m.name_exited_with_code({ name, code: eventMetadataText(event.metadata?.['exitCode']) });
 		if (oom) {
@@ -481,8 +502,12 @@ function hardenedImageItems(environmentId: string, counts: ImageUsageCounts | un
 	const endOfLife = counts?.hardenedEndOfLife ?? 0;
 	const endingSoon = counts?.hardenedEndingSoon ?? 0;
 	return [
-		...(endOfLife > 0 ? [item('hardened-eol', 'warning', m.count_hardened_images_end_of_life({ count: endOfLife }))] : []),
-		...(endingSoon > 0 ? [item('hardened-ending', 'info', m.count_hardened_images_ending_soon({ count: endingSoon }))] : [])
+		...(endOfLife > 0
+			? [item('hardened-eol', 'warning', m.count_hardened_images_end_of_life({ count: endOfLife }))]
+			: []),
+		...(endingSoon > 0
+			? [item('hardened-ending', 'info', m.count_hardened_images_ending_soon({ count: endingSoon }))]
+			: [])
 	];
 }
 
@@ -608,7 +633,11 @@ export function sortAttentionItems(items: AttentionItem[], sort: AttentionSort):
 	);
 }
 
-const DEPLOY_ACTIVITY_TYPES: ReadonlySet<ActivityType> = new Set(['project_deploy', 'project_redeploy', 'container_redeploy']);
+const DEPLOY_ACTIVITY_TYPES: ReadonlySet<ActivityType> = new Set([
+	'project_deploy',
+	'project_redeploy',
+	'container_redeploy'
+]);
 
 export function isDeployActivity(activity: Activity): boolean {
 	return DEPLOY_ACTIVITY_TYPES.has(activity.type);

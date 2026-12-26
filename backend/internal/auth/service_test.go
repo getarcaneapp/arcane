@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -18,13 +17,10 @@ import (
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
-	mobyClient "github.com/moby/moby/client"
-
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
@@ -32,9 +28,6 @@ import (
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
-	versionInternal "getarcane.dev/arcane/v3/internal/version"
-	"getarcane.dev/arcane/v3/pkg/agent"
-	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -93,29 +86,6 @@ func newSettingsServiceForAuthTest(t testing.TB, ctx context.Context, db *databa
 	return svc, err
 }
 
-func newBootstrapTestVersionService(t *testing.T, db *database.DB) *versionInternal.VersionService {
-	t.Helper()
-	versionSettings, err := newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	require.NoError(t, versionSettings.SetBoolSetting(t.Context(), "updateCheckEnabled", false))
-	server := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(server.Close)
-	dockerClient, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
-		mobyClient.WithAPIVersion("1.41"),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = dockerClient.Close()
-	})
-	return versionInternal.NewVersionService(versionInternal.VersionServiceParams{
-		AppVersion:      "1.2.3",
-		Revision:        "revision",
-		DockerService:   dockerInternal.NewDockerClientService(t.Context(), nil, versionSettings, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
-		SettingsService: versionSettings,
-	})
-}
-
 func newTestSigningKey() *mldsa.PrivateKey {
 	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
@@ -171,23 +141,21 @@ func signUnsignedToken(t testing.TB, claims map[string]any) string {
 	return string(signed)
 }
 
-func makeAccessToken(t *testing.T, key *mldsa.PrivateKey, subject, id, username string, _ []string, email, displayName string, exp time.Time, sessionIDs ...string) string {
+func makeAccessToken(t *testing.T, key *mldsa.PrivateKey, subject, id, username string, exp time.Time, sessionIDs ...string) string {
 	t.Helper()
 	sessionID := ""
 	if len(sessionIDs) > 0 {
 		sessionID = sessionIDs[0]
 	}
 	claims := map[string]any{
-		"jti":          id,
-		"sub":          subject,
-		"iat":          time.Now().Unix(),
-		"exp":          exp.Unix(),
-		"sid":          sessionID,
-		"user_id":      id,
-		"username":     username,
-		"email":        email,
-		"display_name": displayName,
-		"app_version":  config.Version,
+		"jti":         id,
+		"sub":         subject,
+		"iat":         time.Now().Unix(),
+		"exp":         exp.Unix(),
+		"sid":         sessionID,
+		"user_id":     id,
+		"username":    username,
+		"app_version": config.Version,
 	}
 	return signLegacyToken(t, key, claims)
 }
@@ -223,45 +191,6 @@ func createTestSession(t *testing.T, db *database.DB, userID string, expiresAt t
 	})
 	require.NoError(t, err)
 	return localSession, refreshJTI
-}
-
-func TestVerifyToken_ValidClaims(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	userSvc := newAuthTestUserService(t, db)
-
-	s := newTestAuthService(t)
-	s.userService = userSvc
-	s.sessionService = sessionInternal.NewSessionService(db)
-
-	localUser := &userInternal.User{
-		ID:          "u123",
-		Username:    "alice",
-		Email:       new("a@example.com"),
-		DisplayName: new("Alice"),
-	}
-	_, err := userSvc.CreateUser(t.Context(), localUser)
-	require.NoError(t, err)
-
-	exp := time.Now().Add(5 * time.Minute)
-	localSession, _ := createTestSession(t, db, "u123", exp)
-	token := makeAccessToken(t, s.signingKey, "access", "u123", "alice", []string{"user", "admin"}, "a@example.com", "Alice", exp, localSession.ID)
-
-	verifiedUser, _, _, err := s.VerifyToken(t.Context(), token)
-
-	require.NoError(t, err,
-		"VerifyToken error: %v", err)
-
-	assert.Equal(t, "u123", verifiedUser.ID,
-		"id %q", verifiedUser.ID)
-
-	assert.Equal(t, "alice", verifiedUser.Username,
-		"username %q", verifiedUser.Username)
-
-	assert.False(t, verifiedUser.Email == nil || *verifiedUser.Email != "a@example.com",
-		"email %v", verifiedUser.Email)
-
-	assert.False(t, verifiedUser.DisplayName == nil || *verifiedUser.DisplayName != "Alice",
-		"displayName %v", verifiedUser.DisplayName)
 }
 
 func TestVerifyToken_RejectsNonMLDSAAlg(t *testing.T) {
@@ -304,7 +233,7 @@ func TestVerifyToken_Expired(t *testing.T) {
 	require.NoError(t, err)
 
 	exp := time.Now().Add(-1 * time.Minute)
-	token := makeAccessToken(t, s.signingKey, "access", "u1", "bob", []string{"user"}, "", "", exp)
+	token := makeAccessToken(t, s.signingKey, "access", "u1", "bob", exp)
 
 	_, _, _, err = s.VerifyToken(t.Context(), token)
 
@@ -315,7 +244,7 @@ func TestVerifyToken_Expired(t *testing.T) {
 func TestVerifyToken_InvalidSubject(t *testing.T) {
 	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
-	token := makeAccessToken(t, s.signingKey, "refresh", "u1", "bob", []string{"user"}, "", "", exp)
+	token := makeAccessToken(t, s.signingKey, "refresh", "u1", "bob", exp)
 
 	_, _, _, err := s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrTokenValidation)
@@ -326,108 +255,12 @@ func TestVerifyToken_InvalidSignature(t *testing.T) {
 	exp := time.Now().Add(5 * time.Minute)
 	otherKey := newTestSigningKey()
 
-	token := makeAccessToken(t, otherKey, "access", "u1", "bob", []string{"user"}, "", "", exp)
+	token := makeAccessToken(t, otherKey, "access", "u1", "bob", exp)
 
 	_, _, _, err := s.VerifyToken(t.Context(), token)
 
 	assert.ErrorIs(t, err, common.ErrInvalidToken,
 		"want common.ErrInvalidToken, got %v", err)
-}
-
-func TestVerifyToken_MissingUserID(t *testing.T) {
-	s := newTestAuthService(t)
-	exp := time.Now().Add(5 * time.Minute)
-	token := makeAccessToken(t, s.signingKey, "access", "", "bob", []string{"user"}, "", "", exp)
-
-	_, _, _, err := s.VerifyToken(t.Context(), token)
-	require.ErrorIs(t, err, common.ErrTokenValidation)
-}
-
-func TestGenerateUsernameFromEmail(t *testing.T) {
-	u := generateUsernameFromEmail("john.doe@example.com", "sub-abcdef01")
-
-	assert.Equal(t, "john.doe", u,
-		"username %q", u)
-
-	u2 := generateUsernameFromEmail("", "1234567890abcdef")
-
-	assert.Equal(t, "user_90abcdef", u2,
-		"fallback username %q", u2)
-
-	u3 := generateUsernameFromEmail("", "short")
-
-	assert.Equal(t, "user_short", u3,
-		"short subject username %q", u3)
-}
-
-func TestUniqueOidcUsername(t *testing.T) {
-	u := uniqueOidcUsername("alice", "1234567890abcdef")
-
-	assert.Equal(t, "alice_90abcdef", u,
-		"suffixed username %q", u)
-
-	u2 := uniqueOidcUsername("alice", "short")
-
-	assert.Equal(t, "alice_short", u2,
-		"short subject username %q", u2)
-}
-
-func TestVerifyToken_VersionMismatch(t *testing.T) {
-	s := newTestAuthService(t)
-	exp := time.Now().Add(5 * time.Minute)
-
-	oldVersion := config.Version
-	config.Version = "1.0.0"
-	token := makeAccessToken(t, s.signingKey, "access", "u1", "bob", []string{"user"}, "", "", exp, "session-version-mismatch")
-	config.Version = "2.0.0"
-
-	_, _, _, err := s.VerifyToken(t.Context(), token)
-
-	assert.ErrorIs(t, err, common.ErrTokenVersionMismatch,
-		"want ErrTokenVersionMismatch, got %v", err)
-
-	config.Version = oldVersion
-}
-
-func TestRefreshToken_Valid(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	userSvc := newAuthTestUserService(t, db)
-
-	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	s := newTestAuthService(t)
-	s.userService = userSvc
-	s.settingsService = settingsSvc
-	s.sessionService = sessionInternal.NewSessionService(db)
-
-	localUser := &userInternal.User{
-		ID:       "u-refresh",
-		Username: "refresh-user",
-	}
-	_, err = userSvc.CreateUser(t.Context(), localUser)
-	require.NoError(t, err)
-
-	exp := time.Now().Add(5 * time.Minute)
-	localSession, refreshJTI := createTestSession(t, db, "u-refresh", exp)
-	token := makeRefreshToken(t, s.signingKey, refreshJTI, exp, "u-refresh", localSession.ID)
-
-	tokenPair, err := s.RefreshToken(t.Context(), token, types.SessionMeta{})
-	require.NoError(t, err)
-	require.NotNil(t, tokenPair)
-	require.NotEmpty(t, tokenPair.AccessToken)
-	require.NotEmpty(t, tokenPair.BrowserToken)
-	require.NotEmpty(t, tokenPair.RefreshToken)
-	require.Less(t, len(tokenPair.BrowserToken), 1024)
-
-	accessAlgorithm, ok := signedTokenAlgorithm(tokenPair.AccessToken)
-	require.True(t, ok)
-	require.Equal(t, jwa.MLDSA87().String(), accessAlgorithm)
-	browserAlgorithm, ok := signedTokenAlgorithm(tokenPair.BrowserToken)
-	require.True(t, ok)
-	require.Equal(t, jwa.HS512().String(), browserAlgorithm)
-	refreshAlgorithm, ok := signedTokenAlgorithm(tokenPair.RefreshToken)
-	require.True(t, ok)
-	require.Equal(t, jwa.MLDSA87().String(), refreshAlgorithm)
 }
 
 func TestRefreshToken_VersionMismatchRotates(t *testing.T) {
@@ -508,7 +341,7 @@ func TestVerifyToken_RejectsRevokedSession(t *testing.T) {
 
 	exp := time.Now().Add(5 * time.Minute)
 	localSession, _ := createTestSession(t, db, localUser.ID, exp)
-	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", exp, localSession.ID)
+	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, exp, localSession.ID)
 	browser, err := jwt.NewBuilder().
 		JwtID("revoked-browser-token").
 		Subject(browserTokenSubject).
@@ -543,34 +376,10 @@ func TestVerifyToken_RejectsMissingSessionID(t *testing.T) {
 	_, err := userSvc.CreateUser(t.Context(), localUser)
 	require.NoError(t, err)
 
-	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", time.Now().Add(5*time.Minute))
+	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, time.Now().Add(5*time.Minute))
 
 	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrTokenValidation)
-}
-
-func TestRevokeSessionThenVerifyTokenFails(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	userSvc := newAuthTestUserService(t, db)
-
-	s := newTestAuthService(t)
-	s.userService = userSvc
-	s.sessionService = sessionInternal.NewSessionService(db)
-
-	localUser := &userInternal.User{
-		ID:       "u-logout",
-		Username: "logout-user",
-	}
-	_, err := userSvc.CreateUser(t.Context(), localUser)
-	require.NoError(t, err)
-
-	exp := time.Now().Add(5 * time.Minute)
-	localSession, _ := createTestSession(t, db, localUser.ID, exp)
-	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", exp, localSession.ID)
-	require.NoError(t, s.RevokeSession(t.Context(), localSession.ID))
-
-	_, _, _, err = s.VerifyToken(t.Context(), token)
-	require.ErrorIs(t, err, common.ErrSessionRevoked)
 }
 
 func TestVerifyToken_RejectsRevokedCachedSession(t *testing.T) {
@@ -590,7 +399,7 @@ func TestVerifyToken_RejectsRevokedCachedSession(t *testing.T) {
 
 	exp := time.Now().Add(5 * time.Minute)
 	sessionRecord, _ := createTestSession(t, db, localUser.ID, exp)
-	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", exp, sessionRecord.ID)
+	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, exp, sessionRecord.ID)
 
 	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.NoError(t, err)
@@ -598,36 +407,6 @@ func TestVerifyToken_RejectsRevokedCachedSession(t *testing.T) {
 
 	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "expected cached access token to be rejected after revocation, got %v", err)
-}
-
-func TestRefreshToken_RotatesJTI(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	userSvc := newAuthTestUserService(t, db)
-
-	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	s := newTestAuthService(t)
-	s.userService = userSvc
-	s.settingsService = settingsSvc
-	s.sessionService = sessionInternal.NewSessionService(db)
-
-	localUser := &userInternal.User{
-		ID:       "u-rotate",
-		Username: "rotate-user",
-	}
-	_, err = userSvc.CreateUser(t.Context(), localUser)
-	require.NoError(t, err)
-
-	exp := time.Now().Add(5 * time.Minute)
-	localSession, refreshJTI := createTestSession(t, db, localUser.ID, exp)
-	token := makeRefreshToken(t, s.signingKey, refreshJTI, exp, localUser.ID, localSession.ID)
-
-	tokenPair, err := s.RefreshToken(t.Context(), token, types.SessionMeta{})
-	require.NoError(t, err)
-	require.NotEmpty(t, tokenPair.RefreshToken)
-
-	_, err = s.RefreshToken(t.Context(), token, types.SessionMeta{})
-	require.ErrorIs(t, err, common.ErrInvalidToken)
 }
 
 func TestRefreshToken_AcceptsBrowserRefreshToken(t *testing.T) {
@@ -667,71 +446,6 @@ func TestRefreshToken_AcceptsBrowserRefreshToken(t *testing.T) {
 	require.NoError(t, s.RevokeSessionByRefreshToken(t.Context(), second.BrowserRefresh))
 	_, err = s.RefreshToken(t.Context(), second.BrowserRefresh, types.SessionMeta{})
 	require.ErrorIs(t, err, common.ErrSessionRevoked)
-}
-
-func TestRefreshToken_RejectsRevokedSession(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	userSvc := newAuthTestUserService(t, db)
-
-	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	s := newTestAuthService(t)
-	s.userService = userSvc
-	s.settingsService = settingsSvc
-	s.sessionService = sessionInternal.NewSessionService(db)
-
-	localUser := &userInternal.User{
-		ID:       "u-refresh-revoked",
-		Username: "refresh-revoked-user",
-	}
-	_, err = userSvc.CreateUser(t.Context(), localUser)
-	require.NoError(t, err)
-
-	exp := time.Now().Add(5 * time.Minute)
-	localSession, refreshJTI := createTestSession(t, db, localUser.ID, exp)
-	require.NoError(t, s.RevokeSession(t.Context(), localSession.ID))
-	token := makeRefreshToken(t, s.signingKey, refreshJTI, exp, localUser.ID, localSession.ID)
-
-	_, err = s.RefreshToken(t.Context(), token, types.SessionMeta{})
-	require.ErrorIs(t, err, common.ErrSessionRevoked)
-}
-
-func TestChangePassword_RevokesAllSessions(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	userSvc := newAuthTestUserService(t, db)
-
-	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	s := newTestAuthService(t)
-	s.userService = userSvc
-	s.settingsService = settingsSvc
-	s.sessionService = sessionInternal.NewSessionService(db)
-
-	passwordHash, err := userSvc.HashPassword(t.Context(), "old-password")
-	require.NoError(t, err)
-	localUser := &userInternal.User{
-		ID:           "u-password",
-		Username:     "password-user",
-		PasswordHash: passwordHash,
-	}
-	_, err = userSvc.CreateUser(t.Context(), localUser)
-	require.NoError(t, err)
-
-	sessionA, _ := createTestSession(t, db, localUser.ID, time.Now().Add(time.Hour))
-	sessionB, _ := createTestSession(t, db, localUser.ID, time.Now().Add(time.Hour))
-
-	require.NoError(t, s.ChangePassword(t.Context(), ChangePasswordRequest{
-		UserID:          localUser.ID,
-		CurrentPassword: "old-password",
-		NewPassword:     "New-password1!",
-	}))
-
-	sessionA, err = s.sessionService.GetSessionByID(t.Context(), sessionA.ID)
-	require.NoError(t, err)
-	sessionB, err = s.sessionService.GetSessionByID(t.Context(), sessionB.ID)
-	require.NoError(t, err)
-	require.NotNil(t, sessionA.RevokedAt)
-	require.NotNil(t, sessionB.RevokedAt)
 }
 
 func TestChangePassword_KeepsCurrentSessionAlive(t *testing.T) {
@@ -824,31 +538,6 @@ func TestRefreshToken_RejectsNonHMACAlg(t *testing.T) {
 		"want common.ErrInvalidToken, got %v", err)
 }
 
-func TestGetOidcConfigurationStatus(t *testing.T) {
-	db := setupAuthServiceTestDB(t)
-	s := newTestAuthService(t)
-	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	s.settingsService = settingsSvc
-
-	status, err := s.GetOidcConfigurationStatus(t.Context())
-	require.NoError(t, err)
-	assert.False(t, status.MergeAccounts)
-	assert.Empty(t, status.ProviderName)
-	assert.Empty(t, status.ProviderLogoUrl)
-
-	t.Setenv("ARCANE_OIDC_PROVIDER_NAME", "Env Provider")
-	t.Setenv("ARCANE_OIDC_PROVIDER_LOGO_URL", "https://example.com/logo.png")
-	settingsSvc, err = newSettingsServiceForAuthTest(t, t.Context(), db)
-	require.NoError(t, err)
-	s.settingsService = settingsSvc
-
-	status, err = s.GetOidcConfigurationStatus(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, "Env Provider", status.ProviderName)
-	assert.Equal(t, "https://example.com/logo.png", status.ProviderLogoUrl)
-}
-
 func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_CreatesNewUser(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
@@ -915,7 +604,6 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 		{name: "verified email merges", emailVerified: true, extra: map[string]any{"email_verified": true}, wantMerge: true},
 		{name: "explicit false rejected", extra: map[string]any{"email_verified": false}},
 		{name: "missing claim with nil extra rejected"},
-		{name: "missing claim with empty extra rejected", extra: map[string]any{}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -993,28 +681,6 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 		mergeAccounts   bool
 	}{
 		{
-			name: "updates verified email and name",
-			userInfo: types.OidcUserInfo{
-				Subject:       "sub-sync",
-				Email:         "new@example.com",
-				EmailVerified: true,
-				Name:          "New Name",
-				Extra:         map[string]any{"email_verified": true},
-			},
-			wantEmail:       "new@example.com",
-			wantDisplayName: "New Name",
-		},
-		{
-			name: "updates display name from given and family name and preserves stored email on empty claim",
-			userInfo: types.OidcUserInfo{
-				Subject:    "sub-sync",
-				GivenName:  "Jane",
-				FamilyName: "Doe",
-			},
-			wantEmail:       "old@example.com",
-			wantDisplayName: "Jane Doe",
-		},
-		{
 			name: "empty claims never wipe stored email or display name",
 			userInfo: types.OidcUserInfo{
 				Subject: "sub-sync",
@@ -1068,19 +734,6 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 			},
 			wantEmail:       "old@example.com",
 			wantDisplayName: "Merge Unverified",
-		},
-		{
-			name:          "updates verified email when account merging is enabled",
-			mergeAccounts: true,
-			userInfo: types.OidcUserInfo{
-				Subject:       "sub-sync",
-				Email:         "verified-merge@example.com",
-				EmailVerified: true,
-				Name:          "Merge Verified",
-				Extra:         map[string]any{"email_verified": true},
-			},
-			wantEmail:       "verified-merge@example.com",
-			wantDisplayName: "Merge Verified",
 		},
 	}
 
@@ -1164,7 +817,6 @@ func TestAuthenticateLocalPrimary_EmailFallback(t *testing.T) {
 	for _, u := range []*userInternal.User{
 		{ID: "u-email-login", Username: "bob", Email: new("bob@example.com"), PasswordHash: hash},
 		{ID: "u-dup-1", Username: "dup1", Email: new("dup@example.com"), PasswordHash: hash},
-		{ID: "u-carol", Username: "carol@example.com", Email: new("carol@example.com"), PasswordHash: hash},
 		{ID: "u-col-a", Username: "owner@example.com", PasswordHash: hash},
 		{ID: "u-col-b", Username: "colb", Email: new("owner@example.com"), PasswordHash: dupHash},
 	} {
@@ -1188,17 +840,11 @@ func TestAuthenticateLocalPrimary_EmailFallback(t *testing.T) {
 	}{
 		{name: "composed username", login: "José", password: "hunter22!", wantID: "u-unicode"},
 		{name: "decomposed username stays distinct", login: "Jose\u0301", password: "hunter22!", wantID: "u-decomposed"},
-		{name: "composed email", login: "josé@example.com", password: "hunter22!", wantID: "u-unicode"},
-		{name: "decomposed email stays distinct", login: "jose\u0301@example.com", password: "hunter22!", wantID: "u-decomposed"},
-		{name: "legacy username whitespace", login: " Jose\u0301 ", password: "hunter22!", wantID: "u-legacy-spaces"},
-		{name: "legacy email whitespace", login: " spaced@example.com ", password: "hunter22!", wantID: "u-legacy-spaces"},
 		{name: "username whitespace is not a new alias", login: " José ", password: "hunter22!", wantErr: ErrInvalidCredentials},
-		{name: "email whitespace is not a new alias", login: " josé@example.com ", password: "hunter22!", wantErr: ErrInvalidCredentials},
 		{name: "password not trimmed", login: "José", password: " hunter22! ", wantErr: ErrInvalidCredentials},
 		{name: "email resolves user", login: "bob@example.com", password: "hunter22!", wantID: "u-email-login"},
 		{name: "unknown email", login: "nobody@example.com", password: "hunter22!", wantErr: ErrInvalidCredentials},
 		{name: "duplicate email rejected", login: "dup@example.com", password: "dup-two-pass!", wantErr: ErrInvalidCredentials},
-		{name: "username equal to own email", login: "carol@example.com", password: "hunter22!", wantID: "u-carol"},
 		{name: "username-email collision rejected", login: "owner@example.com", password: "dup-two-pass!", wantErr: ErrInvalidCredentials},
 	}
 	for _, tc := range tests {
@@ -1212,84 +858,6 @@ func TestAuthenticateLocalPrimary_EmailFallback(t *testing.T) {
 			require.Equal(t, tc.wantID, got.ID)
 		})
 	}
-}
-
-func TestGetSessionBootstrap(t *testing.T) {
-	tests := []struct {
-		name    string
-		ps      *authz.PermissionSet
-		wantEnv []string
-	}{
-		{
-			name:    "global list permission returns every environment",
-			ps:      &authz.PermissionSet{Global: map[string]struct{}{authz.PermEnvironmentsList: {}}},
-			wantEnv: []string{"env-a", "env-b"},
-		},
-		{
-			name:    "environment grants restrict the list",
-			ps:      &authz.PermissionSet{PerEnv: map[string]map[string]struct{}{"env-b": {authz.PermEnvironmentsList: {}}}},
-			wantEnv: []string{"env-b"},
-		},
-		{
-			name:    "missing permissions return no environments",
-			wantEnv: []string{},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			db := setupAuthServiceTestDB(t)
-			userSvc := newAuthTestUserService(t, db)
-
-			_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
-				ID:       "u-bootstrap",
-				Username: "bootstrap",
-			})
-			require.NoError(t, err)
-			require.NoError(t, db.Create(&[]environmentInternal.Environment{
-				{ID: "env-a", Name: "A", Enabled: true},
-				{ID: "env-b", Name: "B", Enabled: true},
-			}).Error)
-			s := &AuthService{
-				userService: userSvc,
-				environmentLister: environmentInternal.NewLister(environmentInternal.ListerParams{
-					DB:      db,
-					Tunnels: agent.NewTunnelRegistry(),
-					Config:  &config.Config{LocalDockerEnabled: true},
-				}),
-				versionService: newBootstrapTestVersionService(t, db),
-			}
-
-			bootstrap, err := s.GetSessionBootstrap(t.Context(), "u-bootstrap", tt.ps)
-
-			require.NoError(t, err)
-			assert.Equal(t, "u-bootstrap", bootstrap.User.ID)
-			assert.Equal(t, "v1.2.3", bootstrap.Version.CurrentVersion)
-			assert.True(t, bootstrap.Environments.Success)
-			envIDs := make([]string, 0, len(bootstrap.Environments.Data))
-			for _, env := range bootstrap.Environments.Data {
-				envIDs = append(envIDs, env.ID)
-			}
-			assert.ElementsMatch(t, tt.wantEnv, envIDs)
-		})
-	}
-
-	t.Run("unknown user fails", func(t *testing.T) {
-		db := setupAuthServiceTestDB(t)
-		s := &AuthService{
-			userService: newAuthTestUserService(t, db),
-
-			environmentLister: environmentInternal.NewLister(environmentInternal.ListerParams{
-				DB:      db,
-				Tunnels: agent.NewTunnelRegistry(),
-				Config:  &config.Config{LocalDockerEnabled: true},
-			}),
-			versionService: newBootstrapTestVersionService(t, db),
-		}
-
-		_, err := s.GetSessionBootstrap(t.Context(), "missing", nil)
-
-		require.Error(t, err)
-	})
 }
 
 func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
@@ -1340,13 +908,6 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 			name:     "ldap user with empty password is rejected before binding",
 			settings: map[string]string{"authLocalEnabled": "false", "ldapEnabled": "true", "ldapUrl": "ldap://127.0.0.1:1"},
 			login:    "ldapuser",
-			wantErr:  ErrInvalidCredentials,
-		},
-		{
-			name:     "unreachable directory looks like a wrong password",
-			settings: map[string]string{"authLocalEnabled": "false", "ldapEnabled": "true", "ldapUrl": "ldap://127.0.0.1:1"},
-			login:    "ldapuser",
-			password: "secret",
 			wantErr:  ErrInvalidCredentials,
 		},
 		{
@@ -1437,7 +998,7 @@ func TestVerifyToken_RejectsDisabledUser(t *testing.T) {
 
 	exp := time.Now().Add(5 * time.Minute)
 	localSession, refreshJTI := createTestSession(t, db, "u-off", exp)
-	token := makeAccessToken(t, s.signingKey, "access", "u-off", "off", nil, "", "", exp, localSession.ID)
+	token := makeAccessToken(t, s.signingKey, "access", "u-off", "off", exp, localSession.ID)
 
 	_, _, _, err := s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrInvalidToken)

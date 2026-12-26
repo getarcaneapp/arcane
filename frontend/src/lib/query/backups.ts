@@ -4,7 +4,11 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { activityService } from '#lib/services/activity-service.js';
 import { s3DestinationService } from '#lib/services/s3-destination-service.js';
 import { systemBackupService } from '#lib/services/system-backup-service.js';
-import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import {
+	environmentStore,
+	LOCAL_DOCKER_ENVIRONMENT_ID,
+	type EnvironmentRef
+} from '#lib/stores/environment.store.svelte.js';
 import type { Activity } from '#lib/types/activity.js';
 import type { BackupStorageStats } from '#lib/types/backup.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -110,8 +114,6 @@ export function backupActivityIdsQuery(
 	return queryOptions({
 		queryKey: queryKeys.backupActivities.active(environmentId, resourceKey, !!discover),
 		queryFn: async ({ signal }): Promise<string[]> => {
-			await environmentStore.ready;
-			signal.throwIfAborted();
 			if (discover) return discover(environmentId);
 			const activities: Activity[] = [];
 			for (const status of ['queued', 'running']) {

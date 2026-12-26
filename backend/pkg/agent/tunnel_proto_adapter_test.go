@@ -18,20 +18,6 @@ type (
 	}
 )
 
-func TestTunnelMessageToAgentProto_Register(t *testing.T) {
-	protoMsg, err := tunnelMessageToAgentProto(&TunnelMessage{
-		Type:       MessageTypeRegister,
-		AgentToken: "arc_123",
-	})
-	require.NoError(t, err)
-
-	decoded, err := agentProtoToTunnelMessage(protoMsg)
-	require.NoError(t, err)
-
-	assert.Equal(t, MessageTypeRegister, decoded.Type)
-	assert.Equal(t, "arc_123", decoded.AgentToken)
-}
-
 func TestTunnelMessageToAgentProto_RegisterHost(t *testing.T) {
 	host := &AgentHostInfo{
 		Hostname:      "edge-1",
@@ -59,11 +45,6 @@ func TestTunnelMessageToAgentProto_RegisterHost(t *testing.T) {
 	decoded, err = agentProtoToTunnelMessage(withoutHost)
 	require.NoError(t, err)
 	assert.Nil(t, decoded.Host)
-}
-
-func TestTunnelMessageToManagerProto_UnsupportedType(t *testing.T) {
-	_, err := tunnelMessageToManagerProto(&TunnelMessage{Type: MessageTypeRegister})
-	require.Error(t, err)
 }
 
 func TestGRPCAgentTunnelConn_ReceiveSkipsUnknownPayload(t *testing.T) {

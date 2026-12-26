@@ -59,7 +59,10 @@
 			title={plugin.title ?? plugin.name}
 			hidden={target === 'app'}
 			referrerpolicy="no-referrer"
-			class={['w-full', target !== 'dashboard.widget' && 'rounded-xl bg-card/10 outline -outline-offset-1 outline-border/70']}
+			class={[
+				'w-full',
+				target !== 'dashboard.widget' && 'rounded-xl bg-card/10 outline -outline-offset-1 outline-border/70'
+			]}
 		></iframe>
 	{/key}
 {:else}

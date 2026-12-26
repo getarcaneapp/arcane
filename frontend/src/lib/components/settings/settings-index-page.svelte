@@ -5,7 +5,7 @@
 
 	import CategoryIndexPage from '#lib/components/category-index-page.svelte';
 	import type { CategoryGroup, NormalizedCategory } from '#lib/components/category-index-page.types.js';
-	import { filterByPermissions, navigationItems } from '#lib/config/navigation-config.js';
+	import { filterByPermissions, getNavigationItems } from '#lib/config/navigation-config.js';
 	import { useCategorySearch } from '#lib/hooks/use-category-search.svelte.js';
 	import {
 		SettingsIcon,
@@ -68,7 +68,7 @@
 	}: Props = $props();
 
 	const queryClient = useQueryClient();
-	let settingsCategories = $state<Category[]>([]);
+	let settingsCategories = $state.raw<Category[]>([]);
 	const categorySearch = useCategorySearch<Category>({
 		search: (query) => settingsSearchService.search(query),
 		filter: isAccessibleCategory
@@ -165,7 +165,7 @@
 			result: await tryCatch(queryClient.fetchQuery(settingsCategoriesQuery())),
 			message: m.common_load_failed({ resource: title }),
 			onSuccess: (categories) => {
-				settingsCategories = categories.filter(isAccessibleCategory);
+				settingsCategories = categories;
 			}
 		});
 	});
@@ -185,7 +185,7 @@
 
 	const navOnlyCategories = $derived(
 		filterByPermissions(
-			navigationItems.adminItems.find((item) => item.url === rootUrl)?.items,
+			getNavigationItems().adminItems.find((item) => item.url === rootUrl)?.items,
 			user ?? null,
 			permissionsManifest
 		).flatMap((item): NormalizedCategory[] => {
@@ -204,7 +204,11 @@
 	);
 
 	const groupedCategories = $derived.by((): CategoryGroup[] => {
-		const categories = [...settingsCategories.map(normalize), ...navOnlyCategories, ...extraCategories];
+		const categories = [
+			...settingsCategories.filter(isAccessibleCategory).map(normalize),
+			...navOnlyCategories,
+			...extraCategories
+		];
 		return groups
 			.map((group) => ({
 				id: group.id,

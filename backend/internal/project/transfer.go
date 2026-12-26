@@ -73,6 +73,9 @@ func (e localTransferEnvironment) Volume(ctx context.Context, name string) (type
 }
 
 func (e localTransferEnvironment) Network(ctx context.Context, name string) (types.NetworkInspect, bool, error) {
+	if common.HasDotSegment(name) {
+		return types.NetworkInspect{}, false, nil
+	}
 	dockerClient, err := e.projects.dockerService.GetClient(ctx)
 	if err != nil {
 		return types.NetworkInspect{}, false, err

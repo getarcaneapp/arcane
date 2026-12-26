@@ -44,7 +44,11 @@ export function jobSchedulesQuery(environments: EnvironmentRef[]) {
 	return queryOptions({
 		queryKey: queryKeys.jobs.schedules(environmentScope(environments)),
 		queryFn: () =>
-			readEachEnvironment(environments, (scope, config) => jobScheduleService.getJobSchedules(scope, config), EMPTY_SCHEDULES)
+			readEachEnvironment(
+				environments,
+				(scope, config) => jobScheduleService.getJobSchedules(scope, config),
+				EMPTY_SCHEDULES
+			)
 	});
 }
 

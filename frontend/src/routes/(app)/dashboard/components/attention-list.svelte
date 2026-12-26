@@ -7,7 +7,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 
-	import { sortAttentionItems, type AttentionItem, type AttentionSeverity, type AttentionSort } from '../overview.helpers';
+	import {
+		sortAttentionItems,
+		type AttentionItem,
+		type AttentionSeverity,
+		type AttentionSort
+	} from '../overview.helpers';
 	import DashboardPanel from './dashboard-panel.svelte';
 
 	let {
@@ -72,7 +77,9 @@
 						</span>
 						<EnvironmentCell value={item.environmentId} />
 						{#if item.detail}
-							<span class="block text-xs wrap-break-word whitespace-normal text-muted-foreground sm:truncate">{item.detail}</span>
+							<span class="block text-xs wrap-break-word whitespace-normal text-muted-foreground sm:truncate">
+								{item.detail}
+							</span>
 						{/if}
 					</span>
 					{#if item.target.kind === 'link'}

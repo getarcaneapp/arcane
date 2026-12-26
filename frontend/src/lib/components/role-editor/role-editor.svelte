@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
@@ -31,12 +32,12 @@
 	const totalPermissions = $derived(manifest.resources.reduce((sum, r) => sum + r.actions.length, 0));
 
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_name_required()),
-		description: z.string().optional().default(''),
+		name: z.string().trim().min(1, m.common_name_required()),
+		description: z.string().trim(),
 		permissions: z.array(z.string()).min(1, m.pick_at_least_one_permission())
 	});
 
-	const form = createForm<typeof formSchema>(
+	const form = createForm(
 		formSchema,
 		untrack(() => ({
 			name: role?.name ?? '',
@@ -93,7 +94,12 @@
 				/>
 			{/snippet}
 		</SettingsRow>
-		<SettingsRow layout="wide" for="role-description" label={m.common_description()} error={form.inputs.description.error}>
+		<SettingsRow
+			layout="wide"
+			for="role-description"
+			label={m.common_description()}
+			error={form.inputs.description.error}
+		>
 			{#snippet children({ describedBy, errorId })}
 				<Input
 					id="role-description"
@@ -129,14 +135,23 @@
 				/>
 			{/if}
 			{#if !isBuiltIn}
-				<ArcaneButton
-					action="save"
-					type="submit"
-					class="w-full"
-					disabled={isLoading}
-					loading={isLoading}
-					customLabel={role ? m.roles_save_changes() : m.common_create_button({ resource: m.roles_title() })}
-				/>
+				<div class="flex flex-wrap gap-2">
+					<ArcaneButton
+						action="cancel"
+						tone="outline"
+						class="flex-1"
+						disabled={isLoading}
+						href={resolve('/(app)/system/roles')}
+					/>
+					<ArcaneButton
+						action={role ? 'save' : 'create'}
+						type="submit"
+						class="flex-1"
+						customLabel={role ? m.roles_save_changes() : undefined}
+						loading={isLoading}
+						disabled={isLoading}
+					/>
+				</div>
 			{/if}
 		</div>
 	</SettingsSection>

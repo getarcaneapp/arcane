@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 
 	let {
 		name,
@@ -29,8 +32,9 @@
 		onUpdate?: () => void;
 	} = $props();
 
-	let scheduleValue = $state('');
-	let error = $state<string | null>(null);
+	// The server checks the expression itself, and its error is shown at the same field.
+	const form = createForm(z.object({ schedule: z.string().trim().min(1, m.jobs_cron_required()) }), { schedule: '' });
+	const input = $derived(form.inputs.schedule);
 	const saveMutation = createMutation(() => ({
 		mutationFn: save,
 		onSuccess: () => {
@@ -38,7 +42,7 @@
 			onUpdate?.();
 		},
 		onError: (err) => {
-			if (extractApiErrorField(err) === settingsKey) error = extractApiErrorMessage(err);
+			if (extractApiErrorField(err) === settingsKey) input.error = extractApiErrorMessage(err);
 			else toast.error(m.jobs_schedule_update_failed(), { description: extractApiErrorMessage(err) });
 		}
 	}));
@@ -51,34 +55,20 @@
 		{ label: m.jobs_cron_example_daily(), value: '0 0 * * *' }
 	];
 
-	function validateCron(value: string): boolean {
-		error = value.trim() ? null : m.jobs_cron_required();
-		return !error;
-	}
-
 	function submit() {
-		if (!validateCron(scheduleValue)) {
-			return;
-		}
+		const data = form.validate();
+		if (!data) return;
 
 		if (!settingsKey) {
 			toast.error(m.jobs_schedule_update_unavailable());
 			return;
 		}
 
-		saveMutation.mutate({ [settingsKey]: scheduleValue });
-	}
-
-	function useCronExample(value: string) {
-		scheduleValue = value;
-		error = null;
+		saveMutation.mutate({ [settingsKey]: data.schedule });
 	}
 
 	function handleOpenChange(isOpen: boolean) {
-		if (isOpen) {
-			scheduleValue = schedule;
-			error = null;
-		}
+		if (isOpen) form.reset({ schedule });
 	}
 
 	handleOpenChange(open);
@@ -95,9 +85,14 @@
 	<div class="space-y-4 py-4">
 		<div class="space-y-2">
 			<Label for="schedule">{m.jobs_cron_expression()}</Label>
-			<Input id="schedule" bind:value={scheduleValue} placeholder={mixed ? m.mixed() : '*/15 * * * *'} aria-invalid={!!error} />
-			{#if error}
-				<p class="text-sm text-destructive">{error}</p>
+			<Input
+				id="schedule"
+				bind:value={input.value}
+				placeholder={mixed ? m.mixed() : '*/15 * * * *'}
+				aria-invalid={!!input.error}
+			/>
+			{#if input.error}
+				<p class="text-sm text-destructive">{input.error}</p>
 			{:else}
 				<p class="text-sm text-muted-foreground">{m.jobs_cron_expression_help()}</p>
 			{/if}
@@ -110,27 +105,22 @@
 			<Label>{m.examples()}</Label>
 			<div class="grid grid-cols-2 gap-3 pt-2">
 				{#each cronExamples as example (example.value)}
-					<Button
-						variant="outline"
-						onclick={() => useCronExample(example.value)}
+					<ArcaneButton
+						action="base"
+						onclick={() => form.reset({ schedule: example.value })}
 						class="min-h-12 items-start justify-start whitespace-normal"
 					>
 						<div class="text-left">
 							<div class="text-xs leading-4 font-medium">{example.label}</div>
 							<div class="font-mono text-xs leading-4 text-muted-foreground">{example.value}</div>
 						</div>
-					</Button>
+					</ArcaneButton>
 				{/each}
 			</div>
 		</div>
 	</div>
 
 	{#snippet footer()}
-		<Button variant="outline" onclick={() => (open = false)} disabled={isLoading}>
-			{m.common_cancel()}
-		</Button>
-		<Button onclick={submit} disabled={isLoading}>
-			{isLoading ? m.common_saving() : m.common_save()}
-		</Button>
+		<SheetFooterActions bind:open editing loading={isLoading} onSubmit={submit} />
 	{/snippet}
 </ResponsiveDialog>

@@ -11,7 +11,7 @@ import (
 
 func TestAutoUpdateJob_ShouldSchedule_RequiresAutoUpdateAndPolling(t *testing.T) {
 	ctx := t.Context()
-	_, settingsSvc, _ := setupAnalyticsStateServices(t)
+	settingsSvc, _ := setupAnalyticsStateServices(t)
 	job := NewAutoUpdateJob(nil, &updaterInternal.UpdaterService{}, settingsSvc, &dockerInternal.DockerClientService{})
 
 	require.False(t, job.ShouldSchedule(ctx))

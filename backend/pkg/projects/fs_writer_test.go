@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,61 +12,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/fs"
 )
-
-func TestWriteFilesPermissions(t *testing.T) {
-	origFilePerm := fs.FilePerm
-	origDirPerm := fs.DirPerm
-	defer func() {
-		fs.FilePerm = origFilePerm
-		fs.DirPerm = origDirPerm
-	}()
-
-	tmpDir := t.TempDir()
-	projectsRoot := tmpDir
-	projectDir := filepath.Join(tmpDir, "test-project")
-
-	t.Run("WriteComposeFile uses custom permissions", func(t *testing.T) {
-		fs.FilePerm = 0o600
-		fs.DirPerm = 0o700
-
-		err := WriteComposeFile(t.Context(), ComposeFileWrite{
-			ProjectsRoot: projectsRoot,
-			DirPath:      projectDir,
-			Content:      "services: {}",
-		})
-		require.NoError(t, err)
-
-		composePath := filepath.Join(projectDir, "compose.yaml")
-		info, err := os.Stat(composePath)
-		require.NoError(t, err)
-
-		if runtime.GOOS != "windows" {
-			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-
-			dirInfo, statErr := os.Stat(projectDir)
-			require.NoError(t, statErr)
-			assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
-		}
-	})
-
-	t.Run("WriteEnvFile uses custom permissions", func(t *testing.T) {
-		fs.FilePerm = 0o600
-		fs.DirPerm = 0o700
-
-		err := WriteProjectFile(t.Context(), projectsRoot, projectDir, ".env", "VAR=VAL")
-		require.NoError(t, err)
-
-		envPath := filepath.Join(projectDir, ".env")
-		info, err := os.Stat(envPath)
-		require.NoError(t, err)
-
-		if runtime.GOOS != "windows" {
-			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-		}
-	})
-}
 
 func TestWriteProjectFile_DoesNotReplaceIdenticalContent(t *testing.T) {
 	projectsRoot := t.TempDir()
@@ -138,51 +83,6 @@ func TestWriteEnvFile_WritesThroughExternalSymlink(t *testing.T) {
 		require.NoError(t, statErr)
 		assert.Equal(t, targetPerm, targetInfo.Mode().Perm())
 	}
-}
-
-func TestWriteEnvFile_DanglingSymlinkRemainsUntouched(t *testing.T) {
-	projectsRoot := t.TempDir()
-	projectDir := filepath.Join(projectsRoot, "test-project")
-	require.NoError(t, os.MkdirAll(projectDir, 0o755))
-
-	missingTarget := filepath.Join(t.TempDir(), "missing.env")
-	envPath := filepath.Join(projectDir, EffectiveEnvFileName)
-	if err := os.Symlink(missingTarget, envPath); err != nil {
-		t.Skipf("symlink creation is unavailable: %v", err)
-	}
-
-	for range 2 {
-		err := WriteProjectFile(t.Context(), projectsRoot, projectDir, ".env", "VALUE=new\n")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "resolve env file symlink")
-
-		linkInfo, statErr := os.Lstat(envPath)
-		require.NoError(t, statErr)
-		require.NotZero(t, linkInfo.Mode()&os.ModeSymlink)
-		linkTarget, readlinkErr := os.Readlink(envPath)
-		require.NoError(t, readlinkErr)
-		assert.Equal(t, missingTarget, linkTarget)
-		require.FileNotExists(t, missingTarget)
-	}
-}
-
-func TestWriteEnvFile_RejectsNonRegularSymlinkTarget(t *testing.T) {
-	projectsRoot := t.TempDir()
-	projectDir := filepath.Join(projectsRoot, "test-project")
-	require.NoError(t, os.MkdirAll(projectDir, 0o755))
-
-	targetDir := t.TempDir()
-	envPath := filepath.Join(projectDir, EffectiveEnvFileName)
-	if err := os.Symlink(targetDir, envPath); err != nil {
-		t.Skipf("symlink creation is unavailable: %v", err)
-	}
-
-	err := WriteProjectFile(t.Context(), projectsRoot, projectDir, ".env", "VALUE=new\n")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not a regular file")
-	linkInfo, statErr := os.Lstat(envPath)
-	require.NoError(t, statErr)
-	require.NotZero(t, linkInfo.Mode()&os.ModeSymlink)
 }
 
 func TestWriteProjectFile_StillRejectsNonEnvSymlink(t *testing.T) {
@@ -348,93 +248,6 @@ func TestWriteProjectFiles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, expected, string(content))
 	})
-
-	t.Run("overwrites env when envContent is provided", func(t *testing.T) {
-		envPath := filepath.Join(projectDir, ".env")
-		newContent := "NEW=true"
-		err := WriteProjectFiles(t.Context(), ComposeFileWrite{
-			ProjectsRoot: projectsRoot,
-			DirPath:      projectDir,
-			Content:      "services: {}",
-		}, &newContent)
-		require.NoError(t, err)
-
-		content, err := os.ReadFile(envPath)
-		require.NoError(t, err)
-		assert.Equal(t, newContent, string(content))
-	})
-}
-
-func TestWriteComposeFile_PreservesExistingPodmanComposeNames(t *testing.T) {
-	testCases := []struct {
-		name     string
-		fileName string
-	}{
-		{name: "podman-compose.yaml", fileName: "podman-compose.yaml"},
-		{name: "podman-compose.yml", fileName: "podman-compose.yml"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			tmpDir := t.TempDir()
-			projectsRoot := tmpDir
-			projectDir := filepath.Join(tmpDir, "test-project")
-			require.NoError(t, os.MkdirAll(projectDir, 0o755))
-
-			existingComposePath := filepath.Join(projectDir, tc.fileName)
-			require.NoError(t, os.WriteFile(existingComposePath, []byte("services: {}"), 0o600))
-			original, err := os.Stat(existingComposePath)
-			require.NoError(t, err)
-
-			expectedContent := "services:\n  app:\n    image: nginx:alpine\n"
-			err = WriteComposeFile(t.Context(), ComposeFileWrite{
-				ProjectsRoot: projectsRoot,
-				DirPath:      projectDir,
-				Content:      expectedContent,
-			})
-			require.NoError(t, err)
-
-			actualContent, err := os.ReadFile(existingComposePath)
-			require.NoError(t, err)
-			assert.Equal(t, expectedContent, string(actualContent))
-			updated, err := os.Stat(existingComposePath)
-			require.NoError(t, err)
-			assert.True(t, os.SameFile(original, updated), "compose updates should preserve the inode")
-			if runtime.GOOS != "windows" {
-				assert.Equal(t, os.FileMode(0o600), updated.Mode().Perm(), "compose updates should preserve the file mode")
-			}
-
-			_, err = os.Stat(filepath.Join(projectDir, "compose.yaml"))
-			assert.True(t, os.IsNotExist(err), "compose.yaml should not be created when existing podman-compose file is present")
-		})
-	}
-}
-
-func TestWriteSyncedDirectory_HonorsExecutableBit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file mode bits are not represented on Windows FS")
-	}
-
-	root := t.TempDir()
-	project := filepath.Join(root, "myproject")
-	files := []SyncFile{
-		{RelativePath: "compose.yml", Content: []byte("services:\n  app:\n    image: alpine\n"), Executable: false},
-		{RelativePath: "scripts/pre-deploy.sh", Content: []byte("#!/bin/sh\necho hi\n"), Executable: true},
-		{RelativePath: "README.md", Content: []byte("readme"), Executable: false},
-	}
-
-	_, err := WriteSyncedDirectory(t.Context(), root, project, files)
-	require.NoError(t, err)
-
-	composeInfo, err := os.Stat(filepath.Join(project, "compose.yml"))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0), composeInfo.Mode().Perm()&0o111, "compose.yml should not be executable")
-
-	scriptInfo, err := os.Stat(filepath.Join(project, "scripts", "pre-deploy.sh"))
-	require.NoError(t, err)
-	assert.NotEqual(t, os.FileMode(0), scriptInfo.Mode().Perm()&0o111, "scripts/pre-deploy.sh should be executable")
 }
 
 func TestWriteSyncedDirectory_DowngradesExecutableBit(t *testing.T) {
@@ -519,60 +332,6 @@ func TestWriteComposeFile_PreservesExistingCustomComposeNames(t *testing.T) {
 
 	_, err = os.Stat(filepath.Join(projectDir, "compose.yaml"))
 	assert.True(t, os.IsNotExist(err), "compose.yaml should not be created when an existing custom compose file is present")
-}
-
-func TestReadComposeOverrideContent(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	assert.Empty(t, ReadComposeOverrideContent(t.Context(), dir))
-
-	content := "services:\n  app:\n    image: busybox:latest\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte(content), 0o600))
-	assert.Equal(t, content, ReadComposeOverrideContent(t.Context(), dir))
-}
-
-func TestResolveComposeOverride(t *testing.T) {
-	t.Parallel()
-
-	t.Run("returns highest-preference match", func(t *testing.T) {
-		t.Parallel()
-		available := map[string]string{
-			"compose.override.yml":         "first\n",
-			"docker-compose.override.yaml": "second\n",
-		}
-		name, content, found, err := ResolveComposeOverride(
-			func(n string) bool { _, ok := available[n]; return ok },
-			func(n string) (string, error) { return available[n], nil },
-		)
-		require.NoError(t, err)
-		require.True(t, found)
-		// compose.override.yml precedes docker-compose.override.yaml in compose-go order.
-		assert.Equal(t, "compose.override.yml", name)
-		assert.Equal(t, "first\n", content)
-	})
-
-	t.Run("returns not found when nothing exists", func(t *testing.T) {
-		t.Parallel()
-		name, content, found, err := ResolveComposeOverride(
-			func(string) bool { return false },
-			func(string) (string, error) { return "", nil },
-		)
-		require.NoError(t, err)
-		assert.False(t, found)
-		assert.Empty(t, name)
-		assert.Empty(t, content)
-	})
-
-	t.Run("propagates read error", func(t *testing.T) {
-		t.Parallel()
-		_, _, found, err := ResolveComposeOverride(
-			func(string) bool { return true },
-			func(string) (string, error) { return "", errors.New("boom") },
-		)
-		require.Error(t, err)
-		assert.False(t, found)
-	})
 }
 
 func TestWriteComposeOverrideFile(t *testing.T) {

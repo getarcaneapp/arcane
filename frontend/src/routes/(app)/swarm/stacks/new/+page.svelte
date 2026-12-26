@@ -94,7 +94,7 @@
 	const submitLoadingLabel = $derived(isEditMode ? m.common_saving() : m.common_action_creating());
 
 	const initialFormData = untrack(getInitialFormData);
-	const form = createForm<typeof formSchema>(formSchema, initialFormData);
+	const form = createForm(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
 
 	let composeOpen = $state(true);
@@ -128,7 +128,9 @@
 	}
 
 	const initialStackFileContents = untrack(() =>
-		Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, decodeStackFileContent(file.content)]))
+		Object.fromEntries(
+			(data.sourceFiles ?? []).map((file) => [file.relativePath, decodeStackFileContent(file.content)])
+		)
 	);
 	const initialStackFileSources = untrack(() =>
 		Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, file.content]))
@@ -335,7 +337,9 @@
 				finishStackSubmit(
 					m.common_update_success({ resource: `${m.swarm_stack()} "${name}"` }),
 					name,
-					resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}`, { name: encodeURIComponent(name) })
+					resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}`, {
+						name: encodeURIComponent(name)
+					})
 				)
 		});
 	}
@@ -371,7 +375,7 @@
 	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	const canSubmit = $derived(
-		!!inputs.name.value && !!inputs.composeContent.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
+		formSchema.safeParse(form.data()).success && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
 	);
 </script>
 
@@ -415,7 +419,9 @@
 
 			<div class="flex items-center gap-2">
 				<ComposeCreateMenu
-					tooltipOpen={!inputs.name.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent ? undefined : false}
+					tooltipOpen={
+						!inputs.name.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent ? undefined : false
+					}
 					tooltipVisible={inputs.name.value === ''}
 					createDisabled={!canSubmit}
 					createLoading={ui.saving}
@@ -425,8 +431,9 @@
 					itemsDisabled={ui.saving || ui.converting || ui.isLoadingTemplateContent}
 					bind:templateOpen={ui.showTemplateDialog}
 					bind:converterOpen={ui.showConverterDialog}
-					onFromGit={() =>
-						goto(resolve(`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`))}
+					fromGitHref={resolve(
+						`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`
+					)}
 					createTemplateDisabled={!canSubmit || ui.creatingTemplate}
 					createTemplateLoading={ui.creatingTemplate}
 					onCreateTemplate={handleCreateTemplate}
@@ -442,10 +449,15 @@
 					{@render stackNameControl('block')}
 				</div>
 
-				<form class="flex h-full min-h-0 flex-1 flex-col gap-3 px-2 pb-4 sm:px-6" onsubmit={preventDefault(handleSubmit)}>
+				<form
+					class="flex h-full min-h-0 flex-1 flex-col gap-3 px-2 pb-4 sm:px-6"
+					onsubmit={preventDefault(handleSubmit)}
+				>
 					<TemplateLoadNotices notices={loadNotices} />
 					{#if !isEditMode}
-						<div class="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-border bg-card px-4 py-3">
+						<div
+							class="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-border bg-card px-4 py-3"
+						>
 							<div class="flex items-center gap-2">
 								<Checkbox
 									id="swarm-stack-prune"
@@ -463,7 +475,9 @@
 								<Label for="swarm-stack-registry-auth" weight="normal">{m.swarm_stack_registry_auth()}</Label>
 							</div>
 							<div class="flex min-w-56 items-center gap-2">
-								<Label for="swarm-stack-resolve-image" weight="normal" class="shrink-0">{m.swarm_stack_resolve_image()}</Label>
+								<Label for="swarm-stack-resolve-image" weight="normal" class="shrink-0">
+									{m.swarm_stack_resolve_image()}
+								</Label>
 								<Select.Root type="single" bind:value={deployOptions.resolveImage}>
 									<Select.Trigger id="swarm-stack-resolve-image" class="h-8 min-w-32">
 										<span class="truncate">

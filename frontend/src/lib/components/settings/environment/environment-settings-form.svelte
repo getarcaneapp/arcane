@@ -59,13 +59,15 @@
 			key !== 'trivyNetwork' &&
 			!(environmentSettingsSchema.shape[key] instanceof z.ZodEnum)
 	);
+	// In these fields null leaves the saved value alone. Every other number field rejects it.
 	// An empty Git limit leaves per-sync values in control. Entering the placeholder makes it agent-wide.
 	const nullableKeys = untrack(() =>
 		formKeys.filter((key) => {
 			if (mixedKeys.includes(key)) return !blankMixedKeys.includes(key);
 			const settingKey = key as SettingKey;
 			return (
-				gitSyncLimitKeys.has(settingKey) && scope.entries.some(({ settings }) => settings.meta[settingKey]?.source === 'default')
+				gitSyncLimitKeys.has(settingKey) &&
+				scope.entries.some(({ settings }) => settings.meta[settingKey]?.source === 'default')
 			);
 		})
 	);
@@ -73,14 +75,15 @@
 	const currentSettings = Object.fromEntries(
 		formKeys.map((key) => {
 			if (nullableKeys.includes(key)) return [key, null];
-			if (blankMixedKeys.includes(key) || key === 'depotToken') return [key, Array.isArray(values[key as SettingKey]) ? [] : ''];
+			if (blankMixedKeys.includes(key) || key === 'depotToken')
+				return [key, Array.isArray(values[key as SettingKey]) ? [] : ''];
 			return [key, values[key as SettingKey]];
 		})
 	) as EnvironmentSettingsValues;
 
 	const schema = environmentSettingsSchema
 		.pick(Object.fromEntries(formKeys.map((key) => [key, true] as const)) as Partial<Record<SettingsFormKey, true>>)
-		.extend(Object.fromEntries(nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key]).default(null)])))
+		.extend(Object.fromEntries(nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key])])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
 			requireDiskCriticalAboveWarning(
@@ -92,7 +95,8 @@
 			const projectId = data['depotProjectId'];
 			const token = data['depotToken'];
 			const keepProjects =
-				mixedKeys.includes('depotProjectId') && scope.entries.every((entry) => entry.settings.values.depotProjectId?.trim());
+				mixedKeys.includes('depotProjectId') &&
+				scope.entries.every((entry) => entry.settings.values.depotProjectId?.trim());
 			if (!(typeof projectId === 'string' && projectId.trim()) && !keepProjects)
 				ctx.addIssue({ code: 'custom', path: ['depotProjectId'], message: m.common_required() });
 			if (
@@ -119,7 +123,10 @@
 
 	function mixed(key: SettingKey): MixedSettingValue[] | undefined {
 		const formKey = key as SettingsFormKey;
-		if (!mixedKeys.includes(formKey) || JSON.stringify(formInputs[formKey]?.value) !== JSON.stringify(currentSettings[formKey]))
+		if (
+			!mixedKeys.includes(formKey) ||
+			JSON.stringify(formInputs[formKey]?.value) !== JSON.stringify(currentSettings[formKey])
+		)
 			return undefined;
 		return [...valueGroups(key).values()].map((entries) => {
 			const value = entries[0]!.settings.values[key] ?? '';

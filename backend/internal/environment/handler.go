@@ -55,7 +55,7 @@ type (
 		changeCursors      *concurrency.StateMap[string, types.EnvironmentChanges]
 		activityService    activity.Service
 		appCtx             context.Context
-		localVersion       func(context.Context) *types.VersionInfo
+		localVersion       func(context.Context, bool) *types.VersionInfo
 	}
 
 	environmentStreamSnapshot struct {
@@ -122,7 +122,8 @@ type (
 	}
 
 	GetEnvironmentVersionInput struct {
-		ID string `path:"id" doc:"Environment ID"`
+		ID           string `path:"id" doc:"Environment ID"`
+		ReleaseNotes bool   `query:"releaseNotes" default:"true" doc:"Include release notes"`
 	}
 
 	DownloadAgentMTLSCAInput struct{}
@@ -741,8 +742,10 @@ func (h *EnvironmentHandler) GetEnvironmentVersion(ctx context.Context, input *G
 
 	var versionInfo types.VersionInfo
 	if env.ID == LocalEnvironmentID {
-		versionInfo = *h.localVersion(reqCtx)
-	} else if proxyErr := h.environmentService.ProxyJSONRequestForEnvironment(reqCtx, *env, http.MethodGet, "/api/app/version", nil, &versionInfo); proxyErr != nil {
+		versionInfo = *h.localVersion(reqCtx, input.ReleaseNotes)
+	} else if proxyErr := h.environmentService.ProxyJSONRequestForEnvironment(
+		reqCtx, *env, http.MethodGet, "/api/app/version?releaseNotes="+strconv.FormatBool(input.ReleaseNotes), nil, &versionInfo,
+	); proxyErr != nil {
 		return nil, handlerutil.TranslateRemoteProxyError(proxyErr)
 	}
 

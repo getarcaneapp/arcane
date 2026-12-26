@@ -1,6 +1,3 @@
-import { browser } from '$app/env';
-import { untrack } from 'svelte';
-
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { Environment } from '#lib/types/environment.js';
@@ -44,7 +41,7 @@ export interface EnvStreamCoreConfig<TState extends StreamEnvStateBase, TEvent e
 	refreshOnStart?: boolean;
 	/** Limits aggregate stream state and REST snapshots to caller-authorized environments. */
 	includeEnvironment?(environment: Pick<Environment, 'id' | 'name'>): boolean;
-	watchEnvironmentFilter?(): unknown;
+	subscribeFilter?(listener: () => void): () => void;
 	/** Extra cleanup when an environment disappears (core already dropped its state). */
 	onEnvironmentRemoved?(environmentId: string): void;
 	/** Replaces the default rename handling (which just updates state.name). */
@@ -135,14 +132,17 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 	}
 
 	function reconcileEnvironments(fetchNew = true) {
-		if (!browser || !lifecycle.active) {
+		if (!lifecycle.active) {
 			return;
 		}
 
 		// Track only enabled environments — they are the ones the aggregated
 		// stream serves; a disabled environment would never leave "loading".
-		const included = (environment: Pick<Environment, 'id' | 'name'>) => config.includeEnvironment?.(environment) ?? true;
-		const environments = environmentStore.available.filter((environment) => environment.enabled && included(environment));
+		const included = (environment: Pick<Environment, 'id' | 'name'>) =>
+			config.includeEnvironment?.(environment) ?? true;
+		const environments = environmentStore.available.filter(
+			(environment) => environment.enabled && included(environment)
+		);
 		const targetIds = environments.map((environment) => environment.id || LOCAL_DOCKER_ENVIRONMENT_ID);
 
 		for (const environmentId of Object.keys(_environmentStates)) {
@@ -206,13 +206,13 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 		reconcileEnvironments,
 		refresh,
 		start() {
-			if (!browser || lifecycle.active) {
+			if (lifecycle.active) {
 				return;
 			}
 
 			lifecycle.start((signal) => {
 				lifecycleSignal = signal;
-				void environmentStore.ready.then(() => {
+				queueMicrotask(() => {
 					if (signal.aborted) {
 						return;
 					}
@@ -224,17 +224,12 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 					const unsubscribers = [
 						clientStream.subscribe(config.channel, channelHandlers),
 						environmentStore.subscribeAvailable(() => reconcileEnvironments()),
-						$effect.root(() => {
-							$effect(() => {
-								config.watchEnvironmentFilter?.();
-								untrack(() => reconcileEnvironments());
-							});
-						})
+						config.subscribeFilter?.(() => reconcileEnvironments())
 					];
 					signal.addEventListener(
 						'abort',
 						() => {
-							for (const unsubscribe of unsubscribers) unsubscribe();
+							for (const unsubscribe of unsubscribers) unsubscribe?.();
 						},
 						{ once: true }
 					);

@@ -4,12 +4,15 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { buildWorkspaceService } from '#lib/services/build-workspace-service.js';
 import { imageService } from '#lib/services/image-service.js';
 import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { parseImageRef } from '#lib/utils/docker.js';
 import { environmentRows, fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
 
-export function imageListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function imageListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.images.list(scope, requestOptions),
 		queryFn: () =>
@@ -35,13 +38,17 @@ export function imageUsageCountsQuery(scope: string, environments: EnvironmentRe
 export type MergedUpdaterOverview = Awaited<ReturnType<typeof fetchUpdaterOverview>>;
 
 async function fetchUpdaterOverview(environments: EnvironmentRef[], days: number) {
-	const overview = await sumAcrossEnvironments(environments, (id, config) => imageService.getUpdaterOverview(id, days, config), {
-		totals: { updated: 0, failed: 0, blocked: 0, containers: 0, projects: 0 },
-		trend: [],
-		topContainers: [],
-		topProjects: [],
-		recent: []
-	});
+	const overview = await sumAcrossEnvironments(
+		environments,
+		(id, config) => imageService.getUpdaterOverview(id, days, config),
+		{
+			totals: { updated: 0, failed: 0, blocked: 0, containers: 0, projects: 0 },
+			trend: [],
+			topContainers: [],
+			topProjects: [],
+			recent: []
+		}
+	);
 	return {
 		...overview,
 		topContainers: environmentRows(overview.topContainers, environments),
@@ -70,7 +77,11 @@ export function imageDetailQuery(environmentId: string, imageId: string) {
 	});
 }
 
-export function imageBuildListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function imageBuildListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.images.buildsList(scope, requestOptions),
 		queryFn: () =>
@@ -84,17 +95,15 @@ export function imageUploadLimitQuery(environmentId: string) {
 	return queryOptions({
 		queryKey: queryKeys.images.uploadLimit(environmentId),
 		queryFn: async () =>
-			(await imageService.getImagesForEnvironment(environmentId, { pagination: { page: 1, limit: 1 } })).maxImageUploadSize
+			(await imageService.getImagesForEnvironment(environmentId, { pagination: { page: 1, limit: 1 } }))
+				.maxImageUploadSize
 	});
 }
 
 export function imageHistoryQuery(environmentId: string, imageId: string) {
 	return queryOptions({
 		queryKey: queryKeys.images.history(environmentId ?? '', imageId),
-		queryFn: async () => {
-			await environmentStore.ready;
-			return imageService.getImageHistory(imageId, environmentId);
-		}
+		queryFn: () => imageService.getImageHistory(imageId, environmentId)
 	});
 }
 

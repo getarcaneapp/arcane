@@ -14,7 +14,10 @@ const warningColors = {
 	text: 'text-warning'
 };
 
-export const upgradeStatusDisplay: Record<UpgradeJobResultStatus, { label: () => string; badge: string; text: string }> = {
+export const upgradeStatusDisplay: Record<
+	UpgradeJobResultStatus,
+	{ label: () => string; badge: string; text: string }
+> = {
 	pending: {
 		label: m.common_pending,
 		badge: 'border-border bg-muted/40 text-muted-foreground/60',

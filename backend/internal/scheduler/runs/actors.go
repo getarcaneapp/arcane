@@ -23,8 +23,9 @@ import (
 
 type (
 	coordinatorActor struct {
-		q  *Coordinator
-		id string
+		q        *Coordinator
+		id       string
+		revision uint64
 	}
 
 	executorActor struct {
@@ -57,16 +58,18 @@ func (q *Coordinator) Register(runtime *francis.Runtime) error {
 }
 
 func (a *coordinatorActor) Invoke(ctx context.Context, method string, data actor.Envelope) (any, error) {
+	revision := a.revision
+	a.revision = 0
 	switch method {
 	case "replace":
-		return a.replace(ctx, data)
+		return a.replace(ctx, data, revision)
 	case "activity-synced":
 		var command types.SchedulerActivitySyncCommand
 		if err := data.Decode(&command); err != nil {
 			return nil, err
 		}
-		acknowledged, err := a.q.compactActivity(ctx, a.id, nil)
-		if err != nil {
+		acknowledged := map[string]time.Time{}
+		if err := a.q.service.GetState(ctx, activityAckType, a.id, &acknowledged); err != nil && !errors.Is(err, actor.ErrStateNotFound) {
 			return nil, err
 		}
 		acknowledged[command.RunID] = command.UpdatedAt
@@ -127,16 +130,20 @@ func (a *coordinatorActor) Invoke(ctx context.Context, method string, data actor
 	}
 }
 
-func (a *coordinatorActor) replace(ctx context.Context, data actor.Envelope) (any, error) {
-	var current struct{ Revision uint64 }
-	if err := a.q.service.GetState(ctx, coordinatorType, a.id, &current); err != nil && !errors.Is(err, actor.ErrStateNotFound) {
-		return nil, err
-	}
+func (a *coordinatorActor) replace(ctx context.Context, data actor.Envelope, revision uint64) (any, error) {
 	var next types.SchedulerCoordinatorState
 	if err := data.Decode(&next); err != nil {
 		return nil, err
 	}
-	if next.Revision != current.Revision {
+	if revision == 0 || next.Revision > revision {
+		var current struct{ Revision uint64 }
+		if err := a.q.service.GetState(ctx, coordinatorType, a.id, &current); err != nil && !errors.Is(err, actor.ErrStateNotFound) {
+			return nil, err
+		}
+		revision = current.Revision
+	}
+	if next.Revision != revision {
+		a.revision = revision
 		return false, nil
 	}
 	acknowledged, err := a.q.compactActivity(ctx, a.id, next.PendingActivitySync)
@@ -158,11 +165,17 @@ func (a *coordinatorActor) replace(ctx context.Context, data actor.Envelope) (an
 			slog.WarnContext(ctx, "Job activity acknowledgements were not compacted", "jobId", next.Record.JobID, "environmentId", next.Record.EnvironmentID, "error", ackErr)
 		}
 	}
+	if slices.ContainsFunc(next.Record.Runs, func(run types.SchedulerRun) bool { return run.Status == types.RunStatusRunning }) {
+		a.revision = next.Revision
+		return true, nil
+	}
 	// Acceptance is persisted; dispatch failures are retried.
 	if flushErr := a.flush(ctx, &next); flushErr != nil {
 		slog.WarnContext(ctx, "Job dispatch requires reconciliation", "jobId", next.Record.JobID, "environmentId", next.Record.EnvironmentID, "error", flushErr)
 		a.q.signal()
+		return true, nil
 	}
+	a.revision = next.Revision
 	return true, nil
 }
 
@@ -274,25 +287,13 @@ func (a *coordinatorActor) dispatchRun(ctx context.Context, state *types.Schedul
 	if err != nil {
 		return err
 	}
-	job, err := a.q.service.GetJob(ctx, id)
-	if err != nil {
-		return err
-	}
-	if job.Status.IsTerminal() {
-		if deleteJobErr2 := a.q.service.DeleteJob(ctx, executorType, a.id, id); deleteJobErr2 != nil && !errors.Is(deleteJobErr2, actor.ErrJobNotFound) {
-			return deleteJobErr2
-		}
-		id, _, err = a.q.service.Dispatch(ctx, executorType, a.id, "execute", command, options...)
-		if err != nil {
-			return err
-		}
-	}
 	state.Dispatches[key] = types.SchedulerDispatchIntent{RunID: run.ID, Attempt: attempt, JobID: id}
 	state.Revision++
 	return a.q.service.SetState(ctx, coordinatorType, a.id, *state, nil)
 }
 
 func (a *coordinatorActor) Alarm(ctx context.Context, name string, _ actor.Envelope) error {
+	a.revision = 0
 	if !a.q.enabled.Load() || !strings.HasPrefix(name, "retry-") {
 		return nil
 	}
@@ -305,6 +306,7 @@ func (a *coordinatorActor) Alarm(ctx context.Context, name string, _ actor.Envel
 }
 
 func (a *coordinatorActor) Job(ctx context.Context, method string, _ actor.Envelope) error {
+	a.revision = 0
 	if method != "tick" {
 		return errors.Join(fmt.Errorf("unknown coordinator job: %s", method), actor.ErrJobPermanentFailure)
 	}
@@ -349,6 +351,23 @@ func (a *coordinatorActor) Job(ctx context.Context, method string, _ actor.Envel
 			Imported: state.Imported,
 		}
 		markActivitySync(&next, run)
+		if !slices.ContainsFunc(state.Record.Runs, func(run types.SchedulerRun) bool {
+			return !run.Status.Terminal() && run.Status != types.RunStatusNeedsAttention
+		}) {
+			if err := a.dispatchRun(ctx, &next, run, 1); err != nil {
+				return err
+			}
+			a.revision = next.Revision
+			if run.ActivityID != "" {
+				a.q.signal()
+			} else if a.q.recheck.CompareAndSwap(false, true) {
+				time.AfterFunc(15*time.Second, func() {
+					a.q.recheck.Store(false)
+					a.q.signal()
+				})
+			}
+			return nil
+		}
 		if err := a.q.service.SetState(ctx, coordinatorType, a.id, next, nil); err != nil {
 			return err
 		}
@@ -357,6 +376,7 @@ func (a *coordinatorActor) Job(ctx context.Context, method string, _ actor.Envel
 	if err := a.flush(ctx, &state); err != nil {
 		return err
 	}
+	a.revision = state.Revision
 	a.q.signal()
 	return nil
 }

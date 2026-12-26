@@ -8,6 +8,7 @@ on:
     paths:
       - '.depot/workflows/**'
       - '.depot/actions/publish-images/action.yml'
+      - 'just/deps/install.just'
       - 'pnpm-lock.yaml'
       - 'tests/package.json'
   schedule:
@@ -58,10 +59,13 @@ jobs:
           sudo apt-get install -y gcc gettext-base
 
       - name: Install version tools
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: just,git-cliff@2.14.2
           fallback: none
+
+      - name: Install Oxvelte
+        run: just deps install oxvelte
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4

@@ -31,6 +31,10 @@ func setupProxyTestService(t *testing.T, rows []testEnvironmentRow) *Service {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
 	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	require.NoError(t, gormDB.AutoMigrate(&testEnvironmentRow{}))
 	require.NoError(t, gormDB.Create(&rows).Error)
 

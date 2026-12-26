@@ -1,20 +1,21 @@
 <script lang="ts">
 	import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AddIcon, AlertIcon, ApiKeyIcon, CopyIcon, EditIcon, ShieldCheckIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { mfaStatusQuery, passkeyCapabilitiesQuery, passkeysQuery } from '#lib/query/auth.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import type { MFAStatus, Passkey, PasskeyCapabilities, StepUpGrant } from '#lib/types/auth.js';
 	import { formatDate, parseInstant } from '#lib/utils/formatting.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import MFADialog from './mfa-dialog.svelte';
@@ -38,19 +39,30 @@
 		const failed = [passkeysListQuery, capabilitiesQuery, mfaQuery].find((query) => query.isError);
 		return failed ? passkeyErrorDescription(failed.error, m.account_passkey_load_failed_description()) : '';
 	});
-	let passkeySupported = $state(false);
-	let passkeySupportChecked = $state(false);
+	const passkeySupported = browserSupportsWebAuthn();
 	let adding = $state(false);
 	let editingId = $state<string | null>(null);
-	let editingName = $state('');
-	let recoveryCodes = $state<string[]>([]);
+	const nameMaxLength = 128;
+	const renameForm = createForm(
+		z.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, { error: () => m.account_passkey_name_required() })
+				.refine((name) => [...name].length <= nameMaxLength, {
+					error: () => m.common_max_length({ field: m.common_name(), maxLength: nameMaxLength })
+				})
+		}),
+		{ name: '' }
+	);
+	let recoveryCodes = $state.raw<string[]>([]);
 	let stepUpOpen = $state(false);
 	let mfaDialogOpen = $state(false);
-	let pendingAction = $state<((token: string) => Promise<void>) | null>(null);
+	let pendingAction: ((token: string) => Promise<void>) | null = null;
 	// One step-up covers every management action until the grant expires, so a
 	// run of changes (add passkey, enable MFA, regenerate codes) prompts once.
-	let grantToken = $state('');
-	let grantExpiresAt = $state<Temporal.Instant | null>(null);
+	let grantToken = '';
+	let grantExpiresAt: Temporal.Instant | null = null;
 
 	function passkeyErrorDescription(value: unknown, fallback: string): string {
 		if (!(value instanceof Error) || !value.message.trim()) return fallback;
@@ -132,7 +144,11 @@
 
 		const actionResult = await tryCatch(action(grant.token));
 		if (actionResult.error !== null) {
-			showPasskeyError(m.account_passkey_step_up_failed(), actionResult.error, m.account_passkey_request_failed_description());
+			showPasskeyError(
+				m.account_passkey_step_up_failed(),
+				actionResult.error,
+				m.account_passkey_request_failed_description()
+			);
 		}
 	}
 
@@ -154,8 +170,15 @@
 			adding = true;
 			try {
 				const registered = await tryCatch(registerPasskey(stepUpToken));
-				if (registered.error !== null && !(registered.error instanceof Error && registered.error.name === 'NotAllowedError')) {
-					showPasskeyError(m.account_passkey_add_failed(), registered.error, m.account_passkey_add_failed_description());
+				if (
+					registered.error !== null &&
+					!(registered.error instanceof Error && registered.error.name === 'NotAllowedError')
+				) {
+					showPasskeyError(
+						m.account_passkey_add_failed(),
+						registered.error,
+						m.account_passkey_add_failed_description()
+					);
 				}
 			} finally {
 				adding = false;
@@ -165,23 +188,24 @@
 
 	function startRename(passkey: Passkey) {
 		editingId = passkey.id;
-		editingName = passkey.name;
+		renameForm.reset({ name: passkey.name });
 	}
 
 	function cancelRename() {
 		editingId = null;
-		editingName = '';
 	}
 
 	async function renamePasskey(passkey: Passkey) {
-		if (!editingName.trim()) {
-			toast.error(m.account_passkey_name_required());
-			return;
-		}
+		const data = renameForm.validate();
+		if (!data) return;
 		await runWithStepUp(async (stepUpToken) => {
-			const renameResult = await tryCatch(passkeyService.rename(passkey.id, editingName, stepUpToken));
+			const renameResult = await tryCatch(passkeyService.rename(passkey.id, data.name, stepUpToken));
 			if (renameResult.error !== null) {
-				showPasskeyError(m.account_passkey_rename_failed(), renameResult.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_rename_failed(),
+					renameResult.error,
+					m.account_passkey_request_failed_description()
+				);
 				return;
 			}
 			const updated = renameResult.data;
@@ -204,7 +228,11 @@
 					void runWithStepUp(async (stepUpToken) => {
 						const deleted = await tryCatch(passkeyService.deleteMine(passkey.id, stepUpToken));
 						if (deleted.error !== null) {
-							showPasskeyError(m.account_passkey_delete_failed(), deleted.error, m.account_passkey_request_failed_description());
+							showPasskeyError(
+								m.account_passkey_delete_failed(),
+								deleted.error,
+								m.account_passkey_request_failed_description()
+							);
 							return;
 						}
 						queryClient.setQueryData(passkeysQuery().queryKey, (current = []) =>
@@ -213,7 +241,11 @@
 						toast.success(m.account_passkey_deleted());
 						const reloaded = await tryCatch(loadAccountData());
 						if (reloaded.error !== null) {
-							showPasskeyError(m.account_passkey_delete_failed(), reloaded.error, m.account_passkey_request_failed_description());
+							showPasskeyError(
+								m.account_passkey_delete_failed(),
+								reloaded.error,
+								m.account_passkey_request_failed_description()
+							);
 						}
 					});
 				}
@@ -225,14 +257,22 @@
 		await runWithStepUp(async (stepUpToken) => {
 			const generated = await tryCatch(passkeyService.enableMFA(stepUpToken));
 			if (generated.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_enable_failed(), generated.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_enable_failed(),
+					generated.error,
+					m.account_passkey_request_failed_description()
+				);
 				return;
 			}
 			recoveryCodes = generated.data.codes;
 			toast.success(m.account_passkey_mfa_enabled());
 			const reloaded = await tryCatch(loadAccountData());
 			if (reloaded.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_enable_failed(), reloaded.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_enable_failed(),
+					reloaded.error,
+					m.account_passkey_request_failed_description()
+				);
 			}
 		});
 	}
@@ -241,14 +281,22 @@
 		await runWithStepUp(async (stepUpToken) => {
 			const disabled = await tryCatch(passkeyService.disableMFA(stepUpToken));
 			if (disabled.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_disable_failed(), disabled.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_disable_failed(),
+					disabled.error,
+					m.account_passkey_request_failed_description()
+				);
 				return;
 			}
 			recoveryCodes = [];
 			toast.success(m.account_passkey_mfa_disabled());
 			const reloaded = await tryCatch(loadAccountData());
 			if (reloaded.error !== null) {
-				showPasskeyError(m.account_passkey_mfa_disable_failed(), reloaded.error, m.account_passkey_request_failed_description());
+				showPasskeyError(
+					m.account_passkey_mfa_disable_failed(),
+					reloaded.error,
+					m.account_passkey_request_failed_description()
+				);
 			}
 		});
 	}
@@ -277,7 +325,9 @@
 	}
 
 	async function copyRecoveryCodes() {
-		const copyResult = await tryCatch(Promise.resolve().then(() => navigator.clipboard.writeText(recoveryCodes.join('\n'))));
+		const copyResult = await tryCatch(
+			Promise.resolve().then(() => navigator.clipboard.writeText(recoveryCodes.join('\n')))
+		);
 		if (copyResult.error !== null) {
 			toast.error(m.common_copy_failed());
 			return;
@@ -288,11 +338,6 @@
 	function dismissRecoveryCodes() {
 		recoveryCodes = [];
 	}
-
-	onMount(() => {
-		passkeySupported = browserSupportsWebAuthn();
-		passkeySupportChecked = true;
-	});
 </script>
 
 <section class="space-y-5">
@@ -344,7 +389,12 @@
 							icon={CopyIcon}
 							onclick={() => void copyRecoveryCodes()}
 						/>
-						<ArcaneButton action="cancel" tone="ghost" customLabel={m.common_ive_saved_it()} onclick={dismissRecoveryCodes} />
+						<ArcaneButton
+							action="cancel"
+							tone="ghost"
+							customLabel={m.common_ive_saved_it()}
+							onclick={dismissRecoveryCodes}
+						/>
 					</div>
 				</Alert.Description>
 			</Alert.Root>
@@ -357,7 +407,12 @@
 				<Alert.Description>
 					<div class="space-y-3">
 						<p>{loadError}</p>
-						<ArcaneButton action="refresh" tone="outline" customLabel={m.common_retry()} onclick={() => void loadAccountData()} />
+						<ArcaneButton
+							action="refresh"
+							tone="outline"
+							customLabel={m.common_retry()}
+							onclick={() => void loadAccountData()}
+						/>
 					</div>
 				</Alert.Description>
 			</Alert.Root>
@@ -365,12 +420,15 @@
 
 		<div class="overflow-hidden rounded-xl border border-border/70 bg-card/10">
 			{#if loading}
-				<div class="p-6 text-center text-sm text-muted-foreground">{m.common_loading()}</div>
+				<div class="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+					<Spinner />
+					{m.common_loading()}
+				</div>
 			{:else if passkeys.length === 0}
 				<div class="p-6 text-center text-sm text-muted-foreground">
 					<ApiKeyIcon class="mx-auto mb-2 size-8 opacity-40" />
 					{m.account_passkeys_empty()}
-					{#if passkeySupportChecked && !passkeySupported}
+					{#if !passkeySupported}
 						<p class="mx-auto mt-2 max-w-sm text-xs">{m.account_passkey_unsupported()}</p>
 					{/if}
 				</div>
@@ -386,9 +444,21 @@
 										void renamePasskey(passkey);
 									}}
 								>
-									<Input class="min-w-0 flex-1" bind:value={editingName} aria-label={m.common_name()} />
-									<Button type="submit" size="sm" disabled={!editingName.trim()}>{m.common_save()}</Button>
-									<Button type="button" variant="ghost" size="sm" onclick={cancelRename}>{m.common_cancel()}</Button>
+									<Input
+										class="min-w-0 flex-1"
+										bind:value={renameForm.inputs.name.value}
+										oninput={() => renameForm.validate()}
+										aria-label={m.common_name()}
+										aria-invalid={!!renameForm.inputs.name.error}
+										aria-describedby={renameForm.inputs.name.error ? 'passkey-name-error' : undefined}
+									/>
+									<ArcaneButton action="save" type="submit" disabled={!!renameForm.inputs.name.error} />
+									<ArcaneButton action="cancel" onclick={cancelRename} />
+									{#if renameForm.inputs.name.error}
+										<p id="passkey-name-error" class="w-full text-xs font-medium text-destructive">
+											{renameForm.inputs.name.error}
+										</p>
+									{/if}
 								</form>
 							{:else}
 								<div class="flex items-start justify-between gap-2">

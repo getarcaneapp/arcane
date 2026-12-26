@@ -45,7 +45,7 @@ export class ReconnectingWebSocket<T = unknown> {
 	async connect() {
 		this.close();
 		this.closed = false;
-		if (this.opts.pauseWhenHidden && typeof document !== 'undefined' && !this.listeningVisibility) {
+		if (this.opts.pauseWhenHidden && !this.listeningVisibility) {
 			document.addEventListener('visibilitychange', this.onVisibility);
 			this.listeningVisibility = true;
 		}
@@ -156,7 +156,7 @@ export class ReconnectingWebSocket<T = unknown> {
 	}
 
 	private shouldPause() {
-		return this.opts.pauseWhenHidden === true && (this.paused || (typeof document !== 'undefined' && document.hidden));
+		return this.opts.pauseWhenHidden === true && (this.paused || document.hidden);
 	}
 
 	private readonly onVisibility = () => {
@@ -440,7 +440,7 @@ function createDiagnosticsStreamWebSocket<T>(
 export function debounced<T extends (...args: never[]) => void>(func: T, delay: number) {
 	let debounceTimeout: ReturnType<typeof setTimeout>;
 
-	return (...args: Parameters<T>) => {
+	const run = (...args: Parameters<T>) => {
 		if (debounceTimeout !== undefined) {
 			clearTimeout(debounceTimeout);
 		}
@@ -449,4 +449,5 @@ export function debounced<T extends (...args: never[]) => void>(func: T, delay: 
 			func(...args);
 		}, delay);
 	};
+	return Object.assign(run, { cancel: () => clearTimeout(debounceTimeout) });
 }

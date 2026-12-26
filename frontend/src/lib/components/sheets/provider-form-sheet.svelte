@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createQuery, hashKey } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
@@ -26,10 +27,12 @@
 	} from '#lib/types/provider.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
-	import { preventDefault } from '#lib/utils/settings.svelte.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	type ProviderFormPayload = { mode: 'create'; provider: ProviderInput } | { mode: 'edit'; id: string; provider: ProviderUpdate };
+	type ProviderFormPayload =
+		| { mode: 'create'; provider: ProviderInput }
+		| { mode: 'edit'; id: string; provider: ProviderUpdate };
 
 	const CUSTOM = '__custom';
 
@@ -52,34 +55,84 @@
 	const presetsQuery = createQuery(() => providerPresetsQuery());
 	const presets = $derived(presetsQuery.data ?? []);
 
-	let name = $state(untrack(() => providerToEdit?.name ?? ''));
+	const formSchema = z
+		.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, m.common_field_required({ field: m.common_name() })),
+			inputs: z.record(z.string(), z.string().trim()),
+			credentials: z.record(z.string(), z.string()),
+			clearedCredentials: z.record(z.string(), z.boolean()),
+			path: z.string().trim(),
+			keyPrefix: z.string().trim(),
+			enabled: z.boolean(),
+			injectIntoContainers: z.boolean(),
+			scope: z.enum(['all', 'specific']),
+			environmentIds: z.array(z.string())
+		})
+		.superRefine((data, ctx) => {
+			if (data.scope === 'specific' && data.environmentIds.length === 0) {
+				ctx.addIssue({ code: 'custom', path: ['environmentIds'], message: m.select_at_least_one_environment() });
+			}
+
+			const definition = activeDefinition;
+			if (!definition) return;
+			const addRequired = (path: string[], field: string) =>
+				ctx.addIssue({ code: 'custom', path, message: m.common_field_required({ field }) });
+
+			if (definition.pathRequired && !data.path) addRequired(['path'], m.path());
+			for (const field of definition.inputs) {
+				if (!field.required || !fieldVisible(definition, field)) continue;
+				if (effectiveInputValue(definition, field.key) === '') addRequired(['inputs', field.key], field.label);
+			}
+			for (const field of definition.credentials) {
+				if (!fieldVisible(definition, field)) continue;
+				const cleared = data.clearedCredentials[field.key] ?? false;
+				const value = cleared ? '' : (data.credentials[field.key] ?? '');
+				if (value === '' && credentialIsSet(field)) continue;
+				if (field.required && (value || (field.default ?? '')).trim() === '') {
+					addRequired(['credentials', field.key], field.label);
+				} else if (value === '' && credentialIsSaved(field) && !cleared) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['credentials', field.key],
+						message: m.enter_saved_value_again_or_clear()
+					});
+				}
+			}
+		});
+	type ProviderForm = z.infer<typeof formSchema>;
+
+	const form = createForm(
+		formSchema,
+		untrack(() => ({
+			name: providerToEdit?.name ?? '',
+			inputs: { ...providerToEdit?.inputs },
+			credentials: {},
+			clearedCredentials: {},
+			path: providerToEdit?.path ?? '',
+			keyPrefix: providerToEdit?.keyPrefix ?? '',
+			enabled: providerToEdit?.enabled ?? true,
+			injectIntoContainers: providerToEdit?.injectIntoContainers ?? false,
+			scope:
+				providerToEdit && !providerToEdit.allEnvironments && providerToEdit.environmentIds.length > 0
+					? 'specific'
+					: 'all',
+			environmentIds: [...(providerToEdit?.environmentIds ?? [])]
+		}))
+	);
+	const formInputs = form.inputs;
+
 	let pickedChoice = $state('');
 	let customYaml = $state('');
-	let customDefinition = $state<ProviderDefinition | null>(null);
+	let customDefinition = $state.raw<ProviderDefinition | null>(null);
 	let definitionError = $state<string | null>(null);
 	let validating = $state(false);
 	let validationRun = 0;
-	let inputValues = $state<Record<string, string>>(untrack(() => ({ ...providerToEdit?.inputs })));
-	let credentialValues = $state<Record<string, string>>({});
-	let clearedCredentials = $state<Record<string, boolean>>({});
-	let path = $state(untrack(() => providerToEdit?.path ?? ''));
-	let keyPrefix = $state(untrack(() => providerToEdit?.keyPrefix ?? ''));
-	let enabled = $state(untrack(() => providerToEdit?.enabled ?? true));
-	let injectIntoContainers = $state(untrack(() => providerToEdit?.injectIntoContainers ?? false));
-	let scope = $state<'all' | 'specific'>(
-		untrack(() => {
-			if (providerToEdit && !providerToEdit.allEnvironments && providerToEdit.environmentIds.length > 0) return 'specific';
-			return 'all';
-		})
-	);
-	let selectedEnvIds = $state<string[]>(untrack(() => [...(providerToEdit?.environmentIds ?? [])]));
-	let scopeError = $state<string | null>(null);
-	let nameError = $state<string | null>(null);
-	let pathError = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
 	let testRun = 0;
 	let testing = $state(false);
-	let testResult = $state<ProviderTestResult | null>(null);
+	let testResult = $state.raw<ProviderTestResult | null>(null);
 	let testError = $state<string | null>(null);
 
 	const choice = $derived.by(() => {
@@ -109,7 +162,7 @@
 	});
 
 	function inputChanged(key: string): boolean {
-		return (inputValues[key] ?? '').trim() !== (providerToEdit?.inputs?.[key] ?? '');
+		return (formInputs.inputs.value[key] ?? '').trim() !== (providerToEdit?.inputs?.[key] ?? '');
 	}
 
 	function definitionHash(definition: ProviderDefinition): string {
@@ -167,7 +220,8 @@
 	function handleChoiceChange(value: string) {
 		const previous = presets.find((entry) => entry.definition.id === choice);
 		pickedChoice = value;
-		fieldErrors = {};
+		formInputs.inputs.error = null;
+		formInputs.credentials.error = null;
 		definitionError = null;
 		resetTest();
 		if (value === CUSTOM && customYaml.trim() === '' && previous) {
@@ -183,13 +237,13 @@
 		definitionError = null;
 	}
 
-	function scopeDto(): Pick<ProviderInput, 'allEnvironments' | 'environmentIds'> {
-		if (scope === 'all') return { allEnvironments: true, environmentIds: [] };
-		return { allEnvironments: false, environmentIds: [...selectedEnvIds] };
+	function fieldError(kind: 'inputs' | 'credentials', key: string): string | undefined {
+		if (!formInputs[kind].error) return undefined;
+		return form.errors?.issues.find(({ path }) => path[0] === kind && path[1] === key)?.message;
 	}
 
 	function effectiveInputValue(definition: ProviderDefinition, key: string): string {
-		const raw = (inputValues[key] ?? '').trim();
+		const raw = (formInputs.inputs.value[key] ?? '').trim();
 		if (raw !== '') return raw;
 		return definition.inputs.find((entry) => entry.key === key)?.default ?? '';
 	}
@@ -199,30 +253,32 @@
 		return Object.entries(field.when).every(([key, expected]) => effectiveInputValue(definition, key) === expected);
 	}
 
-	function buildInput(definition: ProviderDefinition): ProviderInput {
+	function buildInput(definition: ProviderDefinition, data: ProviderForm): ProviderInput {
 		const inputs: Record<string, string> = {};
 		for (const field of definition.inputs) {
-			const value = inputValues[field.key]?.trim();
+			const value = data.inputs[field.key];
 			if (value && fieldVisible(definition, field)) inputs[field.key] = value;
 		}
+		const credentials: Record<string, string> = {};
+		for (const field of definition.credentials) {
+			if (!fieldVisible(definition, field)) continue;
+			const value = data.credentials[field.key];
+			if (data.clearedCredentials[field.key]) credentials[field.key] = '';
+			else if (value) credentials[field.key] = value;
+		}
+		const allEnvironments = data.scope === 'all';
 		return {
-			name: name.trim(),
+			name: data.name,
 			presetId: choice === CUSTOM ? '' : choice,
 			definition: choice === CUSTOM ? customYaml : '',
 			inputs,
-			credentials: Object.fromEntries(
-				definition.credentials
-					.filter(
-						(field) =>
-							fieldVisible(definition, field) && ((credentialValues[field.key] ?? '') !== '' || clearedCredentials[field.key])
-					)
-					.map((field) => [field.key, clearedCredentials[field.key] ? '' : (credentialValues[field.key] ?? '')])
-			),
-			path: path.trim(),
-			keyPrefix: keyPrefix.trim(),
-			injectIntoContainers,
-			enabled,
-			...scopeDto()
+			credentials,
+			path: data.path,
+			keyPrefix: data.keyPrefix,
+			injectIntoContainers: data.injectIntoContainers,
+			enabled: data.enabled,
+			allEnvironments,
+			environmentIds: allEnvironments ? [] : data.environmentIds
 		};
 	}
 
@@ -236,39 +292,15 @@
 		return activeDefinition;
 	}
 
-	function validateFields(definition: ProviderDefinition): boolean {
-		const errors: Record<string, string> = {};
-		for (const field of definition.inputs) {
-			if (!fieldVisible(definition, field)) continue;
-			if (field.required && effectiveInputValue(definition, field.key) === '') {
-				errors[`input:${field.key}`] = m.common_field_required({ field: field.label });
-			}
-		}
-		for (const field of definition.credentials) {
-			if (!fieldVisible(definition, field)) continue;
-			const empty = (credentialValues[field.key] ?? '') === '';
-			if (field.required && !field.default && !credentialIsSet(field) && empty) {
-				errors[`credential:${field.key}`] = m.common_field_required({ field: field.label });
-			} else if (dropsSavedCredentials && credentialIsSaved(field) && empty && !clearedCredentials[field.key]) {
-				errors[`credential:${field.key}`] = m.enter_saved_value_again_or_clear();
-			}
-		}
-		fieldErrors = errors;
-		return Object.keys(errors).length === 0;
-	}
-
-	function validateScope(): boolean {
-		scopeError = scope === 'specific' && selectedEnvIds.length === 0 ? m.select_at_least_one_environment() : null;
-		return !scopeError;
-	}
-
 	async function handleTest() {
 		resetTest();
 		const run = testRun;
 		const definition = await resolveDefinition();
 		if (!definition || run !== testRun) return;
 		testing = true;
-		const result = await tryCatch(providerService.test({ ...buildInput(definition), id: providerToEdit?.id }));
+		const result = await tryCatch(
+			providerService.test({ ...buildInput(definition, form.data()), id: providerToEdit?.id })
+		);
 		if (run !== testRun) return;
 		testing = false;
 		if (result.error) {
@@ -283,15 +315,11 @@
 	}
 
 	async function handleSubmit() {
-		nameError = name.trim() === '' ? m.common_field_required({ field: m.common_name() }) : null;
-		const scopeValid = validateScope();
 		const definition = await resolveDefinition();
-		if (!definition) return;
-		const fieldsValid = validateFields(definition);
-		pathError = definition.pathRequired && path.trim() === '' ? m.common_field_required({ field: m.path() }) : null;
-		if (nameError || pathError || !scopeValid || !fieldsValid) return;
+		const data = form.validate();
+		if (!definition || !data) return;
 
-		const input = buildInput(definition);
+		const input = buildInput(definition, data);
 		if (!providerToEdit) {
 			await onSubmit({ mode: 'create', provider: input });
 			return;
@@ -317,9 +345,15 @@
 		<div class="grid gap-4">
 			<div>
 				<Label for="provider-name">{m.common_name()}</Label>
-				<Input id="provider-name" type="text" class="mt-2" placeholder={m.common_name_placeholder()} bind:value={name} />
-				{#if nameError}
-					<p class="mt-1 text-sm text-destructive">{nameError}</p>
+				<Input
+					id="provider-name"
+					type="text"
+					class="mt-2"
+					placeholder={m.common_name_placeholder()}
+					bind:value={formInputs.name.value}
+				/>
+				{#if formInputs.name.error}
+					<p class="mt-1 text-sm text-destructive">{formInputs.name.error}</p>
 				{/if}
 			</div>
 
@@ -364,10 +398,12 @@
 		{#if activeDefinition && (activeDefinition.inputs.length > 0 || activeDefinition.credentials.length > 0)}
 			<div class="grid gap-4 border-t border-border/50 pt-5">
 				{#each activeDefinition.inputs.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)}
-					{@render definitionField(field, 'input')}
+					{@render definitionField(field, 'inputs')}
 				{/each}
-				{#each activeDefinition.credentials.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)}
-					{@render definitionField(field, 'credential')}
+				{#each
+					activeDefinition.credentials.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)
+				}
+					{@render definitionField(field, 'credentials')}
 				{/each}
 			</div>
 		{/if}
@@ -377,10 +413,17 @@
 				<Label for="provider-path">
 					{m.path()}{#if activeDefinition?.pathRequired}<span class="ml-0.5 text-destructive">*</span>{/if}
 				</Label>
-				<Input id="provider-path" type="text" mono class="mt-2" placeholder={m.path_placeholder()} bind:value={path} />
+				<Input
+					id="provider-path"
+					type="text"
+					mono
+					class="mt-2"
+					placeholder={m.path_placeholder()}
+					bind:value={formInputs.path.value}
+				/>
 				<p class="mt-1 text-xs text-muted-foreground">{m.path_description()}</p>
-				{#if pathError}
-					<p class="mt-1 text-sm text-destructive">{pathError}</p>
+				{#if formInputs.path.error}
+					<p class="mt-1 text-sm text-destructive">{formInputs.path.error}</p>
 				{/if}
 			</div>
 
@@ -392,7 +435,7 @@
 					mono
 					class="mt-2"
 					placeholder={m.key_prefix_placeholder()}
-					bind:value={keyPrefix}
+					bind:value={formInputs.keyPrefix.value}
 				/>
 				<p class="mt-1 text-xs text-muted-foreground">{m.key_prefix_description()}</p>
 			</div>
@@ -403,17 +446,22 @@
 				id="provider-enabled"
 				label={m.common_enabled()}
 				description={m.provider_enabled_description()}
-				bind:checked={enabled}
+				bind:checked={formInputs.enabled.value}
 			/>
 
 			<SwitchWithLabel
 				id="provider-inject"
 				label={m.inject_into_all_containers()}
 				description={m.inject_into_all_containers_description()}
-				bind:checked={injectIntoContainers}
+				bind:checked={formInputs.injectIntoContainers.value}
 			/>
 
-			<EnvironmentScopeSelect {environments} bind:scope bind:selected={selectedEnvIds} bind:error={scopeError} />
+			<EnvironmentScopeSelect
+				{environments}
+				bind:scope={formInputs.scope.value}
+				bind:selected={formInputs.environmentIds.value}
+				bind:error={formInputs.environmentIds.error}
+			/>
 		</div>
 
 		<div class="grid gap-2 border-t border-border/50 pt-5">
@@ -453,34 +501,39 @@
 	{/snippet}
 </ResponsiveDialog.Root>
 
-{#snippet definitionField(field: ProviderField, kind: 'input' | 'credential')}
+{#snippet definitionField(field: ProviderField, kind: 'inputs' | 'credentials')}
 	{const id = $derived(`provider-${kind}-${field.key}`)}
-	{const error = $derived(fieldErrors[`${kind}:${field.key}`])}
+	{const error = $derived(fieldError(kind, field.key))}
 	<div>
-		{#if kind === 'input' && field.options && field.options.length > 0}
+		{#if kind === 'inputs' && field.options && field.options.length > 0}
 			<SelectWithLabel
 				{id}
 				label={field.label}
 				description={field.description}
-				value={inputValues[field.key]?.trim() || field.default || ''}
+				value={formInputs.inputs.value[field.key]?.trim() || field.default || ''}
 				options={field.options}
 				onValueChange={(value) => {
-					inputValues[field.key] = value;
+					formInputs.inputs.value[field.key] = value;
 					resetTest();
 				}}
 			/>
 		{:else}
 			<Label for={id}>{field.label}</Label>
-			{#if kind === 'credential'}
+			{#if kind === 'credentials'}
 				<Input
 					{id}
 					type="password"
 					mono
 					class="mt-2"
 					autocomplete="off"
-					placeholder={credentialIsSet(field) ? m.secret_value_placeholder() : (field.placeholder ?? field.default ?? '')}
-					disabled={clearedCredentials[field.key] ?? false}
-					bind:value={() => credentialValues[field.key] ?? '', (value) => (credentialValues[field.key] = value)}
+					placeholder={
+						credentialIsSet(field) ? m.secret_value_placeholder() : (field.placeholder ?? field.default ?? '')
+					}
+					disabled={formInputs.clearedCredentials.value[field.key] ?? false}
+					bind:value={
+						() => formInputs.credentials.value[field.key] ?? '',
+						(value) => (formInputs.credentials.value[field.key] = value)
+					}
 				/>
 				{#if credentialIsSaved(field) && !field.required}
 					<div class="mt-2">
@@ -488,9 +541,9 @@
 							id={`${id}-clear`}
 							label={m.clear_saved_value()}
 							bind:checked={
-								() => clearedCredentials[field.key] ?? false,
+								() => formInputs.clearedCredentials.value[field.key] ?? false,
 								(value) => {
-									clearedCredentials[field.key] = value;
+									formInputs.clearedCredentials.value[field.key] = value;
 									resetTest();
 								}
 							}
@@ -505,7 +558,9 @@
 					mono
 					class="mt-2"
 					placeholder={field.placeholder ?? field.default ?? ''}
-					bind:value={() => inputValues[field.key] ?? '', (value) => (inputValues[field.key] = value)}
+					bind:value={
+						() => formInputs.inputs.value[field.key] ?? '', (value) => (formInputs.inputs.value[field.key] = value)
+					}
 				/>
 			{/if}
 			{#if field.description}

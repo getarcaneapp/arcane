@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
-	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
+	import KeyValueEditor from '#lib/components/form/key-value-editor.svelte';
 	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
 	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
@@ -15,7 +16,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import { getSwarmServiceModeLabel } from '#lib/utils/docker.js';
-	import { preventDefault } from '#lib/utils/settings.svelte.js';
+	import { portText } from '#lib/utils/port-schema.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
 	type ServiceEditorPayload = {
 		spec: Record<string, unknown>;
@@ -34,31 +36,6 @@
 		initialSpec: string;
 		isLoading: boolean;
 		onSubmit: (payload: ServiceEditorPayload) => void;
-	};
-
-	type TextFieldState = {
-		value: string;
-		error: string;
-	};
-
-	type ServiceEditorMode = 'replicated' | 'global' | 'replicated-job' | 'global-job';
-
-	type ServicePortDraft = {
-		target: string;
-		published: string;
-		protocol: string;
-		original?: SwarmServicePortRaw;
-	};
-
-	type ServiceMountDraft = {
-		type: string;
-		source: string;
-		target: string;
-		original?: SwarmServiceMountRaw;
-	};
-
-	type ServiceEnvDraft = KeyValueRow & {
-		original?: string;
 	};
 
 	type SwarmServiceMountRaw = {
@@ -105,22 +82,82 @@
 		};
 	};
 
-	type ServiceEditorFormState = {
-		name: TextFieldState;
-		image: TextFieldState;
-		mode: ServiceEditorMode;
-		replicas: TextFieldState;
-		command: TextFieldState;
-		args: TextFieldState;
-		workingDir: TextFieldState;
-		user: TextFieldState;
-		hostname: TextFieldState;
-		ports: ServicePortDraft[];
-		envVars: ServiceEnvDraft[];
-		mounts: ServiceMountDraft[];
-		labels: KeyValueRow[];
-		baseSpec: Record<string, unknown>;
-	};
+	const required = (field: () => string) => m.common_field_required({ field: field() });
+
+	const portSchema = z
+		.object({
+			target: portText(1),
+			// Docker picks the published port when it is 0 or missing.
+			published: portText(0),
+			protocol: z.string(),
+			original: z.custom<SwarmServicePortRaw>().optional()
+		})
+		.refine((port) => port.target || !port.published, {
+			path: ['target'],
+			error: () => required(m.ports_container_port)
+		});
+
+	const keyValueSchema = z.object({ key: z.string(), value: z.string() });
+	const hasKeyOrIsBlank = (row: z.infer<typeof keyValueSchema>) => !!row.key.trim() || !row.value;
+	const missingKey = { path: ['key'], error: () => required(m.key) };
+
+	// Docker creates an anonymous volume when a volume has no source, but not for a read-only mount.
+	function mountNeedsSource(type: string, original?: SwarmServiceMountRaw): boolean {
+		if (type === original?.Type && !original.Source) return false;
+		return type !== 'volume' || !!original?.ReadOnly;
+	}
+
+	const mountSchema = z
+		.object({
+			// Services created elsewhere can use mount types this editor does not offer.
+			type: z.string(),
+			source: z.string(),
+			target: z.string(),
+			original: z.custom<SwarmServiceMountRaw>().optional()
+		})
+		.superRefine((mount, ctx) => {
+			const hasSource = !!mount.source.trim();
+			const hasTarget = !!mount.target.trim();
+			if (hasSource && !hasTarget) {
+				ctx.addIssue({ code: 'custom', path: ['target'], message: required(m.container_path) });
+			}
+			if (hasTarget && !hasSource && mountNeedsSource(mount.type, mount.original)) {
+				ctx.addIssue({ code: 'custom', path: ['source'], message: required(m.container_source_path_or_volume) });
+			}
+		});
+
+	const formSchema = z
+		.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, { error: () => m.common_name_required() }),
+			image: z
+				.string()
+				.trim()
+				.min(1, { error: () => m.image_is_required() }),
+			mode: z.enum(['replicated', 'global', 'replicated-job', 'global-job']),
+			replicas: z
+				.number()
+				.nullable()
+				.transform((value) => value ?? undefined),
+			command: z.string(),
+			args: z.string(),
+			workingDir: z.string().trim(),
+			user: z.string().trim(),
+			hostname: z.string().trim(),
+			ports: z.array(portSchema),
+			envVars: z.array(keyValueSchema.extend({ original: z.string().optional() }).refine(hasKeyOrIsBlank, missingKey)),
+			mounts: z.array(mountSchema),
+			labels: z.array(keyValueSchema.refine(hasKeyOrIsBlank, missingKey))
+		})
+		.refine((data) => data.mode !== 'replicated' || z.int().min(0).safeParse(data.replicas).success, {
+			path: ['replicas'],
+			error: () => m.non_negative_integer()
+		});
+
+	type ServiceEditorFormValues = z.infer<typeof formSchema>;
+	type ServiceEditorMode = ServiceEditorFormValues['mode'];
 
 	let {
 		open = $bindable(false),
@@ -141,29 +178,6 @@
 		return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 	}
 
-	function createTextField(value?: string | null): TextFieldState {
-		return { value: value ?? '', error: '' };
-	}
-
-	function createEmptyFormState(): ServiceEditorFormState {
-		return {
-			name: createTextField(),
-			image: createTextField(),
-			mode: 'replicated',
-			replicas: createTextField('1'),
-			command: createTextField(),
-			args: createTextField(),
-			workingDir: createTextField(),
-			user: createTextField(),
-			hostname: createTextField(),
-			ports: [],
-			envVars: [],
-			mounts: [],
-			labels: [],
-			baseSpec: {}
-		};
-	}
-
 	function isJobMode(mode: ServiceEditorMode): boolean {
 		return mode === 'replicated-job' || mode === 'global-job';
 	}
@@ -182,28 +196,26 @@
 		}
 	}
 
-	function createFormState(spec: SwarmServiceSpecRaw | null): ServiceEditorFormState {
-		if (!spec) return createEmptyFormState();
-
-		const containerSpec = spec.TaskTemplate?.ContainerSpec ?? {};
-		const serviceMode = spec.Mode ?? {};
+	function createFormValues(spec: SwarmServiceSpecRaw | null): ServiceEditorFormValues {
+		const containerSpec = spec?.TaskTemplate?.ContainerSpec ?? {};
+		const serviceMode = spec?.Mode ?? {};
 		let mode: ServiceEditorMode = 'replicated';
 		if (serviceMode.Global) mode = 'global';
 		if (serviceMode.ReplicatedJob) mode = 'replicated-job';
 		if (serviceMode.GlobalJob) mode = 'global-job';
 
 		return {
-			name: createTextField(spec.Name),
-			image: createTextField(containerSpec.Image),
+			name: spec?.Name ?? '',
+			image: containerSpec.Image ?? '',
 			mode,
-			replicas: createTextField(String(serviceMode.Replicated?.Replicas ?? 1)),
-			command: createTextField(containerSpec.Command?.join(' ')),
-			args: createTextField(containerSpec.Args?.join(' ')),
-			workingDir: createTextField(containerSpec.Dir),
-			user: createTextField(containerSpec.User),
-			hostname: createTextField(containerSpec.Hostname),
+			replicas: serviceMode.Replicated?.Replicas ?? 1,
+			command: containerSpec.Command?.join(' ') ?? '',
+			args: containerSpec.Args?.join(' ') ?? '',
+			workingDir: containerSpec.Dir ?? '',
+			user: containerSpec.User ?? '',
+			hostname: containerSpec.Hostname ?? '',
 			ports:
-				spec.EndpointSpec?.Ports?.map((port) => ({
+				spec?.EndpointSpec?.Ports?.map((port) => ({
 					target: String(port.TargetPort ?? ''),
 					published: port.PublishedPort ? String(port.PublishedPort) : '',
 					protocol: port.Protocol || 'tcp',
@@ -219,12 +231,24 @@
 				target: mount.Target ?? '',
 				original: mount
 			})),
-			labels: spec.Labels ? Object.entries(spec.Labels).map(([key, value]) => ({ key, value: String(value) })) : [],
-			baseSpec: structuredClone(spec as Record<string, unknown>)
+			labels: Object.entries(spec?.Labels ?? {}).map(([key, value]) => ({ key, value: String(value) }))
 		};
 	}
 
-	const form = $state<ServiceEditorFormState>(untrack(() => createFormState(parseInitialSpec(initialSpec))));
+	// Holds the fields this editor does not show, so saving keeps them.
+	const baseSpec = untrack(() => parseInitialSpec(initialSpec));
+	const form = createForm(formSchema, createFormValues(baseSpec));
+	const inputs = form.inputs;
+
+	const rowSections = { ports: 'ports', envVars: 'env', mounts: 'mounts', labels: 'labels' } as const;
+	let openSections = $state<string[]>([]);
+
+	function openInvalidSections() {
+		const invalid = Object.entries(rowSections)
+			.filter(([key]) => inputs[key as keyof typeof rowSections].error)
+			.map(([, section]) => section);
+		openSections = [...new Set([...openSections, ...invalid])];
+	}
 
 	function ensureRecord(parent: Record<string, unknown>, key: string): Record<string, unknown> {
 		const existing = asRecord(parent[key]);
@@ -235,9 +259,8 @@
 	}
 
 	function assignOptional(target: Record<string, unknown>, key: string, value: string) {
-		const trimmed = value.trim();
-		if (trimmed) {
-			target[key] = trimmed;
+		if (value) {
+			target[key] = value;
 			return;
 		}
 		delete target[key];
@@ -256,57 +279,49 @@
 	}
 
 	function handleSubmit() {
-		if (!form.name.value.trim()) {
-			form.name.error = m.common_name_required();
-			return;
-		}
-		if (!form.image.value.trim()) {
-			form.image.error = m.image_is_required();
+		const data = form.validate();
+		if (!data) {
+			openInvalidSections();
 			return;
 		}
 
-		const spec: Record<string, unknown> = $state.snapshot(form.baseSpec);
-		spec['Name'] = form.name.value.trim();
+		const spec: Record<string, unknown> = structuredClone(baseSpec ?? {});
+		spec['Name'] = data.name;
 
 		const taskTemplate = ensureRecord(spec, 'TaskTemplate');
 		const containerSpec = ensureRecord(taskTemplate, 'ContainerSpec');
-		containerSpec['Image'] = form.image.value.trim();
+		containerSpec['Image'] = data.image;
 
 		const baseMode = asRecord(spec['Mode']);
-		if (form.mode === 'replicated') {
-			const replicas = parseInt(form.replicas.value, 10);
-			spec['Mode'] = { Replicated: { Replicas: Number.isNaN(replicas) ? 1 : Math.max(0, replicas) } };
-		} else if (form.mode === 'global') {
+		if (data.mode === 'replicated') {
+			spec['Mode'] = { Replicated: { Replicas: data.replicas } };
+		} else if (data.mode === 'global') {
 			spec['Mode'] = { Global: {} };
-		} else if (form.mode === 'replicated-job') {
-			spec['Mode'] = { ReplicatedJob: structuredClone(asRecord(baseMode?.['ReplicatedJob']) ?? {}) };
+		} else if (data.mode === 'replicated-job') {
+			spec['Mode'] = { ReplicatedJob: asRecord(baseMode?.['ReplicatedJob']) ?? {} };
 		} else {
-			spec['Mode'] = { GlobalJob: structuredClone(asRecord(baseMode?.['GlobalJob']) ?? {}) };
+			spec['Mode'] = { GlobalJob: asRecord(baseMode?.['GlobalJob']) ?? {} };
 		}
 
-		assignWords(containerSpec, 'Command', form.command.value);
-		assignWords(containerSpec, 'Args', form.args.value);
-		assignOptional(containerSpec, 'Dir', form.workingDir.value);
-		assignOptional(containerSpec, 'User', form.user.value);
-		assignOptional(containerSpec, 'Hostname', form.hostname.value);
+		// Read as typed: createForm trims, and a trimmed value no longer matches the original words.
+		assignWords(containerSpec, 'Command', inputs.command.value);
+		assignWords(containerSpec, 'Args', inputs.args.value);
+		assignOptional(containerSpec, 'Dir', data.workingDir);
+		assignOptional(containerSpec, 'User', data.user);
+		assignOptional(containerSpec, 'Hostname', data.hostname);
 
-		const filteredEnvVars = form.envVars.filter((entry) => entry.key.trim());
-		if (filteredEnvVars.length > 0) {
-			containerSpec['Env'] = filteredEnvVars.map((entry) =>
+		const envVars = data.envVars.filter((entry) => entry.key.trim());
+		if (envVars.length > 0) {
+			containerSpec['Env'] = envVars.map((entry) =>
 				!entry.value && entry.key === entry.original ? entry.key : `${entry.key}=${entry.value}`
 			);
 		} else {
 			delete containerSpec['Env'];
 		}
 
-		const filteredMounts = $state
-			.snapshot(form.mounts)
-			.filter(
-				(mount) =>
-					mount.target.trim() && (mount.source.trim() || (mount.type === mount.original?.Type && !mount.original?.Source))
-			);
-		if (filteredMounts.length > 0) {
-			containerSpec['Mounts'] = filteredMounts.map((mount) => ({
+		const mounts = data.mounts.filter((mount) => mount.target.trim());
+		if (mounts.length > 0) {
+			containerSpec['Mounts'] = mounts.map((mount) => ({
 				...(mount.type === mount.original?.Type ? mount.original : { ReadOnly: mount.original?.ReadOnly }),
 				Type: mount.type,
 				Source: mount.source,
@@ -316,24 +331,20 @@
 			delete containerSpec['Mounts'];
 		}
 
-		const filteredLabels = form.labels.filter((label) => label.key.trim());
-		if (filteredLabels.length > 0) {
-			const nextLabels: Record<string, string> = {};
-			filteredLabels.forEach((label) => {
-				nextLabels[label.key] = label.value;
-			});
-			spec['Labels'] = nextLabels;
+		const labels = data.labels.filter((label) => label.key.trim());
+		if (labels.length > 0) {
+			spec['Labels'] = Object.fromEntries(labels.map((label) => [label.key, label.value]));
 		} else {
 			delete spec['Labels'];
 		}
 
-		const filteredPorts = $state.snapshot(form.ports).filter((port) => port.target.trim());
-		if (filteredPorts.length > 0) {
+		const ports = data.ports.filter((port) => port.target);
+		if (ports.length > 0) {
 			const endpointSpec = ensureRecord(spec, 'EndpointSpec');
-			endpointSpec['Ports'] = filteredPorts.map((port) => ({
+			endpointSpec['Ports'] = ports.map((port) => ({
 				...port.original,
-				TargetPort: parseInt(port.target, 10),
-				PublishedPort: port.published ? parseInt(port.published, 10) : undefined,
+				TargetPort: Number(port.target),
+				PublishedPort: port.published ? Number(port.published) : undefined,
 				Protocol: port.protocol
 			}));
 		} else {
@@ -343,7 +354,7 @@
 			}
 		}
 
-		onSubmit({ spec });
+		onSubmit({ spec: $state.snapshot(spec) });
 	}
 
 	function handleOpenChange(newOpenState: boolean) {
@@ -351,7 +362,20 @@
 	}
 </script>
 
-<ResponsiveDialog bind:open onOpenChange={handleOpenChange} variant="sheet" {title} {description} contentClass="sm:max-w-150">
+{#snippet rowsError(error: string | null)}
+	{#if error}
+		<p class="mt-2 text-xs font-medium text-destructive">{error}</p>
+	{/if}
+{/snippet}
+
+<ResponsiveDialog
+	bind:open
+	onOpenChange={handleOpenChange}
+	variant="sheet"
+	{title}
+	{description}
+	contentClass="sm:max-w-150"
+>
 	<form onsubmit={preventDefault(handleSubmit)} class="space-y-6 py-4">
 		{#if environments}
 			<EnvironmentDestinationSelect
@@ -367,9 +391,9 @@
 			</Alert.Root>
 		{/if}
 		<div class="space-y-4">
-			<FormInput input={form.name} label={m.common_name()} placeholder="my-service" disabled={isLoading} />
+			<FormInput input={inputs.name} label={m.common_name()} placeholder="my-service" disabled={isLoading} />
 			<FormInput
-				input={form.image}
+				input={inputs.image}
 				label={m.swarm_service_form_image_label()}
 				placeholder={m.nginx_latest_placeholder()}
 				disabled={isLoading}
@@ -378,9 +402,9 @@
 
 		<div class="grid grid-cols-2 gap-4">
 			<FormInput label={m.swarm_mode()}>
-				<Select.Root type="single" bind:value={form.mode} disabled={isLoading || isJobMode(form.mode)}>
+				<Select.Root type="single" bind:value={inputs.mode.value} disabled={isLoading || isJobMode(inputs.mode.value)}>
 					<Select.Trigger class="w-full">
-						<span>{getSwarmServiceModeLabel(form.mode)}</span>
+						<span>{getSwarmServiceModeLabel(inputs.mode.value)}</span>
 					</Select.Trigger>
 					<Select.Content>
 						<Select.Item value="replicated" label={m.swarm_service_mode_replicated()}>
@@ -391,19 +415,19 @@
 				</Select.Root>
 			</FormInput>
 
-			{#if form.mode === 'replicated'}
-				<FormInput input={form.replicas} label={m.swarm_replicas()} type="number" disabled={isLoading} />
+			{#if inputs.mode.value === 'replicated'}
+				<FormInput input={inputs.replicas} label={m.swarm_replicas()} type="number" disabled={isLoading} />
 			{/if}
 		</div>
 
-		<Accordion.Root class="w-full" type="multiple">
+		<Accordion.Root class="w-full" type="multiple" bind:value={openSections}>
 			<div class="space-y-5">
 				<Accordion.Item value="ports">
 					<Accordion.Trigger>{m.common_ports()}</Accordion.Trigger>
 					<Accordion.Content>
 						<div class="pt-6 pb-5">
 							<RowListEditor
-								bind:rows={form.ports}
+								bind:rows={inputs.ports.value}
 								disabled={isLoading}
 								createRow={() => ({ target: '', published: '', protocol: 'tcp' })}
 								addLabel={m.swarm_service_form_add_port()}
@@ -435,6 +459,7 @@
 									</Select.Root>
 								{/snippet}
 							</RowListEditor>
+							{@render rowsError(inputs.ports.error)}
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -443,7 +468,12 @@
 					<Accordion.Trigger>{m.common_environment_variables()}</Accordion.Trigger>
 					<Accordion.Content>
 						<div class="pt-6 pb-5">
-							<KeyValueEditor bind:rows={form.envVars} addLabel={m.swarm_service_form_add_variable()} disabled={isLoading} />
+							<KeyValueEditor
+								bind:rows={inputs.envVars.value}
+								addLabel={m.swarm_service_form_add_variable()}
+								disabled={isLoading}
+							/>
+							{@render rowsError(inputs.envVars.error)}
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -453,7 +483,7 @@
 					<Accordion.Content>
 						<div class="pt-6 pb-5">
 							<RowListEditor
-								bind:rows={form.mounts}
+								bind:rows={inputs.mounts.value}
 								disabled={isLoading}
 								createRow={() => ({ type: 'volume', source: '', target: '' })}
 								addLabel={m.swarm_service_form_add_mount()}
@@ -464,7 +494,9 @@
 											<span class="capitalize">{mount.type}</span>
 										</Select.Trigger>
 										<Select.Content>
-											<Select.Item value="volume" label={m.resource_volume_cap()}>{m.resource_volume_cap()}</Select.Item>
+											<Select.Item value="volume" label={m.resource_volume_cap()}>
+												{m.resource_volume_cap()}
+											</Select.Item>
 											<Select.Item value="bind" label={m.bind()}>{m.bind()}</Select.Item>
 										</Select.Content>
 									</Select.Root>
@@ -476,29 +508,42 @@
 										class="flex-1"
 									/>
 									<span class="hidden text-muted-foreground sm:inline">→</span>
-									<Input placeholder={m.container_path()} bind:value={mount.target} disabled={isLoading} mono class="flex-1" />
+									<Input
+										placeholder={m.container_path()}
+										bind:value={mount.target}
+										disabled={isLoading}
+										mono
+										class="flex-1"
+									/>
 								{/snippet}
 							</RowListEditor>
+							{@render rowsError(inputs.mounts.error)}
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
 
 				<LabelsAccordionItem
-					bind:rows={form.labels}
+					bind:rows={inputs.labels.value}
 					keyPlaceholder={m.swarm_service_form_key_placeholder()}
 					disabled={isLoading}
 					class="pt-6 pb-5"
 				/>
+				{@render rowsError(inputs.labels.error)}
 
 				<Accordion.Item value="advanced">
 					<Accordion.Trigger>{m.swarm_service_form_advanced()}</Accordion.Trigger>
 					<Accordion.Content>
 						<div class="space-y-5 pt-6 pb-5">
-							<FormInput input={form.command} label={m.common_command()} placeholder="/bin/sh" disabled={isLoading} />
-							<FormInput input={form.args} label={m.common_args()} placeholder="-c echo hello" disabled={isLoading} />
-							<FormInput input={form.workingDir} label={m.common_working_directory()} placeholder="/app" disabled={isLoading} />
-							<FormInput input={form.user} label={m.common_user()} placeholder="1000:1000" disabled={isLoading} />
-							<FormInput input={form.hostname} label={m.hostname()} placeholder="my-service" disabled={isLoading} />
+							<FormInput input={inputs.command} label={m.common_command()} placeholder="/bin/sh" disabled={isLoading} />
+							<FormInput input={inputs.args} label={m.common_args()} placeholder="-c echo hello" disabled={isLoading} />
+							<FormInput
+								input={inputs.workingDir}
+								label={m.common_working_directory()}
+								placeholder="/app"
+								disabled={isLoading}
+							/>
+							<FormInput input={inputs.user} label={m.common_user()} placeholder="1000:1000" disabled={isLoading} />
+							<FormInput input={inputs.hostname} label={m.hostname()} placeholder="my-service" disabled={isLoading} />
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -508,14 +553,7 @@
 
 	{#snippet footer()}
 		<div class="flex w-full flex-row gap-2">
-			<ArcaneButton
-				action="cancel"
-				tone="ghost"
-				type="button"
-				class="flex-1"
-				onclick={() => (open = false)}
-				disabled={isLoading}
-			/>
+			<ArcaneButton action="cancel" type="button" class="flex-1" onclick={() => (open = false)} disabled={isLoading} />
 			<ArcaneButton
 				action={submitAction}
 				type="button"

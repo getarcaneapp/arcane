@@ -1132,6 +1132,10 @@ func (s *ProjectService) refreshComposeProjectName(ctx context.Context, proj *Pr
 	if name == proj.Name && kit.PointerToOption(proj.ComposeProjectName) == kit.PointerToOption(meta.ComposeProjectName) {
 		return
 	}
+	if nameErr := s.ensureProjectNameAvailable(ctx, meta.ResolvedProjectName, proj.ID); nameErr != nil {
+		slog.WarnContext(ctx, "kept the stored compose project name; the resolved name is not available", "projectId", proj.ID, "resolvedName", meta.ResolvedProjectName, "error", nameErr)
+		return
+	}
 	if persistComposeNameErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", proj.ID).Updates(map[string]any{
 		"name":                 name,
 		"compose_project_name": meta.ComposeProjectName,
@@ -1463,8 +1467,8 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 
 	s.reconcileSourcePreviews(ctx, proj, compProj)
-	if updateProjectStatusandCountsErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); updateProjectStatusandCountsErr != nil {
-		return tagsSaved, updateProjectStatusandCountsErr
+	if statusErr := s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning); statusErr != nil {
+		return tagsSaved, statusErr
 	}
 
 	metadata := database.JSON{
@@ -1660,7 +1664,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		"could not log project deployment action",
 	)
 
-	if statusErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); statusErr != nil {
+	if statusErr := s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning); statusErr != nil {
 		slog.ErrorContext(ctx, "failed to update project status and counts after deploy", "projectId", projectID, "error", statusErr)
 	}
 	if len(previous) > 0 {
@@ -3926,12 +3930,16 @@ func (s *ProjectService) upsertProjectForDir(ctx context.Context, dirName, dirPa
 			if existing.ServiceCount != composeMetadata.ServiceCount {
 				updates["service_count"] = composeMetadata.ServiceCount
 			}
-			if kit.PointerToOption(existing.ComposeProjectName) != kit.PointerToOption(composeMetadata.ComposeProjectName) {
+			renamed := kit.PointerToOption(existing.ComposeProjectName) != kit.PointerToOption(composeMetadata.ComposeProjectName) ||
+				(composeMetadata.ExplicitProjectName && existing.Name != composeMetadata.ResolvedProjectName)
+			switch {
+			case renamed && s.ensureProjectNameAvailable(ctx, composeMetadata.ResolvedProjectName, existing.ID) != nil:
+				slog.WarnContext(ctx, "kept the stored compose project name; the resolved name is not available", "projectId", existing.ID, "resolvedName", composeMetadata.ResolvedProjectName)
+			case renamed:
 				updates["compose_project_name"] = composeMetadata.ComposeProjectName
+				updates["name"] = kit.Ternary(composeMetadata.ExplicitProjectName, composeMetadata.ResolvedProjectName, existing.Name)
 			}
-			if composeMetadata.ExplicitProjectName && existing.Name != composeMetadata.ResolvedProjectName {
-				updates["name"] = composeMetadata.ResolvedProjectName
-			} else if !composeMetadata.ExplicitProjectName && projects.NormalizeProjectName(existing.Name) != existing.Name {
+			if !composeMetadata.ExplicitProjectName && projects.NormalizeProjectName(existing.Name) != existing.Name {
 				updates["name"] = projects.NormalizeProjectName(existing.Name)
 			}
 		}
@@ -4975,7 +4983,10 @@ func (s *ProjectService) UpdateProjectWorkspace(
 	if err != nil {
 		return err
 	}
-	if applyErr := s.workspace.Apply(ctx, projectRoot, proj.Path, s.workspaceComposeFileName(ctx, proj), manifest, uploads); applyErr != nil {
+	if filepath.Clean(projectRoot) == filepath.Clean(proj.Path) {
+		return common.Classify(common.ErrValidation, errors.New("project files cannot be changed directly in the projects directory"))
+	}
+	if applyErr := s.workspace.Apply(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), manifest, uploads); applyErr != nil {
 		return applyErr
 	}
 
@@ -5094,7 +5105,7 @@ func (s *ProjectService) GetProjectStatusCounts(ctx context.Context) (types.Proj
 	if snapshot.Err != nil {
 		return types.ProjectStatusCounts{}, fmt.Errorf("failed to list containers for project update count: %w", snapshot.Err)
 	}
-	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermProjectsList)
+	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermProjectsList)
 	if err != nil {
 		return types.ProjectStatusCounts{}, err
 	}

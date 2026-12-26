@@ -1,4 +1,4 @@
-import { browser } from '$app/env';
+import { page } from '$app/state';
 
 import { STREAM_CHANNEL_VERSION } from '#lib/services/stream-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
@@ -11,33 +11,47 @@ type VersionStreamEvent = {
 };
 
 function createVersionStore() {
-	let current = $state.raw<VersionInfo | undefined>();
-	let loaded = $state.raw<VersionInfo | undefined>();
-	const buildChanged = $derived(
-		!!loaded?.currentVersion &&
+	let streamed = $state.raw<VersionInfo>();
+	let loaded: VersionInfo | undefined;
+	let snapshots = 0;
+	let started = false;
+	let buildReported = false;
+	let unsubscribeChannel: (() => void) | null = null;
+	let onBuildChanged: (() => void) | null = null;
+
+	function getCurrent(): VersionInfo | undefined {
+		return streamed ?? page.data['versionInformation'];
+	}
+
+	function buildChanged(): boolean {
+		const current = getCurrent();
+		return (
+			!!loaded?.currentVersion &&
 			!!current?.currentVersion &&
 			(current.currentVersion !== loaded.currentVersion || current.revision !== loaded.revision)
-	);
-	let snapshots = $state(0);
-	let started = false;
-	let unsubscribeChannel: (() => void) | null = null;
+		);
+	}
 
 	return {
 		get current(): VersionInfo | undefined {
-			return current;
+			return getCurrent();
 		},
 		get snapshots(): number {
 			return snapshots;
 		},
-		get buildChanged(): boolean {
-			return buildChanged;
+		watchBuild(listener: () => void) {
+			onBuildChanged = listener;
+			buildReported = buildChanged();
+			if (buildReported) listener();
+			return () => {
+				if (onBuildChanged === listener) onBuildChanged = null;
+			};
 		},
-		seed(info: VersionInfo) {
+		trackLoadedBuild(info: VersionInfo) {
 			loaded ??= info;
-			if (snapshots === 0) current = info;
 		},
 		start() {
-			if (!browser || started) {
+			if (started) {
 				return;
 			}
 			started = true;
@@ -47,8 +61,11 @@ function createVersionStore() {
 					if (event.type !== 'snapshot' || !event.info) {
 						return;
 					}
-					current = toAppVersionInformation(event.info);
 					snapshots++;
+					streamed = toAppVersionInformation(event.info);
+					const changed = buildChanged();
+					if (changed && !buildReported) onBuildChanged?.();
+					buildReported = changed;
 				}
 			});
 		},

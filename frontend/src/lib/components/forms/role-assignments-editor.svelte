@@ -1,3 +1,29 @@
+<script module lang="ts">
+	import { z } from 'zod/v4';
+
+	import { m } from '#lib/paraglide/messages.js';
+
+	export const roleAssignmentsSchema = z.array(
+		z
+			.object({
+				roleId: z.string().min(1, { error: () => m.oidc_mappings_role_required() }),
+				environmentId: z.string().optional(),
+				resourceType: z.enum(['project', 'container', 'volume', 'network', 'image', 'gitops']).optional(),
+				resourceId: z.string().trim().optional()
+			})
+			.superRefine(({ resourceType, resourceId }, ctx) => {
+				if (!resourceType || resourceId) return;
+				ctx.addIssue({
+					code: 'custom',
+					path: ['resourceId'],
+					message: m.common_field_required({ field: m.resource_identifier() })
+				});
+			})
+	);
+
+	type Assignment = z.infer<typeof roleAssignmentsSchema>[number];
+</script>
+
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -5,7 +31,6 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { CloseIcon } from '#lib/icons/index.js';
-	import { m } from '#lib/paraglide/messages.js';
 	import type { Environment } from '#lib/types/environment.js';
 	import {
 		type ResourceScopeType,
@@ -22,8 +47,6 @@
 	} from '#lib/utils/options.js';
 
 	import ProjectResourcePicker from './project-resource-picker.svelte';
-
-	type Assignment = { roleId: string; environmentId?: string; resourceType?: ResourceScopeType; resourceId?: string };
 
 	const ALL_RESOURCES_OPTION = '__all__';
 
@@ -54,7 +77,9 @@
 	const envOptions = $derived(buildGlobalEnvironmentOptions(environments, m.global_org_wide()));
 	const selectedLabel = $derived(createRoleEnvironmentLabelers(roles, envOptions, m.common_select_option()));
 
-	const quickPresetRoles = $derived(roles.filter((role) => role.id === BUILT_IN_ROLE_EDITOR || role.id === BUILT_IN_ROLE_ADMIN));
+	const quickPresetRoles = $derived(
+		roles.filter((role) => role.id === BUILT_IN_ROLE_EDITOR || role.id === BUILT_IN_ROLE_ADMIN)
+	);
 
 	function getRoleVariant(roleId: string) {
 		switch (roleId) {
@@ -193,9 +218,11 @@
 							<Select.Item
 								value={option.id}
 								label={option.name}
-								disabled={option.id !== envValue &&
+								disabled={
+									option.id !== envValue &&
 									!assignment.resourceType &&
-									takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)}
+									takenRoleEnvs.has(`${assignment.roleId}:${option.id}`)
+								}
 							>
 								{option.name}
 							</Select.Item>
@@ -251,7 +278,10 @@
 							if (v === ALL_RESOURCES_OPTION) {
 								updateAssignment(index, { resourceType: undefined, resourceId: undefined });
 							} else {
-								updateAssignment(index, { resourceType: v as ResourceScopeType, resourceId: assignment.resourceId ?? '' });
+								updateAssignment(index, {
+									resourceType: v as ResourceScopeType,
+									resourceId: assignment.resourceId ?? ''
+								});
 							}
 						}}
 					>

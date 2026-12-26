@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -61,17 +60,17 @@
 
 	let isLoading = $state(false);
 	let isAgentDialogOpen = $state(false);
-	let selectedNodeRef = $state<NodeRow | null>(null);
+	let selectedNodeRef = $state.raw<NodeRow | null>(null);
 	const selectedNode = $derived.by(() => {
 		const current = selectedNodeRef;
 		if (!current) return null;
 		return nodes.data.find((node) => node.id === current.id && node.environmentId === current.environmentId) ?? current;
 	});
 	let agentDeploymentError = $state('');
-	let agentDeployment = $state<SwarmNodeAgentDeployment | null>(null);
+	let agentDeployment = $state.raw<SwarmNodeAgentDeployment | null>(null);
 	let isAgentDeploymentLoading = $state(false);
 	let isAddLabelDialogOpen = $state(false);
-	let nodeToLabel = $state<NodeRow | null>(null);
+	let nodeToLabel = $state.raw<NodeRow | null>(null);
 
 	function statusVariant(state: string): 'green' | 'red' | 'amber' | 'gray' {
 		if (state === 'ready') return 'green';
@@ -146,7 +145,7 @@
 		openConfirmDialog({
 			title: m.swarm_node_agent_replace_title(),
 			message: m.swarm_node_agent_replace_description(),
-			confirm: { label: m.swarm_node_agent_replace_action(), destructive: true, action: attach }
+			confirm: { label: m.swarm_node_agent_replace_action(), destructive: true, button: 'confirm', action: attach }
 		});
 	}
 
@@ -159,6 +158,7 @@
 			confirm: {
 				label: m.swarm_node_agent_detach_action(),
 				destructive: true,
+				button: 'confirm',
 				action: async () =>
 					handleApiResultWithCallbacks({
 						result: await tryCatch(swarmService.detachNodeAgent(node.id, node.environmentId)),
@@ -203,17 +203,10 @@
 			confirm: {
 				label: m.generate_enrollment_token(),
 				destructive: true,
+				button: 'confirm',
 				action: () => loadAgentDeployment(node)
 			}
 		});
-	}
-
-	function inspectNodeTasks(node: NodeRow) {
-		goto(
-			resolve(
-				`/(app)/swarm/tasks?nodeId=${encodeURIComponent(node.id)}&search=${encodeURIComponent(node.hostname)}&env=${encodeURIComponent(node.environmentId)}`
-			)
-		);
 	}
 
 	async function mutateNode(action: () => Promise<void>, successMessage: string, failureMessage: string) {
@@ -233,7 +226,7 @@
 		openConfirmDialog({
 			title: m.drain(),
 			message: m.drain_node_confirm({ name: node.hostname }),
-			confirm: { label: m.drain(), destructive: true, action: () => setAvailability(node, 'drain') }
+			confirm: { label: m.drain(), destructive: true, button: 'confirm', action: () => setAvailability(node, 'drain') }
 		});
 	}
 
@@ -260,6 +253,7 @@
 			confirm: {
 				label: m.swarm_node_demote(),
 				destructive: true,
+				button: 'confirm',
 				action: () =>
 					mutateNode(
 						() => swarmService.demoteNode(node.id, node.environmentId),
@@ -324,7 +318,7 @@
 		});
 	}
 
-	const columns = [
+	const columns = $derived([
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },
 		...environmentColumns<NodeRow>(),
 		{ accessorKey: 'hostname', title: m.hostname(), sortable: true },
@@ -339,7 +333,7 @@
 			cell: AgentCell
 		},
 		{ accessorKey: 'engineVersion', title: m.swarm_engine_version(), sortable: true }
-	] satisfies ColumnSpec<NodeRow>[];
+	] satisfies ColumnSpec<NodeRow>[]);
 
 	const mobileFields = [
 		{ id: 'role', label: m.common_role(), defaultVisible: true },
@@ -350,7 +344,7 @@
 		{ id: 'engineVersion', label: m.swarm_engine_version(), defaultVisible: false }
 	];
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet RoleCell({ value }: { value: unknown })}
@@ -358,11 +352,15 @@
 {/snippet}
 
 {#snippet StatusCell({ value }: { value: unknown })}
-	<Badge variant={statusVariant(String(value ?? ''))} minWidth="20">{String(value ?? m.common_unknown())}</Badge>
+	<Badge variant={statusVariant(String(value ?? ''))} minWidth="20">
+		{capitalizeFirstLetter(String(value ?? m.common_unknown()))}
+	</Badge>
 {/snippet}
 
 {#snippet AvailabilityCell({ value }: { value: unknown })}
-	<Badge variant={availabilityVariant(String(value ?? ''))} minWidth="20">{String(value ?? m.common_unknown())}</Badge>
+	<Badge variant={availabilityVariant(String(value ?? ''))} minWidth="20">
+		{capitalizeFirstLetter(String(value ?? m.common_unknown()))}
+	</Badge>
 {/snippet}
 
 {#snippet AgentCell({ value }: { value: unknown })}
@@ -392,7 +390,9 @@
 						onclick={() => removeLabel(item, key)}
 						title={m.common_remove()}
 					>
-						<div class="scale-90 rounded-full bg-destructive p-0.5 shadow-lg transition-transform group-hover:scale-100">
+						<div
+							class="scale-90 rounded-full bg-destructive p-0.5 shadow-lg transition-transform group-hover:scale-100"
+						>
 							<CloseIcon class="size-3 text-white" />
 						</div>
 					</button>
@@ -412,7 +412,13 @@
 	</div>
 {/snippet}
 
-{#snippet NodeMobileCardSnippet({ item, mobileFieldVisibility }: { item: NodeRow; mobileFieldVisibility: MobileFieldVisibility })}
+{#snippet NodeMobileCardSnippet({
+	item,
+	mobileFieldVisibility
+}: {
+	item: NodeRow;
+	mobileFieldVisibility: MobileFieldVisibility;
+})}
 	<UniversalMobileCard
 		{item}
 		icon={() => ({
@@ -420,10 +426,14 @@
 			variant: item.role === 'manager' ? 'purple' : 'blue'
 		})}
 		title={(item: NodeRow) => item.hostname}
-		subtitle={(item: NodeRow) => ((mobileFieldVisibility['engineVersion'] ?? false) ? (item.engineVersion ?? '') : null)}
+		subtitle={(item: NodeRow) =>
+			(mobileFieldVisibility['engineVersion'] ?? false) ? (item.engineVersion ?? '') : null
+		}
 		badges={[
 			(item: NodeRow) =>
-				(mobileFieldVisibility['status'] ?? true) ? { variant: statusVariant(item.status), text: item.status } : null,
+				(mobileFieldVisibility['status'] ?? true)
+					? { variant: statusVariant(item.status), text: capitalizeFirstLetter(item.status) }
+					: null,
 			(item: NodeRow) =>
 				(mobileFieldVisibility['agent'] ?? true)
 					? {
@@ -470,7 +480,11 @@
 {#snippet RowActions({ item }: { item: NodeRow })}
 	<RowActionsMenu name={item.hostname} triggerClass="relative size-8 p-0" iconClass="">
 		{#if hasPermission('swarm-nodes:read', item.environmentId)}
-			<DropdownMenu.Item onclick={() => inspectNodeTasks(item)}>
+			<DropdownMenu.Item
+				href={resolve(
+					`/(app)/swarm/tasks?nodeId=${encodeURIComponent(item.id)}&search=${encodeURIComponent(item.hostname)}&env=${encodeURIComponent(item.environmentId)}`
+				)}
+			>
 				<InspectIcon class="size-4" />
 				{m.common_inspect()}
 			</DropdownMenu.Item>
@@ -498,7 +512,10 @@
 			<DropdownMenu.Item onclick={() => drainNode(item)} disabled={isLoading || item.availability === 'drain'}>
 				{m.drain()}
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onclick={() => setAvailability(item, 'active')} disabled={isLoading || item.availability === 'active'}>
+			<DropdownMenu.Item
+				onclick={() => setAvailability(item, 'active')}
+				disabled={isLoading || item.availability === 'active'}
+			>
 				{m.swarm_node_activate()}
 			</DropdownMenu.Item>
 		{/if}

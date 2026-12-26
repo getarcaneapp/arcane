@@ -27,19 +27,22 @@
 	let { open = $bindable(false), onEnvironmentCreated }: NewEnvironmentSheetProps = $props();
 	const queryClient = useQueryClient();
 
-	let createdEnvironment = $state<{ id: string; useMTLS: boolean } | null>(null);
+	let createdEnvironment = $state.raw<{ id: string; useMTLS: boolean } | null>(null);
 
 	const snippetsMutation = createMutation(() => ({
 		mutationFn: (environmentId: string) => environmentManagementService.generateDeploymentSnippets(environmentId)
 	}));
-	const mtlsAssetsUnavailable = $derived(!!createdEnvironment?.useMTLS && !!snippetsMutation.data && !snippetsMutation.data.mtls);
+	const mtlsAssetsUnavailable = $derived(
+		!!createdEnvironment?.useMTLS && !!snippetsMutation.data && !snippetsMutation.data.mtls
+	);
 	const generatedMTLS = $derived(createdEnvironment?.useMTLS ? snippetsMutation.data?.mtls : undefined);
 	const createdSnippets = $derived(generatedMTLS ?? snippetsMutation.data);
 
 	const createEnvironmentMutation = createMutation(() => ({
-		mutationFn: (variables: { dto: EnvironmentCreate; useMTLS: boolean }) => environmentManagementService.create(variables.dto),
+		mutationFn: (variables: { dto: EnvironmentCreate; useMTLS: boolean }) =>
+			environmentManagementService.create(variables.dto),
 		onSuccess: async (created, variables) => {
-			await environmentStore.initialize([...environmentStore.available, created]);
+			environmentStore.setAvailable([...environmentStore.available, created]);
 			await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 			createdEnvironment = { id: created.id, useMTLS: variables.useMTLS };
 			snippetsMutation.mutate(created.id);
@@ -53,13 +56,12 @@
 
 	let agentMTLSEnabled = $state(false);
 
-	const agentFormSchema = z.object({
-		name: z.string().min(1, m.environments_name_required()).max(25, m.environments_name_too_long())
-	});
-
-	const agentForm = createForm<typeof agentFormSchema>(agentFormSchema, {
-		name: ''
-	});
+	const agentForm = createForm(
+		z.object({
+			name: z.string().trim().min(1, m.environments_name_required()).max(25, m.environments_name_too_long())
+		}),
+		{ name: '' }
+	);
 	let agentInputs = $derived(agentForm.inputs);
 
 	function handleAgentSubmit() {
@@ -79,7 +81,9 @@
 	bind:open
 	variant="sheet"
 	title={createdEnvironment ? m.environments_created_title() : m.environments_create_new_agent()}
-	description={createdEnvironment ? m.environments_created_description() : m.environments_create_new_agent_description()}
+	description={
+		createdEnvironment ? m.environments_created_description() : m.environments_create_new_agent_description()
+	}
 	contentClass="sm:max-w-2xl"
 >
 	<div class="space-y-6 px-6 py-6">

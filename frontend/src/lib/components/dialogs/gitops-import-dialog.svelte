@@ -1,10 +1,10 @@
 <script lang="ts">
-	import GitopsDialogFooter from '#lib/components/dialogs/gitops-dialog-footer.svelte';
+	import { z } from 'zod/v4';
+
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ImportGitOpsSyncRequest } from '#lib/types/gitops.js';
@@ -18,38 +18,58 @@
 
 	let { open = $bindable(false), environmentId = $bindable(), onSubmit, isLoading }: GitOpsImportFormProps = $props();
 
-	let jsonContent = $state('');
-	let error = $state<string | null>(null);
+	let jsonContent = $derived.by(() => {
+		void open;
+		return '';
+	});
+	let error = $derived.by<string | null>(() => {
+		void open;
+		return null;
+	});
+
+	const requiredText = z.string().trim().min(1);
+	const requiredTextFields = z.object({
+		syncName: requiredText,
+		gitRepo: requiredText,
+		branch: requiredText,
+		dockerComposePath: requiredText
+	});
+	const importSchema = z
+		.string()
+		.trim()
+		.min(1, m.git_sync_import_json_required())
+		.transform((json, ctx): unknown => {
+			try {
+				return JSON.parse(json);
+			} catch (e) {
+				ctx.addIssue({
+					code: 'custom',
+					message: m.git_sync_import_invalid_json({ error: e instanceof Error ? e.message : String(e) })
+				});
+				return z.NEVER;
+			}
+		})
+		.pipe(
+			z
+				.array(
+					z.looseObject({ ...requiredTextFields.shape, autoSync: z.boolean(), syncInterval: z.int() }),
+					m.git_sync_import_json_invalid_array()
+				)
+				.min(1, m.git_sync_import_json_empty())
+		);
+
+	function importErrorMessage({ path, message }: z.core.$ZodIssue): string {
+		const [index, field] = path;
+		if (typeof index !== 'number') return message;
+		if (field === undefined || field in requiredTextFields.shape) return m.git_sync_import_missing_fields({ index });
+		return m.git_sync_import_invalid_schedule({ index });
+	}
 
 	function handleSubmit() {
-		error = null;
-		try {
-			if (!jsonContent.trim()) {
-				error = m.git_sync_import_json_required();
-				return;
-			}
-			const data = JSON.parse(jsonContent);
-			if (!Array.isArray(data)) {
-				error = m.git_sync_import_json_invalid_array();
-				return;
-			}
-			if (data.length === 0) {
-				error = m.git_sync_import_json_empty();
-				return;
-			}
-
-			for (let i = 0; i < data.length; i++) {
-				const item = data[i];
-				if (!item.syncName || !item.gitRepo || !item.branch || !item.dockerComposePath) {
-					error = m.git_sync_import_missing_fields({ index: i });
-					return;
-				}
-			}
-
-			onSubmit(data as ImportGitOpsSyncRequest[]);
-		} catch (e) {
-			error = m.git_sync_import_invalid_json({ error: e instanceof Error ? e.message : String(e) });
-		}
+		const result = importSchema.safeParse(jsonContent);
+		const issue = result.error?.issues[0];
+		error = issue ? importErrorMessage(issue) : null;
+		if (result.success) onSubmit(result.data);
 	}
 
 	function handleFileUpload(event: Event) {
@@ -104,15 +124,11 @@
 	</div>
 
 	{#snippet footer()}
-		<GitopsDialogFooter cancelLabel={m.common_cancel()} {isLoading} onCancel={() => (open = false)}>
-			{#snippet primary()}
-				<Button onclick={handleSubmit} class="flex-1" disabled={isLoading}>
-					{#if isLoading}
-						<Spinner class="mr-2 size-4" />
-					{/if}
-					{m.git_sync_import_button()}
-				</Button>
-			{/snippet}
-		</GitopsDialogFooter>
+		<SheetFooterActions
+			bind:open
+			submitLabel={m.git_sync_import_button()}
+			loading={isLoading}
+			onSubmit={handleSubmit}
+		/>
 	{/snippet}
 </ResponsiveDialog>

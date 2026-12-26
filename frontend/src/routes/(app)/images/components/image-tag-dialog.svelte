@@ -21,14 +21,21 @@
 		onTagged?: () => Promise<void> | void;
 	};
 
-	let { open = $bindable(false), imageId, environmentId, defaultRepository = '', onOpenChange, onTagged }: Props = $props();
+	let {
+		open = $bindable(false),
+		imageId,
+		environmentId,
+		defaultRepository = '',
+		onOpenChange,
+		onTagged
+	}: Props = $props();
 
 	const schema = z.object({
-		repository: z.string().min(1, m.images_tag_repository_required()),
-		tag: z.string().optional().default('latest')
+		repository: z.string().trim().min(1, m.images_tag_repository_required()),
+		tag: z.string().trim()
 	});
 
-	const form = createForm<typeof schema>(schema, {
+	const form = createForm(schema, {
 		repository: untrack(() => defaultRepository) || '',
 		tag: 'latest'
 	});
@@ -53,7 +60,8 @@
 
 		isTagging = true;
 		try {
-			const tagged = await tryCatch(submitTag(data.repository.trim(), data.tag?.trim() || undefined));
+			// Docker applies "latest" when the tag is left out, and a tag typed into the repository field still counts.
+			const tagged = await tryCatch(submitTag(data.repository, data.tag || undefined));
 			if (tagged.error !== null) {
 				console.error('Failed to tag image:', tagged.error);
 				toast.error(m.images_tag_failed(), { description: extractApiErrorMessage(tagged.error) });

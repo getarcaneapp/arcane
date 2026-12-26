@@ -2,6 +2,7 @@
 	// Dozzle reference: the grouped row shell and left-side timestamp treatment here were
 	// informed by amir20/dozzle's LogItem.vue and GroupedLogItem.vue.
 	import { dev } from '$app/env';
+	import { page } from '$app/state';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
@@ -13,12 +14,18 @@
 	import { ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
+	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 	import LogRow from './log-row.svelte';
-	import { buildLogDisplayEntries, getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
+	import {
+		buildLogDisplayEntries,
+		getStructuredLog,
+		type LogViewerDisplayEntry,
+		type LogViewerEntry
+	} from './log-viewer.utils';
 
 	interface Props {
 		class?: string;
@@ -69,7 +76,8 @@
 	let lastTimestamp = '';
 	let resumeTimestamp = '';
 	let lastAppend: { from: LogViewerEntry[]; to: LogViewerEntry[]; batch: LogViewerEntry[] } | null = null;
-	let displayCache: { term: string; group: boolean; source: LogViewerEntry[]; result: LogViewerDisplayEntry[] } | null = null;
+	let displayCache: { term: string; group: boolean; source: LogViewerEntry[]; result: LogViewerDisplayEntry[] } | null =
+		null;
 
 	const lineCap = $derived(Math.max(1, maxLines));
 
@@ -92,12 +100,16 @@
 			append.batch.length < logs.length;
 		const batch = reuse ? append.batch : logs;
 		const added = term ? batch.filter((entry) => matchesSearch(entry, term)) : batch;
-		const result = buildLogDisplayEntries(added, { group, firstId: logs[0]?.id ?? 0, previous: reuse ? cache.result : [] });
+		const result = buildLogDisplayEntries(added, {
+			group,
+			firstId: logs[0]?.id ?? 0,
+			previous: reuse ? cache.result : []
+		});
 		displayCache = { term, group, source: logs, result };
 		return result;
 	});
 	const expandedGroups = new SvelteSet<number>();
-	let hasAutoEnabledStructuredView = $state(false);
+	let hasAutoEnabledStructuredView = false;
 	let trimmed = $state(false);
 
 	function scheduleFlush() {
@@ -157,15 +169,14 @@
 
 	let logContainer: HTMLElement | undefined = $state();
 	let isStreaming = $state(false);
-	let shouldBeStreaming = $state(false);
-	let connecting = $state(false);
+	let shouldBeStreaming = false;
+	let connecting = false;
 	let error: string | null = $state(null);
 	let eventSource: EventSource | null = null;
 	let wsClient: ReconnectingWebSocket<string> | null = null;
-	let currentStreamKey: string | null = null;
 	let streamSession = 0;
 	let currentStreamSession = 0;
-	let restartPending = false;
+	let closingForRestart: Promise<void> | null = null;
 	// Docker's follow stream has no end-of-history marker; history arrives right after open, so a quiet connected stream means no output.
 	let noOutputYet = $state(false);
 	let noOutputTimer: ReturnType<typeof setTimeout> | null = null;
@@ -176,11 +187,11 @@
 		noOutputYet = false;
 	}
 
-	function streamKey() {
+	const streamKey = $derived.by(() => {
 		if (type === 'project') return projectId ? `${environmentId}:project:${projectId}` : null;
 		if (type === 'service') return serviceId ? `${environmentId}:svc:${serviceId}` : null;
 		return containerId ? `${environmentId}:ctr:${containerId}` : null;
-	}
+	});
 
 	const humanType = $derived.by(() => {
 		if (type === 'project') return m.project();
@@ -201,8 +212,8 @@
 	const minHeight = $derived(height === '100%' ? '0' : '300px');
 
 	function buildWebSocketEndpoint(path: string): string {
-		const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-		return `${protocol}://${window.location.host}${path}`;
+		const protocol = page.url.protocol === 'https:' ? 'wss' : 'ws';
+		return `${protocol}://${page.url.host}${path}`;
 	}
 
 	async function buildLogWsEndpoint(): Promise<string> {
@@ -212,12 +223,22 @@
 				`${logWsBasePath}?follow=true&tail=all&since=${encodeURIComponent(lastTimestamp)}&timestamps=true&format=json&batched=true`
 			);
 		}
-		return buildWebSocketEndpoint(`${logWsBasePath}?follow=true&tail=${tailLines}&timestamps=true&format=json&batched=true`);
+		return buildWebSocketEndpoint(
+			`${logWsBasePath}?follow=true&tail=${tailLines}&timestamps=true&format=json&batched=true`
+		);
 	}
 
 	export async function startLogStream() {
 		if (!targetId) {
 			error = type === 'project' ? m.log_stream_no_project_selected() : m.log_stream_no_container_selected();
+			isStreaming = false;
+			shouldBeStreaming = false;
+			return;
+		}
+
+		const logPermissions = { container: 'containers:logs', project: 'projects:logs', service: 'swarm-services:logs' };
+		if (scopedStreamNeedsAgentUpgrade(environmentId, logPermissions[type])) {
+			error = m.agent_upgrade_required_scoped_stream();
 			isStreaming = false;
 			shouldBeStreaming = false;
 			return;
@@ -354,7 +375,13 @@
 		await closePromise;
 	}
 
-	function addLogEntry(logData: { level: string; message: string; timestamp?: string; service?: string; containerId?: string }) {
+	function addLogEntry(logData: {
+		level: string;
+		message: string;
+		timestamp?: string;
+		service?: string;
+		containerId?: string;
+	}) {
 		const entry: LogViewerEntry = {
 			id: seq++,
 			timestamp: logData.timestamp || nowInstantString(),
@@ -431,39 +458,21 @@
 	});
 
 	$effect(() => {
-		const key = streamKey();
-		const wasStreaming = untrack(() => shouldBeStreaming) || restartPending;
-		if (!key) {
-			if (currentStreamKey && wasStreaming) {
-				stopLogStream(false);
-			}
-			restartPending = false;
-			currentStreamKey = null;
+		if (!streamKey) {
+			closingForRestart = null;
 			return;
 		}
-
-		if (currentStreamKey && currentStreamKey !== key) {
-			currentStreamKey = key;
-
-			if (!wasStreaming) {
-				untrack(resetLogState);
-				return;
-			}
-
-			let cancelled = false;
-			restartPending = true;
-			(async () => {
-				await stopLogStream(false);
-				if (cancelled) return;
-				restartPending = false;
-				if (currentStreamKey === key) startLogStream();
-			})();
-			return () => {
-				cancelled = true;
-			};
-		} else if (!currentStreamKey) {
-			currentStreamKey = key;
-		}
+		let current = true;
+		void closingForRestart?.then(() => {
+			if (!current) return;
+			closingForRestart = null;
+			startLogStream();
+		});
+		return () => {
+			current = false;
+			if (shouldBeStreaming) closingForRestart = stopLogStream(false);
+			else if (!closingForRestart) resetLogState();
+		};
 	});
 
 	function setGroupExpanded(displayEntry: LogViewerDisplayEntry, open: boolean) {
@@ -508,7 +517,8 @@
 			'overflow-x-hidden overflow-y-auto pb-1.5 font-code text-xs text-foreground',
 			fillParent ? 'min-h-0 flex-1' : 'h-(--log-height) min-h-(--log-min-height)'
 		)}
-		style={fillParent ? undefined : `--log-height: ${height}; --log-min-height: ${minHeight}`}
+		style:--log-height={height}
+		style:--log-min-height={minHeight}
 		role="log"
 		aria-live={isStreaming ? 'polite' : 'off'}
 		aria-relevant="additions"
@@ -552,7 +562,6 @@
 	{#if !following && displayLogs.length > 0}
 		<ArcaneButton
 			action="base"
-			size="sm"
 			icon={ArrowDownIcon}
 			customLabel={m.jump_to_bottom()}
 			onclick={jumpToBottom}

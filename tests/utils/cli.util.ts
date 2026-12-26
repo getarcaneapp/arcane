@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+
 import { reportDirectory } from './report';
 
 const execFileAsync = promisify(execFile);
@@ -108,11 +109,7 @@ export async function runCLI(
 	}
 }
 
-export async function runCLIJSON<T>(
-	configPath: string,
-	args: string[],
-	options?: { timeoutMs?: number }
-): Promise<T> {
+export async function runCLIJSON<T>(configPath: string, args: string[], options?: { timeoutMs?: number }): Promise<T> {
 	const result = await runCLI(configPath, ['--output', 'json', ...args], options);
 
 	try {

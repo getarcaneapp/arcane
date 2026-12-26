@@ -1,7 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
+
 import { expect, type APIResponse, type Page } from 'playwright/test';
+
 import { readApiData, removeApiResource } from './fetch.util';
+
+const execFileAsync = promisify(execFile);
 
 const HELPER_IMAGE = 'public.ecr.aws/docker/library/alpine:3.20';
 
@@ -21,40 +26,35 @@ export type Manifest = Record<string, ManifestEntry>;
 
 export type FixtureSource = string | { volume: string; subpath: string };
 
-function mountArgs(source: FixtureSource, readOnly: boolean) {
-	if (typeof source === 'string') return ['-v', `${source}:/v${readOnly ? ':ro' : ''}`];
-	if (!readOnly) {
-		execFileSync('docker', [
+async function runHelper(source: FixtureSource, script: string, readOnly = false) {
+	const [volume, directory] = typeof source === 'string' ? [source, '/v'] : [source.volume, `/v/${source.subpath}`];
+	const { stdout } = await execFileAsync(
+		'docker',
+		[
 			'run',
 			'--rm',
 			'-v',
-			`${source.volume}:/volume`,
+			`${volume}:/v${readOnly ? ':ro' : ''}`,
 			HELPER_IMAGE,
-			'mkdir',
-			'-p',
-			`/volume/${source.subpath}`
-		]);
-	}
-	return [
-		'--mount',
-		`type=volume,src=${source.volume},dst=/v,volume-subpath=${source.subpath}${readOnly ? ',readonly' : ''}`
-	];
-}
-
-function runHelper(source: FixtureSource, script: string, readOnly = false) {
-	return execFileSync(
-		'docker',
-		['run', '--rm', ...mountArgs(source, readOnly), HELPER_IMAGE, 'sh', '-c', script],
+			'sh',
+			'-c',
+			`set -e\n${readOnly ? '' : `mkdir -p ${directory}\n`}cd ${directory}\n${script}`
+		],
 		{ encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
 	);
+	return stdout;
 }
 
-export function seedFixture(source: FixtureSource) {
-	runHelper(source, FIXTURE_SCRIPT);
+async function changeAndRead(source: FixtureSource, script: string) {
+	return parseManifest(await runHelper(source, `${script}\n${MANIFEST_SCRIPT}`));
 }
 
-export function runInSource(source: FixtureSource, script: string) {
-	runHelper(source, `set -e\ncd /v\n${script}`);
+export function seedFixture(source: FixtureSource, extraScript = '') {
+	return changeAndRead(source, `${FIXTURE_SCRIPT}\n${extraScript}`);
+}
+
+export async function runInSource(source: FixtureSource, script: string) {
+	await runHelper(source, script);
 }
 
 const MUTATE = String.raw`
@@ -74,9 +74,9 @@ chown 0:0 .
 chmod 777 .
 `;
 
-export function readManifest(source: FixtureSource): Manifest {
+function parseManifest(output: string): Manifest {
 	const manifest: Manifest = {};
-	for (const line of runHelper(source, MANIFEST_SCRIPT, true).split('\n')) {
+	for (const line of output.split('\n')) {
 		if (!line) continue;
 		const [path, type, mode, owner, size, mtime, content] = line.split('\t');
 		manifest[path] = { type, mode, owner, size, mtime, content } as ManifestEntry;
@@ -84,17 +84,17 @@ export function readManifest(source: FixtureSource): Manifest {
 	return manifest;
 }
 
+export async function readManifest(source: FixtureSource) {
+	return parseManifest(await runHelper(source, MANIFEST_SCRIPT, true));
+}
+
 export function mutate(source: FixtureSource) {
-	runInSource(source, MUTATE);
-	return readManifest(source);
+	return changeAndRead(source, MUTATE);
 }
 
 export function withoutMtime(manifest: Manifest, paths: string[]): Manifest {
 	return Object.fromEntries(
-		Object.entries(manifest).map(([path, entry]) => [
-			path,
-			paths.includes(path) ? { ...entry, mtime: '-' } : entry
-		])
+		Object.entries(manifest).map(([path, entry]) => [path, paths.includes(path) ? { ...entry, mtime: '-' } : entry])
 	);
 }
 
@@ -108,11 +108,9 @@ export function pick(manifest: Manifest, prefixes: string[]): Manifest {
 
 export const S3_ENDPOINT = process.env.E2E_S3_ENDPOINT ?? 'http://garage:3900';
 export const S3_BUCKET = process.env.E2E_S3_BUCKET ?? 'arcane-backups';
-export const S3_ACCESS_KEY_ID =
-	process.env.E2E_S3_ACCESS_KEY_ID ?? 'GK0123456789abcdef0123456789abcdef';
+export const S3_ACCESS_KEY_ID = process.env.E2E_S3_ACCESS_KEY_ID ?? 'GK0123456789abcdef0123456789abcdef';
 export const S3_SECRET_ACCESS_KEY =
-	process.env.E2E_S3_SECRET_ACCESS_KEY ??
-	'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+	process.env.E2E_S3_SECRET_ACCESS_KEY ?? '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 export type S3Destination = { id: string; name: string; bucket: string; secretConfigured: boolean };
 
@@ -150,9 +148,7 @@ export async function createDestinationViaApi(
 		data: destinationPayload(overrides)
 	});
 	if (!response.ok()) {
-		throw new Error(
-			`Failed to create S3 destination: ${response.status()} ${await response.text()}`
-		);
+		throw new Error(`Failed to create S3 destination: ${response.status()} ${await response.text()}`);
 	}
 	return (await response.json()) as S3Destination;
 }
@@ -163,9 +159,7 @@ export async function deleteDestinationViaApi(page: Page, destinationId: string)
 
 export async function listBackups(page: Page, volumeName: string): Promise<VolumeBackup[]> {
 	const backups = await readApiData<VolumeBackup[]>(
-		await page.request.get(
-			`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups?limit=100`
-		),
+		await page.request.get(`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups?limit=100`),
 		`List backups for ${volumeName}`
 	);
 	expect(Array.isArray(backups)).toBe(true);
@@ -174,10 +168,7 @@ export async function listBackups(page: Page, volumeName: string): Promise<Volum
 
 // S3 and Rustic round trips occasionally return a transient 5xx; retry those
 // while still failing fast on any 4xx so real backend bugs are not masked.
-export async function requestWithTransientRetry(
-	send: () => Promise<APIResponse>,
-	attempts = 3
-): Promise<APIResponse> {
+export async function requestWithTransientRetry(send: () => Promise<APIResponse>, attempts = 3): Promise<APIResponse> {
 	let response = await send();
 	for (let attempt = 1; attempt < attempts && response.status() >= 500; attempt++) {
 		await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -199,7 +190,7 @@ export async function waitForCompletion<T extends { status: string; error?: stri
 				last = await read();
 				return last?.status ?? 'missing';
 			},
-			{ timeout: 180_000, intervals: [250, 500, 1000] }
+			{ timeout: 180_000, intervals: [100, 250] }
 		)
 		.not.toBe('running');
 	expect(last?.status, `${what} failed: ${last?.error ?? 'unknown error'}`).toBe('succeeded');
@@ -218,10 +209,10 @@ export async function createBackupViaApi(
 	volumeName: string,
 	data: Record<string, unknown>
 ): Promise<VolumeBackup> {
-	const response = await page.request.post(
-		`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups`,
-		{ data, timeout: 180_000 }
-	);
+	const response = await page.request.post(`/api/agents/0/volumes/${encodeURIComponent(volumeName)}/backups`, {
+		data,
+		timeout: 180_000
+	});
 	if (!response.ok()) {
 		throw new Error(`Failed to create backup: ${response.status()} ${await response.text()}`);
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -11,6 +12,7 @@
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import type { AuthenticationResponse, MFAChallenge } from '#lib/types/auth.js';
 	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -23,7 +25,9 @@
 		onCancel?: () => void;
 	} = $props();
 
-	let recoveryCode = $state('');
+	const recoverySchema = z.object({ recoveryCode: z.string().trim().min(1) });
+	const recoveryForm = createForm(recoverySchema, { recoveryCode: '' });
+	const recoveryValid = $derived(recoverySchema.safeParse(recoveryForm.data()).success);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
@@ -36,7 +40,9 @@
 		error = null;
 		try {
 			const credential = await tryCatch(
-				startAuthentication({ optionsJSON: $state.snapshot(challenge.options) as PublicKeyCredentialRequestOptionsJSON })
+				startAuthentication({
+					optionsJSON: $state.snapshot(challenge.options) as PublicKeyCredentialRequestOptionsJSON
+				})
 			);
 			if (credential.error !== null) {
 				if (!isCancelledError(credential.error)) {
@@ -62,12 +68,13 @@
 
 	async function completeWithRecoveryCode(event: SubmitEvent) {
 		event.preventDefault();
-		if (!recoveryCode.trim()) return;
+		const data = recoveryForm.validate();
+		if (!data) return;
 
 		busy = true;
 		error = null;
 		try {
-			const response = await tryCatch(passkeyService.finishRecovery(challenge.transactionId, recoveryCode.trim()));
+			const response = await tryCatch(passkeyService.finishRecovery(challenge.transactionId, data.recoveryCode));
 			if (response.error !== null) {
 				error = normalizeAuthenticationError(response.error, m.auth_mfa_failed()).message;
 				return;
@@ -107,7 +114,9 @@
 
 	<div class="relative flex items-center">
 		<div class="w-full border-t border-border/60"></div>
-		<span class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">
+		<span
+			class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
+		>
 			{m.auth_or_continue()}
 		</span>
 	</div>
@@ -120,11 +129,11 @@
 				name="recoveryCode"
 				autocomplete="one-time-code"
 				placeholder={m.auth_mfa_recovery_code_placeholder()}
-				bind:value={recoveryCode}
+				bind:value={recoveryForm.inputs.recoveryCode.value}
 				disabled={busy}
 			/>
 		</InputGroup.Root>
-		<Button type="submit" variant="outline" class="w-full" disabled={busy || !recoveryCode.trim()}>
+		<Button type="submit" variant="outline" class="w-full" disabled={busy || !recoveryValid}>
 			{m.auth_mfa_use_recovery_code()}
 		</Button>
 	</form>

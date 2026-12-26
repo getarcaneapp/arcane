@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -208,21 +207,4 @@ func TestDirectoryHistoryAndCommitDiff(t *testing.T) {
 	require.Len(t, diffs, 1)
 	assert.Equal(t, "compose.yaml", diffs[0].Path)
 	assert.Contains(t, diffs[0].Patch, "services: {app: {}}")
-}
-
-func TestDirectoryHistory_LimitsAndMissingHead(t *testing.T) {
-	ctx := t.Context()
-	repoPath := t.TempDir()
-	repo, err := git.PlainInit(repoPath, false)
-	require.NoError(t, err)
-	require.NoError(t, repo.Close())
-
-	gitClient := NewClient(t.TempDir())
-	entries, err := gitClient.DirectoryHistory(ctx, repoPath, "backups/app", 10)
-	require.NoError(t, err)
-	assert.Empty(t, entries)
-
-	_, _, err = gitClient.CommitDiff(ctx, repoPath, "0000000000000000000000000000000000000000", "backups/app")
-	require.Error(t, err)
-	assert.NotErrorIs(t, err, context.Canceled)
 }

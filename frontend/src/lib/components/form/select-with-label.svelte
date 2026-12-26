@@ -43,8 +43,9 @@
 	const uid = $props.id();
 	const selected = $derived(options.find((o) => o.value === value));
 	const describedBy = $derived(
-		[ariaDescribedby, description && !hideLabel && `${uid}-description`, error && `${uid}-error`].filter(Boolean).join(' ') ||
-			undefined
+		[ariaDescribedby, description && !hideLabel && `${uid}-description`, error && `${uid}-error`]
+			.filter(Boolean)
+			.join(' ') || undefined
 	);
 </script>
 

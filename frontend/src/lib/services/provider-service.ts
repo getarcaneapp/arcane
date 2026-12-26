@@ -41,7 +41,9 @@ class ProviderService extends BaseAPIService {
 	}
 
 	async delete(id: string): Promise<ProviderMutationResponse> {
-		const response = await this.api.delete<{ data?: ProviderMutationResponse }>(`/variables/providers/${encodeURIComponent(id)}`);
+		const response = await this.api.delete<{ data?: ProviderMutationResponse }>(
+			`/variables/providers/${encodeURIComponent(id)}`
+		);
 		return response.data.data ?? {};
 	}
 

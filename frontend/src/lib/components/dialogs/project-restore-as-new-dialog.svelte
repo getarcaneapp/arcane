@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
@@ -17,6 +18,7 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { restorableVolumes } from '#lib/utils/backups.js';
+	import { createProjectNameSchema } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -30,7 +32,7 @@
 	} = $props();
 
 	let nameOverride = $state<string | null>(null);
-	let overrides = $state<Record<string, boolean>>({});
+	let overrides = $state.raw<Record<string, boolean>>({});
 	let start = $state(false);
 	let shareExternalVolumes = $state(false);
 	let restoring = $state(false);
@@ -44,9 +46,26 @@
 	const sharesExternalVolumes = $derived(
 		(backup?.volumes ?? []).some(
 			(volume) =>
-				volume.kind === 'bind' || (volume.kind === 'external' && !selectedVolumes.some((selected) => selected.key === volume.key))
+				volume.kind === 'bind' ||
+				(volume.kind === 'external' && !selectedVolumes.some((selected) => selected.key === volume.key))
 		)
 	);
+
+	const restoreSchema = z.object({
+		name: createProjectNameSchema(),
+		volumes: z.array(z.string()),
+		start: z.boolean(),
+		shareExternalVolumes: z.boolean().refine((shared) => shared || !sharesExternalVolumes)
+	});
+	const validation = $derived(
+		restoreSchema.safeParse({
+			name,
+			volumes: selectedVolumes.map((volume) => volume.key),
+			start: start && canStart,
+			shareExternalVolumes
+		})
+	);
+	const nameError = $derived(validation.error?.issues.find((issue) => issue.path[0] === 'name')?.message);
 
 	function handleOpenChange(next: boolean) {
 		if (!next) handleClose();
@@ -65,28 +84,20 @@
 	}
 
 	async function handleRestore() {
-		if (!backup || restoring || !name.trim()) return;
+		if (!backup || restoring || !validation.success) return;
 		restoring = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
-				projectService.restoreBackupAsNew(
-					backup.projectId,
-					backup.id,
-					{
-						name: name.trim(),
-						volumes: selectedVolumes.map((volume) => volume.key),
-						start: start && canStart,
-						shareExternalVolumes
-					},
-					environmentId
-				)
+				projectService.restoreBackupAsNew(backup.projectId, backup.id, validation.data, environmentId)
 			),
 			message: m.failed_to_restore_backup(),
 			setLoadingState: (value) => (restoring = value),
 			onSuccess: async (project) => {
 				reset();
 				toast.success(m.project_restored_from_backup({ name: project.name }), activityToastOptions(project.activityId));
-				await goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, { projectId: project.id }));
+				await goto(
+					resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, { projectId: project.id })
+				);
 			}
 		});
 	}
@@ -109,7 +120,11 @@
 				autocomplete="off"
 				disabled={restoring}
 				oninput={(event) => (nameOverride = event.currentTarget.value)}
+				aria-invalid={!!nameError}
 			/>
+			{#if nameError}
+				<p class="text-xs font-medium text-destructive">{nameError}</p>
+			{/if}
 		</div>
 		<div class="min-w-0 space-y-2">
 			<p class="text-sm font-medium">{m.what_to_restore()}</p>
@@ -151,7 +166,7 @@
 			customLabel={m.restore_as_new_project()}
 			onclick={handleRestore}
 			loading={restoring}
-			disabled={restoring || !name.trim() || (sharesExternalVolumes && !shareExternalVolumes)}
+			disabled={restoring || !validation.success}
 			data-testid="project-restore-as-new-submit"
 		/>
 	{/snippet}

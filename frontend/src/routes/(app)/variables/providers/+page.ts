@@ -15,7 +15,10 @@ export const load: PageLoad = async ({ parent }) => {
 	const { queryClient } = await parent();
 
 	const result = await tryCatch(
-		Promise.all([queryClient.query(providerListQuery()), queryClient.query(environmentListQuery(environmentListOptions))])
+		Promise.all([
+			queryClient.query(providerListQuery()),
+			queryClient.query(environmentListQuery(environmentListOptions))
+		])
 	);
 	if (result.error !== null) throwPageLoadError(result.error, 'Failed to load providers');
 	const [providers, environmentsPage] = result.data;

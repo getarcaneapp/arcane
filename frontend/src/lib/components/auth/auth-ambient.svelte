@@ -27,10 +27,26 @@
 		position: absolute;
 		inset: -20%;
 		background:
-			radial-gradient(ellipse 60% 50% at 18% 22%, color-mix(in oklab, var(--primary) 14%, transparent) 0%, transparent 60%),
-			radial-gradient(ellipse 55% 45% at 82% 78%, color-mix(in oklab, var(--primary) 10%, transparent) 0%, transparent 65%),
-			radial-gradient(ellipse 45% 55% at 78% 18%, color-mix(in oklab, var(--primary) 8%, transparent) 0%, transparent 60%),
-			radial-gradient(ellipse 50% 40% at 22% 82%, color-mix(in oklab, var(--primary) 6%, transparent) 0%, transparent 65%);
+			radial-gradient(
+				ellipse 60% 50% at 18% 22%,
+				color-mix(in oklab, var(--primary) 14%, transparent) 0%,
+				transparent 60%
+			),
+			radial-gradient(
+				ellipse 55% 45% at 82% 78%,
+				color-mix(in oklab, var(--primary) 10%, transparent) 0%,
+				transparent 65%
+			),
+			radial-gradient(
+				ellipse 45% 55% at 78% 18%,
+				color-mix(in oklab, var(--primary) 8%, transparent) 0%,
+				transparent 60%
+			),
+			radial-gradient(
+				ellipse 50% 40% at 22% 82%,
+				color-mix(in oklab, var(--primary) 6%, transparent) 0%,
+				transparent 65%
+			);
 		background-repeat: no-repeat;
 		filter: saturate(1);
 		opacity: 0.5;
@@ -89,7 +105,11 @@
 	.ambient__vignette {
 		position: absolute;
 		inset: 0;
-		background: radial-gradient(ellipse at center, transparent 40%, color-mix(in oklab, var(--background) 80%, transparent) 100%);
+		background: radial-gradient(
+			ellipse at center,
+			transparent 40%,
+			color-mix(in oklab, var(--background) 80%, transparent) 100%
+		);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

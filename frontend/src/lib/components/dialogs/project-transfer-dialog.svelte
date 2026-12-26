@@ -18,6 +18,7 @@
 
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
@@ -37,10 +38,10 @@
 		ProjectTransferCheck,
 		ProjectTransferMode,
 		ProjectTransferPreflight,
-		ProjectTransferRequest,
 		ProjectTransferResource
 	} from '#lib/types/project.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { createProjectNameSchema } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -58,7 +59,7 @@
 	let nameOverride = $state<string | null>(null);
 	let includeVolumesOverride = $state<boolean | null>(null);
 	let startOverride = $state<boolean | null>(null);
-	let preflight = $state<ProjectTransferPreflight | null>(null);
+	let preflight = $state.raw<ProjectTransferPreflight | null>(null);
 	let preflightKey = $state('');
 	let preflightLoading = $state(false);
 	let preflightError = $state<string | null>(null);
@@ -66,6 +67,14 @@
 	let creatingResource = $state<string | null>(null);
 	let preflightSeq = 0;
 	let createSeq = 0;
+
+	const transferSchema = z.object({
+		targetEnvironmentId: z.string().min(1),
+		mode: z.enum(['copy', 'move']),
+		name: createProjectNameSchema(),
+		includeVolumes: z.boolean(),
+		start: z.boolean()
+	});
 
 	const missingResourceKinds: Record<string, ProjectTransferResource['kind']> = {
 		external_volume_missing: 'volume',
@@ -79,22 +88,20 @@
 	const targets = $derived(projectTransferTargets(environmentId));
 	const targetOptions = $derived(targets.map((env) => ({ value: env.id, label: env.name })));
 	const targetName = $derived(targets.find((env) => env.id === targetEnvironmentId)?.name ?? targetEnvironmentId);
-	const request = $derived<ProjectTransferRequest>({
-		targetEnvironmentId,
-		mode,
-		name: name.trim(),
-		includeVolumes,
-		start
-	});
+	const validation = $derived(transferSchema.safeParse({ targetEnvironmentId, mode, name, includeVolumes, start }));
+	const nameError = $derived(validation.error?.issues.find((issue) => issue.path[0] === 'name')?.message);
+	const request = $derived(validation.data);
 	const requestKey = $derived(JSON.stringify(request));
 	const sortedChecks = $derived(
 		[...(preflight?.checks ?? [])].sort((a, b) => Number(a.severity !== 'error') - Number(b.severity !== 'error'))
 	);
-	const canSubmit = $derived(!!preflight && preflight.allowed && preflightKey === requestKey && !preflightLoading && !submitting);
+	const canSubmit = $derived(
+		!!preflight && preflight.allowed && preflightKey === requestKey && !preflightLoading && !submitting
+	);
 
 	async function runPreflight() {
 		const seq = ++preflightSeq;
-		if (!project || !request.targetEnvironmentId || !request.name) {
+		if (!project || !request) {
 			preflight = null;
 			preflightError = null;
 			preflightLoading = false;
@@ -184,7 +191,7 @@
 	}
 
 	async function handleSubmit() {
-		if (!project || !canSubmit) return;
+		if (!project || !request || !canSubmit) return;
 		const startedMessage = mode === 'move' ? m.move_started() : m.copy_started();
 		submitting = true;
 		const result = await tryCatch(projectService.startTransfer(project.id, request, environmentId));
@@ -235,9 +242,13 @@
 				id="transfer-project-name"
 				value={name}
 				autocomplete="off"
+				aria-invalid={!!nameError}
 				oninput={(event) => (nameOverride = event.currentTarget.value)}
 				onchange={() => void runPreflight()}
 			/>
+			{#if nameError}
+				<p class="text-xs font-medium text-destructive">{nameError}</p>
+			{/if}
 		</div>
 
 		<LabeledSwitch
@@ -248,7 +259,12 @@
 			onCheckedChange={handleIncludeVolumesChange}
 		/>
 
-		<LabeledSwitch id="transfer-start" checked={start} label={m.start_on_target()} onCheckedChange={handleStartChange} />
+		<LabeledSwitch
+			id="transfer-start"
+			checked={start}
+			label={m.start_on_target()}
+			onCheckedChange={handleStartChange}
+		/>
 
 		{#if preflightLoading}
 			<div class="flex items-center gap-2 text-sm text-muted-foreground">
@@ -260,7 +276,7 @@
 				<AlertIcon class="size-4" />
 				<Alert.Description>{preflightError}</Alert.Description>
 			</Alert.Root>
-		{:else if preflight && preflightKey === requestKey}
+		{:else if preflight && request && preflightKey === requestKey}
 			<div class="space-y-3 rounded-xl border bg-card/10 p-4 text-sm">
 				<p>
 					{(mode === 'move' ? m.move_project_summary : m.copy_project_summary)({

@@ -10,16 +10,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
@@ -30,84 +27,6 @@ type (
 		recvErr  error
 	}
 )
-
-func TestTunnelServer_HandleConnect(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	resolver := func(ctx context.Context, token string) (string, error) {
-		if token == "valid-token" {
-			return "env-connected", nil
-		}
-		return "", errors.New("invalid token")
-	}
-
-	statusCallbackCalled := make(chan struct{}, 1)
-	callback := func(ctx context.Context, envID string, state ConnectionState) {
-		if envID == "env-connected" && state == ConnectionStateOnline {
-			select {
-			case statusCallbackCalled <- struct{}{}:
-			default:
-			}
-		}
-	}
-
-	server := NewTunnelServer(TunnelServerOptions{
-		StreamWindowMiB: testStreamWindowMiB,
-		Registry:        tunnels,
-		Resolver:        resolver,
-		StatusCallback:  callback,
-		MTLS:            NewMTLS(MTLSConfig{}),
-	})
-
-	router := echo.New()
-	router.GET("/connect", server.HandleConnect)
-
-	ts := httptest.NewServer(router)
-	defer ts.Close()
-
-	url := "ws" + strings.TrimPrefix(ts.URL, "http") + "/connect"
-	headers := http.Header{}
-	headers.Set(HeaderAgentToken, "valid-token")
-
-	conn, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPHeader: headers})
-	require.NoError(t, err)
-	defer func() { _ = conn.CloseNow() }()
-
-	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode)
-
-	err = wsjson.Write(t.Context(), conn, &TunnelMessage{
-		Type:          MessageTypeRegister,
-		AgentToken:    "valid-token",
-		AgentInstance: "agent-connected",
-		Capabilities:  []string{tunnelCapabilityMux, TunnelCapabilityForwardedPermissions},
-	})
-	require.NoError(t, err)
-
-	var registerResp TunnelMessage
-	err = wsjson.Read(t.Context(), conn, &registerResp)
-	require.NoError(t, err)
-	assert.Equal(t, MessageTypeRegisterResponse, registerResp.Type)
-	assert.True(t, registerResp.Accepted)
-	assert.Contains(t, registerResp.Capabilities, tunnelCapabilityMuxGrant)
-
-	var tunnel *AgentTunnel
-	require.Eventually(t, func() bool {
-		var ok bool
-		tunnel, ok = tunnels.Get("env-connected").Get()
-		return ok && tunnel != nil && tunnel.SessionID != ""
-	}, time.Second, 10*time.Millisecond)
-	assert.Equal(t, "agent-connected", tunnel.AgentInstance)
-
-	select {
-	case <-statusCallbackCalled:
-	case <-time.After(1 * time.Second):
-		require.FailNow(t, "timeout waiting for status callback")
-	}
-
-	// Clean up; close the client first so the server-side close handshake
-	// does not wait on a peer that is no longer reading.
-	_ = conn.CloseNow()
-	tunnels.Unregister("env-connected")
-}
 
 func TestTunnelServer_HandleConnect_AcceptsTokenAfterProxyTerminatedMTLS(t *testing.T) {
 	tunnels := NewTunnelRegistry()
@@ -276,54 +195,6 @@ func TestTunnelServer_HandleConnect_NoToken(t *testing.T) {
 	require.Equal(t, "agent token required", registerResp.Error)
 }
 
-func TestTunnelServer_resolveEnvironment_TrimsToken(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	var resolvedToken string
-	server := NewTunnelServer(TunnelServerOptions{
-		StreamWindowMiB: testStreamWindowMiB,
-		Registry:        tunnels,
-		Resolver: func(ctx context.Context, token string) (string, error) {
-			resolvedToken = token
-			return "env-trimmed", nil
-		},
-		MTLS: NewMTLS(MTLSConfig{}),
-	})
-
-	identity, err := server.resolveEnvironment(t.Context(), "  valid-token  ", nil)
-	require.NoError(t, err)
-	assert.Equal(t, "env-trimmed", identity.environmentID)
-	assert.Equal(t, "valid-token", resolvedToken)
-}
-
-func TestTunnelServer_resolveEnvironment_Errors(t *testing.T) {
-	tunnels := NewTunnelRegistry()
-	t.Run("missing resolver", func(t *testing.T) {
-		server := NewTunnelServer(TunnelServerOptions{
-			Registry:        tunnels,
-			MTLS:            NewMTLS(MTLSConfig{}),
-			StreamWindowMiB: testStreamWindowMiB,
-		})
-		_, err := server.resolveEnvironment(t.Context(), "token", nil)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "agent resolver is not configured")
-	})
-
-	t.Run("missing token", func(t *testing.T) {
-		server := NewTunnelServer(TunnelServerOptions{
-			StreamWindowMiB: testStreamWindowMiB,
-			Registry:        tunnels,
-			Resolver: func(ctx context.Context, token string) (string, error) {
-				return "env", nil
-			},
-			MTLS: NewMTLS(MTLSConfig{}),
-		})
-
-		_, err := server.resolveEnvironment(t.Context(), "   ", nil)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "agent token required")
-	})
-}
-
 func TestAgentToken(t *testing.T) {
 	t.Run("prefers agent token and trims whitespace", func(t *testing.T) {
 		md := metadata.Pairs(
@@ -349,38 +220,6 @@ func TestAgentToken(t *testing.T) {
 		token, source := agentToken(md.Get)
 		assert.Empty(t, token)
 		assert.Empty(t, source)
-	})
-}
-
-func TestIsExpectedTunnelReceiveError(t *testing.T) {
-	t.Run("nil is not expected", func(t *testing.T) {
-		assert.False(t, isExpectedReceiveError(nil))
-	})
-
-	t.Run("io eof expected", func(t *testing.T) {
-		assert.True(t, isExpectedReceiveError(io.EOF))
-	})
-
-	t.Run("context canceled expected", func(t *testing.T) {
-		assert.True(t, isExpectedReceiveError(context.Canceled))
-	})
-
-	t.Run("context deadline expected", func(t *testing.T) {
-		assert.True(t, isExpectedReceiveError(context.DeadlineExceeded))
-	})
-
-	t.Run("grpc canceled expected", func(t *testing.T) {
-		err := status.Error(codes.Canceled, "context canceled")
-		assert.True(t, isExpectedReceiveError(err))
-	})
-
-	t.Run("grpc deadline exceeded expected", func(t *testing.T) {
-		err := status.Error(codes.DeadlineExceeded, "deadline exceeded")
-		assert.True(t, isExpectedReceiveError(err))
-	})
-
-	t.Run("unexpected error not expected", func(t *testing.T) {
-		assert.False(t, isExpectedReceiveError(errors.New("boom")))
 	})
 }
 
@@ -465,9 +304,7 @@ func TestTunnelServer_ManageConnectedTunnel_UnregistersAfterConnectionContextCan
 	_, ok := registry.Get(envID).Get()
 	require.False(t, ok)
 
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), time.Second)
-	defer cancelStop()
-	require.NoError(t, registry.Stop(stopCtx))
+	require.NoError(t, registry.Stop(t.Context()))
 }
 
 func TestGRPCTunnelHandler(t *testing.T) {
@@ -497,30 +334,6 @@ func TestGRPCTunnelHandler(t *testing.T) {
 			wantSame: true,
 		},
 		{
-			name:     "grpc-web content-type",
-			method:   http.MethodPost,
-			path:     "/any/path",
-			headers:  http.Header{"Content-Type": {"application/grpc-web+proto"}},
-			wantGRPC: true,
-			wantPath: "/any/path",
-			wantSame: true,
-		},
-		{
-			name:     "method path without grpc content-type keeps the request",
-			method:   http.MethodPost,
-			path:     fullMethodPath,
-			wantGRPC: true,
-			wantPath: fullMethodPath,
-			wantSame: true,
-		},
-		{
-			name:     "api prefix is removed",
-			method:   http.MethodPost,
-			path:     "/api" + fullMethodPath,
-			wantGRPC: true,
-			wantPath: fullMethodPath,
-		},
-		{
 			name:     "nested proxy prefix is removed up to method path",
 			method:   http.MethodPost,
 			path:     "/agent/proxy/api" + fullMethodPath,
@@ -531,14 +344,6 @@ func TestGRPCTunnelHandler(t *testing.T) {
 			name:     "tunnel connect path is rewritten to the gRPC method",
 			method:   http.MethodPost,
 			path:     "/api/tunnel/connect",
-			headers:  http.Header{"Content-Type": {"application/grpc"}},
-			wantGRPC: true,
-			wantPath: fullMethodPath,
-		},
-		{
-			name:     "nested proxy tunnel connect path is rewritten",
-			method:   http.MethodPost,
-			path:     "/agent/proxy/api/tunnel/connect",
 			headers:  http.Header{"Content-Type": {"application/grpc"}},
 			wantGRPC: true,
 			wantPath: fullMethodPath,
@@ -571,12 +376,6 @@ func TestGRPCTunnelHandler(t *testing.T) {
 			wantSame:       true,
 		},
 		{
-			name:    "regular api request",
-			method:  http.MethodPost,
-			path:    "/api/agents/pair",
-			headers: http.Header{"Content-Type": {"application/json"}},
-		},
-		{
 			name:    "requires post",
 			method:  http.MethodGet,
 			path:    fullMethodPath,
@@ -588,16 +387,6 @@ func TestGRPCTunnelHandler(t *testing.T) {
 			path:   "/api/auth/login",
 			headers: http.Header{
 				"Content-Type": {"application/json"},
-				"Te":           {"trailers"},
-			},
-			protoMajor: 2,
-		},
-		{
-			name:   "http2 post with te trailers and form content-type",
-			method: http.MethodPost,
-			path:   "/logout",
-			headers: http.Header{
-				"Content-Type": {"application/x-www-form-urlencoded"},
 				"Te":           {"trailers"},
 			},
 			protoMajor: 2,

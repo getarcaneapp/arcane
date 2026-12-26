@@ -4,10 +4,11 @@
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import RoleAssignmentsEditor from '#lib/components/forms/role-assignments-editor.svelte';
+	import RoleAssignmentsEditor, { roleAssignmentsSchema } from '#lib/components/forms/role-assignments-editor.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -21,10 +22,11 @@
 	import { groupService } from '#lib/services/group-service.js';
 	import type { Environment } from '#lib/types/environment.js';
 	import type { Group, GroupIdpMapping, GroupMember, GroupRoleAssignment } from '#lib/types/group.js';
-	import type { Role, UserRoleAssignmentInput } from '#lib/types/role.js';
+	import type { Role } from '#lib/types/role.js';
 	import type { User } from '#lib/types/user.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { invalidateGroupQueries } from '../group-data.js';
@@ -40,21 +42,64 @@
 		environments: Environment[];
 	};
 
-	let { title, group, members = [], roleAssignments = [], idpMappings = [], users, roles, environments }: Props = $props();
+	let {
+		title,
+		group,
+		members = [],
+		roleAssignments = [],
+		idpMappings = [],
+		users,
+		roles,
+		environments
+	}: Props = $props();
 
 	const queryClient = useQueryClient();
 
-	let name = $state(untrack(() => group?.name ?? ''));
-	let description = $state(untrack(() => group?.description ?? ''));
+	const formSchema = z.object({
+		name: z.string().trim().min(1, m.common_name_required()),
+		description: z.string().trim(),
+		memberUserIds: z.array(z.string()),
+		roleAssignments: roleAssignmentsSchema
+	});
+
+	const form = createForm(
+		formSchema,
+		untrack(() => ({
+			name: group?.name ?? '',
+			description: group?.description ?? '',
+			memberUserIds: members.filter((member) => member.source === 'manual').map((member) => member.userId),
+			roleAssignments: roleAssignments
+				.filter((assignment) => assignment.source === 'manual')
+				.map((assignment) => ({
+					roleId: assignment.roleId,
+					environmentId: assignment.environmentId,
+					resourceType: assignment.resourceType,
+					resourceId: assignment.resourceId
+				}))
+		}))
+	);
+
+	const validation = $derived(formSchema.safeParse(form.data()));
+	let nameTouched = $state(false);
+	const nameError = $derived(nameTouched ? fieldError('name') : undefined);
+	const roleAssignmentsError = $derived(fieldError('roleAssignments'));
+
+	function fieldError(field: keyof z.infer<typeof formSchema>) {
+		return validation.error?.issues.find((issue) => issue.path[0] === field)?.message;
+	}
+
+	const claimSchema = z.string().trim().min(1);
+
 	let userSearch = $state('');
-	let mappings = $state<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
+	let mappings = $state.raw<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
 	let newClaimValue = $state('');
+	const newClaim = $derived(claimSchema.safeParse(newClaimValue));
 	let isUpdatingMappings = $state(false);
 	let isLoading = $state(false);
 
 	async function handleAddIdpMapping() {
-		const claim = newClaimValue.trim();
-		if (!group || !claim || isUpdatingMappings) return;
+		if (!group || !newClaim.success || isUpdatingMappings) return;
+		const claim = newClaim.data;
 		const groupId = group.id;
 		isUpdatingMappings = true;
 		await handleApiResultWithCallbacks({
@@ -97,30 +142,20 @@
 		});
 	}
 
-	let selectedUserIds = $state<string[]>(
-		untrack(() => members.filter((member) => member.source === 'manual').map((member) => member.userId))
-	);
-
-	let manualRoleAssignments = $state<UserRoleAssignmentInput[]>(
-		untrack(() =>
-			roleAssignments
-				.filter((assignment) => assignment.source === 'manual')
-				.map((assignment) => ({
-					roleId: assignment.roleId,
-					environmentId: assignment.environmentId,
-					resourceType: assignment.resourceType,
-					resourceId: assignment.resourceId
-				}))
-		)
-	);
-
 	// Mappings save on their own, so they are not part of the unsaved form state.
-	const formSnapshot = () =>
-		JSON.stringify([name.trim(), description.trim(), [...selectedUserIds].sort(), manualRoleAssignments]);
+	function formSnapshot() {
+		const { name, description, memberUserIds, roleAssignments } = form.inputs;
+		return JSON.stringify([
+			name.value.trim(),
+			description.value.trim(),
+			memberUserIds.value.toSorted(),
+			roleAssignments.value
+		]);
+	}
 	const initialSnapshot = untrack(formSnapshot);
 	const leaveGuard = useUnsavedChangesGuard(() => formSnapshot() !== initialSnapshot);
 
-	const manualMemberIds = $derived(new Set(selectedUserIds));
+	const manualMemberIds = $derived(new Set(form.inputs.memberUserIds.value));
 	const syncedMemberIds = $derived(
 		new Set(members.filter((member) => member.source !== 'manual').map((member) => member.userId))
 	);
@@ -137,25 +172,23 @@
 	});
 
 	function toggleUser(userId: string, checked: boolean) {
+		const input = form.inputs.memberUserIds;
 		if (checked) {
 			if (!manualMemberIds.has(userId)) {
-				selectedUserIds = [...selectedUserIds, userId];
+				input.value = [...input.value, userId];
 			}
 		} else {
-			selectedUserIds = selectedUserIds.filter((id) => id !== userId);
+			input.value = input.value.filter((id) => id !== userId);
 		}
 	}
 
-	async function handleSubmit(event: SubmitEvent) {
-		event.preventDefault();
-		const trimmedName = name.trim();
-		if (!trimmedName) return;
-		const trimmedDesc = description.trim();
-		const fields = { name: trimmedName, description: trimmedDesc ? trimmedDesc : null };
-		const resource = `${m.group()} "${trimmedName}"`;
+	async function handleSubmit() {
+		const data = form.validate();
+		if (!data) return;
+		const resource = `${m.group()} "${data.name}"`;
 		isLoading = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(saveGroup(fields)),
+			result: await tryCatch(saveGroup(data)),
 			message: group ? m.common_update_failed({ resource }) : m.common_create_failed({ resource }),
 			setLoadingState: (value) => (isLoading = value),
 			onSuccess: async () => {
@@ -166,8 +199,8 @@
 		});
 	}
 
-	function saveGroup(fields: { name: string; description: string | null }) {
-		const assignments = { memberUserIds: selectedUserIds, roleAssignments: manualRoleAssignments };
+	function saveGroup({ name, description, ...assignments }: z.infer<typeof formSchema>) {
+		const fields = { name, description: description || null };
 		if (!group) return groupService.create({ ...fields, ...assignments });
 		const original = { name: group.name, description: group.description ?? null };
 		return groupService.update(group.id, { ...changedFields(original, fields), ...assignments });
@@ -176,17 +209,20 @@
 
 <SettingsPageLayout {title} description={m.groups_subtitle()} pageType="form">
 	{#snippet mainContent()}
-		<form onsubmit={handleSubmit} class="space-y-6">
+		<form onsubmit={preventDefault(handleSubmit)} novalidate class="space-y-6">
 			<SettingsSection title={m.group_details()}>
-				<SettingsRow for="group-name" label={m.common_name()}>
-					{#snippet children({ describedBy })}
+				<SettingsRow for="group-name" label={m.common_name()} error={nameError}>
+					{#snippet children({ describedBy, errorId })}
 						<Input
 							id="group-name"
-							bind:value={name}
+							bind:value={form.inputs.name.value}
+							onblur={() => (nameTouched = true)}
 							placeholder={m.group_name_placeholder()}
 							required
 							disabled={isLoading}
+							aria-invalid={!!nameError}
 							aria-describedby={describedBy}
+							aria-errormessage={errorId}
 						/>
 					{/snippet}
 				</SettingsRow>
@@ -194,7 +230,7 @@
 					{#snippet children({ describedBy })}
 						<Input
 							id="group-description"
-							bind:value={description}
+							bind:value={form.inputs.description.value}
 							placeholder={m.group_description_placeholder()}
 							disabled={isLoading}
 							aria-describedby={describedBy}
@@ -213,7 +249,9 @@
 						<div class="max-h-64 space-y-1 overflow-y-auto">
 							{#each filteredUsers as user (user.id)}
 								{const synced = $derived(syncedMemberIds.has(user.id))}
-								<label class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40">
+								<label
+									class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40"
+								>
 									<div class="flex min-w-0 items-center gap-3">
 										<Checkbox
 											checked={manualMemberIds.has(user.id)}
@@ -241,7 +279,15 @@
 
 			<SettingsSection title={m.group_role_assignments()} description={m.group_role_assignments_description()}>
 				<div class="px-5 py-4">
-					<RoleAssignmentsEditor bind:assignments={manualRoleAssignments} {roles} {environments} disabled={isLoading} />
+					<RoleAssignmentsEditor
+						bind:assignments={form.inputs.roleAssignments.value}
+						{roles}
+						{environments}
+						disabled={isLoading}
+					/>
+					{#if roleAssignmentsError}
+						<p class="mt-1 text-xs text-destructive">{roleAssignmentsError}</p>
+					{/if}
 				</div>
 			</SettingsSection>
 
@@ -264,7 +310,7 @@
 								action="base"
 								tone="outline"
 								type="button"
-								disabled={isLoading || isUpdatingMappings || !newClaimValue.trim()}
+								disabled={isLoading || isUpdatingMappings || !newClaim.success}
 								loading={isUpdatingMappings}
 								onclick={handleAddIdpMapping}
 								customLabel={m.add_claim_mapping()}
@@ -300,14 +346,14 @@
 			{/if}
 
 			<div class="flex items-center justify-end gap-2">
+				<ArcaneButton action="cancel" tone="outline" disabled={isLoading} href={resolve('/(app)/system/groups')} />
 				<ArcaneButton
-					action="cancel"
-					tone="outline"
-					type="button"
-					disabled={isLoading}
-					onclick={() => goto(resolve('/(app)/system/groups'))}
+					action={group ? 'save' : 'create'}
+					type="submit"
+					customLabel={group ? m.roles_save_changes() : undefined}
+					loading={isLoading}
+					disabled={isLoading || !validation.success}
 				/>
-				<ArcaneButton action="save" type="submit" loading={isLoading} disabled={isLoading || !name.trim()} />
 			</div>
 		</form>
 	{/snippet}

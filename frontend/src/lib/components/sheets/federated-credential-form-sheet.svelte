@@ -48,26 +48,40 @@
 
 	const isEditMode = $derived(!!credentialToEdit);
 
-	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
-		description: z.string().optional(),
-		enabled: z.boolean(),
-		issuerUrl: z.url().min(1, m.federated_credential_issuer_required()),
-		audience: z.string().min(1, m.federated_credential_audience_required()),
-		subjectClaim: z.string().optional(),
-		subjectMatch: z.string().min(1, m.federated_credential_subject_required()),
-		matchType: z.enum(['exact', 'glob']),
-		roleId: z.string().min(1, m.federated_credential_role_required()),
-		environmentId: z.string(),
-		tokenTtlSeconds: z.coerce
-			.number()
-			.int()
-			.min(60, m.federated_credential_ttl_min())
-			.max(3600, m.federated_credential_ttl_max()),
-		expiresAt: z.instanceof(Temporal.PlainDate).optional()
-	});
+	const formSchema = z
+		.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, m.common_field_required({ field: m.common_name() })),
+			description: z.string().trim(),
+			enabled: z.boolean(),
+			issuerUrl: z
+				.string()
+				.trim()
+				.min(1, m.common_field_required({ field: m.federated_credential_issuer_label() }))
+				.pipe(z.url({ protocol: /^https$/, error: m.federated_credential_issuer_required() })),
+			audience: z
+				.string()
+				.trim()
+				.refine((value) => parseList(value).length > 0, m.federated_credential_audience_required()),
+			subjectClaim: z.string().trim(),
+			subjectMatch: z.string().trim().min(1, m.federated_credential_subject_required()),
+			matchType: z.enum(['exact', 'glob']),
+			roleId: z.string().min(1, m.federated_credential_role_required()),
+			environmentId: z.string(),
+			tokenTtlSeconds: z
+				.int(m.whole_number_range({ min: 60, max: 3600 }))
+				.min(60, m.federated_credential_ttl_min())
+				.max(3600, m.federated_credential_ttl_max()),
+			expiresAt: z.instanceof(Temporal.PlainDate).optional()
+		})
+		.superRefine(({ matchType, subjectMatch }, ctx) => {
+			if (matchType !== 'glob' || subjectMatch !== '*') return;
+			ctx.addIssue({ code: 'custom', path: ['subjectMatch'], message: m.federated_credential_subject_too_broad() });
+		});
 
-	function formValues() {
+	function formValues(): z.infer<typeof formSchema> {
 		return {
 			name: credentialToEdit?.name ?? '',
 			description: credentialToEdit?.description ?? '',
@@ -76,7 +90,7 @@
 			audience: credentialToEdit?.audiences?.join('\n') ?? '',
 			subjectClaim: credentialToEdit?.subjectClaim ?? 'sub',
 			subjectMatch: credentialToEdit?.subjectMatch ?? '',
-			matchType: credentialToEdit?.matchType ?? ('exact' as FederatedCredentialMatchType),
+			matchType: credentialToEdit?.matchType ?? 'exact',
 			roleId: credentialToEdit?.roleId ?? roles[0]?.id ?? '',
 			environmentId: credentialToEdit?.environmentId ?? GLOBAL_ENVIRONMENT_OPTION_ID,
 			tokenTtlSeconds: credentialToEdit?.tokenTtlSeconds ?? 900,
@@ -84,7 +98,10 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = $derived.by(() => {
+		void open;
+		return createForm(formSchema, untrack(formValues));
+	});
 
 	const hasWildcardWarning = $derived(
 		String(form.inputs.subjectMatch.value ?? '')
@@ -144,23 +161,17 @@
 			)
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset(formValues());
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
-	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.federated_credential_edit_title() : m.create_federated_credential()}
-	description={isEditMode
-		? m.federated_credential_edit_description({ name: credentialToEdit?.name ?? m.common_unknown() })
-		: m.federated_credential_create_description()}
+	description={
+		isEditMode
+			? m.federated_credential_edit_description({ name: credentialToEdit?.name ?? m.common_unknown() })
+			: m.federated_credential_create_description()
+	}
 	contentClass="sm:max-w-140"
 >
 	<form onsubmit={preventDefault(handleSubmit)} novalidate class="grid gap-4 py-6">
@@ -279,9 +290,9 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			loading={isLoading}
 			editing={isEditMode}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 			onSubmit={handleSubmit}
 		/>
 	{/snippet}

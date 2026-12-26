@@ -117,7 +117,10 @@ export function dockerEngineView(docker: DockerInfo): EngineView {
 
 	const labelSections: EngineSection[] = [];
 	if (docker.Labels && docker.Labels.length > 0) {
-		labelSections.push({ title: m.docker_info_labels_section(), rows: [{ kind: 'tags', items: docker.Labels, mono: true }] });
+		labelSections.push({
+			title: m.docker_info_labels_section(),
+			rows: [{ kind: 'tags', items: docker.Labels, mono: true }]
+		});
 	}
 
 	return {
@@ -180,7 +183,11 @@ export function dockerEngineView(docker: DockerInfo): EngineView {
 			{
 				title: `${m.resource_networks_cap()} & ${m.docker_info_proxy_label()}`,
 				rows: [
-					info(m.docker_info_ipv4_forwarding(), docker.IPv4Forwarding ? m.common_enabled() : m.common_disabled(), false),
+					info(
+						m.docker_info_ipv4_forwarding(),
+						docker.IPv4Forwarding ? m.common_enabled() : m.common_disabled(),
+						false
+					),
 					info(m.docker_info_http_proxy(), docker.HttpProxy),
 					info(m.docker_info_https_proxy(), docker.HttpsProxy),
 					noProxyRow,
@@ -262,7 +269,11 @@ export function podmanEngineView(podman: PodmanInfo, status: PodmanStatus): Engi
 				title: m.docker_info_system_section(),
 				rows: [
 					...present(m.hostname(), host.hostname),
-					...present(m.docker_info_os_label(), codename ? `${distributionLabel} (${codename})` : distributionLabel, false),
+					...present(
+						m.docker_info_os_label(),
+						codename ? `${distributionLabel} (${codename})` : distributionLabel,
+						false
+					),
 					...present(m.docker_info_kernel_version_label(), host.kernel),
 					...present(m.common_architecture(), host.arch),
 					...present(m.podman_info_swap(), host.swapTotal ? bytes.format(host.swapTotal) : null, false),

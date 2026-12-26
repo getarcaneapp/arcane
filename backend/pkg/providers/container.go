@@ -20,6 +20,7 @@ import (
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -68,6 +69,9 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.ProviderDe
 	dockerClient, err := e.dockerClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
+	}
+	if common.HasDotSegment(image) {
+		return nil, fmt.Errorf("failed to pull provider image %s: %w", image, common.ErrDotSegmentReference)
 	}
 	if _, inspectErr := dockerClient.ImageInspect(ctx, image); inspectErr != nil {
 		if pullErr := errors.Join(imageref.Pull(ctx, dockerClient, image, mobyClient.ImagePullOptions{}, io.Discard)); pullErr != nil {

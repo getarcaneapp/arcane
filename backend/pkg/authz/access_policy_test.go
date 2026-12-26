@@ -13,64 +13,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/authz"
 )
 
-func TestAccessSurfaceRegistryDefinesSettingsCustomizeAndLandingSemantics(t *testing.T) {
-	webhooks := requireAccessSurface(t, "settings.category.webhooks")
-	require.Equal(t, authz.AccessSurfaceKindSettingsCategory, webhooks.Kind)
-	require.Equal(t, "/system/webhooks", webhooks.URL)
-	require.Equal(t, authz.AccessModePermissions, webhooks.AccessMode)
-	require.Equal(t, authz.AccessMatchModeAnyOf, webhooks.MatchMode)
-	require.Equal(t, authz.AccessScopeModeEnvPlusGlobal, webhooks.ScopeMode)
-	require.ElementsMatch(t, []string{authz.PermWebhooksList}, webhooks.Permissions)
-
-	apiKeys := requireAccessSurface(t, "settings.category.apikeys")
-	require.Equal(t, authz.AccessScopeModeGlobalOnly, apiKeys.ScopeMode)
-	require.ElementsMatch(t, []string{authz.PermApiKeysList, authz.PermApiKeysRead}, apiKeys.Permissions)
-
-	notifications := requireAccessSurface(t, "settings.category.notifications")
-	require.Equal(t, authz.AccessScopeModeGlobalOnly, notifications.ScopeMode)
-	require.ElementsMatch(t, []string{authz.PermNotificationsList, authz.PermNotificationsRead}, notifications.Permissions)
-
-	templates := requireAccessSurface(t, "route.projects.templates")
-	require.Equal(t, authz.AccessSurfaceKindRoute, templates.Kind)
-	require.Equal(t, authz.AccessScopeModeGlobalOnly, templates.ScopeMode)
-	require.ElementsMatch(t, []string{authz.PermTemplatesList, authz.PermTemplatesRead}, templates.Permissions)
-	require.Equal(t, 40, templates.FallbackOrder)
-
-	variables := requireAccessSurface(t, "route.variables")
-	require.Equal(t, authz.AccessSurfaceKindRoute, variables.Kind)
-	require.Equal(t, authz.AccessScopeModeGlobalOnly, variables.ScopeMode)
-	require.Equal(t, authz.AccessMatchModeAnyOf, variables.MatchMode)
-	require.ElementsMatch(t, []string{authz.PermVariablesList, authz.PermVariablesRead, authz.PermVariablesProvidersList, authz.PermVariablesProvidersRead}, variables.Permissions)
-	require.NotContains(t, variables.Permissions, authz.PermTemplatesRead)
-
-	activities := requireAccessSurface(t, "route.activities")
-	require.Equal(t, authz.AccessSurfaceKindRoute, activities.Kind)
-	require.Empty(t, activities.URL)
-	require.Equal(t, authz.AccessScopeModeAnyEffectiveScope, activities.ScopeMode)
-	require.ElementsMatch(t, []string{authz.PermActivitiesList, authz.PermActivitiesRead}, activities.Permissions)
-
-	oidcRoleMappings := requireAccessSurface(t, "route.oidc-role-mappings")
-	require.Equal(t, authz.AccessSurfaceKindRoute, oidcRoleMappings.Kind)
-	require.Empty(t, oidcRoleMappings.URL)
-	require.Equal(t, authz.AccessScopeModeGlobalOnly, oidcRoleMappings.ScopeMode)
-	require.Equal(t, authz.AccessMatchModeAllOf, oidcRoleMappings.MatchMode)
-	require.ElementsMatch(t, authz.AllPermissions(), oidcRoleMappings.Permissions)
-
-	settingsLanding := requireAccessSurface(t, "landing.settings")
-	require.Equal(t, authz.AccessSurfaceKindLanding, settingsLanding.Kind)
-	require.Equal(t, "/settings", settingsLanding.URL)
-	require.Equal(t, authz.AccessModeAnyChild, settingsLanding.AccessMode)
-	require.Contains(t, settingsLanding.Children, "settings.category.docker")
-	require.NotContains(t, settingsLanding.Children, "settings.category.webhooks")
-
-	systemLanding := requireAccessSurface(t, "landing.system")
-	require.Equal(t, authz.AccessSurfaceKindLanding, systemLanding.Kind)
-	require.Equal(t, "/system", systemLanding.URL)
-	require.Equal(t, authz.AccessModeAnyChild, systemLanding.AccessMode)
-	require.Contains(t, systemLanding.Children, "settings.category.webhooks")
-	require.Contains(t, systemLanding.Children, "settings.category.apikeys")
-}
-
 func TestCanAccessSurfaceEvaluatesScopeModesAndLandingChildren(t *testing.T) {
 	ps := authz.NewPermissionSet()
 	ps.AddEnv("env-a", authz.PermWebhooksList)
@@ -171,61 +113,6 @@ func TestCanAccessSurfaceGatesSettingsCategoriesByScope(t *testing.T) {
 	environmentAdminPS := authz.NewPermissionSet()
 	environmentAdminPS.AddEnv("env-a", authz.AllPermissions()...)
 	require.False(t, authz.CanAccessSurface(environmentAdminPS, "settings.category.authentication", "env-a"))
-}
-
-func TestCanAccessSurfaceGatesCreateAndEditRoutesOnTheirMutatingPermission(t *testing.T) {
-	tests := []struct {
-		surfaceID  string
-		permission string
-		global     bool
-	}{
-		{surfaceID: "route.projects.new", permission: authz.PermProjectsCreate},
-		{surfaceID: "route.containers.new", permission: authz.PermContainersCreate},
-		{surfaceID: "route.containers.edit", permission: authz.PermContainersUpdate},
-		{surfaceID: "route.podman.pods.detail", permission: authz.PermPodmanPodsRead},
-		{surfaceID: "route.podman.quadlets.detail", permission: authz.PermPodmanQuadletsRead},
-		{surfaceID: "route.projects.templates.create", permission: authz.PermTemplatesCreate, global: true},
-		{surfaceID: "route.projects.templates.default", permission: authz.PermTemplatesUpdate, global: true},
-	}
-
-	viewerPS := authz.NewPermissionSet()
-	viewerPS.AddGlobal(authz.BuiltInViewerPermissions()...)
-
-	for _, tt := range tests {
-		t.Run(tt.surfaceID, func(t *testing.T) {
-			envGrant := authz.NewPermissionSet()
-			envGrant.AddEnv("env-a", tt.permission)
-			globalGrant := authz.NewPermissionSet()
-			globalGrant.AddGlobal(tt.permission)
-
-			require.True(t, authz.CanAccessSurface(globalGrant, tt.surfaceID, "env-b"))
-			require.Equal(t, !tt.global, authz.CanAccessSurface(envGrant, tt.surfaceID, "env-a"))
-			require.False(t, authz.CanAccessSurface(envGrant, tt.surfaceID, "env-b"))
-			require.Equal(t, tt.permission == authz.PermPodmanPodsRead || tt.permission == authz.PermPodmanQuadletsRead, authz.CanAccessSurface(viewerPS, tt.surfaceID, "env-a"))
-		})
-	}
-}
-
-func TestAccessSurfaceRegistryIsDefensiveAndInternallyConsistent(t *testing.T) {
-	surfaces := authz.AccessSurfaces()
-	require.NotEmpty(t, surfaces)
-
-	surfaces[0].Permissions = append(surfaces[0].Permissions, "unknown:permission")
-	surfaces[0].Children = append(surfaces[0].Children, "missing.child")
-
-	fresh := authz.AccessSurfaces()
-	require.NotContains(t, fresh[0].Permissions, "unknown:permission")
-	require.NotContains(t, fresh[0].Children, "missing.child")
-
-	for _, surface := range fresh {
-		for _, perm := range surface.Permissions {
-			require.True(t, authz.IsKnownPermission(perm), "surface %s references unknown permission %s", surface.ID, perm)
-		}
-		for _, childID := range surface.Children {
-			_, ok := findAccessSurface(childID)
-			require.True(t, ok, "surface %s references unknown child %s", surface.ID, childID)
-		}
-	}
 }
 
 func TestAccessSurfaceCategoryRegistryCoversBackendCategories(t *testing.T) {

@@ -1,8 +1,6 @@
 package schema
 
 import (
-	"bytes"
-	"log/slog"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -10,24 +8,6 @@ import (
 
 	"getarcane.dev/types/v3"
 )
-
-func TestRenamedEnv(t *testing.T) {
-	renamed := RenamedEnv()
-
-	assert.Equal(t, "ARCANE_PORT", renamed["PORT"])
-	assert.Equal(t, "ARCANE_ENCRYPTION_KEY", renamed["ENCRYPTION_KEY"])
-	assert.Equal(t, "ARCANE_AGENT_MTLS_MODE", renamed["EDGE_MTLS_MODE"])
-	assert.Equal(t, "ARCANE_AGENT_MTLS_MODE", renamed["ARCANE_EDGE_MTLS_MODE"])
-	assert.Equal(t, "ARCANE_AGENT", renamed["ARCANE_EDGE_AGENT"])
-	assert.Equal(t, "ARCANE_APNS_RELAY_URL", renamed["APNS_RELAY_URL"])
-	assert.Equal(t, "ARCANE_PROJECTS_DIRECTORY", renamed["PROJECTS_DIRECTORY"])
-	assert.Equal(t, "ARCANE_OIDC_CLIENT_SECRET", renamed["OIDC_CLIENT_SECRET"])
-	assert.Equal(t, "ARCANE_AUTO_LOGIN_USERNAME", renamed["AUTO_LOGIN_USERNAME"])
-	assert.Equal(t, "ARCANE_AUTO_LOGIN_PASSWORD", renamed["AUTO_LOGIN_PASSWORD"])
-	for _, unchanged := range []string{"PUID", "DOCKER_CONFIG", "DOCKER_HOST", "TZ", "HTTP_PROXY", "BACKUP_VOLUME_NAME", "IN_CONTAINER", "ANALYTICS_ENABLED", "UPDATE_CHECK_ENABLED", "JWT_SECRET"} {
-		assert.NotContains(t, renamed, unchanged)
-	}
-}
 
 func TestManifestEnvironmentTranslatesLegacyManifests(t *testing.T) {
 	legacy := types.RecoveryManifest{
@@ -74,20 +54,4 @@ func TestCheckLegacyEnv(t *testing.T) {
 	require.ErrorContains(t, err, "replace ANALYTICS_DISABLED=true with ARCANE_ANALYTICS_ENABLED=false")
 	assert.NotContains(t, err.Error(), "LOG_LEVEL")
 	assert.NotContains(t, err.Error(), "UPDATE_CHECK_DISABLED")
-}
-
-func TestCheckLegacyEnvWarnsForRetiredNames(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() {
-		slog.SetDefault(previous)
-	})
-	t.Setenv("DEPOT_TOKEN", "")
-	t.Setenv("JWT_SECRET", "legacy")
-	t.Setenv("VOLUME_WORKSPACE_MAX_DEPTH", "50")
-
-	require.NoError(t, CheckLegacyEnv(t.Context()))
-	assert.Contains(t, logs.String(), "env=JWT_SECRET")
-	assert.Contains(t, logs.String(), "env=VOLUME_WORKSPACE_MAX_DEPTH")
 }

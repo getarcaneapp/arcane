@@ -44,9 +44,10 @@
 <Tooltip.Provider delayDuration={0}>
 	<div
 		data-slot="sidebar-wrapper"
-		style="--sidebar-width: {SIDEBAR_WIDTH}; --sidebar-width-icon: {SIDEBAR_WIDTH_ICON}; --sidebar-gap-width: {sidebar.open
-			? SIDEBAR_WIDTH
-			: SIDEBAR_WIDTH_ICON}; {style}"
+		{style}
+		style:--sidebar-width={SIDEBAR_WIDTH}
+		style:--sidebar-width-icon={SIDEBAR_WIDTH_ICON}
+		style:--sidebar-gap-width={sidebar.open ? SIDEBAR_WIDTH : SIDEBAR_WIDTH_ICON}
 		class={cn('group/sidebar-wrapper flex h-dvh w-full has-data-[variant=inset]:bg-sidebar', className)}
 		bind:this={ref}
 		{...restProps}

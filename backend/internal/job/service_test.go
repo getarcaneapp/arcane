@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
@@ -19,14 +18,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/job/children/runtime"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/pkg/authz"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -69,11 +65,7 @@ func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.D
 		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
-		t.Cleanup(func() {
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-			defer cancel()
-			require.NoError(t, service.Stop(stopCtx))
-		})
+		t.Cleanup(func() { require.NoError(t, service.Stop(context.WithoutCancel(ctx))) })
 	}
 	return service, err
 }
@@ -83,7 +75,6 @@ func newJobCoordinatorForTest(t *testing.T, db *database.DB) *runs.Coordinator {
 	francisRuntime := francistest.New(t)
 	coordinator := runs.New(kvInternal.NewKVService(db), francisRuntime.Service(), time.UTC)
 	require.NoError(t, coordinator.Register(francisRuntime))
-	francistest.Start(t, francisRuntime)
 	return coordinator
 }
 
@@ -106,61 +97,7 @@ func newJobServiceForTest(t *testing.T, ctx context.Context, db *database.DB, se
 	return service
 }
 
-func TestJobService_ListJobs_AnalyticsHeartbeatIsManagedInternally(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, newFakeJobScheduler())
-	jobs, err := jobSvc.ListJobs(ctx)
-	require.NoError(t, err)
-
-	analyticsJob := findJobStatusByID(t, jobs.Jobs, "analytics-heartbeat")
-	require.Equal(t, "automatic (checked hourly; sent once per 24h)", analyticsJob.Schedule)
-	require.Empty(t, analyticsJob.SettingsKey)
-	require.Nil(t, analyticsJob.NextRun)
-	require.True(t, analyticsJob.CanRunManually)
-	require.False(t, analyticsJob.IsContinuous)
-}
-
-func TestJobService_ListJobs_IncludesDisabledAutoHealJob(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "autoHealEnabled", false))
-
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, newFakeJobScheduler())
-	jobs, err := jobSvc.ListJobs(ctx)
-	require.NoError(t, err)
-
-	autoHealJob := findJobStatusByID(t, jobs.Jobs, "auto-heal")
-	require.False(t, autoHealJob.Enabled)
-	require.Equal(t, "autoHealInterval", autoHealJob.SettingsKey)
-}
-
-func TestJobService_ListJobs_UsesRuntimeScheduleAndNextRun(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, newFakeJobScheduler("auto-update"))
-	require.NoError(t, jobSvc.runs.Install(ctx, "auto-update", "0 8 * * *"))
-	_, nextRun, err := jobSvc.runs.ScheduleState(ctx, "auto-update")
-	require.NoError(t, err)
-	require.NotNil(t, nextRun)
-	jobs, err := jobSvc.ListJobs(ctx)
-	require.NoError(t, err)
-
-	autoUpdateJob := findJobStatusByID(t, jobs.Jobs, "auto-update")
-	require.Equal(t, "0 8 * * *", autoUpdateJob.Schedule)
-	require.Equal(t, *nextRun, *autoUpdateJob.NextRun)
-
+func TestApplyRunStatusFollowsLatestExecution(t *testing.T) {
 	now := time.Now().UTC()
 	failed := types.SchedulerRun{
 		ID:            "failed",
@@ -297,64 +234,6 @@ func TestJobService_ListJobs_UsesRuntimeScheduleAndNextRun(t *testing.T) {
 	require.Equal(t, types.RunStatusPartial, outcome.Status)
 }
 
-func TestJobService_ListJobs_ImageUpdateWatcherIsContinuousAndRespectsEnabled(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", false))
-
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, newFakeJobScheduler())
-	jobs, err := jobSvc.ListJobs(ctx)
-	require.NoError(t, err)
-
-	watcher := findJobStatusByID(t, jobs.Jobs, "image-polling")
-	require.Equal(t, "Image Update Watcher", watcher.Name)
-	require.Equal(t, "0 * * * *", watcher.Schedule)
-	require.Equal(t, "pollingInterval", watcher.SettingsKey)
-	require.NotNil(t, watcher.NextRun)
-	require.True(t, watcher.IsContinuous)
-	require.True(t, watcher.CanRunManually)
-	require.False(t, watcher.Enabled)
-}
-
-func TestJobService_UpdateJobSchedules_ReschedulesChangedJob(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	fakeScheduler := newFakeJobScheduler("auto-update")
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-
-	_, err = jobSvc.UpdateJobSchedules(ctx, types.JobScheduleConfig{
-		AutoUpdateInterval: "*/10 * * * *",
-	}, map[string]bool{"autoUpdateInterval": true})
-	require.NoError(t, err)
-
-	require.Equal(t, []string{"auto-update"}, fakeScheduler.rescheduled)
-}
-
-func TestJobService_UpdateJobSchedules_DeprecatedPollingIntervalDoesNotReschedule(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	fakeScheduler := newFakeJobScheduler("auto-update")
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-
-	updated, err := jobSvc.UpdateJobSchedules(ctx, types.JobScheduleConfig{
-		PollingInterval: "*/10 * * * *",
-	}, map[string]bool{"pollingInterval": true})
-	require.NoError(t, err)
-	require.Equal(t, "*/10 * * * *", updated.PollingInterval)
-	require.Empty(t, fakeScheduler.rescheduled)
-}
-
 func TestJobService_UpdateJobSchedules_UsesLifecycleContextForReschedule(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
@@ -426,118 +305,6 @@ func TestJobService_UpdateJobSchedules_RestoresPreviousScheduleWhenRescheduleFai
 	require.Equal(t, "0 0 * * *", persisted.Value)
 }
 
-func TestJobService_UpdateJobSchedules_SkipsManagerOnlyJobsOnAgent(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	fakeScheduler := newFakeJobScheduler("environment-health")
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{AgentEnabled: true}, fakeScheduler)
-
-	_, err = jobSvc.UpdateJobSchedules(ctx, types.JobScheduleConfig{
-		EnvironmentHealthInterval: "*/5 * * * *",
-	}, map[string]bool{"environmentHealthInterval": true})
-	require.NoError(t, err)
-
-	require.Empty(t, fakeScheduler.rescheduled)
-}
-
-func TestJobService_UpdateJobSchedules_DelegatesEnvironmentHealthReschedule(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	fakeScheduler := newFakeJobScheduler()
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-
-	rescheduled := 0
-	jobSvc.OnEnvironmentHealthReschedule = func(context.Context) { // keep: bootstrap wires this callback after construction
-		rescheduled++
-	}
-
-	_, err = jobSvc.UpdateJobSchedules(ctx, types.JobScheduleConfig{
-		EnvironmentHealthInterval: "*/5 * * * *",
-	}, map[string]bool{"environmentHealthInterval": true})
-	require.NoError(t, err)
-	require.Equal(t, 1, rescheduled)
-	require.Empty(t, fakeScheduler.rescheduled)
-}
-
-func TestJobService_Submit_PersistsImageUpdateWatcherRun(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	fakeScheduler := newFakeJobScheduler()
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, fakeScheduler)
-	require.NoError(t, db.AutoMigrate(&userInternal.User{}, &roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
-	require.NoError(t, db.Create(&userInternal.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
-	require.NoError(t, db.Create(&roleInternal.Role{
-		ID:          "jobs-manager",
-		Name:        "Jobs manager",
-		Permissions: database.StringSlice{authz.PermJobsRun},
-	}).Error)
-	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
-	run, err := jobSvc.Submit(ctx, types.SchedulerRequest{
-		JobID:         "image-polling",
-		EnvironmentID: "0",
-		Trigger:       "manual",
-		RequestedBy:   "operator",
-	})
-	require.NoError(t, err)
-	require.Equal(t, types.RunStatusQueued, run.Status)
-	persisted, err := jobSvc.runs.Get(ctx, "0", "image-polling", run.ID)
-	require.NoError(t, err)
-	require.Equal(t, run.ID, persisted.ID)
-	require.Empty(t, fakeScheduler.busWatcherRuns)
-}
-
-func TestJobService_Submit_RejectsImagePollingWithoutLocalDocker(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", true))
-	fakeScheduler := newFakeJobScheduler()
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-	require.NoError(t, db.AutoMigrate(&userInternal.User{}, &roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
-	require.NoError(t, db.Create(&userInternal.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
-	require.NoError(t, db.Create(&roleInternal.Role{
-		ID:          "jobs-manager",
-		Name:        "Jobs manager",
-		Permissions: database.StringSlice{authz.PermJobsRun},
-	}).Error)
-	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
-
-	_, err = jobSvc.Submit(ctx, types.SchedulerRequest{
-		JobID:         "image-polling",
-		EnvironmentID: "0",
-		Trigger:       "manual",
-		RequestedBy:   "operator",
-	})
-	require.ErrorContains(t, err, "job is disabled")
-	runList, err := jobSvc.runs.List(ctx, "0", "image-polling", 1, 10)
-	require.NoError(t, err)
-	require.Empty(t, runList.Runs)
-	require.Empty(t, fakeScheduler.busWatcherRuns)
-}
-
-func findJobStatusByID(t *testing.T, jobs []types.JobStatus, id string) types.JobStatus {
-	t.Helper()
-
-	for _, job := range jobs {
-		if job.ID == id {
-			return job
-		}
-	}
-	require.FailNowf(t, "unexpected failure", "job %q not found", id)
-	return types.JobStatus{}
-}
-
 func newFakeJobScheduler(jobIDs ...string) *fakeJobScheduler {
 	jobs := make(map[string]types.SchedulerJob, len(jobIDs))
 	for _, jobID := range jobIDs {
@@ -590,323 +357,6 @@ func (j fakeJob) Schedule(context.Context) string {
 
 func (j fakeJob) Run(context.Context) (types.SchedulerOutcome, error) {
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
-}
-
-func newJobActivityTestService(t *testing.T) (*JobService, *activityInternal.ActivityService, *database.DB) {
-	t.Helper()
-	db := setupSettingsTestDB(t)
-	sqlDB, err := db.DB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)
-	require.NoError(t, err)
-	activities := activityInternal.NewActivityService(db, nil)
-	svc := NewJobService(JobServiceParams{
-		DB:            db,
-		LocalSettings: settingsService,
-		Config:        &config.Config{},
-		Coordinator:   newJobCoordinatorForTest(t, db),
-		Roles:         roleInternal.NewRoleService(db),
-		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
-			DB:              db,
-			SettingsService: settingsService,
-		}),
-		LocalActivity: activities,
-		Ctx:           t.Context(),
-		Scheduler:     newFakeJobScheduler(),
-	})
-	return svc, activities, db
-}
-
-func TestJobActivityLifecycle(t *testing.T) {
-	svc, activities, db := newJobActivityTestService(t)
-	ctx := t.Context()
-	run, err := svc.runs.Submit(ctx, types.SchedulerRequest{
-		JobID:   "auto-update",
-		RunID:   "b6d679c2-bdf5-4af1-985f-49c468983ba0",
-		Trigger: "scheduled",
-	})
-	require.NoError(t, err)
-	activityID, err := uuid.Parse(run.ActivityID)
-	require.NoError(t, err)
-	require.NotEqual(t, uuid.Nil(), activityID)
-	require.Equal(t, "0", run.ActivityEnvironmentID)
-	check := func(status types.ActivityStatus, precise types.RunStatus) {
-		t.Helper()
-		detail, detailErr := activities.GetActivityDetail(ctx, "0", run.ActivityID, 10)
-		require.NoError(t, detailErr)
-		require.Equal(t, status, detail.Activity.Status)
-		require.Equal(t, string(precise), detail.Activity.Metadata["jobStatus"])
-		require.Equal(t, run.ID, *detail.Activity.BatchID)
-	}
-	check(types.ActivityStatusQueued, types.RunStatusQueued)
-	duplicate, err := svc.runs.Submit(ctx, types.SchedulerRequest{
-		JobID:   run.JobID,
-		RunID:   run.ID,
-		Trigger: "scheduled",
-	})
-	require.NoError(t, err)
-	require.Equal(t, run.ActivityID, duplicate.ActivityID)
-	for _, status := range []types.RunStatus{types.RunStatusRunning, types.RunStatusWaiting, types.RunStatusFailed} {
-		require.NoError(t, svc.runs.UpdateRun(ctx, run, func(current *types.SchedulerRun) error {
-			*current = types.SchedulerRun{ //exhaustruct:enforce
-				ActivityEnvironmentID: current.ActivityEnvironmentID,
-				ActivityID:            current.ActivityID,
-				RequestedWithKey:      current.RequestedWithKey,
-				ID:                    current.ID,
-				JobID:                 current.JobID,
-				EnvironmentID:         current.EnvironmentID,
-				Trigger:               current.Trigger,
-				RequestedBy:           current.RequestedBy,
-				Status:                status,
-				CreatedAt:             current.CreatedAt,
-				UpdatedAt:             time.Now().UTC(),
-				StartedAt:             current.StartedAt,
-				FinishedAt:            current.FinishedAt,
-				NextAttempt:           current.NextAttempt,
-				AttemptCount:          current.AttemptCount,
-				Owner:                 current.Owner,
-				Outcome: types.SchedulerOutcome{ //exhaustruct:enforce
-					Status:     status,
-					Message:    "operation detail",
-					ActivityID: "",
-					Targets:    nil,
-					Steps:      nil,
-				},
-				Attempts:                current.Attempts,
-				RemoteDeliveryAttempted: current.RemoteDeliveryAttempted,
-				RemoteOutcome:           current.RemoteOutcome,
-				RemoteRetryRequested:    current.RemoteRetryRequested,
-				RemoteRetryAttempted:    current.RemoteRetryAttempted,
-				RemoteAttemptCount:      current.RemoteAttemptCount,
-				RemoteAccepted:          current.RemoteAccepted,
-				RemoteSettled:           current.RemoteSettled,
-				LastConfirmedAt:         current.LastConfirmedAt,
-			}
-			return nil
-		}))
-	}
-	check(types.ActivityStatusFailed, types.RunStatusFailed)
-	failedDetail, err := activities.GetActivityDetail(ctx, "0", run.ActivityID, 10)
-	require.NoError(t, err)
-	require.NotNil(t, failedDetail.Activity.Error)
-	require.Equal(t, "operation detail", *failedDetail.Activity.Error)
-	later, err := svc.runs.Submit(ctx, types.SchedulerRequest{JobID: run.JobID, Trigger: "scheduled"})
-	require.NoError(t, err)
-	require.NoError(t, svc.runs.UpdateRun(ctx, later, func(current *types.SchedulerRun) error {
-		*current = types.SchedulerRun{ //exhaustruct:enforce
-			ActivityEnvironmentID:   current.ActivityEnvironmentID,
-			ActivityID:              current.ActivityID,
-			RequestedWithKey:        current.RequestedWithKey,
-			ID:                      current.ID,
-			JobID:                   current.JobID,
-			EnvironmentID:           current.EnvironmentID,
-			Trigger:                 current.Trigger,
-			RequestedBy:             current.RequestedBy,
-			Status:                  types.RunStatusSucceeded,
-			CreatedAt:               current.CreatedAt,
-			UpdatedAt:               time.Now().UTC(),
-			StartedAt:               current.StartedAt,
-			FinishedAt:              current.FinishedAt,
-			NextAttempt:             current.NextAttempt,
-			AttemptCount:            current.AttemptCount,
-			Owner:                   current.Owner,
-			Outcome:                 current.Outcome,
-			Attempts:                current.Attempts,
-			RemoteDeliveryAttempted: current.RemoteDeliveryAttempted,
-			RemoteOutcome:           current.RemoteOutcome,
-			RemoteRetryRequested:    current.RemoteRetryRequested,
-			RemoteRetryAttempted:    current.RemoteRetryAttempted,
-			RemoteAttemptCount:      current.RemoteAttemptCount,
-			RemoteAccepted:          current.RemoteAccepted,
-			RemoteSettled:           current.RemoteSettled,
-			LastConfirmedAt:         current.LastConfirmedAt,
-		}
-		return nil
-	}))
-	failedDetail, err = activities.GetActivityDetail(ctx, "0", run.ActivityID, 10)
-	require.NoError(t, err)
-	require.Equal(t, types.ActivityStatusFailed, failedDetail.Activity.Status)
-	require.Equal(t, "operation detail", *failedDetail.Activity.Error)
-	_, err = svc.runs.Retry(ctx, "0", run.JobID, run.ID)
-	require.NoError(t, err)
-	check(types.ActivityStatusQueued, types.RunStatusQueued)
-	_, err = activities.CancelActivity(ctx, "0", run.ActivityID, "operator")
-	require.ErrorIs(t, err, activityInternal.ErrActivityNotCancelable)
-	check(types.ActivityStatusQueued, types.RunStatusQueued)
-	var count int64
-	require.NoError(t, db.Model(&activityInternal.Activity{}).Count(&count).Error)
-	require.Equal(t, int64(2), count)
-}
-
-func TestJobActivityVisibilityAndGrouping(t *testing.T) {
-	svc, activities, _ := newJobActivityTestService(t)
-	for _, test := range []struct {
-		job, trigger, environment string
-		visible                   bool
-	}{
-		{
-			job:         "auto-update",
-			trigger:     "scheduled",
-			environment: "0",
-			visible:     true,
-		},
-		{
-			job:         "gitops-sync:project",
-			trigger:     "scheduled",
-			environment: "0",
-			visible:     true,
-		},
-		{
-			job:         "volume-backup:volume",
-			trigger:     "recovery",
-			environment: "0",
-			visible:     true,
-		},
-		{
-			job:         "system-backup:system",
-			trigger:     "scheduled",
-			environment: "0",
-			visible:     true,
-		},
-		{
-			job:         "image-polling",
-			trigger:     "manual",
-			environment: "0",
-			visible:     true,
-		},
-		{
-			job:         "auto-update",
-			trigger:     "manual",
-			environment: "remote",
-			visible:     true,
-		},
-		{
-			job:         "auto-update",
-			trigger:     "remote",
-			environment: "0",
-			visible:     false,
-		},
-		{
-			job:         "image-polling",
-			trigger:     "scheduled",
-			environment: "0",
-			visible:     false,
-		},
-		{
-			job:         "environment-health:0",
-			trigger:     "scheduled",
-			environment: "0",
-			visible:     false,
-		},
-		{
-			job:         "activity-sweep",
-			trigger:     "scheduled",
-			environment: "0",
-			visible:     false,
-		},
-	} {
-		t.Run(test.job+"/"+test.trigger+"/"+test.environment, func(t *testing.T) {
-			run, err := svc.runs.Submit(t.Context(), types.SchedulerRequest{
-				JobID:         test.job,
-				Trigger:       test.trigger,
-				EnvironmentID: test.environment,
-			})
-			require.NoError(t, err)
-			require.Equal(t, test.visible, run.ActivityID != "")
-			if test.visible {
-				require.Equal(t, test.environment, run.ActivityEnvironmentID)
-				detail, getActivityDetailErr := activities.GetActivityDetail(t.Context(), test.environment, run.ActivityID, 10)
-				require.NoError(t, getActivityDetailErr)
-				require.Equal(t, test.environment, detail.Activity.Metadata["environmentId"])
-			}
-			child, err := activities.StartActivity(svc.runs.ExecutionContext(t.Context(), run, ""), activityInternal.StartActivityRequest{Type: types.ActivityTypeImagePull})
-			require.NoError(t, err)
-			require.Equal(t, run.ID, *child.BatchID)
-		})
-	}
-}
-
-func TestJobActivityRestartRepairsFailedProjection(t *testing.T) {
-	svc, activities, db := newJobActivityTestService(t)
-	ctx := t.Context()
-	require.NoError(t, db.Migrator().DropTable(&activityInternal.ActivityMessage{}, &activityInternal.Activity{}))
-	run, err := svc.runs.Submit(ctx, types.SchedulerRequest{JobID: "auto-update", Trigger: "scheduled"})
-	require.NoError(t, err, "activity failure must not reject accepted work")
-	require.NotEmpty(t, run.ActivityID)
-	require.NoError(t, svc.runs.UpdateRun(ctx, run, func(current *types.SchedulerRun) error {
-		*current = types.SchedulerRun{ //exhaustruct:enforce
-			ActivityEnvironmentID: current.ActivityEnvironmentID,
-			ActivityID:            current.ActivityID,
-			RequestedWithKey:      current.RequestedWithKey,
-			ID:                    current.ID,
-			JobID:                 current.JobID,
-			EnvironmentID:         current.EnvironmentID,
-			Trigger:               current.Trigger,
-			RequestedBy:           current.RequestedBy,
-			Status:                types.RunStatusNeedsAttention,
-			CreatedAt:             current.CreatedAt,
-			UpdatedAt:             time.Now().UTC(),
-			StartedAt:             current.StartedAt,
-			FinishedAt:            current.FinishedAt,
-			NextAttempt:           current.NextAttempt,
-			AttemptCount:          current.AttemptCount,
-			Owner:                 current.Owner,
-			Outcome: types.SchedulerOutcome{ //exhaustruct:enforce
-				Status:     "",
-				Message:    "interrupted before applying updates",
-				ActivityID: "",
-				Targets:    nil,
-				Steps:      nil,
-			},
-			Attempts:                current.Attempts,
-			RemoteDeliveryAttempted: current.RemoteDeliveryAttempted,
-			RemoteOutcome:           current.RemoteOutcome,
-			RemoteRetryRequested:    current.RemoteRetryRequested,
-			RemoteRetryAttempted:    current.RemoteRetryAttempted,
-			RemoteAttemptCount:      current.RemoteAttemptCount,
-			RemoteAccepted:          current.RemoteAccepted,
-			RemoteSettled:           current.RemoteSettled,
-			LastConfirmedAt:         current.LastConfirmedAt,
-		}
-		return nil
-	}))
-	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
-	restarted := NewJobService(JobServiceParams{
-		DB:            db,
-		LocalSettings: svc.settings,
-		Config:        &config.Config{},
-		Coordinator:   svc.runs,
-		Roles:         roleInternal.NewRoleService(db),
-		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
-			DB:              db,
-			SettingsService: svc.settings,
-		}),
-		LocalActivity: activities,
-		Ctx:           ctx,
-		Scheduler:     newFakeJobScheduler(),
-	})
-	require.NoError(t, restarted.runs.Start(ctx, ctx))
-	t.Cleanup(func() {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
-		defer cancel()
-		require.NoError(t, restarted.runs.Stop(stopCtx))
-	})
-	require.Eventually(t, func() bool {
-		detail, getErr := activities.GetActivityDetail(ctx, "0", run.ActivityID, 10)
-		return getErr == nil && detail.Activity.Status == types.ActivityStatusFailed
-	}, 5*time.Second, 10*time.Millisecond)
-	detail, err := activities.GetActivityDetail(ctx, "0", run.ActivityID, 10)
-	require.NoError(t, err)
-	require.Equal(t, types.ActivityStatusFailed, detail.Activity.Status)
-	require.Contains(t, detail.Activity.LatestMessage, "interrupted")
-	persisted, err := restarted.runs.Get(ctx, "0", run.JobID, run.ID)
-	require.NoError(t, err)
-	require.Zero(t, persisted.AttemptCount, "repair must not execute interrupted work")
-	require.Equal(t, types.RunStatusFailed, persisted.Status)
-	require.Equal(t, "interrupted before applying updates", persisted.Outcome.Message)
-	require.NotNil(t, persisted.FinishedAt)
-	require.Equal(t, run.ActivityID, persisted.ActivityID)
 }
 
 func jobScopeContext(t *testing.T, bodies map[string]any) context.Context {

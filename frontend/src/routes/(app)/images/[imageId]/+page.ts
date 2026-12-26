@@ -18,7 +18,8 @@ type ImageDetailData = {
 };
 
 export const load: PageLoad = async ({ params, parent, url }): Promise<ImageDetailData> => {
-	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
+	const { queryClient } = await parent();
+	const envId = resolveDetailEnvironmentId(url);
 
 	const imageLoad = await tryCatch(
 		Promise.all([
@@ -31,11 +32,11 @@ export const load: PageLoad = async ({ params, parent, url }): Promise<ImageDeta
 		if (extractApiErrorStatus(imageLoad.error) === 404) {
 			throw imageLoad.error;
 		}
-		throw error(500, imageLoad.error.message || m.failed_to_load_image_details());
+		error(500, imageLoad.error.message || m.failed_to_load_image_details());
 	}
 
 	const [image] = imageLoad.data;
-	if (!image) throw error(404, 'Image not found');
+	if (!image) error(404, 'Image not found');
 
 	return { envId, imageId: params.imageId, image };
 };

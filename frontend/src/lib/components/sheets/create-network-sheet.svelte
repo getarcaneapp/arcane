@@ -26,7 +26,10 @@
 
 	let { open = $bindable(false), onSubmit, isLoading }: CreateNetworkFormProps = $props();
 
-	let pickedEnvironmentId = $state('');
+	let pickedEnvironmentId = $derived.by(() => {
+		void open;
+		return '';
+	});
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'networks:create'));
 
 	const drivers = [
@@ -37,39 +40,69 @@
 		{ value: 'none', label: m.none() }
 	];
 
-	const formSchema = z.object({
-		networkName: z.string().min(1, m.network_name_required()),
-		networkDriver: z.string().min(1, m.common_driver_required()),
-		internal: z.boolean().default(false),
-		networkLabels: z.string().optional().default(''),
-		driverOptions: z.string().optional().default(''),
-		enableIpam: z.boolean().default(false),
-		subnet: z.string().optional().default(''),
-		ipRange: z.string().optional().default(''),
-		gateway: z.string().optional().default('')
+	const optionalCidr = z.union([z.literal(''), z.cidrv4(), z.cidrv6()]);
+	const optionalIp = z.union([z.literal(''), z.ipv4(), z.ipv6()]);
+
+	const formSchema = z
+		.object({
+			networkName: z.string().trim().min(1, m.network_name_required()),
+			networkDriver: z.string().min(1, m.common_driver_required()),
+			internal: z.boolean(),
+			networkLabels: z.string(),
+			driverOptions: z.string(),
+			enableIpam: z.boolean(),
+			subnet: z.string().trim(),
+			ipRange: z.string().trim(),
+			gateway: z.string().trim()
+		})
+		.superRefine((values, ctx) => {
+			if (!values.enableIpam) return;
+			for (const field of ['subnet', 'ipRange'] as const) {
+				if (optionalCidr.safeParse(values[field]).success) continue;
+				ctx.addIssue({ code: 'custom', path: [field], message: m.invalid_cidr() });
+			}
+			if (!optionalIp.safeParse(values.gateway).success) {
+				ctx.addIssue({ code: 'custom', path: ['gateway'], message: m.invalid_ip_address() });
+			}
+		});
+
+	const form = $derived.by(() => {
+		void open;
+		return createForm(formSchema, {
+			networkName: '',
+			networkDriver: 'bridge',
+			internal: false,
+			networkLabels: '',
+			driverOptions: '',
+			enableIpam: false,
+			subnet: '',
+			ipRange: '',
+			gateway: ''
+		});
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
-		networkName: '',
-		networkDriver: 'bridge',
-		internal: false,
-		networkLabels: '',
-		driverOptions: '',
-		enableIpam: false,
-		subnet: '',
-		ipRange: '',
-		gateway: ''
+	let openSection = $derived.by(() => {
+		void open;
+		return '';
 	});
 
-	let labels = $state<KeyValueRow[]>([{ key: '', value: '' }]);
+	let labels = $derived.by(() => {
+		void open;
+		const rows = $state<KeyValueRow[]>([{ key: '', value: '' }]);
+		return rows;
+	});
 
 	function handleSubmit() {
 		const data = form.validate();
-		if (!data) return;
+		if (!data) {
+			const { subnet, ipRange, gateway } = form.inputs;
+			if (subnet.error || ipRange.error || gateway.error) openSection = 'ipam';
+			return;
+		}
 
-		const finalLabels = { ...parseKeyValuePairs(data.networkLabels || ''), ...keyValueRowsToRecord(labels) };
+		const finalLabels = { ...parseKeyValuePairs(data.networkLabels), ...keyValueRowsToRecord(labels) };
 
-		const driverOptions = parseKeyValuePairs(data.driverOptions || '');
+		const driverOptions = parseKeyValuePairs(data.driverOptions);
 
 		const options: NetworkCreateOptions = {
 			driver: data.networkDriver,
@@ -78,18 +111,12 @@
 			options: Object.keys(driverOptions).length > 0 ? driverOptions : undefined
 		};
 
-		if (data.enableIpam && (data.subnet?.trim() || data.ipRange?.trim() || data.gateway?.trim())) {
+		if (data.enableIpam) {
 			const ipamConfig: NetworkIPAMConfig = {};
 
-			if (data.subnet?.trim()) {
-				ipamConfig.subnet = data.subnet.trim();
-			}
-			if (data.ipRange?.trim()) {
-				ipamConfig.ipRange = data.ipRange.trim();
-			}
-			if (data.gateway?.trim()) {
-				ipamConfig.gateway = data.gateway.trim();
-			}
+			if (data.subnet) ipamConfig.subnet = data.subnet;
+			if (data.ipRange) ipamConfig.ipRange = data.ipRange;
+			if (data.gateway) ipamConfig.gateway = data.gateway;
 
 			if (Object.keys(ipamConfig).length > 0) {
 				options.ipam = {
@@ -99,22 +126,12 @@
 			}
 		}
 
-		onSubmit(data.networkName.trim(), options, environmentId);
-	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			pickedEnvironmentId = '';
-			form.reset();
-			labels = [{ key: '', value: '' }];
-		}
+		onSubmit(data.networkName, options, environmentId);
 	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={m.create_network_title()}
 	description={m.create_network_description()}
@@ -149,6 +166,7 @@
 			description={m.network_driver_description()}
 			options={drivers}
 			placeholder={m.select_a_driver_placeholder()}
+			error={form.inputs.networkDriver.error}
 		/>
 
 		<div class="space-y-4">
@@ -160,7 +178,7 @@
 			</div>
 		</div>
 
-		<Accordion.Root type="single" class="w-full">
+		<Accordion.Root type="single" bind:value={openSection} class="w-full">
 			<Accordion.Item value="labels">
 				<Accordion.Trigger>{m.common_labels()}</Accordion.Trigger>
 				<Accordion.Content>
@@ -285,7 +303,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			submitDisabled={isLoading}
 			submitLoading={isLoading}

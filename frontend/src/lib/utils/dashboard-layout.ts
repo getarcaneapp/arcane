@@ -38,11 +38,38 @@ export type DashboardWidgetInput = DashboardWidgetLayout & { type: DashboardWidg
 export type DashboardWidget = DashboardWidgetInput & { id: string };
 
 export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidgetDefinition> = {
-	healthy: { label: m.online_environments, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
-	attentionCount: { label: m.attention_count, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
+	healthy: {
+		label: m.online_environments,
+		minW: 2,
+		minH: 2,
+		maxH: 4,
+		multi: false,
+		defaultW: 3,
+		defaultH: 2,
+		summary: true
+	},
+	attentionCount: {
+		label: m.attention_count,
+		minW: 2,
+		minH: 2,
+		maxH: 4,
+		multi: false,
+		defaultW: 3,
+		defaultH: 2,
+		summary: true
+	},
 	updates: { label: m.updates, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
 	risk: { label: m.risk_score, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
-	reclaimableTotal: { label: m.reclaimable, minW: 2, minH: 2, maxH: 4, multi: false, defaultW: 3, defaultH: 2, summary: true },
+	reclaimableTotal: {
+		label: m.reclaimable,
+		minW: 2,
+		minH: 2,
+		maxH: 4,
+		multi: false,
+		defaultW: 3,
+		defaultH: 2,
+		summary: true
+	},
 	environments: { label: m.environments_title, minW: 6, minH: 4, maxH: 12, multi: false, defaultW: 12, defaultH: 6 },
 	attention: { label: m.needs_attention, minW: 4, minH: 3, maxH: 12, multi: false, defaultW: 8, defaultH: 5 },
 	activity: { label: m.recent_activity, minW: 4, minH: 4, maxH: 12, multi: false, defaultW: 8, defaultH: 4 },
@@ -81,8 +108,8 @@ export function resolveEnvironmentsBoardView(
 
 function readPersistedEnvironmentsLayout(environmentCount: number): EnvironmentsLayoutOptions {
 	const pref: EnvironmentsBoardViewPref = userStore.current?.preferences?.dashboardEnvironmentsView ?? 'table';
-	const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-	const hasTwoCardColumns = typeof window !== 'undefined' && window.matchMedia('(width >= 80rem)').matches;
+	const isMobile = window.matchMedia('(max-width: 767px)').matches;
+	const hasTwoCardColumns = window.matchMedia('(width >= 80rem)').matches;
 	return {
 		view: resolveEnvironmentsBoardView(pref, environmentCount, isMobile),
 		cardColumns: hasTwoCardColumns ? 2 : 1
@@ -98,7 +125,10 @@ function defaultEnvironmentsHeight(environmentCount: number, options?: Environme
 	return Math.min(Math.max(environmentCount + 2, 4), 10);
 }
 
-function defaultDashboardLayout(environmentCount: number, environmentsLayout?: EnvironmentsLayoutOptions): DashboardWidget[] {
+function defaultDashboardLayout(
+	environmentCount: number,
+	environmentsLayout?: EnvironmentsLayoutOptions
+): DashboardWidget[] {
 	const environmentsHeight = defaultEnvironmentsHeight(environmentCount, environmentsLayout);
 	const below = 2 + environmentsHeight;
 	return [
@@ -142,7 +172,9 @@ function clampWidget<T extends DashboardWidgetInput>(widget: T, environmentsView
 function settleLayout(layout: DashboardWidget[], pinnedId?: string): DashboardWidget[] {
 	const pinned = layout.find((widget) => widget.id === pinnedId && !widget.hidden);
 	const placed: DashboardWidget[] = pinned ? [pinned] : [];
-	for (const widget of layout.filter((entry) => !entry.hidden && entry !== pinned).toSorted((a, b) => a.y - b.y || a.x - b.x)) {
+	for (const widget of layout
+		.filter((entry) => !entry.hidden && entry !== pinned)
+		.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
 		let y = widget.y;
 		let blockers = placed.filter((other) => overlaps({ ...widget, y }, other));
 		while (blockers.length > 0) {
@@ -185,7 +217,10 @@ export function showWidget(layout: DashboardWidget[], id: string): DashboardWidg
 	return layout.map((entry) => (entry.id === id ? { ...entry, ...spot, hidden: false } : entry));
 }
 
-export function addDashboardWidget(layout: DashboardWidgetLayout[], instance: DashboardWidgetInput): DashboardWidgetLayout[] {
+export function addDashboardWidget(
+	layout: DashboardWidgetLayout[],
+	instance: DashboardWidgetInput
+): DashboardWidgetLayout[] {
 	if (
 		layout.length >= MAX_DASHBOARD_WIDGETS ||
 		(!DASHBOARD_WIDGET_TYPES[instance.type].multi && layout.some((widget) => widget.type === instance.type))
@@ -238,7 +273,8 @@ export function resolveDashboardLayout(
 		.filter((widget) => !base.some((other) => other.id === widget.id))
 		.slice(0, Math.max(MAX_DASHBOARD_WIDGETS - base.length, 0))
 		.reduce(
-			(layout, widget) => (widget.hidden ? [...layout, widget] : showWidget([...layout, { ...widget, hidden: true }], widget.id)),
+			(layout, widget) =>
+				widget.hidden ? [...layout, widget] : showWidget([...layout, { ...widget, hidden: true }], widget.id),
 			base
 		);
 }

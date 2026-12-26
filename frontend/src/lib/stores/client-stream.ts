@@ -1,6 +1,6 @@
 import { invalidate } from '$app/navigation';
-import type { QueryClient } from '@tanstack/svelte-query';
 
+import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { STREAM_CHANNEL_EVENTS, streamService } from '#lib/services/stream-service.js';
 import { createSSEStream } from '#lib/stores/sse-stream.svelte.js';
@@ -38,7 +38,15 @@ const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 	system: ['system', ...CONTAINER_DOMAINS, ...IMAGE_DOMAINS, ...VOLUME_DOMAINS, ...NETWORK_DOMAINS, 'build-workspace'],
 	user: ['users', 'roles'],
 	federated: ['federated-credentials'],
-	environment: ['environments', 'environment', 'environment-settings', 'settings', 'environment-jobs', 'job-runs', 'job-run'],
+	environment: [
+		'environments',
+		'environment',
+		'environment-settings',
+		'settings',
+		'environment-jobs',
+		'job-runs',
+		'job-run'
+	],
 	webhook: ['webhooks'],
 	lifecycle: ['system', 'environments', 'environment'],
 	podman: ['podman', 'podman-pods', 'podman-quadlets', 'podman-secrets', ...CONTAINER_DOMAINS],
@@ -75,7 +83,6 @@ function kindDomains(kind: string): readonly string[] {
 }
 
 function createChangeInvalidator() {
-	let queryClient: QueryClient | undefined;
 	const revisions = new Map<string, EnvironmentChanges>();
 	let seeded = false;
 	const pending = new Map<string, number>();
@@ -112,7 +119,7 @@ function createChangeInvalidator() {
 				if (MANAGER_GLOBAL_DOMAINS.has(domain)) dueGlobal.add(domain);
 			}
 		}
-		if (queryClient && due.size > 0) {
+		if (due.size > 0) {
 			const scopes = new Map<string, string[]>();
 			void queryClient.invalidateQueries({
 				refetchType: 'active',
@@ -174,9 +181,6 @@ function createChangeInvalidator() {
 	}
 
 	return {
-		connect(client: QueryClient) {
-			queryClient = client;
-		},
 		apply,
 		reset,
 		invalidateEnvironment(environmentId: string) {
@@ -203,7 +207,8 @@ function createClientStream() {
 			}
 		},
 		onEvent: (envelope) => {
-			const payload = envelope.activity ?? envelope.environment ?? envelope.eventLog ?? envelope.version ?? envelope.upgrade;
+			const payload =
+				envelope.activity ?? envelope.environment ?? envelope.eventLog ?? envelope.version ?? envelope.upgrade;
 			if (!envelope.channel || payload === undefined) {
 				return;
 			}
@@ -262,7 +267,6 @@ function createClientStream() {
 			return transport.hasActiveStream;
 		},
 		subscribe,
-		connect: (client: QueryClient) => changes.connect(client),
 		watchChanges(): () => void {
 			const unsubscribe = subscribe(STREAM_CHANNEL_EVENTS, {
 				onEvent: (payload) => {

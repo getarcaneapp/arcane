@@ -1,21 +1,21 @@
 {
 	"name": "arcane-frontend",
+	"version": "3.5.0",
 	"private": true,
-	"version": "3.4.2",
 	"type": "module",
 	"imports": {
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vp dev --port 3000 --host",
 		"build": "vp build",
-		"preview": "vp preview --port 3000",
 		"check": "svelte-kit sync && svelte-check --tsgo --incremental --tsconfig ./tsconfig.json",
+		"dev": "vp dev --port 3000 --host",
+		"fallow": "fallow",
 		"format": "vp fmt ./src",
 		"format:check": "vp fmt --check ./src",
-		"fallow": "fallow",
 		"lint": "vp lint src/ && oxvelte lint src/ && eslint 'src/**/*.svelte'",
-		"lint:fix": "vp lint --fix src/ && oxvelte lint --fix src/ && eslint --fix 'src/**/*.svelte'"
+		"lint:fix": "vp lint --fix src/ && oxvelte lint --fix src/ && eslint --fix 'src/**/*.svelte'",
+		"preview": "vp preview --port 3000"
 	},
 	"dependencies": {
 		"@codemirror/autocomplete": "^6.20.4",
@@ -69,7 +69,7 @@
 		"svelte-easy-crop": "^5.0.1",
 		"svelte-sonner": "^1.2.3",
 		"tailwind-merge": "^3.7.3",
-		"tailwind-variants": "^4.1.0",
+		"tailwind-variants": "^4.2.0",
 		"temporal-polyfill": "^1.0.9",
 		"vaul-svelte": "1.0.0-next.7",
 		"web-vitals": "^6.2.3",
@@ -88,7 +88,7 @@
 		"@types/node": "^26.6.12",
 		"@typescript-eslint/parser": "^8.77.0",
 		"eslint": "^10.17.0",
-		"fallow": "^3.59.1",
+		"fallow": "^4.0.1",
 		"isomorphic-dompurify": "^4.10.0",
 		"shadcn-svelte": "^1.8.2",
 		"shiki": "^4.8.2",

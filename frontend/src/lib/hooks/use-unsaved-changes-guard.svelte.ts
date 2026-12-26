@@ -108,6 +108,7 @@ export function guardUnsavedNavigation(navigation: BeforeNavigate): boolean {
 		confirm: {
 			label: m.leave_without_saving(),
 			destructive: true,
+			button: 'confirm',
 			action: () => proceedToTarget(targetUrl, willUnload, popDelta)
 		}
 	});

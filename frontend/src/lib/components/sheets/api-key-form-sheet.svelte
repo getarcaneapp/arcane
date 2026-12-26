@@ -59,16 +59,16 @@
 	// Personal keys carry no grants; they inherit the owner's role permissions.
 	const hidePermissions = $derived(mode === 'personal' || apiKeyToEdit?.kind === 'personal');
 
-	function permissionsSchema() {
-		if (untrack(() => hidePermissions)) return z.array(z.string()).default([]);
-		return z.array(z.string()).min(1, m.pick_at_least_one_permission());
-	}
-
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
-		description: z.string().optional(),
+		name: z
+			.string()
+			.trim()
+			.min(1, m.common_field_required({ field: m.common_name() })),
+		description: z.string().trim(),
 		expiresAt: z.instanceof(Temporal.PlainDate).optional(),
-		permissions: permissionsSchema()
+		permissions: z
+			.array(z.string())
+			.refine((permissions) => hidePermissions || permissions.length > 0, m.pick_at_least_one_permission())
 	});
 
 	function formValues() {
@@ -87,7 +87,10 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = $derived.by(() => {
+		void open;
+		return createForm(formSchema, untrack(formValues));
+	});
 
 	function handleSubmit() {
 		if (isReadOnlyApiKey) return;
@@ -129,18 +132,10 @@
 			)
 		});
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (!newOpenState) {
-			form.reset(formValues());
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
 	title={sheetTitle}
 	description={sheetDescription}
@@ -192,7 +187,6 @@
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			showSubmit={!isReadOnlyApiKey}
 			editing={isEditMode}

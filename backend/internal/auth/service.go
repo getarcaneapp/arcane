@@ -174,7 +174,7 @@ func (s *AuthService) GetSessionBootstrap(ctx context.Context, userID string, ps
 	group.Go(func() error {
 		versionCtx, cancel := context.WithTimeout(groupCtx, sessionBootstrapVersionTimeout)
 		defer cancel()
-		versionInfo = s.versionService.GetAppVersionInfo(versionCtx)
+		versionInfo = s.versionService.GetAppVersionInfo(versionCtx, false)
 		return nil
 	})
 	group.Go(func() error {

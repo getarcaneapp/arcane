@@ -3,7 +3,7 @@ import { toast } from 'svelte-sonner';
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
-import { extractApiErrorStatus } from '#lib/utils/api.js';
+import { extractApiErrorMessage, extractApiErrorStatus } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export function confirmCancelActivity(activityId: string) {
@@ -13,6 +13,7 @@ export function confirmCancelActivity(activityId: string) {
 		confirm: {
 			label: m.activity_cancel_confirm(),
 			destructive: true,
+			button: 'stop',
 			action: async () => {
 				const cancelled = await tryCatch(activityStore.cancelActivity(activityId));
 				if (cancelled.error === null) {
@@ -25,7 +26,7 @@ export function confirmCancelActivity(activityId: string) {
 					return;
 				}
 				console.error('Failed to cancel activity:', cancelled.error);
-				toast.error(m.activity_cancel_failed());
+				toast.error(m.activity_cancel_failed(), { description: extractApiErrorMessage(cancelled.error) });
 			}
 		}
 	});

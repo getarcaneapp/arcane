@@ -154,6 +154,10 @@ export function dashboardDiskUsageQuery(environments: EnvironmentRef[]) {
 	return queryOptions({
 		queryKey: queryKeys.dashboard.summary('system', environmentScope(environments), 'disk-usage'),
 		queryFn: () =>
-			sumAcrossEnvironments(environments, (scope, config) => systemService.getDiskUsage(scope, config), EMPTY_DISK_USAGE)
+			sumAcrossEnvironments(
+				environments,
+				(scope, config) => systemService.getDiskUsage(scope, config),
+				EMPTY_DISK_USAGE
+			)
 	});
 }

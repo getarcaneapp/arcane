@@ -85,7 +85,9 @@
 			<img src={logoUrl} alt="Arcane" class={branding.development ? 'size-10' : 'size-7 object-contain'} />
 			<div class="flex flex-col gap-0.5">
 				<span class="text-xl leading-none">{m.version_info_title()}</span>
-				<span class="text-sm font-normal text-muted-foreground">{displayInfo.displayVersion || displayInfo.currentVersion}</span>
+				<span class="text-sm font-normal text-muted-foreground">
+					{displayInfo.displayVersion || displayInfo.currentVersion}
+				</span>
 			</div>
 		</div>
 	{/snippet}
@@ -157,10 +159,7 @@
 {#snippet infoRow(label: string, value: string | undefined | null, mono: boolean = true)}
 	<div class="flex flex-col items-start gap-1 border-b border-border/50 py-3 last:border-0">
 		<span class="text-sm font-medium text-foreground">{label}</span>
-		<span
-			class="text-sm break-all {mono ? 'font-mono text-xs text-muted-foreground' : 'text-muted-foreground'}"
-			title={value ?? ''}
-		>
+		<span class={['break-all text-muted-foreground', mono ? 'font-mono text-xs' : 'text-sm']} title={value ?? ''}>
 			{value || '-'}
 		</span>
 	</div>

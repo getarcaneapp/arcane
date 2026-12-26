@@ -5,7 +5,6 @@
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import { SvelteQueryDevtools } from '@tanstack/svelte-query-devtools';
 	import { ModeWatcher } from 'mode-watcher';
-	import { onMount } from 'svelte';
 
 	import ButtonTooltip from '#lib/components/arcane-button/button-tooltip.svelte';
 	import ConfirmDialog from '#lib/components/confirm-dialog/confirm-dialog.svelte';
@@ -26,6 +25,7 @@
 	import { isAuthPagePath } from '#lib/services/api-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import { environmentName } from '#lib/utils/environments.js';
 	import { finishNavigation, setTelemetry, startPageView } from '#lib/utils/telemetry.js';
 
@@ -34,12 +34,6 @@
 	import './layout.css';
 
 	let { data, children }: LayoutProps = $props();
-
-	onMount(() => {
-		if (!dev && 'serviceWorker' in navigator) {
-			navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
-		}
-	});
 
 	$effect(() => {
 		void setTelemetry(
@@ -65,6 +59,7 @@
 
 	afterNavigate((navigation) => {
 		clearNavigationBypass();
+		versionStore.trackLoadedBuild(data.versionInformation);
 		finishNavigation(navigation.to?.route.id, navigation.type);
 	});
 
@@ -86,7 +81,7 @@
 
 	const isAuthPage = $derived(isAuthPagePath(page.url.pathname));
 
-	const showPasswordChangeDialog = $derived(settingsStore.passwordChangePending.current && !isAuthPage);
+	const showPasswordChangeDialog = $derived(data.passwordChangePending && !isAuthPage);
 
 	const resourceName = $derived.by((): string | undefined => {
 		switch (page.route.id) {
@@ -100,12 +95,28 @@
 				return page.data['network']?.name;
 			case '/(app)/images/[imageId]':
 				return page.data['image']?.repo;
+			case '/(app)/podman/pods/[id]':
+				return page.data['pod']?.name;
+			case '/(app)/podman/quadlets/[name]':
+				return page.data['quadlet']?.name;
+			case '/(app)/swarm/services/[serviceId]':
+				return page.data['service']?.spec?.Name;
+			case '/(app)/swarm/stacks/[name]':
+				return page.data['stackName'];
+			case '/(app)/agents/[id]':
+				return page.data['environment']?.name;
+			case '/(app)/images/registries/[id]':
+				return page.data['registry'] && (page.data['registry'].url || 'docker.io');
+			case '/(app)/projects/templates/[id]':
+				return page.data['templateData']?.template.name;
 			default:
 				return undefined;
 		}
 	});
 
-	const titleEnvironmentName = $derived(typeof page.data['envId'] === 'string' ? environmentName(page.data['envId']) : undefined);
+	const titleEnvironmentName = $derived(
+		typeof page.data['envId'] === 'string' ? environmentName(page.data['envId']) : undefined
+	);
 
 	// Root layout owns the document title; nested <title> tags are never restored on unmount.
 	const pageTitle = $derived(
@@ -136,7 +147,11 @@
 				<Error message={m.error_occurred()} showButton={true} />
 			{:else}
 				{#if showPasswordChangeDialog}
-					{#await import('#lib/components/dialogs/first-login-password-dialog.svelte') then { default: FirstLoginPasswordDialog }}
+					{#await
+						import('#lib/components/dialogs/first-login-password-dialog.svelte') then {
+							default: FirstLoginPasswordDialog
+						}
+					}
 						<FirstLoginPasswordDialog open={showPasswordChangeDialog} onSuccess={() => refreshAll()} />
 					{/await}
 				{:else}

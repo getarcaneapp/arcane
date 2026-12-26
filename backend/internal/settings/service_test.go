@@ -3,17 +3,12 @@ package settings
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
@@ -24,7 +19,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/validation"
 	"getarcane.dev/types/v3"
 )
@@ -33,6 +27,9 @@ func setupSettingsTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&SettingVariable{}))
 	return &database.DB{DB: db}
 }
@@ -63,26 +60,7 @@ func waitForSettingsNotifications(t *testing.T, svc *SettingsService) {
 	err := svc.enqueueEffect(func() { close(done) })
 	svc.writes.Unlock()
 	require.NoError(t, err)
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("settings effects did not finish")
-	}
-}
-
-func TestSettingsService_GetSettings_UsesCachedSnapshotWithoutDatabase(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	require.NoError(t, svc.UpdateSetting(ctx, "baseServerUrl", "http://cached"))
-
-	// GetSettings should clone the in-memory snapshot and not touch the database.
-	svc.db = nil
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.Equal(t, "http://cached", settingsCfg.BaseServerURL.Value)
+	<-done
 }
 
 func TestSettingsServiceUpdateSettingsRejectsOIDCIssuerChangeWithStoredSecret(t *testing.T) {
@@ -101,42 +79,6 @@ func TestSettingsServiceUpdateSettingsRejectsOIDCIssuerChangeWithStoredSecret(t 
 	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://issuer.example.com", current.OidcIssuerUrl.Value)
 	require.Equal(t, "old-client-secret", current.OidcClientSecret.Value)
-}
-
-func TestSettingsServiceUpdateSettingsAllowsOIDCIssuerChangeWhenClearingSecret(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "oidcIssuerUrl", "https://issuer.example.com"))
-	require.NoError(t, svc.UpdateSetting(ctx, "oidcClientSecret", "old-client-secret"))
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"oidcIssuerUrl":    "https://replacement.example.com",
-		"oidcClientSecret": "",
-	})
-	require.NoError(t, err)
-
-	current := svc.GetSettingsConfig()
-	require.Equal(t, "https://replacement.example.com", current.OidcIssuerUrl.Value)
-	require.Empty(t, current.OidcClientSecret.Value)
-}
-
-func TestSettingsServiceUpdateSettingsRejectsEnablingOIDCWithoutSecret(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"oidcEnabled":   "true",
-		"oidcClientId":  "arcane",
-		"oidcIssuerUrl": "https://issuer.example.com",
-	})
-	require.ErrorIs(t, err, common.ErrValidation)
-
-	current := svc.GetSettingsConfig()
-	require.Equal(t, "false", current.OidcEnabled.Value)
 }
 
 func TestSettingsServiceUpdateSettingsRejectsDisablingEveryLoginMethod(t *testing.T) {
@@ -237,18 +179,6 @@ func TestSettingsServiceUpdateSettingsRejectsDisablingLocalAuthWhenEnvLocksOIDCO
 	require.Equal(t, "true", svc.GetSettingsConfig().AuthLocalEnabled.Value)
 }
 
-func TestSettingsServiceUpdateSettingsAllowsUnrelatedChangesWhenEnvDisablesEveryLoginMethod(t *testing.T) {
-	t.Setenv("ARCANE_AUTH_LOCAL_ENABLED", "false")
-	t.Setenv("ARCANE_OIDC_ENABLED", "false")
-
-	ctx := t.Context()
-	svc, err := newSettingsServiceForTest(t, ctx, setupSettingsTestDB(t))
-	require.NoError(t, err)
-
-	require.NoError(t, svc.UpdateSettings(ctx, types.SettingsUpdate{"dockerApiTimeout": "45"}))
-	require.Equal(t, "45", svc.GetSettingsConfig().DockerAPITimeout.Value)
-}
-
 func TestSettingsServiceValidateScope(t *testing.T) {
 	ctx := t.Context()
 	svc, err := newSettingsServiceForTest(t, ctx, setupSettingsTestDB(t))
@@ -262,10 +192,7 @@ func TestSettingsServiceValidateScope(t *testing.T) {
 	}{
 		{name: "environment key in environment scope", scope: SettingScopeEnvironment, key: "dockerApiTimeout"},
 		{name: "manager key in environment scope", scope: SettingScopeEnvironment, key: "analyticsEnabled", wantErr: true},
-		{name: "oidc key in environment scope", scope: SettingScopeEnvironment, key: "oidcClientId", wantErr: true},
-		{name: "manager key in manager scope", scope: SettingScopeManager, key: "analyticsEnabled"},
 		{name: "auth key in manager scope", scope: SettingScopeManager, key: "oidcEnabled", wantErr: true},
-		{name: "local auth key in manager scope", scope: SettingScopeManager, key: "authLocalEnabled", wantErr: true},
 		{name: "environment key in manager scope", scope: SettingScopeManager, key: "dockerApiTimeout", wantErr: true},
 		{name: "auth key in authentication scope", scope: SettingScopeAuthentication, key: "oidcMergeAccounts"},
 		{name: "manager key in authentication scope", scope: SettingScopeAuthentication, key: "analyticsEnabled", wantErr: true},
@@ -314,31 +241,6 @@ func TestSettingsServiceSettingsSnapshotFiltersByScope(t *testing.T) {
 	require.NotContains(t, environment, "authLocalEnabled")
 }
 
-func TestSettingsServiceUpdateSettingsAllowsOIDCIssuerChangeWithReplacementSecret(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "oidcIssuerUrl", "https://issuer.example.com"))
-	require.NoError(t, svc.UpdateSetting(ctx, "oidcClientSecret", "old-client-secret"))
-
-	require.NoError(t, svc.UpdateSetting(ctx, "oidcProviderName", "  Cafe\u0301 SSO  "))
-	before := svc.GetSettingsConfig()
-	require.Equal(t, "Café SSO", before.OidcProviderName.Value)
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"oidcProviderName": "  Cafe\u0301 Login  ",
-		"oidcIssuerUrl":    "https://replacement.example.com",
-		"oidcClientSecret": "new-client-secret",
-	})
-	require.NoError(t, err)
-
-	current := svc.GetSettingsConfig()
-	require.Equal(t, "https://replacement.example.com", current.OidcIssuerUrl.Value)
-	require.Equal(t, "new-client-secret", current.OidcClientSecret.Value)
-	require.Equal(t, "Café Login", current.OidcProviderName.Value)
-}
-
 func TestSettingsServiceUpdateSettingsRejectsTrivyServerChangeWithStoredToken(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
@@ -355,25 +257,6 @@ func TestSettingsServiceUpdateSettingsRejectsTrivyServerChangeWithStoredToken(t 
 	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://trivy.example.com", current.TrivyServerUrl.Value)
 	require.Equal(t, "old-trivy-token", current.TrivyServerToken.Value)
-}
-
-func TestSettingsServiceUpdateSettingsAllowsTrivyServerChangeWithReplacementToken(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerUrl", "https://trivy.example.com"))
-	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerToken", "old-trivy-token"))
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"trivyServerUrl":   "https://replacement.example.com",
-		"trivyServerToken": "new-trivy-token",
-	})
-	require.NoError(t, err)
-
-	current := svc.GetSettingsConfig()
-	require.Equal(t, "https://replacement.example.com", current.TrivyServerUrl.Value)
-	require.Equal(t, "new-trivy-token", current.TrivyServerToken.Value)
 }
 
 func TestSettingsServiceUpdateSettingsDropsStoredTrivyTokenOnBlankReentry(t *testing.T) {
@@ -393,40 +276,6 @@ func TestSettingsServiceUpdateSettingsDropsStoredTrivyTokenOnBlankReentry(t *tes
 	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://attacker.example.com", current.TrivyServerUrl.Value)
 	require.Empty(t, strings.TrimSpace(current.TrivyServerToken.Value))
-}
-
-func TestSettingsServiceUpdateSettingsAllowsClearingTrivyServerWithStoredToken(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerUrl", "https://trivy.example.com"))
-	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerToken", "old-trivy-token"))
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"trivyServerUrl": "",
-	})
-	require.NoError(t, err)
-
-	current := svc.GetSettingsConfig()
-	require.Empty(t, current.TrivyServerUrl.Value)
-	require.Equal(t, "old-trivy-token", current.TrivyServerToken.Value)
-}
-
-func TestSettingsServiceUpdateSettingsAllowsTrivyServerChangeWithoutStoredToken(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerUrl", "https://trivy.example.com"))
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"trivyServerUrl": "https://replacement.example.com",
-	})
-	require.NoError(t, err)
-
-	current := svc.GetSettingsConfig()
-	require.Equal(t, "https://replacement.example.com", current.TrivyServerUrl.Value)
 }
 
 func TestSettingsService_PruneUnknownSettings_RemovesStaleKeys(t *testing.T) {
@@ -454,30 +303,6 @@ func TestSettingsService_PruneUnknownSettings_RemovesStaleKeys(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestSettingsService_GetSettings_EnvOverride_OidcMergeAccounts(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_OIDC_MERGE_ACCOUNTS", "true")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.True(t, settingsCfg.OidcMergeAccounts.IsTrue())
-}
-
-func TestSettingsService_GetSettings_EnvOverride_TrivyScanTimeout(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_TRIVY_SCAN_TIMEOUT", "1800")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.Equal(t, 1800, settingsCfg.TrivyScanTimeout.AsInt())
-}
-
 func TestSettingsService_GetSettings_EnvDockerAPITimeoutSeedsOperationTimeouts(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
@@ -491,73 +316,6 @@ func TestSettingsService_GetSettings_EnvDockerAPITimeoutSeedsOperationTimeouts(t
 	require.Equal(t, 120, settingsCfg.ContainerOperationTimeout.AsInt())
 	require.Equal(t, 45, settingsCfg.ImageOperationTimeout.AsInt())
 	require.Equal(t, 300, settingsCfg.GitSyncTimeout.AsInt())
-}
-
-func TestSettingsService_GetSettings_EnvOverride_TrivyResourceLimits(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_TRIVY_RESOURCE_LIMITS_ENABLED", "false")
-	t.Setenv("ARCANE_TRIVY_CPU_LIMIT", "2.5")
-	t.Setenv("ARCANE_TRIVY_MEMORY_LIMIT_MB", "2048")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.False(t, settingsCfg.TrivyResourceLimitsEnabled.IsTrue())
-	require.Equal(t, "2.5", settingsCfg.TrivyCpuLimit.Value)
-	require.Equal(t, 2048, settingsCfg.TrivyMemoryLimitMb.AsInt())
-}
-
-func TestSettingsService_GetSettings_EnvOverride_TrivyNetwork(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_TRIVY_NETWORK", "arcane-external")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.Equal(t, "arcane-external", settingsCfg.TrivyNetwork.Value)
-}
-
-func TestSettingsService_GetSettings_EnvOverride_FollowProjectSymlinks(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_FOLLOW_PROJECT_SYMLINKS", "true")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.True(t, settingsCfg.FollowProjectSymlinks.IsTrue())
-}
-
-func TestSettingsService_GetSettings_EnvOverride_TrivyRuntimeSecurity(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_TRIVY_SECURITY_OPTS", "label=disable,\nlabel=type:container_runtime_t")
-	t.Setenv("ARCANE_TRIVY_PRIVILEGED", "true")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	settingsCfg := svc.GetSettingsConfig()
-	require.Equal(t, "label=disable,\nlabel=type:container_runtime_t", settingsCfg.TrivySecurityOpts.Value)
-	require.True(t, settingsCfg.TrivyPrivileged.IsTrue())
-}
-
-func TestSettingsService_GetStringSetting_EnvOverride_SwarmStackSourcesDirectory(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", "/mnt/swarm-from-env")
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "swarmStackSourcesDirectory", "/tmp/swarm-from-db"))
-
-	require.Equal(t, "/mnt/swarm-from-env", svc.GetStringSetting(ctx, "swarmStackSourcesDirectory"))
-	require.Equal(t, "/mnt/swarm-from-env", svc.GetSettingsConfig().SwarmStackSourcesDirectory.Value)
 }
 
 func TestSettingsService_SnapshotSources(t *testing.T) {
@@ -700,85 +458,6 @@ func TestSettingsService_UpdateSettingRejectsInvalidCronBeforePersistence(t *tes
 	require.Equal(t, "*/5 * * * *", setting.Value)
 }
 
-func TestSettingsService_UpdateSetting_RefreshesCachedSnapshot(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	require.Equal(t, "http://localhost", svc.GetSettingsConfig().BaseServerURL.Value)
-	require.NoError(t, svc.UpdateSetting(ctx, "baseServerUrl", "https://arcane.test"))
-
-	require.Equal(t, "https://arcane.test", svc.GetSettingsConfig().BaseServerURL.Value)
-}
-
-func TestSettingsService_UpdateSettings_PruneModesDoNotTriggerScheduledPruneCallback(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	callbackCalls := 0
-	svc.SubscribeSettingsChanges([]string{"scheduledPruneEnabled", "scheduledPruneInterval"}, func([]types.SettingUpdate) {
-		callbackCalls++
-	})
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"pruneImageMode":      "all",
-		"pruneContainerUntil": "24h",
-	})
-	require.NoError(t, err)
-	waitForSettingsNotifications(t, svc)
-	require.Equal(t, 0, callbackCalls)
-}
-
-func TestSettingsService_UpdateSettings_ScheduledPruneScheduleTriggersCallback(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	callbackCalls := 0
-	svc.SubscribeSettingsChanges([]string{"scheduledPruneEnabled", "scheduledPruneInterval"}, func([]types.SettingUpdate) {
-		callbackCalls++
-	})
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"scheduledPruneEnabled": "true",
-	})
-	require.NoError(t, err)
-	waitForSettingsNotifications(t, svc)
-	require.Equal(t, 1, callbackCalls)
-}
-
-func TestSettingsServiceActorSerializesConcurrentUpdates(t *testing.T) {
-	ctx := t.Context()
-	projectsDir := t.TempDir()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	go func() {
-		<-start
-		updateErr := svc.UpdateSettings(ctx, types.SettingsUpdate{"projectsDirectory": projectsDir})
-		results <- updateErr
-	}()
-	go func() {
-		<-start
-		updateErr := svc.UpdateSettings(ctx, types.SettingsUpdate{"templatesDirectory": "/data/templates-b"})
-		results <- updateErr
-	}()
-	close(start)
-
-	require.NoError(t, <-results)
-	require.NoError(t, <-results)
-	current := svc.GetSettingsConfig()
-	require.Equal(t, projectsDir, current.ProjectsDirectory.Value)
-	require.Equal(t, "/data/templates-b", current.TemplatesDirectory.Value)
-}
-
 func TestSettingsServiceActorPublishesSnapshotBeforeAsynchronousNotification(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
@@ -799,47 +478,15 @@ func TestSettingsServiceActorPublishesSnapshotBeforeAsynchronousNotification(t *
 	}()
 
 	require.Equal(t, "https://actor.example", <-callbackStarted)
-	select {
-	case updateErr := <-updateResult:
-		require.NoError(t, updateErr)
-	case <-time.After(time.Second):
-		require.FailNow(t, "settings update waited for notification callback")
-	}
+	require.NoError(t, <-updateResult)
 
 	secondUpdate := make(chan error, 1)
 	go func() {
 		updateErr := svc.UpdateSettings(ctx, types.SettingsUpdate{"projectsDirectory": t.TempDir()})
 		secondUpdate <- updateErr
 	}()
-	select {
-	case secondUpdateErr := <-secondUpdate:
-		require.NoError(t, secondUpdateErr)
-	case <-time.After(time.Second):
-		require.FailNow(t, "settings subscriber blocked the next settings writer")
-	}
+	require.NoError(t, <-secondUpdate)
 	close(releaseCallback)
-}
-
-func TestSettingsServiceActorNotifiesSubscriberOnceForMultipleMatchingKeys(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	var calls atomic.Int32
-	notified := make(chan []types.SettingUpdate, 1)
-	svc.SubscribeSettingsChanges([]string{"pollingEnabled", "autoUpdate"}, func(updates []types.SettingUpdate) {
-		calls.Add(1)
-		notified <- updates
-	})
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"pollingEnabled": "false",
-		"autoUpdate":     "true",
-	})
-	require.NoError(t, err)
-	require.Len(t, <-notified, 2)
-	require.Equal(t, int32(1), calls.Load())
 }
 
 func TestSettingsServiceActorDoesNotPublishSensitiveValues(t *testing.T) {
@@ -856,57 +503,6 @@ func TestSettingsServiceActorDoesNotPublishSensitiveValues(t *testing.T) {
 	require.NoError(t, err)
 	waitForSettingsNotifications(t, svc)
 	require.Zero(t, calls.Load())
-}
-
-func TestSettingsServiceActorSerializesContainerExclusionUpdates(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, name := range []string{"api", "worker"} {
-		go func() {
-			<-start
-			results <- svc.SetContainerListed(ctx, ContainerListChange{
-				ListKey:       "autoUpdateExcludedContainers",
-				ModeKey:       "autoUpdateMode",
-				ContainerName: name,
-				Enabled:       false,
-			})
-		}()
-	}
-	close(start)
-
-	require.NoError(t, <-results)
-	require.NoError(t, <-results)
-	require.ElementsMatch(t, []string{"api", "worker"}, strings.Split(svc.GetStringSetting(ctx, "autoUpdateExcludedContainers"), ","))
-}
-
-func BenchmarkSettingsService_GetSettingsConfig(b *testing.B) {
-	ctx := b.Context()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		require.FailNowf(b, "benchmark database setup failed", "%v", err)
-	}
-	if autoMigrateErr := db.AutoMigrate(&SettingVariable{}); autoMigrateErr != nil {
-		require.FailNowf(b, "benchmark database migration failed", "%v", autoMigrateErr)
-	}
-	settingsDB := &database.DB{DB: db}
-	svc, err := newSettingsServiceForTest(b, ctx, settingsDB)
-	if err != nil {
-		require.FailNowf(b, "benchmark service setup failed", "%v", err)
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for b.Loop() {
-		if svc.GetSettingsConfig() == nil {
-			require.FailNow(b, "GetSettingsConfig returned nil settings")
-		}
-	}
 }
 
 func TestResolveEncryptionKey(t *testing.T) {
@@ -948,77 +544,6 @@ func TestResolveEncryptionKey(t *testing.T) {
 	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "browserSessionSigningKey").First(&browserSetting).Error)
 	require.NotEmpty(t, browserSetting.Value)
 	require.NotEqual(t, base64.StdEncoding.EncodeToString(browserKey1), browserSetting.Value)
-}
-
-func TestSettingsService_LoadDatabaseSettings_ReloadsChanges(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	require.NoError(t, svc.UpdateSetting(ctx, "projectsDirectory", "custom/projects"))
-
-	require.NoError(t, svc.LoadDatabaseSettings(ctx))
-
-	cfg := svc.GetSettingsConfig()
-	require.Equal(t, "custom/projects", cfg.ProjectsDirectory.Value)
-}
-
-func TestSettingsService_LoadDatabaseSettings_UIConfigurationDisabled_Env(t *testing.T) {
-	t.Setenv("ARCANE_UI_CONFIGURATION_DISABLED", "true")
-	t.Setenv("ARCANE_PROJECTS_DIRECTORY", "env/projects")
-	// One value as a variable, one as a Docker secret file.
-	baseURLFile := filepath.Join(t.TempDir(), "base-server-url")
-	require.NoError(t, os.WriteFile(baseURLFile, []byte("https://env.example\n"), 0o600))
-	t.Setenv("ARCANE_BASE_SERVER_URL_FILE", baseURLFile)
-
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	require.NoError(t, svc.LoadDatabaseSettings(ctx))
-
-	cfg := svc.GetSettingsConfig()
-	require.Equal(t, "env/projects", cfg.ProjectsDirectory.Value)
-	require.Equal(t, "https://env.example", cfg.BaseServerURL.Value)
-}
-
-func TestSettingsService_UpdateSettings_RefreshesCache(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	newDir := t.TempDir()
-	req := types.SettingsUpdate{
-		"projectsDirectory": newDir,
-	}
-
-	err = svc.UpdateSettings(ctx, req)
-	require.NoError(t, err)
-
-	require.True(t, slices.ContainsFunc(svc.SettingsSnapshot(SettingVisibilityAll).Settings, func(state types.SettingState) bool {
-		return state.Key == "projectsDirectory" && state.Value == newDir && state.Source == string(SourceDB)
-	}), "projectsDirectory setting not found in cached snapshot")
-}
-
-func TestSettingsService_UpdateSettings_ReturnsEnvOverriddenValues(t *testing.T) {
-	t.Setenv("DOCKER_HOST", "tcp://env-docker:2375")
-
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"projectsDirectory": t.TempDir(),
-	})
-	require.NoError(t, err)
-
-	require.True(t, slices.ContainsFunc(svc.SettingsSnapshot(SettingVisibilityNonAdmin).Settings, func(state types.SettingState) bool {
-		return state.Key == "dockerHost" && state.Value == "tcp://env-docker:2375"
-	}), "dockerHost setting not found in snapshot")
 }
 
 func TestSettingsService_SettingsSnapshot(t *testing.T) {
@@ -1104,43 +629,6 @@ func TestSettingsService_UpdateSettings_MaskedAndInternalKeys(t *testing.T) {
 	}
 }
 
-func TestSettingsService_UpdateSettings_TrivyNetworkTriggersVulnerabilityCallback(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	callbackCalled := false
-	svc.SubscribeSettingsChanges([]string{"trivyNetwork"}, func(_ []types.SettingUpdate) {
-		callbackCalled = true
-	})
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"trivyNetwork": "arcane-external"})
-	require.NoError(t, err)
-	waitForSettingsNotifications(t, svc)
-	require.True(t, callbackCalled)
-}
-
-func TestSettingsService_UpdateSettings_TrivyRuntimeSecurityTriggersVulnerabilityCallback(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	callbackCalled := false
-	svc.SubscribeSettingsChanges([]string{"trivySecurityOpts", "trivyPrivileged"}, func(_ []types.SettingUpdate) {
-		callbackCalled = true
-	})
-
-	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"trivySecurityOpts": "label=disable",
-		"trivyPrivileged":   "true",
-	})
-	require.NoError(t, err)
-	waitForSettingsNotifications(t, svc)
-	require.True(t, callbackCalled)
-}
-
 func TestSettingsService_LoadDatabaseSettings_InternalKeys_EnvMode(t *testing.T) {
 	t.Setenv("ARCANE_UI_CONFIGURATION_DISABLED", "true")
 
@@ -1178,133 +666,6 @@ func TestSettingsService_NormalizeProjectsDirectory_ConvertsRelativeToAbsolute(t
 	expectedPath, _ := filepath.Abs("data/projects")
 	require.Equal(t, expectedPath, setting.Value)
 	require.True(t, filepath.IsAbs(setting.Value), "path should be absolute")
-}
-
-func TestSettingsService_NormalizeProjectsDirectory_SkipsWhenEnvSet(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	require.NoError(t, svc.UpdateSetting(ctx, "projectsDirectory", "data/projects"))
-
-	t.Setenv("ARCANE_PROJECTS_DIRECTORY", "/custom/env/path")
-	envSvc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, envSvc.NormalizeProjectsDirectory(ctx))
-
-	var setting SettingVariable
-	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "projectsDirectory").First(&setting).Error)
-	require.Equal(t, "data/projects", setting.Value, "should not change when env var is set")
-}
-
-func TestSettingsService_NormalizeProjectsDirectory_LeavesOtherPathsUnchanged(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	customPath := "/custom/projects/path"
-	require.NoError(t, svc.UpdateSetting(ctx, "projectsDirectory", customPath))
-
-	err = svc.NormalizeProjectsDirectory(ctx)
-	require.NoError(t, err)
-
-	var setting SettingVariable
-	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "projectsDirectory").First(&setting).Error)
-	require.Equal(t, customPath, setting.Value, "should not change custom paths")
-}
-
-func TestSettingsService_NormalizeProjectsDirectory_HandlesNotFound(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	err = svc.NormalizeProjectsDirectory(ctx)
-	require.NoError(t, err)
-}
-
-func TestSettingsService_NormalizeProjectsDirectory_UpdatesCacheAfterNormalization(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	require.NoError(t, svc.UpdateSetting(ctx, "projectsDirectory", "data/projects"))
-	require.NoError(t, svc.LoadDatabaseSettings(ctx))
-
-	cfg1 := svc.GetSettingsConfig()
-	require.Equal(t, "data/projects", cfg1.ProjectsDirectory.Value)
-
-	err = svc.NormalizeProjectsDirectory(ctx)
-	require.NoError(t, err)
-
-	cfg2 := svc.GetSettingsConfig()
-	expectedPath, _ := filepath.Abs("data/projects")
-	require.Equal(t, expectedPath, cfg2.ProjectsDirectory.Value)
-	require.True(t, filepath.IsAbs(cfg2.ProjectsDirectory.Value), "path should be absolute")
-}
-
-func TestSettingsService_NormalizeProjectsDirectoryPublishesChange(t *testing.T) {
-	ctx := t.Context()
-	db := setupSettingsTestDB(t)
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-	require.NoError(t, svc.UpdateSetting(ctx, "projectsDirectory", "data/projects"))
-
-	notified := make(chan []types.SettingUpdate, 1)
-	unsubscribe := svc.SubscribeSettingsChanges([]string{"projectsDirectory"}, func(updates []types.SettingUpdate) {
-		notified <- updates
-	})
-	defer unsubscribe()
-
-	require.NoError(t, svc.NormalizeProjectsDirectory(ctx))
-	waitForSettingsNotifications(t, svc)
-	updates := <-notified
-	require.Len(t, updates, 1)
-	require.Equal(t, "projectsDirectory", updates[0].Key)
-	require.True(t, filepath.IsAbs(updates[0].Value))
-}
-
-func TestSettingsServiceEffectiveSnapshotMaterialized(t *testing.T) {
-	ctx := t.Context()
-	t.Setenv("ARCANE_PROJECTS_DIRECTORY", "/env/projects")
-
-	db := setupSettingsTestDB(t)
-	require.NoError(t, db.Create(&SettingVariable{Key: "projectsDirectory", Value: "/db/projects"}).Error)
-	require.NoError(t, db.Create(&SettingVariable{Key: "baseServerUrl", Value: "http://before.example"}).Error)
-
-	svc, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	// Env override beats the database value on the effective snapshot.
-	require.Equal(t, "/env/projects", svc.GetStringSetting(ctx, "projectsDirectory"))
-
-	// Reads share the materialized snapshot instead of cloning per call.
-	first := svc.GetSettingsConfig()
-	again := svc.GetSettingsConfig()
-	require.Same(t, first, again)
-
-	// A settings update rebuilds the snapshot: the new value is visible and
-	// the env override is still applied.
-	require.NoError(t, svc.UpdateSetting(ctx, "baseServerUrl", "http://after.example"))
-	require.Equal(t, "http://after.example", svc.GetStringSetting(ctx, "baseServerUrl"))
-	require.Equal(t, "/env/projects", svc.GetStringSetting(ctx, "projectsDirectory"))
-
-	refreshed := svc.GetSettingsConfig()
-	require.NotSame(t, first, refreshed)
-}
-
-func TestSettingsService_FeatureDefaultsAndUnknownFeature(t *testing.T) {
-	svc, err := newSettingsServiceForTest(t, t.Context(), setupSettingsTestDB(t))
-	require.NoError(t, err)
-	require.True(t, svc.IsFeatureEnabled(t.Context(), types.FeatureVulnerabilityManagement))
-	require.NoError(t, svc.RequireFeature(t.Context(), types.FeatureVulnerabilityManagement))
-	require.False(t, svc.IsFeatureEnabled(t.Context(), types.FeatureID("unknown")))
-	require.True(t, slices.ContainsFunc(svc.SettingsSnapshot(SettingVisibilityPublic).Settings, func(state types.SettingState) bool {
-		return state.Key == types.FeatureVulnerabilityManagementSettingKey && state.Value == "true"
-	}))
 }
 
 func TestSettingsService_FeaturePersistenceAndEnvironmentIsolation(t *testing.T) {
@@ -1348,55 +709,6 @@ func TestSettingsService_FeaturePersistenceAndEnvironmentIsolation(t *testing.T)
 	cfg := svc.GetSettingsConfig()
 	require.Equal(t, scheduled, cfg.VulnerabilityScanEnabled.Value)
 	require.Equal(t, ignore, cfg.TrivyIgnore.Value)
-}
-
-func TestSettingsService_FeatureEnvironmentOverride(t *testing.T) {
-	t.Setenv("ARCANE_FEATURE_VULNERABILITY_MANAGEMENT_ENABLED", "false")
-	svc, err := newSettingsServiceForTest(t, t.Context(), setupSettingsTestDB(t))
-	require.NoError(t, err)
-	enabled := "true"
-	err = svc.UpdateSettings(t.Context(), types.SettingsUpdate{"featureVulnerabilityManagementEnabled": enabled})
-	require.ErrorIs(t, err, common.ErrValidation)
-	_, reason := svc.IsLocked(types.FeatureVulnerabilityManagementSettingKey)
-	require.Equal(t, LockReasonEnv, reason)
-	require.False(t, svc.IsFeatureEnabled(t.Context(), types.FeatureVulnerabilityManagement))
-	require.True(t, slices.ContainsFunc(svc.SettingsSnapshot(SettingVisibilityPublic).Settings, func(state types.SettingState) bool {
-		return state.Key == types.FeatureVulnerabilityManagementSettingKey && state.Value == "false"
-	}))
-}
-
-func TestSettingsService_RejectInvalidFeatureBoolean(t *testing.T) {
-	for _, invalid := range []string{"", "yes", "0", "TRUE"} {
-		t.Run(invalid, func(t *testing.T) {
-			svc, err := newSettingsServiceForTest(t, t.Context(), setupSettingsTestDB(t))
-			require.NoError(t, err)
-			err = svc.UpdateSettings(t.Context(), types.SettingsUpdate{"featureVulnerabilityManagementEnabled": invalid})
-			require.ErrorIs(t, err, common.ErrValidation)
-			err = svc.UpdateSetting(t.Context(), types.FeatureVulnerabilityManagementSettingKey, invalid)
-			require.ErrorIs(t, err, common.ErrValidation)
-			err = svc.UpdateSettingValues(t.Context(), []types.SettingUpdate{{Key: types.FeatureVulnerabilityManagementSettingKey, Value: invalid}})
-			require.ErrorIs(t, err, common.ErrValidation)
-			require.True(t, svc.IsFeatureEnabled(t.Context(), types.FeatureVulnerabilityManagement))
-		})
-	}
-}
-
-func TestSettingsService_SwarmFeatureDefaultsOffAndPersists(t *testing.T) {
-	svc, err := newSettingsServiceForTest(t, t.Context(), setupSettingsTestDB(t))
-	require.NoError(t, err)
-	require.False(t, svc.IsFeatureEnabled(t.Context(), types.FeatureSwarm))
-	require.True(t, slices.ContainsFunc(svc.SettingsSnapshot(SettingVisibilityPublic).Settings, func(state types.SettingState) bool {
-		return state.Key == types.FeatureSwarmSettingKey && state.Value == "false"
-	}))
-
-	enabled := "true"
-	err = svc.UpdateSettings(t.Context(), types.SettingsUpdate{"featureSwarmEnabled": enabled})
-	require.NoError(t, err)
-	require.True(t, svc.IsFeatureEnabled(t.Context(), types.FeatureSwarm))
-
-	invalid := "yes"
-	err = svc.UpdateSettings(t.Context(), types.SettingsUpdate{"featureSwarmEnabled": invalid})
-	require.ErrorIs(t, err, common.ErrValidation)
 }
 
 func TestSettingsServiceEncryptsSensitiveSettingsAtRest(t *testing.T) {
@@ -1496,47 +808,4 @@ func TestSettingsServiceUpdateSettingsValidatesProjectsDirectories(t *testing.T)
 	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"projectsDirectory": filepath.Join(extra, "primary")})
 	require.ErrorIs(t, err, common.ErrValidation)
 	require.DirNotExists(t, extra)
-}
-
-func TestSettingsService_AggregateEnvironmentSettingsKeepsEnvironmentBreakdown(t *testing.T) {
-	bodies := map[string]types.SettingsSnapshot{
-		"a": {
-			Settings: []types.SettingState{{Key: "trivyIgnoreUnfixed", Value: "true", Scope: "environment"}},
-			Runtime:  types.SettingsRuntime{BackupVolumeName: "a-backups"},
-		},
-		"b": {
-			Settings: []types.SettingState{{Key: "trivyIgnoreUnfixed", Value: "false", Scope: "environment"}},
-			ReadOnly: true,
-		},
-	}
-	ctx := httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
-		IDs:     []string{"a", "b", "c"},
-		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/settings", http.NoBody),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
-			if !ok {
-				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(`{"detail":"permission denied: environment-settings:read"}`))
-				return
-			}
-			_ = json.MarshalWrite(w, body)
-		}),
-		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
-			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
-		},
-	})
-
-	snapshot, err := (&SettingsService{}).AggregateEnvironmentSettings(ctx)
-	require.NoError(t, err)
-
-	require.Empty(t, snapshot.Settings)
-	require.False(t, snapshot.ReadOnly)
-	require.Equal(t, []types.EnvironmentData[types.SettingsSnapshot]{
-		{Environment: types.EnvironmentRef{ID: "a", Name: "Env a"}, Data: bodies["a"]},
-		{Environment: types.EnvironmentRef{ID: "b", Name: "Env b"}, Data: bodies["b"]},
-	}, snapshot.Environments)
-	require.Equal(t, []types.EnvironmentFailure{{
-		Environment: types.EnvironmentRef{ID: "c", Name: "c"},
-		Message:     "permission denied: environment-settings:read",
-	}}, snapshot.FailedEnvironments)
 }

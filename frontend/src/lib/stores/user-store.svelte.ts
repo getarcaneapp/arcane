@@ -1,6 +1,11 @@
 import { setMode } from 'mode-watcher';
+import { untrack } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
 
+import { queryClient } from '#lib/query/client.js';
+import { queryKeys } from '#lib/query/query-keys.js';
 import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
+import type { Session } from '#lib/types/auth.js';
 import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/role.js';
 import type { User } from '#lib/types/user.js';
 import { hasPermissionForScope, permissionsForEnv } from '#lib/utils/access-policy.js';
@@ -18,15 +23,27 @@ import {
 } from '#lib/utils/theme.svelte.js';
 
 let current = $state.raw<User | null>(null);
+const listeners = new SvelteSet<() => void>();
+
+const setCurrent = (user: User | null) => {
+	current = user;
+	untrack(() => {
+		for (const listener of listeners) listener();
+	});
+};
+
+const subscribe = (listener: () => void): (() => void) => {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+};
 
 export const userHasPermissionInAnyEnvironment = (user: User | null | undefined, perm: string): boolean => {
 	return !!user?.permissionsByEnv && hasPermissionForScope(user, perm, 'any-effective-scope');
 };
 
 const setUser = async (user: User) => {
-	if (user.locale) {
-		setLocale(user.locale, false);
-	}
 	applyFontSize(user.fontSize ?? FONT_SIZE_DEFAULT);
 	timeFormatStore.set(user.timeFormat ?? 'auto');
 
@@ -34,7 +51,11 @@ const setUser = async (user: User) => {
 	setCustomThemes(preferences.customThemes ?? []);
 	applyApplicationTheme(preferences.applicationTheme);
 	applyAccentColor(preferences.accentColor ?? 'default');
-	applyFonts({ interface: preferences.interfaceFont, monospace: preferences.monospaceFont, code: preferences.codeFont });
+	applyFonts({
+		interface: preferences.interfaceFont,
+		monospace: preferences.monospaceFont,
+		code: preferences.codeFont
+	});
 	applyOledMode(preferences.oledMode ?? false);
 	applyGlassEffects(preferences.glassEffectsEnabled ?? true);
 	applyInterfaceAnimations(preferences.animationsEnabled ?? true);
@@ -42,7 +63,13 @@ const setUser = async (user: User) => {
 		setMode(preferences.themeMode);
 	}
 
-	current = user;
+	setCurrent(user);
+	queryClient.setQueryData<Session>(queryKeys.auth.sessionBootstrap(), (session) =>
+		session?.user?.id === user.id ? { ...session, user } : undefined
+	);
+	if (user.locale) {
+		await setLocale(user.locale, false);
+	}
 };
 
 const clearUser = () => {
@@ -55,7 +82,7 @@ const clearUser = () => {
 	applyOledMode(false);
 	applyGlassEffects(true);
 	applyInterfaceAnimations(true);
-	current = null;
+	setCurrent(null);
 };
 
 const noPermissions: ReadonlySet<string> = new Set();
@@ -94,6 +121,7 @@ export default {
 	get current() {
 		return current;
 	},
+	subscribe,
 	setUser,
 	clearUser,
 	permissions,

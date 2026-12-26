@@ -1,3 +1,7 @@
+<script module lang="ts">
+	export const defaultPruneDuration = '24h';
+</script>
+
 <script lang="ts">
 	import { useId } from 'bits-ui';
 
@@ -55,7 +59,7 @@
 		if (disabled || nextMode === value) return;
 		if (nextMode === olderThanMode) {
 			previousUntil = untilValue;
-			untilValue ||= serializePruneDuration(defaultDurationAmount, defaultDurationUnit);
+			untilValue ||= defaultPruneDuration;
 		} else if (value === olderThanMode && previousUntil !== undefined) {
 			untilValue = previousUntil;
 			previousUntil = undefined;

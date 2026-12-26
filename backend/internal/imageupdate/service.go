@@ -802,6 +802,9 @@ func filterImageSummariesByContainerOptOut(images []mobyImage.Summary, container
 }
 
 func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imageRef string, composeBuildRefs map[string]struct{}) (*localImageSnapshot, error) {
+	if common.HasDotSegment(imageRef) {
+		return nil, common.ErrDotSegmentReference
+	}
 	inspectResponse, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageRef)
 	})
@@ -936,6 +939,9 @@ func (s *ImageUpdateService) saveUpdateResultWithSnapshot(ctx context.Context, i
 	local, err := func() (*localImageSnapshot, error) {
 		if kit.FromPtr(snapshot).ImageID != "" {
 			return snapshot, nil
+		}
+		if common.HasDotSegment(imageRef) {
+			return nil, common.ErrDotSegmentReference
 		}
 		inspectResponse, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, imageRef)

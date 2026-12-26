@@ -3,7 +3,7 @@ import { queryOptions } from '@tanstack/svelte-query';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { imageService } from '#lib/services/image-service.js';
 import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
-import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { Paginated } from '#lib/types/base.js';
 import type { PatchTarget } from '#lib/types/imagepatch.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -23,7 +23,11 @@ export function vulnerabilityOverviewQuery(scope: string) {
 	});
 }
 
-export function vulnerabilityListQuery(scope: string, environments: EnvironmentRef[], request: SearchPaginationSortRequest) {
+export function vulnerabilityListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	request: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.vulnerabilities.allByEnvironment(scope, request),
 		queryFn: async () =>
@@ -36,7 +40,11 @@ export function vulnerabilityListQuery(scope: string, environments: EnvironmentR
 	});
 }
 
-export function patchTargetListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
+export function patchTargetListQuery(
+	scope: string,
+	environments: EnvironmentRef[],
+	requestOptions: SearchPaginationSortRequest
+) {
 	return queryOptions({
 		queryKey: queryKeys.images.patchTargets(scope, requestOptions),
 		queryFn: async (): Promise<PatchTargetPage> => {
@@ -51,7 +59,9 @@ export function patchTargetListQuery(scope: string, environments: EnvironmentRef
 export type ImageVulnerabilityRow = Vulnerability & { id: string };
 
 function imageVulnerabilityRowKey(vuln: Vulnerability, index: number): string {
-	return [vuln.vulnerabilityId, vuln.pkgName, vuln.installedVersion ?? '', vuln.fixedVersion ?? '', String(index)].join('-');
+	return [vuln.vulnerabilityId, vuln.pkgName, vuln.installedVersion ?? '', vuln.fixedVersion ?? '', String(index)].join(
+		'-'
+	);
 }
 
 function toImageVulnerabilityRequest(options: SearchPaginationSortRequest): SearchPaginationSortRequest {
@@ -73,11 +83,10 @@ export function imageVulnerabilityListQuery(
 	const request = toImageVulnerabilityRequest(requestOptions);
 	return queryOptions({
 		queryKey: queryKeys.vulnerabilities.imageRows(environmentId, imageId, scanTime, request),
-		queryFn: async ({ signal }): Promise<Paginated<ImageVulnerabilityRow>> => {
-			await environmentStore.ready;
-			signal.throwIfAborted();
+		queryFn: async (): Promise<Paginated<ImageVulnerabilityRow>> => {
 			const response = await vulnerabilityService.getImageVulnerabilities(imageId, request, environmentId);
-			const offset = ((request.pagination?.page ?? 1) - 1) * (request.pagination?.limit ?? response.pagination.itemsPerPage);
+			const offset =
+				((request.pagination?.page ?? 1) - 1) * (request.pagination?.limit ?? response.pagination.itemsPerPage);
 			return {
 				...response,
 				data: response.data.map((item, index) => ({ ...item, id: imageVulnerabilityRowKey(item, offset + index) }))
@@ -89,18 +98,20 @@ export function imageVulnerabilityListQuery(
 async function fetchImageScanResult(
 	environmentId: string,
 	imageId: string,
-	requestedAt: () => string | undefined,
-	signal: AbortSignal
+	requestedAt: () => string | undefined
 ): Promise<VulnerabilityScanResult> {
-	await environmentStore.ready;
-	signal.throwIfAborted();
 	const result = await vulnerabilityService.getScanResult(imageId, environmentId);
 	const scanRequestedAt = requestedAt();
 	if (result.status !== 'failed' || scanRequestedAt === undefined) return result;
 	const { data: summary } = await tryCatch(
-		stabilizeFailedVulnerabilitySummary(imageId, result, (id) => vulnerabilityService.getScanSummary(id, environmentId), {
-			scanRequestedAt
-		})
+		stabilizeFailedVulnerabilitySummary(
+			imageId,
+			result,
+			(id) => vulnerabilityService.getScanSummary(id, environmentId),
+			{
+				scanRequestedAt
+			}
+		)
 	);
 	if (!summary || summary.status === 'failed') return result;
 	if (!isVulnerabilityScanInProgress(summary.status)) return vulnerabilityService.getScanResult(imageId, environmentId);
@@ -121,8 +132,8 @@ export function imageScanResultQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.vulnerabilities.scanResult(environmentId, imageId),
-		queryFn: async ({ signal }) => {
-			const result = await fetchImageScanResult(environmentId, imageId, scan.requestedAt, signal);
+		queryFn: async () => {
+			const result = await fetchImageScanResult(environmentId, imageId, scan.requestedAt);
 			scan.onResult(result);
 			return result;
 		}

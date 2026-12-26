@@ -2,8 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
-	import GitopsDialogFooter from '#lib/components/dialogs/gitops-dialog-footer.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -38,6 +37,10 @@
 	const isEditMode = $derived(!!syncToEdit);
 	let selectedMode = $state<GitOpsSyncMode>(untrack(() => syncToEdit?.mode ?? mode ?? 'deploy'));
 	const isBackupMode = $derived(selectedMode === 'backup');
+	const submitLabel = $derived.by(() => {
+		if (isEditMode) return isBackupMode ? m.common_save() : m.common_save_changes();
+		return isBackupMode ? m.save_and_back_up() : m.common_add_button({ resource: m.resource_sync_cap() });
+	});
 
 	const settingsQuery = createQuery(() => {
 		const requestEnvironmentId = environmentId;
@@ -74,23 +77,6 @@
 	{/if}
 
 	{#snippet footer()}
-		<GitopsDialogFooter cancelLabel={m.common_cancel()} {isLoading} onCancel={() => (open = false)}>
-			{#snippet primary()}
-				<Button type="submit" form="sync-form" class="flex-1" disabled={isLoading}>
-					{#if isLoading}
-						<Spinner class="mr-2 size-4" />
-					{/if}
-					{#if isEditMode && isBackupMode}
-						{m.common_save()}
-					{:else if isEditMode}
-						{m.common_save_changes()}
-					{:else if isBackupMode}
-						{m.save_and_back_up()}
-					{:else}
-						{m.common_add_button({ resource: m.resource_sync_cap() })}
-					{/if}
-				</Button>
-			{/snippet}
-		</GitopsDialogFooter>
+		<SheetFooterActions bind:open editing={isEditMode} submitForm="sync-form" {submitLabel} loading={isLoading} />
 	{/snippet}
 </ResponsiveDialog>

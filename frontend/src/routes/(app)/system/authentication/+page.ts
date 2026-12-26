@@ -2,7 +2,8 @@ import { environmentListQuery } from '#lib/query/environments.js';
 import { federatedCredentialListQuery } from '#lib/query/federated-credentials.js';
 import { oidcMappingListQuery } from '#lib/query/oidc-mappings.js';
 import { roleAllQuery } from '#lib/query/roles.js';
-import settingsStore from '#lib/stores/config-store.svelte.js';
+import { mergedSettingsQuery } from '#lib/query/settings.js';
+import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import { resolveInitialTableRequest } from '#lib/utils/tables.js';
@@ -33,7 +34,9 @@ export const load: PageLoad = async ({ parent }) => {
 				sort: { column: 'name', direction: 'asc' }
 			})
 		),
-		settingsStore.reload().catch((err: unknown) => throwPageLoadError(err, 'Failed to load settings'))
+		queryClient
+			.query({ ...mergedSettingsQuery(LOCAL_DOCKER_ENVIRONMENT_ID), staleTime: 0, retry: false })
+			.catch((err: unknown) => throwPageLoadError(err, 'Failed to load settings'))
 	]);
 
 	return {

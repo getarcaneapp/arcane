@@ -523,6 +523,9 @@ func (s *BuildService) RebuildFromSource(
 	options SourceRebuildOptions,
 ) (handled bool, err error) {
 	inspect := func(ref string) (mobyClient.ImageInspectResult, error) {
+		if common.HasDotSegment(ref) {
+			return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
+		}
 		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, ref)
 		})

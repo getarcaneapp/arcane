@@ -1,28 +1,26 @@
 {
-	"$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-	"entry": ["src/routes/**/*.{svelte,ts,js}", "src/lib/components/**/index.ts"],
-	"ignoreDependencies": [
-		"@iconify/json",
-		"@tanstack/svelte-query-devtools",
-		"shadcn-svelte",
-		"svelte-toolbelt",
-		"isomorphic-dompurify"
-	],
+	"$schema": "./node_modules/fallow/schema.json",
+	"entry": ["src/lib/components/**/index.ts", "src/lib/utils/xml-entities.ts"],
 	"ignoreExports": [
 		{
-			"file": "src/lib/components/code-editor/analysis/compose-analysis.ts",
-			"exports": ["findYamlPositionContext", "analyzeComposeContent", "resolveVariableSourceAtPosition"]
-		},
-		{
-			"file": "src/lib/components/code-editor/analysis/compose-schema.ts",
-			"exports": ["getComposeSchemaContext", "getCompletionOptionsForPath", "getEnumValueCompletions", "getSchemaDocForPath"]
-		},
-		{
-			"file": "src/lib/icons/index.ts",
-			"exports": ["LayoutGridIcon"]
+			"file": "src/lib/utils/message-catalog.ts",
+			"exports": ["catalog"]
 		}
 	],
 	"ignoreExportsUsedInFile": {
 		"type": true
+	},
+	"rules": {
+		"duplicate-export": "error",
+		"dynamic-segment-name-conflict": "error",
+		"high-cognitive-complexity": "warn",
+		"high-crap-score": "warn",
+		"high-cyclomatic-complexity": "warn",
+		"misconfigured-dependency-override": "error",
+		"route-collision": "error",
+		"unresolved-catalog-reference": "error",
+		"unresolved-import": "error",
+		"unused-class-member": "error",
+		"unused-enum-member": "error"
 	}
 }

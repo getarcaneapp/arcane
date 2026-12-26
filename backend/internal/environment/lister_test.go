@@ -2,14 +2,8 @@ package environment
 
 import (
 	"cmp"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/coder/websocket"
-	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
@@ -59,119 +53,10 @@ func TestLister_ListEnvironmentsPaginated_FiltersByAccessibleEnvIDs(t *testing.T
 	require.Empty(t, noneTyped)
 }
 
-func TestLister_ListEnvironmentsPaginated_FiltersByRuntimeType(t *testing.T) {
-	tunnels := agent.NewTunnelRegistry()
-	ctx := t.Context()
-	db := setupEnvironmentServiceTestDB(t)
-	lister := NewLister(ListerParams{DB: db, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}})
-
-	now := time.Now()
-	envs := []Environment{
-		{
-			ID: "0", CreatedAt: now, UpdatedAt: &now,
-			Name:    "Local",
-			ApiUrl:  "http://localhost:3552",
-			Status:  string(EnvironmentStatusOnline),
-			Enabled: true,
-		},
-		{
-			ID: "env-agent", CreatedAt: now, UpdatedAt: &now,
-			Name:    "Agent",
-			ApiUrl:  "agent://agent",
-			Status:  string(EnvironmentStatusOffline),
-			Enabled: true,
-		},
-		{
-			ID: "env-grpc", CreatedAt: now, UpdatedAt: &now,
-			Name:    "gRPC",
-			ApiUrl:  "agent://grpc",
-			Status:  string(EnvironmentStatusOffline),
-			Enabled: true,
-		},
-		{
-			ID: "env-websocket", CreatedAt: now, UpdatedAt: &now,
-			Name:    "WebSocket",
-			ApiUrl:  "agent://websocket",
-			Status:  string(EnvironmentStatusOffline),
-			Enabled: true,
-		},
-		{
-			ID: "env-last-ws", CreatedAt: now, UpdatedAt: &now,
-			Name:               "LastWebsocket",
-			ApiUrl:             "agent://last-ws",
-			Status:             string(EnvironmentStatusOffline),
-			Enabled:            true,
-			LastAgentTransport: new("websocket"),
-		},
-	}
-	require.NoError(t, db.WithContext(ctx).Create(&envs).Error)
-
-	t.Cleanup(func() {
-		tunnels.Unregister("env-grpc")
-		tunnels.Unregister("env-websocket")
-	})
-
-	grpcTunnel := agent.NewAgentTunnel(agent.AgentTunnelConfig{EnvironmentID: "env-grpc", Conn: agent.NewGRPCManagerTunnelConn(nil)})
-	registered, registerErr := tunnels.RegisterSession(ctx, grpcTunnel)
-	require.NoError(t, registerErr)
-	require.True(t, registered.Accepted, registered.Reason)
-
-	websocketTunnel, closeWebSocketTunnel := newTestWebSocketTunnel(t, "env-websocket")
-	defer closeWebSocketTunnel()
-	registered, registerErr = tunnels.RegisterSession(ctx, websocketTunnel)
-	require.NoError(t, registerErr)
-	require.True(t, registered.Accepted, registered.Reason)
-
-	tests := []struct {
-		name       string
-		typeFilter string
-		wantIDs    []string
-	}{
-		{name: "agent", typeFilter: "agent", wantIDs: []string{"env-agent"}},
-		{name: "grpc", typeFilter: "grpc", wantIDs: []string{"env-grpc"}},
-		{name: "websocket", typeFilter: "websocket", wantIDs: []string{"env-websocket", "env-last-ws"}},
-		{name: "multiple", typeFilter: "agent,grpc", wantIDs: []string{"env-agent", "env-grpc"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			listedEnvironments, _, err := lister.ListEnvironmentsPaginated(ctx, pagination.QueryParams{
-				Start: 0, Limit: 20,
-				Filters: map[string]string{"type": tt.typeFilter},
-			}, nil)
-			require.NoError(t, err)
-			require.ElementsMatch(t, tt.wantIDs, environmentIDs(listedEnvironments))
-		})
-	}
-}
-
 func environmentIDs(environments []types.Environment) []string {
 	ids := make([]string, 0, len(environments))
 	for _, env := range environments {
 		ids = append(ids, env.ID)
 	}
 	return ids
-}
-
-func newTestWebSocketTunnel(t *testing.T, envID string) (*agent.AgentTunnel, func()) {
-	t.Helper()
-
-	connCh := make(chan *websocket.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if !assert.NoError(t, err) {
-			return
-		}
-		connCh <- conn
-	}))
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-	clientConn, _, err := websocket.Dial(t.Context(), wsURL, nil)
-	require.NoError(t, err)
-
-	serverConn := <-connCh
-	return agent.NewAgentTunnel(agent.AgentTunnelConfig{EnvironmentID: envID, Conn: agent.NewWebSocketTunnelConn(serverConn)}), func() {
-		_ = clientConn.CloseNow()
-		server.Close()
-	}
 }

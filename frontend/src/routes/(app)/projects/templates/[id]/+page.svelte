@@ -26,6 +26,7 @@
 		ContainersIcon,
 		FileTextIcon,
 		RegistryIcon,
+		ResetIcon,
 		ExternalLinkIcon,
 		MoveToFolderIcon,
 		TemplateIcon,
@@ -40,8 +41,8 @@
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
-		createNamedTemplateSchema,
 		hasTemplateEditorErrors,
+		namedTemplateSchema,
 		resetTemplateEditorFields,
 		runTemplateEditorSave
 	} from '#lib/utils/template-editor.js';
@@ -72,8 +73,6 @@
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
 
-	const formSchema = createNamedTemplateSchema();
-
 	let originalName = $derived(template.name);
 	let originalDescription = $derived(template.description ?? '');
 	let originalCompose = $derived(data.templateData.content);
@@ -88,7 +87,7 @@
 		};
 	}
 
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues));
+	const form = createForm(namedTemplateSchema, untrack(formValues));
 
 	afterNavigate(() => form.reset(formValues()));
 
@@ -132,9 +131,10 @@
 			onSuccess: async (validated) => {
 				toast.success(m.templates_save_template_success({ name: validated.name }));
 				originalName = validated.name;
-				originalDescription = validated.description ?? '';
+				originalDescription = validated.description;
 				originalCompose = validated.composeContent;
-				originalEnv = validated.envContent ?? '';
+				originalEnv = validated.envContent;
+				form.reset(validated);
 				await Promise.all([
 					queryClient.invalidateQueries({
 						queryKey: queryKeys.templates.content(template.id)
@@ -228,7 +228,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.compose_create_project(),
-				onclick: () => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))
+				href: resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)
 			}
 		];
 		if (canDownload) {
@@ -248,7 +248,7 @@
 				action: 'base',
 				placement: 'secondary',
 				label: m.templates_view_local_version(),
-				onclick: () => goto(resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id }))
+				href: resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id })
 			});
 		}
 		return actions;
@@ -300,9 +300,14 @@
 		onSubmit={handleSave}
 	>
 		{#snippet toolbarActions()}
-			<ArcaneButton action="cancel" onclick={handleReset} disabled={!hasChanges || status.saving}>
-				{m.common_reset()}
-			</ArcaneButton>
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				icon={ResetIcon}
+				customLabel={m.common_reset()}
+				onclick={handleReset}
+				disabled={!hasChanges || status.saving}
+			/>
 			<ArcaneButton
 				action="save"
 				onclick={handleSave}
@@ -321,7 +326,7 @@
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
 					<IfPermitted perm="projects:create">
-						<DropdownMenu.Item onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}>
+						<DropdownMenu.Item href={resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`)}>
 							<MoveToFolderIcon class="size-4" />
 							{m.compose_create_project()}
 						</DropdownMenu.Item>
@@ -397,7 +402,9 @@
 							<DetailSection title="{m.services()} ({services.length})" icon={ContainersIcon} class="border-t-0 pt-0">
 								<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 									{#each services as service (service)}
-										<li class="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/50 bg-card/10 px-3.5 py-3">
+										<li
+											class="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/50 bg-card/10 px-3.5 py-3"
+										>
 											<ContainersIcon class="size-4 shrink-0 text-muted-foreground" />
 											<span class="min-w-0 truncate font-mono text-sm" title={service}>{service}</span>
 										</li>

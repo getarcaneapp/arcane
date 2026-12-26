@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { createSubscriber } from 'svelte/reactivity';
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -15,7 +16,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
 	import { cn } from '#lib/utils.js';
-	import { bytes, formatDateTimeShort, formatElapsedTime, formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
+	import {
+		bytes,
+		formatDateTimeShort,
+		formatElapsedTime,
+		formatRelativeTime,
+		nowInstantString
+	} from '#lib/utils/formatting.js';
 
 	let {
 		environment,
@@ -106,7 +113,9 @@
 	let lastDisconnectDetail = $derived.by(() => {
 		const at = tunnelStats?.lastDisconnectAt;
 		if (!at) return undefined;
-		return [formatDateTimeShort(at) || m.common_unknown(), tunnelStats?.lastDisconnectReason].filter(Boolean).join(' · ');
+		return [formatDateTimeShort(at) || m.common_unknown(), tunnelStats?.lastDisconnectReason]
+			.filter(Boolean)
+			.join(' · ');
 	});
 
 	let pathCaption = $derived(
@@ -131,7 +140,9 @@
 		<div class="flex size-9 items-center justify-center rounded-md border border-border">
 			<Icon class="size-4" />
 		</div>
-		<span class={cn('max-w-full text-xs text-muted-foreground', wrap ? 'wrap-anywhere' : 'truncate')} title={name}>{name}</span>
+		<span class={cn('max-w-full text-xs text-muted-foreground', wrap ? 'wrap-anywhere' : 'truncate')} title={name}>
+			{name}
+		</span>
 	</div>
 {/snippet}
 
@@ -159,7 +170,8 @@
 						})}
 					{/if}
 					{#if environment.lastHeartbeat}
-						· {m.environments_agent_heartbeat_ago({
+						·
+						{m.environments_agent_heartbeat_ago({
 							time: formatRelativeTime(environment.lastHeartbeat, { base: now })
 						})}
 					{/if}
@@ -182,13 +194,17 @@
 	</div>
 
 	<div class={cn('flex items-start gap-1 sm:gap-3', listenerPort && 'flow-dedicated')}>
-		{@render endpoint(EnvironmentsIcon, window.location.host)}
+		{@render endpoint(EnvironmentsIcon, page.url.host)}
 		<div class={cn('flow-track flow-track-manager mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
 		{#if listenerPort}
 			{@render endpoint(NetworksIcon, m.dedicated_listener_port({ port: listenerPort }), true)}
 			<div class={cn('flow-track flow-track-listener mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
 		{/if}
-		{@render endpoint(environment.agentSecurityMode === 'mtls' ? ShieldCheckIcon : LockIcon, pathCaption || securityLabel, true)}
+		{@render endpoint(
+			environment.agentSecurityMode === 'mtls' ? ShieldCheckIcon : LockIcon,
+			pathCaption || securityLabel,
+			true
+		)}
 		<div class={cn('flow-track flow-track-agent mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
 		{@render endpoint(AgentIcon, environment.name)}
 	</div>
@@ -232,7 +248,9 @@
 				<dl class="mt-3 flex flex-col gap-2 text-xs">
 					{@render detail(
 						m.environments_agent_connected_since_label(),
-						environment.connectedAt ? formatDateTimeShort(environment.connectedAt) || m.common_unknown() : m.common_never()
+						environment.connectedAt
+							? formatDateTimeShort(environment.connectedAt) || m.common_unknown()
+							: m.common_never()
 					)}
 					{#if environment.agentSessionId}
 						{@render detail(m.environments_agent_session_id(), environment.agentSessionId, true)}

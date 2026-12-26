@@ -2,10 +2,15 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import {
+		backupRunCardFields,
+		backupRunColumns,
+		backupRunMobileFields
+	} from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
@@ -25,7 +30,7 @@
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { LoadingState } from '#lib/components/states/index.js';
+	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -63,6 +68,7 @@
 	import { s3DestinationOptions as buildS3DestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -103,30 +109,35 @@
 	const s3Destinations = $derived<S3Destination[]>(
 		canBackupVolume && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
 	);
-	const s3DestinationsError = $derived(s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null);
+	const s3DestinationsError = $derived(
+		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	);
 	let showBackupPolicy = $state(false);
 	let policySession = $state(0);
 	let editingBackupPolicyId = $state<string | undefined>();
 	let showS3DestinationDialog = $state(false);
-	let onDemandDestination = $state<'s3' | 'local_s3'>('s3');
-	let onDemandS3DestinationId = $state('');
+	let onDemandDestination: 's3' | 'local_s3' = 's3';
+	const s3BackupSchema = z.object({
+		s3DestinationId: z.string().min(1, m.volume_backup_s3_destination_required())
+	});
+	const s3BackupForm = createForm(s3BackupSchema, { s3DestinationId: '' });
 	const s3DestinationOptions = $derived(buildS3DestinationOptions(s3Destinations));
 
-	let requestOptions = $state<SearchPaginationSortRequest>({
+	let requestOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 10 },
 		sort: { column: 'createdAt', direction: 'desc' }
 	});
 
 	let creating = $state(false);
 	let deletingSelected = $state(false);
-	let selectedIds = $state<string[]>([]);
+	let selectedIds = $state.raw<string[]>([]);
 	let uploadingBackupId = $state<string | null>(null);
 	let restoringFiles = $state(false);
 	let showRestoreFiles = $state(false);
-	let restoreTarget = $state<VolumeBackupEntry | null>(null);
-	let backupFileProvider = $state<BackupFileProvider | null>(null);
+	let restoreTarget: VolumeBackupEntry | null = null;
+	let backupFileProvider = $state.raw<BackupFileProvider | null>(null);
 	let backupFilesSearch = $state('');
-	let selectedPaths = $state<string[]>([]);
+	let selectedPaths = $state.raw<string[]>([]);
 	let selectAllBackupFiles = $state(false);
 	let active = true;
 	onDestroy(() => {
@@ -152,11 +163,6 @@
 	);
 	const backupWarnings = $derived(backupsQuery.data?.warnings ?? []);
 
-	$effect(() => {
-		const error = backupsQuery.error;
-		if (error) toast.error(m.volumes_backup_load_failed(), { description: extractApiErrorMessage(error) });
-	});
-
 	function invalidateBackups() {
 		return queryClient.invalidateQueries({ queryKey: queryKeys.volumes.backupListPrefix(currentEnvId, volumeName) });
 	}
@@ -166,7 +172,8 @@
 		(activity) => {
 			const action = activity.metadata?.['action'];
 			return (
-				((action === 'create_volume_backup' || action === 'scheduled_volume_backup') && activity.resourceName === volumeName) ||
+				((action === 'create_volume_backup' || action === 'scheduled_volume_backup') &&
+					activity.resourceName === volumeName) ||
 				(action === 'run_system_volume_backups' &&
 					Array.isArray(activity.metadata?.['volumeNames']) &&
 					activity.metadata['volumeNames'].includes(volumeName))
@@ -213,7 +220,7 @@
 			}
 			if (!active || environmentId !== currentEnvId || name !== volumeName) return false;
 			showS3DestinationDialog = false;
-			onDemandS3DestinationId = '';
+			s3BackupForm.reset();
 			creating = false;
 			let activityId: string | undefined = created.data.id;
 			if (tracksActivities) activityId = extractActivityId(created.data);
@@ -232,20 +239,14 @@
 
 	function openS3DestinationDialog(destination: 's3' | 'local_s3') {
 		onDemandDestination = destination;
-		onDemandS3DestinationId = s3Destinations.length === 1 ? (s3Destinations[0]?.id ?? '') : '';
+		s3BackupForm.reset({ s3DestinationId: s3Destinations.length === 1 ? (s3Destinations[0]?.id ?? '') : '' });
 		showS3DestinationDialog = true;
 	}
 
 	async function createS3Backup() {
-		if (!onDemandS3DestinationId) return;
-		const created = await handleCreate({
-			destination: onDemandDestination,
-			s3DestinationId: onDemandS3DestinationId
-		});
-		if (created) {
-			showS3DestinationDialog = false;
-			onDemandS3DestinationId = '';
-		}
+		const data = s3BackupForm.validate();
+		if (!data) return;
+		await handleCreate({ destination: onDemandDestination, s3DestinationId: data.s3DestinationId });
 	}
 
 	async function handleDelete(backup: VolumeBackupEntry) {
@@ -357,6 +358,7 @@
 			confirm: {
 				label: m.volumes_backups_restore(),
 				destructive: !!usageWarning || hasWorkspaceChanges,
+				button: 'confirm',
 				action: () =>
 					runBackupAction(
 						() => volumeBackupService.restoreBackup(name, backup.id, environmentId),
@@ -435,7 +437,7 @@
 		}
 	]);
 
-	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 </script>
 
 {#snippet IdCell({ item }: { item: VolumeBackupEntry })}
@@ -507,6 +509,14 @@
 			</DropdownMenu.Item>
 		</IfPermitted>
 	</RowActionsMenu>
+{/snippet}
+
+{#snippet BackupsEmptyState()}
+	<EmptyState
+		icon={BackupIcon}
+		title={m.system_backups_empty_title()}
+		description={m.volume_backups_empty_description()}
+	/>
 {/snippet}
 
 {#snippet BackupsLoadingState()}
@@ -611,13 +621,15 @@
 			<BackupPolicyCard
 				{policy}
 				showStopContainers
-				onEdit={canBackupVolume
-					? () => {
-							editingBackupPolicyId = policy.id;
-							policySession += 1;
-							showBackupPolicy = true;
-						}
-					: undefined}
+				onEdit={
+					canBackupVolume
+						? () => {
+								editingBackupPolicyId = policy.id;
+								policySession += 1;
+								showBackupPolicy = true;
+							}
+						: undefined
+				}
 			/>
 		{/each}
 	</div>
@@ -654,6 +666,9 @@
 		customToolbarActions={ToolbarActions}
 		loadingState={BackupsLoadingState}
 		loading={backupsQuery.isPending}
+		emptyState={backupsQuery.isError ? undefined : BackupsEmptyState}
+		onRetry={() => backupsQuery.refetch()}
+		refreshError={backupsQuery.error}
 	/>
 </div>
 
@@ -727,8 +742,8 @@
 	<div class="py-2">
 		<SelectWithLabel
 			id="on-demand-volume-backup-s3-destination"
-			value={onDemandS3DestinationId}
-			onValueChange={(value) => (onDemandS3DestinationId = value)}
+			bind:value={s3BackupForm.inputs.s3DestinationId.value}
+			error={s3BackupForm.inputs.s3DestinationId.error}
 			label={m.volume_backup_s3_destination_label()}
 			description={m.volume_backup_s3_destination_description()}
 			options={s3DestinationOptions}
@@ -744,7 +759,9 @@
 			customLabel={m.volumes_backup_create()}
 			onclick={createS3Backup}
 			loading={creating}
-			disabled={creating || backupActivity.activeIds.length > 0 || !onDemandS3DestinationId}
+			disabled={
+				creating || backupActivity.activeIds.length > 0 || !s3BackupSchema.safeParse(s3BackupForm.data()).success
+			}
 		/>
 	{/snippet}
 </ResponsiveDialog>
@@ -762,7 +779,9 @@
 			defaultSchedule="0 2 * * *"
 			showStopContainers
 			destinations={canListS3Destinations && !s3DestinationsError ? s3Destinations : undefined}
-			updatePolicies={async (policies) => (await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies}
+			updatePolicies={async (policies) =>
+				(await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies
+			}
 			messages={{
 				saved: m.volume_backup_policy_saved(),
 				saveFailed: m.volume_backup_policy_save_failed(),
@@ -772,7 +791,8 @@
 				queryClient.setQueryData(volumeBackupPoliciesQuery(currentEnvId, volumeName).queryKey, (current) => ({
 					s3Available: current?.s3Available ?? false,
 					policies
-				}))}
+				}))
+			}
 		/>
 	{/key}
 {/if}

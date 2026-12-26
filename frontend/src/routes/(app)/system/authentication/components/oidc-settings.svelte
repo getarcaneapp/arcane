@@ -1,27 +1,7 @@
-<script lang="ts" module>
-	import type { Settings } from '#lib/types/settings.js';
-
-	export type OidcSettingsFormValues = Pick<
-		Settings,
-		| 'oidcClientId'
-		| 'oidcIssuerUrl'
-		| 'oidcScopes'
-		| 'oidcGroupsClaim'
-		| 'oidcProviderName'
-		| 'oidcProviderLogoUrl'
-		| 'oidcMergeAccounts'
-		| 'oidcSkipTlsVerify'
-		| 'oidcAutoRedirectToProvider'
-	> & {
-		oidcClientSecret: string;
-		oidcClearClientSecret: boolean;
-	};
-</script>
-
 <script lang="ts">
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -29,6 +9,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
 
+	import type { AuthenticationFormValues } from '../authentication-form-schema';
 	import SettingsTextRows, { type SettingsTextField } from './settings-text-rows.svelte';
 
 	type TextFieldKey =
@@ -46,12 +27,10 @@
 		hasStoredClientSecret,
 		storedMergeAccounts
 	}: {
-		formInputs: FormInputs<OidcSettingsFormValues>;
+		formInputs: FormInputs<AuthenticationFormValues>;
 		hasStoredClientSecret: boolean;
 		storedMergeAccounts: boolean;
 	} = $props();
-
-	let showMergeAccountsAlert = $state(false);
 
 	const redirectUri = $derived(`${globalThis?.location?.origin ?? ''}/auth/oidc/callback`);
 
@@ -97,20 +76,21 @@
 
 	function handleMergeAccountsChange(checked: boolean) {
 		if (checked && !storedMergeAccounts) {
-			showMergeAccountsAlert = true;
+			openConfirmDialog({
+				title: m.security_oidc_merge_accounts_alert_title(),
+				message: m.security_oidc_merge_accounts_alert_description(),
+				confirm: {
+					action: () => {
+						formInputs.oidcMergeAccounts.value = true;
+					}
+				},
+				onCancel: () => {
+					formInputs.oidcMergeAccounts.value = false;
+				}
+			});
 		} else {
 			formInputs.oidcMergeAccounts.value = checked;
 		}
-	}
-
-	function confirmMergeAccounts() {
-		formInputs.oidcMergeAccounts.value = true;
-		showMergeAccountsAlert = false;
-	}
-
-	function cancelMergeAccounts() {
-		formInputs.oidcMergeAccounts.value = false;
-		showMergeAccountsAlert = false;
 	}
 </script>
 
@@ -139,14 +119,22 @@
 	{#if hasStoredClientSecret && !settingsStore.isLocked('oidcClientSecret')}
 		<SettingsRow for="clearOidcClientSecret" label={m.security_oidc_clear_client_secret()} layout="switch">
 			{#snippet children({ describedBy })}
-				<Switch id="clearOidcClientSecret" bind:checked={formInputs.oidcClearClientSecret.value} aria-describedby={describedBy} />
+				<Switch
+					id="clearOidcClientSecret"
+					bind:checked={formInputs.oidcClearClientSecret.value}
+					aria-describedby={describedBy}
+				/>
 			{/snippet}
 		</SettingsRow>
 	{/if}
 	<SettingsTextRows fields={providerFields} {formInputs} />
 	<details
 		class="group"
-		open={formInputs.oidcMergeAccounts.value || formInputs.oidcSkipTlsVerify.value || formInputs.oidcAutoRedirectToProvider.value}
+		open={
+			formInputs.oidcMergeAccounts.value ||
+			formInputs.oidcSkipTlsVerify.value ||
+			formInputs.oidcAutoRedirectToProvider.value
+		}
 	>
 		<summary class="cursor-pointer px-5 py-4 text-sm font-semibold">{m.common_advanced()}</summary>
 		<SettingsRow
@@ -173,7 +161,11 @@
 			lock={settingsStore.lock('oidcSkipTlsVerify')}
 		>
 			{#snippet children({ describedBy })}
-				<Switch id="oidcSkipTlsVerifySwitch" bind:checked={formInputs.oidcSkipTlsVerify.value} aria-describedby={describedBy} />
+				<Switch
+					id="oidcSkipTlsVerifySwitch"
+					bind:checked={formInputs.oidcSkipTlsVerify.value}
+					aria-describedby={describedBy}
+				/>
 			{/snippet}
 		</SettingsRow>
 		<SettingsRow
@@ -199,18 +191,3 @@
 		</div>
 	</SettingsRow>
 </SettingsSection>
-
-<AlertDialog.Root bind:open={showMergeAccountsAlert}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>{m.security_oidc_merge_accounts_alert_title()}</AlertDialog.Title>
-			<AlertDialog.Description>
-				{m.security_oidc_merge_accounts_alert_description()}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel onclick={cancelMergeAccounts}>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action onclick={confirmMergeAccounts}>{m.common_confirm()}</AlertDialog.Action>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>

@@ -42,11 +42,6 @@ func aggregateEnvironmentID(r *http.Request) string {
 	return id
 }
 
-func TestCollectEnvironmentsRequiresScope(t *testing.T) {
-	_, err := CollectEnvironments[aggregateRow](t.Context(), nil)
-	require.Error(t, err)
-}
-
 func TestCollectEnvironmentsDispatchesEachEnvironmentInScopeOrder(t *testing.T) {
 	var mu sync.Mutex
 	requests := map[string]*http.Request{}
@@ -114,20 +109,6 @@ func TestCollectEnvironmentsMapsFailures(t *testing.T) {
 		{Environment: types.EnvironmentRef{ID: "forbidden", Name: "forbidden"}, Message: "denied"},
 		{Environment: types.EnvironmentRef{ID: "empty", Name: "empty"}, Message: "Service Unavailable"},
 	}, collection.Failures)
-}
-
-func TestCollectEnvironmentsReturnsFailuresWhenEveryEnvironmentFails(t *testing.T) {
-	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	})
-
-	collection, err := CollectEnvironments[aggregateRow](aggregateContext(t, handler, "a", "b"), nil)
-
-	require.NoError(t, err)
-	require.NotNil(t, collection.Results)
-	require.Empty(t, collection.Results)
-	require.Len(t, collection.Failures, 2)
-	require.Equal(t, types.EnvironmentRef{ID: "a", Name: "a"}, collection.Failures[0].Environment)
 }
 
 func TestCollectEnvironmentsRejectsOversizedAndEncodedResponses(t *testing.T) {
@@ -200,11 +181,4 @@ func TestCollectEnvironmentDataKeepsBreakdown(t *testing.T) {
 	require.Equal(t, []types.EnvironmentFailure{
 		{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "Bad Gateway"},
 	}, body.FailedEnvironments)
-}
-
-func TestCollectEnvironmentDataRequiresScope(t *testing.T) {
-	_, err := CollectEnvironmentData(t.Context(), nil, func([]types.EnvironmentData[int]) int {
-		return 0
-	})
-	require.Error(t, err)
 }

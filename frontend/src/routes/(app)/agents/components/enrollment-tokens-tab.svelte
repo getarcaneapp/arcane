@@ -27,26 +27,30 @@
 
 	const queryClient = useQueryClient();
 	let showCreateForm = $state(false);
-	let createdToken = $state<EnrollmentTokenCreated | null>(null);
+	let createdToken = $state.raw<EnrollmentTokenCreated | null>(null);
 	let deletingTokenId = $state<string | null>(null);
 	let copyingTokenId = $state<string | null>(null);
 	const clipboard = new UseClipboard();
 
 	const tokensQuery = createQuery(() => enrollmentTokensQuery());
 
+	const maxUsesSchema = z.int().min(1).max(10000);
 	const tokenForm = createForm(
 		z
 			.object({
 				name: z
 					.string()
+					.trim()
 					.min(1, m.common_name_required())
 					.max(100, m.common_max_length({ field: m.common_name(), maxLength: 100 })),
 				unlimited: z.boolean(),
-				maxUses: z.number().optional().catch(undefined)
+				maxUses: z
+					.number()
+					.nullish()
+					.transform((value) => value ?? undefined)
 			})
 			.superRefine((data, ctx) => {
-				const maxUses = data.maxUses ?? 0;
-				if (data.unlimited || (Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 10000)) return;
+				if (data.unlimited || maxUsesSchema.safeParse(data.maxUses).success) return;
 				ctx.addIssue({ code: 'custom', path: ['maxUses'], message: m.max_uses_invalid() });
 			}),
 		{ name: '', unlimited: true, maxUses: undefined }
@@ -63,7 +67,9 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.environments.enrollmentTokens });
 		},
 		onError: (error) => {
-			toast.error(m.common_create_failed({ resource: m.enrollment_token() }), { description: extractApiErrorMessage(error) });
+			toast.error(m.common_create_failed({ resource: m.enrollment_token() }), {
+				description: extractApiErrorMessage(error)
+			});
 		}
 	}));
 
@@ -138,13 +144,20 @@
 			<div class="space-y-2">
 				<div class="truncate text-sm font-semibold">{m.enrollment_token()}: {createdToken.name}</div>
 				<div class="flex items-center gap-2">
-					<code class="flex-1 rounded-md border bg-background px-3 py-2 font-mono text-sm break-all">{createdToken.token}</code>
+					<code class="flex-1 rounded-md border bg-background px-3 py-2 font-mono text-sm break-all">
+						{createdToken.token}
+					</code>
 					<CopyButton text={createdToken.token} size="icon" class="size-7" />
 				</div>
 			</div>
 
 			<div class="flex justify-end">
-				<ArcaneButton action="base" tone="outline" customLabel={m.common_done()} onclick={() => (createdToken = null)} />
+				<ArcaneButton
+					action="base"
+					tone="outline"
+					customLabel={m.common_done()}
+					onclick={() => (createdToken = null)}
+				/>
 			</div>
 		</div>
 	{/if}
@@ -229,7 +242,11 @@
 	contentClass="sm:max-w-125"
 >
 	<form onsubmit={preventDefault(handleCreate)} class="grid gap-4 py-6">
-		<FormInput label={m.common_name()} placeholder={m.enrollment_token_name_placeholder()} bind:input={tokenInputs.name} />
+		<FormInput
+			label={m.common_name()}
+			placeholder={m.enrollment_token_name_placeholder()}
+			bind:input={tokenInputs.name}
+		/>
 		<LabeledSwitch id="enrollment-token-unlimited" label={m.unlimited()} bind:checked={tokenInputs.unlimited.value} />
 		{#if !tokenInputs.unlimited.value}
 			<FormInput label={m.max_uses()} type="number" placeholder="10" bind:input={tokenInputs.maxUses} />

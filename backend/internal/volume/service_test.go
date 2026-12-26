@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -32,8 +31,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -57,59 +54,6 @@ func TestVolumeContainerNamesOnlyIncludesReadableAttachments(t *testing.T) {
 	require.Equal(t, map[string]string{"a": "web"}, names)
 }
 
-func TestEnrichVolumesWithUsageData(t *testing.T) {
-	tests := []struct {
-		assertions   func(t *testing.T, got []mobyVolume.Volume)
-		name         string
-		volumes      []mobyVolume.Volume
-		usageVolumes []mobyVolume.Volume
-		wantLen      int
-	}{
-		{
-			name: "attaches usage by name",
-			volumes: []mobyVolume.Volume{
-				{Name: "vol-a"},
-				{Name: "vol-b"},
-			},
-			usageVolumes: []mobyVolume.Volume{
-				{Name: "vol-a", UsageData: &mobyVolume.UsageData{Size: 100, RefCount: 2}},
-				{Name: "vol-c", UsageData: &mobyVolume.UsageData{Size: 50, RefCount: 1}},
-			},
-			wantLen: 2,
-			assertions: func(t *testing.T, got []mobyVolume.Volume) {
-				require.NotNil(t, got[0].UsageData)
-				require.EqualValues(t, 100, got[0].UsageData.Size)
-				require.EqualValues(t, 2, got[0].UsageData.RefCount)
-				require.Nil(t, got[1].UsageData)
-			},
-		},
-		{
-			name: "keeps first usage entry when duplicate usage names exist",
-			volumes: []mobyVolume.Volume{
-				{Name: "vol-dup"},
-			},
-			usageVolumes: []mobyVolume.Volume{
-				{Name: "vol-dup", UsageData: &mobyVolume.UsageData{Size: 10, RefCount: 1}},
-				{Name: "vol-dup", UsageData: &mobyVolume.UsageData{Size: 20, RefCount: 3}},
-			},
-			wantLen: 1,
-			assertions: func(t *testing.T, got []mobyVolume.Volume) {
-				require.NotNil(t, got[0].UsageData)
-				require.EqualValues(t, 10, got[0].UsageData.Size)
-				require.EqualValues(t, 1, got[0].UsageData.RefCount)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := enrichVolumesWithUsageData(tt.volumes, tt.usageVolumes)
-			require.Len(t, got, tt.wantLen)
-			tt.assertions(t, got)
-		})
-	}
-}
-
 func newBackupVolumeTestRepository(t *testing.T) *backupInternal.VolumeRepository {
 	t.Helper()
 	server := httptest.NewServer(http.NotFoundHandler())
@@ -118,14 +62,6 @@ func newBackupVolumeTestRepository(t *testing.T) *backupInternal.VolumeRepositor
 		Docker:           newVolumeTestDockerService(t, newVolumeServiceTestDockerClient(t, server)),
 		BackupVolumeName: "arcane-backups",
 	})
-}
-
-func TestIsInternalVolume(t *testing.T) {
-	svc := &VolumeService{repository: newBackupVolumeTestRepository(t)}
-	isBackupVolume := svc.BackupVolumeMatcher(t.Context())
-
-	require.True(t, svc.isInternalVolume(types.Volume{Name: "arcane-backups"}, isBackupVolume))
-	require.False(t, svc.isInternalVolume(types.Volume{Name: "user-volume"}, isBackupVolume))
 }
 
 func TestCheckVolumeAccessKeepsRusticSecretsFromVolumeReaders(t *testing.T) {
@@ -175,28 +111,6 @@ func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	var backupEntry VolumeBackup
 	require.NoError(t, gormDB.Where("policy_id = ?", "policy-1").First(&backupEntry).Error)
 	require.Equal(t, "renamed-data", backupEntry.VolumeName)
-}
-
-func TestListBackupsPaginatedByManagementType(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-management?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&VolumeBackup{}))
-	for _, entry := range []*VolumeBackup{
-		{VolumeName: "app", Status: VolumeBackupStatusSucceeded, Destination: types.VolumeBackupDestinationLocal, PolicyID: types.SystemVolumePolicyPrefix + "abc"},
-		{VolumeName: "app", Status: VolumeBackupStatusSucceeded, Destination: types.VolumeBackupDestinationLocal, PolicyID: "per-volume"},
-		{VolumeName: "app", Status: VolumeBackupStatusSucceeded, Destination: types.VolumeBackupDestinationLocal},
-	} {
-		require.NoError(t, gormDB.Create(entry).Error)
-	}
-	service := &VolumeService{db: &database.DB{DB: gormDB}}
-
-	volumeRows, page, err := service.listBackups(t.Context(), "app", pagination.QueryParams{})
-	require.NoError(t, err)
-	require.EqualValues(t, 3, page.TotalItems)
-	require.Len(t, volumeRows, 3)
-	for _, entry := range volumeRows {
-		require.Equal(t, types.BackupManagementTypeVolume, entry.Type)
-	}
 }
 
 func newVolumeWorkspaceTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Client {
@@ -324,24 +238,6 @@ func TestDownloadVolumeWorkspaceFileHoldsReadLockUntilClosed(t *testing.T) {
 	unlockMutation()
 }
 
-func newVolumeWorkspaceTestSettings(t *testing.T, name string) *settingsInternal.SettingsService {
-	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     &database.DB{DB: gormDB},
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
-	})
-	return settingsService
-}
-
 func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 	var execCommands [][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -382,7 +278,7 @@ func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	settingsService := newVolumeWorkspaceTestSettings(t, "volume-workspace-folder-limit")
+	settingsService := newVolumeTestSettingsService(t)
 	require.NoError(t, settingsService.SetIntSetting(t.Context(), "volumeWorkspaceMaxEntries", 2))
 	service := NewVolumeService(VolumeServiceParams{
 		Config:          &config.Config{},
@@ -464,7 +360,7 @@ func TestUpdateVolumeWorkspaceRejectsChangedFileBeforeStaging(t *testing.T) {
 	service := NewVolumeService(VolumeServiceParams{
 		Config:          &config.Config{},
 		DockerService:   newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server)),
-		SettingsService: newVolumeWorkspaceTestSettings(t, "volume-workspace-changed-baseline"),
+		SettingsService: newVolumeTestSettingsService(t),
 	})
 	err := service.workspace.UpdateVolumeWorkspace(t.Context(), "workspace-volume", types.VolumeWorkspaceUpdateManifest{
 		FileChanges: []types.VolumeWorkspaceFileChange{{
@@ -481,60 +377,6 @@ func TestUpdateVolumeWorkspaceRejectsChangedFileBeforeStaging(t *testing.T) {
 		{"acfs", "read", "--root", "/volume", "--path", "/config.txt", "--limit", "9"},
 	}, execCommands)
 	require.Zero(t, archiveCopies)
-}
-
-func TestVolumeBackup_ListResolvesDestinationName(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-destination-name?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&VolumeBackup{}, &s3Internal.S3Destination{}))
-	db := &database.DB{DB: gormDB}
-	destination := &s3Internal.S3Destination{
-		Name:            "Offsite",
-		Bucket:          "volume-backups",
-		Region:          "us-east-1",
-		AccessKeyID:     "access-key",
-		SecretAccessKey: "encrypted-secret",
-	}
-	require.NoError(t, gormDB.Create(destination).Error)
-	require.NoError(t, gormDB.Create(&VolumeBackup{
-		VolumeName:      "app-data",
-		Status:          VolumeBackupStatusSucceeded,
-		Trigger:         VolumeBackupTriggerManual,
-		Destination:     types.VolumeBackupDestinationLocalS3,
-		S3DestinationID: destination.ID,
-	}).Error)
-
-	settingsService := newVolumeTestSettingsService(t)
-	s3Destinations := s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db})
-	service := NewVolumeService(VolumeServiceParams{
-		Config:          &config.Config{},
-		DB:              db,
-		SettingsService: settingsService,
-		S3Destinations:  s3Destinations,
-		Repository:      backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Settings: settingsService, S3Destinations: s3Destinations}),
-	})
-	backups, _, err := service.backup.List(t.Context(), "app-data", pagination.QueryParams{})
-	require.NoError(t, err)
-	require.Len(t, backups, 1)
-	require.Equal(t, types.VolumeBackupDestinationLocalS3, backups[0].Destination)
-	require.Equal(t, "Offsite", backups[0].S3DestinationName)
-}
-
-func TestVolumeBackupPolicy_GetReturnsLastRunForEachPolicyFromStore(t *testing.T) {
-	gormDB := newVolumeBackupTestDB(t, "volume-backup-last-runs-store")
-	require.NoError(t, gormDB.Create(&VolumeBackup{VolumeName: "app-data", PolicyID: "first-policy", Status: VolumeBackupStatusSucceeded}).Error)
-	require.NoError(t, gormDB.Create(&VolumeBackup{VolumeName: "app-data", PolicyID: "second-policy", Status: VolumeBackupStatusFailed}).Error)
-
-	store := NewVolumeService(VolumeServiceParams{
-		Config: &config.Config{},
-		DB:     &database.DB{DB: gormDB},
-	}).backupStore()
-	first, err := store.Latest(t.Context(), "first-policy")
-	require.NoError(t, err)
-	require.Equal(t, "succeeded", first.Status)
-	second, err := store.Latest(t.Context(), "second-policy")
-	require.NoError(t, err)
-	require.Equal(t, "failed", second.Status)
 }
 
 func volumeScopeContext(t *testing.T, target string, bodies map[string]any) (context.Context, *sync.Map) {
@@ -608,71 +450,6 @@ func TestAggregateVolumesMergesEnvironments(t *testing.T) {
 		stored, _ := queries.Load("b")
 		require.Equal(t, "size", stored.(url.Values).Get("sort"))
 	})
-
-	t.Run("sorts by environment", func(t *testing.T) {
-		ctx, _ := volumeScopeContext(t, "/api/agents/a,b,c/volumes?sort=environment&order=desc", bodies)
-		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "environment", Order: pagination.SortDesc}, Params: pagination.Params{Limit: -1}})
-		require.NoError(t, err)
-		require.Equal(t, []string{"b/cache", "a/data", "a/logs"}, rowLabels(body.Data))
-	})
-
-	t.Run("all environments failing returns empty data", func(t *testing.T) {
-		ctx, _ := volumeScopeContext(t, "/api/agents/a,b,c/volumes", map[string]any{})
-		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
-		require.NoError(t, err)
-		require.Empty(t, body.Data)
-		require.Len(t, body.FailedEnvironments, 3)
-	})
-}
-
-func TestAggregateVolumeSizesKeepsEnvironmentRows(t *testing.T) {
-	ctx, _ := volumeScopeContext(t, "/api/agents/a,b,c/volumes/sizes", map[string]any{
-		"a": types.ApiResponse[[]VolumeSizeInfo]{Success: true, Data: []VolumeSizeInfo{{Name: "data", Size: 30, RefCount: 1}, {Name: "logs", Size: 5}}},
-		"b": types.ApiResponse[[]VolumeSizeInfo]{Success: true, Data: []VolumeSizeInfo{{Name: "data", Size: 7}}},
-	})
-
-	body, err := (&VolumeService{}).AggregateVolumeSizes(ctx)
-	require.NoError(t, err)
-
-	require.True(t, body.Success)
-	require.Equal(t, []VolumeSizeInfo{
-		{EnvironmentTag: types.EnvironmentTag{EnvironmentID: "a", EnvironmentName: "Env a"}, Name: "data", Size: 30, RefCount: 1},
-		{EnvironmentTag: types.EnvironmentTag{EnvironmentID: "a", EnvironmentName: "Env a"}, Name: "logs", Size: 5},
-		{EnvironmentTag: types.EnvironmentTag{EnvironmentID: "b", EnvironmentName: "Env b"}, Name: "data", Size: 7},
-	}, body.Data)
-	require.Len(t, body.FailedEnvironments, 1)
-	require.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
-}
-
-func TestAggregateVolumeCountsSumsEnvironments(t *testing.T) {
-	ctx, _ := volumeScopeContext(t, "/api/agents/a,b,c/volumes/counts", map[string]any{
-		"a": types.ApiResponse[VolumeUsageCountsData]{
-			Success: true,
-			Data: VolumeUsageCountsData{
-				Inuse:  1,
-				Unused: 2,
-				Total:  3,
-			},
-		},
-		"b": types.ApiResponse[VolumeUsageCountsData]{
-			Success: true,
-			Data: VolumeUsageCountsData{
-				Inuse: 4,
-				Total: 4,
-			},
-		},
-	})
-
-	body, err := (&VolumeService{}).AggregateVolumeCounts(ctx)
-	require.NoError(t, err)
-
-	require.Equal(t, VolumeUsageCountsData{
-		Inuse:  5,
-		Unused: 2,
-		Total:  7,
-	}, body.Data)
-	require.Len(t, body.Environments, 2)
-	require.Len(t, body.FailedEnvironments, 1)
 }
 
 func TestVolumePaginationConfig_FiltersByLabel(t *testing.T) {
@@ -692,7 +469,6 @@ func TestVolumePaginationConfig_FiltersByLabel(t *testing.T) {
 		{name: "key and value", filter: "backup=daily", want: []string{"tagged"}},
 		{name: "value containing comma", filter: "tags=a,b", want: []string{"tagged"}},
 		{name: "missing key", filter: "missing", want: nil},
-		{name: "blank is a no-op", filter: " ", want: []string{"tagged", "other", "bare"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

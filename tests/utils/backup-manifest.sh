@@ -1,8 +1,7 @@
-# Prints one tab-separated line per path under /v:
+# Prints one tab-separated line per path under the current directory:
 #   path, type, mode, owner, size, mtime, content
 # content is the sha256 of a file or the target of a symlink.
 # "-" marks a field that does not apply to that type.
-cd /v
 
 find . | LC_ALL=C sort | while IFS= read -r path; do
 	owner=$(stat -c %u:%g "$path")

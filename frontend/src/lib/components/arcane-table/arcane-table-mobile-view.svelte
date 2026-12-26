@@ -128,7 +128,7 @@
 </script>
 
 {#snippet mobileSkeleton()}
-	{#each Array.from({ length: 6 }, (_, i) => i) as r (r)}
+	{#each { length: 6 }, r (r)}
 		<div class="px-3 py-2.5">
 			<div class="flex items-center gap-3">
 				<Skeleton class="size-9" />

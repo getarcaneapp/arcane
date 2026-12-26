@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { mode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
@@ -13,7 +12,7 @@
 	import {
 		PlayIcon,
 		StopIcon,
-		RefreshIcon,
+		RestartIcon,
 		TrashIcon,
 		InspectIcon,
 		LayersIcon,
@@ -154,7 +153,9 @@
 		{#each servicesWithIds as item (item.id)}
 			{const status = $derived(actionStatus[item.id])}
 			{const running = $derived(item.status?.toLowerCase() === 'running')}
-			<div class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7">
+			<div
+				class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7"
+			>
 				<div class="flex items-center gap-2">
 					<span class={cn('size-2 shrink-0 rounded-full', statusDotClass(item.status))} title={item.status}></span>
 					<IconImage
@@ -166,14 +167,13 @@
 					/>
 					{#if item.containerId}
 						{const containerId = $derived(item.containerId)}
-						<button
-							type="button"
-							class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
+						<a
+							class="min-w-0 flex-1 truncate text-sm hover:underline"
 							title={item.containerName || item.name}
-							onclick={() => goto(resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId }))}
+							href={resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId })}
 						>
 							{item.name}
-						</button>
+						</a>
 					{:else}
 						<span class="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={m.compose_service_not_created()}>
 							{item.name}
@@ -189,7 +189,7 @@
 							triggerClass="size-6 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
 						>
 							<DropdownMenu.Item
-								onclick={() => goto(resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId }))}
+								href={resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId })}
 								disabled={isAnyLoading}
 							>
 								<InspectIcon class="size-4" />
@@ -208,7 +208,7 @@
 								{/if}
 								{#if canRestartProject}
 									<ActionMenuItem
-										icon={RefreshIcon}
+										icon={RestartIcon}
 										label={m.common_restart()}
 										onclick={() => performServiceRestart(item)}
 										loading={status === 'restarting'}
@@ -256,7 +256,9 @@
 						{#if item.serviceConfig?.ports?.length}
 							<div class="min-w-0"><PortBadge ports={item.serviceConfig.ports} {environmentId} wrap={false} /></div>
 						{:else if item.ports?.length}
-							<div class="min-w-0"><PortBadge ports={parseRuntimePorts(item.ports)} {environmentId} wrap={false} /></div>
+							<div class="min-w-0">
+								<PortBadge ports={parseRuntimePorts(item.ports)} {environmentId} wrap={false} />
+							</div>
 						{/if}
 					</div>
 				{/if}

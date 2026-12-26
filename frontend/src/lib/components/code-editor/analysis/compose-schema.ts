@@ -1,4 +1,3 @@
-import { browser } from '$app/env';
 import type { Completion } from '@codemirror/autocomplete';
 import Ajv, { type ValidateFunction } from 'ajv';
 
@@ -158,8 +157,16 @@ const ARCANE_TAG_COLORS = ['gray', 'purple', 'blue', 'green', 'yellow', 'orange'
 
 function getUpdaterCompletionSpecs(): ArcaneCompletionSpec[] {
 	return [
-		{ label: 'enabled', detail: m.editor_compose_updater_enabled_detail(), info: m.editor_compose_updater_enabled_info() },
-		{ label: 'strategy', detail: m.editor_compose_updater_strategy_detail(), info: m.editor_compose_updater_strategy_info() },
+		{
+			label: 'enabled',
+			detail: m.editor_compose_updater_enabled_detail(),
+			info: m.editor_compose_updater_enabled_info()
+		},
+		{
+			label: 'strategy',
+			detail: m.editor_compose_updater_strategy_detail(),
+			info: m.editor_compose_updater_strategy_info()
+		},
 		{
 			label: 'constraint',
 			detail: m.editor_compose_updater_constraint_detail(),
@@ -185,7 +192,6 @@ function asSchemaObject(value: unknown): SchemaObject | null {
 }
 
 function readCachedSchema(): SchemaObject | null {
-	if (!browser) return null;
 	try {
 		const raw = localStorage.getItem(SCHEMA_CACHE_KEY);
 		if (!raw) return null;
@@ -197,7 +203,6 @@ function readCachedSchema(): SchemaObject | null {
 }
 
 function writeCachedSchema(schema: SchemaObject): void {
-	if (!browser) return;
 	try {
 		localStorage.setItem(SCHEMA_CACHE_KEY, JSON.stringify(schema));
 	} catch {
@@ -381,7 +386,10 @@ function getArcaneCompletionOptionsForPath(path: Array<string | number>, prefix 
 	}
 
 	if (isRootArcanePath(path) || isServiceArcanePath(path)) {
-		specs = [...specs, { label: 'updater', detail: m.editor_compose_updater_detail(), info: m.editor_compose_updater_info() }];
+		specs = [
+			...specs,
+			{ label: 'updater', detail: m.editor_compose_updater_detail(), info: m.editor_compose_updater_info() }
+		];
 	}
 
 	return specs
@@ -623,7 +631,9 @@ export function getEnumValueCompletions(schema: SchemaObject | null, path: Array
 	}
 
 	if (schema) {
-		const nodes = getPathCandidates(schema, path).flatMap((candidate) => expandCandidates(schema, candidate, new Set<string>()));
+		const nodes = getPathCandidates(schema, path).flatMap((candidate) =>
+			expandCandidates(schema, candidate, new Set<string>())
+		);
 		for (const node of nodes) {
 			if (!Array.isArray(node['enum'])) continue;
 			for (const value of node['enum'].filter((value) => ['string', 'number', 'boolean'].includes(typeof value))) {

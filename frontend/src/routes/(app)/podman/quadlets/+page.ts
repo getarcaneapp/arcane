@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { redirect } from '@sveltejs/kit';
 
 import { m } from '#lib/paraglide/messages.js';
@@ -14,15 +15,22 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ url, parent }) => {
-	const [{ queryClient, podmanStatuses }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient, podmanStatuses } = await parent();
 	const scope = environmentStore.shownKey;
 
 	const unit = url.searchParams.get('unit');
 	if (unit) {
-		const envId = await resolveDetailEnvironmentId(url);
-		const match = await tryCatch(podmanService.getQuadlets(envId, { search: unit, pagination: { page: 1, limit: -1 } }));
+		const envId = resolveDetailEnvironmentId(url);
+		const match = await tryCatch(
+			podmanService.getQuadlets(envId, { search: unit, pagination: { page: 1, limit: -1 } })
+		);
 		const quadlet = match.data?.data.find((item) => item.unitName === unit);
-		if (quadlet) redirect(307, environmentHref(`/podman/quadlets/${encodeURIComponent(quadlet.name)}`, envId));
+		if (quadlet) {
+			redirect(
+				307,
+				environmentHref(resolve('/(app)/podman/quadlets/[name]', { name: encodeURIComponent(quadlet.name) }), envId)
+			);
+		}
 	}
 
 	const requestOptions = resolveInitialTableRequest('arcane-podman-quadlets-table', {

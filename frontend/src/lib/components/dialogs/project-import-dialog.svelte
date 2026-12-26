@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SelectedFileRow from '#lib/components/selected-file-row.svelte';
-	import { FileDropZone, fileRejectedMessage, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
+	import {
+		FileDropZone,
+		fileRejectedMessage,
+		type FileDropZoneProps
+	} from '#lib/components/ui/file-drop-zone/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -17,6 +22,7 @@
 	import type { ChunkedUploadProgress } from '#lib/types/ui/upload.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
+	import { createProjectNameSchema } from '#lib/utils/compose-flow.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -29,16 +35,27 @@
 	} = $props();
 
 	const archiveSuffixes = ['.arcane.tar.gz', '.tar.gz', '.tgz'];
+	const importSchema = z.object({
+		file: z.file(),
+		name: createProjectNameSchema(),
+		start: z.boolean()
+	});
 
-	let file = $state<File | null>(null);
+	let file = $state.raw<File | null>(null);
 	let nameOverride = $state<string | null>(null);
 	let start = $state(false);
 	let importing = $state(false);
-	let progress = $state<ChunkedUploadProgress | null>(null);
+	let progress = $state.raw<ChunkedUploadProgress | null>(null);
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'projects:create'));
 	const canStart = $derived(hasPermission('projects:deploy', environmentId));
 	const name = $derived(nameOverride ?? archiveName(file?.name ?? ''));
+	const validation = $derived(importSchema.safeParse({ file, name, start: start && canStart }));
+	const nameError = $derived(
+		file || nameOverride !== null
+			? validation.error?.issues.find((issue) => issue.path[0] === 'name')?.message
+			: undefined
+	);
 	const percent = $derived(
 		progress && progress.totalBytes > 0 ? Math.round((progress.bytesDone / progress.totalBytes) * 100) : 0
 	);
@@ -71,13 +88,14 @@
 	}
 
 	async function handleImport() {
-		if (!file || !name.trim() || importing) return;
+		if (!validation.success || importing) return;
+		const request = validation.data;
 		const requestedEnvironmentId = environmentId;
 		importing = true;
 		const result = await tryCatch(
 			projectService.importProject(
-				file,
-				{ name: name.trim(), start: start && canStart },
+				request.file,
+				{ name: request.name, start: request.start },
 				requestedEnvironmentId,
 				(next) => (progress = next)
 			)
@@ -93,7 +111,7 @@
 			},
 			onError: async () => {
 				progress = null;
-				if (start && canStart) {
+				if (request.start) {
 					await onImported(requestedEnvironmentId);
 				}
 			}
@@ -118,7 +136,14 @@
 		{#if file}
 			<SelectedFileRow {file} disabled={importing} onRemove={() => (file = null)} />
 		{:else}
-			<FileDropZone onUpload={onFile} {onFileRejected} accept=".tar.gz,.tgz" maxFiles={1} fileCount={0} disabled={importing} />
+			<FileDropZone
+				onUpload={onFile}
+				{onFileRejected}
+				accept=".tar.gz,.tgz"
+				maxFiles={1}
+				fileCount={0}
+				disabled={importing}
+			/>
 		{/if}
 		<div class="space-y-2">
 			<Label for="import-project-name">{m.project_name()}</Label>
@@ -128,7 +153,11 @@
 				autocomplete="off"
 				disabled={importing}
 				oninput={(event) => (nameOverride = event.currentTarget.value)}
+				aria-invalid={!!nameError}
 			/>
+			{#if nameError}
+				<p class="text-xs font-medium text-destructive">{nameError}</p>
+			{/if}
 		</div>
 		<LabeledSwitch
 			id="import-start"
@@ -161,7 +190,7 @@
 			icon={UploadIcon}
 			onclick={handleImport}
 			loading={importing}
-			disabled={!file || !name.trim() || importing}
+			disabled={!validation.success || importing}
 		/>
 	{/snippet}
 </ResponsiveDialog>

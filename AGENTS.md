@@ -21,7 +21,7 @@ Arcane helps people manage Docker and Podman containers. Someone running their f
 
 **Contracts and clients.** Put shared API contracts in `types/`. Keep persistence models in the backend. When a response changes, check both the Svelte UI in `frontend/src/` and the Cobra commands in `cli/pkg/`. Keep CLI commands focused on input, API calls, and output.
 
-**Environments.** Check local, remote, and edge agent behavior. Local Docker is environment `"0"`. Wait for `environmentStore.ready` or `getCurrentEnvironmentId()` before requesting `/agents/{id}/...`. Redirect away from environment-specific detail pages when the environment changes.
+**Environments.** Check local, remote, and edge agent behavior. Local Docker is environment `"0"`. In a `load` function, call `await parent()` before reading `environmentStore` or requesting `/agents/{id}/...`. Redirect away from environment-specific detail pages when the environment changes.
 
 **Permissions.** Enforce access in backend middleware. Check UI navigation and action visibility separately. Use `PermissionSet.IsGlobalAdmin()` or `isGlobalAdmin` for global admin checks. Never infer access from a role ID.
 

@@ -1,20 +1,13 @@
 import { stat } from 'node:fs/promises';
+
 import { request, type APIRequestContext } from 'playwright';
+
 import { test, expect, type Page, type Locator } from '../fixtures/test.fixture';
-import { authStateFile, baseURL } from '../utils/report';
-import {
-	readApiData,
-	removeApiResource,
-	waitForActivity,
-	type Paginated
-} from '../utils/fetch.util';
 import { ContainerSummary } from '../types/containers.type';
+import { readApiData, removeApiResource, waitForActivity, type Paginated } from '../utils/fetch.util';
+import { addStyles, getUserPreferences, patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
+import { authStateFile, baseURL } from '../utils/report';
 import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
-import {
-	getUserPreferences,
-	patchUserPreferences,
-	waitForDialogReady
-} from '../utils/playwright.util';
 
 test.describe('Management', () => {
 	const CONTAINERS_ROUTE = '/containers';
@@ -33,9 +26,8 @@ test.describe('Management', () => {
 		await patchUserPreferences(page, {
 			logPreferences: { parsedJson: false, autoStart: false }
 		});
-		await page.routeWebSocket(
-			/\/api\/agents\/[^/]+\/ws\/containers\/[^/]+\/logs(?:\?.*)?$/,
-			(socket) => socket.send(JSON.stringify(structuredContainerLog))
+		await page.routeWebSocket(/\/api\/agents\/[^/]+\/ws\/containers\/[^/]+\/logs(?:\?.*)?$/, (socket) =>
+			socket.send(JSON.stringify(structuredContainerLog))
 		);
 	}
 
@@ -61,8 +53,7 @@ test.describe('Management', () => {
 						data: {
 							name,
 							image: 'public.ecr.aws/docker/library/busybox:1.37',
-							cmd:
-								state === 'running' ? ['sh', '-c', 'trap exit TERM; sleep 3600 & wait'] : ['true']
+							cmd: state === 'running' ? ['sh', '-c', 'trap exit TERM; sleep 3600 & wait'] : ['true']
 						}
 					}),
 					`Create ${state} container fixture`
@@ -88,10 +79,7 @@ test.describe('Management', () => {
 			try {
 				await Promise.all(
 					[...fixtureContainerIds].map((id) =>
-						removeApiResource(
-							{ request: apiContext! },
-							`/api/agents/0/containers/${id}?force=true&volumes=false`
-						)
+						removeApiResource({ request: apiContext! }, `/api/agents/0/containers/${id}?force=true&volumes=false`)
 					)
 				);
 				fixtureContainerIds.clear();
@@ -114,15 +102,9 @@ test.describe('Management', () => {
 			);
 
 			await navigateToContainers(page);
-			await expect(
-				page.getByText(`${counts.totalContainers} Total`, { exact: true })
-			).toBeVisible();
-			await expect(
-				page.getByText(`${counts.runningContainers} Running`, { exact: true })
-			).toBeVisible();
-			await expect(
-				page.getByText(`${counts.stoppedContainers} Stopped`, { exact: true })
-			).toBeVisible();
+			await expect(page.getByText(`${counts.totalContainers} Total`, { exact: true })).toBeVisible();
+			await expect(page.getByText(`${counts.runningContainers} Running`, { exact: true })).toBeVisible();
+			await expect(page.getByText(`${counts.stoppedContainers} Stopped`, { exact: true })).toBeVisible();
 		});
 
 		test('should navigate to container details on Inspect', async ({ page }) => {
@@ -131,9 +113,7 @@ test.describe('Management', () => {
 			await navigateToContainers(page);
 
 			const containerName = container.names?.[0] ?? container.id;
-			const row = page
-				.getByRole('row')
-				.filter({ has: page.getByRole('link', { name: containerName, exact: true }) });
+			const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: containerName, exact: true }) });
 			const menu = await openRowActionsMenu(page, row);
 			await menu.getByRole('menuitem', { name: 'Inspect', exact: true }).click();
 
@@ -142,9 +122,7 @@ test.describe('Management', () => {
 			await expect(page.getByRole('heading', { name: 'Runtime', exact: true })).toBeVisible();
 		});
 
-		test('should show live CPU and memory monitors on the logs tab for running containers', async ({
-			page
-		}) => {
+		test('should show live CPU and memory monitors on the logs tab for running containers', async ({ page }) => {
 			const running = containersData.data.find((c) => c.state === 'running');
 			expect(running, 'No running container available').toBeDefined();
 
@@ -159,9 +137,7 @@ test.describe('Management', () => {
 			await expect(page.getByTestId('container-log-memory-monitor')).not.toContainText('N/A');
 		});
 
-		test('keeps the parsed log toggle synchronized when structured logs are detected', async ({
-			page
-		}) => {
+		test('keeps the parsed log toggle synchronized when structured logs are detected', async ({ page }) => {
 			const running = containersData.data.find((container) => container.state === 'running');
 			expect(running, 'No running container available').toBeDefined();
 
@@ -196,9 +172,7 @@ test.describe('Management', () => {
 				.toBe(false);
 		});
 
-		test('should show non-live fallback monitors on the logs tab for stopped containers', async ({
-			page
-		}) => {
+		test('should show non-live fallback monitors on the logs tab for stopped containers', async ({ page }) => {
 			const stopped = containersData.data.find((c) => c.state !== 'running');
 			expect(stopped, 'No stopped container available').toBeDefined();
 
@@ -223,10 +197,7 @@ test.describe('Management', () => {
 			await page.getByRole('tab', { name: 'Logs' }).click();
 
 			const downloadPromise = page.waitForEvent('download');
-			await page
-				.getByRole('button', { name: 'Download', exact: true })
-				.filter({ visible: true })
-				.click();
+			await page.getByRole('button', { name: 'Download', exact: true }).filter({ visible: true }).click();
 			const download = await downloadPromise;
 			expect(download.suggestedFilename()).toBe(`container-${running!.id.slice(0, 12)}-logs.log`);
 			const downloadPath = outputPath(download.suggestedFilename());
@@ -234,9 +205,7 @@ test.describe('Management', () => {
 			expect((await stat(downloadPath)).isFile()).toBe(true);
 		});
 
-		test('should show correct actions based on container state (without changing state)', async ({
-			page
-		}) => {
+		test('should show correct actions based on container state (without changing state)', async ({ page }) => {
 			const running = containersData.data.find((c) => c.state === 'running');
 			const stopped = containersData.data.find((c) => c.state !== 'running');
 
@@ -250,9 +219,7 @@ test.describe('Management', () => {
 				.filter({ has: page.getByRole('link', { name: runningName, exact: true }) });
 			await expect(runningRow.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
 			const runningMenu = await openRowActionsMenu(page, runningRow);
-			await expect(
-				runningMenu.getByRole('menuitem', { name: 'Restart', exact: true })
-			).toBeVisible();
+			await expect(runningMenu.getByRole('menuitem', { name: 'Restart', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 
 			const stoppedName = stopped!.names?.[0]?.replace(/^\/+/, '') ?? stopped!.id;
@@ -269,17 +236,13 @@ test.describe('Management', () => {
 			await navigateToContainers(page);
 
 			const containerName = container.names?.[0]?.replace(/^\/+/, '') ?? container.id;
-			const row = page
-				.getByRole('row')
-				.filter({ has: page.getByRole('link', { name: containerName, exact: true }) });
+			const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: containerName, exact: true }) });
 			const menu = await openRowActionsMenu(page, row);
 			await menu.getByRole('menuitem', { name: 'Remove', exact: true }).click();
 
 			const dialog = page.getByRole('dialog');
 			await expect(dialog).toBeVisible();
-			await expect(
-				dialog.getByRole('heading', { name: 'Confirm Container Removal', exact: true })
-			).toBeVisible();
+			await expect(dialog.getByRole('heading', { name: 'Remove container', exact: true })).toBeVisible();
 
 			await page.getByRole('button', { name: 'Cancel' }).click();
 			await expect(dialog).toBeHidden();
@@ -287,10 +250,7 @@ test.describe('Management', () => {
 	});
 
 	test.describe('Containers Page network IP addresses', () => {
-		test('should show every network IP address for a multi-network container', async ({
-			page,
-			context
-		}) => {
+		test('should show every network IP address for a multi-network container', async ({ page, context }) => {
 			await patchUserPreferences(page, { tablePreferences: { 'arcane-container-table': {} } });
 
 			await context.route('**/api/agents/*/containers**', async (route) => {
@@ -363,9 +323,7 @@ test.describe('Management', () => {
 	});
 
 	test.describe('Container form', () => {
-		test('adds and removes container capabilities without retaining the previous selection', async ({
-			page
-		}) => {
+		test('adds and removes container capabilities without retaining the previous selection', async ({ page }) => {
 			await page.goto('/containers/new');
 			await page.getByRole('tab', { name: 'Advanced', exact: true }).click();
 
@@ -383,9 +341,7 @@ test.describe('Management', () => {
 	});
 });
 
-test('shows configured Swarm task hostnames when enabled in the container view', async ({
-	page
-}) => {
+test('shows configured Swarm task hostnames when enabled in the container view', async ({ page }) => {
 	const fixtures = [
 		{
 			id: 'a'.repeat(64),
@@ -463,20 +419,11 @@ test('shows configured Swarm task hostnames when enabled in the container view',
 	await expect(page.getByRole('link', { name: fixtures[1].name, exact: true })).toBeVisible();
 	await expect(page.getByRole('link', { name: fixtures[2].name, exact: true })).toBeVisible();
 	await expect(page.getByRole('link', { name: failedTask.name, exact: true })).toBeVisible();
-	expect(batches.map((batch) => [...batch].sort())).toEqual([
-		[fixtures[0].id, fixtures[1].id, failedTask.id]
-	]);
+	expect(batches.map((batch) => [...batch].sort())).toEqual([[fixtures[0].id, fixtures[1].id, failedTask.id]]);
 
 	await page.getByRole('button', { name: 'Refresh', exact: true }).click();
 	await expect(page.getByRole('link', { name: failedTask.hostname, exact: true })).toBeVisible();
 	expect(batches.slice(1)).toEqual([[failedTask.id]]);
-
-	await page.setViewportSize({ width: 390, height: 840 });
-	const mobileLink = page
-		.locator('[data-table-scroll="mobile"]')
-		.getByRole('link', { name: 'traefik-01', exact: true });
-	await expect(mobileLink).toHaveAttribute('aria-label', 'traefik-01');
-	await page.setViewportSize({ width: 1440, height: 900 });
 
 	await expect
 		.poll(async () => {
@@ -486,6 +433,14 @@ test('shows configured Swarm task hostnames when enabled in the container view',
 			return prefs.tablePreferences?.['arcane-container-table']?.custom?.showSwarmTaskHostnames;
 		})
 		.toBe(true);
+
+	await page.setViewportSize({ width: 390, height: 840 });
+	const mobileLink = page
+		.locator('[data-table-scroll="mobile"]')
+		.getByRole('link', { name: 'traefik-01', exact: true });
+	await expect(mobileLink).toHaveAttribute('aria-label', 'traefik-01');
+	await page.setViewportSize({ width: 1440, height: 900 });
+
 	await page.reload();
 	await expect(link).toBeVisible();
 	await view.click();
@@ -591,18 +546,14 @@ test.describe('Lifecycle', () => {
 			data: { experimentalFeaturesEnabled: enabled }
 		});
 		if (!response.ok()) {
-			throw new Error(
-				`Update experimentalFeaturesEnabled failed with ${response.status()}: ${await response.text()}`
-			);
+			throw new Error(`Update experimentalFeaturesEnabled failed with ${response.status()}: ${await response.text()}`);
 		}
 		const settingsResponse = await page.request.get('/api/settings');
 		expect(settingsResponse.ok(), 'Read back experimental feature setting').toBe(true);
 		const { settings } = (await settingsResponse.json()) as {
 			settings: Array<{ key: string; value: string }>;
 		};
-		expect(settings).toContainEqual(
-			expect.objectContaining({ key: 'experimentalFeaturesEnabled', value: enabled })
-		);
+		expect(settings).toContainEqual(expect.objectContaining({ key: 'experimentalFeaturesEnabled', value: enabled }));
 	}
 
 	async function getContainer(page: Page, containerId: string): Promise<ContainerDetails> {
@@ -623,10 +574,10 @@ test.describe('Lifecycle', () => {
 
 	async function expectContainerMissing(page: Page, containerId: string) {
 		await expect
-			.poll(
-				async () => (await page.request.get(`/api/agents/0/containers/${containerId}`)).status(),
-				{ message: `Expected container ${containerId} to be removed`, timeout: 20_000 }
-			)
+			.poll(async () => (await page.request.get(`/api/agents/0/containers/${containerId}`)).status(), {
+				message: `Expected container ${containerId} to be removed`,
+				timeout: 20_000
+			})
 			.toBe(404);
 	}
 
@@ -674,20 +625,16 @@ test.describe('Lifecycle', () => {
 				parsed.searchParams.get('action') === pathAction
 			);
 		};
-		const requestPromise = page.waitForRequest(
-			(request) => matchesActionRequest(request.url(), request.method()),
-			{ timeout: 30_000 }
-		);
+		const requestPromise = page.waitForRequest((request) => matchesActionRequest(request.url(), request.method()), {
+			timeout: 30_000
+		});
 		const responsePromise = page.waitForResponse(
 			(response) => matchesActionRequest(response.url(), response.request().method()),
 			{ timeout: responseTimeout }
 		);
 		await clickHeaderAction(page, buttonName);
 		await requestPromise;
-		const result = await readApiData<ActionResult>(
-			await responsePromise,
-			`${buttonName} container ${containerId}`
-		);
+		const result = await readApiData<ActionResult>(await responsePromise, `${buttonName} container ${containerId}`);
 		expect(result.activityId, `${buttonName} must return an activity ID`).toBeTruthy();
 		await expectActivitySucceeded(page, result.activityId!, expectedActivityType);
 	}
@@ -759,23 +706,17 @@ test.describe('Lifecycle', () => {
 		await page.getByLabel('Retries', { exact: true }).fill('2');
 
 		const requestPromise = page.waitForRequest(
-			(request) =>
-				request.method() === 'POST' &&
-				new URL(request.url()).pathname === '/api/agents/0/containers'
+			(request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/agents/0/containers'
 		);
 		const responsePromise = page.waitForResponse(
 			(response) =>
-				response.request().method() === 'POST' &&
-				new URL(response.url()).pathname === '/api/agents/0/containers'
+				response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/agents/0/containers'
 		);
 		await page.getByRole('button', { name: 'Create Container', exact: true }).click();
 
 		const request = await requestPromise;
 		const payload = request.postDataJSON() as ContainerCreatePayload;
-		const created = await readApiData<CreatedContainer>(
-			await responsePromise,
-			`Create container ${containerName}`
-		);
+		const created = await readApiData<CreatedContainer>(await responsePromise, `Create container ${containerName}`);
 		containerIds.add(created.id);
 		await expect(page).toHaveURL((url) => url.pathname === `/containers/${created.id}`);
 
@@ -844,9 +785,7 @@ test.describe('Lifecycle', () => {
 		await connectSection.getByRole('button', { name: 'Connect', exact: true }).click();
 		expect((await connectResponsePromise).ok()).toBe(true);
 		await expect
-			.poll(async () =>
-				Object.keys((await getContainer(page, containerId)).networkSettings.networks)
-			)
+			.poll(async () => Object.keys((await getContainer(page, containerId)).networkSettings.networks))
 			.toContain(networkName);
 
 		const networkCard = page
@@ -866,9 +805,7 @@ test.describe('Lifecycle', () => {
 		await expect(page.getByRole('dialog')).toBeHidden();
 		await expect(page.locator('[data-dialog-overlay]')).toHaveCount(0);
 		await expect
-			.poll(async () =>
-				Object.keys((await getContainer(page, containerId)).networkSettings.networks)
-			)
+			.poll(async () => Object.keys((await getContainer(page, containerId)).networkSettings.networks))
 			.not.toContain(networkName);
 	}
 
@@ -889,9 +826,7 @@ test.describe('Lifecycle', () => {
 		await dialog.getByLabel('Author', { exact: true }).fill('Arcane Playwright');
 		await expect(dialog.locator('#repository')).toHaveValue(repository);
 		await expect(dialog.locator('#tag')).toHaveValue('e2e');
-		await expect(dialog.getByLabel('Description', { exact: true })).toHaveValue(
-			'Playwright lifecycle snapshot'
-		);
+		await expect(dialog.getByLabel('Description', { exact: true })).toHaveValue('Playwright lifecycle snapshot');
 		await expect(dialog.getByLabel('Author', { exact: true })).toHaveValue('Arcane Playwright');
 
 		const requestPromise = page.waitForRequest(
@@ -906,10 +841,7 @@ test.describe('Lifecycle', () => {
 		);
 		await dialog.getByRole('button', { name: 'Commit', exact: true }).click();
 		const request = await requestPromise;
-		const result = await readApiData<CommitResult>(
-			await responsePromise,
-			`Commit container ${containerId}`
-		);
+		const result = await readApiData<CommitResult>(await responsePromise, `Commit container ${containerId}`);
 		imageIds.add(result.id);
 		expect(request.postDataJSON()).toMatchObject({
 			repository,
@@ -957,10 +889,7 @@ test.describe('Lifecycle', () => {
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Recreate container?' });
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-		const edited = await readApiData<ContainerDetails>(
-			await responsePromise,
-			`Edit container ${containerId}`
-		);
+		const edited = await readApiData<ContainerDetails>(await responsePromise, `Edit container ${containerId}`);
 		containerIds.add(edited.id);
 		await expect(page).toHaveURL((url) => url.pathname === `/containers/${edited.id}`);
 		expect(edited.id).not.toBe(containerId);
@@ -969,11 +898,7 @@ test.describe('Lifecycle', () => {
 		return edited;
 	}
 
-	async function redeployContainerThroughUI(
-		page: Page,
-		containerId: string,
-		containerIds: Set<string>
-	) {
+	async function redeployContainerThroughUI(page: Page, containerId: string, containerIds: Set<string>) {
 		await clickHeaderAction(page, 'Redeploy');
 		const dialog = page.getByRole('dialog');
 		const responsePromise = page.waitForResponse(
@@ -983,10 +908,7 @@ test.describe('Lifecycle', () => {
 			{ timeout: 60_000 }
 		);
 		await dialog.getByRole('button', { name: 'Redeploy', exact: true }).click();
-		const redeployed = await readApiData<ContainerDetails>(
-			await responsePromise,
-			`Redeploy container ${containerId}`
-		);
+		const redeployed = await readApiData<ContainerDetails>(await responsePromise, `Redeploy container ${containerId}`);
 		containerIds.add(redeployed.id);
 		await expect(page).toHaveURL((url) => url.pathname === `/containers/${redeployed.id}`);
 		expect(redeployed.id).not.toBe(containerId);
@@ -1015,20 +937,15 @@ test.describe('Lifecycle', () => {
 		await expect(page).toHaveURL(`/projects/new?fromContainers=${containerId}&fromEnv=0`);
 		await expect(page.locator('.cm-editor').first()).toContainText(containerName);
 
-		const createButton = page
-			.getByRole('button', { name: 'Create Project', exact: true })
-			.and(page.locator('button'));
+		const createButton = page.getByRole('button', { name: 'Create Project', exact: true }).and(page.locator('button'));
 		await expect(createButton).toBeEnabled({ timeout: 15_000 });
 		const responsePromise = page.waitForResponse(
 			(response) =>
-				response.request().method() === 'POST' &&
-				new URL(response.url()).pathname === '/api/agents/0/projects'
+				response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/agents/0/projects'
 		);
 		await createButton.click();
 		const dialog = page.getByRole('dialog');
-		await expect(
-			dialog.getByLabel('Remove original container(s) after creation')
-		).not.toBeChecked();
+		await expect(dialog.getByLabel('Remove original container(s) after creation')).not.toBeChecked();
 		await dialog.getByRole('button', { name: 'Create Project', exact: true }).click();
 		const project = await readApiData<CreatedProject>(
 			await responsePromise,
@@ -1049,10 +966,7 @@ test.describe('Lifecycle', () => {
 				new URL(response.url()).searchParams.get('action') === 'kill'
 		);
 		await dialog.getByRole('button', { name: 'Kill container', exact: true }).click();
-		const result = await readApiData<ActionResult>(
-			await responsePromise,
-			`Kill container ${containerId}`
-		);
+		const result = await readApiData<ActionResult>(await responsePromise, `Kill container ${containerId}`);
 		expect(result.activityId).toBeTruthy();
 		await expectActivitySucceeded(page, result.activityId!, 'container_kill');
 	}
@@ -1065,10 +979,7 @@ test.describe('Lifecycle', () => {
 				new URL(response.url()).pathname === `/api/agents/0/containers/${containerId}`
 		);
 		await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
-		const result = await readApiData<ActionResult>(
-			await responsePromise,
-			`Remove container ${containerId}`
-		);
+		const result = await readApiData<ActionResult>(await responsePromise, `Remove container ${containerId}`);
 		expect(result.activityId).toBeTruthy();
 		await expectActivitySucceeded(page, result.activityId!, 'container_delete');
 		await expect(page).toHaveURL('/containers');
@@ -1080,6 +991,7 @@ test.describe('Lifecycle', () => {
 		async ({ page, registerCleanup }) => {
 			page.setDefaultTimeout(15_000);
 			page.setDefaultNavigationTimeout(20_000);
+			await addStyles(page, '[data-sonner-toast] { pointer-events: none !important; }');
 
 			const suffix = Date.now().toString(36);
 			const containerName = `e2e-container-${suffix}`;
@@ -1104,16 +1016,10 @@ test.describe('Lifecycle', () => {
 				for (const id of containerIds)
 					await removeApiResource(page, `/api/agents/0/containers/${id}?force=true&volumes=false`);
 				for (const id of imageIds)
-					await removeApiResource(
-						page,
-						`/api/agents/0/images/${encodeURIComponent(id)}?force=true`
-					);
+					await removeApiResource(page, `/api/agents/0/images/${encodeURIComponent(id)}?force=true`);
 				for (const name of [secondaryNetworkName, primaryNetworkName])
 					await removeApiResource(page, `/api/agents/0/networks/${encodeURIComponent(name)}`);
-				await removeApiResource(
-					page,
-					`/api/agents/0/volumes/${encodeURIComponent(volumeName)}?force=true`
-				);
+				await removeApiResource(page, `/api/agents/0/volumes/${encodeURIComponent(volumeName)}?force=true`);
 				if (settingsChanged) await updateExperimentalFeatures(page, originalExperimentalSetting);
 			});
 
@@ -1124,9 +1030,7 @@ test.describe('Lifecycle', () => {
 			const { settings } = (await settingsResponse.json()) as {
 				settings: Array<{ key: string; value: string }>;
 			};
-			const experimentalSetting = settings.find(
-				(setting) => setting.key === 'experimentalFeaturesEnabled'
-			);
+			const experimentalSetting = settings.find((setting) => setting.key === 'experimentalFeaturesEnabled');
 			expect(experimentalSetting, 'Experimental feature setting must be present').toBeDefined();
 			originalExperimentalSetting = experimentalSetting!.value;
 			settingsChanged = true;
@@ -1147,13 +1051,7 @@ test.describe('Lifecycle', () => {
 				);
 			}
 
-			const created = await createContainerThroughUI(
-				page,
-				containerName,
-				volumeName,
-				primaryNetworkName,
-				containerIds
-			);
+			const created = await createContainerThroughUI(page, containerName, volumeName, primaryNetworkName, containerIds);
 			currentContainerId = created.id;
 
 			let details = await getContainer(page, currentContainerId);
@@ -1163,45 +1061,24 @@ test.describe('Lifecycle', () => {
 			expect(details.config.cmd).toEqual(INITIAL_COMMAND_ARGS);
 			expect(details.config.workingDir).toBe('/tmp');
 			expect(details.config.env).toContain('E2E_VALUE=initial');
-			expect(details.config.healthcheck?.test).toEqual([
-				'CMD-SHELL',
-				'test "$E2E_VALUE" = "initial"'
-			]);
+			expect(details.config.healthcheck?.test).toEqual(['CMD-SHELL', 'test "$E2E_VALUE" = "initial"']);
 			expect(details.config.healthcheck?.interval).toBe(2_000_000_000);
 			expect(details.hostConfig.restartPolicy).toBe('on-failure');
 			expect(details.labels?.['arcane.e2e']).toBe('container-lifecycle');
-			expect(details.ports.some((port) => port.privatePort === 8080 && port.type === 'tcp')).toBe(
-				true
-			);
+			expect(details.ports.some((port) => port.privatePort === 8080 && port.type === 'tcp')).toBe(true);
 			expect(details.mounts).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({ type: 'volume', name: volumeName, destination: '/data' })
-				])
+				expect.arrayContaining([expect.objectContaining({ type: 'volume', name: volumeName, destination: '/data' })])
 			);
-			expect(details.networkSettings.networks[primaryNetworkName]?.aliases).toContain(
-				'lifecycle-alias'
-			);
+			expect(details.networkSettings.networks[primaryNetworkName]?.aliases).toContain('lifecycle-alias');
 
 			await verifyShell(page, `shell-${suffix}`);
 			await page.getByRole('tab', { name: 'Overview', exact: true }).click();
 
 			await runSimpleContainerAction(page, currentContainerId, 'pause', 'Pause', 'container_pause');
 			await expectContainerStatus(page, currentContainerId, 'paused');
-			await runSimpleContainerAction(
-				page,
-				currentContainerId,
-				'unpause',
-				'Unpause',
-				'container_unpause'
-			);
+			await runSimpleContainerAction(page, currentContainerId, 'unpause', 'Unpause', 'container_unpause');
 			await expectContainerStatus(page, currentContainerId, 'running');
-			await runSimpleContainerAction(
-				page,
-				currentContainerId,
-				'restart',
-				'Restart',
-				'container_restart'
-			);
+			await runSimpleContainerAction(page, currentContainerId, 'restart', 'Restart', 'container_restart');
 			await expectContainerStatus(page, currentContainerId, 'running');
 			await runSimpleContainerAction(page, currentContainerId, 'stop', 'Stop', 'container_stop');
 			await expectContainerStatus(page, currentContainerId, 'exited');
@@ -1210,13 +1087,7 @@ test.describe('Lifecycle', () => {
 
 			await connectAndDisconnectNetwork(page, currentContainerId, secondaryNetworkName);
 
-			const commit = await commitContainer(
-				page,
-				currentContainerId,
-				containerName,
-				committedRepository,
-				imageIds
-			);
+			const commit = await commitContainer(page, currentContainerId, containerName, committedRepository, imageIds);
 			committedImageId = commit.id;
 			const committedImageResponse = await page.request.get(
 				`/api/agents/0/images/${encodeURIComponent(committedImageId)}`
@@ -1224,12 +1095,7 @@ test.describe('Lifecycle', () => {
 			expect(committedImageResponse.ok()).toBe(true);
 
 			const oldContainerId = currentContainerId;
-			const edited = await editContainerThroughUI(
-				page,
-				currentContainerId,
-				editedContainerName,
-				containerIds
-			);
+			const edited = await editContainerThroughUI(page, currentContainerId, editedContainerName, containerIds);
 			currentContainerId = edited.id;
 			await expectContainerMissing(page, oldContainerId);
 			details = await getContainer(page, currentContainerId);
@@ -1253,9 +1119,7 @@ test.describe('Lifecycle', () => {
 				projectIds
 			);
 			expect(projectIds.has(convertedProject.id)).toBe(true);
-			expect((await page.request.get(`/api/agents/0/containers/${currentContainerId}`)).ok()).toBe(
-				true
-			);
+			expect((await page.request.get(`/api/agents/0/containers/${currentContainerId}`)).ok()).toBe(true);
 
 			await page.goto(`/containers/${currentContainerId}?env=0`);
 			await killContainerThroughUI(page, currentContainerId, editedContainerName);
@@ -1300,11 +1164,7 @@ test.describe('Resource sorting', () => {
 	const MiB = 1024 * 1024;
 	const GiB = 1024 * MiB;
 
-	function createSortContainer(
-		id: string,
-		created: number,
-		sample: MockSample | null
-	): MockContainer {
+	function createSortContainer(id: string, created: number, sample: MockSample | null): MockContainer {
 		return {
 			id,
 			names: [id],
@@ -1323,11 +1183,7 @@ test.describe('Resource sorting', () => {
 		};
 	}
 
-	function sample(
-		cpuPercent: number,
-		memoryUsageBytes: number,
-		memoryLimitBytes: number
-	): MockSample {
+	function sample(cpuPercent: number, memoryUsageBytes: number, memoryLimitBytes: number): MockSample {
 		return { cpuPercent, memoryUsageBytes, memoryLimitBytes, sampleTime: new Date().toISOString() };
 	}
 
@@ -1392,9 +1248,7 @@ test.describe('Resource sorting', () => {
 			let items = scenario.fixtures();
 			const valueOf = (c: MockContainer) => {
 				if (!c.resourceSample) return null;
-				return sort === 'cpuUsage'
-					? c.resourceSample.cpuPercent
-					: c.resourceSample.memoryUsageBytes;
+				return sort === 'cpuUsage' ? c.resourceSample.cpuPercent : c.resourceSample.memoryUsageBytes;
 			};
 			if (sort === 'cpuUsage' || sort === 'memoryUsage') {
 				items = [...items].sort((a, b) => {
@@ -1447,9 +1301,7 @@ test.describe('Resource sorting', () => {
 			.getByRole('row')
 			.filter({ has: page.locator('a[href^="/containers/"]') })
 			.locator('a[href^="/containers/"]')
-			.evaluateAll((els) =>
-				els.map((el) => el.getAttribute('href')?.split('?')[0]?.split('/').pop() ?? '')
-			);
+			.evaluateAll((els) => els.map((el) => el.getAttribute('href')?.split('?')[0]?.split('/').pop() ?? ''));
 	}
 
 	async function setPageSize(page: Page, size: string) {
@@ -1466,19 +1318,13 @@ test.describe('Resource sorting', () => {
 
 		await sortByColumn(page, 'Memory Usage', 'desc');
 
-		await expect
-			.poll(() => rowIds(page), { timeout: 10000 })
-			.toEqual(['big-bytes', 'high-percent', 'small', 'broken']);
+		await expect.poll(() => rowIds(page), { timeout: 10000 }).toEqual(['big-bytes', 'high-percent', 'small', 'broken']);
 
-		const bigBytesRow = page
-			.getByRole('row')
-			.filter({ has: page.getByRole('link', { name: 'big-bytes' }) });
+		const bigBytesRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'big-bytes' }) });
 		await expect(bigBytesRow.getByText('10%', { exact: true })).toBeVisible();
 		await expect(bigBytesRow.getByTitle('3 GB of 4 GB (75%)', { exact: true })).toBeVisible();
 
-		const brokenRow = page
-			.getByRole('row')
-			.filter({ has: page.getByRole('link', { name: 'broken' }) });
+		const brokenRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'broken' }) });
 		await expect(brokenRow.getByText('Unavailable', { exact: true })).toHaveCount(2);
 	});
 
@@ -1544,9 +1390,7 @@ test.describe('Resource sorting', () => {
 			const initialRequests = scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length;
 			await expect(async () => {
 				await page.clock.runFor(6500);
-				expect(scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length).toBeGreaterThan(
-					initialRequests
-				);
+				expect(scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length).toBeGreaterThan(initialRequests);
 			}).toPass({ timeout: 15000 });
 
 			await page.evaluate(() => {
@@ -1583,16 +1427,10 @@ test.describe('Resource sorting', () => {
 		await openContainers(page);
 
 		await expect(page.getByText('needs a newer version of this agent')).toBeVisible();
-		await expect(
-			page.getByRole('columnheader', { name: 'Memory Usage', exact: true })
-		).toBeVisible();
-		await expect(
-			page.getByRole('button', { name: 'Sort by Memory Usage', exact: true })
-		).toHaveCount(0);
+		await expect(page.getByRole('columnheader', { name: 'Memory Usage', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Sort by Memory Usage', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('columnheader', { name: 'CPU Usage', exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Sort by CPU Usage', exact: true })).toHaveCount(
-			0
-		);
+		await expect(page.getByRole('button', { name: 'Sort by CPU Usage', exact: true })).toHaveCount(0);
 	});
 });
 
@@ -1613,12 +1451,7 @@ test.describe('Project grouping', () => {
 		mounts: [];
 	};
 
-	function createContainer(
-		id: string,
-		name: string,
-		project: string,
-		created: number
-	): MockContainer {
+	function createContainer(id: string, name: string, project: string, created: number): MockContainer {
 		return {
 			id,
 			names: [name],
@@ -1661,10 +1494,7 @@ test.describe('Project grouping', () => {
 		};
 	}
 
-	test('grouped containers do not split the same project across pages', async ({
-		page,
-		context
-	}) => {
+	test('grouped containers do not split the same project across pages', async ({ page, context }) => {
 		await patchUserPreferences(page, {
 			tablePreferences: { 'arcane-container-table': {} },
 			containerGroupsCollapsed: { immich: false },
@@ -1762,25 +1592,17 @@ test.describe('Project grouping', () => {
 		await page.keyboard.press('Escape');
 
 		await expect
-			.poll(
-				() =>
-					groupedMockPayload?.groups.find((group) => group.groupName === 'immich')?.items.length ??
-					0
-			)
+			.poll(() => groupedMockPayload?.groups.find((group) => group.groupName === 'immich')?.items.length ?? 0)
 			.toBe(4);
 
-		const immichGroupRow = page
-			.locator('table tbody tr')
-			.filter({ has: page.getByText('immich', { exact: true }) });
+		const immichGroupRow = page.locator('table tbody tr').filter({ has: page.getByText('immich', { exact: true }) });
 
 		await expect(immichGroupRow).toHaveCount(1);
 		await expect(immichGroupRow).toContainText('immich');
 		await expect(immichGroupRow).toContainText('(4)');
 
 		await expect(page.getByRole('link', { name: 'immich-server', exact: true })).toBeVisible();
-		await expect(
-			page.getByRole('link', { name: 'immich-machine-learning', exact: true })
-		).toBeVisible();
+		await expect(page.getByRole('link', { name: 'immich-machine-learning', exact: true })).toBeVisible();
 		await expect(page.getByRole('link', { name: 'immich-redis', exact: true })).toBeVisible();
 		await expect(page.getByRole('link', { name: 'immich-postgres', exact: true })).toBeVisible();
 	});
@@ -1791,10 +1613,7 @@ test.describe('Project grouping', () => {
 		const allContainers = groups.flatMap((group) => group.items);
 		await page.context().route('**/containers**', async (route) => {
 			const url = new URL(route.request().url());
-			if (
-				route.request().method() !== 'GET' ||
-				!/^\/api\/agents\/[^/]+\/containers$/.test(url.pathname)
-			) {
+			if (route.request().method() !== 'GET' || !/^\/api\/agents\/[^/]+\/containers$/.test(url.pathname)) {
 				await route.continue();
 				return;
 			}
@@ -1802,9 +1621,7 @@ test.describe('Project grouping', () => {
 			await route.fulfill({
 				status: 200,
 				contentType: 'application/json',
-				body: JSON.stringify(
-					url.searchParams.get('groupBy') === 'project' ? { ...response, groups } : response
-				)
+				body: JSON.stringify(url.searchParams.get('groupBy') === 'project' ? { ...response, groups } : response)
 			});
 		});
 	}
@@ -1814,9 +1631,7 @@ test.describe('Project grouping', () => {
 	}
 
 	function groupRow(page: Page, groupName: string) {
-		return page
-			.locator('table tbody tr')
-			.filter({ has: page.getByText(groupName, { exact: true }) });
+		return page.locator('table tbody tr').filter({ has: page.getByText(groupName, { exact: true }) });
 	}
 
 	async function expectContainersSelected(page: Page, names: string[], selected: boolean) {
@@ -1848,10 +1663,7 @@ test.describe('Project grouping', () => {
 			{ groupName: 'alpha', items: [createContainer('alpha-1', 'alpha-service', 'alpha', 800)] },
 			{
 				groupName: 'beta',
-				items: [
-					createContainer('beta-1', 'beta-web', 'beta', 700),
-					createContainer('beta-2', 'beta-db', 'beta', 699)
-				]
+				items: [createContainer('beta-1', 'beta-web', 'beta', 700), createContainer('beta-2', 'beta-db', 'beta', 699)]
 			},
 			{ groupName: 'gamma', items: [createContainer('gamma-1', 'gamma-service', 'gamma', 600)] }
 		];
@@ -1878,28 +1690,13 @@ test.describe('Project grouping', () => {
 
 			await expectContainersSelected(
 				page,
-				[
-					'immich-machine-learning',
-					'immich-redis',
-					'immich-postgres',
-					'alpha-service',
-					'gamma-service'
-				],
+				['immich-machine-learning', 'immich-redis', 'immich-postgres', 'alpha-service', 'gamma-service'],
 				true
 			);
 			await expectContainersSelected(page, ['immich-server'], false);
-			await expect(groupRow(page, 'beta').getByRole('checkbox')).toHaveAttribute(
-				'aria-checked',
-				'false'
-			);
-			await expect(groupRow(page, 'alpha').getByRole('checkbox')).toHaveAttribute(
-				'aria-checked',
-				'true'
-			);
-			await expect(groupRow(page, 'immich').getByRole('checkbox')).toHaveAttribute(
-				'aria-checked',
-				'mixed'
-			);
+			await expect(groupRow(page, 'beta').getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
+			await expect(groupRow(page, 'alpha').getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+			await expect(groupRow(page, 'immich').getByRole('checkbox')).toHaveAttribute('aria-checked', 'mixed');
 			await expect(page.getByRole('button', { name: 'Stop (5)', exact: true })).toBeVisible();
 
 			await groupRow(page, 'beta').click();
@@ -1907,20 +1704,14 @@ test.describe('Project grouping', () => {
 			await expectContainersSelected(page, ['beta-web', 'beta-db'], false);
 		});
 
-		test('expanded groups are included and group or collapse changes reset the anchor', async ({
-			page
-		}) => {
+		test('expanded groups are included and group or collapse changes reset the anchor', async ({ page }) => {
 			await openGroupedContainers(page, { immich: false, alpha: false, beta: false });
 
 			await containerRow(page, 'immich-postgres').getByRole('checkbox').click();
 			await containerRow(page, 'beta-db')
 				.getByRole('checkbox')
 				.click({ modifiers: ['Shift'] });
-			await expectContainersSelected(
-				page,
-				['immich-postgres', 'alpha-service', 'beta-web', 'beta-db'],
-				true
-			);
+			await expectContainersSelected(page, ['immich-postgres', 'alpha-service', 'beta-web', 'beta-db'], true);
 			await expectContainersSelected(page, ['immich-server', 'immich-redis'], false);
 
 			await groupRow(page, 'alpha').getByRole('checkbox').click();

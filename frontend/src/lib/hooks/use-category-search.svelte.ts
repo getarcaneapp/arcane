@@ -1,3 +1,5 @@
+import { onDestroy } from 'svelte';
+
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import { debounced } from '#lib/utils/ws.js';
@@ -14,7 +16,7 @@ type UseCategorySearchOptions<T> = {
 export function useCategorySearch<T>({ search, filter }: UseCategorySearchOptions<T>) {
 	let searchQuery = $state('');
 	let showSearchResults = $state(false);
-	let searchResults = $state<T[]>([]);
+	let searchResults = $state.raw<T[]>([]);
 	let isSearching = $state(false);
 	let searchError = $state<string | null>(null);
 	let currentSearchRequest = 0;
@@ -56,6 +58,7 @@ export function useCategorySearch<T>({ search, filter }: UseCategorySearchOption
 	const debouncedSearch = debounced((query: string) => {
 		void performSearch(query);
 	}, 300);
+	onDestroy(debouncedSearch.cancel);
 
 	function clearSearch() {
 		searchQuery = '';

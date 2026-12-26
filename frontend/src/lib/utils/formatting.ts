@@ -5,6 +5,8 @@ import en from 'zod/v4/locales/en.js';
 
 import { getLocale, setLocale as setParaglideLocale, type Locale } from '#lib/paraglide/runtime.js';
 import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
+import { loadCatalog } from '#lib/utils/message-catalog.js';
+import { tryCatch } from '#lib/utils/try-catch.js';
 
 export function capitalizeFirstLetter(string: string): string {
 	if (!string) return '';
@@ -287,7 +289,11 @@ function dateTimeFormatter(
 	return formatter;
 }
 
-function formatAbsoluteDateTime(value: InstantInput, options: AbsoluteDateTimeFormatOptions, includeTime: boolean): string {
+function formatAbsoluteDateTime(
+	value: InstantInput,
+	options: AbsoluteDateTimeFormatOptions,
+	includeTime: boolean
+): string {
 	const instant = parseInstant(value);
 	if (!instant) return '';
 
@@ -430,7 +436,15 @@ const zodLocaleLoaders: Record<Exclude<Locale, 'en'>, () => Promise<{ default: t
 	'zh-TW': () => import('zod/v4/locales/zh-TW.js')
 };
 
-export function setLocale(locale: Locale, reload = true) {
+export async function setLocale(locale: Locale, reload = true) {
+	if (!reload) {
+		const loaded = await tryCatch(loadCatalog(locale));
+		if (loaded.error !== null) {
+			console.warn(`Failed to load messages for ${locale}:`, loaded.error);
+			return;
+		}
+	}
+
 	if (locale === 'en') {
 		config(en());
 	} else {
