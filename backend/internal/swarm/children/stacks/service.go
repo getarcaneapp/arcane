@@ -643,16 +643,20 @@ func (s *Service) DownStack(ctx context.Context, environmentID, stackName string
 	if err != nil {
 		return err
 	}
-	if _, renderErr := s.RenderStackConfig(ctx, environmentID, types.SwarmStackRenderConfigRequest{
+	rendered, renderErr := s.RenderStackConfig(ctx, environmentID, types.SwarmStackRenderConfigRequest{
 		Name:            stackName,
 		ComposeContent:  source.ComposeContent,
 		OverrideContent: source.OverrideContent,
 		EnvContent:      source.EnvContent,
-	}); renderErr != nil {
+	})
+	if renderErr != nil {
 		if !errors.Is(renderErr, swarm.ErrInvalidStack) {
 			return renderErr
 		}
 		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s cannot be brought back up from its saved source: %s", stackName, renderErr.Error()))
+	}
+	if len(rendered.Warnings) > 0 {
+		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s cannot be brought back up from its saved source: %s", stackName, strings.Join(rendered.Warnings, "; ")))
 	}
 	return s.removeStackRuntime(ctx, environmentID, stackName, true)
 }
@@ -841,6 +845,7 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 		Volumes:         result.Volumes,
 		Configs:         result.Configs,
 		Secrets:         result.Secrets,
+		Warnings:        result.Warnings,
 	}, nil
 }
 

@@ -115,6 +115,8 @@ func newStatusCmd() *cobra.Command {
 
 func swarmRole(status types.SwarmRuntimeStatus) string {
 	switch {
+	case status.Locked:
+		return "locked"
 	case !status.Enabled:
 		return "no active swarm"
 	case status.ManagerNodeID != "":
@@ -360,8 +362,15 @@ func leavePrompt(cmd *cobra.Command, c *client.Client, name string, force bool) 
 	if err != nil {
 		return "", fmt.Errorf("failed to read swarm status: %w", err)
 	}
+	if status.Data.Locked {
+		if !force {
+			return "", fmt.Errorf("the swarm on %s is locked; unlock it first with `arcane-cli swarm unlock --agent %s`, or pass --force to leave without unlocking", name, c.EnvID())
+		}
+		return fmt.Sprintf("Take %s out of its locked swarm? Arcane can't check whether other managers remain. "+
+			"If %s is the last manager, the swarm and all its services, configs and secrets are lost for good.", name, name), nil
+	}
 	if !status.Data.Enabled {
-		return "", fmt.Errorf("%s is not in a running swarm; if its swarm is locked, run `arcane-cli swarm unlock` first", name)
+		return "", fmt.Errorf("%s is not in a running swarm", name)
 	}
 	if status.Data.ManagerNodeID == "" {
 		return fmt.Sprintf("Take %s out of the swarm? Its swarm tasks stop and move to other nodes.", name), nil

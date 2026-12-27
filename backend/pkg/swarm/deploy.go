@@ -71,7 +71,7 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 		return nil, ensureSwarmVolumesErr
 	}
 
-	configPlans, err := planManagedFileResources(ctx, project.Configs, ns, project.WorkingDir, project.Environment, "config")
+	configPlans, err := planManagedFileResources(ctx, project.Configs, ns, project.WorkingDir, project.Environment, "config", false)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}
@@ -85,7 +85,7 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 		return nil, err
 	}
 
-	secretPlans, err := planManagedFileResources(ctx, project.Secrets, ns, project.WorkingDir, project.Environment, "secret")
+	secretPlans, err := planManagedFileResources(ctx, project.Secrets, ns, project.WorkingDir, project.Environment, "secret", false)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}

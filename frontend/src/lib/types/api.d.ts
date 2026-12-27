@@ -5609,6 +5609,7 @@ export type SwarmRotateJoinTokensRequest = {
 export type SwarmRuntimeStatus = {
 	clusterId?: string;
 	enabled: boolean;
+	locked: boolean;
 	managerNodeId?: string;
 };
 export type SwarmSecret = {

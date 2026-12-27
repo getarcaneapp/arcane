@@ -546,7 +546,7 @@ func newStackRenderCmd() *cobra.Command {
 		Use:   "render <name>",
 		Short: "Show the compose file a stack deploys, with all variables filled in",
 		Long: "Show the compose file a stack deploys, with overrides merged and all variables filled in. Nothing is deployed. " +
-			"Without --file, the saved files of the stack are used. Config and secret files that the compose file points to must be saved with the stack already.",
+			"Without --file, the saved files of the stack are used. Config and secret files that are not saved with the stack yet are listed as warnings.",
 		Example:      "  arcane-cli swarm stacks render shop\n  arcane-cli swarm stacks render shop --file compose.yaml --env-file .env",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,

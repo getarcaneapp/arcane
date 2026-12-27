@@ -80,6 +80,7 @@ var (
 	)
 	ErrInvalidBackupSelection                  = Classify(ErrBadRequest, errors.New("invalid backup file selection"))
 	ErrSwarmNotEnabled                         = Classify(ErrBadRequest, errors.New("Swarm mode is not enabled"))
+	ErrSwarmLocked                             = Classify(ErrConflict, errors.New("the swarm on this node is locked; unlock it with its unlock key, or force the node to leave"))
 	ErrPodmanNotDetected                       = Classify(ErrBadRequest, errors.New("Podman was not detected on this environment"))
 	ErrPodmanAPIUnavailable                    = Classify(ErrUnavailable, errors.New("the Podman libpod API is unreachable"))
 	ErrDockerDiskUsageDisabled                 = Classify(ErrFeatureDisabled, errors.New("Docker disk usage is disabled (ARCANE_DOCKER_DISK_USAGE_ENABLED)"))

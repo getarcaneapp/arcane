@@ -167,7 +167,8 @@ export function swarmStatusQuery(environments: EnvironmentRef[]) {
 		queryKey: queryKeys.swarm.status(environments.map((environment) => environment.id).join(',')),
 		queryFn: () =>
 			sumAcrossEnvironments(environments, (scope, config) => swarmService.getSwarmStatus(scope, config), {
-				enabled: false
+				enabled: false,
+				locked: false
 			})
 	});
 }

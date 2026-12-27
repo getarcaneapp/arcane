@@ -17,6 +17,7 @@ type (
 		ManagerNodeID string `json:"managerNodeId,omitempty" doc:"Local node ID when the environment is a Swarm manager"`
 		ClusterID     string `json:"clusterId,omitempty" doc:"Swarm cluster ID when the environment is a swarm manager"`
 		Enabled       bool   `json:"enabled"`
+		Locked        bool   `json:"locked" doc:"Whether the node belongs to a swarm that needs its unlock key"`
 	}
 
 	SwarmInfo struct {

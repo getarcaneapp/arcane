@@ -12,7 +12,7 @@
 	import { z } from 'zod/v4';
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import { EyeOffIcon, EyeOnIcon, SettingsIcon, UsersIcon } from '#lib/icons/index.js';
+	import { EyeOffIcon, EyeOnIcon, LockIcon, SettingsIcon, UsersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmInfoQuery, swarmJoinTokensQuery, swarmUnlockKeyQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -23,7 +23,11 @@
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	let { environmentId, onChanged }: { environmentId: string; onChanged?: () => void | Promise<void> } = $props();
+	let {
+		environmentId,
+		locked,
+		onChanged
+	}: { environmentId: string; locked: boolean; onChanged?: () => void | Promise<void> } = $props();
 
 	const infoQuery = createQuery(() => {
 		const requestedEnvironmentId = environmentId;
@@ -321,6 +325,52 @@
 	{/if}
 {/snippet}
 
+{#snippet unlockAndLeave()}
+	<div class="space-y-3">
+		{#if unlockKey}
+			<div
+				class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm"
+			>
+				<span class="text-muted-foreground">{m.swarm_cluster_stat_unlock_key()}</span>
+				<CopyButton text={unlockKey} />
+			</div>
+		{/if}
+		<div>
+			<Input
+				placeholder={m.swarm_cluster_unlock_key_placeholder()}
+				bind:value={unlockForm.inputs.key.value}
+				aria-invalid={!!unlockForm.inputs.key.error}
+				mono
+				size="sm"
+			/>
+			{@render fieldError(unlockForm.inputs.key.error)}
+		</div>
+		<div class="flex items-center gap-2">
+			<ArcaneButton
+				action="save"
+				customLabel={m.swarm_cluster_unlock_action()}
+				onclick={handleUnlock}
+				disabled={!hasPermission('swarm:unlock', environmentId) || isLoading.unlock}
+				loading={isLoading.unlock}
+			/>
+		</div>
+	</div>
+
+	<div class="space-y-3 border-t pt-4">
+		<label class="flex items-center gap-2 text-sm">
+			<Switch bind:checked={leaveForce} />
+			{m.swarm_cluster_force_leave()}
+		</label>
+		<ArcaneButton
+			action="remove"
+			customLabel={m.swarm_cluster_leave_action()}
+			onclick={handleLeave}
+			disabled={!hasPermission('swarm:leave', environmentId) || isLoading.leave}
+			loading={isLoading.leave}
+		/>
+	</div>
+{/snippet}
+
 <div class="space-y-6">
 	<div class="flex justify-end">
 		<ArcaneButton
@@ -332,7 +382,21 @@
 		/>
 	</div>
 	<div class="space-y-6 pb-6">
-		{#if isSwarmInitialized}
+		{#if locked}
+			<Card.Root>
+				<Card.Header icon={LockIcon} iconVariant="amber">
+					<div class="min-w-0">
+						<Card.Title>{m.swarm_cluster_locked_title()}</Card.Title>
+						<Card.Description class="mt-1">{m.swarm_cluster_locked_description()}</Card.Description>
+					</div>
+				</Card.Header>
+				<Card.Content>
+					<div class="space-y-6">
+						{@render unlockAndLeave()}
+					</div>
+				</Card.Content>
+			</Card.Root>
+		{:else if isSwarmInitialized}
 			<div class="grid gap-6 xl:grid-cols-2">
 				<Card.Root>
 					<Card.Header>
@@ -658,49 +722,7 @@
 		contentClass="sm:max-w-lg"
 	>
 		<div class="space-y-6 py-4">
-			<div class="space-y-3">
-				{#if unlockKey}
-					<div
-						class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm"
-					>
-						<span class="text-muted-foreground">{m.swarm_cluster_stat_unlock_key()}</span>
-						<CopyButton text={unlockKey} />
-					</div>
-				{/if}
-				<div>
-					<Input
-						placeholder={m.swarm_cluster_unlock_key_placeholder()}
-						bind:value={unlockForm.inputs.key.value}
-						aria-invalid={!!unlockForm.inputs.key.error}
-						mono
-						size="sm"
-					/>
-					{@render fieldError(unlockForm.inputs.key.error)}
-				</div>
-				<div class="flex items-center gap-2">
-					<ArcaneButton
-						action="save"
-						customLabel={m.swarm_cluster_unlock_action()}
-						onclick={handleUnlock}
-						disabled={!hasPermission('swarm:unlock', environmentId) || isLoading.unlock}
-						loading={isLoading.unlock}
-					/>
-				</div>
-			</div>
-
-			<div class="space-y-3 border-t pt-4">
-				<label class="flex items-center gap-2 text-sm">
-					<Switch bind:checked={leaveForce} />
-					{m.swarm_cluster_force_leave()}
-				</label>
-				<ArcaneButton
-					action="remove"
-					customLabel={m.swarm_cluster_leave_action()}
-					onclick={handleLeave}
-					disabled={!hasPermission('swarm:leave', environmentId) || isLoading.leave}
-					loading={isLoading.leave}
-				/>
-			</div>
+			{@render unlockAndLeave()}
 		</div>
 	</ResponsiveDialog>
 </div>

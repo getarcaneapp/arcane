@@ -397,6 +397,7 @@ func Search(ctx context.Context, req Request) ([]types.ResourceSearchResult, []t
 
 func isUnsupportedRuntimeError(message string) bool {
 	return strings.Contains(message, common.ErrSwarmNotEnabled.Error()) ||
+		strings.Contains(message, common.ErrSwarmLocked.Error()) ||
 		strings.Contains(message, common.ErrSwarmManagerRequired.Error()) ||
 		strings.Contains(message, common.ErrPodmanNotDetected.Error()) ||
 		strings.Contains(message, "quadlet management requires Podman")
