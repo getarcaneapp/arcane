@@ -117,6 +117,8 @@ func Command() *cobra.Command {
 		newUpdateCmd(),
 		newExportCmd(),
 		newImportCmd(),
+		newLogsCmd(),
+		newMetricsCmd(),
 	)
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd

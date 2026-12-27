@@ -4,17 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"time"
-)
 
-type (
-	LogMessage struct {
-		Level       string `json:"level,omitempty"`
-		Message     string `json:"message"`
-		Timestamp   string `json:"timestamp"` // RFC3339(9) string
-		Service     string `json:"service,omitempty"`
-		ContainerID string `json:"containerId,omitempty"`
-		Seq         uint64 `json:"seq"`
-	}
+	"getarcane.dev/types/v3"
 )
 
 func ForwardLines(ctx context.Context, hub *Hub, lines <-chan string) {
@@ -33,7 +24,7 @@ func ForwardLines(ctx context.Context, hub *Hub, lines <-chan string) {
 	}
 }
 
-func ForwardLogJSON(ctx context.Context, hub *Hub, logs <-chan LogMessage) {
+func ForwardLogJSON(ctx context.Context, hub *Hub, logs <-chan types.LogMessage) {
 	defer trackWorkerGoroutine()()
 
 	for {
@@ -54,7 +45,7 @@ func ForwardLogJSON(ctx context.Context, hub *Hub, logs <-chan LogMessage) {
 	}
 }
 
-func ForwardLogJSONBatched(ctx context.Context, hub *Hub, logs <-chan LogMessage, maxBatch int, flushInterval time.Duration) {
+func ForwardLogJSONBatched(ctx context.Context, hub *Hub, logs <-chan types.LogMessage, maxBatch int, flushInterval time.Duration) {
 	if maxBatch <= 1 {
 		// Delegates to ForwardLogJSON, which does its own accounting.
 		ForwardLogJSON(ctx, hub, logs)
@@ -65,7 +56,7 @@ func ForwardLogJSONBatched(ctx context.Context, hub *Hub, logs <-chan LogMessage
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
 
-	buf := make([]LogMessage, 0, maxBatch)
+	buf := make([]types.LogMessage, 0, maxBatch)
 
 	flush := func(publishCtx context.Context) {
 		if len(buf) == 0 {

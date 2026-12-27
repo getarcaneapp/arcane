@@ -86,6 +86,15 @@ func PrintRawJSON(body []byte) error {
 	return err
 }
 
+func PrintJSONLine(v any) error {
+	b, err := json.Marshal(v, jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		return fmt.Errorf("failed to marshal JSON: %w", err)
+	}
+	_, err = fmt.Fprintln(output.Stdout(), string(b))
+	return err
+}
+
 func PrintJSON(v any) error {
 	b, err := json.Marshal(v, jsontext.WithIndent("  "))
 	if err != nil {
