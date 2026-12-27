@@ -78,14 +78,14 @@ func newWorkspaceCmd() *cobra.Command {
 					entry.RelativePath,
 					entryType,
 					kit.Ternary(entry.IsDirectory, "", output.Bytes(entry.Size)),
-					entry.ModTime.Format(time.RFC3339),
+					output.Time(entry.ModTime),
 				}
 			}
-			if tableErr := output.Table(headers, rows); tableErr != nil {
+			if tableErr := cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "files"}); tableErr != nil {
 				return tableErr
 			}
 			if result.Data.FileTreeTruncated {
-				output.Warning("Folder listing was truncated by the server")
+				output.Warning("The folder has more files than shown. Pass a subfolder to narrow the list.")
 			}
 			return nil
 		},
@@ -126,7 +126,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 				FailureMessage: "failed to get workspace file",
 				Render: func(data types.WorkspaceFileContent) error {
 					if data.Content == "" && data.ReadOnlyReason != "" {
-						return fmt.Errorf("file %s has no printable content (%s); use `arcane volumes workspace download` instead", args[1], data.ReadOnlyReason)
+						return fmt.Errorf("file %s has no printable content (%s); use `arcane-cli volumes workspace download` instead", args[1], data.ReadOnlyReason)
 					}
 					_, _ = fmt.Fprint(output.Stdout(), data.Content)
 					return nil
@@ -140,6 +140,7 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "download <volume-name> <path> [output-file]",
 		Short:        "Download a volume workspace file",
+		Example:      `  arcane-cli volumes workspace download app-data conf/nginx.conf ./nginx.conf`,
 		Args:         cobra.RangeArgs(2, 3),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -213,7 +214,7 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 					Bytes int64  `json:"bytes"`
 				}{outputFile, written})
 			}
-			output.Success("File downloaded to %s", outputFile)
+			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
 			return nil
 		},
 	}
@@ -226,6 +227,7 @@ func newWorkspacePutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "put <volume-name> <local-file> <path>",
 		Short:        "Write a local file into a volume workspace",
+		Example:      `  arcane-cli volumes workspace put app-data ./nginx.conf conf/nginx.conf`,
 		Args:         cobra.ExactArgs(3),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

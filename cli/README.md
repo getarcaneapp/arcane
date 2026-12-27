@@ -32,22 +32,22 @@ The CLI stores config in `~/.config/arcanecli.yml`.
 
 Create a starter config file (all supported keys):
 
-- `arcane config init`
-- `arcane config backup` (moves current config to `~/.config/arcanecli.yml.bak`)
+- `arcane-cli config init`
+- `arcane-cli config backup` (moves current config to `~/.config/arcanecli.yml.bak`)
 
 Set the Arcane server URL:
 
-- `arcane config set server-url http://localhost:3552`
+- `arcane-cli config set server-url http://localhost:3552`
 
 ### Authenticate (choose one)
 
 #### Option A: Device code (OIDC must be enabled for this method, as it uses your external provider.)
 
-- `arcane auth login`
+- `arcane-cli auth login`
 
 #### Option B: API key
 
-- `arcane config set api-key arc_xxxxxxxxxxxxx`
+- `arcane-cli config set api-key arc_xxxxxxxxxxxxx`
 
 ## Useful Global Flags
 
@@ -59,8 +59,8 @@ Set the Arcane server URL:
 
 ## Utilities
 
-- `arcane completion bash|zsh|fish|powershell` to generate shell completions
-- `arcane doctor` to run local CLI diagnostics
+- `arcane-cli completion bash|zsh|fish|powershell` to generate shell completions
+- `arcane-cli doctor` to run local CLI diagnostics
 
 ## Pagination Config
 
@@ -88,9 +88,9 @@ CLI precedence is:
 4. command built-in default
 
 You can configure limits with:
-- `arcane config set default-limit 25`
-- `arcane config set pagination.resources.containers.limit 50 pagination.resources.images.limit 100`
+- `arcane-cli config set default-limit 25`
+- `arcane-cli config set pagination.resources.containers.limit 50 pagination.resources.images.limit 100`
 
 Legacy flag syntax remains supported:
-- `arcane config set --default-limit 25`
-- `arcane config set --resource-limit containers=50 --resource-limit images=100`
+- `arcane-cli config set --default-limit 25`
+- `arcane-cli config set --resource-limit containers=50 --resource-limit images=100`

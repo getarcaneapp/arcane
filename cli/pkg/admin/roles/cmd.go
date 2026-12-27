@@ -94,22 +94,14 @@ func newGetCmd() *cobra.Command {
 					output.Header("Role Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
-					if data.Description != nil {
-						output.KeyValue("Description", *data.Description)
-					}
-					output.KeyValue("Built-in", strconv.FormatBool(data.BuiltIn))
+					output.KeyValue("Description", kit.FromPtr(data.Description))
+					output.KeyValue("Built-in", data.BuiltIn)
 					output.KeyValue("Assigned users", strconv.Itoa(data.AssignedUserCount))
-					output.KeyValue("Permissions", strconv.Itoa(len(data.Permissions)))
-					if len(data.Permissions) > 0 {
-						rows := make([][]string, len(data.Permissions))
-						for i, p := range data.Permissions {
-							rows[i] = []string{p}
-						}
-						if tableErr := output.Table([]string{"PERMISSION"}, rows); tableErr != nil {
-							return tableErr
-						}
+					rows := make([][]string, len(data.Permissions))
+					for i, p := range data.Permissions {
+						rows[i] = []string{p}
 					}
-					return nil
+					return cmdutil.PrintTable(cmd, []string{"PERMISSION"}, rows, cmdutil.TableSummary{Resource: "permissions"})
 				},
 			})
 		},
@@ -125,6 +117,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a custom role",
+		Example:      `  arcane-cli admin roles create --name Operator --permission containers:start --permission containers:stop`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -200,8 +193,8 @@ func newUpdateCmd() *cobra.Command {
 				Path:           clitypes.Role(args[0]),
 				Body:           body,
 				FailureMessage: "failed to update role",
-				Render: func(types.Role) error {
-					output.Success("Role updated")
+				Render: func(data types.Role) error {
+					output.Success("Role %s updated", data.Name)
 					return nil
 				},
 			})
@@ -233,7 +226,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Delete role %s? This removes every assignment of it.", args[0]),
 				Path:           clitypes.Role(args[0]),
 				FailureMessage: "failed to delete role",
-				SuccessMessage: "Role deleted",
+				SuccessMessage: fmt.Sprintf("Role %s deleted", args[0]),
 			})
 		},
 	}
@@ -245,7 +238,7 @@ func newPermissionsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "permissions",
 		Aliases:      []string{"perms"},
-		Short:        "List every permission the server recognizes (the manifest)",
+		Short:        "List every permission a role can grant",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -301,9 +294,9 @@ func newAssignmentsCmd() *cobra.Command {
 						if a.EnvironmentID != nil {
 							scope = *a.EnvironmentID
 						}
-						rows[i] = []string{a.RoleID, scope, a.Source, a.CreatedAt.Format("2006-01-02 15:04")}
+						rows[i] = []string{a.RoleID, scope, a.Source, output.Time(a.CreatedAt)}
 					}
-					return output.Table([]string{"ROLE", "SCOPE", "SOURCE", "CREATED"}, rows)
+					return output.Table([]string{"ROLE", "AGENT", "SOURCE", "CREATED"}, rows)
 				},
 			})
 		},
@@ -322,9 +315,9 @@ func newAssignCmd() *cobra.Command {
 			"the env id for a global assignment. Pass --role multiple times to assign more than one role. Pass --role \"\" " +
 			"(empty) once to clear every manual assignment.",
 
-		Example: `  arcane admin roles assign u_123 --role role_editor:env_prod --role role_viewer
-  arcane admin roles assign u_123 --role role_admin
-  arcane admin roles assign u_123 --role ""    # clear all manual assignments`,
+		Example: `  arcane-cli admin roles assign u_123 --role role_editor:env_prod --role role_viewer
+  arcane-cli admin roles assign u_123 --role role_admin
+  arcane-cli admin roles assign u_123 --role ""    # clear all manual assignments`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -353,7 +346,7 @@ func newAssignCmd() *cobra.Command {
 				FailureMessage: "failed to set assignments",
 				Body:           req,
 				Render: func(data []types.RoleAssignment) error {
-					output.Success("User %s now has %d role assignment(s)", args[0], len(data))
+					output.Success("User %s now has %d role assignments", args[0], len(data))
 					return nil
 				},
 			})

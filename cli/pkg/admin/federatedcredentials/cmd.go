@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -55,7 +54,7 @@ func newListCmd() *cobra.Command {
 				Params:   cmdutil.ListParams{Resource: "federated-credentials", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
 				Headers:  []string{"ID", "NAME", "ISSUER", "SUBJECT", "ROLE", "ENABLED"},
 				Row: func(cred types.FederatedCredential) []string {
-					return []string{cred.ID, cred.Name, cred.IssuerURL, cred.SubjectMatch, cmp.Or(cred.RoleName, cred.RoleID), strconv.FormatBool(cred.Enabled)}
+					return []string{cred.ID, cred.Name, cred.IssuerURL, cred.SubjectMatch, cmp.Or(cred.RoleName, cred.RoleID), kit.Ternary(cred.Enabled, "Yes", "No")}
 				},
 			})
 		},
@@ -109,7 +108,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "create",
 		Short: "Create a federated credential",
-		Example: `  arcane admin federated create --name github-actions --issuer-url https://token.actions.githubusercontent.com \
+		Example: `  arcane-cli admin federated create --name github-actions --issuer-url https://token.actions.githubusercontent.com \
     --audience arcane --subject-match "repo:myorg/*" --match-type glob --role role_deployer`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
@@ -143,11 +142,11 @@ func newCreateCmd() *cobra.Command {
 					RoleID:          opts.roleID,
 					Description:     kit.Ternary(cmd.Flags().Changed("description"), &opts.description, nil),
 					EnvironmentID:   kit.Ternary(cmd.Flags().Changed("agent") && opts.environment != "", new(opts.environment), nil),
-					TokenTTLSeconds: kit.Ternary(cmd.Flags().Changed("token-ttl"), opts.tokenTTL, 0),
+					TokenTTLSeconds: opts.tokenTTL,
 					ExpiresAt:       expiresAt,
 				},
 				Render: func(data types.FederatedCredential) error {
-					output.Success("Federated credential created")
+					output.Success("Federated credential %s created", data.Name)
 					printCredential(data)
 					return nil
 				},
@@ -161,12 +160,12 @@ func newCreateCmd() *cobra.Command {
 	command.Flags().StringArrayVar(&opts.audiences, "audience", nil, "Allowed external token audience (repeatable, required)")
 	command.Flags().StringVar(&opts.subjectClaim, "subject-claim", "", "Claim path to match against (defaults to sub)")
 	command.Flags().StringVar(&opts.subjectMatch, "subject-match", "", "Exact subject or anchored glob pattern (required)")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.matchType, "match-type", "", "", "Subject match strategy",
+	cmdutil.EnumVarP(command, command.Flags(), &opts.matchType, "match-type", "", types.FederatedMatchTypeExact, "Subject match strategy",
 		types.FederatedMatchTypeExact, types.FederatedMatchTypeGlob)
 	command.Flags().StringVar(&opts.roleID, "role", "", "Role ID to map exchanged tokens to (required)")
 	command.Flags().StringVar(&opts.environment, "agent", "", "Scope the role assignment to one agent (omit for global)")
-	command.Flags().IntVar(&opts.tokenTTL, "token-ttl", 0, "Issued token lifetime in seconds (60-3600)")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Credential expiration (RFC3339 format)")
+	command.Flags().IntVar(&opts.tokenTTL, "token-ttl", 900, "Issued token lifetime in seconds (60-3600)")
+	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Credential expiration (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	_ = command.MarkFlagRequired("name")
 	_ = command.MarkFlagRequired("issuer-url")
 	_ = command.MarkFlagRequired("audience")
@@ -240,7 +239,7 @@ func newUpdateCmd() *cobra.Command {
 				FailureMessage: "failed to update federated credential",
 				Body:           body,
 				Render: func(data types.FederatedCredential) error {
-					output.Success("Federated credential updated")
+					output.Success("Federated credential %s updated", data.Name)
 					printCredential(data)
 					return nil
 				},
@@ -259,7 +258,7 @@ func newUpdateCmd() *cobra.Command {
 	command.Flags().StringVar(&opts.roleID, "role", "", "New role ID")
 	command.Flags().StringVar(&opts.environment, "agent", "", "New agent scope")
 	command.Flags().IntVar(&opts.tokenTTL, "token-ttl", 0, "New issued token lifetime in seconds (60-3600)")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "New credential expiration (RFC3339 format)")
+	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "New credential expiration (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	return command
 }
 
@@ -283,7 +282,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Delete federated credential %s and its service user?", args[0]),
 				Path:           clitypes.FederatedCredential(args[0]),
 				FailureMessage: "failed to delete federated credential",
-				SuccessMessage: "Federated credential deleted",
+				SuccessMessage: fmt.Sprintf("Federated credential %s deleted", args[0]),
 			})
 		},
 	}
@@ -294,10 +293,8 @@ func newDeleteCmd() *cobra.Command {
 func printCredential(cred types.FederatedCredential) {
 	output.KeyValue("ID", cred.ID)
 	output.KeyValue("Name", cred.Name)
-	if kit.FromPtr(cred.Description) != "" {
-		output.KeyValue("Description", *cred.Description)
-	}
-	output.KeyValue("Enabled", strconv.FormatBool(cred.Enabled))
+	output.KeyValue("Description", kit.FromPtr(cred.Description))
+	output.KeyValue("Enabled", cred.Enabled)
 	output.KeyValue("Issuer URL", cred.IssuerURL)
 	output.KeyValue("Audiences", cred.Audiences)
 	output.KeyValue("Subject claim", cred.SubjectClaim)
@@ -311,15 +308,9 @@ func printCredential(cred types.FederatedCredential) {
 			scope = fmt.Sprintf("%s (%s)", cred.EnvironmentName, *cred.EnvironmentID)
 		}
 	}
-	output.KeyValue("Scope", scope)
-	output.KeyValue("Token TTL (s)", cred.TokenTTLSeconds)
-	if cred.ServiceUsername != "" {
-		output.KeyValue("Service user", cred.ServiceUsername)
-	}
-	if cred.LastUsedAt != nil {
-		output.KeyValue("Last used", cred.LastUsedAt.Format("2006-01-02 15:04"))
-	}
-	if cred.ExpiresAt != nil {
-		output.KeyValue("Expires", cred.ExpiresAt.Format("2006-01-02 15:04"))
-	}
+	output.KeyValue("Agent", scope)
+	output.KeyValue("Token lifetime", (time.Duration(cred.TokenTTLSeconds) * time.Second).String())
+	output.KeyValue("Service user", cred.ServiceUsername)
+	output.KeyValue("Last used", cred.LastUsedAt)
+	output.KeyValue("Expires", cred.ExpiresAt)
 }

@@ -147,6 +147,7 @@ func newBackupsPolicyUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "update <volume-name>",
 		Short:        "Update volume backup policies",
+		Example:      `  arcane-cli volumes backups policy update app-data --enabled --schedule "0 3 * * *" --retention 14`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -172,7 +173,7 @@ func newBackupsPolicyUpdateCmd() *cobra.Command {
 				Body:           payload,
 				FailureMessage: "failed to update backup policies",
 				Render: func(data types.VolumeBackupPolicyCollection) error {
-					output.Success("Backup policies for volume %s saved successfully", resolved.Name)
+					output.Success("Backup policies for volume %s saved", resolved.Name)
 					return renderVolumePolicies(resolved.Name, data)
 				},
 			})
@@ -293,6 +294,9 @@ func newBackupsRestoreCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restore <volume-name> [backup-id]",
 		Short: "Restore a volume from a backup",
+		Example: `  arcane-cli volumes backups restore app-data <backup-id>
+  arcane-cli volumes backups restore app-data <backup-id> --path conf/nginx.conf
+  arcane-cli volumes backups restore app-data --file app-data.tar.gz`,
 		Long: `Restore a volume from an existing backup, or from a local tar.gz archive.
 
 With a backup ID the whole backup is restored; add one or more --path flags to
@@ -349,7 +353,7 @@ and restored instead (no backup ID).`,
 					Body:           types.UploadConsumeRequest{UploadID: sessionID},
 					FailureMessage: "failed to upload and restore backup",
 					Render: func(types.MessageResponse) error {
-						output.Success("Backup uploaded and restored into volume %s successfully", resolved.Name)
+						output.Success("Volume %s restored from the uploaded backup", resolved.Name)
 						return nil
 					},
 				})
@@ -363,7 +367,7 @@ and restored instead (no backup ID).`,
 				Path:           clitypes.VolumeBackupAction(c.EnvID(), resolved.Name, backupID, "restore"),
 				FailureMessage: "failed to restore backup",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", fmt.Sprintf("Restore of volume %s from backup %s initiated", resolved.Name, backupID))
+					output.Success("Restore of volume %s from backup %s started", resolved.Name, backupID)
 					return nil
 				},
 			}
@@ -372,7 +376,7 @@ and restored instead (no backup ID).`,
 				spec.Body = types.BackupRestoreSelection{Paths: opts.restorePaths}
 				spec.FailureMessage = "failed to restore backup files"
 				spec.Render = func(types.MessageResponse) error {
-					output.Success("Restore of %d path(s) into volume %s initiated", len(opts.restorePaths), resolved.Name)
+					output.Success("Restore of %d paths into volume %s started", len(opts.restorePaths), resolved.Name)
 					return nil
 				}
 			}
@@ -406,7 +410,7 @@ func newBackupsDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete backup %s?", args[0]),
 				Path:           clitypes.VolumeBackup(c.EnvID(), args[0]),
 				FailureMessage: "failed to delete backup",
-				SuccessMessage: fmt.Sprintf("Backup %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Backup %s deleted", args[0]),
 			})
 		},
 	}
@@ -440,7 +444,7 @@ func newBackupsUploadCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to upload backup",
 				Render: func(types.VolumeBackupEntry) error {
-					output.Success("Backup %s uploaded to S3 successfully", args[0])
+					output.Success("Backup %s uploaded to S3", args[0])
 					return nil
 				},
 			})
@@ -456,6 +460,7 @@ func newBackupsDownloadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "download <backup-id> [output-file]",
 		Short:        "Download a volume backup archive",
+		Example:      `  arcane-cli volumes backups download <backup-id> app-data.tar.gz`,
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -519,7 +524,7 @@ func newBackupsDownloadCmd() *cobra.Command {
 					Bytes int64  `json:"bytes"`
 				}{outputFile, written})
 			}
-			output.Success("Backup downloaded to %s", outputFile)
+			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
 			return nil
 		},
 	}
@@ -602,19 +607,16 @@ func runBackupList(cmd *cobra.Command, args []string, opts backupListOptions) er
 		rows[i] = []string{
 			backup.ID,
 			output.Bytes(backup.Size),
-			backup.CreatedAt.Format(time.RFC3339Nano),
-			output.TintStatus(backup.Status),
+			output.Time(backup.CreatedAt),
+			backup.Status,
 			backup.Trigger,
 			string(backup.Destination),
 			string(backup.Format),
 		}
 	}
 
-	if tableErr := output.Table(headers, rows); tableErr != nil {
+	if tableErr := cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "backups", Total: result.Pagination.TotalItems, Paginated: true}); tableErr != nil {
 		return tableErr
-	}
-	if result.Pagination.TotalItems >= 0 {
-		output.Showing(len(result.Data), result.Pagination.TotalItems, "backups")
 	}
 	for _, warning := range result.Warnings {
 		output.Warning("%s", warning)
@@ -624,10 +626,10 @@ func runBackupList(cmd *cobra.Command, args []string, opts backupListOptions) er
 
 func renderVolumePolicies(name string, data types.VolumeBackupPolicyCollection) error {
 	output.Header("Backup Policies: %s", name)
-	output.KeyValue("S3 Available", data.S3Available)
+	output.KeyValue("S3 available", data.S3Available)
 	if len(data.Policies) == 0 {
-		_, writeErr := fmt.Fprintln(output.Stdout(), "No backup policies configured")
-		return writeErr
+		output.Info("No backup policies. Create one with `arcane-cli volumes backups policy update %s --schedule <cron>`", name)
+		return nil
 	}
 
 	headers := []string{"ID", "ENABLED", "SCHEDULE", "RETENTION", "STOP CONTAINERS", "LOCAL", "S3", "S3 DESTINATION"}
@@ -635,7 +637,7 @@ func renderVolumePolicies(name string, data types.VolumeBackupPolicyCollection) 
 	for i, p := range data.Policies {
 		rows[i] = []string{
 			p.ID,
-			output.TintEnabled(kit.Ternary(p.Enabled, "Yes", "No")),
+			kit.Ternary(p.Enabled, "Yes", "No"),
 			p.Schedule,
 			strconv.Itoa(p.RetentionCount),
 			kit.Ternary(p.StopContainers, "Yes", "No"),

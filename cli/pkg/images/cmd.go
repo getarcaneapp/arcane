@@ -32,7 +32,7 @@ var ImageRef = cmdutil.ResourceRef[types.ImageDetailSummary, types.ImageSummary]
 	Singular:          "image",
 	Plural:            "images",
 	IDHint:            "the image ID",
-	ListCmd:           "arcane images list",
+	ListCmd:           "arcane-cli images list",
 	GetPath:           clitypes.Image,
 	ListPath:          clitypes.Images,
 	SearchCandidates:  searchImageCandidates,
@@ -149,7 +149,8 @@ func newListCmd() *cobra.Command {
 					if len(img.RepoTags) > 0 {
 						tag = img.RepoTags[0]
 					}
-					return []string{img.ID, tag, output.Bytes(img.Size), kit.Ternary(img.InUse, "Yes", "No")}
+					id := strings.TrimPrefix(img.ID, "sha256:")
+					return []string{id[:min(len(id), 12)], tag, output.Bytes(img.Size), kit.Ternary(img.InUse, "Yes", "No")}
 				},
 			})
 		},
@@ -201,16 +202,10 @@ func newGetCmd() *cobra.Command {
 					output.KeyValue("Size", output.Bytes(data.Size))
 					output.KeyValue("Architecture", data.Architecture)
 					output.KeyValue("OS", data.Os)
-					if data.Created != "" {
-						output.KeyValue("Created", data.Created)
-					}
-					if data.Author != "" {
-						output.KeyValue("Author", data.Author)
-					}
+					output.KeyValue("Created", data.Created)
+					output.KeyValue("Author", data.Author)
 
-					if data.Config.WorkingDir != "" {
-						output.KeyValue("Working Dir", data.Config.WorkingDir)
-					}
+					output.KeyValue("Working Dir", data.Config.WorkingDir)
 
 					if len(data.Config.Cmd) > 0 {
 						output.KeyValue("Cmd", strings.Join(data.Config.Cmd, " "))
@@ -219,14 +214,14 @@ func newGetCmd() *cobra.Command {
 					if len(data.Config.Env) > 0 {
 						output.Header("Environment Variables")
 						for _, env := range data.Config.Env {
-							_, _ = fmt.Fprintln(output.Stdout(), env)
+							_, _ = fmt.Fprintf(output.Stdout(), "  %s\n", env)
 						}
 					}
 
 					if len(data.Config.ExposedPorts) > 0 {
 						output.Header("Exposed Ports")
 						for _, p := range slices.Sorted(maps.Keys(data.Config.ExposedPorts)) {
-							_, _ = fmt.Fprintln(output.Stdout(), p)
+							_, _ = fmt.Fprintf(output.Stdout(), "  %s\n", p)
 						}
 					}
 
@@ -279,8 +274,8 @@ func newRemoveCmd() *cobra.Command {
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
 				Method: http.MethodDelete, Path: path, FailureMessage: "failed to remove image",
-				Render: func(data types.MessageResponse) error {
-					output.Success("%s", data.Message)
+				Render: func(types.MessageResponse) error {
+					output.Success("Image %s removed", args[0])
 					return nil
 				},
 			})
@@ -378,7 +373,7 @@ func newCountsCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
 		Use:          "counts",
-		Short:        "Get image usage counts",
+		Short:        "Show how many images are used and how much space they take",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -441,7 +436,7 @@ func newUploadCmd() *cobra.Command {
 				Method: http.MethodPost, Path: clitypes.ImagesUpload(c.EnvID()),
 				Body: types.UploadConsumeRequest{UploadID: sessionID}, FailureMessage: "failed to upload image",
 				Render: func(types.ImageLoadResult) error {
-					output.Success("Image uploaded successfully")
+					output.Success("Image loaded from %s", filePath)
 					return nil
 				},
 			})
@@ -492,7 +487,7 @@ func imageMatches(item types.ImageSummary, identifierLower, original string) boo
 		return refLower == identifierLower || (hasSeparator && strings.HasSuffix(refLower, "/"+identifierLower)) ||
 			(!hasSeparator && strings.Contains(refLower, identifierLower))
 	}
-	return idLower == identifierLower || (len(identifierLower) >= 4 && strings.HasPrefix(idLower, identifierLower)) ||
+	return idLower == identifierLower || (len(identifierLower) >= 4 && (strings.HasPrefix(idLower, identifierLower) || strings.HasPrefix(idLower, "sha256:"+identifierLower))) ||
 		(!hasSeparator && strings.Contains(strings.ToLower(item.Repo), identifierLower)) ||
 		slices.ContainsFunc(item.RepoTags, refMatches) ||
 		(item.Repo != "" && item.Tag != "" && refMatches(item.Repo+":"+item.Tag)) ||

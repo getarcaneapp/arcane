@@ -42,6 +42,7 @@ func newKubePlayCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "play <file>",
 		Short:        "Create pods from Kubernetes YAML",
+		Example:      `  arcane-cli podman kube play app.yaml --replace`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -74,7 +75,7 @@ func newKubePlayCmd() *cobra.Command {
 						return len(pod.ContainerErrors) > 0
 					})
 					if !failed {
-						output.Success("Kube YAML played successfully")
+						output.Success("Created the pods in %s", args[0])
 					}
 					for _, volume := range data.Volumes {
 						output.KeyValue("Volume", volume.Name)
@@ -147,7 +148,7 @@ func newKubeDownCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to tear down kube YAML",
 				Render: func(data types.KubeDownReport) error {
-					output.Success("Kube YAML torn down successfully")
+					output.Success("Removed the pods in %s", args[0])
 					output.KeyValue("Stopped pods", len(data.StopReport))
 					output.KeyValue("Removed pods", len(data.RmReport))
 					return nil

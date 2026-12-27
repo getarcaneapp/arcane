@@ -24,7 +24,7 @@ import (
 var ignoreRef = cmdutil.ResourceRef[types.IgnoredVulnerability, types.IgnoredVulnerability]{
 	EnvironmentScoped: true,
 	Singular:          "ignore", Plural: "ignores",
-	IDHint: "the identifier", ListCmd: "arcane-cli images vulnerabilities ignored",
+	IDHint: "the ignore ID", ListCmd: "arcane-cli images vulnerabilities ignored",
 	GetPath: nil, ListPath: clitypes.VulnerabilitiesIgnored,
 	Matches: func(item types.IgnoredVulnerability, lower, original string) bool {
 		return strings.EqualFold(item.ID, original)
@@ -67,9 +67,7 @@ func newStatusCmd() *cobra.Command {
 				Render: func(data types.VulnerabilityScannerStatus) error {
 					output.Header("Vulnerability Scanner")
 					output.KeyValue("Available", data.Available)
-					if data.Version != "" {
-						output.KeyValue("Version", data.Version)
-					}
+					output.KeyValue("Version", data.Version)
 					return nil
 				},
 			})
@@ -81,7 +79,7 @@ func newSummaryCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
 		Use:          "summary",
-		Short:        "Show agent-wide vulnerability summary",
+		Short:        "Count vulnerabilities across all scanned images",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -194,12 +192,8 @@ func newScanCmd() *cobra.Command {
 					if data.ScanPhase != "" {
 						output.KeyValue("Phase", string(data.ScanPhase))
 					}
-					if data.Error != "" {
-						output.KeyValue("Error", data.Error)
-					}
-					if data.ScannerVersion != "" {
-						output.KeyValue("Scanner", data.ScannerVersion)
-					}
+					output.KeyValue("Error", data.Error)
+					output.KeyValue("Scanner", data.ScannerVersion)
 					printSeveritySummary(data.Summary)
 					return nil
 				},
@@ -241,13 +235,11 @@ func newImageCmd() *cobra.Command {
 						output.Header("Image Vulnerability Summary")
 						output.KeyValue("Image ID", data.ImageID)
 						output.KeyValue("Status", string(data.Status))
-						output.KeyValue("Scan Time", data.ScanTime.Format(time.RFC3339))
+						output.KeyValue("Scanned", data.ScanTime)
 						if data.ScanPhase != "" {
 							output.KeyValue("Phase", string(data.ScanPhase))
 						}
-						if data.Error != "" {
-							output.KeyValue("Error", data.Error)
-						}
+						output.KeyValue("Error", data.Error)
 						printSeveritySummary(data.Summary)
 						return nil
 					},
@@ -295,6 +287,7 @@ func newIgnoreCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "ignore <cve-id>",
 		Short:        "Ignore a vulnerability for an image",
+		Example:      `  arcane-cli images vulnerabilities ignore CVE-2026-1234 --image nginx:alpine --package openssl --reason "Not reachable"`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -370,7 +363,7 @@ func newIgnoredCmd() *cobra.Command {
 						imageID,
 						item.PkgName,
 						cmp.Or(kit.FromPtr(item.Reason), "-"),
-						item.CreatedAt.Format(time.RFC3339),
+						output.Time(item.CreatedAt),
 					}
 				},
 			})
@@ -413,7 +406,7 @@ func newUnignoreCmd() *cobra.Command {
 
 func printSeveritySummary(s *types.VulnerabilitySeveritySummary) {
 	if s == nil {
-		output.Info("No vulnerability data available")
+		output.Info("No scan results yet. Run `arcane-cli images vulnerabilities scan <image>`")
 		return
 	}
 	output.KeyValue("Critical", s.Critical)

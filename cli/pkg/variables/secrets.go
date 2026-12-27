@@ -4,9 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/spf13/cobra"
+
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -98,7 +99,7 @@ func listSecrets(cmd *cobra.Command, _ []string) error {
 	}
 	rows := make([][]string, len(secrets))
 	for i, s := range secrets {
-		rows[i] = []string{s.ID, s.Key, s.Provider, scopeLabel(s.AllEnvironments, s.EnvironmentIDs), strconv.FormatBool(s.InjectIntoContainers)}
+		rows[i] = []string{s.ID, s.Key, s.Provider, scopeLabel(s.AllEnvironments, s.EnvironmentIDs), kit.Ternary(s.InjectIntoContainers, "Yes", "No")}
 	}
 	return cmdutil.PrintTable(cmd, []string{"ID", "KEY", "PROVIDER", "SCOPE", "INJECT"}, rows, cmdutil.TableSummary{Resource: "secrets", Total: int64(len(rows))})
 }

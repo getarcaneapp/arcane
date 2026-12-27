@@ -22,7 +22,7 @@ import (
 var activityRef = cmdutil.ResourceRef[types.ActivityDetail, types.Activity]{
 	EnvironmentScoped: true,
 	Singular:          "activity", Plural: "activities",
-	IDHint: "the identifier", ListCmd: "arcane-cli activities list",
+	IDHint: "the activity ID", ListCmd: "arcane-cli activities list",
 	GetPath: clitypes.Activity, ListPath: clitypes.Activities,
 	Matches: func(item types.Activity, lower, original string) bool {
 		return strings.EqualFold(item.ID, original)
@@ -83,7 +83,7 @@ func newListCmd() *cobra.Command {
 				Headers:  []string{"ID", "TYPE", "STATUS", "RESOURCE", "STARTED", "PROGRESS", "MESSAGE"},
 				Row: func(item types.Activity) []string {
 					resource := resourceLabel(item)
-					progress := "-"
+					progress := ""
 					if item.Progress != nil {
 						progress = strconv.Itoa(*item.Progress) + "%"
 					}
@@ -92,7 +92,7 @@ func newListCmd() *cobra.Command {
 						string(item.Type),
 						string(item.Status),
 						resource,
-						item.StartedAt.Format(time.RFC3339),
+						output.Time(item.StartedAt),
 						progress,
 						cmp.Or(item.LatestMessage, item.Step, kit.FromPtr(item.Error)),
 					}
@@ -147,34 +147,25 @@ func newGetCmd() *cobra.Command {
 					output.KeyValue("ID", item.ID)
 					output.KeyValue("Type", string(item.Type))
 					output.KeyValue("Status", string(item.Status))
-					resource := resourceLabel(item)
-					if resource != "" {
-						output.KeyValue("Resource", resource)
-					}
+					output.KeyValue("Resource", resourceLabel(item))
 					if item.Progress != nil {
 						output.KeyValue("Progress", strconv.Itoa(*item.Progress)+"%")
 					}
-					if item.Step != "" {
-						output.KeyValue("Step", item.Step)
-					}
+					output.KeyValue("Step", item.Step)
 					if item.StartedBy != nil {
 						output.KeyValue("Started By", cmp.Or(item.StartedBy.DisplayName, item.StartedBy.Username))
 					}
-					output.KeyValue("Started", item.StartedAt.Format(time.RFC3339))
-					if item.EndedAt != nil {
-						output.KeyValue("Ended", item.EndedAt.Format(time.RFC3339))
-					}
+					output.KeyValue("Started", item.StartedAt)
+					output.KeyValue("Ended", item.EndedAt)
 					if item.DurationMs != nil {
 						output.KeyValue("Duration", (time.Duration(*item.DurationMs) * time.Millisecond).String())
 					}
-					if kit.FromPtr(item.Error) != "" {
-						output.KeyValue("Error", *item.Error)
-					}
+					output.KeyValue("Error", kit.FromPtr(item.Error))
 
 					if len(data.Messages) > 0 {
 						output.Header("Messages")
 						for _, msg := range data.Messages {
-							_, _ = fmt.Fprintf(output.Stdout(), "%s [%s] %s\n", msg.CreatedAt.Format(time.RFC3339), msg.Level, msg.Message)
+							_, _ = fmt.Fprintf(output.Stdout(), "  %s [%s] %s\n", output.Time(msg.CreatedAt), msg.Level, msg.Message)
 						}
 					}
 					return nil

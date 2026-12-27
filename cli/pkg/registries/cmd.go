@@ -68,8 +68,8 @@ func newListCmd() *cobra.Command {
 						reg.ID,
 						reg.URL,
 						reg.Username,
-						strconv.FormatBool(reg.Enabled),
-						strconv.FormatBool(reg.Insecure),
+						kit.Ternary(reg.Enabled, "Yes", "No"),
+						kit.Ternary(reg.Insecure, "Yes", "No"),
 					}
 				},
 			})
@@ -98,7 +98,7 @@ func newTestCmd() *cobra.Command {
 				Path:           clitypes.ContainerRegistryAction(args[0], "test"),
 				FailureMessage: "failed to test registry",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", "Registry connection test successful")
+					output.Success("Connected to registry %s", args[0])
 					return nil
 				},
 			})
@@ -126,11 +126,14 @@ func newGetCmd() *cobra.Command {
 					output.Header("Registry Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("URL", data.URL)
+					output.KeyValue("Type", data.RegistryType)
+					output.KeyValue("Description", data.Description)
 					output.KeyValue("Username", data.Username)
+					output.KeyValue("AWS Region", data.AWSRegion)
 					output.KeyValue("Enabled", data.Enabled)
 					output.KeyValue("Insecure", data.Insecure)
-					output.KeyValue("Created", data.CreatedAt.Format("2006-01-02 15:04"))
-					output.KeyValue("Updated", data.UpdatedAt.Format("2006-01-02 15:04"))
+					output.KeyValue("Created", data.CreatedAt)
+					output.KeyValue("Updated", data.UpdatedAt)
 					return nil
 				},
 			})
@@ -153,7 +156,8 @@ func newCreateCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "create",
-		Short:        "Create a container registry",
+		Short:        "Add a container registry",
+		Example:      `  arcane-cli registries create --url ghcr.io --username me --token ghp_xxx`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -181,8 +185,7 @@ func newCreateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to create registry",
 				Render: func(data types.ContainerRegistry) error {
-					output.Success("Registry created successfully")
-					output.Header("Registry Details")
+					output.Success("Registry %s created", data.URL)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("URL", data.URL)
 					output.KeyValue("Username", data.Username)
@@ -252,7 +255,7 @@ func newUpdateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to update registry",
 				Render: func(data types.ContainerRegistry) error {
-					output.Success("Registry updated successfully")
+					output.Success("Registry %s updated", data.URL)
 					return nil
 				},
 			})
@@ -287,7 +290,7 @@ func newDeleteCmd() *cobra.Command {
 				Path:           clitypes.ContainerRegistry(args[0]),
 				Body:           nil,
 				FailureMessage: "failed to delete registry",
-				SuccessMessage: "Registry deleted successfully",
+				SuccessMessage: fmt.Sprintf("Registry %s deleted", args[0]),
 			})
 		},
 	}
@@ -319,7 +322,7 @@ func newUsageCmd() *cobra.Command {
 					}
 
 					formatCount := func(value *int) string {
-						return kit.Ternary(value == nil, "-", strconv.Itoa(kit.FromPtr(value)))
+						return kit.Ternary(value == nil, "", strconv.Itoa(kit.FromPtr(value)))
 					}
 
 					headers := []string{"NAME", "REGISTRY", "PROVIDER", "LIMIT", "REMAINING", "USED", "OBSERVED", "CHECKED", "ERROR"}
@@ -333,7 +336,7 @@ func newUsageCmd() *cobra.Command {
 							formatCount(usage.Remaining),
 							formatCount(usage.Used),
 							strconv.FormatInt(usage.ObservedPulls, 10),
-							usage.CheckedAt.Format("2006-01-02 15:04"),
+							output.Time(usage.CheckedAt),
 							usage.Error,
 						}
 					}

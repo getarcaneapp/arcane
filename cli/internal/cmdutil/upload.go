@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	charmLog "charm.land/log/v2"
 
@@ -92,7 +91,7 @@ func UploadFileInChunks(ctx context.Context, c *client.Client, opts UploadOption
 				ok := resp.StatusCode >= 200 && resp.StatusCode < 300
 				if !ok {
 					errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-					chunkErr = fmt.Errorf("chunk %d failed (status %d): %s", index, resp.StatusCode, strings.TrimSpace(string(errorBody)))
+					chunkErr = fmt.Errorf("chunk %d failed: %w", index, &client.StatusError{StatusCode: resp.StatusCode, Body: string(errorBody)})
 				}
 				_ = resp.Body.Close()
 				if ok {

@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -79,7 +77,7 @@ func scopeLabel(allEnvironments bool, envIDs []string) string {
 	if allEnvironments {
 		return "all agents"
 	}
-	return cmp.Or(strings.Join(envIDs, ","), "-")
+	return cmp.Or(strings.Join(envIDs, ", "), "no agents")
 }
 
 func printMutationResult(result types.GlobalVariableMutationResponse, message string) error {
@@ -87,8 +85,8 @@ func printMutationResult(result types.GlobalVariableMutationResponse, message st
 	if result.Variable != nil {
 		output.KeyValue("ID", result.Variable.ID)
 		output.KeyValue("Key", result.Variable.Key)
-		output.KeyValue("Secret", strconv.FormatBool(result.Variable.IsSecret))
-		output.KeyValue("Inject", strconv.FormatBool(result.Variable.InjectIntoContainers))
+		output.KeyValue("Secret", result.Variable.IsSecret)
+		output.KeyValue("Inject", result.Variable.InjectIntoContainers)
 		output.KeyValue("Scope", scopeLabel(result.Variable.AllEnvironments, result.Variable.EnvironmentIDs))
 	}
 	return nil
@@ -117,7 +115,7 @@ func newListCmd() *cobra.Command {
 			}
 			rows := make([][]string, len(data))
 			for i, v := range data {
-				rows[i] = []string{v.ID, v.Key, scopeLabel(v.AllEnvironments, v.EnvironmentIDs), strconv.FormatBool(v.InjectIntoContainers), v.Value}
+				rows[i] = []string{v.ID, v.Key, scopeLabel(v.AllEnvironments, v.EnvironmentIDs), kit.Ternary(v.InjectIntoContainers, "Yes", "No"), v.Value}
 			}
 			return cmdutil.PrintTable(cmd, []string{"ID", "KEY", "SCOPE", "INJECT", "VALUE"}, rows, cmdutil.TableSummary{Resource: "variables", Total: int64(len(data))})
 		},
@@ -129,6 +127,7 @@ func newCreateCmd(resource string) *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a global " + resource,
+		Example:      "  arcane-cli " + resource + "s create --key " + kit.Ternary(resource == "secret", "DB_PASSWORD --value change-me", "API_URL --value https://api.example.com"),
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -197,7 +196,7 @@ func newUpdateCmd(resource string) *cobra.Command {
 				FailureMessage: "failed to update " + resource,
 				Body:           req,
 				Render: func(data types.GlobalVariableMutationResponse) error {
-					return printMutationResult(data, "Updated "+resource+" successfully")
+					return printMutationResult(data, "Updated "+resource+" "+cmp.Or(kit.FromPtr(data.Variable).Key, args[0]))
 				},
 			})
 		},
@@ -231,7 +230,7 @@ func newDeleteCmd(resource string) *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete %s %s?", resource, args[0]),
 				Path:           clitypes.Variable(args[0]),
 				FailureMessage: "failed to delete " + resource,
-				SuccessMessage: "Deleted " + resource + " successfully",
+				SuccessMessage: "Deleted " + resource + " " + args[0],
 			})
 		},
 	}
@@ -245,7 +244,7 @@ func newSyncCmd() *cobra.Command {
 	}
 	command := &cobra.Command{
 		Use:          "sync",
-		Short:        "Sync global variables to every environment (--status shows the last sync result per environment)",
+		Short:        "Send global variables to every agent",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -266,20 +265,16 @@ func newSyncCmd() *cobra.Command {
 					headers := []string{"AGENT ID", "NAME", "STATUS", "LAST SYNCED", "ERROR"}
 					rows := make([][]string, len(data))
 					for i, status := range data {
-						lastSynced := "-"
-						if status.LastSyncedAt != nil {
-							lastSynced = status.LastSyncedAt.Format(time.RFC3339)
-						}
-						syncError := cmp.Or(status.Error, "-")
+						lastSynced := output.Time(kit.FromPtr(status.LastSyncedAt))
 						rows[i] = []string{
 							status.EnvironmentID,
 							status.EnvironmentName,
 							status.Status,
 							lastSynced,
-							syncError,
+							status.Error,
 						}
 					}
-					return output.Table(headers, rows)
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "synced agents"})
 				},
 			})
 		},

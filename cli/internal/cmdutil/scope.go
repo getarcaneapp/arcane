@@ -166,7 +166,7 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	if opts.Mutation {
 		force, _ := cmd.Flags().GetBool("force")
 		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{
-			Label: fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments)),
+			Label: agentsPrompt(cmd, environments),
 			Force: force,
 		})
 		if confirmErr != nil || !confirmed {
@@ -219,11 +219,15 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	failures := make([]error, len(merged.failures))
 	for i, failure := range merged.failures {
 		failures[i] = fmt.Errorf("%s (%s): %s", cmp.Or(merged.names[failure.Environment.ID], failure.Environment.Name), failure.Environment.ID, failure.Message)
-		if !JSONOutputEnabled(cmd) {
-			_, _ = fmt.Fprintln(output.Stderr(), failures[i])
-		}
 	}
 	return errors.Join(runErr, errors.Join(failures...))
+}
+
+func agentsPrompt(cmd *cobra.Command, environments []types.Environment) string {
+	if len(environments) == 1 {
+		return fmt.Sprintf("%s on %s?", cmd.Short, cmp.Or(environments[0].Name, environments[0].ID))
+	}
+	return fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments))
 }
 
 func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command, []string) error, mutation bool) error {
@@ -240,7 +244,7 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 	}
 	skip, _ := cmd.Flags().GetBool("force")
 	if mutation && !skip {
-		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments))})
+		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: agentsPrompt(cmd, environments)})
 		if confirmErr != nil {
 			return confirmErr
 		}
@@ -294,9 +298,6 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 			entry.Result = nil
 			entry.Error = runErr.Error()
 			failures = append(failures, fmt.Errorf("%s (%s): %w", entry.EnvironmentName, env.ID, runErr))
-			if !jsonMode {
-				_, _ = fmt.Fprintf(stderr, "%s (%s): %v\n", entry.EnvironmentName, env.ID, runErr)
-			}
 		}
 	}
 	result.Success = len(failures) == 0

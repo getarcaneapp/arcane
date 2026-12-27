@@ -1,7 +1,6 @@
 package podman
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -25,7 +24,7 @@ var podRef = cmdutil.ResourceRef[types.PodInspect, types.Pod]{
 	Singular:          "pod",
 	Plural:            "pods",
 	IDHint:            "the pod ID",
-	ListCmd:           "arcane podman pods list",
+	ListCmd:           "arcane-cli podman pods list",
 	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.Pod, error) {
 		return searchPodman(ctx, c, internaltypes.PodmanPods(c.EnvID()), func(pod types.Pod) bool {
 			return strings.EqualFold(pod.Name, identifier) || cmdutil.LooksLikeIDPrefix(strings.ToLower(identifier)) && strings.HasPrefix(pod.ID, strings.ToLower(identifier))
@@ -60,10 +59,10 @@ func newPodsCmd() *cobra.Command {
 		newPodCreateCmd(),
 		newPodDeleteCmd(),
 	)
-	for _, action := range []struct{ name, verb string }{
-		{name: "start", verb: "Start"},
-		{name: "stop", verb: "Stop"},
-		{name: "restart", verb: "Restart"},
+	for _, action := range []struct{ name, verb, done string }{
+		{name: "start", verb: "Start", done: "started"},
+		{name: "stop", verb: "Stop", done: "stopped"},
+		{name: "restart", verb: "Restart", done: "restarted"},
 	} {
 		var timeout int
 		actionCmd := &cobra.Command{
@@ -83,7 +82,7 @@ func newPodsCmd() *cobra.Command {
 					Body:           types.PodActionRequest{Timeout: kit.Ternary(cmd.Flags().Changed("timeout"), new(timeout), nil)},
 					FailureMessage: "failed to " + action.name + " pod",
 					Render: func(types.MessageResponse) error {
-						output.Success("Pod %s: %s completed", args[0], action.name)
+						output.Success("Pod %s %s", args[0], action.done)
 						return nil
 					},
 				})
@@ -131,9 +130,9 @@ func newPodListCmd() *cobra.Command {
 					return []string{
 						pod.ID[:min(len(pod.ID), 12)],
 						pod.Name,
-						output.TintStatus(pod.Status),
+						pod.Status,
 						strconv.Itoa(len(pod.Containers)),
-						pod.Created.Format("2006-01-02 15:04"),
+						output.Time(pod.Created),
 					}
 				},
 			})
@@ -167,18 +166,18 @@ func newPodInspectCmd() *cobra.Command {
 					output.Header("Pod Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
-					output.KeyValue("State", output.TintStatus(data.State))
-					output.KeyValue("Created", data.Created.Format("2006-01-02 15:04"))
-					output.KeyValue("Hostname", cmp.Or(data.Hostname, "-"))
-					output.KeyValue("Infra container", cmp.Or(data.InfraContainerID[:min(len(data.InfraContainerID), 12)], "-"))
-					output.KeyValue("Shared namespaces", cmp.Or(strings.Join(data.SharedNamespaces, ", "), "-"))
+					output.KeyValue("State", data.State)
+					output.KeyValue("Created", data.Created)
+					output.KeyValue("Hostname", data.Hostname)
+					output.KeyValue("Infra container", data.InfraContainerID[:min(len(data.InfraContainerID), 12)])
+					output.KeyValue("Shared namespaces", data.SharedNamespaces)
 					output.KeyValue("Containers", data.NumContainers)
 					if len(data.Containers) == 0 {
 						return nil
 					}
 					rows := make([][]string, len(data.Containers))
 					for i, container := range data.Containers {
-						rows[i] = []string{container.ID[:min(len(container.ID), 12)], container.Name, output.TintStatus(container.State)}
+						rows[i] = []string{container.ID[:min(len(container.ID), 12)], container.Name, container.State}
 					}
 					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "STATE"}, rows)
 				},
@@ -210,7 +209,7 @@ func newPodDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete pod %s?", args[0]),
 				Path:           cmdutil.AppendQuery(internaltypes.PodmanPod(c.EnvID(), args[0]), url.Values{"force": []string{strconv.FormatBool(opts.force)}}),
 				FailureMessage: "failed to delete pod",
-				SuccessMessage: fmt.Sprintf("Pod %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Pod %s deleted", args[0]),
 			})
 		},
 	}

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +18,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/output"
@@ -28,7 +29,7 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
 		Use:         "config",
-		Short:       "Manage Arcane CLI's Configuration",
+		Short:       "Manage the CLI configuration",
 	}
 	cmd.AddCommand(newConfigShowCmd(), newConfigSetCmd(), newConfigInitCmd(), newConfigBackupCmd(), newConfigPathCmd(), newConfigTestCmd())
 	return cmd
@@ -64,42 +65,23 @@ func newConfigShowCmd() *cobra.Command {
 			output.KeyValue("Federated audience", cmp.Or(cfg.FederatedAudience, "(not set)"))
 			output.KeyValue("Log level", cmp.Or(cfg.LogLevel, "info (default)"))
 			output.KeyValue("Update channel", cmp.Or(cfg.CLIUpdateChannel, "(auto)"))
-			output.KeyValue("Pagination limit", kit.Ternary(cfg.Pagination.Default.Limit > 0, strconv.Itoa(cfg.Pagination.Default.Limit), "(not set)"))
+			output.KeyValue("List limit", kit.Ternary(cfg.Pagination.Default.Limit > 0, strconv.Itoa(cfg.Pagination.Default.Limit), "(not set)"))
 			if cfg.JWTToken != "" || cfg.RefreshToken != "" {
 				output.Header("Session")
 				output.KeyValue("Access token", maskAPIKey(cfg.JWTToken))
 				output.KeyValue("Refresh token", maskAPIKey(cfg.RefreshToken))
 			}
-			output.Header("Pagination resources")
-			for _, resource := range types.KnownPaginatedResources {
-				limit := cfg.LimitFor(resource)
-				explicit := cfg.Pagination.Resources != nil && cfg.Pagination.Resources[resource].Limit > 0
-				label := "(inherit)"
-				switch {
-				case explicit:
-					label = strconv.Itoa(limit)
-				case limit > 0:
-					label = fmt.Sprintf("%d (from global)", limit)
-				}
-				output.KeyValue(resource, label)
-			}
-			if cfg.Pagination.Resources != nil {
-				extras := make([]string, 0)
-				for k, v := range cfg.Pagination.Resources {
-					if !slices.Contains(types.KnownPaginatedResources, k) && v.Limit > 0 {
-						extras = append(extras, k)
-					}
-				}
-				sort.Strings(extras)
-				for _, k := range extras {
-					_, _ = fmt.Fprintf(output.Stdout(), "  %-14s %d\n", k+":", cfg.Pagination.Resources[k].Limit)
+			if len(cfg.Pagination.Resources) > 0 {
+				output.Header("Limits per resource")
+				for _, resource := range slices.Sorted(maps.Keys(cfg.Pagination.Resources)) {
+					output.KeyValue(resource, cfg.Pagination.Resources[resource].Limit)
 				}
 			}
 
 			if cfg.IsConfigured() {
-				_, _ = fmt.Fprintln(output.Stdout(), "\n✓ Configuration is complete")
+				output.Success("Configuration is complete")
 			} else {
-				_, _ = fmt.Fprintln(output.Stdout(), "\n✗ Configuration is incomplete. Run: arcane config set --help")
+				output.Info("Configuration is incomplete. Run `arcane-cli config set --help`")
 			}
 
 			return nil
@@ -120,22 +102,15 @@ func newConfigSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set [key value]...",
 		Short: "Set configuration values",
-		Long: `Set configuration values for connecting to an Arcane server.
+		Long: `Set one or more configuration values as key and value pairs.
 
-Preferred syntax (key/value pairs):
-
-Examples:
-	arcane config set server-url http://localhost:3553
-	arcane config set api-key arc_xxxxxxxxxxxxx
-	arcane config set pagination.default.limit 25
-	arcane config set pagination.resources.images.limit 100
-	arcane config set server-url http://localhost:3553 api-key arc_xxxxxxxxxxxxx
-
-Legacy flag syntax (flags shown below) is still supported:
-	arcane config set --server-url http://localhost:3553
-	arcane config set --api-key arc_xxxxxxxxxxxxx
-	arcane auth login
-	arcane config set --jwt-token eyJhbGciOi...`,
+Keys: server-url, api-key, jwt-token, federated-audience, log-level,
+cli-update-channel, default-limit and pagination.resources.<resource>.limit.
+The flags below set the same values.`,
+		Example: `  arcane-cli config set server-url http://localhost:3552
+  arcane-cli config set server-url http://localhost:3552 api-key arc_xxxxxxxxxxxxx
+  arcane-cli config set default-limit 25
+  arcane-cli config set pagination.resources.images.limit 100`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(cmd.Context())
@@ -183,7 +158,7 @@ Legacy flag syntax (flags shown below) is still supported:
 
 			if len(args) == 0 && len(opts.resourceLimits) == 0 && !cmd.Flags().Changed("default-limit") &&
 				cmp.Or(opts.serverURL, opts.apiKey, opts.jwtToken, opts.federatedAudience, opts.logLevel) == "" {
-				return errors.New("no configuration values provided. Use `arcane config set <key> <value>` (e.g. `arcane config set server-url " +
+				return errors.New("no configuration values provided. Use `arcane-cli config set <key> <value>` (e.g. `arcane-cli config set server-url " +
 					"http://localhost:3552`) or legacy flags (--server-url, --api-key, --jwt-token, --log-level, " +
 					"--default-limit, --resource-limit)")
 			}
@@ -211,7 +186,7 @@ Legacy flag syntax (flags shown below) is still supported:
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.serverURL, "server-url", "", "Arcane server URL (e.g., http://localhost:3553)")
+	cmd.Flags().StringVar(&opts.serverURL, "server-url", "", "Arcane server URL (e.g. http://localhost:3552)")
 	cmd.Flags().StringVar(&opts.apiKey, "api-key", "", "API key for authentication")
 	cmd.Flags().StringVar(&opts.jwtToken, "jwt-token", "", "JWT access token for authentication (Bearer token)")
 	cmd.Flags().StringVar(&opts.federatedAudience, "federated-audience", "", "Default audience for federated authentication")
@@ -258,7 +233,7 @@ func newConfigTestCmd() *cobra.Command {
 			}
 
 			if !cmdutil.JSONOutputEnabled(cmd) {
-				_, _ = fmt.Fprintf(output.Stdout(), "Testing connection to %s...\n", cfg.ServerURL)
+				output.Info("Testing connection to %s", cfg.ServerURL)
 			}
 
 			httpClient := &http.Client{Timeout: 10 * time.Second}
@@ -280,7 +255,7 @@ func newConfigTestCmd() *cobra.Command {
 
 			if resp.StatusCode != http.StatusOK {
 				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("connection test failed with status %d: %s", resp.StatusCode, string(body))
+				return fmt.Errorf("connection test failed: %w", &client.StatusError{StatusCode: resp.StatusCode, Body: string(body)})
 			}
 
 			if cmdutil.JSONOutputEnabled(cmd) {
@@ -289,7 +264,7 @@ func newConfigTestCmd() *cobra.Command {
 					Success   bool   `json:"success"`
 				}{ServerURL: cfg.ServerURL, Success: true})
 			}
-			_, _ = fmt.Fprintln(output.Stdout(), "✓ Connection successful!")
+			output.Success("Connected")
 			return nil
 		},
 	}
@@ -326,7 +301,7 @@ If the config file already exists, this command is a no-op and does not overwrit
 			}
 
 			_, _ = fmt.Fprintf(output.Stdout(), "Created default config at %s\n", path)
-			_, _ = fmt.Fprintln(output.Stdout(), "Update values with `arcane config set <key> <value>` or run `arcane auth login`.")
+			_, _ = fmt.Fprintln(output.Stdout(), "Update values with `arcane-cli config set <key> <value>` or run `arcane-cli auth login`.")
 			return nil
 		},
 	}
@@ -395,7 +370,7 @@ func maskAPIKey(key string) string {
 
 func applyConfigSetArgs(ctx context.Context, cfg *types.Config, args, flags []string, w io.Writer) error {
 	if len(args)%2 != 0 {
-		return fmt.Errorf("expected key/value pairs, got odd number of arguments (%d). Example: `arcane config set server-url http://localhost:3552`", len(args))
+		return fmt.Errorf("expected key/value pairs, got odd number of arguments (%d). Example: `arcane-cli config set server-url http://localhost:3552`", len(args))
 	}
 	args = append(slices.Clone(args), flags...)
 	// Switch servers before credential keys so tokens attach to the final server regardless of order.

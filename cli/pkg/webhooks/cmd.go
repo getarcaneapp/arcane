@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -22,7 +21,7 @@ import (
 var webhookRef = cmdutil.ResourceRef[types.Webhook, types.Webhook]{
 	EnvironmentScoped: true,
 	Singular:          "webhook", Plural: "webhooks",
-	IDHint: "the identifier", ListCmd: "arcane-cli webhooks list",
+	IDHint: "the webhook ID", ListCmd: "arcane-cli webhooks list",
 	GetPath: nil, ListPath: clitypes.Webhooks,
 	Matches: func(item types.Webhook, lower, original string) bool {
 		return strings.EqualFold(item.ID, original)
@@ -88,10 +87,7 @@ func newListCmd() *cobra.Command {
 }
 
 func webhookRow(item types.Webhook) []string {
-	lastTriggered := "-"
-	if item.LastTriggeredAt != nil {
-		lastTriggered = item.LastTriggeredAt.Format(time.RFC3339)
-	}
+	lastTriggered := output.Time(kit.FromPtr(item.LastTriggeredAt))
 	target := item.TargetType
 	if name := targetDescription(item.WebhookTargets, cmp.Or(item.TargetName, item.TargetID)); name != "" {
 		target += "/" + name
@@ -147,6 +143,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a webhook",
+		Example:      `  arcane-cli webhooks create --name deploy-shop --target project --action redeploy --target-id <project-id>`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -161,7 +158,7 @@ func newCreateCmd() *cobra.Command {
 				FailureMessage: "failed to create webhook",
 				Body:           opts,
 				Render: func(data types.WebhookCreated) error {
-					output.Success("Webhook %s created successfully", data.Name)
+					output.Success("Webhook %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Target Type", data.TargetType)
 					output.KeyValue("Action", data.ActionType)
@@ -169,7 +166,7 @@ func newCreateCmd() *cobra.Command {
 						output.KeyValue("Target", target)
 					}
 					if data.Token != "" {
-						output.Warning("Store this token securely — it will not be shown again")
+						output.Warning("Copy the token now. It will not be shown again.")
 						output.KeyValue("Token", data.Token)
 					}
 					return nil
@@ -261,7 +258,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete webhook %s?", args[0]),
 				Path:           clitypes.Webhook(c.EnvID(), args[0]),
 				FailureMessage: "failed to delete webhook",
-				SuccessMessage: fmt.Sprintf("Webhook %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Webhook %s deleted", args[0]),
 			})
 		},
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -61,7 +60,7 @@ func newS3ListCmd() *cobra.Command {
 						dest.Bucket,
 						dest.Region,
 						dest.Endpoint,
-						strconv.FormatBool(dest.UseSSL),
+						kit.Ternary(dest.UseSSL, "Yes", "No"),
 						kit.Ternary(dest.SecretConfigured, "Set", "Not set"),
 					}
 				},
@@ -116,11 +115,7 @@ func newS3GetCmd() *cobra.Command {
 			}
 
 			printS3Destination(dest)
-			if usage.InUse {
-				output.KeyValue("In Use", "Yes (referenced by backups, policies, or settings)")
-			} else {
-				output.KeyValue("In Use", "No")
-			}
+			output.KeyValue("In Use", kit.Ternary(usage.InUse, "Yes (referenced by backups, policies, or settings)", "No"))
 			return nil
 		},
 	}
@@ -134,17 +129,13 @@ func printS3Destination(dest types.S3Destination) {
 	output.KeyValue("Name", dest.Name)
 	output.KeyValue("Bucket", dest.Bucket)
 	output.KeyValue("Region", dest.Region)
-	if dest.Endpoint != "" {
-		output.KeyValue("Endpoint", dest.Endpoint)
-	}
-	if dest.Prefix != "" {
-		output.KeyValue("Prefix", dest.Prefix)
-	}
+	output.KeyValue("Endpoint", dest.Endpoint)
+	output.KeyValue("Prefix", dest.Prefix)
 	output.KeyValue("Access Key ID", dest.AccessKeyID)
-	output.KeyValue("Secret Configured", dest.SecretConfigured)
+	output.KeyValue("Secret", kit.Ternary(dest.SecretConfigured, "Set", "Not set"))
 	output.KeyValue("Use SSL", dest.UseSSL)
 	output.KeyValue("Force Path Style", dest.ForcePathStyle)
-	output.KeyValue("Created", dest.CreatedAt.Format("2006-01-02 15:04"))
+	output.KeyValue("Created", dest.CreatedAt)
 }
 
 func newS3CreateCmd() *cobra.Command {
@@ -152,6 +143,7 @@ func newS3CreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create an S3 backup destination",
+		Example:      `  arcane-cli admin backups s3 create --name offsite --bucket arcane --region eu-west-1 --access-key-id AKIA... --secret-access-key ...`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -169,7 +161,7 @@ func newS3CreateCmd() *cobra.Command {
 				return cmdutil.PrintJSON(dest)
 			}
 
-			output.Success("S3 destination %s created successfully", dest.Name)
+			output.Success("S3 destination %s created", dest.Name)
 			printS3Destination(dest)
 			return nil
 		},
@@ -234,7 +226,7 @@ func newS3UpdateCmd() *cobra.Command {
 				return cmdutil.PrintJSON(dest)
 			}
 
-			output.Success("S3 destination %s updated successfully", dest.Name)
+			output.Success("S3 destination %s updated", dest.Name)
 			printS3Destination(dest)
 			return nil
 		},
@@ -270,7 +262,7 @@ func newS3DeleteCmd() *cobra.Command {
 				Path:           clitypes.BackupsS3Destination(resolved.ID),
 				Body:           nil,
 				FailureMessage: "failed to delete S3 destination",
-				SuccessMessage: fmt.Sprintf("S3 destination %s deleted successfully", resolved.Name),
+				SuccessMessage: fmt.Sprintf("S3 destination %s deleted", resolved.Name),
 			})
 		},
 	}
@@ -316,7 +308,10 @@ passing the connection flags (--name, --bucket, --region, ...) with no argument.
 				Path:           testPath,
 				Body:           testBody,
 				FailureMessage: "failed to test S3 destination",
-				Render:         func(types.MessageResponse) error { output.Success("%s", "S3 connection test succeeded"); return nil },
+				Render: func(types.MessageResponse) error {
+					output.Success("Connected to the S3 destination")
+					return nil
+				},
 			})
 		},
 	}

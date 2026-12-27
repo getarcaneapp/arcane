@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -43,7 +44,7 @@ func newSettingsCmd() *cobra.Command {
 func newSettingsGetCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "get",
-		Short:        "Get notification settings",
+		Short:        "List configured notification providers",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -72,11 +73,11 @@ func newSettingsGetCmd() *cobra.Command {
 				rows[i] = []string{
 					strconv.FormatUint(uint64(setting.ID), 10),
 					string(setting.Provider),
-					strconv.FormatBool(setting.Enabled),
+					kit.Ternary(setting.Enabled, "Yes", "No"),
 				}
 			}
 
-			if tableErr := cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "notification settings"}); tableErr != nil {
+			if tableErr := cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "notification providers"}); tableErr != nil {
 				return tableErr
 			}
 			return nil
@@ -104,7 +105,7 @@ func newSettingsDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete notification settings for %s?", args[0]),
 				Path:           clitypes.NotificationSettingsProvider(args[0]),
 				FailureMessage: "failed to delete notification settings",
-				SuccessMessage: fmt.Sprintf("Notification settings for %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Notification settings for %s deleted", args[0]),
 			})
 		},
 	}
@@ -122,8 +123,8 @@ func newSettingsSetCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "set",
 		Short: "Create or update notification provider settings",
-		Example: "  arcane admin notifications settings set --file provider.json\n" +
-			"  arcane admin notifications settings set --provider generic --enabled --provider-config '{\"webhookUrl\":\"https://example.com/notify\"}'",
+		Example: "  arcane-cli admin notifications settings set --file provider.json\n" +
+			"  arcane-cli admin notifications settings set --provider generic --enabled --provider-config '{\"webhookUrl\":\"https://example.com/notify\"}'",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -179,9 +180,9 @@ func newSettingsSetCmd() *cobra.Command {
 			if decodeErr := json.Unmarshal(body, &result); decodeErr != nil {
 				return fmt.Errorf("failed to save notification settings: %w", decodeErr)
 			}
-			output.Success("Notification settings for %s saved successfully", result.Provider)
+			output.Success("Notification settings for %s saved", result.Provider)
 			output.KeyValue("ID", strconv.FormatUint(uint64(result.ID), 10))
-			output.KeyValue("Enabled", strconv.FormatBool(result.Enabled))
+			output.KeyValue("Enabled", result.Enabled)
 			return nil
 		},
 	}
@@ -213,7 +214,7 @@ func newTestProviderCmd() *cobra.Command {
 				Path:           clitypes.NotificationSettingsProviderAction(args[0], "test"),
 				FailureMessage: "failed to test notification provider",
 				Render: func(types.NotificationTestResponse) error {
-					output.Success("%s", fmt.Sprintf("Notification test for %s successful", args[0]))
+					output.Success("Test notification sent through %s", args[0])
 					return nil
 				},
 			})

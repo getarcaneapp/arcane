@@ -32,9 +32,9 @@ func newCredentialsCmd() *cobra.Command {
 				Render: func(items []types.GitCredential) error {
 					rows := make([][]string, 0, len(items))
 					for _, item := range items {
-						rows = append(rows, []string{item.ID, item.Name, item.AuthType, item.Host, strconv.FormatInt(item.RepositoryCount, 10), item.UpdatedAt.Format("2006-01-02 15:04:05")})
+						rows = append(rows, []string{item.ID, item.Name, item.AuthType, item.Host, strconv.FormatInt(item.RepositoryCount, 10), output.Time(item.UpdatedAt)})
 					}
-					return output.Table([]string{"ID", "NAME", "AUTH", "HOST", "REPOSITORIES", "UPDATED"}, rows)
+					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "AUTH", "HOST", "REPOSITORIES", "UPDATED"}, rows, cmdutil.TableSummary{Resource: "Git credentials"})
 				},
 			},
 		)
@@ -60,14 +60,30 @@ func newCredentialsCmd() *cobra.Command {
 		},
 	})
 	for _, action := range []struct {
-		use, method string
-		args        int
-	}{{use: "create", method: http.MethodPost}, {use: "update <id>", method: http.MethodPatch, args: 1}} {
+		use, short, example, method string
+		args                        int
+	}{
+		{
+			use:     "create",
+			short:   "Create a Git credential from JSON on stdin",
+			example: `  echo '{"name":"github","host":"github.com","authType":"http","username":"me","token":"ghp_xxx"}' | arcane-cli repos credentials create`,
+			method:  http.MethodPost,
+		},
+		{
+			use:     "update <id>",
+			short:   "Update a Git credential from JSON on stdin",
+			example: `  echo '{"token":"ghp_new"}' | arcane-cli repos credentials update <id>`,
+			method:  http.MethodPatch,
+			args:    1,
+		},
+	} {
 		group.AddCommand(
 			&cobra.Command{
-				Use:   action.use,
-				Short: "Read credential JSON from stdin (name, host, authType, username, token, sshKey, sshKeyPassphrase)",
-				Args:  cobra.ExactArgs(action.args),
+				Use:     action.use,
+				Short:   action.short,
+				Long:    action.short + ".\n\nFields: name, host, authType, username, token, sshKey and sshKeyPassphrase.",
+				Example: action.example,
+				Args:    cobra.ExactArgs(action.args),
 				RunE: func(cmd *cobra.Command, args []string) error {
 					c, err := client.NewFromConfig(cmd.Context())
 					if err != nil {
@@ -90,8 +106,8 @@ func newCredentialsCmd() *cobra.Command {
 							Body:           input,
 							FailureMessage: "failed to save credential",
 							Render: func(item types.GitCredential) error {
+								output.Success("Credential %s saved", item.Name)
 								output.KeyValue("ID", item.ID)
-								output.KeyValue("Name", item.Name)
 								return nil
 							},
 						},
@@ -114,7 +130,7 @@ func newCredentialsCmd() *cobra.Command {
 				Force:          force,
 				Prompt:         "Delete credential " + args[0] + "?",
 				FailureMessage: "failed to delete credential",
-				SuccessMessage: "Credential deleted",
+				SuccessMessage: "Credential " + args[0] + " deleted",
 			},
 		)
 	}}

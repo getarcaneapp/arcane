@@ -11,6 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
@@ -21,7 +23,7 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "updater",
 		Aliases: []string{"upd"},
-		Short:   "Auto-updater operations",
+		Short:   "Update containers and projects to newer images",
 	}
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	cmd.AddCommand(newStatusCmd(), newRunCmd(), newHistoryCmd())
@@ -31,7 +33,7 @@ func Command() *cobra.Command {
 func newStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "status",
-		Short:        "Get updater status",
+		Short:        "Show how many updates are running",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,7 +60,7 @@ func newStatusCmd() *cobra.Command {
 func newRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "run",
-		Short:        "Run updater",
+		Short:        "Update everything that has a newer image",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -88,7 +90,7 @@ func newHistoryCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "history",
-		Short:        "Get updater history",
+		Short:        "List past updates",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,19 +109,20 @@ func newHistoryCmd() *cobra.Command {
 				Path:           path,
 				FailureMessage: "failed to get updater history",
 				Render: func(data []types.AutoUpdateRecord) error {
-					headers := []string{"RESOURCE", "TYPE", "STATUS", "APPLIED", "STARTED"}
+					headers := []string{"RESOURCE", "TYPE", "STATUS", "APPLIED", "STARTED", "ERROR"}
 					rows := make([][]string, len(data))
 					for i, h := range data {
 						rows[i] = []string{
 							cmp.Or(h.ResourceName, h.ResourceID),
 							h.ResourceType,
 							h.Status,
-							strconv.FormatBool(h.UpdateApplied),
-							h.StartTime.Format("2006-01-02 15:04"),
+							kit.Ternary(h.UpdateApplied, "Yes", "No"),
+							output.Time(h.StartTime),
+							kit.FromPtr(h.Error),
 						}
 					}
 
-					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "history entries"})
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "past updates"})
 				},
 			})
 		},
@@ -135,10 +138,15 @@ func RenderResult(data types.UpdaterResult) error {
 	output.KeyValue("Updated", strconv.Itoa(data.Updated))
 	output.KeyValue("Skipped", strconv.Itoa(data.Skipped))
 	output.KeyValue("Failed", strconv.Itoa(data.Failed))
-	if data.Duration != "" {
-		output.KeyValue("Duration", data.Duration)
+	output.KeyValue("Duration", data.Duration)
+	if len(data.Items) == 0 {
+		return nil
 	}
-	return nil
+	rows := make([][]string, len(data.Items))
+	for i, item := range data.Items {
+		rows[i] = []string{cmp.Or(item.ResourceName, item.ResourceID), item.ResourceType, item.Status, item.Error}
+	}
+	return output.Table([]string{"RESOURCE", "TYPE", "STATUS", "ERROR"}, rows)
 }
 
 // CheckResult fails an updater run that reports failed resources, which a successful response alone does not.

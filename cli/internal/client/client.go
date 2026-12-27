@@ -20,6 +20,8 @@ import (
 
 	charmLog "charm.land/log/v2"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/runstate"
@@ -62,7 +64,29 @@ var retryableStatusCodes = map[int]struct{}{
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("request failed with status %d: %s", e.StatusCode, e.Body)
+	body := strings.TrimSpace(e.Body)
+	var problem struct {
+		Detail string `json:"detail"`
+		Error  string `json:"error"`
+		Data   struct {
+			Error string `json:"error"`
+		} `json:"data"`
+		Errors []struct {
+			Message  string `json:"message"`
+			Location string `json:"location"`
+		} `json:"errors"`
+	}
+	message := body
+	if json.Unmarshal([]byte(body), &problem) == nil {
+		message = cmp.Or(problem.Detail, problem.Error, problem.Data.Error, body)
+		for _, item := range problem.Errors {
+			if item.Message != "" && !strings.Contains(message, item.Message) {
+				location := strings.TrimPrefix(item.Location, "body.")
+				message += "\n" + kit.Ternary(location != "", location+": ", "") + item.Message
+			}
+		}
+	}
+	return fmt.Sprintf("request failed with status %d: %s", e.StatusCode, cmp.Or(message, http.StatusText(e.StatusCode)))
 }
 
 func New(cfg *clitypes.Config) (*Client, error) {
@@ -200,7 +224,7 @@ func (c *Client) Request(ctx context.Context, method, path string, body any, hea
 			resp, newRequestWithContextErr := c.httpClient.Do(req)
 			if newRequestWithContextErr != nil {
 				charmLog.Default().Debug("Request failed", "method", method, "url", fullURL, "env_id", c.envID, "duration", time.Since(start).String(), "error", newRequestWithContextErr)
-				return nil, fmt.Errorf("request failed: %w", newRequestWithContextErr)
+				return nil, c.requestError(newRequestWithContextErr)
 			}
 			charmLog.Default().Debug("Response received", "method", method, "url", fullURL, "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
 			return resp, nil
@@ -241,7 +265,7 @@ func (c *Client) RequestRaw(ctx context.Context, method, path string, body io.Re
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		charmLog.Default().Debug("Raw request failed", "method", method, "url", fullURL, "env_id", c.envID, "duration", time.Since(start).String(), "error", err)
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, c.requestError(err)
 	}
 	charmLog.Default().Debug("Raw response received", "method", method, "url", fullURL, "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
 
@@ -301,7 +325,7 @@ func (c *Client) doRequest(ctx context.Context, method, fullURL string, bodyByte
 				}
 				continue
 			}
-			return nil, fmt.Errorf("request failed: %w", err)
+			return nil, c.requestError(err)
 		}
 		charmLog.Default().Debug("Response received", "method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt, "status", resp.Status, "duration", time.Since(start).String())
 
@@ -330,6 +354,13 @@ func (c *Client) doRequest(ctx context.Context, method, fullURL string, bodyByte
 	}
 
 	return nil, fmt.Errorf("request failed after %d attempts", attempts)
+}
+
+func (c *Client) requestError(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		err = urlErr.Err
+	}
+	return fmt.Errorf("request to %s failed: %w", c.baseURLParsed.Redacted(), err)
 }
 
 func (c *Client) shouldRetry(method string, status int, err error) bool {
@@ -387,7 +418,7 @@ func (c *Client) applyAuth(req *http.Request) {
 
 func (c *Client) refreshAccessToken(ctx context.Context) error {
 	if c.refreshToken == "" {
-		return errors.New("refresh token not configured; run `arcane auth login`")
+		return errors.New("refresh token not configured; run `arcane-cli auth login`")
 	}
 
 	bodyBytes, err := json.Marshal(map[string]string{"refreshToken": c.refreshToken})
@@ -412,7 +443,7 @@ func (c *Client) refreshAccessToken(ctx context.Context) error {
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		charmLog.Default().Debug("Token refresh request failed", "url", refreshURL, "duration", time.Since(start).String(), "error", err)
-		return fmt.Errorf("token refresh failed: %w", err)
+		return fmt.Errorf("token refresh failed: %w", c.requestError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	charmLog.Default().Debug("Token refresh response received", "url", refreshURL, "status", resp.Status, "duration", time.Since(start).String())
@@ -423,7 +454,7 @@ func (c *Client) refreshAccessToken(ctx context.Context) error {
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("token refresh failed (status %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return fmt.Errorf("token refresh failed: %w", &StatusError{StatusCode: resp.StatusCode, Body: string(respBody)})
 	}
 
 	var result types.ApiResponse[types.TokenRefreshResponse]
