@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	charmLog "charm.land/log/v2"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	kit "kit.getarcane.app"
 
@@ -188,6 +190,18 @@ func instrumentCommandTree(cmd *cobra.Command) {
 	}
 
 	if cmd.RunE == nil && cmd.Run == nil {
+		cmd.Run = func(*cobra.Command, []string) {}
+		cmd.Args = func(group *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return pflag.ErrHelp
+			}
+			group.SuggestionsMinimumDistance = 2
+			message := fmt.Sprintf("unknown command %q for %q", args[0], group.CommandPath())
+			if suggestions := group.SuggestionsFor(args[0]); len(suggestions) > 0 {
+				message += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+			}
+			return errors.New(message)
+		}
 		return
 	}
 
