@@ -8,7 +8,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { operationWatchStore } from '#lib/stores/operation-watch.store.svelte.js';
-	import type { ProjectJob } from '#lib/types/project.js';
+	import type { ProjectJob } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

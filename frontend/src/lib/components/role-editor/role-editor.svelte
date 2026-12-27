@@ -11,8 +11,7 @@
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Role, PermissionsManifest } from '#lib/types/role.js';
-	import type { RoleWritable } from '#lib/types/ui/role.js';
+	import type { PermissionsManifest, Role, RoleBody } from '#lib/types/api.js';
 	import { normalizePermissionSelection } from '#lib/utils/permissions.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -22,7 +21,7 @@
 		role: Role | null;
 		manifest: PermissionsManifest;
 		isLoading?: boolean;
-		onSubmit: (data: Pick<Role, RoleWritable>) => void | Promise<void>;
+		onSubmit: (data: Pick<Role, keyof RoleBody>) => void | Promise<void>;
 		onClone?: () => void;
 	};
 

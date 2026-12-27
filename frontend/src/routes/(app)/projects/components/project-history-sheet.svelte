@@ -8,7 +8,7 @@
 	import { ArrowLeftIcon, ArrowRightIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectRevisionQuery, projectRevisionsQuery } from '#lib/query/projects.js';
-	import type { Project, ProjectRevision, ProjectRevisionDetail } from '#lib/types/project.js';
+	import type { Project, ProjectRevision, ProjectRevisionDetail } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 

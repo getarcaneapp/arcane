@@ -29,9 +29,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { settingsCategoriesQuery } from '#lib/query/settings.js';
 	import { settingsSearchService } from '#lib/services/settings-search.js';
-	import type { Category } from '#lib/types/category.js';
-	import type { PermissionsManifest } from '#lib/types/role.js';
-	import type { User } from '#lib/types/user.js';
+	import type { Category, PermissionsManifest, User } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { canReachAccessSurfaceUrl } from '#lib/utils/auth.js';
 	import { normalizeCategory } from '#lib/utils/category-page.js';

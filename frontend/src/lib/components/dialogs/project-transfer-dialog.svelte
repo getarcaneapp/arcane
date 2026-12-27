@@ -36,10 +36,10 @@
 	import type {
 		Project,
 		ProjectTransferCheck,
-		ProjectTransferMode,
 		ProjectTransferPreflight,
+		ProjectTransferRequest,
 		ProjectTransferResource
-	} from '#lib/types/project.js';
+	} from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { createProjectNameSchema } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -54,7 +54,7 @@
 		environmentId: string;
 	} = $props();
 
-	let mode = $state<ProjectTransferMode>('copy');
+	let mode = $state<ProjectTransferRequest['mode']>('copy');
 	let targetEnvironmentId = $state('');
 	let nameOverride = $state<string | null>(null);
 	let includeVolumesOverride = $state<boolean | null>(null);

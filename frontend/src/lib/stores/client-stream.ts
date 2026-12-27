@@ -4,18 +4,8 @@ import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { STREAM_CHANNEL_EVENTS, streamService } from '#lib/services/stream-service.js';
 import { createSSEStream } from '#lib/stores/sse-stream.svelte.js';
-import type { EnvironmentChanges } from '#lib/types/event.js';
+import type { EnvironmentChanges, StreamEvent } from '#lib/types/api.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
-
-type StreamEnvelope = {
-	type?: string;
-	channel?: string;
-	activity?: unknown;
-	environment?: unknown;
-	eventLog?: unknown;
-	version?: unknown;
-	upgrade?: unknown;
-};
 
 type ChannelSubscriber = {
 	channel: string;
@@ -198,7 +188,7 @@ function createClientStream() {
 		return [...new Set([...subscribers].map((subscriber) => subscriber.channel))].sort();
 	}
 
-	const transport = createSSEStream<StreamEnvelope>({
+	const transport = createSSEStream<StreamEvent>({
 		label: 'Client',
 		openStream: (signal) => streamService.openClientStream(signal, activeChannels(), params),
 		onConnected: () => {

@@ -6,8 +6,7 @@
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Settings } from '#lib/types/settings.js';
-	import type { PruneAllRequest } from '#lib/types/system.js';
+	import type { PruneAllRequest, Settings } from '#lib/types/api.js';
 
 	interface Props {
 		defaults?: Partial<Settings> | null;

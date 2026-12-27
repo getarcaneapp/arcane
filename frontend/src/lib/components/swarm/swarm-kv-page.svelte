@@ -10,8 +10,7 @@
 	import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 	import { swarmKvListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { SwarmKvSummary } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

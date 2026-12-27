@@ -4,12 +4,11 @@ import {
 	containerRegistryRepositoriesQuery,
 	containerRegistryTagsQuery
 } from '#lib/query/container-registries.js';
-import type { Paginated } from '#lib/types/base.js';
 import type {
 	ContainerRegistryRepositoryRow,
 	ContainerRegistryRepositoryTagRow
 } from '#lib/types/ui/containerregistry.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { extractApiErrorMessage, throwPageLoadError } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -59,7 +58,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 
 	let tags: Paginated<ContainerRegistryRepositoryTagRow> = {
 		data: [],
-		pagination: { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: tagsPageSize }
+		pagination: { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: tagsPageSize, hasNextPage: false }
 	};
 	let tagsError: string | null = null;
 	if (repository) {

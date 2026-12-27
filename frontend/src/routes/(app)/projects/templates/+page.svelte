@@ -15,7 +15,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateListQuery, templateRegistriesQuery } from '#lib/query/templates.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { TemplateRegistryUpdate } from '#lib/types/ui/template.js';
+	import type { TemplateRegistryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -65,7 +65,7 @@
 	}
 
 	const updateRegistryMutation = createMutation(() => ({
-		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryUpdate }) =>
+		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryBody }) =>
 			templateService.updateRegistry(id, updates),
 		onMutate: ({ id }) => {
 			isLoading.updating[id] = true;
@@ -116,7 +116,7 @@
 		await invalidateTemplateData();
 	}
 
-	function updateRegistry(id: string, updates: TemplateRegistryUpdate) {
+	function updateRegistry(id: string, updates: TemplateRegistryBody) {
 		if (isLoading.updating[id]) return;
 		if (!registries.some((r) => r.id === id)) {
 			toast.error(m.templates_registry_not_found());

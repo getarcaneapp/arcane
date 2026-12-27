@@ -9,7 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { ContainerConfig } from '#lib/types/container.js';
+	import type { ContainerConfig } from '#lib/types/api.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { COMPOSE_PROJECT_LABEL, COMPOSE_SERVICE_LABEL } from '#lib/utils/docker.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';

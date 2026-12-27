@@ -11,7 +11,7 @@
 	import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 	import { swarmServiceListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmServiceCreateSpec } from '#lib/types/swarm.js';
+	import type { SwarmServiceSpec } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -56,7 +56,7 @@
 	}
 
 	async function handleCreateService(payload: { spec: Record<string, unknown>; options?: Record<string, unknown> }) {
-		const spec = payload.spec as unknown as SwarmServiceCreateSpec;
+		const spec = payload.spec as unknown as SwarmServiceSpec;
 		isLoading.creating = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(swarmService.createService({ spec }, createEnvironmentId)),

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ActivityStatus } from '#lib/types/activity.js';
+	import type { Activity } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 
 	import { activityStatusLabel } from './activity-labels';
@@ -9,7 +9,7 @@
 		size = 'default',
 		class: className
 	}: {
-		status: ActivityStatus;
+		status: Activity['status'];
 		size?: 'sm' | 'default';
 		class?: string;
 	} = $props();

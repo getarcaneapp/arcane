@@ -17,7 +17,8 @@
 	import { projectListQuery } from '#lib/query/projects.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { ensureStandaloneContainerUpdatesFilter, ensureUpdatesFilter } from '#lib/utils/docker.js';

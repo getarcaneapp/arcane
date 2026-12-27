@@ -1,37 +1,38 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { MessageResponse, Paginated } from '#lib/types/base.js';
 import type {
 	CreateProjectBackupRequest,
-	ExportProjectArchiveRequest,
-	ImportProjectArchiveRequest,
+	ExportProjectArchive,
+	ImportProjectArchive,
+	MessageResponse,
+	PaginatedProject,
+	PaginatedProjectBackup,
+	PaginatedProjectRevision,
 	Project,
-	ProjectDeployOptions,
 	ProjectBackup,
 	ProjectBackupPolicyCollection,
+	ProjectDeployOptions,
+	ProjectEdit,
 	ProjectExportOptions,
-	ProjectRevision,
 	ProjectRevisionDetail,
 	ProjectStatusCounts,
-	ProjectsDirectoryStatus,
 	ProjectTag,
-	ProjectTagColor,
 	ProjectTagOption,
 	ProjectTransferPreflight,
 	ProjectTransferRequest,
 	ProjectTransferResource,
 	ProjectTransferStarted,
+	ProjectURL,
 	ProjectUpdateInfo,
-	ProjectUrl,
+	ProjectsDirectoryStatus,
 	RestoreProjectBackupAsNewRequest,
 	RestoreProjectBackupRequest,
-	UpdateProjectBackupPolicy
-} from '#lib/types/project.js';
-import type { OperationStreamFrame } from '#lib/types/stream.js';
+	UpdateProjectBackupPolicy,
+	UploadSession
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { ProjectUpdate } from '#lib/types/ui/project.js';
+import type { OperationStreamFrame } from '#lib/types/ui/stream.js';
 import type { UploadProgressCallback } from '#lib/types/ui/upload.js';
 import type { WorkspaceFileDraft } from '#lib/types/ui/workspace.js';
-import type { UploadSession } from '#lib/types/upload.js';
 import { downloadFromUrl } from '#lib/utils/browser-download.js';
 import { readNdjsonStream } from '#lib/utils/streaming.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
@@ -45,9 +46,9 @@ class ProjectService extends BaseAPIService {
 		environmentId: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<Paginated<Project>> {
+	): Promise<PaginatedProject> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<Project>>(`/agents/${environmentId}/projects`, { ...config, params });
+		const res = await this.api.get<PaginatedProject>(`/agents/${environmentId}/projects`, { ...config, params });
 		return res.data;
 	}
 
@@ -148,7 +149,7 @@ class ProjectService extends BaseAPIService {
 
 		return {
 			...project,
-			urls: project.urls?.map((entry: ProjectUrl | string) => (typeof entry === 'string' ? { url: entry } : entry)),
+			urls: project.urls?.map((entry: ProjectURL | string) => (typeof entry === 'string' ? { url: entry } : entry)),
 			updateInfo: updates.updateInfo ?? compose.updateInfo ?? summary.updateInfo
 		};
 	}
@@ -222,7 +223,7 @@ class ProjectService extends BaseAPIService {
 		projectId: string,
 		name: string,
 		attached: boolean,
-		color: ProjectTagColor | undefined,
+		color: ProjectTag['color'] | undefined,
 		environmentId: string
 	): Promise<{ tags: ProjectTag[]; activityId?: string }> {
 		return this.handleResponse(
@@ -230,7 +231,7 @@ class ProjectService extends BaseAPIService {
 		);
 	}
 
-	async updateProject(projectId: string, project: ProjectUpdate, environmentId: string): Promise<Project> {
+	async updateProject(projectId: string, project: ProjectEdit, environmentId: string): Promise<Project> {
 		return this.handleResponse(this.api.patch(`/agents/${environmentId}/projects/${projectId}`, project));
 	}
 
@@ -335,8 +336,8 @@ class ProjectService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/backup-options`));
 	}
 
-	async listRevisions(environmentId: string, projectId: string, page: number): Promise<Paginated<ProjectRevision>> {
-		const res = await this.api.get<Paginated<ProjectRevision>>(
+	async listRevisions(environmentId: string, projectId: string, page: number): Promise<PaginatedProjectRevision> {
+		const res = await this.api.get<PaginatedProjectRevision>(
 			`/agents/${environmentId}/projects/${projectId}/revisions`,
 			{
 				params: transformPaginationParams({ pagination: { page, limit: 10 } })
@@ -353,8 +354,8 @@ class ProjectService extends BaseAPIService {
 		projectId: string,
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string
-	): Promise<Paginated<ProjectBackup>> {
-		const res = await this.api.get<Paginated<ProjectBackup>>(`/agents/${environmentId}/projects/${projectId}/backups`, {
+	): Promise<PaginatedProjectBackup> {
+		const res = await this.api.get<PaginatedProjectBackup>(`/agents/${environmentId}/projects/${projectId}/backups`, {
 			params: transformPaginationParams(options)
 		});
 		return res.data;
@@ -412,7 +413,7 @@ class ProjectService extends BaseAPIService {
 		);
 	}
 
-	async exportProject(projectId: string, request: ExportProjectArchiveRequest, environmentId: string): Promise<void> {
+	async exportProject(projectId: string, request: ExportProjectArchive, environmentId: string): Promise<void> {
 		const session = await this.handleResponse<UploadSession>(
 			this.api.post(`/agents/${environmentId}/projects/${projectId}/export`, request)
 		);
@@ -424,7 +425,7 @@ class ProjectService extends BaseAPIService {
 
 	async importProject(
 		file: File,
-		request: ImportProjectArchiveRequest,
+		request: Omit<ImportProjectArchive, 'uploadId'>,
 		environmentId: string,
 		onProgress?: UploadProgressCallback
 	): Promise<Project> {

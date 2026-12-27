@@ -14,8 +14,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { PodmanStatus, QuadletDetail } from '#lib/types/podman.js';
+	import type { PaginatedQuadletDetail, PodmanStatus, QuadletDetail } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
@@ -38,7 +37,7 @@
 		podmanStatuses,
 		onRetry
 	}: {
-		quadlets: EnvironmentPage<Paginated<QuadletDetail>>;
+		quadlets: EnvironmentPage<PaginatedQuadletDetail>;
 		requestOptions: SearchPaginationSortRequest;
 		podmanStatuses: Record<string, PodmanStatus>;
 		onRetry: () => Promise<unknown>;

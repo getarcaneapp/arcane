@@ -9,21 +9,19 @@ import { jobScheduleService } from '#lib/services/job-schedule-service.js';
 import { projectService } from '#lib/services/project-service.js';
 import { systemService } from '#lib/services/system-service.js';
 import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { ContainerStatusCounts } from '#lib/types/container.js';
-import type { Event } from '#lib/types/event.js';
-import type { ImageUsageCounts } from '#lib/types/image.js';
-import type { JobListResponse } from '#lib/types/jobschedule.js';
-import type { ProjectStatusCounts } from '#lib/types/project.js';
-import type { SystemDiskUsage } from '#lib/types/system.js';
-import type { VersionInfo } from '#lib/types/version.js';
-import type { EnvironmentVulnerabilitySummary } from '#lib/types/vulnerability.js';
-import {
-	environmentScope,
-	readAcrossEnvironments,
-	sumAcrossEnvironments,
-	type EnvironmentFailure
-} from '#lib/utils/environments.js';
+import type {
+	ContainerStatusCounts,
+	EnvironmentFailure,
+	EnvironmentRef,
+	EnvironmentVulnerabilitySummary,
+	Event,
+	ImageUsageCounts,
+	JobListResponse,
+	ProjectStatusCounts,
+	SystemDiskUsage,
+	VersionInfo
+} from '#lib/types/api.js';
+import { environmentScope, readAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
 import { fetchRiskOverview } from '#lib/utils/vulnerability.js';
 
 export const EMPTY_CONTAINER_COUNTS: ContainerStatusCounts = {
@@ -38,7 +36,9 @@ export const EMPTY_IMAGE_COUNTS: ImageUsageCounts = {
 	imagesInuse: 0,
 	imagesUnused: 0,
 	totalImages: 0,
-	totalImageSize: 0
+	totalImageSize: 0,
+	hardenedEndingSoon: 0,
+	hardenedEndOfLife: 0
 };
 
 const EMPTY_DISK_USAGE: SystemDiskUsage = {

@@ -12,7 +12,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { goroutineProfileQuery } from '#lib/query/diagnostics.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { GoroutineGroup } from '#lib/types/system.js';
+	import type { GoroutineGroup } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 

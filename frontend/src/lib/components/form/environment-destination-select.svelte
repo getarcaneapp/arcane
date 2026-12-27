@@ -8,11 +8,8 @@
 	import { AlertIcon, ArrowDownIcon, AgentConnectionIcon, EnvironmentsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
-	import {
-		environmentStore,
-		LOCAL_DOCKER_ENVIRONMENT_ID,
-		type EnvironmentRef
-	} from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentName } from '#lib/utils/environments.js';
 

@@ -2,8 +2,7 @@ import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { pluginService } from '#lib/services/plugin-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { PluginInfo } from '#lib/types/plugin.js';
+import type { EnvironmentRef, PluginInfo } from '#lib/types/api.js';
 import { environmentScope, readEachEnvironment } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 

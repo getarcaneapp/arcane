@@ -7,7 +7,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { PluginEnvironment } from '#lib/types/plugin.js';
+	import type { PluginEnvironment } from '#lib/types/ui/plugin.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';

@@ -20,7 +20,7 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { NetworkTopologyEdge } from '#lib/types/network.js';
+	import type { NetworkTopologyEdge } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 

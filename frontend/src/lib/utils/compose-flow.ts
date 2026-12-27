@@ -6,8 +6,7 @@ import { arcaneButtonVariants, actionConfigs } from '#lib/components/arcane-butt
 import { m } from '#lib/paraglide/messages.js';
 import { templateService } from '#lib/services/template-service.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { Template } from '#lib/types/template.js';
-import type { ProjectEditorLayout } from '#lib/types/user.js';
+import type { Template, UserPreferences } from '#lib/types/api.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import { workspaceFileBasename } from '#lib/utils/workspace-files.js';
@@ -68,7 +67,7 @@ export function composeWorkspaceTabs(
 	}));
 }
 
-export type ProjectEditorLayoutMode = Exclude<ProjectEditorLayout, 'auto'>;
+export type ProjectEditorLayoutMode = Exclude<NonNullable<UserPreferences['defaultProjectEditorLayout']>, 'auto'>;
 
 export function composeMayRenameManagedVolumes(content: string): boolean {
 	if (!content.trim()) return false;
@@ -96,7 +95,7 @@ export function composeMayRenameManagedVolumes(content: string): boolean {
 	}
 }
 
-export function projectEditorLayoutPreference(): ProjectEditorLayout {
+export function projectEditorLayoutPreference(): NonNullable<UserPreferences['defaultProjectEditorLayout']> {
 	const value = userStore.current?.preferences?.defaultProjectEditorLayout;
 	return value === 'classic' || value === 'tree' ? value : 'auto';
 }

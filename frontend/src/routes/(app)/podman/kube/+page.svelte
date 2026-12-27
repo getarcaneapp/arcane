@@ -22,7 +22,8 @@
 	import { podmanKubeGenerateSourcesQuery, podmanKubeNetworksQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import { type KubeGenerateType, PODMAN_KUBE_GENERATE_TYPES } from '#lib/types/podman.js';
+	import type { KubeGenerateRequest } from '#lib/types/api.js';
+	import { PODMAN_KUBE_GENERATE_TYPES } from '#lib/types/ui/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { templateBtnClass } from '#lib/utils/compose-flow.js';
@@ -45,7 +46,7 @@
 	let start = $state(true);
 	let replace = $state(false);
 	let generateOpen = $state(false);
-	let generateType = $state<KubeGenerateType>('pod');
+	let generateType = $state<NonNullable<KubeGenerateRequest['type']>>('pod');
 	let generateService = $state(false);
 	const loading = $state({ play: false, down: false, generate: false });
 
@@ -376,7 +377,7 @@
 		<SelectWithLabel
 			id="kube-generate-type"
 			label={m.common_type()}
-			bind:value={() => generateType, (value) => (generateType = value as KubeGenerateType)}
+			bind:value={() => generateType, (value) => (generateType = value as NonNullable<KubeGenerateRequest['type']>)}
 			options={PODMAN_KUBE_GENERATE_TYPES.map((type) => ({ label: type, value: type }))}
 		/>
 		<LabeledSwitch id="kube-generate-service" label={m.podman_kube_generate_service()} bind:checked={generateService} />

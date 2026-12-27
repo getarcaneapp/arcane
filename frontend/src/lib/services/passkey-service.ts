@@ -9,13 +9,13 @@ import type {
 	AuthenticationResponse,
 	MFAStatus,
 	MobilePasskeyCompletion,
-	Passkey,
-	PasskeyLoginAvailability,
+	PasskeyBeginResponse,
 	PasskeyCapabilities,
-	PasskeyChallenge,
+	PasskeyLoginAvailability,
+	PasskeySummary,
 	RecoveryCodesResponse,
 	StepUpGrant
-} from '#lib/types/auth.js';
+} from '#lib/types/api.js';
 
 import BaseAPIService from './api-service';
 
@@ -24,7 +24,7 @@ class PasskeyService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/auth/passkey/login/availability', { cache: 'no-store', timeout: 5000 }));
 	}
 
-	async beginLogin(): Promise<PasskeyChallenge<PublicKeyCredentialRequestOptionsJSON>> {
+	async beginLogin(): Promise<PasskeyBeginResponse & { options: PublicKeyCredentialRequestOptionsJSON }> {
 		return this.handleResponse(this.api.post('/auth/passkey/login/begin'));
 	}
 
@@ -64,7 +64,7 @@ class PasskeyService extends BaseAPIService {
 		return this.handleResponse(this.api.post('/auth/mfa/recovery', { transactionId, code }));
 	}
 
-	async listMine(): Promise<Passkey[]> {
+	async listMine(): Promise<PasskeySummary[]> {
 		return this.handleResponse(this.api.get('/auth/me/passkeys'));
 	}
 
@@ -72,13 +72,19 @@ class PasskeyService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/auth/me/passkeys/capabilities'));
 	}
 
-	async beginRegistration(stepUpToken?: string): Promise<PasskeyChallenge<PublicKeyCredentialCreationOptionsJSON>> {
+	async beginRegistration(
+		stepUpToken?: string
+	): Promise<PasskeyBeginResponse & { options: PublicKeyCredentialCreationOptionsJSON }> {
 		return this.handleResponse(
 			this.api.post('/auth/me/passkeys/register/begin', undefined, this.stepUpConfig(stepUpToken))
 		);
 	}
 
-	async finishRegistration(ceremonyId: string, credential: RegistrationResponseJSON, name?: string): Promise<Passkey> {
+	async finishRegistration(
+		ceremonyId: string,
+		credential: RegistrationResponseJSON,
+		name?: string
+	): Promise<PasskeySummary> {
 		return this.handleResponse(
 			this.api.post('/auth/me/passkeys/register/finish', {
 				ceremonyId,
@@ -88,7 +94,7 @@ class PasskeyService extends BaseAPIService {
 		);
 	}
 
-	async rename(id: string, name: string, stepUpToken: string): Promise<Passkey> {
+	async rename(id: string, name: string, stepUpToken: string): Promise<PasskeySummary> {
 		return this.handleResponse(
 			this.api.patch(`/auth/me/passkeys/${encodeURIComponent(id)}`, { name }, this.stepUpConfig(stepUpToken))
 		);
@@ -100,7 +106,7 @@ class PasskeyService extends BaseAPIService {
 		);
 	}
 
-	async beginStepUp(): Promise<PasskeyChallenge<PublicKeyCredentialRequestOptionsJSON>> {
+	async beginStepUp(): Promise<PasskeyBeginResponse & { options: PublicKeyCredentialRequestOptionsJSON }> {
 		return this.handleResponse(this.api.post('/auth/me/passkeys/reauth/begin'));
 	}
 

@@ -13,7 +13,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ArrowRightIcon, CodeIcon, InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitOpsRedeployPolicy } from '#lib/types/gitops.js';
+	import type { GitOpsSync } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	import type {
@@ -90,7 +90,7 @@
 		{ value: 'running', label: m.when_running() },
 		{ value: 'always', label: m.common_always() },
 		{ value: 'never', label: m.never_files_only() }
-	] satisfies { value: GitOpsRedeployPolicy; label: string }[];
+	] satisfies { value: NonNullable<GitOpsSync['redeployPolicy']>; label: string }[];
 
 	const redeployPolicyOptions = $derived(
 		selectedTargetType === 'swarm_stack'
@@ -222,7 +222,7 @@
 			value={inputs.redeployPolicy.value}
 			options={redeployPolicyOptions}
 			error={inputs.redeployPolicy.error}
-			onValueChange={(value) => (inputs.redeployPolicy.value = value as GitOpsRedeployPolicy)}
+			onValueChange={(value) => (inputs.redeployPolicy.value = value as typeof inputs.redeployPolicy.value)}
 		/>
 	</div>
 </div>

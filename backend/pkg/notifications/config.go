@@ -28,8 +28,8 @@ type (
 		SMTPUsername string        `json:"smtpUsername"`
 		SMTPPassword string        `json:"smtpPassword"`
 		FromAddress  string        `json:"fromAddress"`
-		TLSMode      EmailTLSMode  `json:"tlsMode"`
-		AuthMode     EmailAuthMode `json:"authMode,omitempty"`
+		TLSMode      EmailTLSMode  `json:"tlsMode" enum:"none,starttls,ssl"`
+		AuthMode     EmailAuthMode `json:"authMode,omitempty" enum:"none,auto,plain,login,crammd5"`
 		ToAddresses  []string      `json:"toAddresses"`
 		SMTPPort     int           `json:"smtpPort"`
 	}

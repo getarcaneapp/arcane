@@ -54,10 +54,10 @@
 	import type {
 		ContainerDetails,
 		ContainerNetworkSettings,
-		ContainerStats as ContainerStatsType
-	} from '#lib/types/container.js';
-	import type { ProjectIncludeFile } from '#lib/types/project.js';
-	import type { DashboardWidgetConfig } from '#lib/types/user.js';
+		DashboardWidgetConfig,
+		ProjectIncludeFile,
+		StatsStreamPayload
+	} from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission, scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { runContainerLifecycleAction, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
@@ -95,7 +95,7 @@
 	const container = $derived(
 		containerQuery.error instanceof APIError && containerQuery.error.status === 404 ? undefined : containerQuery.data
 	);
-	let stats = $state.raw<ContainerStatsType | null>(null);
+	let stats = $state.raw<StatsStreamPayload | null>(null);
 
 	let autoScrollLogs = $state(true);
 	let hasInitialStatsLoaded = $state(false);
@@ -128,13 +128,13 @@
 	const containerDisplayName = $derived(container?.name || m.common_not_found_title({ resource: m.containers() }));
 	const containerIconUrl = $derived(getThemedIconUrl(container, mode.current));
 
-	const calculateCPUPercent = (statsData: ContainerStatsType | null): number => {
+	const calculateCPUPercent = (statsData: StatsStreamPayload | null): number => {
 		if (!statsData || !statsData.cpu_stats || !statsData.precpu_stats) {
 			return 0;
 		}
 
 		const cpuDelta = statsData.cpu_stats.cpu_usage.total_usage - (statsData.precpu_stats.cpu_usage?.total_usage || 0);
-		const systemDelta = statsData.cpu_stats.system_cpu_usage - (statsData.precpu_stats.system_cpu_usage || 0);
+		const systemDelta = (statsData.cpu_stats.system_cpu_usage || 0) - (statsData.precpu_stats.system_cpu_usage || 0);
 
 		if (systemDelta > 0 && cpuDelta > 0) {
 			const cpuPercent = (cpuDelta / systemDelta) * 100.0;

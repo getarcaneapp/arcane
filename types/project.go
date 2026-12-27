@@ -110,8 +110,8 @@ type (
 		ProjectName       string                  `json:"projectName"`
 		ComposeName       string                  `json:"composeName"`
 		Status            string                  `json:"status" enum:"running,succeeded,failed"`
-		Trigger           string                  `json:"trigger"`
-		Destination       VolumeBackupDestination `json:"destination"`
+		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered"`
+		Destination       VolumeBackupDestination `json:"destination" enum:"local,s3,local_s3"`
 		LocalSnapshotID   string                  `json:"localSnapshotId,omitempty"`
 		RemoteSnapshotID  string                  `json:"remoteSnapshotId,omitempty"`
 		S3DestinationID   string                  `json:"s3DestinationId,omitempty"`
@@ -160,9 +160,9 @@ type (
 		Schedule          string                    `json:"schedule"`
 		S3DestinationID   string                    `json:"s3DestinationId,omitempty"`
 		S3DestinationName string                    `json:"s3DestinationName,omitempty"`
-		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode"`
+		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode" enum:",all,allowlist,blocklist"`
 		ProjectIDs        []string                  `json:"projectIds" doc:"Projects the allowlist includes or the blocklist excludes; empty for all"`
-		VolumeSelection   SystemVolumeSelectionMode `json:"volumeSelectionMode" doc:"Which volumes of each project the backup includes; all includes every volume, including ones added later"`
+		VolumeSelection   SystemVolumeSelectionMode `json:"volumeSelectionMode" enum:",all,allowlist,blocklist" doc:"Volumes of each project the backup includes; all also covers ones added later"`
 		Volumes           []GlobalProjectVolume     `json:"volumes" doc:"Volumes the volume allowlist includes or the volume blocklist excludes; empty for all"`
 		RetentionCount    int                       `json:"retentionCount" doc:"Backups kept per project; 0 keeps all"`
 		Enabled           bool                      `json:"enabled"`
@@ -305,13 +305,13 @@ type (
 
 	ProjectTag struct {
 		Name    string             `json:"name"`
-		Color   ProjectTagColor    `json:"color"`
-		Sources []ProjectTagSource `json:"sources"`
+		Color   ProjectTagColor    `json:"color" enum:"gray,purple,blue,green,yellow,orange,red,pink"`
+		Sources []ProjectTagSource `json:"sources" enum:"ui,compose"`
 	}
 
 	ProjectTagOption struct {
 		Name  string          `json:"name"`
-		Color ProjectTagColor `json:"color"`
+		Color ProjectTagColor `json:"color" enum:"gray,purple,blue,green,yellow,orange,red,pink"`
 	}
 
 	ProjectURL struct {
@@ -392,7 +392,7 @@ type (
 		ErrorMessage       *string                             `json:"errorMessage,omitempty"`
 		UpdateInfoByRef    map[string]ImageUpdateInfo          `json:"updateInfoByRef,omitempty"`
 		LastCheckedAt      *time.Time                          `json:"lastCheckedAt,omitempty"`
-		Status             string                              `json:"status"`
+		Status             string                              `json:"status" enum:"error,unknown,has_update,up_to_date,not_pulled"`
 		ImageRefs          []string                            `json:"imageRefs,omitempty"`
 		UpdatedImageRefs   []string                            `json:"updatedImageRefs,omitempty"`
 		NotPulledImageRefs []string                            `json:"notPulledImageRefs,omitempty"`
@@ -446,7 +446,7 @@ type (
 		ID        string    `json:"id"`
 		CreatedAt time.Time `json:"createdAt"`
 		CreatedBy string    `json:"createdBy"`
-		Source    string    `json:"source"`
+		Source    string    `json:"source" enum:"manual,image_update,restore"`
 	}
 
 	ComposeSnapshot struct {
@@ -464,7 +464,7 @@ type (
 	}
 
 	ProjectConfigurationError struct {
-		Code             string `json:"code"`
+		Code             string `json:"code" enum:"env_file_unreadable"`
 		Path             string `json:"path"`
 		UID              int    `json:"uid"`
 		GID              int    `json:"gid"`

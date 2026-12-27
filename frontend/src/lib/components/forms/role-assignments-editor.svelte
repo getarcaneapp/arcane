@@ -31,15 +31,13 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { CloseIcon } from '#lib/icons/index.js';
-	import type { Environment } from '#lib/types/environment.js';
+	import type { Environment, Role, RoleAssignment } from '#lib/types/api.js';
 	import {
-		type ResourceScopeType,
-		type Role,
 		BUILT_IN_ROLE_ADMIN,
-		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_VIEWER
-	} from '#lib/types/role.js';
+	} from '#lib/types/ui/role.js';
 	import {
 		buildGlobalEnvironmentOptions,
 		createRoleEnvironmentLabelers,
@@ -279,7 +277,7 @@
 								updateAssignment(index, { resourceType: undefined, resourceId: undefined });
 							} else {
 								updateAssignment(index, {
-									resourceType: v as ResourceScopeType,
+									resourceType: v as NonNullable<RoleAssignment['resourceType']>,
 									resourceId: assignment.resourceId ?? ''
 								});
 							}

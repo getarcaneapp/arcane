@@ -16,15 +16,14 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { providerPresetsQuery } from '#lib/query/providers.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type { Environment } from '#lib/types/environment.js';
 	import type {
+		Environment,
 		Provider,
 		ProviderDefinition,
 		ProviderField,
 		ProviderInput,
-		ProviderTestResult,
-		ProviderUpdate
-	} from '#lib/types/provider.js';
+		ProviderTestResult
+	} from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -32,7 +31,7 @@
 
 	type ProviderFormPayload =
 		| { mode: 'create'; provider: ProviderInput }
-		| { mode: 'edit'; id: string; provider: ProviderUpdate };
+		| { mode: 'edit'; id: string; provider: ProviderInput };
 
 	const CUSTOM = '__custom';
 
@@ -253,7 +252,7 @@
 		return Object.entries(field.when).every(([key, expected]) => effectiveInputValue(definition, key) === expected);
 	}
 
-	function buildInput(definition: ProviderDefinition, data: ProviderForm): ProviderInput {
+	function buildInput(definition: ProviderDefinition, data: ProviderForm) {
 		const inputs: Record<string, string> = {};
 		for (const field of definition.inputs) {
 			const value = data.inputs[field.key];
@@ -279,7 +278,7 @@
 			enabled: data.enabled,
 			allEnvironments,
 			environmentIds: allEnvironments ? [] : data.environmentIds
-		};
+		} satisfies ProviderInput;
 	}
 
 	async function resolveDefinition(): Promise<ProviderDefinition | null> {
@@ -299,7 +298,7 @@
 		if (!definition || run !== testRun) return;
 		testing = true;
 		const result = await tryCatch(
-			providerService.test({ ...buildInput(definition, form.data()), id: providerToEdit?.id })
+			providerService.test({ ...buildInput(definition, form.data()), id: providerToEdit?.id ?? '' })
 		);
 		if (run !== testRun) return;
 		testing = false;
@@ -326,7 +325,7 @@
 		}
 
 		const { definition: yaml, credentials, presetId, ...rest } = input;
-		const provider: ProviderUpdate = changedFields(providerToEdit, rest);
+		const provider: ProviderInput = changedFields(providerToEdit, rest);
 		if (presetId !== (providerToEdit.presetId ?? '')) provider.presetId = presetId;
 		if (yaml.trim() !== '') provider.definition = yaml;
 		if (Object.keys(credentials).length > 0) provider.credentials = credentials;

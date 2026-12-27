@@ -16,7 +16,7 @@
 		MoveToFolderIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Template } from '#lib/types/template.js';
+	import type { Template } from '#lib/types/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 
 	let {

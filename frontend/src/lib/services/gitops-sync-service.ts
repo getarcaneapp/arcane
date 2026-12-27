@@ -1,4 +1,3 @@
-import type { PaginatedWithCounts } from '#lib/types/base.js';
 import type {
 	GitOpsBackupHistoryResponse,
 	GitOpsBackupPreview,
@@ -6,12 +5,12 @@ import type {
 	GitOpsBrowseResponse,
 	GitOpsResolveBackupConflictRequest,
 	GitOpsSync,
-	GitOpsSyncCounts,
+	GitOpsSyncBody,
 	GitOpsSyncResult,
 	ImportGitOpsSyncRequest,
-	ImportGitOpsSyncResponse
-} from '#lib/types/gitops.js';
-import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
+	ImportGitOpsSyncResponse,
+	PaginatedWithCountsGitOpsSyncGitOpsSyncCounts
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
@@ -22,9 +21,9 @@ class GitOpsSyncService extends BaseAPIService {
 		environmentId: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>> {
+	): Promise<PaginatedWithCountsGitOpsSyncGitOpsSyncCounts> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>>(
+		const res = await this.api.get<PaginatedWithCountsGitOpsSyncGitOpsSyncCounts>(
 			`/agents/${environmentId}/gitops/syncs`,
 			{
 				...config,
@@ -38,11 +37,11 @@ class GitOpsSyncService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}`));
 	}
 
-	async createSync(environmentId: string, sync: GitOpsSyncCreate): Promise<GitOpsSync> {
+	async createSync(environmentId: string, sync: GitOpsSyncBody): Promise<GitOpsSync> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/syncs`, sync));
 	}
 
-	async updateSync(environmentId: string, syncId: string, sync: GitOpsSyncUpdate): Promise<GitOpsSync> {
+	async updateSync(environmentId: string, syncId: string, sync: GitOpsSyncBody): Promise<GitOpsSync> {
 		return this.handleResponse(this.api.patch(`/agents/${environmentId}/gitops/syncs/${syncId}`, sync));
 	}
 

@@ -5,12 +5,12 @@ env_files = [".env"]
 
 [build]
   #cmd = "CGO_ENABLED=1 go build -tags 'exclude_frontend,buildables' -ldflags='-X getarcane.dev/arcane/v3/buildables.EnabledFeatures=autologin' -o ./.bin/arcane ./cmd"
-  cmd = "CGO_ENABLED=0 go build -tags 'exclude_frontend' -ldflags='-w -s' -o ./.bin/arcane ./cmd"
+  cmd = "CGO_ENABLED=0 go build -tags 'exclude_frontend' -ldflags='-w -s' -o ./.bin/arcane ./cmd && { [ ! -d ../frontend/src/lib/types ] || ./.bin/arcane openapi -f typescript -o ../frontend/src/lib/types/api.d.ts; }"
   bin = "./.bin/arcane"
   entrypoint = ["./.bin/arcane"]
   include_ext = ["go", "tpl", "tmpl", "html"]
   exclude_dir = [".bin", "data", "node_modules", ".git", "frontend/dist"]
-  include_dir = []
+  include_dir = [".", "../types"]
   include_file = []
   exclude_file = []
   exclude_regex = [".*_test\\.go$", ".*_mock\\.go$"]

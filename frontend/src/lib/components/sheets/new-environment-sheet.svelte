@@ -15,7 +15,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentCreate } from '#lib/types/ui/environment.js';
+	import type { EnvironmentBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -39,7 +39,7 @@
 	const createdSnippets = $derived(generatedMTLS ?? snippetsMutation.data);
 
 	const createEnvironmentMutation = createMutation(() => ({
-		mutationFn: (variables: { dto: EnvironmentCreate; useMTLS: boolean }) =>
+		mutationFn: (variables: { dto: EnvironmentBody; useMTLS: boolean }) =>
 			environmentManagementService.create(variables.dto),
 		onSuccess: async (created, variables) => {
 			environmentStore.setAvailable([...environmentStore.available, created]);

@@ -54,7 +54,7 @@
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
+	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/api.js';
 	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';

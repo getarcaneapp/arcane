@@ -15,10 +15,8 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { variableListQuery } from '#lib/query/variables.js';
 	import { variableService } from '#lib/services/variable-service.js';
-	import type { GlobalVariable } from '#lib/types/env.js';
-	import type { Provider } from '#lib/types/provider.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { GlobalVariableCreate, GlobalVariableUpdate } from '#lib/types/ui/env.js';
+	import type { GlobalVariable, GlobalVariableBody, Provider } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -28,9 +26,9 @@
 	import { refreshProvider, reportSyncResults } from './provider-sync.js';
 
 	type VariableFormPayload =
-		| { mode: 'create'; variable: GlobalVariableCreate }
-		| { mode: 'edit'; id: string; variable: GlobalVariableUpdate }
-		| { mode: 'bulk'; variables: GlobalVariableCreate[] };
+		| { mode: 'create'; variable: GlobalVariableBody }
+		| { mode: 'edit'; id: string; variable: GlobalVariableBody }
+		| { mode: 'bulk'; variables: GlobalVariableBody[] };
 
 	let { data } = $props();
 

@@ -6,16 +6,16 @@ import type { PortMappingRow } from '#lib/components/form/port-mapping-editor.sv
 import type { VolumeMountRow } from '#lib/components/form/volume-mount-editor.svelte';
 import { m } from '#lib/paraglide/messages.js';
 import type {
-	ContainerEditConfig,
+	Container,
 	ContainerEdit,
-	ContainerHealthcheckCreate,
-	ContainerHostConfigEdit,
+	ContainerEditConfig,
 	ContainerEndpointSettingsCreate,
+	ContainerHealthcheckCreate,
 	ContainerHostConfigCreate,
+	ContainerHostConfigEdit,
 	ContainerMountCreate,
 	ContainerPortBindingCreate
-} from '#lib/types/container.js';
-import type { ContainerCreate } from '#lib/types/ui/container.js';
+} from '#lib/types/api.js';
 import type { FormInputs } from '#lib/types/ui/form.js';
 import { portText } from '#lib/utils/port-schema.js';
 
@@ -461,7 +461,7 @@ function buildRestartPolicy(values: ContainerFormValues) {
 	};
 }
 
-export function toCreateRequest(values: ContainerFormValues, rows: ContainerFormRows): ContainerCreate {
+export function toCreateRequest(values: ContainerFormValues, rows: ContainerFormRows): Container {
 	const env = buildEnv(rows);
 	const labels = buildLabels(rows);
 	const portBindings = buildPortBindings(rows);

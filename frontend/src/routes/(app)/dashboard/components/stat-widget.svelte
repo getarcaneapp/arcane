@@ -13,8 +13,8 @@
 		UpdateIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { EnvironmentFailure } from '#lib/types/api.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
-	import type { EnvironmentFailure } from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	let {

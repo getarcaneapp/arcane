@@ -17,11 +17,9 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, LockIcon, RefreshIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GlobalVariable } from '#lib/types/env.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { Provider } from '#lib/types/provider.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { Environment, GlobalVariable, Provider } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission } from '#lib/utils/auth.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
 

@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { JobStatus } from '#lib/types/jobschedule.js';
+import type { JobStatus } from '#lib/types/api.js';
 export function jobStatusLabel(status: string, isWorker = false): string {
 	const labels: Record<string, () => string> = {
 		queued: m.jobs_status_queued,

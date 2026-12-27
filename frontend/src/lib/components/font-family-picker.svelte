@@ -8,7 +8,7 @@
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { UserPreferences } from '#lib/types/user.js';
+	import type { UserPreferences } from '#lib/types/api.js';
 	import { toFontFamily, type FontSlot } from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 

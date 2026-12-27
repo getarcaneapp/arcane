@@ -1,4 +1,4 @@
-import type { Activity, ActivityStatus } from '../activity';
+import type { Activity } from '../api';
 
 export interface ActivityBatchGroup {
 	kind: 'batch';
@@ -7,7 +7,7 @@ export interface ActivityBatchGroup {
 	total: number;
 	done: number;
 	failed: number;
-	status: ActivityStatus;
+	status: Activity['status'];
 }
 
 export type ActivityGroup = { kind: 'single'; activity: Activity } | ActivityBatchGroup;

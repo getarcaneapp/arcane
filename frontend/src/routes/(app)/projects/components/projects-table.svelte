@@ -48,8 +48,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Project, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
+	import type { PaginatedProject, Project, ProjectTag, ProjectTagOption } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -83,7 +82,7 @@
 		availableTags = [],
 		emptyState
 	}: {
-		projects: EnvironmentPage<Paginated<Project>>;
+		projects: EnvironmentPage<PaginatedProject>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		withoutFilters?: boolean;
@@ -144,7 +143,7 @@
 		}
 	}
 
-	async function handleTagToggle(project: ProjectRow, name: string, attached: boolean, color: ProjectTagColor) {
+	async function handleTagToggle(project: ProjectRow, name: string, attached: boolean, color: ProjectTag['color']) {
 		const response = await projectService.updateProjectTag(project.id, name, attached, color, project.environmentId);
 		if (attached && !tagCatalog.some((tag) => tag.name === name)) {
 			tagCatalog = [...tagCatalog, { name, color }].sort((a, b) => a.name.localeCompare(b.name));

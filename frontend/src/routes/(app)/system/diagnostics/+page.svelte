@@ -30,8 +30,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { diagnosticsService } from '#lib/services/diagnostics-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { Diagnostics, GoroutineLeakReport, PprofProfile } from '#lib/types/system.js';
+	import type { Diagnostics, GoroutineLeakReport } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -306,7 +306,7 @@
 		{ id: 'heap' as const, label: m.diagnostics_dump_heap() }
 	];
 
-	const profiles: { id: PprofProfile; label: string }[] = [
+	const profiles: { id: string; label: string }[] = [
 		{ id: 'heap', label: m.diagnostics_profile_heap() },
 		{ id: 'goroutine', label: m.diagnostics_profile_goroutine() },
 		{ id: 'goroutineleak', label: m.diagnostics_profile_goroutineleak() },
@@ -330,7 +330,7 @@
 	let downloadController: AbortController | null = null;
 	const canProfile = $derived(hasPermission('diagnostics:profile', GLOBAL_SCOPE));
 
-	async function download(p: PprofProfile) {
+	async function download(p: string) {
 		if (!selectedProfileEnvSupportsProfiling) return;
 		const controller = new AbortController();
 		downloadController = controller;

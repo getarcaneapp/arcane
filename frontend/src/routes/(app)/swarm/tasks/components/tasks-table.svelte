@@ -7,9 +7,8 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { JobsIcon, ConnectionIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmTaskSummary } from '#lib/types/swarm.js';
+	import type { PaginatedSwarmTaskSummary, SwarmTaskSummary } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { SwarmTasksPaginatedResponse } from '#lib/types/ui/swarm.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
 	import { getSwarmTaskIconVariant, getSwarmTaskStateVariant } from '#lib/utils/swarm-tasks.js';
@@ -29,7 +28,7 @@
 	} = $props();
 
 	type TaskRow = EnvironmentRow<SwarmTaskSummary>;
-	type TaskPage = EnvironmentPage<SwarmTasksPaginatedResponse>;
+	type TaskPage = EnvironmentPage<PaginatedSwarmTaskSummary>;
 
 	const columns = $derived([
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },

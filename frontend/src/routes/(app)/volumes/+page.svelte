@@ -11,8 +11,7 @@
 	import { volumeListQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { VolumeCreate } from '#lib/types/ui/volume.js';
-	import type { VolumeUsageCounts } from '#lib/types/volume.js';
+	import type { VolumeBody, VolumeUsageCountsData } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';
@@ -25,7 +24,7 @@
 	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState(untrack(() => data.volumeRequestOptions));
-	const countsFallback: VolumeUsageCounts = { inuse: 0, unused: 0, total: 0 };
+	const countsFallback: VolumeUsageCountsData = { inuse: 0, unused: 0, total: 0 };
 
 	const volumesQuery = createQuery(() =>
 		scopedQueryOptions(
@@ -39,7 +38,7 @@
 
 	const createVolumeMutation = createMutation(() => ({
 		mutationKey: ['volumes', 'create', pageState.scope],
-		mutationFn: ({ options, requestedEnvId }: { options: VolumeCreate; requestedEnvId: string }) =>
+		mutationFn: ({ options, requestedEnvId }: { options: VolumeBody; requestedEnvId: string }) =>
 			volumeService.createVolume(options, requestedEnvId),
 		onSuccess: async (data, options) => {
 			const name = options.options.name?.trim() || m.common_unknown();
@@ -60,7 +59,7 @@
 		}
 	}));
 
-	async function handleCreate(options: VolumeCreate, environmentId: string) {
+	async function handleCreate(options: VolumeBody, environmentId: string) {
 		await createVolumeMutation.mutateAsync({ options, requestedEnvId: environmentId });
 	}
 

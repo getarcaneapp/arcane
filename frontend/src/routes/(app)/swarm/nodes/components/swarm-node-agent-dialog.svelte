@@ -11,8 +11,8 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AlertIcon, AgentConnectionIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { SwarmNodeAgentDeployment, SwarmNode } from '#lib/types/swarm.js';
+	import type { SwarmNode, SwarmNodeAgentDeployment } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
 
 	import { getSwarmNodeAgentLabel, getSwarmNodeAgentVariant } from '../agent-status';

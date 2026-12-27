@@ -7,8 +7,8 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { CustomTheme, ThemePalette } from '#lib/types/api.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
-	import type { CustomTheme, ThemePalette } from '#lib/types/user.js';
 	import { trySync } from '#lib/utils/try-catch.js';
 
 	type ThemeField = 'json' | 'id' | 'name' | 'light' | 'dark';

@@ -13,8 +13,7 @@
 	import { EditIcon, AgentIcon, ClockIcon, GlobeIcon, TestIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
-	import type { S3Destination } from '#lib/types/backup.js';
-	import type { Paginated } from '#lib/types/base.js';
+	import type { PaginatedS3Destination, S3Destination } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { formatOptionalDateTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -27,7 +26,7 @@
 		onDelete,
 		emptyState
 	}: {
-		destinations: Paginated<S3Destination>;
+		destinations: PaginatedS3Destination;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 		onEdit: (destination: S3Destination) => void;

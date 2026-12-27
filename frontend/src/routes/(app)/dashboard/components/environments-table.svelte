@@ -1,9 +1,7 @@
 <script lang="ts" module>
 	import type { ActionButton } from '#lib/components/action-button-group/index.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { SystemStats } from '#lib/types/system.js';
+	import type { Environment, RiskOverview, SystemStats } from '#lib/types/api.js';
 	import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
-	import type { RiskBand, VulnerabilityScoreStatus } from '#lib/types/vulnerability.js';
 
 	export interface EnvironmentTableRow {
 		environment: Environment;
@@ -16,7 +14,7 @@
 		updates: number;
 		reclaimable: number | null;
 		reclaimableLoading: boolean;
-		risk: { score: number; band: RiskBand; status: VulnerabilityScoreStatus } | null;
+		risk: { score: number; band: RiskOverview['riskBand']; status: RiskOverview['scoreStatus'] } | null;
 		versionText: string | null;
 		updateAvailable: boolean;
 		menuButtons: ActionButton[];

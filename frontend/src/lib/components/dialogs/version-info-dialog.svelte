@@ -9,9 +9,8 @@
 	import { ExternalLinkIcon, GithubIcon, BookOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { Settings } from '#lib/types/settings.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { Settings, VersionInfo } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { logoBranding } from '#lib/utils/branding.js';

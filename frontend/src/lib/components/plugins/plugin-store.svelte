@@ -15,7 +15,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { PluginInfo } from '#lib/types/plugin.js';
+	import type { PluginInfo } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { firstLine } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

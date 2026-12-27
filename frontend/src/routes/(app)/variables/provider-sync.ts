@@ -2,8 +2,7 @@ import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
 import { providerService } from '#lib/services/provider-service.js';
-import type { EnvironmentSyncStatus } from '#lib/types/env.js';
-import type { Provider } from '#lib/types/provider.js';
+import type { EnvironmentSyncStatus, Provider } from '#lib/types/api.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 

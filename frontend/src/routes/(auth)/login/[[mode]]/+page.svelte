@@ -23,7 +23,7 @@
 	import { authService, MFARequiredError } from '#lib/services/auth-service.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { AuthenticationResponse, AuthLogin, MFAChallenge as MFAChallengeData } from '#lib/types/auth.js';
+	import type { AuthLogin, AuthenticationResponse, MFAChallenge as MFAChallengeData } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { logoBranding } from '#lib/utils/branding.js';

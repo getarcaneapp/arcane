@@ -1,6 +1,5 @@
-import type { MetricsRange } from '#lib/types/metrics.js';
+import type { GetHostMetricsRange, User } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { User } from '#lib/types/user.js';
 
 function stableSerialize(value: unknown): string {
 	if (value === null || value === undefined) return 'null';
@@ -232,7 +231,7 @@ export const queryKeys = {
 		versionInfo: (environmentId: string) => ['system', environmentId, 'version-info'] as const,
 		environmentVersions: (scope: string) => ['environment-versions', scope] as const,
 		dockerInfo: (environmentId: string) => ['system', environmentId, 'docker-info'] as const,
-		hostMetrics: (environmentId: string, range: MetricsRange) =>
+		hostMetrics: (environmentId: string, range: GetHostMetricsRange) =>
 			['system', environmentId, 'host-metrics', range] as const
 	},
 	containers: {
@@ -249,7 +248,7 @@ export const queryKeys = {
 			['container', environmentId, containerId, 'edit-config'] as const,
 		processes: (environmentId: string, containerId: string) =>
 			['container', environmentId, containerId, 'processes'] as const,
-		metrics: (environmentId: string, containerId: string, range: MetricsRange) =>
+		metrics: (environmentId: string, containerId: string, range: GetHostMetricsRange) =>
 			['container', environmentId, containerId, 'metrics', range] as const
 	},
 	images: {
@@ -291,7 +290,7 @@ export const queryKeys = {
 		directories: (environmentId: string, view: 'projects' | 'settings') =>
 			['projects', environmentId, 'directories', view] as const,
 		detail: (environmentId: string, projectId: string) => ['project', environmentId, projectId] as const,
-		metrics: (environmentId: string, projectId: string, range: MetricsRange) =>
+		metrics: (environmentId: string, projectId: string, range: GetHostMetricsRange) =>
 			['project', environmentId, projectId, 'metrics', range] as const,
 		exportOptions: (environmentId: string, projectId: string) =>
 			['project', environmentId, projectId, 'export-options'] as const,

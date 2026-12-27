@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
-	import type { QuadletFile } from '#lib/types/podman.js';
+	import type { QuadletFile, QuadletPreview } from '#lib/types/api.js';
+	import { PODMAN_QUADLET_TYPES } from '#lib/types/ui/podman.js';
 	import {
 		planWorkspaceFileCreate,
 		planWorkspaceFileMove,
@@ -44,7 +45,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { quadletResourcesQuery } from '#lib/query/podman.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import { PODMAN_QUADLET_TYPES, type QuadletPreview } from '#lib/types/podman.js';
 	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { composeTreeSplitProps } from '#lib/utils/compose-flow.js';

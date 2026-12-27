@@ -14,7 +14,7 @@
 	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
-	import type { RecoveryKeyCheckStatus, SystemBackupRecoveryKeyCheck } from '#lib/types/backup.js';
+	import type { BackupRepositoryKeyCheck, SystemBackupRecoveryKeyCheck } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { backupDestinationLabel, backupDestinationName } from '#lib/utils/backups.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -23,7 +23,7 @@
 
 	let { open = $bindable(false), recoveryKeyStored }: { open: boolean; recoveryKeyStored: boolean } = $props();
 
-	const statusBadges: Record<RecoveryKeyCheckStatus, { label: () => string; variant: BadgeVariant }> = {
+	const statusBadges: Record<BackupRepositoryKeyCheck['status'], { label: () => string; variant: BadgeVariant }> = {
 		valid: { label: m.key_opens, variant: 'green' },
 		invalid: { label: m.wrong_key, variant: 'red' },
 		missing: { label: m.system_backups_empty_title, variant: 'gray' },

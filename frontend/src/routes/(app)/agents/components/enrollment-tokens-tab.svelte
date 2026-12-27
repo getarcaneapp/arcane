@@ -18,7 +18,7 @@
 	import { enrollmentTokensQuery } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
-	import type { EnrollmentToken, EnrollmentTokenCreate, EnrollmentTokenCreated } from '#lib/types/environment.js';
+	import type { CreateEnrollmentTokenRequest, EnrollmentToken, EnrollmentTokenCreated } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
@@ -58,7 +58,7 @@
 	const tokenInputs = $derived(tokenForm.inputs);
 
 	const createTokenMutation = createMutation(() => ({
-		mutationFn: (request: EnrollmentTokenCreate) => environmentManagementService.createEnrollmentToken(request),
+		mutationFn: (request: CreateEnrollmentTokenRequest) => environmentManagementService.createEnrollmentToken(request),
 		onSuccess: async (created) => {
 			createdToken = created;
 			showCreateForm = false;

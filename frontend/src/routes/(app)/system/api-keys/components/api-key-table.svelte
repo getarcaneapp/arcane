@@ -16,10 +16,9 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey } from '#lib/types/apikey.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { ApiKey, PaginatedApiKey } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -32,7 +31,7 @@
 		onRetry,
 		onEditApiKey
 	}: {
-		apiKeys: Paginated<ApiKey>;
+		apiKeys: PaginatedApiKey;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;

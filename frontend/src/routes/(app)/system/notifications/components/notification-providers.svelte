@@ -14,8 +14,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { notificationSettingsQuery } from '#lib/query/notifications.js';
 	import { notificationService } from '#lib/services/notification-service.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import { type NotificationProviderKey, NOTIFICATION_PROVIDER_KEYS } from '#lib/types/ui/notification.js';
+	import { NOTIFICATION_PROVIDER_KEYS, type NotificationProviderKey } from '#lib/types/ui/notification.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {

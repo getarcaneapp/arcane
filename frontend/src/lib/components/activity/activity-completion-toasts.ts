@@ -1,7 +1,7 @@
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { Activity, ActivityType } from '#lib/types/activity.js';
+import type { Activity } from '#lib/types/api.js';
 import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 import { activityTarget, activityTitle } from './activity-labels';
@@ -15,7 +15,7 @@ const MAX_WAIT_MS = 4000;
 // same activity. Covers the debounce window plus response/stream skew.
 const SHOWN_SUPPRESSION_MS = 15_000;
 
-const LONG_RUNNING_TYPES = new Set<ActivityType>([
+const LONG_RUNNING_TYPES = new Set<Activity['type']>([
 	'image_pull',
 	'image_build',
 	'image_update_check',

@@ -9,7 +9,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitOpsBackupHistoryQuery, gitOpsBackupRevisionQuery } from '#lib/query/gitops.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/gitops.js';
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { formatDateTimeShort, firstLine } from '#lib/utils/formatting.js';
 
 	let {

@@ -7,7 +7,7 @@
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspectContainer } from '#lib/types/podman.js';
+	import type { PodInspectContainer } from '#lib/types/api.js';
 	import { rowKey } from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
 

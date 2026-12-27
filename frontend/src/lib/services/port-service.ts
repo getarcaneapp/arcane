@@ -1,5 +1,5 @@
+import type { PaginatedPortMapping } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { PortsPaginatedResponse } from '#lib/types/ui/port.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
@@ -9,9 +9,9 @@ class PortService extends BaseAPIService {
 		environmentId: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<PortsPaginatedResponse> {
+	): Promise<PaginatedPortMapping> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<PortsPaginatedResponse>(`/agents/${environmentId}/ports`, { ...config, params });
+		const res = await this.api.get<PaginatedPortMapping>(`/agents/${environmentId}/ports`, { ...config, params });
 		return res.data;
 	}
 }

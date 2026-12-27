@@ -4,7 +4,7 @@ import { toast } from 'svelte-sonner';
 import { SvelteSet } from 'svelte/reactivity';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { Workspace, WorkspaceFileEntry } from '#lib/types/workspace.js';
+import type { Workspace, WorkspaceFileEntry } from '#lib/types/api.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import {

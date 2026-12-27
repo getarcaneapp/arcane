@@ -14,10 +14,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Pod } from '#lib/types/podman.js';
+	import type { PaginatedPod, Pod, PodmanPodActionAction } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { PodmanPodAction } from '#lib/types/ui/podman.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
@@ -32,7 +30,7 @@
 		requestOptions = $bindable(),
 		onRetry
 	}: {
-		pods: EnvironmentPage<Paginated<Pod>>;
+		pods: EnvironmentPage<PaginatedPod>;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 	} = $props();
@@ -44,7 +42,7 @@
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.podsPrefix(scope) });
 	}
 
-	const lifecycleActions: PodmanPodAction[] = ['start', 'stop', 'restart', 'pause', 'unpause', 'kill'];
+	const lifecycleActions: PodmanPodActionAction[] = ['start', 'stop', 'restart', 'pause', 'unpause', 'kill'];
 
 	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 

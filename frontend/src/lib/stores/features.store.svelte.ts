@@ -5,8 +5,8 @@ import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { publicSettingsQuery } from '#lib/query/settings.js';
 import { emptySettings, settingsService } from '#lib/services/settings-service.js';
-import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { FeatureID } from '#lib/types/features.js';
+import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef, FeatureDisabledError } from '#lib/types/api.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
@@ -178,10 +178,11 @@ export const featureStore = {
 	markUnavailable,
 	refresh: (environmentIds: string[]) => load(environmentIds, true),
 	status: (environmentId: string) => environments[environmentId]?.status ?? 'loading',
-	isEnabled: (id: FeatureID, environmentId: string) => isFeatureEnabled(environments[environmentId], id),
+	isEnabled: (id: FeatureDisabledError['feature'], environmentId: string) =>
+		isFeatureEnabled(environments[environmentId], id),
 	isSwarmEnabled: (environmentId: string, swarmActive: boolean) =>
 		isSwarmFeatureEnabled(environments[environmentId], swarmActive),
-	isSupported: (id: FeatureID, environmentId: string) =>
+	isSupported: (id: FeatureDisabledError['feature'], environmentId: string) =>
 		environments[environmentId]?.status === 'ready' && environments[environmentId]?.features[id]?.supported === true,
 	clear() {
 		reconcile([]);

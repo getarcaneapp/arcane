@@ -19,7 +19,7 @@
 		swarmTaskListQuery
 	} from '#lib/query/swarm.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { ContainerSummary } from '#lib/types/container.js';
+	import type { ContainerSummary } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission, userHasPermission } from '#lib/utils/auth.js';
 	import { COMPOSE_PROJECT_LABEL, SWARM_TASK_LABEL, getManagedByLabel } from '#lib/utils/docker.js';

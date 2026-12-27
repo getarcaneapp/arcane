@@ -9,8 +9,7 @@
 	import { environmentSettingsQuery } from '#lib/query/environments.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { ContainerPort } from '#lib/types/container.js';
-	import type { ServicePort } from '#lib/types/project.js';
+	import type { ContainerPort, ServicePortConfig } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { toPortHref } from '#lib/utils/navigation.js';
@@ -40,7 +39,7 @@
 	}));
 	const settings = $derived(isLocal ? settingsStore.resolved : settingsQuery.data);
 	const baseServerUrl = $derived(settings?.values.baseServerUrl ?? 'http://localhost');
-	type PortBadgePort = (ContainerPort | ServicePort) & { service?: string };
+	type PortBadgePort = (ContainerPort | ServicePortConfig) & { service?: string };
 
 	type NormalizedPort = {
 		hostPort: string | null;
@@ -61,7 +60,7 @@
 	}
 
 	function getPrivatePort(p: PortBadgePort): string {
-		return (isContainerPort(p) ? p.privatePort : p.target).toString();
+		return String((isContainerPort(p) ? p.privatePort : p.target) ?? '');
 	}
 
 	function getProto(p: PortBadgePort): string | undefined {

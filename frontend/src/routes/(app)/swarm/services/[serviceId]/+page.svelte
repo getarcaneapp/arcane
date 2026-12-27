@@ -40,19 +40,10 @@
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type {
 		SwarmServiceInspect,
-		SwarmServiceModeSpec,
 		SwarmServiceMount,
 		SwarmServiceNetworkDetail,
 		SwarmServicePort
-	} from '#lib/types/swarm.js';
-	import type {
-		RawServiceNetworkAttachment,
-		RawServiceVirtualIP,
-		RawSwarmServiceMount,
-		RawSwarmServicePort,
-		ServiceNetworkAttachment,
-		ServiceVirtualIP
-	} from '#lib/types/ui/swarm.js';
+	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -82,28 +73,7 @@
 
 	let editOpen = $state(false);
 
-	type ServiceContainerSpecShape = {
-		Image?: string;
-		Env?: string[];
-		Mounts?: RawSwarmServiceMount[];
-		Command?: string[];
-		Args?: string[];
-		Dir?: string;
-		User?: string;
-		Hostname?: string;
-	};
-
-	type ServiceSpecShape = {
-		Name?: string;
-		Labels?: Record<string, string>;
-		Mode?: SwarmServiceModeSpec;
-		TaskTemplate?: {
-			ContainerSpec?: ServiceContainerSpecShape;
-			Networks?: RawServiceNetworkAttachment[];
-		};
-	};
-
-	const spec = $derived(service?.spec as ServiceSpecShape | undefined);
+	const spec = $derived(service?.spec);
 	const containerSpec = $derived(spec?.TaskTemplate?.ContainerSpec);
 	const serviceName = $derived(spec?.Name || '');
 	const serviceImage = $derived(containerSpec?.Image || '');
@@ -130,42 +100,15 @@
 	const envVars = $derived(containerSpec?.Env || []);
 	const labels = $derived(spec?.Labels || {});
 
-	function normalizeMount(mount: RawSwarmServiceMount): SwarmServiceMount {
-		return {
-			type: mount.type ?? mount.Type ?? 'volume',
-			source: mount.source ?? mount.Source ?? '',
-			target: mount.target ?? mount.Target ?? '',
-			readOnly: mount.readOnly ?? mount.ReadOnly ?? false,
-			volumeDriver: mount.volumeDriver ?? mount.VolumeDriver,
-			volumeOptions: mount.volumeOptions ?? mount.VolumeOptions,
-			devicePath: mount.devicePath ?? mount.DevicePath
-		};
-	}
-
-	function normalizePort(port: RawSwarmServicePort): SwarmServicePort {
-		return {
-			protocol: port.protocol ?? port.Protocol ?? 'tcp',
-			targetPort: port.targetPort ?? port.TargetPort ?? 0,
-			publishedPort: port.publishedPort ?? port.PublishedPort ?? undefined,
-			publishMode: port.publishMode ?? port.PublishMode ?? undefined
-		};
-	}
-
-	function normalizeNetworkAttachment(network: RawServiceNetworkAttachment): ServiceNetworkAttachment {
-		return {
-			target: network.target ?? network.Target ?? '',
-			aliases: network.aliases ?? network.Aliases ?? []
-		};
-	}
-
-	function normalizeVirtualIP(vip: RawServiceVirtualIP): ServiceVirtualIP {
-		return {
-			networkID: vip.networkID ?? vip.NetworkID ?? '',
-			addr: vip.addr ?? vip.Addr ?? ''
-		};
-	}
-
-	const mounts = $derived<SwarmServiceMount[]>(service?.mounts ?? (containerSpec?.Mounts ?? []).map(normalizeMount));
+	const mounts = $derived<SwarmServiceMount[]>(
+		service?.mounts ??
+			(containerSpec?.Mounts ?? []).map((mount) => ({
+				type: mount.Type ?? 'volume',
+				source: mount.Source ?? '',
+				target: mount.Target ?? '',
+				readOnly: mount.ReadOnly ?? false
+			}))
+	);
 	const command = $derived(containerSpec?.Command || []);
 	const args = $derived(containerSpec?.Args || []);
 	const workingDir = $derived(containerSpec?.Dir || '');
@@ -173,14 +116,15 @@
 	const hostname = $derived(containerSpec?.Hostname || '');
 
 	const endpointPorts = $derived<SwarmServicePort[]>(
-		((service?.endpoint?.['Ports'] as RawSwarmServicePort[] | undefined) ?? []).map(normalizePort)
+		(service?.endpoint?.Ports ?? []).map((port) => ({
+			protocol: port.Protocol ?? 'tcp',
+			targetPort: port.TargetPort ?? 0,
+			publishedPort: port.PublishedPort,
+			publishMode: port.PublishMode
+		}))
 	);
-	const specNetworks = $derived<ServiceNetworkAttachment[]>(
-		(spec?.TaskTemplate?.Networks ?? []).map(normalizeNetworkAttachment)
-	);
-	const virtualIPs = $derived<ServiceVirtualIP[]>(
-		((service?.endpoint?.['VirtualIPs'] as RawServiceVirtualIP[] | undefined) ?? []).map(normalizeVirtualIP)
-	);
+	const specNetworks = $derived(spec?.TaskTemplate?.Networks ?? []);
+	const virtualIPs = $derived(service?.endpoint?.VirtualIPs ?? []);
 	const networkDetails = $derived<Record<string, SwarmServiceNetworkDetail>>(service?.networkDetails ?? {});
 
 	const hasEnvVars = $derived(envVars.length > 0);
@@ -291,7 +235,7 @@
 		await refreshAll();
 	}
 
-	const editVersion = $derived(service?.version?.index ?? service?.version?.Index ?? 0);
+	const editVersion = $derived(service?.version?.Index ?? 0);
 	const editSpec = $derived(JSON.stringify(spec ?? {}, null, 2));
 
 	function openEdit() {

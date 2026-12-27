@@ -1,16 +1,4 @@
-import type { EmailTemplate, NotificationSettings } from '../notification';
-import type { CreateRequest } from './pagination';
-
-export type EmailTLSMode = 'none' | 'starttls' | 'ssl';
-export type EmailAuthMode = 'none' | 'auto' | 'plain' | 'login' | 'crammd5';
-
-export type NotificationSettingsWritable = 'provider' | 'enabled' | 'config';
-
-export type NotificationSettingsUpsert = CreateRequest<
-	NotificationSettings,
-	NotificationSettingsWritable,
-	NotificationSettingsWritable
->;
+import type { EmailConfig, EmailTemplate, NotificationSettings, NotificationSettingsBody } from '../api';
 
 export const NOTIFICATION_PROVIDER_KEYS = [
 	'email',
@@ -49,15 +37,15 @@ export interface DiscordFormValues extends BaseProviderFormValues {
 	avatarUrl: string;
 }
 
-export interface EmailFormValues extends BaseProviderFormValues, EmailTemplate {
+export interface EmailFormValues extends BaseProviderFormValues, Required<EmailTemplate> {
 	smtpHost: string;
 	smtpPort: number;
 	smtpUsername: string;
 	smtpPassword: string;
 	fromAddress: string;
 	toAddresses: string;
-	tlsMode: EmailTLSMode;
-	authMode: EmailAuthMode;
+	tlsMode: EmailConfig['tlsMode'];
+	authMode: NonNullable<EmailConfig['authMode']>;
 }
 
 export interface TelegramDestination {
@@ -299,8 +287,8 @@ export function emailSettingsToFormValues(settings?: NotificationSettings): Emai
 		smtpPassword: getString(cfg, 'smtpPassword'),
 		fromAddress: getString(cfg, 'fromAddress'),
 		toAddresses: getStringArray(cfg, 'toAddresses').join(', '),
-		tlsMode: getString(cfg, 'tlsMode', 'starttls') as EmailTLSMode,
-		authMode: getString(cfg, 'authMode', 'auto') as EmailAuthMode,
+		tlsMode: getString(cfg, 'tlsMode', 'starttls') as EmailConfig['tlsMode'],
+		authMode: getString(cfg, 'authMode', 'auto') as NonNullable<EmailConfig['authMode']>,
 		subjectTemplate: getString(cfg, 'subjectTemplate'),
 		bodyTemplate: getString(cfg, 'bodyTemplate'),
 		...eventFlagsToFormValues(events)
@@ -371,7 +359,7 @@ export function slackSettingsToFormValues(settings?: NotificationSettings): Slac
 	};
 }
 
-export function discordFormValuesToSettings(values: DiscordFormValues): NotificationSettingsUpsert {
+export function discordFormValuesToSettings(values: DiscordFormValues): NotificationSettingsBody {
 	return {
 		provider: 'discord',
 		enabled: values.enabled,
@@ -385,7 +373,7 @@ export function discordFormValuesToSettings(values: DiscordFormValues): Notifica
 	};
 }
 
-export function emailFormValuesToSettings(values: EmailFormValues): NotificationSettingsUpsert {
+export function emailFormValuesToSettings(values: EmailFormValues): NotificationSettingsBody {
 	return {
 		provider: 'email',
 		enabled: values.enabled,
@@ -408,7 +396,7 @@ export function emailFormValuesToSettings(values: EmailFormValues): Notification
 	};
 }
 
-export function telegramFormValuesToSettings(values: TelegramFormValues): NotificationSettingsUpsert {
+export function telegramFormValuesToSettings(values: TelegramFormValues): NotificationSettingsBody {
 	return {
 		provider: 'telegram',
 		enabled: values.enabled,
@@ -423,7 +411,7 @@ export function telegramFormValuesToSettings(values: TelegramFormValues): Notifi
 	};
 }
 
-export function signalFormValuesToSettings(values: SignalFormValues): NotificationSettingsUpsert {
+export function signalFormValuesToSettings(values: SignalFormValues): NotificationSettingsBody {
 	return {
 		provider: 'signal',
 		enabled: values.enabled,
@@ -445,7 +433,7 @@ export function signalFormValuesToSettings(values: SignalFormValues): Notificati
 	};
 }
 
-export function slackFormValuesToSettings(values: SlackFormValues): NotificationSettingsUpsert {
+export function slackFormValuesToSettings(values: SlackFormValues): NotificationSettingsBody {
 	return {
 		provider: 'slack',
 		enabled: values.enabled,
@@ -569,7 +557,7 @@ export function genericSettingsToFormValues(settings?: NotificationSettings): Ge
 	};
 }
 
-export function ntfyFormValuesToSettings(values: NtfyFormValues): NotificationSettingsUpsert {
+export function ntfyFormValuesToSettings(values: NtfyFormValues): NotificationSettingsBody {
 	return {
 		provider: 'ntfy',
 		enabled: values.enabled,
@@ -596,7 +584,7 @@ export function ntfyFormValuesToSettings(values: NtfyFormValues): NotificationSe
 	};
 }
 
-export function pushoverFormValuesToSettings(values: PushoverFormValues): NotificationSettingsUpsert {
+export function pushoverFormValuesToSettings(values: PushoverFormValues): NotificationSettingsBody {
 	return {
 		provider: 'pushover',
 		enabled: values.enabled,
@@ -615,7 +603,7 @@ export function pushoverFormValuesToSettings(values: PushoverFormValues): Notifi
 	};
 }
 
-export function gotifyFormValuesToSettings(values: GotifyFormValues): NotificationSettingsUpsert {
+export function gotifyFormValuesToSettings(values: GotifyFormValues): NotificationSettingsBody {
 	return {
 		provider: 'gotify',
 		enabled: values.enabled,
@@ -635,7 +623,7 @@ export function gotifyFormValuesToSettings(values: GotifyFormValues): Notificati
 	};
 }
 
-export function matrixFormValuesToSettings(values: MatrixFormValues): NotificationSettingsUpsert {
+export function matrixFormValuesToSettings(values: MatrixFormValues): NotificationSettingsBody {
 	return {
 		provider: 'matrix',
 		enabled: values.enabled,
@@ -652,7 +640,7 @@ export function matrixFormValuesToSettings(values: MatrixFormValues): Notificati
 	};
 }
 
-export function googleChatFormValuesToSettings(values: GoogleChatFormValues): NotificationSettingsUpsert {
+export function googleChatFormValuesToSettings(values: GoogleChatFormValues): NotificationSettingsBody {
 	return {
 		provider: 'googlechat',
 		enabled: values.enabled,
@@ -663,7 +651,7 @@ export function googleChatFormValuesToSettings(values: GoogleChatFormValues): No
 	};
 }
 
-export function genericFormValuesToSettings(values: GenericFormValues): NotificationSettingsUpsert {
+export function genericFormValuesToSettings(values: GenericFormValues): NotificationSettingsBody {
 	const customHeaders: Record<string, string> = {};
 	if (values.customHeaders) {
 		const headerPairs = values.customHeaders

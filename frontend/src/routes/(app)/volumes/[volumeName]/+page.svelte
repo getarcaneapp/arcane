@@ -46,8 +46,8 @@
 	import { volumeBackupHasPathQuery, volumeBackupListQuery, volumeWorkspaceFolderQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { volumeWorkspaceService } from '#lib/services/volume-workspace-service.js';
+	import type { Volume, VolumeBackupEntry, VolumeWorkspaceFileChange } from '#lib/types/api.js';
 	import type { VolumeWorkspaceFileContent } from '#lib/types/ui/volume.js';
-	import type { VolumeBackupEntry, VolumeWorkspaceFileChange, Volume } from '#lib/types/volume.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

@@ -13,7 +13,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageListQuery } from '#lib/query/images.js';
 	import { projectListQuery } from '#lib/query/projects.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseAutomationList } from '#lib/utils/container-auto-update.js';

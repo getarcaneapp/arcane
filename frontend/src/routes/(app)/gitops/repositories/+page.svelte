@@ -12,8 +12,7 @@
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
-	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	import type { GitRepository, GitRepositoryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -57,13 +56,13 @@
 			repository,
 			target
 		}: {
-			repository: GitRepositoryCreate | GitRepositoryUpdate;
+			repository: GitRepositoryBody | GitRepositoryBody;
 			target: GitRepository | null;
 		}) => {
 			if (target) {
-				return gitRepositoryService.updateRepository(target.id, repository as GitRepositoryUpdate);
+				return gitRepositoryService.updateRepository(target.id, repository as GitRepositoryBody);
 			}
-			return gitRepositoryService.createRepository(repository as GitRepositoryCreate);
+			return gitRepositoryService.createRepository(repository as GitRepositoryBody);
 		},
 		onSuccess: async (_result, { target }) => {
 			if (target) {
@@ -116,7 +115,7 @@
 		repository,
 		isEditMode
 	}: {
-		repository: GitRepositoryCreate | GitRepositoryUpdate;
+		repository: GitRepositoryBody | GitRepositoryBody;
 		isEditMode: boolean;
 	}) {
 		saveRepositoryMutation.mutate({ repository, target: isEditMode && repositoryToEdit?.id ? repositoryToEdit : null });

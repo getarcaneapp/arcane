@@ -3,9 +3,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { SystemDiskUsage } from '#lib/types/system.js';
-	import type { EnvironmentFailure } from '#lib/utils/environments.js';
+	import type { EnvironmentFailure, EnvironmentRef, SystemDiskUsage } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	import { totalReclaimableBytes } from '../overview.helpers';

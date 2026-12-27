@@ -2,6 +2,7 @@
 	import { z } from 'zod/v4';
 
 	import { m } from '#lib/paraglide/messages.js';
+	import type { DashboardWidgetConfig } from '#lib/types/api.js';
 	import type { CustomDashboardWidgetType } from '#lib/types/ui/user.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 
@@ -63,7 +64,6 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import type { DashboardWidgetConfig } from '#lib/types/user.js';
 	import {
 		createDashboardWidget,
 		DASHBOARD_WIDGET_TYPES,

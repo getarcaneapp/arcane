@@ -5,7 +5,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { ClockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Activity } from '#lib/types/activity.js';
+	import type { Activity } from '#lib/types/api.js';
 
 	let { activity }: { activity: Activity } = $props();
 	let historyOpen = $state(false);
@@ -15,7 +15,7 @@
 	const environmentId = $derived.by(() => {
 		const metadataEnvironmentId = activity.metadata?.['environmentId'];
 		if (typeof metadataEnvironmentId === 'string') return metadataEnvironmentId;
-		return activity.sourceEnvironmentId || activity.environmentId;
+		return activity.sourceEnvironmentId || activity.environmentId || '';
 	});
 </script>
 

@@ -3,15 +3,9 @@ import { queryOptions } from '@tanstack/svelte-query';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { projectService } from '#lib/services/project-service.js';
 import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { ProjectStatusCounts, ProjectTagOption } from '#lib/types/project.js';
+import type { EnvironmentFailure, EnvironmentRef, ProjectStatusCounts, ProjectTagOption } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import {
-	fetchAcrossEnvironments,
-	readAcrossEnvironments,
-	sumAcrossEnvironments,
-	type EnvironmentFailure
-} from '#lib/utils/environments.js';
+import { fetchAcrossEnvironments, readAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
 
 const emptyStatusCounts: ProjectStatusCounts = {
 	runningProjects: 0,

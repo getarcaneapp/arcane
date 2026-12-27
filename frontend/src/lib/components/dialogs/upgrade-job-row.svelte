@@ -6,7 +6,7 @@
 	import { SuccessIcon, ClockIcon, AlertIcon, ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { MANAGER_ENVIRONMENT_ID } from '#lib/stores/upgrade-job.store.svelte.js';
-	import type { UpgradeJobResult } from '#lib/types/system.js';
+	import type { UpgradeJobResult } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';

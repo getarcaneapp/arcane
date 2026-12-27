@@ -9,13 +9,12 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ContainersIcon, ConnectionIcon, GlobeIcon, HashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PortMapping } from '#lib/types/port.js';
+	import type { PaginatedPortMapping, PortMapping } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { PortsPaginatedResponse } from '#lib/types/ui/port.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 
 	type PortRow = EnvironmentRow<PortMapping>;
-	type PortPage = EnvironmentPage<PortsPaginatedResponse>;
+	type PortPage = EnvironmentPage<PaginatedPortMapping>;
 
 	let {
 		ports,

@@ -19,8 +19,7 @@
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
 	import { versionStore } from '#lib/stores/version.store.svelte.js';
-	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { UpgradeJob, UpgradeJobResult, VersionInfo } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -355,7 +354,7 @@
 			.filter((r) => r.status === 'failed' && (r.environmentId !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
 			.map((r) => r.environmentId)
 	);
-	const progressColors: Record<UpgradeJobResultStatus, string> = {
+	const progressColors: Record<UpgradeJobResult['status'], string> = {
 		updated: 'bg-success',
 		up_to_date: 'bg-success',
 		updating: 'bg-primary',
@@ -416,7 +415,7 @@
 			return live();
 		};
 		const targetVersion = 'v0.9.2';
-		const enterStage = (row: UpgradeJobResult, stage: UpgradeJobStage, percent: number) => {
+		const enterStage = (row: UpgradeJobResult, stage: NonNullable<UpgradeJobResult['stage']>, percent: number) => {
 			row.stage = stage;
 			row.stageStartedAt = nowInstantString();
 			row.percent = percent;
@@ -442,7 +441,7 @@
 			row.logs = [...(row.logs ?? []), ...lines];
 		};
 		// Enough environments (10) to exercise the scrolling list (#3655).
-		const demo: Array<{ name: string; outcome: UpgradeJobResultStatus; to: string; error?: string }> = [
+		const demo: Array<{ name: string; outcome: UpgradeJobResult['status']; to: string; error?: string }> = [
 			{ name: 'Local Docker', outcome: 'updated', to: targetVersion },
 			{ name: 'palladium', outcome: 'updated', to: targetVersion },
 			{ name: 'naswidc1.ofkm.us', outcome: 'up_to_date', to: 'v0.9.1' },

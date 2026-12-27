@@ -2,13 +2,22 @@
 	import { z } from 'zod/v4';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitOpsSyncMode } from '#lib/types/gitops.js';
+	import type {
+		FileTreeNode,
+		GitBranchInfo,
+		GitOpsSync,
+		GitOpsSyncBody,
+		GitRepository,
+		Project
+	} from '#lib/types/api.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
 	export type LockedLimits = Record<'files' | 'total' | 'binary', FormInput<number> | undefined>;
 
-	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode) {
+	export function gitOpsSyncFormSchema(syncMode: () => NonNullable<GitOpsSync['mode']>) {
 		const limit = z.int(m.non_negative_integer()).nonnegative(m.non_negative_integer());
 		const positiveInteger = z.int(m.positive_integer()).positive(m.positive_integer());
 		return z
@@ -100,11 +109,6 @@
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { FileTreeNode, GitBranchInfo, GitOpsSync, GitRepository } from '#lib/types/gitops.js';
-	import type { Project } from '#lib/types/project.js';
-	import type { GitOpsSyncCreate, GitOpsSyncUpdate, GitOpsSyncWritable } from '#lib/types/ui/gitops.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
@@ -117,11 +121,11 @@
 		open: boolean;
 		syncToEdit: GitOpsSync | null;
 		environmentId: string;
-		mode: GitOpsSyncMode;
+		mode: NonNullable<GitOpsSync['mode']>;
 		targetType?: string;
 		projectId?: string;
 		settings: ResolvedSettings;
-		onSubmit: (detail: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) => void;
+		onSubmit: (detail: { sync: GitOpsSyncBody | GitOpsSyncBody; isEditMode: boolean }) => void;
 	};
 
 	let {
@@ -150,7 +154,7 @@
 	});
 
 	const canManageLifecycle = $derived(hasPermission('gitops:lifecycle', environmentId));
-	const modeAllowed = $derived<Record<GitOpsSyncMode, boolean>>({
+	const modeAllowed = $derived<Record<NonNullable<GitOpsSync['mode']>, boolean>>({
 		deploy: true,
 		backup: hasPermission('gitops:backup', environmentId),
 		bidirectional: hasPermission('gitops:bidirectional', environmentId)
@@ -334,7 +338,7 @@
 		{ value: 'deploy', label: m.pull(), description: m.deploy_from_git_description() },
 		{ value: 'backup', label: m.push(), description: m.back_up_to_git_description() },
 		{ value: 'bidirectional', label: m.pull_and_push(), description: m.pull_and_push_description() }
-	] satisfies { value: GitOpsSyncMode; label: string; description: string }[];
+	] satisfies { value: NonNullable<GitOpsSync['mode']>; label: string; description: string }[];
 	const directionOptions = $derived(allDirectionOptions.filter((option) => isEditMode || modeAllowed[option.value]));
 	const selectedDirection = $derived(allDirectionOptions.find((option) => option.value === mode));
 
@@ -498,13 +502,13 @@
 		}
 	}
 
-	function handleModeChange(value: GitOpsSyncMode) {
+	function handleModeChange(value: NonNullable<GitOpsSync['mode']>) {
 		mode = value;
 		if (value !== 'bidirectional') return;
 		if (selectedTargetType !== 'project') handleTargetTypeChange('project');
 	}
 
-	function buildBackupPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
+	function buildBackupPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody | GitOpsSyncBody {
 		const name = data.name || backupNamePlaceholder;
 		const repositoryId = selectedRepository?.value || data.repositoryId;
 
@@ -552,7 +556,7 @@
 		};
 	}
 
-	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
+	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody | GitOpsSyncBody {
 		const fields = {
 			name: data.name || backupNamePlaceholder,
 			repositoryId: selectedRepository?.value || data.repositoryId,
@@ -580,7 +584,7 @@
 			};
 		}
 
-		return changedFields<GitOpsSyncUpdate, GitOpsSyncWritable>(
+		return changedFields<GitOpsSyncBody, keyof GitOpsSyncBody>(
 			{
 				...syncToEdit,
 				envContent: syncToEdit.envContent ?? '',
@@ -591,7 +595,7 @@
 		);
 	}
 
-	function applyLifecycleFields(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncCreate | GitOpsSyncUpdate) {
+	function applyLifecycleFields(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncBody | GitOpsSyncBody) {
 		if (!shouldSubmitLifecycleFields(data)) return payload;
 		return {
 			...payload,
@@ -647,7 +651,7 @@
 			return;
 		}
 
-		const fields: GitOpsSyncCreate = {
+		const fields: GitOpsSyncBody = {
 			name: data.name,
 			repositoryId: selectedRepository?.value || data.repositoryId,
 			branch: data.branch,
@@ -664,12 +668,12 @@
 			syncInterval: data.syncInterval
 		};
 
-		let payload: GitOpsSyncCreate | GitOpsSyncUpdate = {
+		let payload: GitOpsSyncBody | GitOpsSyncBody = {
 			...fields,
 			...(data.projectId ? { projectId: data.projectId } : {})
 		};
 		if (isEditMode && syncToEdit) {
-			payload = changedFields<GitOpsSyncUpdate, GitOpsSyncWritable>(
+			payload = changedFields<GitOpsSyncBody, keyof GitOpsSyncBody>(
 				{
 					...syncToEdit,
 					composeOverridePath: syncToEdit.composeOverridePath ?? '',
@@ -744,7 +748,7 @@
 				<RadioGroupPrimitive.Root
 					class="inline-flex max-w-full flex-wrap items-center justify-start gap-1 rounded-lg border border-border/60 bg-muted/40 p-1 text-muted-foreground"
 					value={mode}
-					onValueChange={(value) => handleModeChange(value as GitOpsSyncMode)}
+					onValueChange={(value) => handleModeChange(value as NonNullable<GitOpsSync['mode']>)}
 					aria-label={m.direction()}
 				>
 					{#each directionOptions as option (option.value)}

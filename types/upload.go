@@ -15,7 +15,7 @@ type (
 	UploadSession struct {
 		CreatedAt      time.Time `json:"createdAt"`
 		ID             string    `json:"id"`
-		Kind           string    `json:"kind"`
+		Kind           string    `json:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
 		Filename       string    `json:"filename"`
 		Target         string    `json:"target,omitempty"`
 		ReceivedChunks []int     `json:"receivedChunks"`

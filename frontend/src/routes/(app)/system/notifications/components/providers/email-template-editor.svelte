@@ -7,7 +7,7 @@
 	import { EyeOnIcon, ResetIcon, TemplateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { notificationService } from '#lib/services/notification-service.js';
-	import type { EmailTemplatePreview } from '#lib/types/notification.js';
+	import type { EmailTemplatePreview } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -41,8 +41,8 @@
 			message: m.load_default_template_failed(),
 			setLoadingState: (value) => (isLoadingDefault = value),
 			onSuccess: (defaults) => {
-				subjectTemplate = defaults.subjectTemplate;
-				bodyTemplate = defaults.bodyTemplate;
+				subjectTemplate = defaults.subjectTemplate ?? '';
+				bodyTemplate = defaults.bodyTemplate ?? '';
 			}
 		});
 	}

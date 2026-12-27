@@ -4,7 +4,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { SettingsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerDetails } from '#lib/types/container.js';
+	import type { ContainerDetails } from '#lib/types/api.js';
 
 	interface Props {
 		container: ContainerDetails;

@@ -13,7 +13,7 @@
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
 	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon, ShieldCheckIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { RiskDrivers, RiskImage } from '#lib/types/vulnerability.js';
+	import type { RiskDrivers, RiskImage } from '#lib/types/api.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import {
 		getRiskBandDisplay,

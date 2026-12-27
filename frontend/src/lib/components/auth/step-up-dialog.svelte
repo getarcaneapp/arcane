@@ -10,7 +10,7 @@
 	import { AlertIcon, ApiKeyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { StepUpGrant } from '#lib/types/auth.js';
+	import type { StepUpGrant } from '#lib/types/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {

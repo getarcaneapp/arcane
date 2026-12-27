@@ -1,5 +1,6 @@
 <script lang="ts" module>
-	import type { Settings } from '#lib/types/settings.js';
+	import type { Settings } from '#lib/types/api.js';
+	import type { FormInputs } from '#lib/types/ui/form.js';
 
 	export type SettingsTextField<K extends keyof Settings & string = keyof Settings & string> = {
 		key: K;
@@ -17,7 +18,6 @@
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { FormInputs } from '#lib/types/ui/form.js';
 
 	let {
 		fields,

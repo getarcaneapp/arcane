@@ -2,7 +2,7 @@
 	import { SuccessIcon, ClockIcon, AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { MANAGER_ENVIRONMENT_ID } from '#lib/stores/upgrade-job.store.svelte.js';
-	import type { UpgradeJobResult } from '#lib/types/system.js';
+	import type { UpgradeJobResult } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 
 	let { result, selected, onselect }: { result: UpgradeJobResult; selected: boolean; onselect: () => void } = $props();

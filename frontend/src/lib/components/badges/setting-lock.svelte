@@ -4,7 +4,7 @@
 	import { LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { SettingState } from '#lib/types/settings.js';
+	import type { SettingState } from '#lib/types/api.js';
 
 	let { lock }: { lock?: SettingState } = $props();
 

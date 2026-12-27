@@ -38,9 +38,9 @@
 	$effect(() => {
 		void setTelemetry(
 			{
-				traces: settingsStore.runtime.frontendTracingEnabled ?? false,
-				metrics: settingsStore.runtime.frontendMetricsEnabled ?? false,
-				logs: settingsStore.runtime.frontendLogsEnabled ?? false
+				traces: settingsStore.runtime.frontendTracingEnabled,
+				metrics: settingsStore.runtime.frontendMetricsEnabled,
+				logs: settingsStore.runtime.frontendLogsEnabled
 			},
 			data.versionInformation.currentVersion
 		);

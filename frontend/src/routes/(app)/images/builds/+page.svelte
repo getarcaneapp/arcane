@@ -17,7 +17,7 @@
 	import { isSessionCancelledError } from '#lib/services/api-service.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { ImageBuildRecord, ImageBuildRequest } from '#lib/types/image.js';
+	import type { BuildRequest, ImageBuildRecord } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -198,7 +198,7 @@
 
 	const buildMutation = createMutation(() => ({
 		mutationKey: queryKeys.images.buildRun(buildEnvironmentId),
-		mutationFn: async (request: ImageBuildRequest & { envId: string }) => {
+		mutationFn: async (request: BuildRequest & { envId: string }) => {
 			const { envId, ...payload } = request;
 			await imageService.buildImageStream(payload, envId, run.handleLine);
 			if (run.error) throw new Error(run.error);

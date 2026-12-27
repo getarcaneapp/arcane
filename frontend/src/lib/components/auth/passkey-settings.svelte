@@ -13,7 +13,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { mfaStatusQuery, passkeyCapabilitiesQuery, passkeysQuery } from '#lib/query/auth.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { MFAStatus, Passkey, PasskeyCapabilities, StepUpGrant } from '#lib/types/auth.js';
+	import type { MFAStatus, PasskeyCapabilities, PasskeySummary, StepUpGrant } from '#lib/types/api.js';
 	import { formatDate, parseInstant } from '#lib/utils/formatting.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -31,7 +31,7 @@
 	const passkeysListQuery = createQuery(() => ({ ...passkeysQuery(), ...accountQueryOptions }));
 	const capabilitiesQuery = createQuery(() => ({ ...passkeyCapabilitiesQuery(), ...accountQueryOptions }));
 	const mfaQuery = createQuery(() => ({ ...mfaStatusQuery(), ...accountQueryOptions }));
-	const passkeys = $derived<Passkey[]>(passkeysListQuery.data ?? []);
+	const passkeys = $derived<PasskeySummary[]>(passkeysListQuery.data ?? []);
 	const capabilities = $derived<PasskeyCapabilities | null>(capabilitiesQuery.data ?? null);
 	const mfaStatus = $derived<MFAStatus | null>(mfaQuery.data ?? null);
 	const loading = $derived(passkeysListQuery.isFetching || capabilitiesQuery.isFetching || mfaQuery.isFetching);
@@ -186,7 +186,7 @@
 		});
 	}
 
-	function startRename(passkey: Passkey) {
+	function startRename(passkey: PasskeySummary) {
 		editingId = passkey.id;
 		renameForm.reset({ name: passkey.name });
 	}
@@ -195,7 +195,7 @@
 		editingId = null;
 	}
 
-	async function renamePasskey(passkey: Passkey) {
+	async function renamePasskey(passkey: PasskeySummary) {
 		const data = renameForm.validate();
 		if (!data) return;
 		await runWithStepUp(async (stepUpToken) => {
@@ -217,7 +217,7 @@
 		});
 	}
 
-	function confirmDelete(passkey: Passkey) {
+	function confirmDelete(passkey: PasskeySummary) {
 		openConfirmDialog({
 			title: m.account_passkey_delete_title(),
 			message: m.account_passkey_delete_description({ name: passkey.name }),

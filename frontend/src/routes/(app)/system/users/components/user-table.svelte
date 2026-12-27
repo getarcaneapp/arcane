@@ -15,16 +15,14 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { userService } from '#lib/services/user-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Role } from '#lib/types/role.js';
+	import type { PaginatedUser, Role, User } from '#lib/types/api.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import {
 		BUILT_IN_ROLE_ADMIN,
-		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_VIEWER
-	} from '#lib/types/role.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { User } from '#lib/types/user.js';
+	} from '#lib/types/ui/role.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
 	import { removeSelectedAction } from '../../remove-selected-action.js';
@@ -37,7 +35,7 @@
 		onRetry,
 		onEditUser
 	}: {
-		users: Paginated<User>;
+		users: PaginatedUser;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		roles: Role[];

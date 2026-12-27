@@ -2225,7 +2225,6 @@
   "docker_info_init_commit_label": "init",
   "docker_info_memory_limit_label": "Memory Limit",
   "docker_info_swap_limit_label": "Swap Limit",
-  "docker_info_kernel_memory_tcp_label": "Kernel Memory TCP",
   "docker_info_cpu_cfs_period_label": "CPU CFS Period",
   "docker_info_cpu_cfs_quota_label": "CPU CFS Quota",
   "docker_info_cpu_shares_label": "CPU Shares",

@@ -1,5 +1,4 @@
-import type { EnvironmentSyncStatus } from '#lib/types/env.js';
-import type { PluginInfo, PluginStore } from '#lib/types/plugin.js';
+import type { EnvironmentSyncStatus, PluginInfo, PluginStore } from '#lib/types/api.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

@@ -15,7 +15,7 @@
 	import { PlayIcon, StopIcon, NetworksIcon, VolumesIcon, HealthIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
-	import type { ContainerDetails } from '#lib/types/container.js';
+	import type { ContainerDetails } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { AUTO_UPDATE_LABEL, type AutoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { formatDateTimeShort, formatElapsedTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';

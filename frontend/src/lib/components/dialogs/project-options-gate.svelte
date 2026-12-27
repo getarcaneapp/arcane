@@ -5,7 +5,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ProjectExportOptions } from '#lib/types/project.js';
+	import type { ProjectExportOptions } from '#lib/types/api.js';
 
 	let {
 		options,

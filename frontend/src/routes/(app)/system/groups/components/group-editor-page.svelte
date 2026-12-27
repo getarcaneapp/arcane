@@ -20,10 +20,15 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { groupService } from '#lib/services/group-service.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { Group, GroupIdpMapping, GroupMember, GroupRoleAssignment } from '#lib/types/group.js';
-	import type { Role } from '#lib/types/role.js';
-	import type { User } from '#lib/types/user.js';
+	import type {
+		Environment,
+		Group,
+		GroupIdpMapping,
+		GroupMember,
+		GroupRoleAssignment,
+		Role,
+		User
+	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

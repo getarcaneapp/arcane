@@ -21,8 +21,7 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { ImageUpdateResponse } from '#lib/types/imageupdate.js';
-	import type { ProjectPreStartHook, ProjectRuntimeService } from '#lib/types/project.js';
+	import type { ImageUpdateResponse, PreStartHook, ProjectRuntimeService } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -45,7 +44,7 @@
 		return service.serviceConfig?.image || service.image || '';
 	}
 
-	function preStartHookSummary(hook: ProjectPreStartHook, service: ProjectRuntimeService): string {
+	function preStartHookSummary(hook: PreStartHook, service: ProjectRuntimeService): string {
 		const command = Array.isArray(hook.command) ? hook.command.join(' ') : (hook.command ?? '');
 		return [hook.image || serviceImageRef(service), command].filter(Boolean).join(' ');
 	}

@@ -14,7 +14,7 @@
 		ShieldCheckIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
+	import type { Environment } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import {
 		bytes,
@@ -29,7 +29,7 @@
 		currentStatus
 	}: {
 		environment: Environment;
-		currentStatus: EnvironmentStatus;
+		currentStatus: Environment['status'];
 	} = $props();
 
 	// Relative times keep ticking between data refreshes; 10s keeps second-level labels close without a per-second render.

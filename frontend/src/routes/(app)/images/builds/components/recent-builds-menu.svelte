@@ -9,7 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
+	import type { ImageBuildRecord } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -33,7 +33,7 @@
 		running: 'bg-info',
 		success: 'bg-success',
 		failed: 'bg-destructive'
-	} satisfies Record<ImageBuildStatus, string>;
+	} satisfies Record<ImageBuildRecord['status'], string>;
 
 	let open = $state(false);
 	const environments = $derived(readableEnvironments('images:list'));

@@ -13,7 +13,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { ProjectBackup, ProjectVolume } from '#lib/types/project.js';
+	import type { ProjectBackup, ProjectVolume } from '#lib/types/api.js';
 	import { activityToastOptions } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

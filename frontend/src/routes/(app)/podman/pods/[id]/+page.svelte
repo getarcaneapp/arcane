@@ -26,7 +26,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanPodQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import type { PodmanPodAction } from '#lib/types/ui/podman.js';
+	import type { PodmanPodActionAction } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { podmanStateVariant } from '#lib/utils/podman.js';
@@ -51,13 +51,13 @@
 	const pod = $derived(podQuery.data ?? data.pod);
 	const isRunning = $derived(pod.state.toLowerCase() === 'running');
 
-	let pendingAction = $state<PodmanPodAction | null>(null);
+	let pendingAction = $state<PodmanPodActionAction | null>(null);
 
 	async function refresh() {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.environment(envId) });
 	}
 
-	function lifecycleButton(action: PodmanPodAction, placement: 'primary' | 'secondary' | 'menu'): ActionButton[] {
+	function lifecycleButton(action: PodmanPodActionAction, placement: 'primary' | 'secondary' | 'menu'): ActionButton[] {
 		if (!hasPermission(podActionPermissions[action], envId)) return [];
 		return [
 			{

@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { SettingKey, Settings } from '#lib/types/settings.js';
+import type { Settings } from '#lib/types/api.js';
 
 const httpUrl = z.url({ protocol: /^https?$/ });
 const ldapUrl = z.url({ protocol: /^(ldaps?|ldapi|cldap)$/ });
@@ -60,7 +60,7 @@ export type AuthenticationFormValues = z.infer<typeof authenticationFields>;
 
 interface SavedSettings {
 	values: () => Settings;
-	isLocked: (key: SettingKey) => boolean;
+	isLocked: (key: keyof Settings) => boolean;
 }
 
 export function authenticationFormSchema(saved: SavedSettings) {

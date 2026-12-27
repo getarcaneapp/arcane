@@ -5,7 +5,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CloseIcon, RedeployIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ImageBuildRecord } from '#lib/types/image.js';
+	import type { ImageBuildRecord } from '#lib/types/api.js';
 
 	import {
 		buildHistoryStatusLabel,

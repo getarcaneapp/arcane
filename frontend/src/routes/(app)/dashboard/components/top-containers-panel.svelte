@@ -6,7 +6,7 @@
 	import ResourceName from '#lib/components/resource-name.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerSummary } from '#lib/types/container.js';
+	import type { ContainerSummary } from '#lib/types/api.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 
 	import { getContainerDisplayName } from '../../containers/container-table.helpers';

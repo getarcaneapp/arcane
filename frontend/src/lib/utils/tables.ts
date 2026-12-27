@@ -68,7 +68,13 @@ export function paginateRows<T>(rows: T[], { page, limit }: { page: number; limi
 	const currentPage = Math.min(page, Math.max(1, totalPages));
 	return {
 		data: limit > 0 ? rows.slice((currentPage - 1) * limit, currentPage * limit) : rows,
-		pagination: { currentPage, totalPages, totalItems: rows.length, itemsPerPage: limit }
+		pagination: {
+			currentPage,
+			totalPages,
+			totalItems: rows.length,
+			itemsPerPage: limit,
+			hasNextPage: currentPage < totalPages
+		}
 	};
 }
 

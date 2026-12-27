@@ -7,7 +7,7 @@
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VolumeCreate } from '#lib/types/ui/volume.js';
+	import type { VolumeBody } from '#lib/types/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { parseKeyValuePairs } from '#lib/utils/form-parsers.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -16,7 +16,7 @@
 
 	type CreateVolumeFormProps = {
 		open: boolean;
-		onSubmit: (data: VolumeCreate, environmentId: string) => void;
+		onSubmit: (data: VolumeBody, environmentId: string) => void;
 		isLoading: boolean;
 	};
 
@@ -60,7 +60,7 @@
 		const options = parseKeyValuePairs(data.volumeOptText);
 		const labels = parseKeyValuePairs(data.volumeLabels);
 
-		const volumeOptions: VolumeCreate = {
+		const volumeOptions: VolumeBody = {
 			name: data.volumeName,
 			driver: data.volumeDriver,
 			options: Object.keys(options).length ? options : undefined,

@@ -6,7 +6,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitBranchInfo, GitRepository } from '#lib/types/gitops.js';
+	import type { GitBranchInfo, GitRepository } from '#lib/types/api.js';
 
 	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState } from './gitops-sync-form.svelte';
 

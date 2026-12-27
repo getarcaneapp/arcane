@@ -11,7 +11,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { scimConfigQuery } from '#lib/query/scim.js';
 	import { scimService } from '#lib/services/scim-service.js';
-	import type { ApiKeyCreatedDto } from '#lib/types/apikey.js';
+	import type { ApiKeyCreatedDto } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';

@@ -16,11 +16,10 @@ import type {
 	Activity,
 	ActivityDetail,
 	ActivityMessage,
-	ActivityStatus,
 	ActivityStreamEvent,
-	ActivityType
-} from '#lib/types/activity.js';
-import type { Environment } from '#lib/types/environment.js';
+	Environment,
+	EnvironmentFailure
+} from '#lib/types/api.js';
 import type {
 	ActivityBatchGroup,
 	ActivityClearHistorySummary,
@@ -28,7 +27,7 @@ import type {
 	ActivityGroup
 } from '#lib/types/ui/activity.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
-import { limitEnvironments, readAcrossEnvironments, type EnvironmentFailure } from '#lib/utils/environments.js';
+import { limitEnvironments, readAcrossEnvironments } from '#lib/utils/environments.js';
 import { instantEpochMilliseconds, parseInstant } from '#lib/utils/formatting.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -79,7 +78,7 @@ function getActivitySortTime(activity: Activity): number {
 	return sortTime;
 }
 
-function isActiveStatus(status: ActivityStatus): boolean {
+function isActiveStatus(status: Activity['status']): boolean {
 	return status === 'queued' || status === 'running';
 }
 
@@ -134,7 +133,7 @@ function batchGroup(batchId: string, items: Activity[]): ActivityBatchGroup {
 	};
 }
 
-function batchStatus(items: Activity[], failed: number): ActivityStatus {
+function batchStatus(items: Activity[], failed: number): Activity['status'] {
 	if (items.some((item) => isActiveStatus(item.status))) {
 		return items.some((item) => item.status === 'running') ? 'running' : 'queued';
 	}
@@ -185,8 +184,8 @@ type ActivityStoreState = {
 	cancellingIds: Record<string, boolean>;
 	expandedBatchIds: Record<string, boolean>;
 	searchTerm: string;
-	statusFilters: ActivityStatus[];
-	typeFilters: ActivityType[];
+	statusFilters: Activity['status'][];
+	typeFilters: Activity['type'][];
 	open: boolean;
 	focusedKey: string | null;
 };
@@ -219,7 +218,7 @@ function createActivityStore() {
 	let session = new AbortController();
 	let requestedEnvironments: Record<string, string> = {};
 	/* oxvelte-disable svelte/prefer-svelte-reactivity -- Notification bookkeeping must not invalidate subscribers. */
-	const observedStatusById = new Map<string, ActivityStatus>();
+	const observedStatusById = new Map<string, Activity['status']>();
 	const completionToastQueuedIds = new Set<string>();
 	const activitySubscribers = new Set<(activities: readonly Activity[]) => void>();
 	/* oxvelte-enable svelte/prefer-svelte-reactivity */
@@ -757,10 +756,10 @@ function createActivityStore() {
 		get searchTerm(): string {
 			return searchTerm;
 		},
-		get statusFilters(): ActivityStatus[] {
+		get statusFilters(): Activity['status'][] {
 			return statusFilters;
 		},
-		get typeFilters(): ActivityType[] {
+		get typeFilters(): Activity['type'][] {
 			return typeFilters;
 		},
 		get hasActiveFilters(): boolean {
@@ -888,14 +887,14 @@ function createActivityStore() {
 		setSearchTerm: (term: string) => {
 			state = { ...state, searchTerm: term };
 		},
-		toggleStatusFilter: (status: ActivityStatus) => {
+		toggleStatusFilter: (status: Activity['status']) => {
 			if (state.statusFilters.includes(status)) {
 				state = { ...state, statusFilters: state.statusFilters.filter((item) => item !== status) };
 			} else {
 				state = { ...state, statusFilters: [...state.statusFilters, status] };
 			}
 		},
-		toggleTypeFilter: (type: ActivityType) => {
+		toggleTypeFilter: (type: Activity['type']) => {
 			if (state.typeFilters.includes(type)) {
 				state = { ...state, typeFilters: state.typeFilters.filter((item) => item !== type) };
 			} else {

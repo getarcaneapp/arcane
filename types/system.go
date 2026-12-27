@@ -54,7 +54,7 @@ type (
 	}
 
 	DatabaseDiagnostics struct {
-		Provider             string         `json:"provider"`
+		Provider             string         `json:"provider" enum:"sqlite,postgres"`
 		Version              string         `json:"version"`
 		Error                string         `json:"error,omitempty"`
 		Databases            []DatabaseInfo `json:"databases"`
@@ -84,7 +84,7 @@ type (
 	}
 
 	DatabasePool struct {
-		Name           string `json:"name"`
+		Name           string `json:"name" enum:"read,write,shared"`
 		MaxOpen        int    `json:"maxOpen"`
 		Open           int    `json:"open"`
 		InUse          int    `json:"inUse"`
@@ -176,13 +176,13 @@ type (
 
 	DiagnosticsCommand struct {
 		ID   string `json:"id"`
-		Type string `json:"type"`
+		Type string `json:"type" enum:"refresh,leakScan"`
 	}
 
 	DiagnosticsMessage struct {
 		Snapshot   *Diagnostics         `json:"snapshot,omitempty"`
 		LeakReport *GoroutineLeakReport `json:"leakReport,omitempty"`
-		Type       string               `json:"type"`
+		Type       string               `json:"type" enum:"snapshot,result"`
 		ID         string               `json:"id,omitempty"`
 		Error      string               `json:"error,omitempty"`
 	}
@@ -367,11 +367,11 @@ type (
 		StageStartedAt  *time.Time `json:"stageStartedAt,omitempty"`
 		EnvironmentID   string     `json:"environmentId"`
 		EnvironmentName string     `json:"environmentName"`
-		Status          string     `json:"status"`
+		Status          string     `json:"status" enum:"failed,pending,up_to_date,updating,updated,triggered,skipped_offline"`
 		FromVersion     string     `json:"fromVersion,omitempty"`
 		FromDigest      string     `json:"fromDigest,omitempty"`
 		ToVersion       string     `json:"toVersion,omitempty"`
-		Stage           string     `json:"stage,omitempty"`
+		Stage           string     `json:"stage,omitempty" enum:"checking,starting,pulling,upgrading,reconnecting,verifying"`
 		Error           string     `json:"error,omitempty"`
 		Logs            []string   `json:"logs,omitempty"`
 		Percent         int        `json:"percent"`
@@ -383,7 +383,7 @@ type (
 		Error                 *string            `json:"error,omitempty"`
 		CompletedAt           *time.Time         `json:"completedAt,omitempty"`
 		ID                    string             `json:"id"`
-		Status                string             `json:"status"`
+		Status                string             `json:"status" enum:"running,failed,completed,pending_restart"`
 		UserID                string             `json:"userId"`
 		Username              string             `json:"username"`
 		ManagerVersionAtStart string             `json:"managerVersionAtStart"`

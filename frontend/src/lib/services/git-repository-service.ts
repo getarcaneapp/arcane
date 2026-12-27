@@ -1,13 +1,13 @@
-import type { Paginated } from '#lib/types/base.js';
 import type {
+	GitBranchesResponse,
 	GitCredential,
 	GitCredentialInput,
-	GitBranchesResponse,
 	GitOpsBrowseResponse,
 	GitRepository,
-	GitRepositoryTestResponse
-} from '#lib/types/gitops.js';
-import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	GitRepositoryBody,
+	MessageResponse,
+	PaginatedGitRepository
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
@@ -31,17 +31,17 @@ class GitRepositoryService extends BaseAPIService {
 		return this.handleResponse(this.api.delete(`/gitops/credentials/${id}`));
 	}
 
-	async getRepositories(options?: SearchPaginationSortRequest): Promise<Paginated<GitRepository>> {
+	async getRepositories(options?: SearchPaginationSortRequest): Promise<PaginatedGitRepository> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<GitRepository>>('/gitops/repositories', { params });
+		const res = await this.api.get<PaginatedGitRepository>('/gitops/repositories', { params });
 		return res.data;
 	}
 
-	async createRepository(repository: GitRepositoryCreate): Promise<GitRepository> {
+	async createRepository(repository: GitRepositoryBody): Promise<GitRepository> {
 		return this.handleResponse(this.api.post(`/gitops/repositories`, repository));
 	}
 
-	async updateRepository(id: string, repository: GitRepositoryUpdate): Promise<GitRepository> {
+	async updateRepository(id: string, repository: GitRepositoryBody): Promise<GitRepository> {
 		return this.handleResponse(this.api.patch(`/gitops/repositories/${id}`, repository));
 	}
 
@@ -49,7 +49,7 @@ class GitRepositoryService extends BaseAPIService {
 		return this.handleResponse(this.api.delete(`/gitops/repositories/${id}`));
 	}
 
-	async testRepository(id: string, branch?: string): Promise<GitRepositoryTestResponse> {
+	async testRepository(id: string, branch?: string): Promise<MessageResponse> {
 		const params = branch ? { action: 'test', branch } : { action: 'test' };
 		return this.handleResponse(this.api.post(`/gitops/repositories/${id}`, {}, { params }));
 	}

@@ -15,8 +15,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { PodmanSecret, PodmanSecretCreateResponse } from '#lib/types/podman.js';
+	import type { EnvironmentRef, PodmanSecret, PodmanSecretCreateResponse } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';

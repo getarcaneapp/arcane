@@ -6,8 +6,8 @@ import {
 	systemVolumeBackupConfigQuery
 } from '#lib/query/backups.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import { GLOBAL_SCOPE } from '#lib/types/role.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import { userHasPermission } from '#lib/utils/auth.js';
 import { resolveInitialTableRequest } from '#lib/utils/tables.js';
 
