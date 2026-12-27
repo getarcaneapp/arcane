@@ -104,13 +104,14 @@ var (
 	// errPatchInterrupted fails a patch cut off mid-run; its record keeps the message so it never reruns.
 	errPatchInterrupted = errors.New("image patch was interrupted before its result was recorded; start a new patch")
 	// registryTransport traces platform-manifest lookups; ggcr adds its retry wrappers on top.
-	registryTransport = otelhttp.NewTransport(remote.DefaultTransport)
+	registryTransport = registry.GuardedTransport{Inner: otelhttp.NewTransport(remote.DefaultTransport)}
 )
 
 func NewService(p ServiceParams) *Service {
 	// Copa logs through the global logrus logger; route it into slog so its
 	// output follows Arcane's log format.
 	logging.InstallLogrusBridge()
+	registry.GuardDefaultTransport()
 
 	return &Service{
 		db:                   p.DB,
@@ -441,7 +442,7 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts p
 		if opts.clean {
 			return s.tag(ctx, record.OriginalImageID, output)
 		}
-		return copacetic.Patch(ctx, &copacetic.Options{
+		return copacetic.Patch(s.registryService.AllowPlainHTTPForImage(ctx, copaImageRef), &copacetic.Options{
 			Image:       copaImageRef,
 			Report:      reportPath,
 			PatchedTag:  output[strings.LastIndex(output, ":")+1:],
@@ -556,7 +557,7 @@ func (s *Service) platformPinnedRef(ctx context.Context, imageRef string, target
 			deadline, hasDeadline := ctx.Deadline()
 			budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
 			mirrorCtx, cancel := context.WithTimeout(ctx, budget/time.Duration(len(endpoints)-i))
-			mirrorDesc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx), remote.WithTransport(registryTransport))
+			mirrorDesc, getErr := remote.Get(mirrorRef, remote.WithContext(registry.AllowPlainHTTP(mirrorCtx, true)), remote.WithTransport(registryTransport))
 			cancel()
 			if getErr == nil {
 				desc = mirrorDesc
@@ -570,7 +571,7 @@ func (s *Service) platformPinnedRef(ctx context.Context, imageRef string, target
 		}
 	}
 	if desc == nil {
-		desc, err = remote.Get(ref, remote.WithContext(ctx), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
+		desc, err = remote.Get(ref, remote.WithContext(s.registryService.AllowPlainHTTPForImage(ctx, imageRef)), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
 		if err != nil {
 			return ""
 		}
