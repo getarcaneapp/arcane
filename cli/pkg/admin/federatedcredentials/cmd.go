@@ -2,6 +2,7 @@ package federatedcredentials
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -13,8 +14,18 @@ import (
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/cli/v3/pkg/admin/identity"
 	"getarcane.dev/types/v3"
 )
+
+var credentialResource = cmdutil.NamedResource[types.FederatedCredential]{
+	Singular: "federated credential",
+	Plural:   "federated credentials",
+	ListPath: clitypes.FederatedCredentials(),
+	GetPath:  clitypes.FederatedCredential,
+	ListCmd:  "arcane-cli admin federated list",
+	Identify: func(credential types.FederatedCredential) (string, string) { return credential.ID, credential.Name },
+}
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
@@ -32,9 +43,10 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
-		limit int
-		start int
-		all   bool
+		search cmdutil.SearchFlags
+		limit  int
+		start  int
+		all    bool
 	}
 	command := &cobra.Command{
 		Use:          "list",
@@ -51,6 +63,7 @@ func newListCmd() *cobra.Command {
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.FederatedCredential]{
 				Resource: "federated credentials",
 				Endpoint: clitypes.FederatedCredentials(),
+				Query:    opts.search.Query(),
 				Params:   cmdutil.ListParams{Resource: "federated-credentials", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
 				Headers:  []string{"ID", "NAME", "ISSUER", "SUBJECT", "ROLE", "ENABLED"},
 				Row: func(cred types.FederatedCredential) []string {
@@ -59,6 +72,7 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
+	opts.search.Register(command, "name, description, issuer or subject", "name", "issuerUrl", "enabled", "expiresAt", "lastUsedAt")
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of federated credentials to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
@@ -67,7 +81,7 @@ func newListCmd() *cobra.Command {
 
 func newGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "get <credential-id>",
+		Use:          "get <credential-id|name>",
 		Short:        "Get federated credential details",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -76,10 +90,14 @@ func newGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			credential, err := credentialResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.FederatedCredential]{
 				Method:         http.MethodGet,
-				Path:           clitypes.FederatedCredential(args[0]),
+				Path:           clitypes.FederatedCredential(credential.ID),
 				FailureMessage: "failed to get federated credential",
 				Render: func(data types.FederatedCredential) error {
 					printCredential(data)
@@ -109,11 +127,15 @@ func newCreateCmd() *cobra.Command {
 		Use:   "create",
 		Short: "Create a federated credential",
 		Example: `  arcane-cli admin federated create --name github-actions --issuer-url https://token.actions.githubusercontent.com \
-    --audience arcane --subject-match "repo:myorg/*" --match-type glob --role role_deployer`,
+    --audience arcane --subject-match "repo:myorg/*" --match-type glob --role Deployer`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			roleID, agentID, err := identity.ResolveScope(cmd, c, opts.roleID, opts.environment)
 			if err != nil {
 				return err
 			}
@@ -139,9 +161,9 @@ func newCreateCmd() *cobra.Command {
 					SubjectClaim:    opts.subjectClaim,
 					SubjectMatch:    opts.subjectMatch,
 					MatchType:       opts.matchType,
-					RoleID:          opts.roleID,
+					RoleID:          roleID,
 					Description:     kit.Ternary(cmd.Flags().Changed("description"), &opts.description, nil),
-					EnvironmentID:   kit.Ternary(cmd.Flags().Changed("agent") && opts.environment != "", new(opts.environment), nil),
+					EnvironmentID:   agentID,
 					TokenTTLSeconds: opts.tokenTTL,
 					ExpiresAt:       expiresAt,
 				},
@@ -162,8 +184,8 @@ func newCreateCmd() *cobra.Command {
 	command.Flags().StringVar(&opts.subjectMatch, "subject-match", "", "Exact subject or anchored glob pattern (required)")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.matchType, "match-type", "", types.FederatedMatchTypeExact, "Subject match strategy",
 		types.FederatedMatchTypeExact, types.FederatedMatchTypeGlob)
-	command.Flags().StringVar(&opts.roleID, "role", "", "Role ID to map exchanged tokens to (required)")
-	command.Flags().StringVar(&opts.environment, "agent", "", "Scope the role assignment to one agent (omit for global)")
+	command.Flags().StringVar(&opts.roleID, "role", "", "Role for exchanged tokens, by name or ID (required)")
+	command.Flags().StringVar(&opts.environment, "agent", "", "Scope the role to one agent, by name or ID (omit for all agents)")
 	command.Flags().IntVar(&opts.tokenTTL, "token-ttl", 900, "Issued token lifetime in seconds (60-3600)")
 	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Credential expiration (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	_ = command.MarkFlagRequired("name")
@@ -190,12 +212,20 @@ func newUpdateCmd() *cobra.Command {
 		enabled      bool
 	}
 	command := &cobra.Command{
-		Use:          "update <credential-id>",
+		Use:          "update <credential-id|name>",
 		Short:        "Update a federated credential",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			credential, err := credentialResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
+			roleID, agentID, err := identity.ResolveScope(cmd, c, opts.roleID, opts.environment)
 			if err != nil {
 				return err
 			}
@@ -223,8 +253,8 @@ func newUpdateCmd() *cobra.Command {
 				{changed: cmd.Flags().Changed("subject-claim"), key: "subjectClaim", value: opts.subjectClaim},
 				{changed: cmd.Flags().Changed("subject-match"), key: "subjectMatch", value: opts.subjectMatch},
 				{changed: cmd.Flags().Changed("match-type"), key: "matchType", value: opts.matchType},
-				{changed: cmd.Flags().Changed("role"), key: "roleId", value: opts.roleID},
-				{changed: cmd.Flags().Changed("agent"), key: "environmentId", value: kit.Ternary[any](opts.environment == "", nil, opts.environment)},
+				{changed: cmd.Flags().Changed("role"), key: "roleId", value: roleID},
+				{changed: cmd.Flags().Changed("agent"), key: "environmentId", value: agentID},
 				{changed: cmd.Flags().Changed("token-ttl"), key: "tokenTtlSeconds", value: opts.tokenTTL},
 				{changed: cmd.Flags().Changed("expires-at"), key: "expiresAt", value: expiresAt},
 			} {
@@ -233,9 +263,13 @@ func newUpdateCmd() *cobra.Command {
 				}
 			}
 
+			if len(body) == 0 {
+				return errors.New("nothing to change; pass at least one flag, for example --name")
+			}
+
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.FederatedCredential]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.FederatedCredential(args[0]),
+				Path:           clitypes.FederatedCredential(credential.ID),
 				FailureMessage: "failed to update federated credential",
 				Body:           body,
 				Render: func(data types.FederatedCredential) error {
@@ -255,8 +289,8 @@ func newUpdateCmd() *cobra.Command {
 	command.Flags().StringVar(&opts.subjectMatch, "subject-match", "", "New subject match pattern")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.matchType, "match-type", "", "", "New match strategy",
 		types.FederatedMatchTypeExact, types.FederatedMatchTypeGlob)
-	command.Flags().StringVar(&opts.roleID, "role", "", "New role ID")
-	command.Flags().StringVar(&opts.environment, "agent", "", "New agent scope")
+	command.Flags().StringVar(&opts.roleID, "role", "", "New role, by name or ID")
+	command.Flags().StringVar(&opts.environment, "agent", "", "New agent, by name or ID (empty for all agents)")
 	command.Flags().IntVar(&opts.tokenTTL, "token-ttl", 0, "New issued token lifetime in seconds (60-3600)")
 	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "New credential expiration (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	return command
@@ -267,7 +301,7 @@ func newDeleteCmd() *cobra.Command {
 		force bool
 	}
 	command := &cobra.Command{
-		Use:          "delete <credential-id>",
+		Use:          "delete <credential-id|name>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a federated credential",
 		Args:         cobra.ExactArgs(1),
@@ -277,12 +311,16 @@ func newDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			credential, err := credentialResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Delete federated credential %s and its service user?", args[0]),
-				Path:           clitypes.FederatedCredential(args[0]),
+				Prompt:         fmt.Sprintf("Delete federated credential %s and its service user? Pipelines that use it can no longer sign in.", credential.Name),
+				Path:           clitypes.FederatedCredential(credential.ID),
 				FailureMessage: "failed to delete federated credential",
-				SuccessMessage: fmt.Sprintf("Federated credential %s deleted", args[0]),
+				SuccessMessage: fmt.Sprintf("Federated credential %s deleted", credential.Name),
 			})
 		},
 	}
@@ -301,7 +339,7 @@ func printCredential(cred types.FederatedCredential) {
 	output.KeyValue("Subject match", cred.SubjectMatch)
 	output.KeyValue("Match type", cred.MatchType)
 	output.KeyValue("Role", cmp.Or(cred.RoleName, cred.RoleID))
-	scope := "global"
+	scope := "All agents"
 	if cred.EnvironmentID != nil {
 		scope = *cred.EnvironmentID
 		if cred.EnvironmentName != "" {

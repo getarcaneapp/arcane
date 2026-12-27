@@ -16,6 +16,14 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+var apiKeyResource = cmdutil.NamedResource[types.ApiKey]{
+	Singular: "API key",
+	Plural:   "API keys",
+	ListPath: clitypes.AuthMeApiKeys(),
+	ListCmd:  "arcane-cli auth api-keys list",
+	Identify: func(key types.ApiKey) (string, string) { return key.ID, key.Name },
+}
+
 func newAPIKeysCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "api-keys",
@@ -96,7 +104,7 @@ func newAPIKeysCreateCmd() *cobra.Command {
 				expiresAt = &parsed
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKeyCreatedDto]{
+			return cmdutil.SessionError(cmd, cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKeyCreatedDto]{
 				Method: http.MethodPost,
 				Path:   clitypes.AuthMeApiKeys(),
 				Body: types.ApiKey{
@@ -113,7 +121,7 @@ func newAPIKeysCreateCmd() *cobra.Command {
 					output.KeyValue("Key", data.Key)
 					return nil
 				},
-			})
+			}))
 		},
 	}
 	cmd.Flags().StringVar(&opts.description, "description", "", "Description of the API key")
@@ -126,7 +134,7 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 		force bool
 	}
 	cmd := &cobra.Command{
-		Use:          "delete <id>",
+		Use:          "delete <id|name>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete one of your API keys",
 		Args:         cobra.ExactArgs(1),
@@ -137,13 +145,17 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
+			key, err := apiKeyResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
+			return cmdutil.SessionError(cmd, cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
-				Path:           clitypes.AuthMeApiKey(args[0]),
+				Prompt:         fmt.Sprintf("Delete API key %s? Anything that uses it stops working.", key.Name),
+				Path:           clitypes.AuthMeApiKey(key.ID),
 				FailureMessage: "failed to delete API key",
-				SuccessMessage: fmt.Sprintf("API key %s deleted", args[0]),
-			})
+				SuccessMessage: fmt.Sprintf("API key %s deleted", key.Name),
+			}))
 		},
 	}
 	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
