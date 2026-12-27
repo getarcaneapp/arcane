@@ -827,9 +827,16 @@ func (s *JobService) AggregateJobSchedules(ctx context.Context) (types.JobSchedu
 
 func (s *JobService) ListRuns(ctx context.Context, environmentID, jobID string, page, limit int) (types.SchedulerRunList, error) {
 	if environmentID == "0" {
-		return s.runs.List(ctx, environmentID, jobID, page, limit)
+		result, err := s.runs.List(ctx, environmentID, jobID, page, limit)
+		if err == nil && result.Total == 0 {
+			err = s.requireJob(ctx, environmentID, jobID)
+		}
+		return result, err
 	}
 	merged, err := s.remote.Runs(ctx, environmentID, jobID)
+	if err == nil && len(merged) == 0 {
+		err = s.requireJob(ctx, environmentID, jobID)
+	}
 	if err != nil {
 		return types.SchedulerRunList{}, err
 	}
@@ -852,6 +859,28 @@ func (s *JobService) ListRuns(ctx context.Context, environmentID, jobID string, 
 		Page:  page,
 		Limit: limit,
 	}, nil
+}
+
+func (s *JobService) requireJob(ctx context.Context, environmentID, jobID string) error {
+	if _, registered := s.scheduler.GetJob(jobID); registered && environmentID == "0" {
+		return nil
+	}
+	catalog, err := func() (*types.JobListResponse, error) {
+		if environmentID != "0" {
+			return s.ListRemoteJobs(ctx, environmentID)
+		}
+		return s.ListJobs(ctx)
+	}()
+	if err != nil {
+		return err
+	}
+	listed := slices.ContainsFunc(catalog.Jobs, func(job types.JobStatus) bool {
+		return job.ID == jobID || slices.ContainsFunc(job.Children, func(child types.JobStatus) bool { return child.ID == jobID })
+	})
+	if listed || catalog.Offline {
+		return nil
+	}
+	return runs.ErrJobNotFound
 }
 
 func (s *JobService) GetRun(ctx context.Context, environmentID, jobID, runID string) (types.SchedulerRun, error) {

@@ -146,7 +146,6 @@ type (
 		fx.In
 
 		Ctx           context.Context
-		Lifecycle     fx.Lifecycle
 		LocalProject  *projectInternal.ProjectService
 		LocalTemplate *templateInternal.TemplateService
 		LocalSettings *settingsInternal.SettingsService
@@ -447,29 +446,7 @@ func provideFilesystemWatcherJob(p filesystemWatcherJobParams) (
 	*scheduler.FilesystemWatcherJob,
 	error,
 ) {
-	job, err := scheduler.NewFilesystemWatcherJob(p.Ctx, p.LocalProject, p.LocalTemplate, p.LocalSettings)
-	if err != nil {
-		return nil, err
-	}
-	var stop func(context.Context) error
-	p.Lifecycle.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			stop = concurrency.Supervise(p.Ctx, concurrency.SuperviseConfig{
-				Run:  job.Supervise,
-				Name: "filesystem watcher",
-			}).Stop
-			slog.InfoContext(p.Ctx, "Filesystem watcher job registered")
-			return nil
-		},
-		OnStop: func(stopCtx context.Context) error {
-			var stopWorkerErr error
-			if stop != nil {
-				stopWorkerErr = stop(stopCtx)
-			}
-			return errors.Join(stopWorkerErr, job.Stop(stopCtx))
-		},
-	})
-	return job, nil
+	return scheduler.NewFilesystemWatcherJob(p.Ctx, p.LocalProject, p.LocalTemplate, p.LocalSettings)
 }
 
 func provideImageUpdateService(lc fx.Lifecycle, p imageupdateInternal.ImageUpdateServiceParams, engine *flow.Engine) (*imageupdateInternal.ImageUpdateService, error) {

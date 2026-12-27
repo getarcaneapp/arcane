@@ -62,6 +62,9 @@ func (f *progressFeed) finish(message string) {
 	if !f.active {
 		return
 	}
+	if message == "" {
+		f.percent, f.toVersion = 100, f.fromVersion
+	}
 	f.broadcastLocked(types.UpgradeProgressEventDone, f.percent, message)
 	f.active = false
 	for ch := range f.subscribers {

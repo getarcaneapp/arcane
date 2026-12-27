@@ -8,12 +8,10 @@ import (
 )
 
 // Docker/Podman RFC3339 timestamp when timestamps=true
-var dockerTimestamp = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))(?:\s+|$)`)
+var dockerTimestamp = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))(?: |$)`)
 
 func stripStreamMetadata(line string, allowTimestamp bool) (rest string, sawStderr bool, timestamp string) {
 	for {
-		line = strings.TrimLeft(line, " \t")
-
 		if !sawStderr && strings.HasPrefix(line, "[STDERR] ") {
 			sawStderr = true
 			line = line[len("[STDERR] "):]
@@ -56,7 +54,7 @@ func NormalizeContainerLine(raw string) (level, msg, timestamp string) {
 	}
 	timestamp = cmp.Or(ts, timestamp)
 
-	return level, strings.TrimSpace(line), timestamp
+	return level, line, timestamp
 }
 
 func NormalizeProjectLine(raw string) (level, service, msg, timestamp string) {
@@ -80,5 +78,5 @@ func NormalizeProjectLine(raw string) (level, service, msg, timestamp string) {
 		level = "stderr"
 	}
 
-	return level, service, strings.TrimSpace(base), timestamp
+	return level, service, base, timestamp
 }
