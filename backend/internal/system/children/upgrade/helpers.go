@@ -235,10 +235,10 @@ func seedUpgradeResults(requested []string, manager UpgradeJobResult, remotes []
 		})
 	})
 	if len(unknown) > 0 {
-		return nil, common.Classify(common.ErrValidation, fmt.Errorf("unknown or disabled environments: %s", strings.Join(unknown, ", ")))
+		return nil, common.Classify(common.ErrValidation, fmt.Errorf("unknown or disabled agents: %s", strings.Join(unknown, ", ")))
 	}
 	if len(results) == 0 {
-		return nil, common.Classify(common.ErrValidation, errors.New("no environments to upgrade"))
+		return nil, common.Classify(common.ErrValidation, errors.New("no agents to upgrade"))
 	}
 	return results, nil
 }

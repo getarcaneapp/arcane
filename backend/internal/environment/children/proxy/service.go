@@ -86,7 +86,7 @@ func (s *Service) TargetByID(ctx context.Context, envID string) (*Target, error)
 		Where("id = ?", envID).
 		Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("failed to get environment: %w", common.Classify(common.ErrNotFound, errors.New("environment not found")))
+			return nil, fmt.Errorf("failed to get agent: %w", common.Classify(common.ErrNotFound, errors.New("agent not found")))
 		}
 		return nil, fmt.Errorf("failed to get environment: %w", err)
 	}

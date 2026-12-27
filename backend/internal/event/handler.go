@@ -114,7 +114,7 @@ func (h *EventHandler) GetEventStats(ctx context.Context, input *GetEventStatsIn
 
 func (h *EventHandler) GetEventsByEnvironment(ctx context.Context, input *GetEventsByEnvironmentInput) (*handlerutil.Page[types.Event], error) {
 	if input.EnvironmentID == "" {
-		return nil, huma.Error400BadRequest("Environment ID is required")
+		return nil, huma.Error400BadRequest("Agent ID is required")
 	}
 
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)

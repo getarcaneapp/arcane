@@ -80,7 +80,7 @@ var (
 	ErrProviderNameRequired   = common.Classify(common.ErrValidation, &types.FieldError{Field: "name", Err: errors.New("name is required")})
 	ErrDefinitionChangeDenied = common.Classify(common.ErrForbidden, fmt.Errorf("testing a saved provider with changed settings requires %s", authz.PermVariablesProvidersUpdate))
 	ErrUnsavedTestDenied      = common.Classify(common.ErrForbidden, fmt.Errorf("testing an unsaved provider requires %s", authz.PermVariablesProvidersCreate))
-	ErrContainerKindDenied    = common.Classify(common.ErrForbidden, fmt.Errorf("container providers require %s on the local environment", authz.PermContainersCreate))
+	ErrContainerKindDenied    = common.Classify(common.ErrForbidden, fmt.Errorf("container providers require %s on the local agent", authz.PermContainersCreate))
 	providerScope             = environmentInternal.ScopeTable[Provider]{
 		Table:       "provider_environments",
 		OwnerColumn: "provider_id",

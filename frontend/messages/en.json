@@ -3374,7 +3374,7 @@
   "account_new_password": "New password",
   "account_confirm_password": "Confirm new password",
   "account_preferences": "Preferences",
-  "account_preferences_desc": "Personal display preferences.",
+  "account_preferences_desc": "Theme, accent color, fonts, and other personal display preferences.",
   "account_theme": "Theme",
   "account_language_desc": "UI language for this account",
   "account_time_format_desc": "Time display format for this account",

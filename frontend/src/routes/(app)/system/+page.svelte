@@ -40,8 +40,6 @@
 		{ id: 'diagnostics', title: m.diagnostics(), urls: [resolve('/(app)/system/diagnostics')] }
 	]}
 	navOnlyDescriptions={{
-		[resolve('/(app)/system/branding')]: m.branding_description,
-		[resolve('/(app)/system/connectivity')]: m.connectivity_description,
 		[resolve('/(app)/system/roles')]: m.roles_subtitle,
 		[resolve('/(app)/system/groups')]: m.groups_subtitle,
 		[resolve('/(app)/system/diagnostics')]: m.diagnostics_description

@@ -236,15 +236,15 @@ func (s *Service) BindNodeAgent(ctx context.Context, parentEnvironmentID, nodeID
 		return nil, err
 	}
 	if localEnvironment.Hidden {
-		return nil, errors.New("only visible environments can be attached")
+		return nil, errors.New("only visible agents can be attached")
 	}
 
 	runtime := s.resolveSwarmNodeAgentRuntime(ctx, localEnvironment)
 	if runtime.identity == nil || !runtime.identity.SwarmActive {
-		return nil, errors.New("environment did not report an active swarm identity")
+		return nil, errors.New("agent did not report an active swarm identity")
 	}
 	if strings.TrimSpace(runtime.identity.SwarmNodeID) != strings.TrimSpace(nodeID) {
-		return nil, fmt.Errorf("environment reports swarm node %s instead of %s", runtime.identity.SwarmNodeID, nodeID)
+		return nil, fmt.Errorf("agent reports swarm node %s instead of %s", runtime.identity.SwarmNodeID, nodeID)
 	}
 
 	bound, err := s.environmentService.BindSwarmNodeEnvironment(ctx, parentEnvironmentID, nodeID, request.EnvironmentID, request.Rebind)
@@ -308,7 +308,7 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 	case node.Agent.State == types.NodeAgentStateAmbiguous, len(node.Agent.Candidates) > 0:
 		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node is already covered by an unbound Arcane agent; reconcile node agents to bind it"))
 	case nodeEnvironments > 0:
-		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node already has an Arcane environment; enroll it with that environment's enrollment token"))
+		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node already has an Arcane agent; enroll it with that agent's enrollment token"))
 	}
 
 	env, err := s.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
@@ -611,7 +611,7 @@ func (s *Service) RemoteAction[T any, R types.SwarmInitRequest | types.SwarmJoin
 		return nil, response.Data, err
 	}
 	if !env.Enabled || env.Hidden {
-		return nil, response.Data, common.Classify(common.ErrBadRequest, errors.New("target environment is unavailable"))
+		return nil, response.Data, common.Classify(common.ErrBadRequest, errors.New("target agent is unavailable"))
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -652,14 +652,14 @@ func (s *Service) joinEnvironment(
 		return failed(err.Error())
 	}
 	if localEnvironment.Hidden || !localEnvironment.Enabled {
-		return failed("target environment is unavailable")
+		return failed("target agent is unavailable")
 	}
 
 	runtime := s.resolveSwarmNodeAgentRuntime(ctx, localEnvironment)
 	if runtime.identity != nil && runtime.identity.SwarmActive {
 		nodeID := strings.TrimSpace(runtime.identity.SwarmNodeID)
 		if _, member := memberNodeIDs[nodeID]; !member {
-			return failed("environment is active in another swarm cluster")
+			return failed("agent is active in another swarm cluster")
 		}
 		if _, bindErr := s.environmentService.BindSwarmNodeEnvironment(ctx, managerEnvironmentID, nodeID, target.EnvironmentID, true); bindErr != nil {
 			return failed(bindErr.Error())

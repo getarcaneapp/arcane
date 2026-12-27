@@ -49,12 +49,12 @@ func marshalRemoteRequestBody(requestBody any) ([]byte, error) {
 
 func TranslateRemoteProxyError(err error) error {
 	if transportErr, ok := errors.AsType[*agent.TransportError](err); ok {
-		return huma.Error502BadGateway("failed to proxy request to environment: " + transportErr.Error())
+		return huma.Error502BadGateway("failed to proxy request to agent: " + transportErr.Error())
 	}
 
 	if statusErr, ok := errors.AsType[*agent.StatusError](err); ok {
 		if statusErr.StatusCode == http.StatusUnauthorized {
-			return huma.Error502BadGateway("Remote environment rejected the manager's credentials")
+			return huma.Error502BadGateway("The agent rejected the manager's credentials")
 		}
 		var problem ProblemError
 		if json.Unmarshal(statusErr.Body, &problem) == nil && problem.ErrorModel != nil && problem.Detail != "" {
@@ -69,12 +69,12 @@ func TranslateRemoteProxyError(err error) error {
 				Details: problem.Details,
 			}
 		}
-		return huma.NewError(statusErr.StatusCode, "environment returned error: "+string(statusErr.Body), nil)
+		return huma.NewError(statusErr.StatusCode, "agent returned error: "+string(statusErr.Body), nil)
 	}
 
 	if decodeErr, ok := errors.AsType[*agent.DecodeError](err); ok {
-		return huma.Error500InternalServerError("failed to decode environment response: " + decodeErr.Error())
+		return huma.Error500InternalServerError("failed to decode agent response: " + decodeErr.Error())
 	}
 
-	return huma.NewError(common.ToAPIError(err).HTTPStatus(), "failed to proxy request to environment: "+err.Error())
+	return huma.NewError(common.ToAPIError(err).HTTPStatus(), "failed to proxy request to agent: "+err.Error())
 }

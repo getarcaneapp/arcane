@@ -607,7 +607,7 @@ func TestEnvironmentService_SyncRegistriesToRemoteEnvironments_ReportsFailuresBu
 
 	err := svc.SyncToRemoteEnvironments(ctx, "registries", svc.SyncRegistriesToEnvironment)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "failed to sync registries to 1 remote environment")
+	require.Contains(t, err.Error(), "failed to sync registries to 1 remote agent")
 	require.EqualValues(t, 1, successCalls.Load())
 }
 

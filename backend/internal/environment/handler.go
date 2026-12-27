@@ -193,7 +193,7 @@ func (h *EnvironmentHandler) ListEnvironments(ctx context.Context, input *ListEn
 
 	page, err := h.environmentService.ListAccessibleEnvironments(ctx, ps, params)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to fetch environments")
+		return nil, huma.Error500InternalServerError("Failed to fetch agents")
 	}
 
 	return &handlerutil.Page[types.Environment]{Body: page}, nil
@@ -397,7 +397,7 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 
 	submitted, err := input.SubmittedFields()
 	if err != nil {
-		return nil, huma.Error400BadRequest("Invalid environment body")
+		return nil, huma.Error400BadRequest("Invalid agent body")
 	}
 
 	created, err := h.environmentService.CreateEnvironment(ctx, &Environment{
@@ -422,7 +422,7 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvironmentInput) (*handlerutil.Out[types.Environment], error) {
 	env, err := h.environmentService.GetEnvironmentByID(ctx, input.ID)
 	if err != nil {
-		return nil, huma.Error404NotFound("Environment not found")
+		return nil, huma.Error404NotFound("Agent not found")
 	}
 
 	out := h.environmentService.ApplyRuntimeState(env.toDTO())
@@ -456,7 +456,7 @@ func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvir
 func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *UpdateEnvironmentInput) (*handlerutil.Out[types.Environment], error) {
 	submitted, err := input.SubmittedFields()
 	if err != nil {
-		return nil, huma.Error400BadRequest("Invalid environment update body")
+		return nil, huma.Error400BadRequest("Invalid agent update body")
 	}
 	remote := input.ID != LocalEnvironmentID
 	writable := map[string]bool{
@@ -476,7 +476,7 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 	if updateErr != nil {
 		apiErr := common.ToAPIError(updateErr)
 		if apiErr.HTTPStatus() == http.StatusInternalServerError {
-			return nil, huma.Error500InternalServerError("Failed to update environment")
+			return nil, huma.Error500InternalServerError("Failed to update agent")
 		}
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
@@ -509,16 +509,16 @@ func currentUserRefs(ctx context.Context) (userID, username *string) {
 
 func (h *EnvironmentHandler) DeleteEnvironment(ctx context.Context, input *DeleteEnvironmentInput) (*handlerutil.Out[types.MessageResponse], error) {
 	if input.ID == LocalEnvironmentID {
-		return nil, huma.Error400BadRequest("Cannot delete local environment")
+		return nil, huma.Error400BadRequest("Cannot delete local agent")
 	}
 
 	userID, username := currentUserRefs(ctx)
 	if err := h.environmentService.DeleteEnvironment(ctx, input.ID, userID, username); err != nil {
 		apiErr := common.ToAPIError(err)
-		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete environment: "+apiErr.Message)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete agent: "+apiErr.Message)
 	}
 
-	return handlerutil.MessageOutput("Environment deleted successfully", ""), nil
+	return handlerutil.MessageOutput("Agent deleted successfully", ""), nil
 }
 
 func (h *EnvironmentHandler) TestConnection(ctx context.Context, input *TestConnectionInput) (*handlerutil.Out[types.EnvironmentTest], error) {
@@ -564,7 +564,7 @@ func (h *EnvironmentHandler) SyncEnvironment(ctx context.Context, input *SyncEnv
 		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
 	}
 
-	return handlerutil.MessageOutput("Environment synced successfully", activityID), nil
+	return handlerutil.MessageOutput("Agent synced successfully", activityID), nil
 }
 
 func (h *EnvironmentHandler) triggerEnvironmentResourceSync(ctx context.Context, environmentID, environmentName, reason string) {
@@ -595,17 +595,17 @@ func (h *EnvironmentHandler) PairEnvironment(ctx context.Context, input *PairEnv
 	}
 
 	if envID == nil {
-		return nil, huma.Error400BadRequest("API key is not linked to an environment")
+		return nil, huma.Error400BadRequest("API key is not linked to an agent")
 	}
 
 	env, err := h.environmentService.GetEnvironmentByID(ctx, *envID)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to get environment", "environmentId", *envID, "error", err.Error())
-		return nil, huma.Error404NotFound("Environment not found")
+		return nil, huma.Error404NotFound("Agent not found")
 	}
 
 	if env.Status != string(EnvironmentStatusPending) {
-		return nil, huma.Error400BadRequest("Environment is not in pending status")
+		return nil, huma.Error400BadRequest("Agent is not in pending status")
 	}
 
 	updates := map[string]any{
@@ -620,7 +620,7 @@ func (h *EnvironmentHandler) PairEnvironment(ctx context.Context, input *PairEnv
 	slog.InfoContext(ctx, "Environment pairing completed", "environmentId", *envID, "environmentName", env.Name)
 	h.triggerEnvironmentResourceSync(ctx, *envID, env.Name, "environment pairing")
 
-	return handlerutil.MessageOutput("Environment pairing completed successfully", ""), nil
+	return handlerutil.MessageOutput("Agent pairing completed successfully", ""), nil
 }
 
 func (h *EnvironmentHandler) CreateDeploymentSnippets(ctx context.Context, input *CreateDeploymentSnippetsInput) (*handlerutil.Out[types.DeploymentSnippet], error) {
@@ -727,14 +727,14 @@ func (h *EnvironmentHandler) GetEnvironmentVersion(ctx context.Context, input *G
 			return types.VersionInfo{}
 		})
 		if err != nil {
-			return nil, huma.Error500InternalServerError("Failed to get environment versions: " + err.Error())
+			return nil, huma.Error500InternalServerError("Failed to get agent versions: " + err.Error())
 		}
 		return &handlerutil.Out[types.VersionInfo]{Body: body}, nil
 	}
 
 	env, err := h.environmentService.GetEnvironmentByID(ctx, input.ID)
 	if err != nil {
-		return nil, huma.Error404NotFound("Environment not found")
+		return nil, huma.Error404NotFound("Agent not found")
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -849,10 +849,10 @@ func (h *EnvironmentHandler) DownloadEnvironmentMTLSFile(ctx context.Context, in
 func (h *EnvironmentHandler) loadEnvironmentMTLSFiles(ctx context.Context, environmentID string) (*Environment, []types.DeploymentSnippetFile, error) {
 	env, err := h.environmentService.GetEnvironmentByID(ctx, environmentID)
 	if err != nil {
-		return nil, nil, huma.Error404NotFound("Environment not found")
+		return nil, nil, huma.Error404NotFound("Agent not found")
 	}
 	if env.ID == LocalEnvironmentID {
-		return nil, nil, huma.Error400BadRequest("Environment is not an agent")
+		return nil, nil, huma.Error400BadRequest("The local agent has no mTLS assets")
 	}
 	snippets, err := h.environmentService.GenerateAgentDeploymentSnippets(ctx, AgentDeploymentSnippetsParams{
 		EnvironmentID: env.ID,
@@ -861,11 +861,11 @@ func (h *EnvironmentHandler) loadEnvironmentMTLSFiles(ctx context.Context, envir
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to generate environment mTLS assets", "environmentId", environmentID, "error", err.Error())
-		return nil, nil, huma.Error500InternalServerError("Failed to generate environment mTLS assets")
+		return nil, nil, huma.Error500InternalServerError("Failed to generate agent mTLS assets")
 	}
 
 	if snippets.MTLS == nil || len(snippets.MTLS.Files) == 0 {
-		return nil, nil, huma.Error404NotFound("mTLS assets are not available for this environment")
+		return nil, nil, huma.Error404NotFound("mTLS assets are not available for this agent")
 	}
 
 	return env, snippets.MTLS.Files, nil

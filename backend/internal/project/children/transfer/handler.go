@@ -94,7 +94,7 @@ func (h *Handler) CreateResource(ctx context.Context, input *ResourceInput) (*ha
 	return &handlerutil.Out[types.MessageResponse]{
 		Body: types.ApiResponse[types.MessageResponse]{
 			Success: true,
-			Data:    types.MessageResponse{Message: fmt.Sprintf("Created %s %s on the target environment", input.Body.Kind, input.Body.Name)},
+			Data:    types.MessageResponse{Message: fmt.Sprintf("Created %s %s on the target agent", input.Body.Kind, input.Body.Name)},
 		},
 	}, nil
 }

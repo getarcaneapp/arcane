@@ -110,7 +110,7 @@ func NormalizeScope(ctx context.Context, db *database.DB, scope Scope) ([]string
 		return nil, common.Classify(
 			common.ErrGlobalVariableScopeRequired,
 			errors.New(
-				"at least one environment is required when a variable is not scoped to all environments",
+				"at least one agent is required when a variable is not scoped to all agents",
 			),
 		)
 	}
@@ -122,7 +122,7 @@ func NormalizeScope(ctx context.Context, db *database.DB, scope Scope) ([]string
 	if count != int64(len(unique)) {
 		return nil, common.Classify(
 			common.ErrGlobalVariableUnknownEnvironment,
-			errors.New("failed to update global variables: one or more environments do not exist"),
+			errors.New("failed to update global variables: one or more agents do not exist"),
 		)
 	}
 	return unique, nil

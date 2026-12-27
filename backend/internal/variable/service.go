@@ -489,7 +489,7 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 				}
 				return types.SchedulerOutcome{
 					Status:  status,
-					Message: cmp.Or(refreshError, fmt.Sprintf("Secret providers refreshed: %d environments synced, %d failed", len(targets)-len(failed), len(failed))),
+					Message: cmp.Or(refreshError, fmt.Sprintf("Secret providers refreshed: %d agents synced, %d failed", len(targets)-len(failed), len(failed))),
 					Targets: failed,
 				}, nil
 			}), workflow.WithInputFrom("refresh", "environments")),
@@ -588,7 +588,7 @@ func (s *VariableService) SyncAll(ctx context.Context) []types.EnvironmentSyncSt
 		s.ForgetSyncState(target)
 	}
 	s.syncEnvironments(ctx, targets, s.batchLoader())
-	return s.SyncStatuses()
+	return s.SyncStatuses(ctx)
 }
 
 func (s *VariableService) SyncAllBackground(ctx context.Context) []types.EnvironmentSyncStatus {
@@ -607,7 +607,7 @@ func (s *VariableService) SyncAllBackground(ctx context.Context) []types.Environ
 	bgCtx := context.WithoutCancel(ctx)
 	go s.syncEnvironments(bgCtx, remotes, load)
 
-	return s.SyncStatuses()
+	return s.SyncStatuses(ctx)
 }
 
 func (s *VariableService) syncEnvironments(ctx context.Context, targets []string, load variableLoader) {
@@ -636,13 +636,28 @@ func (s *VariableService) deliver(ctx context.Context, target string, load varia
 	return s.syncEnvironment(ctx, target, load)
 }
 
-func (s *VariableService) SyncStatuses() []types.EnvironmentSyncStatus {
+func (s *VariableService) SyncStatuses(ctx context.Context) []types.EnvironmentSyncStatus {
+	var environments []environmentInternal.Environment
+	if err := s.db.WithContext(ctx).Select("id", "name").Find(&environments).Error; err != nil {
+		slog.WarnContext(ctx, "Failed to load agent names for the variable sync status", "error", err)
+	}
+	names := make(map[string]string, len(environments))
+	for _, environment := range environments {
+		names[environment.ID] = environment.Name
+	}
+
 	s.statusMu.RLock()
 	defer s.statusMu.RUnlock()
 
 	statuses := make([]types.EnvironmentSyncStatus, 0, len(s.syncStatus))
-	for _, status := range s.syncStatus {
-		statuses = append(statuses, status)
+	for id, status := range s.syncStatus {
+		statuses = append(statuses, types.EnvironmentSyncStatus{
+			EnvironmentID:   id,
+			EnvironmentName: environmentInternal.DisplayName(id, names[id]),
+			Status:          status.Status,
+			Error:           status.Error,
+			LastSyncedAt:    status.LastSyncedAt,
+		})
 	}
 	slices.SortFunc(statuses, func(a, b types.EnvironmentSyncStatus) int {
 		return strings.Compare(a.EnvironmentID, b.EnvironmentID)
@@ -937,7 +952,7 @@ func (s *VariableService) validateScopeConflict(tx *gorm.DB, key, excludeID stri
 			return common.Classify(
 				common.ErrGlobalVariableConflict,
 				fmt.Errorf(
-					"a variable named %q already exists for an overlapping environment scope",
+					"a variable named %q already exists for an overlapping agent scope",
 					key,
 				),
 			)
@@ -948,7 +963,7 @@ func (s *VariableService) validateScopeConflict(tx *gorm.DB, key, excludeID stri
 				return common.Classify(
 					common.ErrGlobalVariableConflict,
 					fmt.Errorf(
-						"a variable named %q already exists for an overlapping environment scope",
+						"a variable named %q already exists for an overlapping agent scope",
 						key,
 					),
 				)

@@ -396,12 +396,17 @@ func (s *SettingsService) UpdateSettingValues(ctx context.Context, updates []typ
 }
 
 func (s *SettingsService) ValidateScope(scope SettingScope, updates types.SettingsUpdate) error {
+	names := map[SettingScope]string{
+		SettingScopeManager:        "manager",
+		SettingScopeAuthentication: "authentication",
+		SettingScopeEnvironment:    "agent",
+	}
 	_, byKey := settingsFields()
 	for _, key := range slices.Sorted(maps.Keys(updates)) {
 		if field, ok := byKey[key]; ok && !field.isInternal && field.scope != scope {
 			return common.Classify(common.ErrValidation, &types.FieldError{
 				Field: key,
-				Err:   fmt.Errorf("%s is a %s setting and cannot be updated through %s settings", key, field.scope, scope),
+				Err:   fmt.Errorf("%s belongs to the %s settings and cannot be updated through the %s settings", key, names[field.scope], names[scope]),
 			})
 		}
 	}

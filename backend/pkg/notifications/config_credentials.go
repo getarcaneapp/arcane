@@ -10,6 +10,7 @@ import (
 
 	"kit.getarcane.app/sys/crypto"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 )
 
@@ -58,7 +59,7 @@ func PrepareSlackConfig(config database.JSON, providerName string) (SlackConfig,
 		return SlackConfig{}, err
 	}
 	if slackConfig.Token == "" {
-		return SlackConfig{}, errors.New("slack token not configured")
+		return SlackConfig{}, common.Classify(common.ErrValidation, errors.New("slack token not configured"))
 	}
 	if decryptStringCredentialErr := DecryptStringCredential(&slackConfig.Token); decryptStringCredentialErr != nil {
 		return SlackConfig{}, decryptStringCredentialErr

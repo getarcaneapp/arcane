@@ -280,7 +280,7 @@ func TestSyncEnvironment_LocalKeepsSecretsInMemory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hunter2", injectionVars["DB_PASSWORD"])
 
-	statuses := service.SyncStatuses()
+	statuses := service.SyncStatuses(ctx)
 	require.Len(t, statuses, 1)
 	require.Equal(t, "synced", statuses[0].Status)
 }

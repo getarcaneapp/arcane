@@ -234,7 +234,7 @@ func (s *EnrollmentService) EnrollMTLS(ctx context.Context, p EnrollMTLSParams) 
 			Type:          eventInternal.EventTypeEnvironmentMTLSCertIssued,
 			Severity:      kit.Ternary(enrollment.Reenrolled, eventInternal.EventSeverityWarning, eventInternal.EventSeverityInfo),
 			Title:         "Agent mTLS certificate issued",
-			Description:   fmt.Sprintf("Arcane issued an agent mTLS client certificate for environment '%s'", envName),
+			Description:   fmt.Sprintf("Arcane issued an mTLS client certificate for agent '%s'", envName),
 			ResourceType:  new("environment"),
 			ResourceID:    &envID,
 			ResourceName:  &envName,
