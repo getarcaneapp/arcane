@@ -326,6 +326,14 @@ func ProjectsCounts(envID string) string {
 	return pathf("/api/agents/%s/projects/counts", envID)
 }
 
+func ProjectsDirectories(envID string) string {
+	return pathf("/api/agents/%s/projects/directories", envID) + "?view=projects"
+}
+
+func ProjectsReferences(envID string) string {
+	return pathf("/api/agents/%s/projects/references", envID)
+}
+
 func ProjectsTags(envID string) string { return pathf("/api/agents/%s/projects/tags", envID) }
 
 func ProjectTags(envID, projectID string) string {
@@ -352,6 +360,22 @@ func ProjectLogsStream(envID, projectID string) string {
 	return pathf("/api/agents/%s/ws/projects/%s/logs", envID, projectID)
 }
 
+func ProjectCompose(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/compose", envID, projectID)
+}
+
+func ProjectUpdates(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/updates", envID, projectID)
+}
+
+func ProjectRevisions(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/revisions", envID, projectID)
+}
+
+func ProjectRevision(envID, projectID, revisionID string) string {
+	return pathf("/api/agents/%s/projects/%s/revisions/%s", envID, projectID, revisionID)
+}
+
 func ProjectBuild(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/build", envID, projectID)
 }
@@ -366,6 +390,34 @@ func ProjectTransfer(envID, projectID string) string {
 
 func ProjectTransferPreflight(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/transfer/preflight", envID, projectID)
+}
+
+func ProjectTransferResources(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/transfer/resources", envID, projectID)
+}
+
+func ProjectBackupOptions(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/backup-options", envID, projectID)
+}
+
+func ProjectBackups(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups", envID, projectID)
+}
+
+func ProjectBackupPolicies(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/policies", envID, projectID)
+}
+
+func ProjectBackup(envID, projectID, backupID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/%s", envID, projectID, backupID)
+}
+
+func ProjectBackupRestore(envID, projectID, backupID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/%s/restore", envID, projectID, backupID)
+}
+
+func ProjectBackupRestoreAsNew(envID, projectID, backupID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/%s/restore-as-new", envID, projectID, backupID)
 }
 
 func ProjectExport(envID, projectID string) string {
@@ -577,6 +629,14 @@ func BackupsRecoveryKeyGenerate() string { return "/api/backups/recovery/key?act
 func BackupsRecoveryKeyVerify() string { return "/api/backups/recovery/key/verify" }
 
 func BackupsDiscover() string { return "/api/backups/discover" }
+
+func BackupsProjectsConfig() string { return "/api/backups/projects/config" }
+
+func BackupsProjectsOptions() string { return "/api/backups/projects/options" }
+
+func BackupsProjectsDiscover() string { return "/api/backups/projects/discover" }
+
+func BackupsProjectsRun() string { return "/api/backups/projects/run" }
 
 func BackupUpload(envID, id string) string {
 	return pathf("/api/agents/%s/backups/%s/upload", envID, id)

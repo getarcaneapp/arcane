@@ -75,6 +75,7 @@ Backups are stored in the local repository, a saved S3 destination, or both; pol
 	cmd.AddCommand(newPoliciesCmd())
 	cmd.AddCommand(newRecoveryKeyCmd())
 	cmd.AddCommand(newS3Cmd())
+	cmd.AddCommand(newProjectsCmd())
 	return cmd
 }
 
