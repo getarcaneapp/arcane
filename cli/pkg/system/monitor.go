@@ -305,6 +305,5 @@ func printUpgradeEvent(cmd *cobra.Command, event types.UpgradeProgressEvent, sho
 	if event.Replay && event.Percent == 0 {
 		percent = "    "
 	}
-	_, err := fmt.Fprintf(output.Stdout(), "%s  %s\n", percent, message)
-	return err
+	return output.PrintText(percent + "  " + message + "\n")
 }

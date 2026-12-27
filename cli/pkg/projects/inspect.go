@@ -61,8 +61,7 @@ func newComposeCmd() *cobra.Command {
 					if content == nil {
 						return fmt.Errorf("project %s has no %s", project.Name, name)
 					}
-					_, writeErr := fmt.Fprint(output.Stdout(), *content)
-					return writeErr
+					return output.PrintText(*content)
 				},
 			})
 		},

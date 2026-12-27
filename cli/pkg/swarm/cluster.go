@@ -94,12 +94,12 @@ func newStatusCmd() *cobra.Command {
 					agent.Data.ClusterID[:min(len(agent.Data.ClusterID), 12)],
 				})
 			}
-			agents, err := app.Environments(cmd.Context())
+			agents, err := app.Agents(cmd.Context())
 			if err != nil {
 				return err
 			}
 			for _, agent := range agents {
-				if agent.Status == "pending" {
+				if agent.Enabled && agent.Status == "pending" {
 					rows = append(rows, []string{agent.Name, "never connected", "", ""})
 				}
 			}

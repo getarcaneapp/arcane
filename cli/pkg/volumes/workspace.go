@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -140,8 +139,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 					if data.Content == "" && data.ReadOnlyReason != "" {
 						return fmt.Errorf("file %s has no printable content (%s); use `arcane-cli volumes workspace download` instead", args[1], data.ReadOnlyReason)
 					}
-					_, _ = fmt.Fprint(output.Stdout(), data.Content)
-					return nil
+					return output.PrintText(data.Content)
 				},
 			})
 		},
@@ -158,10 +156,9 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 		Args:         cobra.RangeArgs(2, 3),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 3 && args[2] == "-" {
-				if err := checkStdoutTarget(cmd); err != nil {
-					return err
-				}
+			outputFile, defaultName := strings.Join(args[2:], ""), path.Base(args[1])
+			if err := cmdutil.CheckOutputFile(cmd, outputFile, defaultName); err != nil {
+				return err
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -174,73 +171,17 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 				return err
 			}
 
-			// Downloading large files can take a long time
-			c.SetTimeout(30 * time.Minute)
-
-			downloadPath := cmdutil.AppendQuery(
-				clitypes.VolumeWorkspaceFileDownload(c.EnvID(), resolved.Name),
-				url.Values{"relativePath": []string{args[1]}},
-			)
-			resp, err := c.Request(cmd.Context(), http.MethodGet, downloadPath, nil)
-			if err != nil {
-				return fmt.Errorf("failed to download workspace file: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if ensureSuccessStatusErr := cmdutil.EnsureSuccessStatus(resp); ensureSuccessStatusErr != nil {
-				return fmt.Errorf("failed to download workspace file: %w", ensureSuccessStatusErr)
-			}
-
-			outputFile := ""
-			if len(args) == 3 {
-				outputFile = args[2]
-			}
-			if outputFile == "-" {
-				if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
-					return fmt.Errorf("failed to download workspace file: %w", copyErr)
-				}
-				return nil
-			}
-			if outputFile == "" {
-				outputFile = path.Base(args[1])
-				if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil {
-					outputFile = cmp.Or(params["filename"], outputFile)
-				}
-			}
-
-			outputPath, openErr := filepath.Abs(outputFile)
-			if openErr != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
-			}
-			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-				Mode:     0o600,
-				Write:    true,
-				Create:   true,
-				Truncate: true,
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
+				Path: cmdutil.AppendQuery(
+					clitypes.VolumeWorkspaceFileDownload(c.EnvID(), resolved.Name),
+					url.Values{"relativePath": []string{args[1]}},
+				),
+				OutputFile:     outputFile,
+				DefaultName:    defaultName,
+				FailureMessage: "failed to download workspace file",
+				Label:          "Downloading workspace file",
+				Timeout:        30 * time.Minute,
 			})
-			if openErr != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
-			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-				Total:        resp.ContentLength,
-				Label:        "Downloading workspace file",
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-			})
-			if copyErr != nil {
-				_ = file.Close()
-				return fmt.Errorf("failed to write file %s: %w", outputFile, copyErr)
-			}
-			if closeErr := file.Close(); closeErr != nil {
-				return fmt.Errorf("failed to write file %s: %w", outputFile, closeErr)
-			}
-
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{outputFile, written})
-			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-			return nil
 		},
 	}
 }

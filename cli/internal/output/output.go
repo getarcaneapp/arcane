@@ -65,28 +65,28 @@ func setTheme(dark bool) {
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Success(format string, a ...any) {
-	msg := stripControl(fmt.Sprintf(format, a...))
+	msg := StripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(humanWriter(), "\n  %s\n", renderFor(humanWriter(), successStyle, ("✓ "+msg)))
 }
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Warning(format string, a ...any) {
-	msg := stripControl(fmt.Sprintf(format, a...))
+	msg := StripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(Stderr(), "\n  %s\n", renderFor(Stderr(), warnStyle, msg))
 }
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Info(format string, a ...any) {
-	msg := stripControl(fmt.Sprintf(format, a...))
+	msg := StripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(humanWriter(), "\n  %s\n", renderFor(humanWriter(), infoStyle, msg))
 }
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Header(format string, a ...any) {
-	msg := stripControl(fmt.Sprintf(format, a...))
+	msg := StripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(humanWriter(), "\n  %s\n", renderFor(humanWriter(), headerStyle, msg))
 }
@@ -111,7 +111,7 @@ func Time(value time.Time) string {
 	return value.Local().Format("2006-01-02 15:04:05")
 }
 
-func stripControl(text string) string {
+func StripControl(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1
@@ -133,7 +133,7 @@ func displayText(label string, value any) string {
 	case *string:
 		return displayText(label, kit.FromPtr(v))
 	case []string:
-		return stripControl(strings.Join(v, ", "))
+		return StripControl(strings.Join(v, ", "))
 	case string:
 		switch strings.ToUpper(label) {
 		case "CREATED", "UPDATED", "MODIFIED", "REPLACED", "STARTED", "COMPLETED", "COMPLETED AT", "CHECKED", "JOINED", "BUILD TIME", "LAST LOGIN", "LAST RUN":
@@ -141,9 +141,9 @@ func displayText(label string, value any) string {
 				return Time(parsed)
 			}
 		}
-		return stripControl(v)
+		return StripControl(v)
 	default:
-		return stripControl(fmt.Sprint(v))
+		return StripControl(fmt.Sprint(v))
 	}
 }
 

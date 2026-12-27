@@ -629,14 +629,16 @@ func newPageCmd() *cobra.Command {
 				FailureMessage: "failed to get the page of plugin " + args[0],
 				Render: func(data string) error {
 					if opts.output == "" || opts.output == "-" {
-						return output.Line(data)
+						return output.PrintText(data + "\n")
 					}
-					path, writeErr := cmdutil.WriteOutputFile(cmd.Context(), opts.output, []byte(data), false)
-					if writeErr != nil {
-						return writeErr
+					saved, saveErr := cmdutil.SaveBody(cmd, cmdutil.SaveSpec{
+						OutputFile:   opts.output,
+						AbsolutePath: true,
+					}, strings.NewReader(data), int64(len(data)))
+					if saveErr != nil {
+						return saveErr
 					}
-					output.Success("Page saved to %s", path)
-					return nil
+					return cmdutil.PrintSaved(cmd, saved)
 				},
 			})
 		},

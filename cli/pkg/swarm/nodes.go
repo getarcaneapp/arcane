@@ -375,9 +375,9 @@ func newNodeAgentDeployCmd() *cobra.Command {
 				Render: func(snippet types.DeploymentSnippet) error {
 					output.Success("Agent registered for node %s. Run one of these on that node:", node.Hostname)
 					output.Header("Docker")
-					_, dockerErr := fmt.Fprintln(output.Stdout(), strings.TrimSpace(snippet.DockerRun))
+					dockerErr := output.PrintText(strings.TrimSpace(snippet.DockerRun) + "\n")
 					output.Header("Docker Compose")
-					_, composeErr := fmt.Fprintln(output.Stdout(), strings.TrimSpace(snippet.DockerCompose))
+					composeErr := output.PrintText(strings.TrimSpace(snippet.DockerCompose) + "\n")
 					output.Info("The enrollment token in these commands is shown only once.")
 					return errors.Join(dockerErr, composeErr)
 				},

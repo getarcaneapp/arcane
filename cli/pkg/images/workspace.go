@@ -18,7 +18,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -137,12 +136,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 					if data.Content == "" && data.ReadOnlyReason != "" {
 						return fmt.Errorf("%s cannot be printed (%s); use `arcane-cli images builds workspace download`", args[0], strings.ReplaceAll(data.ReadOnlyReason, "_", " "))
 					}
-					content := data.Content
-					if output.IsTerminal(output.Stdout()) {
-						content = WithoutControlCodes(content)
-					}
-					_, printErr := fmt.Fprint(output.Stdout(), content)
-					return printErr
+					return output.PrintText(data.Content)
 				},
 			})
 		},
@@ -275,57 +269,18 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			outputFile := cmp.Or(slices.Concat(args, []string{""})[1], path.Base(args[0]))
-			if outputFile == "-" {
-				if targetErr := checkStdoutTarget(cmd); targetErr != nil {
-					return targetErr
-				}
+			spec := cmdutil.SaveSpec{
+				Path:           cmdutil.AppendQuery(clitypes.BuildWorkspaceFileDownload(c.EnvID()), url.Values{"relativePath": {args[0]}}),
+				OutputFile:     strings.Join(args[1:], ""),
+				DefaultName:    path.Base(args[0]),
+				FailureMessage: "failed to download build file",
+				Label:          "Downloading " + path.Base(args[0]),
+				Timeout:        30 * time.Minute,
 			}
-			c.SetTimeout(30 * time.Minute)
-			resp, err := c.Request(cmd.Context(), http.MethodGet, cmdutil.AppendQuery(clitypes.BuildWorkspaceFileDownload(c.EnvID()), url.Values{"relativePath": {args[0]}}), nil)
-			if err != nil {
-				return fmt.Errorf("failed to download build file: %w", err)
+			if targetErr := cmdutil.CheckOutputFile(cmd, spec.OutputFile, spec.DefaultName); targetErr != nil {
+				return targetErr
 			}
-			defer func() { _ = resp.Body.Close() }()
-			if statusErr := cmdutil.EnsureSuccessStatus(resp); statusErr != nil {
-				return fmt.Errorf("failed to download build file: %w", statusErr)
-			}
-
-			if outputFile == "-" {
-				if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
-					return fmt.Errorf("failed to download build file: %w", copyErr)
-				}
-				return nil
-			}
-			outputPath, err := filepath.Abs(outputFile)
-			if err != nil {
-				return fmt.Errorf("failed to create %s: %w", outputFile, err)
-			}
-			file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-				Mode:     0o600,
-				Write:    true,
-				Create:   true,
-				Truncate: true,
-			})
-			if err != nil {
-				return fmt.Errorf("failed to create %s: %w", outputFile, err)
-			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-				Total:        resp.ContentLength,
-				Label:        "Downloading " + path.Base(args[0]),
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-			})
-			if writeErr := errors.Join(copyErr, file.Close()); writeErr != nil {
-				return fmt.Errorf("failed to write %s: %w", outputFile, writeErr)
-			}
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{Path: outputFile, Bytes: written})
-			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-			return nil
+			return cmdutil.SaveDownload(cmd, c, spec)
 		},
 	}
 }

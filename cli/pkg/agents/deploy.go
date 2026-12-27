@@ -161,7 +161,7 @@ func newMTLSAuthorityCmd() *cobra.Command {
 				OutputFile:     cmd.Flags().Arg(0),
 				DefaultName:    "ca.crt",
 				FailureMessage: "failed to download the certificate authority",
-				Label:          "Certificate authority",
+				AbsolutePath:   true,
 			})
 		},
 	}
@@ -188,7 +188,7 @@ func newMTLSBundleCmd() *cobra.Command {
 				OutputFile:     cmd.Flags().Arg(1),
 				DefaultName:    agent.ID + "-mtls.zip",
 				FailureMessage: "failed to download the mTLS bundle of agent " + agent.Name,
-				Label:          "mTLS bundle",
+				AbsolutePath:   true,
 			})
 		},
 	}
@@ -216,7 +216,7 @@ func newMTLSFileCmd() *cobra.Command {
 				OutputFile:     cmd.Flags().Arg(2),
 				DefaultName:    filepath.Base(args[1]),
 				FailureMessage: fmt.Sprintf("failed to download %s of agent %s", args[1], agent.Name),
-				Label:          args[1],
+				AbsolutePath:   true,
 			})
 		},
 	}

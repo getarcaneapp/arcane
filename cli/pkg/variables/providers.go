@@ -72,12 +72,15 @@ func bindProviderFlags(command *cobra.Command, opts *providerFlags) {
 	command.Flags().StringVar(&opts.credentialFile, "credentials-file", "", "File of KEY=VALUE credential lines (use - for stdin); --credential overrides its keys")
 	command.Flags().StringVar(&opts.path, "path", "", "Path passed to the definition")
 	command.Flags().StringVar(&opts.keyPrefix, "key-prefix", "", "Prefix added to every key")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent ID to scope the provider to (repeatable; pass \"all\" for every agent)")
+	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent to scope the provider to, by name or ID (repeatable; pass \"all\" for every agent)")
 	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the keys into every container's environment")
 	command.Flags().BoolVar(&opts.disabled, "disabled", false, "Keep the provider disabled")
 }
 
 func providerRequest(cmd *cobra.Command, opts providerFlags) (map[string]any, error) {
+	if err := resolveAgents(cmd, opts.envIDs); err != nil {
+		return nil, err
+	}
 	credentials := map[string]string{}
 	if opts.credentialFile != "" {
 		content, err := cmdutil.ReadInput(cmd, opts.credentialFile, "credentials file")

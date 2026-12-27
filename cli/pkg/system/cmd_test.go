@@ -80,7 +80,7 @@ func TestSystemContainersStartAllSurfacesServerError(t *testing.T) {
 				require.ErrorContains(t, runErr, "re-run with --yes")
 				require.Empty(t, paths)
 				require.Empty(t, out)
-				require.ErrorContains(t, runErr, "in all 2 agents?")
+				require.ErrorContains(t, runErr, "on all 2 agents?")
 				require.NotContains(t, runErr.Error(), "Local")
 				return
 			}

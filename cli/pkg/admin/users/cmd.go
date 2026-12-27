@@ -367,11 +367,12 @@ func newAvatarCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.SaveImage(cmd, c, cmdutil.SaveImageOptions{
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
 				Path:           clitypes.UserAvatar(user.ID),
-				File:           strings.Join(args[1:], ""),
+				OutputFile:     strings.Join(args[1:], ""),
 				DefaultName:    user.Username + "-avatar",
 				FailureMessage: "failed to download the profile picture",
+				Mode:           0o644,
 			})
 		},
 	}

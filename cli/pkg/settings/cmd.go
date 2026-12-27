@@ -40,19 +40,26 @@ func Command() *cobra.Command {
 	scoped := []*cobra.Command{newListCmd(), newUpdateCmd(), newSetCmd()}
 	for _, child := range scoped {
 		child.Flags().String("scope", "agent", "Settings scope: agent, manager (app-wide), or authentication (global admin only)")
-		child.PreRunE = useGlobalScope
+		child.PreRunE = prepareScope
 	}
 	cmd.AddCommand(append(scoped, newPublicCmd(), newCategoriesCmd(), newSearchCmd())...)
 	return cmd
 }
 
-func useGlobalScope(cmd *cobra.Command, _ []string) error {
+func prepareScope(cmd *cobra.Command, args []string) error {
 	scope, err := cmd.Flags().GetString("scope")
 	if err != nil {
 		return err
 	}
 	if scope != "agent" {
 		cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+	}
+	if cmd.Name() == "set" {
+		cmd.Annotations["arcane:prompt"] = "Set " + args[0]
+		key := strings.ToLower(args[0])
+		if args[1] != "-" && !strings.HasSuffix(key, "token") && !strings.HasSuffix(key, "secret") && !strings.HasSuffix(key, "password") {
+			cmd.Annotations["arcane:prompt"] += fmt.Sprintf(" to %q", args[1])
+		}
 	}
 	return nil
 }
@@ -94,6 +101,7 @@ func newListCmd() *cobra.Command {
 func newUpdateCmd() *cobra.Command {
 	var opts struct {
 		file string
+		data []byte
 	}
 	cmd := &cobra.Command{
 		Use:          "update",
@@ -102,13 +110,16 @@ func newUpdateCmd() *cobra.Command {
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			data, err := cmdutil.ReadInput(cmd, opts.file, "settings file")
-			if err != nil {
-				return err
+			if opts.data == nil {
+				data, err := cmdutil.ReadInput(cmd, opts.file, "settings file")
+				if err != nil {
+					return err
+				}
+				opts.data = data
 			}
 
 			var req types.SettingsUpdate
-			if unmarshalErr := json.Unmarshal(data, &req); unmarshalErr != nil {
+			if unmarshalErr := json.Unmarshal(opts.data, &req); unmarshalErr != nil {
 				return fmt.Errorf("failed to parse settings file: %w", unmarshalErr)
 			}
 
@@ -122,14 +133,28 @@ func newUpdateCmd() *cobra.Command {
 }
 
 func newSetCmd() *cobra.Command {
+	var typed string
 	cmd := &cobra.Command{
-		Use:          "set <key> <value>",
-		Short:        "Set one setting",
-		Example:      `  arcane-cli settings set pollingInterval "0 * * * *"`,
+		Use:   "set <key> <value>",
+		Short: "Set one setting",
+		Long:  "Set one setting. Pass - as the value to type it at a hidden prompt or read it from stdin, so that a secret stays out of your shell history and the process list.",
+		Example: `  arcane-cli settings set pollingInterval "0 * * * *"
+  arcane-cli settings set --scope authentication oidcClientSecret - < secret.txt`,
 		SilenceUsage: true,
 		Args:         cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSettingsUpdate(cmd, types.SettingsUpdate{args[0]: args[1]})
+			value := args[1]
+			if value == "-" && typed == "" {
+				secret, err := cmdutil.ReadSecret(cmd, "-", "Setting value", "")
+				if err != nil {
+					return err
+				}
+				typed = secret
+			}
+			if value == "-" {
+				value = typed
+			}
+			return runSettingsUpdate(cmd, types.SettingsUpdate{args[0]: value})
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)

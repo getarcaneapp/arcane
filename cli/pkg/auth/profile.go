@@ -203,11 +203,12 @@ func newAvatarCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to get user info: %w", err)
 			}
-			return cmdutil.SaveImage(cmd, c, cmdutil.SaveImageOptions{
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
 				Path:           clitypes.UserAvatar(me.Data.ID),
-				File:           strings.Join(args, ""),
+				OutputFile:     strings.Join(args, ""),
 				DefaultName:    me.Data.Username + "-avatar",
 				FailureMessage: "failed to download your profile picture",
+				Mode:           0o644,
 			})
 		},
 	}
@@ -271,11 +272,12 @@ func newBackdropCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.SaveImage(cmd, c, cmdutil.SaveImageOptions{
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
 				Path:           clitypes.AuthMeBackdrop(),
-				File:           strings.Join(args, ""),
+				OutputFile:     strings.Join(args, ""),
 				DefaultName:    "backdrop",
 				FailureMessage: "failed to download your background image",
+				Mode:           0o644,
 			})
 		},
 	}

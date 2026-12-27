@@ -762,6 +762,9 @@ func newDownloadCmd() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.outputFile == "-" {
+				opts.outputFile = ""
+			}
 			c, err := client.NewFromConfig(cmd.Context())
 			if err != nil {
 				return err
@@ -793,32 +796,16 @@ func newDownloadCmd() *cobra.Command {
 				if mkdirErr := (acfs.Host{}).MkdirAll(cmd.Context(), filepath.Dir(outputPath), 0o755); mkdirErr != nil {
 					return fmt.Errorf("failed to create directory %s: %w", filepath.Dir(opts.outputFile), mkdirErr)
 				}
-				file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-					Mode:     0o600,
-					Write:    true,
-					Create:   true,
-					Truncate: true,
-				})
-				if openErr != nil {
-					return fmt.Errorf("failed to write file %s: %w", opts.outputFile, openErr)
+				saved, saveErr := cmdutil.SaveBody(cmd, cmdutil.SaveSpec{OutputFile: opts.outputFile}, strings.NewReader(data.Content), int64(len(data.Content)))
+				if saveErr != nil {
+					return fmt.Errorf("failed to write file %s: %w", opts.outputFile, saveErr)
 				}
-				_, writeErr := file.WriteString(data.Content)
-				if writeErr = errors.Join(writeErr, file.Close()); writeErr != nil {
-					return fmt.Errorf("failed to write file %s: %w", opts.outputFile, writeErr)
-				}
-				if jsonMode {
-					return cmdutil.PrintJSON(struct {
-						Path  string `json:"path"`
-						Bytes int    `json:"bytes"`
-					}{Path: opts.outputFile, Bytes: len(data.Content)})
-				}
-				output.Success("Saved %s", opts.outputFile)
-				return nil
+				return cmdutil.PrintSaved(cmd, saved)
 			}
 			return output.PrintText(data.Content)
 		},
 	}
-	cmd.Flags().StringVarP(&opts.outputFile, "output-file", "o", "", "Output file path")
+	cmd.Flags().StringVarP(&opts.outputFile, "output-file", "o", "", "File to write, or - for standard output")
 	return cmd
 }
 

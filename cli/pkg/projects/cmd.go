@@ -927,7 +927,23 @@ func runProjectList(cmd *cobra.Command, opts projectListOptions) error {
 		query.Set("updates", updatesFilter)
 	}
 	if opts.projectsStatusFilter != "" {
-		query.Set("status", opts.projectsStatusFilter)
+		allowed := []string{
+			types.ProjectStatusRunning,
+			types.ProjectStatusStopped,
+			types.ProjectStatusPartiallyRunning,
+			types.ProjectStatusDeploying,
+			types.ProjectStatusStopping,
+			types.ProjectStatusRestarting,
+			types.ProjectStatusUnknown,
+		}
+		statuses := strings.Split(strings.ToLower(opts.projectsStatusFilter), ",")
+		for i, status := range statuses {
+			statuses[i] = strings.TrimSpace(status)
+			if !slices.Contains(allowed, statuses[i]) {
+				return fmt.Errorf("invalid --status %q (allowed: %s)", status, strings.Join(allowed, ", "))
+			}
+		}
+		query.Set("status", strings.Join(statuses, ","))
 	}
 	if labelFilter := strings.TrimSpace(opts.projectsLabelFilter); labelFilter != "" {
 		query.Set("label", labelFilter)

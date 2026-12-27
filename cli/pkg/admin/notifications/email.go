@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -51,13 +52,18 @@ func newEmailDefaultCmd() *cobra.Command {
 				Render: func(data types.EmailTemplate) error {
 					if len(args) == 0 || args[0] == "-" {
 						_, _ = fmt.Fprintf(output.Stderr(), "Subject: %s\n", data.SubjectTemplate)
-						return output.Line(data.BodyTemplate)
+						return output.PrintText(data.BodyTemplate + "\n")
 					}
-					path, writeErr := cmdutil.WriteOutputFile(cmd.Context(), args[0], []byte(data.BodyTemplate), false)
-					if writeErr != nil {
-						return writeErr
+					saved, saveErr := cmdutil.SaveBody(cmd, cmdutil.SaveSpec{
+						OutputFile:   args[0],
+						AbsolutePath: true,
+					}, strings.NewReader(data.BodyTemplate), int64(len(data.BodyTemplate)))
+					if saveErr != nil {
+						return saveErr
 					}
-					output.Success("Template body saved to %s", path)
+					if printErr := cmdutil.PrintSaved(cmd, saved); printErr != nil {
+						return printErr
+					}
 					output.KeyValue("Subject", data.SubjectTemplate)
 					return nil
 				},
@@ -108,13 +114,18 @@ func newEmailPreviewCmd() *cobra.Command {
 				Render: func(data types.EmailTemplatePreview) error {
 					if opts.output == "" || opts.output == "-" {
 						_, _ = fmt.Fprintf(output.Stderr(), "Subject: %s\n", data.Subject)
-						return output.Line(data.HTML)
+						return output.PrintText(data.HTML + "\n")
 					}
-					path, writeErr := cmdutil.WriteOutputFile(cmd.Context(), opts.output, []byte(data.HTML), false)
-					if writeErr != nil {
-						return writeErr
+					saved, saveErr := cmdutil.SaveBody(cmd, cmdutil.SaveSpec{
+						OutputFile:   opts.output,
+						AbsolutePath: true,
+					}, strings.NewReader(data.HTML), int64(len(data.HTML)))
+					if saveErr != nil {
+						return saveErr
 					}
-					output.Success("Preview saved to %s", path)
+					if printErr := cmdutil.PrintSaved(cmd, saved); printErr != nil {
+						return printErr
+					}
 					output.KeyValue("Subject", data.Subject)
 					return nil
 				},

@@ -141,12 +141,12 @@ func RunScoped(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 		defer app.SelectEnvironment("")
 		return run(cmd, args)
 	}
-	if JSONOutputEnabled(cmd) || !prompt.IsInteractive() {
-		return errors.New("an agent destination is required; pass --agent <id>")
-	}
 	options := make([]string, len(environments))
 	for i, env := range environments {
 		options[i] = fmt.Sprintf("%s (%s)", cmp.Or(env.Name, env.ID), env.ID)
+	}
+	if JSONOutputEnabled(cmd) || !prompt.IsInteractive() {
+		return fmt.Errorf("this command works on one agent; pass --agent with one of these:\n%s", strings.Join(options, "\n"))
 	}
 	choice, selectErr := prompt.Select("agent", options)
 	if selectErr != nil {
@@ -168,9 +168,10 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	}
 	if opts.Mutation {
 		force, _ := cmd.Flags().GetBool("force")
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
 		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{
 			Label: agentsPrompt(cmd, environments),
-			Force: force,
+			Force: force || dryRun,
 		})
 		if confirmErr != nil || !confirmed {
 			return confirmErr
@@ -217,10 +218,11 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 }
 
 func agentsPrompt(cmd *cobra.Command, environments []types.Environment) string {
+	action := cmp.Or(cmd.Annotations["arcane:prompt"], cmd.Short)
 	if len(environments) == 1 {
-		return fmt.Sprintf("%s on %s?", cmd.Short, cmp.Or(environments[0].Name, environments[0].ID))
+		return fmt.Sprintf("%s on %s?", action, cmp.Or(environments[0].Name, environments[0].ID))
 	}
-	return fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments))
+	return fmt.Sprintf("%s on all %d agents?", action, len(environments))
 }
 
 func AgentLimit(cmd *cobra.Command, wanted int) (int, error) {

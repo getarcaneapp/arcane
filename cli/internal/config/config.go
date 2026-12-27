@@ -96,6 +96,16 @@ func SetConfigPath(path string) error {
 	return nil
 }
 
+func RequireFile() error {
+	if customConfigPath == "" {
+		return nil
+	}
+	if _, err := os.Stat(customConfigPath); errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("config file %s does not exist; check --config, or create it with `arcane-cli config init --config %s`", customConfigPath, customConfigPath)
+	}
+	return nil
+}
+
 func Load(ctx context.Context) (*types.Config, error) {
 	path, err := ConfigPath()
 	if err != nil {

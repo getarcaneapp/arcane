@@ -3,7 +3,6 @@ package images
 import (
 	"bufio"
 	"cmp"
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -177,20 +174,17 @@ func newExportCmd() *cobra.Command {
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			if len(args) == 2 && args[1] == "-" {
-				if targetErr := checkStdoutTarget(cmd); targetErr != nil {
-					return targetErr
-				}
+			outputFile := strings.Join(args[1:], "")
+			name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(strings.TrimSpace(args[0]))
+			defaultName := cmp.Or(strings.Trim(name, "._-"), "image") + ".tar"
+			if targetErr := cmdutil.CheckOutputFile(cmd, outputFile, defaultName); targetErr != nil {
+				return targetErr
 			}
-
-			// Exporting large images can take a long time
-			c.SetTimeout(30 * time.Minute)
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
 
@@ -198,81 +192,17 @@ func newExportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			imageID := resolved.ID
-
-			name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(strings.TrimSpace(args[0]))
-			outputFile := cmp.Or(strings.Trim(name, "._-"), "image") + ".tar"
-			if len(args) == 2 {
-				outputFile = args[1]
-			}
-
-			path := clitypes.ImageExport(c.EnvID(), imageID)
-
-			log.Debugf("Exporting image from: %s", path)
-
-			resp, err := c.RequestRaw(cmd.Context(), http.MethodGet, path, nil, nil)
-			if err != nil {
-				return fmt.Errorf("failed to export image: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if ensureSuccessStatusErr := cmdutil.EnsureSuccessStatus(resp); ensureSuccessStatusErr != nil {
-				return fmt.Errorf("failed to export image: %w", ensureSuccessStatusErr)
-			}
-			if outputFile == "-" {
-				if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
-					return fmt.Errorf("failed to export image: %w", copyErr)
-				}
-				return nil
-			}
-
-			outputPath, err := filepath.Abs(outputFile)
-			if err != nil {
-				return fmt.Errorf("failed to create output file: %w", err)
-			}
-			file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-				Mode:     0o666,
-				Write:    true,
-				Create:   true,
-				Truncate: true,
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
+				Path:           clitypes.ImageExport(c.EnvID(), resolved.ID),
+				OutputFile:     outputFile,
+				DefaultName:    defaultName,
+				FailureMessage: "failed to export image",
+				Label:          "Exporting image",
+				Timeout:        30 * time.Minute,
+				Mode:           0o666,
 			})
-			if err != nil {
-				return fmt.Errorf("failed to create output file: %w", err)
-			}
-
-			written, err := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-				Total:        resp.ContentLength,
-				Label:        "Exporting image",
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-			})
-			if closeErr := file.Close(); closeErr != nil && err == nil {
-				err = closeErr
-			}
-			if err != nil {
-				_ = acfs.Host{}.Remove(context.WithoutCancel(cmd.Context()), outputPath)
-				return fmt.Errorf("failed to write image archive: %w", err)
-			}
-
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{Path: outputFile, Bytes: written})
-			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-
-			return nil
 		},
 	}
-}
-
-func checkStdoutTarget(cmd *cobra.Command) error {
-	if cmdutil.JSONOutputEnabled(cmd) {
-		return errors.New("- writes the file itself to stdout; pass a file name with --json, or drop --json")
-	}
-	if output.IsTerminal(output.Stdout()) {
-		return errors.New("the file would be printed to the terminal; redirect the output or pass a file name")
-	}
-	return nil
 }
 
 func newAttestationsCmd() *cobra.Command {
@@ -464,7 +394,12 @@ func newBuildCmd() *cobra.Command {
 				return fmt.Errorf("failed to build image: %w", ensureSuccessStatusErr)
 			}
 
-			return readBuildStream(cmd, resp.Body)
+			buildErr := readBuildStream(cmd, resp.Body)
+			if buildErr != nil && strings.Contains(buildErr.Error(), "build context not found") {
+				return fmt.Errorf("%w\n\nThe folder must be on the host of the agent that builds the image, not on this computer. Copy your files there with `arcane-cli images builds workspace put` "+
+					"and pass their folder in the builds directory, such as /builds/app, or pass a Git URL", buildErr)
+			}
+			return buildErr
 		},
 	}
 	command.Flags().StringArrayVarP(&opts.tags, "tag", "t", nil, "Image tag (repeatable)")
@@ -598,7 +533,9 @@ func newBuildsGetCmd() *cobra.Command {
 
 					if kit.FromPtr(record.Output) != "" {
 						output.Header("Output")
-						_, _ = fmt.Fprintln(output.Stdout(), *record.Output)
+						if printErr := output.PrintText(*record.Output + "\n"); printErr != nil {
+							return printErr
+						}
 						if record.OutputTruncated {
 							output.Warning("Output was truncated")
 						}
