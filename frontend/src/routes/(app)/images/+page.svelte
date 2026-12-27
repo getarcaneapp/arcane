@@ -23,8 +23,8 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
-	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { ImageUsageCounts } from '#lib/types/image.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef, ImageUsageCounts } from '#lib/types/api.js';
 	import type { ChunkedUploadProgress } from '#lib/types/ui/upload.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -63,7 +63,9 @@
 		imagesInuse: 0,
 		imagesUnused: 0,
 		totalImages: 0,
-		totalImageSize: 0
+		totalImageSize: 0,
+		hardenedEndingSoon: 0,
+		hardenedEndOfLife: 0
 	};
 
 	const imagesQuery = createQuery(() =>

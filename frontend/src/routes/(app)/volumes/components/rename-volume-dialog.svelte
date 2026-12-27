@@ -8,7 +8,7 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Volume } from '#lib/types/volume.js';
+	import type { Volume } from '#lib/types/api.js';
 	import { getManagedByLabel } from '#lib/utils/docker.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 

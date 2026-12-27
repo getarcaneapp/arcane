@@ -17,7 +17,7 @@
 	} from '#lib/stores/environment-colors.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { EnvironmentLabelStyle } from '#lib/types/user.js';
+	import type { UserPreferences } from '#lib/types/api.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 	const environments = $derived(environmentStore.available.filter((env) => env.enabled));
@@ -54,7 +54,11 @@
 					triggerSize="sm"
 					value={labelStyle}
 					options={labelStyleOptions}
-					onValueChange={(value) => void saveUserPreferences({ environmentLabelStyle: value as EnvironmentLabelStyle })}
+					onValueChange={(value) =>
+						void saveUserPreferences({
+							environmentLabelStyle: value as NonNullable<UserPreferences['environmentLabelStyle']>
+						})
+					}
 					aria-describedby={describedBy}
 				/>
 			</div>

@@ -10,7 +10,7 @@
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { ClockIcon, ContainersIcon, InfoIcon, RestartIcon, TagIcon, TerminalIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspect } from '#lib/types/podman.js';
+	import type { PodInspect } from '#lib/types/api.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { podmanStateVariant } from '#lib/utils/podman.js';
 

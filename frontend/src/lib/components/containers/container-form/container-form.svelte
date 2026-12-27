@@ -29,7 +29,7 @@
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { volumeListForEnvironmentQuery } from '#lib/query/volumes.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageSearchResult } from '#lib/types/image.js';
+	import type { ImageSearchResult } from '#lib/types/api.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

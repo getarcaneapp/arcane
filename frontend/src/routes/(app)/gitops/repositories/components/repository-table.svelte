@@ -24,8 +24,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
+	import type { GitRepository, PaginatedGitRepository } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -40,7 +39,7 @@
 		requestOptions = $bindable(),
 		onEditRepository
 	}: {
-		repositories: Paginated<GitRepository>;
+		repositories: PaginatedGitRepository;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onEditRepository: (repository: GitRepository) => void;

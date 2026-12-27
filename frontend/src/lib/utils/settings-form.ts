@@ -3,7 +3,7 @@ import type { z } from 'zod/v4';
 
 import { UseSettingsForm } from '#lib/hooks/use-settings-form.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { Settings } from '#lib/types/settings.js';
+import type { Settings } from '#lib/types/api.js';
 import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 import { createForm } from '#lib/utils/settings.svelte.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

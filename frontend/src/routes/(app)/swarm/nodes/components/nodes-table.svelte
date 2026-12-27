@@ -24,9 +24,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmNodeAgentDeployment, SwarmNode } from '#lib/types/swarm.js';
+	import type { PaginatedSwarmNode, SwarmNode, SwarmNodeAgentDeployment } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { SwarmNodesPaginatedResponse } from '#lib/types/ui/swarm.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
 	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
@@ -52,7 +51,7 @@
 	const queryClient = useQueryClient();
 
 	type NodeRow = EnvironmentRow<SwarmNode>;
-	type NodePage = EnvironmentPage<SwarmNodesPaginatedResponse>;
+	type NodePage = EnvironmentPage<PaginatedSwarmNode>;
 
 	function canUpdateNode(node: NodeRow): boolean {
 		return hasPermission('swarm-nodes:update', node.environmentId);

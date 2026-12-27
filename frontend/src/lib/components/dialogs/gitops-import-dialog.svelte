@@ -7,7 +7,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ImportGitOpsSyncRequest } from '#lib/types/gitops.js';
+	import type { ImportGitOpsSyncRequest } from '#lib/types/api.js';
 
 	type GitOpsImportFormProps = {
 		open: boolean;

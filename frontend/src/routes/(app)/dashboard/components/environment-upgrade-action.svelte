@@ -7,8 +7,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentUpgradeAvailableQuery } from '#lib/query/system.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { Environment, VersionInfo } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 
 	import { shouldLoadEnvironment } from '../overview.helpers';

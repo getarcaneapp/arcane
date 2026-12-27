@@ -78,10 +78,16 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-	import type { Project, ProjectIncludeFile, ProjectRevisionDetail, ProjectTagColor } from '#lib/types/project.js';
-	import type { ProjectUpdate, ProjectWritable } from '#lib/types/ui/project.js';
-	import type { ProjectEditorLayout } from '#lib/types/user.js';
-	import type { WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/workspace.js';
+	import type {
+		Project,
+		ProjectEdit,
+		ProjectIncludeFile,
+		ProjectRevisionDetail,
+		ProjectTag,
+		UserPreferences,
+		WorkspaceFileChange,
+		WorkspaceFileContent
+	} from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -185,7 +191,7 @@
 	const tagsQuery = createQuery(() => projectTagsQuery(envId, [{ id: envId, name: environmentName(envId) }]));
 	const availableProjectTags = $derived(tagsQuery.data?.tags ?? []);
 
-	async function handleProjectTagToggle(name: string, attached: boolean, color: ProjectTagColor) {
+	async function handleProjectTagToggle(name: string, attached: boolean, color: ProjectTag['color']) {
 		const response = await projectService.updateProjectTag(projectId, name, attached, color, envId);
 		queryClient.setQueryData<Project>(queryKeys.projects.detail(envId, projectId), (current) =>
 			current ? { ...current, tags: response.tags } : current
@@ -630,7 +636,7 @@
 		envOpen: boolean;
 		autoScroll: boolean;
 		layoutMode: ProjectEditorLayoutMode;
-		layoutPreference?: ProjectEditorLayout;
+		layoutPreference?: NonNullable<UserPreferences['defaultProjectEditorLayout']>;
 		selectedFile?: 'compose' | 'env' | 'override' | string;
 		openTabs?: string[];
 	};
@@ -925,7 +931,7 @@
 		});
 	}
 
-	async function saveProjectConfiguration(projectUpdate: ProjectUpdate) {
+	async function saveProjectConfiguration(projectUpdate: ProjectEdit) {
 		const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
 		rebaseEditorDraft(updatedProject, {
 			preserveProjectWorkspaceContents: true
@@ -954,7 +960,7 @@
 		const composeContent = inputs.composeContent.value;
 		const envContent = inputs.envContent.value;
 		const overrideContent = inputs.overrideContent.value;
-		let editedFields: Pick<ProjectUpdate, ProjectWritable> = { envContent };
+		let editedFields: ProjectEdit = { envContent };
 		if (!gitOwnsFiles) {
 			// The compose file's name replaces an unsaved rename, which is locked by now and could block the save.
 			if (composeYamlName) form.setValue('name', serverName);
@@ -967,7 +973,7 @@
 				overrideContent
 			};
 		}
-		const projectUpdate: ProjectUpdate = changedFields<ProjectUpdate, ProjectWritable>(
+		const projectUpdate: ProjectEdit = changedFields<ProjectEdit, keyof ProjectEdit>(
 			{
 				name: serverName,
 				composeContent: serverComposeContent,

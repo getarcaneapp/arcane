@@ -5,9 +5,8 @@ import type {
 	ProviderMutationResponse,
 	ProviderPreset,
 	ProviderTestInput,
-	ProviderTestResult,
-	ProviderUpdate
-} from '#lib/types/provider.js';
+	ProviderTestResult
+} from '#lib/types/api.js';
 
 import BaseAPIService from './api-service.js';
 
@@ -32,7 +31,7 @@ class ProviderService extends BaseAPIService {
 		return response.data.data ?? {};
 	}
 
-	async update(id: string, dto: ProviderUpdate): Promise<ProviderMutationResponse> {
+	async update(id: string, dto: ProviderInput): Promise<ProviderMutationResponse> {
 		const response = await this.api.patch<{ data?: ProviderMutationResponse }>(
 			`/variables/providers/${encodeURIComponent(id)}`,
 			dto

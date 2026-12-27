@@ -9,7 +9,7 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
-	import type { GitOpsSync } from '#lib/types/gitops.js';
+	import type { GitOpsSync } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';

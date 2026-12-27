@@ -13,9 +13,8 @@
 	import { apiKeyListQuery } from '#lib/query/api-keys.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, ApiKeyCreatedDto, ApiKeyPermissionGrant } from '#lib/types/apikey.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { ApiKeyUpdate, PersonalApiKeyCreate } from '#lib/types/ui/apikey.js';
+	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto, ApiKeyPermissionGrant } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -60,8 +59,8 @@
 
 	async function handleApiKeySubmit(
 		submission:
-			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate }
-			| { isEditMode: false; apiKey: PersonalApiKeyCreate & { permissions?: ApiKeyPermissionGrant[] } }
+			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyBody }
+			| { isEditMode: false; apiKey: ApiKeyBody & { permissions?: ApiKeyPermissionGrant[] } }
 	) {
 		const loading = submission.isEditMode ? 'editing' : 'creating';
 		isLoading[loading] = true;

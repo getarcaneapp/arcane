@@ -2,7 +2,7 @@ import type { Attachment } from 'svelte/attachments';
 
 import type { CodeBlockLineToken } from '#lib/components/ui/code-block/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
+import type { UpgradeJobResult } from '#lib/types/api.js';
 
 const completedColors = {
 	badge: 'border-success/40 bg-success/10 text-success',
@@ -15,7 +15,7 @@ const warningColors = {
 };
 
 export const upgradeStatusDisplay: Record<
-	UpgradeJobResultStatus,
+	UpgradeJobResult['status'],
 	{ label: () => string; badge: string; text: string }
 > = {
 	pending: {
@@ -39,7 +39,7 @@ export const upgradeStatusDisplay: Record<
 	}
 };
 
-export const upgradeStages: Array<{ stage: UpgradeJobStage; label: () => string }> = [
+export const upgradeStages: Array<{ stage: NonNullable<UpgradeJobResult['stage']>; label: () => string }> = [
 	{ stage: 'checking', label: m.environments_update_all_stage_checking },
 	{ stage: 'starting', label: m.environments_update_all_stage_starting },
 	{ stage: 'pulling', label: m.environments_update_all_stage_pulling },
@@ -48,7 +48,7 @@ export const upgradeStages: Array<{ stage: UpgradeJobStage; label: () => string 
 	{ stage: 'verifying', label: m.environments_update_all_stage_verifying }
 ];
 
-export const upgradeStageLabels: Record<UpgradeJobStage, () => string> = {
+export const upgradeStageLabels: Record<NonNullable<UpgradeJobResult['stage']>, () => string> = {
 	checking: m.environments_update_all_stage_checking,
 	starting: m.environments_update_all_stage_starting,
 	pulling: m.environments_update_all_stage_pulling,

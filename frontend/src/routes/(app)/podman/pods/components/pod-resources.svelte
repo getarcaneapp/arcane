@@ -4,7 +4,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { CpuIcon, HammerIcon, MemoryStickIcon, SecurityIcon, StatsIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspect } from '#lib/types/podman.js';
+	import type { PodInspect } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	interface Props {

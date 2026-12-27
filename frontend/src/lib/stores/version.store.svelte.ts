@@ -3,12 +3,7 @@ import { page } from '$app/state';
 import { STREAM_CHANNEL_VERSION } from '#lib/services/stream-service.js';
 import { toAppVersionInformation } from '#lib/services/version-service.js';
 import { clientStream } from '#lib/stores/client-stream.js';
-import type { VersionInfo } from '#lib/types/version.js';
-
-type VersionStreamEvent = {
-	type: string;
-	info?: Partial<VersionInfo>;
-};
+import type { VersionInfo, VersionStreamEvent } from '#lib/types/api.js';
 
 function createVersionStore() {
 	let streamed = $state.raw<VersionInfo>();

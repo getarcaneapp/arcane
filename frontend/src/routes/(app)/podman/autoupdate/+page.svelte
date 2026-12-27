@@ -12,8 +12,12 @@
 	import { ResourcePageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { PodmanAutoUpdateMode, PodmanAutoUpdateOptions, PodmanAutoUpdateResult } from '#lib/types/podman.js';
+	import type {
+		EnvironmentRef,
+		PodmanAutoUpdateOptions,
+		PodmanAutoUpdateResult,
+		PodmanStatus
+	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { actionEnvironments, settleAcrossEnvironments } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
@@ -35,11 +39,11 @@
 	let running = $state(false);
 	let results = $state.raw<{ environment: EnvironmentRef; value: PodmanAutoUpdateResult }[]>([]);
 
-	function modeOf(environmentId: string): PodmanAutoUpdateMode {
+	function modeOf(environmentId: string): PodmanStatus['autoUpdateMode'] {
 		return data.podmanStatuses[environmentId]?.autoUpdateMode ?? 'unavailable';
 	}
 
-	function modeLabel(mode: PodmanAutoUpdateMode): string {
+	function modeLabel(mode: PodmanStatus['autoUpdateMode']): string {
 		switch (mode) {
 			case 'rest':
 				return m.podman_autoupdate_mode_rest();

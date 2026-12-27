@@ -9,8 +9,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
-	import type { S3Destination } from '#lib/types/backup.js';
-	import type { S3DestinationCreate } from '#lib/types/ui/backup.js';
+	import type { S3Destination, S3DestinationBody } from '#lib/types/api.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -23,7 +22,7 @@
 		open: boolean;
 		destination: S3Destination | null;
 		saving: boolean;
-		onSubmit: (input: Required<S3DestinationCreate>) => Promise<void>;
+		onSubmit: (input: Required<S3DestinationBody>) => Promise<void>;
 	} = $props();
 
 	// The backend takes a bare host such as minio:9000 as well as an http(s) URL.

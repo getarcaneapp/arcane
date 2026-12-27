@@ -4,15 +4,12 @@ import { m } from '#lib/paraglide/messages.js';
 import { userService } from '#lib/services/user-service.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import type {
-	ActivityCenterLayout,
 	DeployOptionsPreferences,
-	DeployPullPolicy,
-	EnvironmentsBoardViewPref,
 	LogPreferences,
 	TablePreferences,
 	User,
 	UserPreferences
-} from '#lib/types/user.js';
+} from '#lib/types/api.js';
 import { tryCatch, trySync } from '#lib/utils/try-catch.js';
 
 let saves = Promise.resolve();
@@ -239,15 +236,17 @@ function isBoolRecord(value: unknown): value is Record<string, boolean> {
 	return Object.values(value).every((entry) => typeof entry === 'boolean');
 }
 
-function isDeployPullPolicy(value: unknown): value is DeployPullPolicy {
+function isDeployPullPolicy(value: unknown): value is NonNullable<DeployOptionsPreferences['pullPolicy']> {
 	return value === 'missing' || value === 'always' || value === 'never';
 }
 
-function isEnvironmentsBoardViewPref(value: unknown): value is EnvironmentsBoardViewPref {
+function isEnvironmentsBoardViewPref(
+	value: unknown
+): value is NonNullable<UserPreferences['dashboardEnvironmentsView']> {
 	return value === 'auto' || value === 'cards' || value === 'table';
 }
 
-function isActivityCenterLayout(value: unknown): value is ActivityCenterLayout {
+function isActivityCenterLayout(value: unknown): value is NonNullable<UserPreferences['activityCenterLayout']> {
 	return value === 'tray' || value === 'inspector';
 }
 

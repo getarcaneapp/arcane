@@ -15,7 +15,7 @@
 	import { InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import type { SwarmKvSummary } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -66,7 +66,11 @@
 
 	const description = $derived(
 		existing
-			? describeExisting([existing.spec.Name, existing.spec.Driver?.Name], existing.createdAt, existing.updatedAt)
+			? describeExisting(
+					[existing.spec.Name, 'Driver' in existing.spec ? existing.spec.Driver?.Name : undefined],
+					existing.createdAt,
+					existing.updatedAt
+				)
 			: resource.subtitle()
 	);
 

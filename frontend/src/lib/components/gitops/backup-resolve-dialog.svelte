@@ -10,7 +10,7 @@
 	import { gitOpsBackupPreviewQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsBackupFileChange, GitOpsResolveBackupConflictStrategy, GitOpsSync } from '#lib/types/gitops.js';
+	import type { GitOpsBackupFileChange, GitOpsResolveBackupConflictRequest, GitOpsSync } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -28,7 +28,7 @@
 
 	const queryClient = useQueryClient();
 
-	let resolving = $state<GitOpsResolveBackupConflictStrategy | null>(null);
+	let resolving = $state<GitOpsResolveBackupConflictRequest['strategy'] | null>(null);
 
 	const isBidirectional = $derived(sync?.mode === 'bidirectional');
 
@@ -62,7 +62,7 @@
 		return 'amber';
 	}
 
-	async function resolveConflict(strategy: GitOpsResolveBackupConflictStrategy) {
+	async function resolveConflict(strategy: GitOpsResolveBackupConflictRequest['strategy']) {
 		if (!sync) return;
 		resolving = strategy;
 		const result = await tryCatch(gitOpsSyncService.resolveBackupConflict(environmentId, sync.id, { strategy }));

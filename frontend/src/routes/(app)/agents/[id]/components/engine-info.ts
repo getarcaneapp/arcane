@@ -1,6 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { DockerInfo } from '#lib/types/dockerinfo.js';
-import type { PodmanInfo, PodmanInfoIDMap, PodmanStatus } from '#lib/types/podman.js';
+import type { DockerInfo, PodmanInfo, PodmanInfoIDMap, PodmanStatus } from '#lib/types/api.js';
 import { bytes, firstLine, formatDateTimeShort } from '#lib/utils/formatting.js';
 
 type Value = string | number | null | undefined;
@@ -216,7 +215,6 @@ export function dockerEngineView(docker: DockerInfo): EngineView {
 				caps: [
 					{ label: m.docker_info_memory_limit_label(), value: docker.MemoryLimit },
 					{ label: m.docker_info_swap_limit_label(), value: docker.SwapLimit },
-					{ label: m.docker_info_kernel_memory_tcp_label(), value: docker.KernelMemoryTCP },
 					{ label: m.docker_info_cpu_cfs_period_label(), value: docker.CpuCfsPeriod },
 					{ label: m.docker_info_cpu_cfs_quota_label(), value: docker.CpuCfsQuota },
 					{ label: m.docker_info_cpu_shares_label(), value: docker.CPUShares },

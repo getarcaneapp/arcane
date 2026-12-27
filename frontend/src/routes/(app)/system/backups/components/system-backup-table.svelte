@@ -39,10 +39,9 @@
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { SystemVolumeBackupHistoryEntry } from '#lib/types/backup.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { PaginatedSystemVolumeBackupHistoryEntry, SystemVolumeBackupHistoryEntry } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import {
 		backupBulkRemoveOptions,
@@ -75,7 +74,7 @@
 		loading,
 		refreshError
 	}: {
-		backups: EnvironmentPage<Paginated<SystemVolumeBackupHistoryEntry>>;
+		backups: EnvironmentPage<PaginatedSystemVolumeBackupHistoryEntry>;
 		localDockerDisabled: boolean;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;

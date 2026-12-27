@@ -11,7 +11,7 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { NetworkIPAMConfig, NetworkCreateOptions } from '#lib/types/network.js';
+	import type { NetworkCreateOptions, NetworkIPAMConfig } from '#lib/types/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { keyValueRowsToRecord, parseKeyValuePairs } from '#lib/utils/form-parsers.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

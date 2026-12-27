@@ -16,7 +16,7 @@ type (
 	}
 
 	ContainerRestartPolicyCreate struct {
-		Name              string `json:"name,omitempty"`
+		Name              string `json:"name,omitempty" enum:",no,always,on-failure,unless-stopped"`
 		MaximumRetryCount int    `json:"maximumRetryCount,omitempty"`
 	}
 

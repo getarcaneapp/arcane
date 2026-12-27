@@ -17,8 +17,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { jobScheduleService } from '#lib/services/job-schedule-service.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { ContainerSummary } from '#lib/types/container.js';
-	import type { JobScheduleConfig } from '#lib/types/jobschedule.js';
+	import type { ContainerSummary, JobScheduleConfig } from '#lib/types/api.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';

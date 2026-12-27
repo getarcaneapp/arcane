@@ -17,9 +17,8 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { invalidateSwarmStackLists } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmStackSummary } from '#lib/types/swarm.js';
+	import type { PaginatedSwarmStackSummary, SwarmStackSummary } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { SwarmStacksPaginatedResponse } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
@@ -42,7 +41,7 @@
 	const queryClient = useQueryClient();
 
 	type StackRow = EnvironmentRow<SwarmStackSummary>;
-	type StackPage = EnvironmentPage<SwarmStacksPaginatedResponse>;
+	type StackPage = EnvironmentPage<PaginatedSwarmStackSummary>;
 
 	let isLoading = $state(false);
 

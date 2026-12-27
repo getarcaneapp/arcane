@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 import { swarmStackSourceQuery } from '#lib/query/swarm.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef } from '#lib/types/api.js';
 import { extractApiErrorStatus, throwPageLoadError } from '#lib/utils/api.js';
 import { userHasPermission } from '#lib/utils/auth.js';
 import { destinationEnvironmentId, environmentName, resolveDetailEnvironmentId } from '#lib/utils/environments.js';

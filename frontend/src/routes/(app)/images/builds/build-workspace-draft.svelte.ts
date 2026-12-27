@@ -3,7 +3,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import { m } from '#lib/paraglide/messages.js';
 import { buildWorkspaceService } from '#lib/services/build-workspace-service.js';
-import type { Workspace, WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/workspace.js';
+import type { Workspace, WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/api.js';
 import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import {

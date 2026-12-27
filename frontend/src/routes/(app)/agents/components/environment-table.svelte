@@ -30,11 +30,9 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { Environment, PaginatedEnvironment, VersionInfo } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
@@ -62,7 +60,7 @@
 		onDeleteSelected,
 		bulkDeleteLoading = false
 	}: {
-		environments: Paginated<Environment>;
+		environments: PaginatedEnvironment;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;

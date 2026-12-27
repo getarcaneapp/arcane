@@ -10,10 +10,7 @@
 	import { useUpgradeCheck } from '#lib/hooks/use-upgrade-check.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { PodmanStatus } from '#lib/types/podman.js';
-	import type { PermissionsManifest } from '#lib/types/role.js';
-	import type { User } from '#lib/types/user.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
 

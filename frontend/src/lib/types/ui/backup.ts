@@ -1,49 +1,14 @@
-import type {
-	BackupFileEntry,
-	BackupManagementType,
-	BackupStatus,
-	BackupTrigger,
-	S3Destination,
-	SystemBackupDestination
-} from '../backup';
-import type { Paginated } from '../base';
-import type { CreateRequest, UpdateRequest } from './pagination';
+import type { PaginatedBackupFileEntry, SystemBackupRun, UpdateBackupPolicy, VolumeBackup } from '../api';
 
-export type BackupRun = {
-	remoteAvailable?: boolean;
-	activityId?: string;
-	id: string;
-	size: number;
-	createdAt: string;
-	status: BackupStatus;
-	trigger: BackupTrigger;
-	destination: SystemBackupDestination;
-	format?: 'archive' | 'rustic';
-	localSnapshotId?: string;
-	remoteSnapshotId?: string;
-	s3DestinationId?: string;
-	s3DestinationName?: string;
-	policyId?: string;
-	error?: string;
-	type?: BackupManagementType;
-};
+export type BackupRun = SystemBackupRun & Partial<Pick<VolumeBackup, 'format' | 'type'>>;
 
-export type BackupPolicy = {
-	id: string;
-	enabled: boolean;
-	schedule: string;
-	retentionCount: number;
-	stopContainers?: boolean;
-	localEnabled: boolean;
-	s3Enabled: boolean;
-	s3DestinationId?: string;
-};
+export type BackupPolicy = UpdateBackupPolicy & { id: string };
 
 export type BackupPolicyForm = {
 	enabled: boolean;
 	schedule: string;
 	retentionCount: number | null;
-	destination: SystemBackupDestination;
+	destination: SystemBackupRun['destination'];
 	s3DestinationId: string;
 	stopContainers?: boolean;
 };
@@ -56,26 +21,7 @@ export type BackupFileBrowseRequest = {
 };
 
 export type BackupFileProvider = {
-	browse(request: BackupFileBrowseRequest): Promise<Paginated<BackupFileEntry>>;
+	browse(request: BackupFileBrowseRequest): Promise<PaginatedBackupFileEntry>;
 };
 
 export type BackupFileRootLoadState = 'loading' | 'ready' | 'error';
-
-export type S3DestinationWritable =
-	| 'name'
-	| 'endpoint'
-	| 'bucket'
-	| 'region'
-	| 'accessKeyId'
-	| 'secretAccessKey'
-	| 'prefix'
-	| 'useSsl'
-	| 'forcePathStyle';
-
-export type S3DestinationCreate = CreateRequest<
-	S3Destination,
-	S3DestinationWritable,
-	'name' | 'bucket' | 'accessKeyId'
->;
-
-export type S3DestinationUpdate = UpdateRequest<S3Destination, S3DestinationWritable>;

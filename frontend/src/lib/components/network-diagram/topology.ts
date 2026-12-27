@@ -1,11 +1,9 @@
 import { networkService } from '#lib/services/network-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { NetworkTopologyEdge, NetworkTopologyNode } from '#lib/types/network.js';
+import type { EnvironmentFailure, EnvironmentRef, NetworkTopologyEdge, NetworkTopologyNode } from '#lib/types/api.js';
 import {
 	environmentRows,
 	readAcrossEnvironments,
 	readableEnvironments,
-	type EnvironmentFailure,
 	type EnvironmentRow
 } from '#lib/utils/environments.js';
 

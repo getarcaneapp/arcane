@@ -16,15 +16,14 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { roleService } from '#lib/services/role-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Role } from '#lib/types/role.js';
+	import type { PaginatedRole, Role } from '#lib/types/api.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import {
 		BUILT_IN_ROLE_ADMIN,
-		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_VIEWER
-	} from '#lib/types/role.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	} from '#lib/types/ui/role.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
 	import { removeSelectedAction } from '../../remove-selected-action.js';
@@ -35,7 +34,7 @@
 		requestOptions = $bindable(),
 		onRetry
 	}: {
-		roles: Paginated<Role>;
+		roles: PaginatedRole;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;

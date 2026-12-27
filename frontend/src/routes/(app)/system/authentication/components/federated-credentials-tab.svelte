@@ -14,12 +14,15 @@
 	import { federatedCredentialListQuery } from '#lib/query/federated-credentials.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { federatedCredentialService } from '#lib/services/federated-credential-service.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { FederatedCredential } from '#lib/types/federated.js';
-	import { GLOBAL_SCOPE, type Role } from '#lib/types/role.js';
-	import type { FederatedCredentialCreate, FederatedCredentialUpdate } from '#lib/types/ui/federated.js';
+	import type {
+		Environment,
+		FederatedCredential,
+		FederatedCredentialBody,
+		PaginatedFederatedCredential,
+		Role
+	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -27,7 +30,7 @@
 	import FederatedCredentialTable from './federated-credential-table.svelte';
 
 	interface Props {
-		initialFederatedCredentials: Paginated<FederatedCredential>;
+		initialFederatedCredentials: PaginatedFederatedCredential;
 		initialRequestOptions: SearchPaginationSortRequest;
 		roles: Role[];
 		environments: Environment[];
@@ -70,8 +73,8 @@
 
 	async function handleFederatedCredentialSubmit(
 		submission:
-			| { isEditMode: true; credentialId: string; credential: FederatedCredentialUpdate }
-			| { isEditMode: false; credential: FederatedCredentialCreate }
+			| { isEditMode: true; credentialId: string; credential: FederatedCredentialBody }
+			| { isEditMode: false; credential: FederatedCredentialBody }
 	) {
 		const loading = submission.isEditMode ? 'editing' : 'creating';
 		isLoading[loading] = true;

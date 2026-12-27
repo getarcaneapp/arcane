@@ -18,8 +18,7 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type { WebhookCreate } from '#lib/types/ui/webhook.js';
-	import type { Webhook, WebhookActionType, WebhookTargetMode, WebhookTargetType } from '#lib/types/webhook.js';
+	import type { Webhook, WebhookBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -27,7 +26,7 @@
 	type WebhookFormProps = {
 		open: boolean;
 		existing?: EnvironmentRow<Webhook>;
-		onSubmit: (data: WebhookCreate, environmentId: string) => void;
+		onSubmit: (data: WebhookBody, environmentId: string) => void;
 		isLoading: boolean;
 	};
 
@@ -42,7 +41,7 @@
 		{ value: 'provider', label: m.provider(), description: m.refresh_provider_target_description() }
 	]);
 
-	function getDefaultActionType(targetType: WebhookTargetType): WebhookActionType {
+	function getDefaultActionType(targetType: Webhook['targetType']): Webhook['actionType'] {
 		switch (targetType) {
 			case 'container':
 			case 'project':
@@ -59,8 +58,8 @@
 	}
 
 	function getActionTypeOptions(
-		targetType: WebhookTargetType
-	): { value: WebhookActionType; label: string; description: string }[] {
+		targetType: Webhook['targetType']
+	): { value: Webhook['actionType']; label: string; description: string }[] {
 		switch (targetType) {
 			case 'container':
 				return [
@@ -193,7 +192,11 @@
 		return m.git_syncs_title();
 	});
 
-	async function fetchTargetOptions(type: WebhookTargetType, envId: string, mode: WebhookTargetMode) {
+	async function fetchTargetOptions(
+		type: Webhook['targetType'],
+		envId: string,
+		mode: NonNullable<Webhook['targetMode']>
+	) {
 		const request = { pagination: { page: 1, limit: -1 } };
 		if (mode === 'repository') {
 			const res = await gitRepositoryService.getRepositories(request);
@@ -219,7 +222,7 @@
 	}
 
 	function handleTargetTypeChange(value: string) {
-		inputs.targetType.value = value as WebhookTargetType;
+		inputs.targetType.value = value as Webhook['targetType'];
 		inputs.actionType.value = getDefaultActionType(inputs.targetType.value);
 		resetTarget();
 	}
@@ -300,7 +303,7 @@
 				description={m.webhook_action_type_description()}
 				value={inputs.actionType.value}
 				options={actionTypeOptions}
-				onValueChange={(value) => (inputs.actionType.value = value as WebhookActionType)}
+				onValueChange={(value) => (inputs.actionType.value = value as Webhook['actionType'])}
 				disabled={actionTypeOptions.length === 1}
 			/>
 		{/if}
@@ -310,7 +313,7 @@
 				label={m.target_mode()}
 				value={targetMode}
 				options={modeOptions}
-				onValueChange={(mode) => (inputs.targetMode.value = mode as WebhookTargetMode)}
+				onValueChange={(mode) => (inputs.targetMode.value = mode as NonNullable<Webhook['targetMode']>)}
 			/>
 			{#if targetMode === 'selected'}
 				<div class="grid min-w-0 gap-2">

@@ -1,6 +1,6 @@
 <script module lang="ts">
-	import type { NetworkSummary } from '#lib/types/network.js';
-	import type { NetworksPaginatedResponse } from '#lib/types/ui/network.js';
+	import type { NetworkSummary, PaginatedWithCountsNetworkSummaryNetworkUsageCounts } from '#lib/types/api.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 	function ipamValues(item: NetworkSummary, key: 'subnet' | 'gateway'): string[] {
 		return (item.ipam?.config ?? []).map((c) => c[key]).filter((v): v is string => !!v);
@@ -28,7 +28,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { networkService } from '#lib/services/network-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -39,7 +38,7 @@
 
 	type FieldVisibility = Record<string, boolean>;
 	type NetworkRow = EnvironmentRow<NetworkSummary>;
-	type NetworkPage = EnvironmentPage<NetworksPaginatedResponse>;
+	type NetworkPage = EnvironmentPage<PaginatedWithCountsNetworkSummaryNetworkUsageCounts>;
 
 	let {
 		networks,

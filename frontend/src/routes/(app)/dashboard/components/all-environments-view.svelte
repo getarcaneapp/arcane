@@ -49,20 +49,19 @@
 	import { systemService } from '#lib/services/system-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import {
-		environmentStore,
-		isLocalDockerDisabled,
-		type EnvironmentRef
-	} from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { Settings } from '#lib/types/settings.js';
-	import type { PruneAllRequest } from '#lib/types/system.js';
+	import type {
+		Environment,
+		EnvironmentFailure,
+		EnvironmentRef,
+		PruneAllRequest,
+		Settings,
+		VersionInfo
+	} from '#lib/types/api.js';
 	import type { DashboardEnvironmentCardState, DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
-	import type { PruneType } from '#lib/types/ui/system.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
-	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -78,7 +77,7 @@
 		showWidget
 	} from '#lib/utils/dashboard-layout.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
-	import { readableEnvironments, readEachEnvironment, type EnvironmentFailure } from '#lib/utils/environments.js';
+	import { readableEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
 	import { parseInstant, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { saveUserPreferences, tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
@@ -615,7 +614,7 @@
 	const activityGroups = $derived(
 		collapseActivities(
 			activityStore.activities.filter((activity) =>
-				shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId)
+				shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId || '')
 			)
 		)
 	);
@@ -779,7 +778,7 @@
 			const prunes = activities.filter(
 				(activity) =>
 					activity.type === 'system_prune' &&
-					shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId)
+					shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId || '')
 			);
 			const finished = new Set(
 				prunes
@@ -803,14 +802,14 @@
 	}
 
 	async function confirmPrune(pruneRequest: PruneAllRequest) {
-		const selectedTypes = Object.keys(pruneRequest) as PruneType[];
+		const selectedTypes = Object.keys(pruneRequest) as (keyof PruneAllRequest)[];
 		const targetId = pruneTargetId;
 		const targets = prunableEnvironments.filter((item) => targetId === 'all' || item.environment.id === targetId);
 		if (!targetId || pruningEnvironmentId || selectedTypes.length === 0 || targets.length === 0) {
 			return;
 		}
 
-		const typeLabels: Record<PruneType, string> = {
+		const typeLabels: Record<keyof PruneAllRequest, string> = {
 			containers: m.prune_stopped_containers(),
 			images: m.prune_unused_images(),
 			networks: m.unused_networks(),

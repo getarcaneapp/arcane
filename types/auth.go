@@ -44,7 +44,7 @@ type (
 		ExpiresAt    *time.Time           `json:"expiresAt,omitempty" doc:"Expiration time of the access token"`
 		User         *User                `json:"user,omitempty" doc:"Authenticated user information"`
 		MFA          *MFAChallenge        `json:"mfa,omitempty" doc:"Pending MFA challenge"`
-		Status       AuthenticationStatus `json:"status" doc:"Authentication state"`
+		Status       AuthenticationStatus `json:"status" enum:"authenticated,mfa_required" doc:"Authentication state"`
 		Token        string               `json:"token,omitempty" doc:"JWT access token"`
 		RefreshToken string               `json:"refreshToken,omitempty" doc:"Refresh token for obtaining new access tokens"`
 		Success      bool                 `json:"success" doc:"Whether the authentication request was accepted"`

@@ -13,9 +13,8 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { S3Destination } from '#lib/types/backup.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { S3DestinationCreate } from '#lib/types/ui/backup.js';
+	import type { S3Destination, S3DestinationBody } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { discoverDestinationBackups } from '#lib/utils/backups.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -53,7 +52,7 @@
 		dialogOpen = true;
 	}
 
-	async function persistDestination(input: Required<S3DestinationCreate>) {
+	async function persistDestination(input: Required<S3DestinationBody>) {
 		let created: S3Destination | null = null;
 		if (selected) {
 			const { secretAccessKey, ...fields } = input;
@@ -72,7 +71,7 @@
 		if (created) await discoverDestinationBackups(created.id);
 	}
 
-	async function saveDestination(input: Required<S3DestinationCreate>) {
+	async function saveDestination(input: Required<S3DestinationBody>) {
 		saving = true;
 		try {
 			const saved = await tryCatch(persistDestination(input));

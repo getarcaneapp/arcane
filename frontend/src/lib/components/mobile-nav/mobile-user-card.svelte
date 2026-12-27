@@ -7,7 +7,7 @@
 	import { ArrowDownIcon, LogoutIcon, LanguageIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { User } from '#lib/types/user.js';
+	import type { User } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 
 	type Props = {

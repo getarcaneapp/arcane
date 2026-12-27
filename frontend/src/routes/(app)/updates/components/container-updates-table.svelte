@@ -26,11 +26,8 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Activity } from '#lib/types/activity.js';
-	import type { PaginatedWithCounts } from '#lib/types/base.js';
-	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
-	import type { ImageUpdateInfo } from '#lib/types/image.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { Activity, ContainerPaginatedResponse, ContainerSummary, ImageUpdateInfo } from '#lib/types/api.js';
+	import type { PaginatedWithCounts, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

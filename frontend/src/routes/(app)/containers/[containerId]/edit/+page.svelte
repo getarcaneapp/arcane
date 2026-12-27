@@ -19,7 +19,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
-	import type { ContainerEdit } from '#lib/types/container.js';
+	import type { ContainerEdit } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { environmentHref } from '#lib/utils/environments.js';

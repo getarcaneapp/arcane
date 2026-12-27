@@ -1,4 +1,3 @@
-import type { Paginated } from '#lib/types/base.js';
 import type {
 	KubeDownReport,
 	KubeDownRequest,
@@ -6,7 +5,9 @@ import type {
 	KubeGenerateResponse,
 	KubePlayReport,
 	KubePlayRequest,
-	Pod,
+	PaginatedPod,
+	PaginatedPodmanSecret,
+	PaginatedQuadletDetail,
 	PodActionRequest,
 	PodCreateRequest,
 	PodCreateResponse,
@@ -16,6 +17,8 @@ import type {
 	PodmanAutoUpdateOptions,
 	PodmanAutoUpdateResult,
 	PodmanInfo,
+	PodmanPodActionAction,
+	PodmanQuadletActionAction,
 	PodmanSecret,
 	PodmanSecretCreateRequest,
 	PodmanSecretCreateResponse,
@@ -29,9 +32,8 @@ import type {
 	QuadletPreview,
 	QuadletRemoveReport,
 	QuadletUpdateRequest
-} from '#lib/types/podman.js';
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { PodmanPodAction, PodmanQuadletAction } from '#lib/types/ui/podman.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
@@ -53,8 +55,8 @@ class PodmanService extends BaseAPIService {
 		scope: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<Paginated<Pod>> {
-		const res = await this.api.get<Paginated<Pod>>(`/agents/${scope}/podman/pods`, {
+	): Promise<PaginatedPod> {
+		const res = await this.api.get<PaginatedPod>(`/agents/${scope}/podman/pods`, {
 			...config,
 			params: transformPaginationParams(options)
 		});
@@ -79,7 +81,7 @@ class PodmanService extends BaseAPIService {
 
 	async podAction(
 		podId: string,
-		action: PodmanPodAction,
+		action: PodmanPodActionAction,
 		environmentId: string,
 		request: PodActionRequest = {}
 	): Promise<void> {
@@ -100,8 +102,8 @@ class PodmanService extends BaseAPIService {
 		scope: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<Paginated<QuadletDetail>> {
-		const res = await this.api.get<Paginated<QuadletDetail>>(`/agents/${scope}/podman/quadlets`, {
+	): Promise<PaginatedQuadletDetail> {
+		const res = await this.api.get<PaginatedQuadletDetail>(`/agents/${scope}/podman/quadlets`, {
 			...config,
 			params: transformPaginationParams(options)
 		});
@@ -152,7 +154,11 @@ class PodmanService extends BaseAPIService {
 		return this.handleResponse(this.api.delete(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}`));
 	}
 
-	async quadletAction(name: string, action: PodmanQuadletAction, environmentId: string): Promise<PodmanUnitStatus> {
+	async quadletAction(
+		name: string,
+		action: PodmanQuadletActionAction,
+		environmentId: string
+	): Promise<PodmanUnitStatus> {
 		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}`, {}, { params: { action } })
 		);
@@ -174,8 +180,8 @@ class PodmanService extends BaseAPIService {
 		scope: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<Paginated<PodmanSecret>> {
-		const res = await this.api.get<Paginated<PodmanSecret>>(`/agents/${scope}/podman/secrets`, {
+	): Promise<PaginatedPodmanSecret> {
+		const res = await this.api.get<PaginatedPodmanSecret>(`/agents/${scope}/podman/secrets`, {
 			...config,
 			params: transformPaginationParams(options)
 		});

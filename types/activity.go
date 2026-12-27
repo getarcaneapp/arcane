@@ -11,6 +11,7 @@ type (
 
 	ActivityMessageLevel string
 
+	//nolint:lll // Reflection metadata must remain in single struct-tag literals.
 	Activity struct {
 		StartedAt    time.Time          `json:"startedAt"`
 		CreatedAt    time.Time          `json:"createdAt"`
@@ -29,8 +30,8 @@ type (
 		ID                    string         `json:"id"`
 		SourceEnvironmentID   string         `json:"sourceEnvironmentId,omitempty"`
 		SourceEnvironmentName string         `json:"sourceEnvironmentName,omitempty"`
-		Type                  ActivityType   `json:"type"`
-		Status                ActivityStatus `json:"status"`
+		Type                  ActivityType   `json:"type" enum:"job_run,image_pull,image_build,image_update_check,project_pull,project_build,project_deploy,project_redeploy,project_down,project_restart,project_destroy,project_job_run,container_start,container_stop,container_restart,container_redeploy,container_edit,container_delete,container_kill,container_pause,container_unpause,vulnerability_scan,image_patch,auto_update,system_prune,resource_action"`
+		Status                ActivityStatus `json:"status" enum:"queued,running,success,failed,cancelled"`
 		Step                  string         `json:"step,omitempty"`
 		LatestMessage         string         `json:"latestMessage,omitempty"`
 	}
@@ -46,7 +47,7 @@ type (
 		Payload    map[string]any       `json:"payload,omitempty"`
 		ID         string               `json:"id"`
 		ActivityID string               `json:"activityId"`
-		Level      ActivityMessageLevel `json:"level"`
+		Level      ActivityMessageLevel `json:"level" enum:"info,warning,error,success"`
 		Message    string               `json:"message"`
 	}
 
@@ -59,7 +60,7 @@ type (
 		Timestamp     time.Time        `json:"timestamp"`
 		Activity      *Activity        `json:"activity,omitempty"`
 		Message       *ActivityMessage `json:"message,omitempty"`
-		Type          string           `json:"type"`
+		Type          string           `json:"type" enum:"error,snapshot,activity,message,heartbeat"`
 		EnvironmentID string           `json:"environmentId,omitempty"`
 		ActivityID    string           `json:"activityId,omitempty"`
 		Error         string           `json:"error,omitempty"`

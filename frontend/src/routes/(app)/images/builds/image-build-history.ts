@@ -1,5 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
-import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
+import type { ImageBuildRecord } from '#lib/types/api.js';
 import { formatDateTimeShort, sanitizeLogText } from '#lib/utils/formatting.js';
 
 export type BuildOutputEntry = {
@@ -93,7 +93,7 @@ export function parseBuildOutput(output: string): BuildOutputEntry[] {
 		.filter((entry) => entry.text.trim() !== '');
 }
 
-export function buildHistoryStatusLabel(status?: ImageBuildStatus): string {
+export function buildHistoryStatusLabel(status?: ImageBuildRecord['status']): string {
 	switch (status) {
 		case 'running':
 			return m.common_running();
@@ -106,7 +106,7 @@ export function buildHistoryStatusLabel(status?: ImageBuildStatus): string {
 	}
 }
 
-export function getBuildStatusBadgeVariant(status?: ImageBuildStatus): 'green' | 'red' | 'blue' | 'gray' {
+export function getBuildStatusBadgeVariant(status?: ImageBuildRecord['status']): 'green' | 'red' | 'blue' | 'gray' {
 	switch (status) {
 		case 'success':
 			return 'green';

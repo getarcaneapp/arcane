@@ -86,10 +86,10 @@ type (
 		RemoteAvailable   *bool                   `json:"remoteAvailable,omitempty"`
 		ID                string                  `json:"id"`
 		VolumeName        string                  `json:"volumeName"`
-		Status            string                  `json:"status"`
-		Trigger           string                  `json:"trigger"`
-		Destination       VolumeBackupDestination `json:"destination"`
-		Format            VolumeBackupFormat      `json:"format"`
+		Status            string                  `json:"status" enum:"running,succeeded,failed"`
+		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered"`
+		Destination       VolumeBackupDestination `json:"destination" enum:"local,s3,local_s3"`
+		Format            VolumeBackupFormat      `json:"format" enum:"archive,rustic"`
 		LocalSnapshotID   string                  `json:"localSnapshotId,omitempty"`
 		RemoteSnapshotID  string                  `json:"remoteSnapshotId,omitempty"`
 		S3DestinationID   string                  `json:"s3DestinationId,omitempty"`
@@ -97,7 +97,7 @@ type (
 		S3DestinationName string                  `json:"s3DestinationName,omitempty"`
 		PolicyID          string                  `json:"policyId,omitempty"`
 		Error             string                  `json:"error,omitempty"`
-		Type              BackupManagementType    `json:"type"`
+		Type              BackupManagementType    `json:"type" enum:"system,volume,project"`
 		Size              int64                   `json:"size"`
 	}
 
@@ -107,17 +107,17 @@ type (
 		ID                string                  `json:"id" doc:"Unique identifier of the backup"`
 		VolumeName        string                  `json:"volumeName" doc:"Name of the volume"`
 		CreatedAt         string                  `json:"createdAt" doc:"When the backup was created"`
-		Status            string                  `json:"status" doc:"Backup result status"`
-		Trigger           string                  `json:"trigger" doc:"How the backup was started"`
-		Destination       VolumeBackupDestination `json:"destination" doc:"Requested backup storage target"`
-		Format            VolumeBackupFormat      `json:"format" doc:"Storage format of the backup: legacy tar.gz archive or Rustic snapshot"`
+		Status            string                  `json:"status" enum:"running,failed,succeeded" doc:"Backup result status"`
+		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered" doc:"How the backup was started"`
+		Destination       VolumeBackupDestination `json:"destination" enum:"local,s3,local_s3" doc:"Requested backup storage target"`
+		Format            VolumeBackupFormat      `json:"format" enum:"archive,rustic" doc:"Storage format of the backup: legacy tar.gz archive or Rustic snapshot"`
 		LocalSnapshotID   string                  `json:"localSnapshotId,omitempty" doc:"Snapshot ID in the local Rustic repository"`
 		RemoteSnapshotID  string                  `json:"remoteSnapshotId,omitempty" doc:"Snapshot ID in the S3 Rustic repository"`
 		S3DestinationID   string                  `json:"s3DestinationId,omitempty" doc:"S3 destination used by the backup"`
 		S3DestinationName string                  `json:"s3DestinationName,omitempty" doc:"Name of the S3 destination used by the backup"`
 		PolicyID          string                  `json:"policyId,omitempty" doc:"Backup policy that created the backup"`
 		Error             string                  `json:"error,omitempty" doc:"Backup error when the run failed"`
-		Type              BackupManagementType    `json:"type" doc:"Kind of backup, always volume"`
+		Type              BackupManagementType    `json:"type" enum:"system,volume,project" doc:"Kind of backup, always volume"`
 		Size              int64                   `json:"size" doc:"Total size of the backup contents"`
 	}
 

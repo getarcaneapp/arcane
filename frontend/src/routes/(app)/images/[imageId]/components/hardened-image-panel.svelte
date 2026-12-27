@@ -5,7 +5,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ExternalLinkIcon, ShieldAlertIcon, ShieldXIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { HardenedImageInfo } from '#lib/types/image.js';
+	import type { HardenedImageInfo } from '#lib/types/api.js';
 	import { formatDate, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { hardenedSupportSummary } from '#lib/utils/hardened-images.js';
 

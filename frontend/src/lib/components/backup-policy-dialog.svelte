@@ -1,4 +1,4 @@
-<script lang="ts" generics="TPolicy extends BackupPolicy, TUpdate extends { id: string } = UpdateBackupPolicy">
+<script lang="ts" generics="TPolicy extends BackupPolicy, TUpdate extends { id?: string } = UpdateBackupPolicy">
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -9,9 +9,9 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { s3DestinationAllQuery } from '#lib/query/backups.js';
-	import type { UpdateBackupPolicy, S3Destination } from '#lib/types/backup.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { S3Destination, UpdateBackupPolicy } from '#lib/types/api.js';
 	import type { BackupPolicy, BackupPolicyForm } from '#lib/types/ui/backup.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {

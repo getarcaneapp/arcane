@@ -1,8 +1,8 @@
 import { environmentListQuery } from '#lib/query/environments.js';
 import { providerListQuery } from '#lib/query/providers.js';
 import { variableListQuery } from '#lib/query/variables.js';
-import { GLOBAL_SCOPE } from '#lib/types/role.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import { canReachAccessSurface } from '#lib/utils/access-policy.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import { hasAnyPermission } from '#lib/utils/auth.js';

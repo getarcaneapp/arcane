@@ -8,7 +8,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { ContainersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspect } from '#lib/types/podman.js';
+	import type { PodInspect } from '#lib/types/api.js';
 
 	import { getContainerStatusLabel, getStateBadgeVariant } from '../../../containers/container-table.helpers';
 

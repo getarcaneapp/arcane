@@ -1,4 +1,4 @@
-import type { SettingKey, SettingState, Settings, SettingsRuntime } from '../settings';
+import type { SettingState, Settings, SettingsRuntime } from '../api';
 
 export type MixedSettingValue = {
 	label: string;
@@ -7,8 +7,8 @@ export type MixedSettingValue = {
 };
 
 export interface ResolvedSettings {
-	values: Settings;
-	meta: Partial<Record<SettingKey, SettingState>>;
+	values: Partial<Settings>;
+	meta: Partial<Record<keyof Settings, SettingState>>;
 	runtime: SettingsRuntime;
 	readOnly: boolean;
 }

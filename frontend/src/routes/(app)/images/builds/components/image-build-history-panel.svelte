@@ -28,9 +28,8 @@
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { imageBuildRecordQuery } from '#lib/query/images.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ImageBuildRecord } from '#lib/types/api.js';
+	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission, isInAppPath } from '#lib/utils/auth.js';
 	import { type EnvironmentRow, readableEnvironments } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -55,7 +54,7 @@
 	const queryClient = useQueryClient();
 	const EMPTY_BUILD_HISTORY: Paginated<BuildRow> = {
 		data: [],
-		pagination: { totalPages: 1, totalItems: 0, currentPage: 1, itemsPerPage: 20 }
+		pagination: { totalPages: 1, totalItems: 0, currentPage: 1, itemsPerPage: 20, hasNextPage: false }
 	};
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>({
@@ -222,8 +221,8 @@
 </script>
 
 {#snippet BuildHistoryStatusCell({ value }: { value: unknown })}
-	<Badge variant={getBuildStatusBadgeVariant(value as ImageBuildStatus)} size="sm" minWidth="20">
-		{buildHistoryStatusLabel(value as ImageBuildStatus)}
+	<Badge variant={getBuildStatusBadgeVariant(value as ImageBuildRecord['status'])} size="sm" minWidth="20">
+		{buildHistoryStatusLabel(value as ImageBuildRecord['status'])}
 	</Badge>
 {/snippet}
 

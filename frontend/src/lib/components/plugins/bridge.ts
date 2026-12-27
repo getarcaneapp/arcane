@@ -1,6 +1,6 @@
 import { asset } from '$app/paths';
 
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef } from '#lib/types/api.js';
 import { THEME_TOKENS } from '#lib/types/ui/theme.js';
 
 import styles from './plugin.css?inline';

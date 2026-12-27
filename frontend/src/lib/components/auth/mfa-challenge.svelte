@@ -10,7 +10,7 @@
 	import { ApiKeyIcon, AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { AuthenticationResponse, MFAChallenge } from '#lib/types/auth.js';
+	import type { AuthenticationResponse, MFAChallenge } from '#lib/types/api.js';
 	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

@@ -4,6 +4,8 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -148,6 +150,9 @@ func SetupAPI(p SetupParams) *authz.OperationRecorder {
 		{"BearerAuth": {}},
 		{"ApiKeyAuth": {}},
 	}
+	humaConfig.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", func(t reflect.Type, hint string) string {
+		return strings.ReplaceAll(huma.DefaultSchemaNamer(t, hint), " {}", "")
+	})
 	for t, alias := range schemaTypeAliases {
 		humaConfig.Components.Schemas.RegisterTypeAlias(t, alias)
 	}

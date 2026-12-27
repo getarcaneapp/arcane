@@ -18,7 +18,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import { PODMAN_QUADLET_TYPES, type QuadletType } from '#lib/types/podman.js';
+	import type { QuadletDetail } from '#lib/types/api.js';
+	import { PODMAN_QUADLET_TYPES } from '#lib/types/ui/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
@@ -36,7 +37,7 @@
 	let { data } = $props();
 	const queryClient = useQueryClient();
 
-	const templates: Record<QuadletType, string> = {
+	const templates: Record<QuadletDetail['type'], string> = {
 		container: '[Unit]\nDescription=\n\n[Container]\nImage=\n\n[Install]\nWantedBy=default.target\n',
 		pod: '[Pod]\nPodName=\n',
 		kube: '[Kube]\nYaml=\n\n[Install]\nWantedBy=default.target\n',
@@ -47,7 +48,7 @@
 		artifact: '[Artifact]\nArtifact=\n'
 	};
 
-	const examples: Record<Exclude<QuadletType, 'container'>, string> = {
+	const examples: Record<Exclude<QuadletDetail['type'], 'container'>, string> = {
 		pod: '[Pod]\nPodName=web\nPublishPort=8080:80\n\n[Install]\nWantedBy=default.target\n',
 		kube: '[Kube]\nYaml=./web.yaml\n\n[Install]\nWantedBy=default.target\n',
 		network: '[Network]\nNetworkName=web\nDriver=bridge\n',
@@ -71,7 +72,7 @@
 
 	let baseName = $state('');
 	let nameInputRef = $state<HTMLInputElement | null>(null);
-	let quadletType = $state<QuadletType>('container');
+	let quadletType = $state<QuadletDetail['type']>('container');
 	let content = $state(templates.container);
 	let app = $state('');
 	let submitting = $state(false);
@@ -102,7 +103,7 @@
 		validation.success && !submitting && !analysis.diagnostics.some((issue) => issue.severity === 'error')
 	);
 
-	function replaceDraft(next: QuadletType, draft: string, companion?: { name: string; content: string }) {
+	function replaceDraft(next: QuadletDetail['type'], draft: string, companion?: { name: string; content: string }) {
 		function apply() {
 			quadletType = next;
 			content = draft;

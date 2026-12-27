@@ -1,8 +1,8 @@
 import { DEFAULT_CACHE_MINUTES, queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
-import { settingsService } from '#lib/services/settings-service.js';
+import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { SettingKey, Settings } from '#lib/types/settings.js';
+import type { Settings } from '#lib/types/api.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 
 let resolved = $state.raw<ResolvedSettings>();
@@ -32,7 +32,7 @@ const save = async (changes: Partial<Settings>) => {
 	return updated;
 };
 
-const lock = (key: SettingKey) => {
+const lock = (key: keyof Settings) => {
 	const meta = resolved?.meta[key];
 	return meta?.locked ? meta : undefined;
 };
@@ -45,13 +45,13 @@ export default {
 		return resolved;
 	},
 	get runtime() {
-		return resolved?.runtime ?? {};
+		return (resolved ?? emptySettings).runtime;
 	},
 	get readOnly() {
 		return resolved?.readOnly ?? false;
 	},
 	lock,
-	isLocked(key: SettingKey) {
+	isLocked(key: keyof Settings) {
 		return lock(key) !== undefined;
 	},
 	save

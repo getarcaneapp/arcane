@@ -57,15 +57,15 @@
 	} from '#lib/stores/environment.store.svelte.js';
 	import type {
 		CreateSystemBackupRequest,
+		ProjectBackup,
 		RunSystemVolumeBackupsRequest,
+		SystemBackupPolicy,
+		SystemBackupRun,
 		SystemVolumeBackupHistoryEntry,
-		SystemBackupDestination,
-		SystemVolumeBackupOption,
-		SystemVolumeSelectionMode
-	} from '#lib/types/backup.js';
-	import type { ProjectBackup } from '#lib/types/project.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+		SystemVolumeBackupOption
+	} from '#lib/types/api.js';
 	import type { BackupFileProvider, BackupFileRootLoadState } from '#lib/types/ui/backup.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
@@ -113,7 +113,11 @@
 		placeholderData: (previous) => previous
 	}));
 	const backups = $derived(
-		backupsQuery.data ?? { data: [], pagination: { currentPage: 1, totalPages: 1, totalItems: 0, itemsPerPage: 20 } }
+		backupsQuery.data ?? {
+			data: [],
+			success: true,
+			pagination: { currentPage: 1, totalPages: 1, totalItems: 0, itemsPerPage: 20, hasNextPage: false }
+		}
 	);
 	let policyCollection = $derived(data.policyCollection);
 	// Observed rather than taken from the load: a global run can disable a schedule's S3 destination, and saving sends
@@ -150,10 +154,10 @@
 		...systemBackupOptionsQuery(),
 		enabled: actionOpen && action === 'create' && backupType === 'system' && backupConfiguration === 'custom'
 	}));
-	let destination = $state<SystemBackupDestination>('local');
+	let destination = $state<SystemBackupRun['destination']>('local');
 	let s3DestinationId = $state('');
 	let stopContainers = $state(false);
-	let selectionMode = $state<SystemVolumeSelectionMode>('all');
+	let selectionMode = $state<SystemBackupPolicy['selectionMode']>('all');
 	let environmentIds = $state.raw<string[]>([]);
 	let volumeNames = $state.raw<string[]>([]);
 	let ignoreAnonymous = $state(true);
@@ -976,7 +980,7 @@
 					<SelectWithLabel
 						id="manual-backup-destination"
 						value={destination}
-						onValueChange={(value) => (destination = value as SystemBackupDestination)}
+						onValueChange={(value) => (destination = value as SystemBackupRun['destination'])}
 						label={m.backups_destination_label()}
 						options={destinationOptions}
 					/>

@@ -12,14 +12,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { InfoIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { FederatedCredential, FederatedCredentialMatchType } from '#lib/types/federated.js';
-	import type { Role } from '#lib/types/role.js';
-	import type {
-		FederatedCredentialCreate,
-		FederatedCredentialUpdate,
-		FederatedCredentialWritable
-	} from '#lib/types/ui/federated.js';
+	import type { Environment, FederatedCredential, FederatedCredentialBody, Role } from '#lib/types/api.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';
 	import { GLOBAL_ENVIRONMENT_OPTION_ID } from '#lib/utils/options.js';
@@ -34,14 +27,14 @@
 		isLoading: boolean;
 		onSubmit: (
 			data:
-				| { isEditMode: true; credentialId: string; credential: FederatedCredentialUpdate }
-				| { isEditMode: false; credential: FederatedCredentialCreate }
+				| { isEditMode: true; credentialId: string; credential: FederatedCredentialBody }
+				| { isEditMode: false; credential: FederatedCredentialBody }
 		) => void;
 	};
 
 	let { open = $bindable(false), credentialToEdit, roles, environments, isLoading, onSubmit }: Props = $props();
 
-	const MATCH_TYPES: { value: FederatedCredentialMatchType; label: string }[] = [
+	const MATCH_TYPES: { value: FederatedCredential['matchType']; label: string }[] = [
 		{ value: 'exact', label: m.federated_credential_match_exact() },
 		{ value: 'glob', label: m.federated_credential_match_glob() }
 	];
@@ -118,7 +111,7 @@
 		const data = form.validate();
 		if (!data) return;
 
-		const values: Required<Pick<FederatedCredential, FederatedCredentialWritable>> = {
+		const values: Required<Pick<FederatedCredential, keyof FederatedCredentialBody>> = {
 			name: data.name,
 			description: data.description || null,
 			enabled: data.enabled,

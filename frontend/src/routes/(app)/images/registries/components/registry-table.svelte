@@ -25,8 +25,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerRegistryService } from '#lib/services/container-registry-service.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { ContainerRegistry, ContainerRegistryPullUsage } from '#lib/types/containerregistry.js';
+	import type { ContainerRegistry, ContainerRegistryPullUsage, PaginatedContainerRegistry } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -42,7 +41,7 @@
 		onEditRegistry,
 		emptyState
 	}: {
-		registries: Paginated<ContainerRegistry>;
+		registries: PaginatedContainerRegistry;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		pullUsageByRegistry?: Record<string, ContainerRegistryPullUsage>;

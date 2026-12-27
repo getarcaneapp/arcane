@@ -9,7 +9,7 @@
 	import { getSettingsReadOnly, hasSettingsReadOnly } from '#lib/hooks/settings-form-context.js';
 	import { AlertIcon, InfoIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SettingState } from '#lib/types/settings.js';
+	import type { SettingState } from '#lib/types/api.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { cn } from '#lib/utils.js';
 

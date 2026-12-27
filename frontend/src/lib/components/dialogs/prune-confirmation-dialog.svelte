@@ -3,8 +3,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Settings } from '#lib/types/settings.js';
-	import type { PruneAllRequest } from '#lib/types/system.js';
+	import type { PruneAllRequest, Settings } from '#lib/types/api.js';
 
 	interface Props {
 		open: boolean;

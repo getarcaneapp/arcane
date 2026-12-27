@@ -27,7 +27,13 @@
 		isAgentOutdatedError,
 		projectMetricsQuery
 	} from '#lib/query/metrics.js';
-	import type { HostMetricPoint, MetricsHistory, MetricsRange, ResourceMetricPoint } from '#lib/types/metrics.js';
+	import type {
+		GetHostMetricsRange,
+		HostMetricPoint,
+		HostMetricsHistory,
+		MetricsHistoryResourceMetricPoint,
+		ResourceMetricPoint
+	} from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import {
 		bytes,
@@ -57,9 +63,9 @@
 
 	let { environmentId, target }: Props = $props();
 
-	let range = $state<MetricsRange>('1h');
+	let range = $state<GetHostMetricsRange>('1h');
 
-	const rangeOptions: { value: MetricsRange; label: string }[] = [
+	const rangeOptions: { value: GetHostMetricsRange; label: string }[] = [
 		{ value: '1h', label: m.range_1h() },
 		{ value: '6h', label: m.range_6h() },
 		{ value: '24h', label: m.range_24h() },
@@ -80,7 +86,7 @@
 
 	const activeQuery = $derived(target.kind === 'host' ? hostQuery : resourceQuery);
 	const agentOutdated = $derived(isAgentOutdatedError(activeQuery.error));
-	const history = $derived<MetricsHistory<HostMetricPoint | ResourceMetricPoint> | undefined>(activeQuery.data);
+	const history = $derived<HostMetricsHistory | MetricsHistoryResourceMetricPoint | undefined>(activeQuery.data);
 	const timestamps = $derived((history?.points ?? []).map((point) => instantEpochMilliseconds(point.timestamp) ?? 0));
 	const chartWindow = $derived({
 		from: instantEpochMilliseconds(history?.from) ?? 0,
@@ -326,7 +332,7 @@
 			label={m.metrics_history_range()}
 			options={rangeOptions}
 			current={range}
-			onSelect={(value) => (range = value as MetricsRange)}
+			onSelect={(value) => (range = value as GetHostMetricsRange)}
 		/>
 	</div>
 

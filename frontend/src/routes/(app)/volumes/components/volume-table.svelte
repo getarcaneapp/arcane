@@ -22,9 +22,8 @@
 	import { volumeBackupVolumeNamesQuery, volumeSizesQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { PaginatedWithCountsVolumeVolumeUsageCountsData, Volume, VolumeSizeInfo } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { VolumesPaginatedResponse } from '#lib/types/ui/volume.js';
-	import type { VolumeSizeInfo, Volume } from '#lib/types/volume.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -54,7 +53,7 @@
 		onRetry,
 		refreshError
 	}: {
-		volumes: EnvironmentPage<VolumesPaginatedResponse>;
+		volumes: EnvironmentPage<PaginatedWithCountsVolumeVolumeUsageCountsData>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;

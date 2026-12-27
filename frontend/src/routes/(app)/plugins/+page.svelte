@@ -28,7 +28,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { PluginInfo } from '#lib/types/plugin.js';
+	import type { PluginInfo } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import { firstLine } from '#lib/utils/formatting.js';

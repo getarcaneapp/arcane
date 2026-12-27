@@ -1,14 +1,11 @@
-import type { OidcRoleMapping, Role } from '../role';
-import type { CreateRequest, UpdateRequest } from './pagination';
+export const BUILT_IN_ROLE_ADMIN = 'role_admin';
 
-export type RoleWritable = 'name' | 'description' | 'permissions';
+export const BUILT_IN_ROLE_EDITOR = 'role_editor';
 
-export type RoleCreate = CreateRequest<Role, RoleWritable, 'name' | 'permissions'>;
+export const BUILT_IN_ROLE_DEPLOYER = 'role_deployer';
 
-export type RoleUpdate = UpdateRequest<Role, RoleWritable>;
+export const BUILT_IN_ROLE_VIEWER = 'role_viewer';
 
-export type OidcRoleMappingWritable = 'claimValue' | 'roleId' | 'environmentId';
+export const SUDO_PERMISSION = '*';
 
-export type OidcRoleMappingCreate = CreateRequest<OidcRoleMapping, OidcRoleMappingWritable, 'claimValue' | 'roleId'>;
-
-export type OidcRoleMappingUpdate = UpdateRequest<OidcRoleMapping, OidcRoleMappingWritable>;
+export const GLOBAL_SCOPE = 'global';

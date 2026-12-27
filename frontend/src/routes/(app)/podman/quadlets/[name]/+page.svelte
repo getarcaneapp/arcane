@@ -40,7 +40,7 @@
 	import { podmanQuadletQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { PodmanQuadletAction } from '#lib/types/ui/podman.js';
+	import type { PodmanQuadletActionAction } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentHref } from '#lib/utils/environments.js';
@@ -93,7 +93,7 @@
 	const dirty = $derived(content !== savedContent || workspace.files.length > 0);
 	const leaveGuard = useUnsavedChangesGuard(() => dirty);
 	let saving = $state(false);
-	let pendingAction = $state<PodmanQuadletAction | null>(null);
+	let pendingAction = $state<PodmanQuadletActionAction | null>(null);
 	let previous = $state.raw<{ name: string; env: string; content: string }>();
 	const savedAnalysis = $derived(analyzeQuadlet(savedContent, quadlet.type));
 	const analysis = $derived(content === savedContent ? savedAnalysis : analyzeQuadlet(content, quadlet.type));
@@ -191,7 +191,7 @@
 		});
 	}
 
-	function lifecycleButton(action: PodmanQuadletAction, placement: 'primary' | 'secondary'): ActionButton[] {
+	function lifecycleButton(action: PodmanQuadletActionAction, placement: 'primary' | 'secondary'): ActionButton[] {
 		if (quadlet.template || !hasPermission(quadletActionPermissions[action], envId)) return [];
 		return [
 			{

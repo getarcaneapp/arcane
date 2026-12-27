@@ -13,7 +13,7 @@
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Settings } from '#lib/types/settings.js';
+	import type { Settings } from '#lib/types/api.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 
 	import type { PageProps } from './$types';
@@ -44,14 +44,14 @@
 	const activeTab = $derived(urlTab.value);
 	const isFormTab = $derived(formTabs.includes(activeTab));
 
-	const currentSettings = $derived<Settings>(settingsStore.current || data.settings!);
+	const currentSettings = $derived((settingsStore.current || data.settings) as Settings);
 	const isReadOnly = $derived(settingsStore.readOnly);
 	const isOidcLocked = $derived(settingsStore.isLocked('oidcEnabled'));
 	const isLdapLocked = $derived(settingsStore.isLocked('ldapEnabled'));
 	const isAutoLoginEnabled = $derived(data.autoLoginEnabled);
 
 	function readFormValues(): AuthenticationFormValues {
-		const source = settingsStore.current || data.settings!;
+		const source = currentSettings;
 		return {
 			authLocalEnabled: source.authLocalEnabled,
 			authSessionTimeout: source.authSessionTimeout,

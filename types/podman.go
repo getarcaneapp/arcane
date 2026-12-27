@@ -27,7 +27,7 @@ type (
 
 	PodmanAutoUpdateResult struct {
 		Unit    *PodmanUnitStatus        `json:"unit,omitempty"`
-		Mode    PodmanAutoUpdateMode     `json:"mode"`
+		Mode    PodmanAutoUpdateMode     `json:"mode" enum:"rest,systemd,unavailable"`
 		Reports []PodmanAutoUpdateReport `json:"reports"`
 		Errors  []string                 `json:"errors"`
 	}
@@ -374,7 +374,7 @@ type (
 		Path             string            `json:"path"`
 		Status           string            `json:"status"`
 		App              string            `json:"app,omitempty"`
-		Type             QuadletType       `json:"type"`
+		Type             QuadletType       `json:"type" enum:"container,pod,kube,network,volume,image,build,artifact"`
 		Containers       []PodmanContainer `json:"containers,omitempty"`
 		Template         bool              `json:"template"`
 		JournalAvailable bool              `json:"journalAvailable"`
@@ -440,8 +440,8 @@ type (
 	PodmanStatus struct {
 		Version              string               `json:"version,omitempty"`
 		APIVersion           string               `json:"apiVersion,omitempty"`
-		AutoUpdateMode       PodmanAutoUpdateMode `json:"autoUpdateMode"`
-		SystemdScope         PodmanSystemdScope   `json:"systemdScope,omitempty"`
+		AutoUpdateMode       PodmanAutoUpdateMode `json:"autoUpdateMode" enum:"rest,systemd,unavailable"`
+		SystemdScope         PodmanSystemdScope   `json:"systemdScope,omitempty" enum:"system,user"`
 		SystemdReason        string               `json:"systemdReason,omitempty"`
 		Reason               string               `json:"reason,omitempty"`
 		PodCount             int                  `json:"podCount" doc:"Number of Podman pods"`

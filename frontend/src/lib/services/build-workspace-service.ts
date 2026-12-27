@@ -1,4 +1,4 @@
-import type { Workspace, WorkspaceFileContent, WorkspaceUpdateManifest } from '#lib/types/workspace.js';
+import type { Workspace, WorkspaceFileContent, WorkspaceUpdateManifest } from '#lib/types/api.js';
 import { createWorkspaceFormData } from '#lib/utils/workspace-files.js';
 
 import BaseAPIService from './api-service';

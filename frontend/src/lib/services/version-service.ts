@@ -1,6 +1,6 @@
 import { version as currentVersion } from '$app/env';
 
-import type { VersionInfo } from '#lib/types/version.js';
+import type { VersionInfo } from '#lib/types/api.js';
 
 import { apiClient } from './api-service';
 

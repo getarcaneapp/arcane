@@ -26,8 +26,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmSyncFile } from '#lib/types/swarm.js';
-	import type { SwarmStackSourceUpdate, SwarmStackSourceWritable } from '#lib/types/ui/swarm.js';
+	import type { SwarmSyncFile } from '#lib/types/api.js';
 	import {
 		composeWorkspaceTabs,
 		createComposeEditorSchema,
@@ -316,7 +315,7 @@
 			submit: ({ name, composeContent, envContent }) =>
 				swarmService.updateStackSource(
 					name,
-					changedFields<SwarmStackSourceUpdate, SwarmStackSourceWritable>(
+					changedFields(
 						{
 							composeContent: data.defaultTemplate,
 							overrideContent: data.overrideTemplate,

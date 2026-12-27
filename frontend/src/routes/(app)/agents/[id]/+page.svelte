@@ -39,8 +39,7 @@
 	import { settingsService } from '#lib/services/settings-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { DeploymentSnippet, Environment } from '#lib/types/environment.js';
-	import type { FeatureID } from '#lib/types/features.js';
+	import type { DeploymentSnippet, Environment, FeatureDisabledError } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createDashboardWidget, pinDashboardAction } from '#lib/utils/dashboard-layout.js';
@@ -337,7 +336,7 @@
 		await refreshEnvironment();
 	}
 
-	function featureOverrideMessage(id: FeatureID): string {
+	function featureOverrideMessage(id: FeatureDisabledError['feature']): string {
 		switch (id) {
 			case 'dockerDiskUsage':
 				return m.setting_lock_env_description({ envName: 'ARCANE_DOCKER_DISK_USAGE_ENABLED' });
@@ -352,7 +351,7 @@
 		}
 	}
 
-	function featureSwitchDisabled(id: FeatureID): boolean {
+	function featureSwitchDisabled(id: FeatureDisabledError['feature']): boolean {
 		return (
 			!isCurrentlyOnline ||
 			!settings ||

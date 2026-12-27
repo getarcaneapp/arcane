@@ -24,7 +24,7 @@
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { AddIcon, CheckIcon, LockIcon } from '#lib/icons/index.js';
-	import type { ProjectTag, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
+	import type { ProjectTag, ProjectTagOption } from '#lib/types/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -42,14 +42,14 @@
 		onToggle?: (
 			name: string,
 			attached: boolean,
-			color: ProjectTagColor
+			color: ProjectTag['color']
 		) => Promise<ProjectTag[] | void> | ProjectTag[] | void;
 		class?: string;
 	} = $props();
 
 	let search = $state('');
 	let pending = $state<string | null>(null);
-	let selectedColor = $state<ProjectTagColor>('gray');
+	let selectedColor = $state<ProjectTag['color']>('gray');
 	const searchedTag = $derived(tagSchema.safeParse(search));
 	const searchError = $derived(search.trim() ? searchedTag.error?.issues[0]?.message : undefined);
 	const visibleTags = $derived(tags.slice(0, maxVisible));
@@ -82,7 +82,7 @@
 		return tag?.sources.includes('compose') ?? false;
 	}
 
-	function tagColorClass(color: ProjectTagColor | undefined): string {
+	function tagColorClass(color: ProjectTag['color'] | undefined): string {
 		switch (color) {
 			case 'purple':
 				return 'bg-violet';
@@ -103,7 +103,7 @@
 		}
 	}
 
-	async function toggleTag(name: string, color: ProjectTagColor = 'gray') {
+	async function toggleTag(name: string, color: ProjectTag['color'] = 'gray') {
 		const normalized = tagSchema.safeParse(name).data;
 		if (!canEdit || !normalized || pending) return;
 		const existing = tags.find((tag) => tag.name === normalized);

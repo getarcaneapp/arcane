@@ -11,8 +11,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
-	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	import type { GitRepository, GitRepositoryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -23,7 +22,7 @@
 		clearSshKey?: boolean;
 		clearSigningKey?: boolean;
 		repositoryToEdit: GitRepository | null;
-		onSubmit: (detail: { repository: GitRepositoryCreate | GitRepositoryUpdate; isEditMode: boolean }) => void;
+		onSubmit: (detail: { repository: GitRepositoryBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 
@@ -130,7 +129,7 @@
 		inputs.sshKey.error = null;
 	}
 
-	function repositoryFields(values: RepositoryForm, id = ''): GitRepositoryCreate {
+	function repositoryFields(values: RepositoryForm, id = ''): GitRepositoryBody {
 		const authType = values.authType;
 		return {
 			name: values.name,
@@ -154,7 +153,7 @@
 		if (credentialId && !saved) return;
 		const fields = repositoryFields(data, credentialId);
 		const payload = isEditMode
-			? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId), fields)
+			? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId ?? undefined), fields)
 			: fields;
 		if (payload.credentialId === '') payload.authType = fields.authType;
 		if (hasToken && clearToken) payload.token = '';

@@ -4,7 +4,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceMount } from '#lib/types/swarm.js';
+	import type { SwarmServiceMount } from '#lib/types/api.js';
 
 	interface Props {
 		mounts: SwarmServiceMount[];

@@ -26,6 +26,7 @@ export default defineConfig({
 			'frontend/build/**',
 			'frontend/messages/**',
 			'frontend/src/lib/paraglide/**',
+			'frontend/src/lib/types/api.d.ts',
 			'tests/.report/**'
 		]
 	},

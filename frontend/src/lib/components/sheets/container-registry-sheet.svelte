@@ -8,8 +8,7 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerRegistry } from '#lib/types/containerregistry.js';
-	import type { ContainerRegistryCreate, ContainerRegistryUpdate } from '#lib/types/ui/containerregistry.js';
+	import type { ContainerRegistry, ContainerRegistryBody } from '#lib/types/api.js';
 	import { parseLines } from '#lib/utils/form-parsers.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -17,7 +16,7 @@
 	type ContainerRegistryFormProps = {
 		open: boolean;
 		registryToEdit: ContainerRegistry | null;
-		onSubmit: (detail: { registry: ContainerRegistryCreate | ContainerRegistryUpdate; isEditMode: boolean }) => void;
+		onSubmit: (detail: { registry: ContainerRegistryBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 
@@ -69,7 +68,7 @@
 
 	function formValues(): RegistryFormValues {
 		return {
-			registryType: registryToEdit?.registryType ?? 'generic',
+			registryType: registryToEdit?.registryType === 'ecr' ? 'ecr' : 'generic',
 			url: registryToEdit?.url ?? '',
 			username: registryToEdit?.username ?? '',
 			token: '',
@@ -90,7 +89,7 @@
 
 	let isECR = $derived(form.inputs.registryType.value === 'ecr');
 
-	function registryFields(values: RegistryFormValues): ContainerRegistryCreate {
+	function registryFields(values: RegistryFormValues): ContainerRegistryBody {
 		return {
 			...values,
 			// ECR hides this switch and the server rejects it there, so a value set before switching types must not be sent.

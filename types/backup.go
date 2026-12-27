@@ -70,9 +70,9 @@ type (
 		RemoteAvailable   *bool                   `json:"remoteAvailable,omitempty"`
 		ActivityID        string                  `json:"activityId,omitempty"`
 		ID                string                  `json:"id"`
-		Status            string                  `json:"status"`
-		Trigger           string                  `json:"trigger"`
-		Destination       SystemBackupDestination `json:"destination"`
+		Status            string                  `json:"status" enum:"running,failed,succeeded"`
+		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered"`
+		Destination       SystemBackupDestination `json:"destination" enum:"local,s3,local_s3"`
 		LocalSnapshotID   string                  `json:"localSnapshotId,omitempty"`
 		RemoteSnapshotID  string                  `json:"remoteSnapshotId,omitempty"`
 		S3DestinationID   string                  `json:"s3DestinationId,omitempty"`
@@ -88,7 +88,7 @@ type (
 		Schedule          string                    `json:"schedule"`
 		S3DestinationID   string                    `json:"s3DestinationId,omitempty"`
 		S3DestinationName string                    `json:"s3DestinationName,omitempty"`
-		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode"`
+		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode" enum:"all,allowlist,blocklist"`
 		EnvironmentIDs    []string                  `json:"environmentIds"`
 		RetentionCount    int                       `json:"retentionCount"`
 		Enabled           bool                      `json:"enabled"`
@@ -108,7 +108,7 @@ type (
 	}
 
 	UpdateSystemBackupPolicy struct {
-		SelectionMode  SystemVolumeSelectionMode `json:"selectionMode,omitempty"`
+		SelectionMode  SystemVolumeSelectionMode `json:"selectionMode,omitempty" enum:",all,allowlist,blocklist"`
 		EnvironmentIDs []string                  `json:"environmentIds,omitempty"`
 		UpdateBackupPolicy
 	}
@@ -197,7 +197,7 @@ type (
 		Schedule          string                    `json:"schedule"`
 		S3DestinationID   string                    `json:"s3DestinationId,omitempty"`
 		S3DestinationName string                    `json:"s3DestinationName,omitempty"`
-		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode"`
+		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode" enum:"all,allowlist,blocklist"`
 		VolumeNames       []string                  `json:"volumeNames"`
 		RetentionCount    int                       `json:"retentionCount"`
 		Enabled           bool                      `json:"enabled"`
@@ -208,7 +208,7 @@ type (
 	}
 
 	UpdateSystemVolumeBackupPolicy struct {
-		SelectionMode SystemVolumeSelectionMode `json:"selectionMode"`
+		SelectionMode SystemVolumeSelectionMode `json:"selectionMode" enum:",all,allowlist,blocklist"`
 		VolumeNames   []string                  `json:"volumeNames"`
 		UpdateBackupPolicy
 
@@ -261,10 +261,10 @@ type (
 		CreatedAt         time.Time               `json:"createdAt" sortable:"true"`
 		RemoteAvailable   *bool                   `json:"remoteAvailable,omitempty" gorm:"-"`
 		ID                string                  `json:"id" sortable:"true"`
-		Status            string                  `json:"status" sortable:"true"`
-		Trigger           string                  `json:"trigger" sortable:"true"`
-		Destination       SystemBackupDestination `json:"destination" sortable:"true"`
-		Format            string                  `json:"format,omitempty"`
+		Status            string                  `json:"status" enum:"running,failed,succeeded" sortable:"true"`
+		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered" sortable:"true"`
+		Destination       SystemBackupDestination `json:"destination" enum:"local,s3,local_s3" sortable:"true"`
+		Format            string                  `json:"format,omitempty" enum:"archive,rustic"`
 		LocalSnapshotID   string                  `json:"localSnapshotId,omitempty"`
 		RemoteSnapshotID  string                  `json:"remoteSnapshotId,omitempty"`
 		RemoteInstanceID  string                  `json:"remoteInstanceId,omitempty"`
@@ -272,7 +272,7 @@ type (
 		S3DestinationName string                  `json:"s3DestinationName,omitempty"`
 		PolicyID          string                  `json:"policyId,omitempty"`
 		Error             string                  `json:"error,omitempty"`
-		Type              BackupManagementType    `json:"type" sortable:"true"`
+		Type              BackupManagementType    `json:"type" enum:"system,volume,project" sortable:"true"`
 		ResourceType      string                  `json:"resourceType"`
 		ResourceName      string                  `json:"resourceName" sortable:"true"`
 		ResourceID        string                  `json:"resourceId,omitempty" doc:"ID of the backed up project"`

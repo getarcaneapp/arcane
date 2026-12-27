@@ -5,7 +5,7 @@ import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { isSessionCancelledError, runWithActivityBatchId } from '#lib/services/api-service.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
-import type { Activity } from '#lib/types/activity.js';
+import type { Activity } from '#lib/types/api.js';
 import type { ConfirmDialogOptions } from '#lib/types/ui/confirmdialog.js';
 import type { Result } from '#lib/types/ui/result.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';

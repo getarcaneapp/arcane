@@ -4,7 +4,7 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { DatabaseDiagnostics, DatabaseInfo, DatabasePool } from '#lib/types/system.js';
+	import type { DatabaseDiagnostics, DatabaseInfo, DatabasePool } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 	import { createDatabaseDiagnosticsWebSocket } from '#lib/utils/ws.js';
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import type { AgentHostInfo } from '#lib/types/environment.js';
+	import type { AgentHostInfo } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { bytes } from '#lib/utils/formatting.js';
 

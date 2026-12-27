@@ -18,8 +18,8 @@
 	import { userService } from '#lib/services/user-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { RoleAssignmentSummary } from '#lib/types/user.js';
+	import type { RoleAssignmentSummary } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { avatarUploadLimitBytes, prepareAvatarUploadFile } from '#lib/utils/avatar-upload.js';
 	import { getDefaultProfilePicture } from '#lib/utils/docker.js';
 	import { environmentName } from '#lib/utils/environments.js';

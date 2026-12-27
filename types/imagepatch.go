@@ -20,7 +20,7 @@ type (
 
 	PatchScanSummary struct {
 		ScanTime     time.Time `json:"scanTime"`
-		Status       string    `json:"status"`
+		Status       string    `json:"status" enum:"failed,pending,scanning,completed"`
 		FixableCount int       `json:"fixableCount"`
 		TotalCount   int       `json:"totalCount"`
 	}
@@ -49,7 +49,7 @@ type (
 		RollbackRef     string `json:"rollbackRef,omitempty"`
 		PatchedRef      string `json:"patchedRef"`
 		PatchedImageID  string `json:"patchedImageId"`
-		Status          string `json:"status"`
+		Status          string `json:"status" enum:"failed,pending,deployed,rolled_back,rejected"`
 		Error           string `json:"error,omitempty"`
 	}
 
@@ -67,8 +67,8 @@ type (
 		OriginalDigest  string      `json:"originalDigest,omitempty"`
 		PatchedRef      string      `json:"patchedRef"`
 		PatchedImageID  string      `json:"patchedImageId,omitempty"`
-		Mode            PatchMode   `json:"mode"`
-		Status          PatchStatus `json:"status"`
+		Mode            PatchMode   `json:"mode" enum:"update-all,report"`
+		Status          PatchStatus `json:"status" enum:"patching,completed,failed"`
 	}
 )
 

@@ -1,8 +1,8 @@
-import type { FeatureID } from '../features';
+import type { FeatureDisabledError } from '../api';
 
 export type FeatureState = { enabled: boolean; supported: boolean };
 
 export type EnvironmentFeatures = {
 	status: 'loading' | 'ready' | 'unavailable';
-	features: Partial<Record<FeatureID, FeatureState>>;
+	features: Partial<Record<FeatureDisabledError['feature'], FeatureState>>;
 };

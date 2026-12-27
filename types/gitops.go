@@ -10,7 +10,7 @@ type (
 		ID              string    `json:"id"`
 		Name            string    `json:"name"`
 		Host            string    `json:"host"`
-		AuthType        string    `json:"authType"`
+		AuthType        string    `json:"authType" enum:"http,ssh"`
 		RepositoryCount int64     `json:"repositoryCount"`
 	}
 
@@ -76,12 +76,13 @@ type (
 		PreDeployScriptPath *string `json:"preDeployScriptPath,omitempty" doc:"Script run in a throwaway container before each deploy, relative to the project; needs lifecycleEnabled and syncDirectory"`
 		LastSyncCommit      *string `json:"lastSyncCommit,omitempty" readOnly:"true"`
 
-		SyncedFiles         *string    `json:"syncedFiles,omitempty" readOnly:"true"`
-		LastSyncError       *string    `json:"lastSyncError,omitempty" readOnly:"true"`
-		LastSyncStatus      *string    `json:"lastSyncStatus,omitempty" readOnly:"true"`
-		BackupFailureReason *string    `json:"backupFailureReason,omitempty" readOnly:"true"`
-		LastBackupAt        *time.Time `json:"lastBackupAt,omitempty" readOnly:"true"`
-		ProjectName         string     `json:"projectName" required:"false" doc:"Project or swarm stack name the sync deploys; defaults to name, or the project's name if projectId is set"`
+		SyncedFiles         *string `json:"syncedFiles,omitempty" readOnly:"true"`
+		LastSyncError       *string `json:"lastSyncError,omitempty" readOnly:"true"`
+		LastSyncStatus      *string `json:"lastSyncStatus,omitempty" readOnly:"true"`
+		BackupFailureReason *string `json:"backupFailureReason,omitempty" readOnly:"true" enum:"repository,auth,project_missing,snapshot,unreadable_files,limits,conflict,destination_occupied,push_rejected"`
+
+		LastBackupAt *time.Time `json:"lastBackupAt,omitempty" readOnly:"true"`
+		ProjectName  string     `json:"projectName" required:"false" doc:"Project or swarm stack name the sync deploys; defaults to name, or the project's name if projectId is set"`
 
 		PreDeployNetworkMode string `json:"preDeployNetworkMode" required:"false" doc:"Network mode of the pre-deploy runner: none (default), bridge, host or a network name"`
 		Name                 string `json:"name" required:"false" doc:"Display name of the sync; required on create"`
@@ -95,10 +96,10 @@ type (
 		ComposePath     string   `json:"composePath" required:"false" doc:"Compose file path in the repository; required for a deploy sync, set by Arcane for a backup or bidirectional sync"`
 		ID              string   `json:"id" readOnly:"true"`
 		TargetType      string   `json:"targetType" required:"false" doc:"What the sync deploys: project (default) or, for a deploy sync only, swarm_stack, which takes no projectId or pre-deploy script"`
-		Mode            string   `json:"mode" required:"false" doc:"deploy (default) applies the repository to the project, backup commits the project to it, bidirectional does both; ignored on update"`
+		Mode            string   `json:"mode" required:"false" enum:",deploy,backup,bidirectional" doc:"deploy (default) applies the repository, backup commits to it, bidirectional both; ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
 		CommitMessage   string   `json:"commitMessage,omitempty" maxLength:"200" doc:"Pushed commit subject; {project} and {user} are replaced; empty uses the default; backup and bidirectional syncs only"`
-		BackupState     string   `json:"backupState,omitempty" readOnly:"true"`
+		BackupState     string   `json:"backupState,omitempty" readOnly:"true" enum:"never,pending,backing_up,backed_up,paused,failed,needs_attention"`
 		RedeployPolicy  string   `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`
 		BackupPaths     []string `json:"backupPaths,omitempty" doc:"Project-relative files and directories included in the sync; backup and bidirectional syncs only"`
 
@@ -156,7 +157,7 @@ type (
 	FileTreeNode struct {
 		Name     string           `json:"name"`
 		Path     string           `json:"path"`
-		Type     FileTreeNodeType `json:"type"`
+		Type     FileTreeNodeType `json:"type" enum:"file,directory"`
 		Children []FileTreeNode   `json:"children,omitempty"`
 
 		Size int64 `json:"size,omitempty"`
@@ -250,11 +251,11 @@ type (
 
 	GitOpsBackupFileChange struct {
 		Path   string `json:"path"`
-		Change string `json:"change"`
+		Change string `json:"change" enum:"added,modified,removed"`
 	}
 
 	GitOpsBackupPreview struct {
-		State        string                   `json:"state"`
+		State        string                   `json:"state" enum:"conflict,destination_occupied,clean,changes"`
 		RemoteCommit string                   `json:"remoteCommit,omitempty"`
 		Changes      []GitOpsBackupFileChange `json:"changes"`
 		Conflicts    []GitOpsBackupFileChange `json:"conflicts"`

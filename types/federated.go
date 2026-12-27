@@ -7,10 +7,10 @@ import (
 type (
 	FederatedCredential struct {
 		CreatedAt       time.Time  `json:"createdAt" readOnly:"true" doc:"Creation timestamp"`
-		Description     *string    `json:"description,omitempty" maxLength:"1000" doc:"Optional description" unorm:"nfc" trim:"true"`
-		EnvironmentID   *string    `json:"environmentId,omitempty" doc:"Optional environment scope for the role assignment"`
+		Description     *string    `json:"description,omitempty" nullable:"true" maxLength:"1000" doc:"Optional description" unorm:"nfc" trim:"true"`
+		EnvironmentID   *string    `json:"environmentId,omitempty" nullable:"true" doc:"Optional environment scope for the role assignment"`
 		LastUsedAt      *time.Time `json:"lastUsedAt,omitempty" readOnly:"true" doc:"Last successful token exchange"`
-		ExpiresAt       *time.Time `json:"expiresAt,omitempty" doc:"Optional credential expiration"`
+		ExpiresAt       *time.Time `json:"expiresAt,omitempty" nullable:"true" doc:"Optional credential expiration"`
 		UpdatedAt       *time.Time `json:"updatedAt,omitempty" readOnly:"true" doc:"Last update timestamp"`
 		ID              string     `json:"id" readOnly:"true" doc:"Unique identifier of the federated credential"`
 		Name            string     `json:"name" required:"false" minLength:"1" maxLength:"255" doc:"Display name" unorm:"nfc" trim:"true"`

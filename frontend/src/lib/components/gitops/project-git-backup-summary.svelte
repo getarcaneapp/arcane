@@ -28,7 +28,7 @@
 	import { gitOpsBackupHistoryQuery, gitOpsProjectBackupQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsBackupState } from '#lib/types/gitops.js';
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -97,7 +97,7 @@
 	const canEdit = $derived(canBackup && hasPermission('gitops:update', environmentId));
 	const canDisconnect = $derived(canBackup && hasPermission('gitops:delete', environmentId));
 	const canResolve = $derived(canBackup && (!isBidirectional || hasPermission('gitops:sync', environmentId)));
-	const backupState = $derived<GitOpsBackupState>(sync?.backupState ?? 'never');
+	const backupState = $derived<NonNullable<GitOpsSync['backupState']>>(sync?.backupState ?? 'never');
 	const needsAttention = $derived(backupState === 'needs_attention');
 	const showError = $derived(!!sync?.lastSyncError && (backupState === 'failed' || needsAttention));
 	const createHref = $derived(

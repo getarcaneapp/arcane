@@ -12,7 +12,7 @@
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { HostDiskUsage } from '#lib/types/metrics.js';
+	import type { HostDiskUsage } from '#lib/types/api.js';
 	import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 	import { bytes } from '#lib/utils/formatting.js';
 

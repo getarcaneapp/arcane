@@ -3,13 +3,13 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { NetworksIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceNetworkDetail, SwarmServicePort } from '#lib/types/swarm.js';
-	import type { ServiceNetworkAttachment, ServiceVirtualIP } from '#lib/types/ui/swarm.js';
+	import type { SwarmServiceNetworkDetail, SwarmServicePort } from '#lib/types/api.js';
+	import type { EndpointVirtualIP, NetworkAttachmentConfig } from '#lib/types/api.js';
 
 	interface Props {
 		ports: SwarmServicePort[];
-		networks: ServiceNetworkAttachment[];
-		virtualIPs: ServiceVirtualIP[];
+		networks: NetworkAttachmentConfig[];
+		virtualIPs: EndpointVirtualIP[];
 		networkDetails: Record<string, SwarmServiceNetworkDetail>;
 	}
 
@@ -38,17 +38,17 @@
 	const vipMap = $derived.by(() => {
 		const map: Record<string, string> = {};
 		for (const vip of virtualIPs) {
-			const id = vip.networkID;
-			const addr = vip.addr;
+			const id = vip.NetworkID;
+			const addr = vip.Addr;
 			if (id && addr) map[id] = addr;
 		}
 		return map;
 	});
 </script>
 
-{#snippet networkAttachment(network: ServiceNetworkAttachment)}
-	{const networkId = $derived(network.target)}
-	{const aliases = $derived(network.aliases)}
+{#snippet networkAttachment(network: NetworkAttachmentConfig)}
+	{const networkId = $derived(network.Target ?? '')}
+	{const aliases = $derived(network.Aliases ?? [])}
 	{const vip = $derived(vipMap[networkId])}
 	{const info = $derived(networkDetails[networkId])}
 	<section class="py-5 first:pt-0 last:pb-0">
@@ -217,7 +217,7 @@
 		emptyMessage={m.containers_no_networks_connected()}
 	>
 		<div class="divide-y divide-border/60">
-			{#each networks as network (network.target)}
+			{#each networks as network (network.Target)}
 				{@render networkAttachment(network)}
 			{/each}
 		</div>

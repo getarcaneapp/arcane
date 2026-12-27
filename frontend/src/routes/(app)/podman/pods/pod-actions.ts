@@ -3,13 +3,13 @@ import { toast } from 'svelte-sonner';
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { podmanService } from '#lib/services/podman-service.js';
-import type { PodmanPodAction } from '#lib/types/ui/podman.js';
+import type { PodmanPodActionAction } from '#lib/types/api.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 type PodTarget = { id: string; name: string; environmentId: string };
 
-export const podActionLabels: Record<PodmanPodAction, () => string> = {
+export const podActionLabels: Record<PodmanPodActionAction, () => string> = {
 	start: m.common_start,
 	stop: m.common_stop,
 	restart: m.common_restart,
@@ -18,7 +18,7 @@ export const podActionLabels: Record<PodmanPodAction, () => string> = {
 	kill: m.common_kill
 };
 
-export const podActionPermissions: Record<PodmanPodAction, string> = {
+export const podActionPermissions: Record<PodmanPodActionAction, string> = {
 	start: 'podman-pods:start',
 	stop: 'podman-pods:stop',
 	restart: 'podman-pods:restart',
@@ -29,7 +29,7 @@ export const podActionPermissions: Record<PodmanPodAction, string> = {
 
 export async function runPodAction(
 	pod: PodTarget,
-	action: PodmanPodAction,
+	action: PodmanPodActionAction,
 	onDone: () => void | Promise<void>,
 	setLoading: (loading: boolean) => void = () => {}
 ) {

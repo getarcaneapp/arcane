@@ -1,8 +1,7 @@
 import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { ContainerRegistry } from '#lib/types/containerregistry.js';
-import type { ImageBuildRequest } from '#lib/types/image.js';
+import type { BuildRequest, ContainerRegistry } from '#lib/types/api.js';
 import { parseList } from '#lib/utils/form-parsers.js';
 
 const buildFields = z.object({
@@ -139,7 +138,7 @@ function unsupportedProviderFields(provider: BuildProvider, data: BuildFormValue
 export function createBuildRequest(
 	data: BuildFormValues,
 	options: { contextDir: string; provider: BuildProvider; imageReference: string }
-): ImageBuildRequest {
+): BuildRequest {
 	const push = options.provider === 'depot' || data.push;
 	return {
 		contextDir: options.contextDir,

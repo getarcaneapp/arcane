@@ -1,5 +1,4 @@
-import type { ApiKeyCreatedDto } from '#lib/types/apikey.js';
-import type { ScimConfig } from '#lib/types/scim.js';
+import type { ApiKeyCreatedDto, ScimConfig } from '#lib/types/api.js';
 
 import BaseAPIService from './api-service';
 

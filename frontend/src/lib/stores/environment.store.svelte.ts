@@ -3,14 +3,11 @@ import { untrack } from 'svelte';
 
 import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
-import type { Paginated } from '#lib/types/base.js';
-import type { Environment } from '#lib/types/environment.js';
+import type { Environment, EnvironmentRef, PaginatedEnvironment } from '#lib/types/api.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
 
 export const LOCAL_DOCKER_ENVIRONMENT_ID = '0';
 export const ALL_ENVIRONMENTS_REQUEST = { pagination: { page: 1, limit: -1 } };
-
-export type EnvironmentRef = Pick<Environment, 'id' | 'name'>;
 
 export function isLocalDockerDisabled(env: Environment | null | undefined): boolean {
 	return env?.id === LOCAL_DOCKER_ENVIRONMENT_ID && env.localDockerEnabled === false;
@@ -37,13 +34,15 @@ function createEnvironmentManagementStore() {
 	}
 
 	function setAvailable(environments: Environment[]) {
-		queryClient.setQueryData<Paginated<Environment>>(_listKey, {
+		queryClient.setQueryData<PaginatedEnvironment>(_listKey, {
 			data: environments,
+			success: true,
 			pagination: {
 				totalPages: 1,
 				totalItems: environments.length,
 				currentPage: 1,
-				itemsPerPage: environments.length
+				itemsPerPage: environments.length,
+				hasNextPage: false
 			}
 		});
 	}
@@ -51,7 +50,7 @@ function createEnvironmentManagementStore() {
 	queryClient.setQueryDefaults(_listKey, { gcTime: Infinity });
 	queryClient.getQueryCache().subscribe(({ type, query: { queryKey } }) => {
 		if (type !== 'updated' || queryKey[0] !== _listKey[0] || queryKey[1] !== _listKey[1]) return;
-		const loaded = queryClient.getQueryData<Paginated<Environment>>(_listKey)?.data;
+		const loaded = queryClient.getQueryData<PaginatedEnvironment>(_listKey)?.data;
 		if (loaded && loaded !== _loadedEnvironments) _setLoaded(loaded);
 	});
 

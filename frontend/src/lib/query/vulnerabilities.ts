@@ -3,13 +3,16 @@ import { queryOptions } from '@tanstack/svelte-query';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { imageService } from '#lib/services/image-service.js';
 import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { Paginated } from '#lib/types/base.js';
-import type { PatchTarget } from '#lib/types/imagepatch.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { Vulnerability, VulnerabilityScanResult } from '#lib/types/vulnerability.js';
+import type {
+	EnvironmentFailure,
+	EnvironmentRef,
+	PatchTarget,
+	Vulnerability,
+	VulnerabilityScanResult
+} from '#lib/types/api.js';
+import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { isVulnerabilityScanInProgress, stabilizeFailedVulnerabilitySummary } from '#lib/utils/docker.js';
-import { fetchAcrossEnvironments, type EnvironmentFailure, type EnvironmentRow } from '#lib/utils/environments.js';
+import { fetchAcrossEnvironments, type EnvironmentRow } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import { fetchRiskOverview, mapVulnerabilityPage } from '#lib/utils/vulnerability.js';
 

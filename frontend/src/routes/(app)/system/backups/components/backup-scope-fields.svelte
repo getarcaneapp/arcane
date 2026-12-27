@@ -1,6 +1,12 @@
 <script lang="ts" module>
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { GlobalProjectVolume } from '#lib/types/project.js';
+	import type {
+		GlobalProjectBackupOption,
+		GlobalProjectVolume,
+		SystemBackupOption,
+		SystemBackupPolicy,
+		SystemVolumeBackupOption
+	} from '#lib/types/api.js';
 
 	export function projectOptionValue(option: { environmentId?: string; id: string }): string {
 		return option.environmentId ? `${option.environmentId}:${option.id}` : option.id;
@@ -36,8 +42,6 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SystemBackupOption, SystemVolumeBackupOption, SystemVolumeSelectionMode } from '#lib/types/backup.js';
-	import type { GlobalProjectBackupOption } from '#lib/types/project.js';
 
 	let {
 		idPrefix,
@@ -52,14 +56,14 @@
 	}: {
 		idPrefix: string;
 		kind: 'system' | 'project' | 'volume' | 'projectVolume';
-		selectionMode: SystemVolumeSelectionMode;
+		selectionMode: SystemBackupPolicy['selectionMode'];
 		selected: string[];
 		ignoreAnonymous?: boolean;
 		options: SystemBackupOption[] | SystemVolumeBackupOption[] | GlobalProjectBackupOption[];
 		loading?: boolean;
 		error?: string;
 		onChange: (values: {
-			selectionMode?: SystemVolumeSelectionMode;
+			selectionMode?: SystemBackupPolicy['selectionMode'];
 			selected?: string[];
 			ignoreAnonymous?: boolean;
 		}) => void;
@@ -221,7 +225,7 @@
 				id={`${idPrefix}-selection-mode`}
 				hideLabel
 				value={selectionMode}
-				onValueChange={(value) => onChange({ selectionMode: value as SystemVolumeSelectionMode })}
+				onValueChange={(value) => onChange({ selectionMode: value as SystemBackupPolicy['selectionMode'] })}
 				label={text.mode}
 				options={selectionOptions}
 				aria-describedby={describedBy}

@@ -9,8 +9,7 @@
 	import { CheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { EnvironmentSyncStatus } from '#lib/types/env.js';
-	import type { PluginInfo } from '#lib/types/plugin.js';
+	import type { EnvironmentSyncStatus, PluginInfo } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

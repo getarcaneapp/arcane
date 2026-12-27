@@ -11,10 +11,7 @@
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { Role, UserRoleAssignmentInput } from '#lib/types/role.js';
-	import type { UserCreate, UserUpdate } from '#lib/types/ui/user.js';
-	import type { User } from '#lib/types/user.js';
+	import type { Environment, Role, User, UserBody, UserRoleAssignmentInput } from '#lib/types/api.js';
 	import { isGlobalAdmin } from '#lib/utils/auth.js';
 	import { passwordRequirements } from '#lib/utils/password-policy.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -22,8 +19,8 @@
 
 	type RoleAssignments = { roleAssignments: UserRoleAssignmentInput[] };
 	type UserFormSubmission =
-		| { isEditMode: true; userId: string; user: UserUpdate & RoleAssignments }
-		| { isEditMode: false; user: UserCreate & RoleAssignments };
+		| { isEditMode: true; userId: string; user: UserBody & RoleAssignments }
+		| { isEditMode: false; user: UserBody & RoleAssignments };
 
 	type UserFormProps = {
 		open: boolean;

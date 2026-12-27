@@ -17,8 +17,8 @@ type (
 		ImageAutoPatchInterval         string `json:"imageAutoPatchInterval" required:"false"`
 		AutoHealInterval               string `json:"autoHealInterval" required:"false"`
 
-		Environments       []EnvironmentData[JobScheduleConfig] `json:"environments,omitempty" doc:"Per-environment job schedules behind a multi-environment response"`
-		FailedEnvironments []EnvironmentFailure                 `json:"failedEnvironments,omitempty" doc:"Environments whose results are missing from a multi-environment response"`
+		Environments       []EnvironmentData[JobScheduleConfig] `json:"environments,omitempty" readOnly:"true" doc:"Per-environment job schedules behind a multi-environment response"`
+		FailedEnvironments []EnvironmentFailure                 `json:"failedEnvironments,omitempty" readOnly:"true" doc:"Environments whose results are missing from a multi-environment response"`
 	}
 
 	JobStatus struct {

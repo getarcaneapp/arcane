@@ -9,7 +9,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { WorkspaceFileEntry } from '#lib/types/workspace.js';
+	import type { WorkspaceFileEntry } from '#lib/types/api.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
 
 	import type { GitOpsSyncFormState } from './gitops-sync-form.svelte';

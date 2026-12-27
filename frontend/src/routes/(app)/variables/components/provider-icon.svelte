@@ -4,7 +4,7 @@
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import { ApiKeyIcon } from '#lib/icons/index.js';
-	import type { ProviderDefinition } from '#lib/types/provider.js';
+	import type { ProviderDefinition } from '#lib/types/api.js';
 
 	import { providerIconUrl } from './table-helpers.js';
 

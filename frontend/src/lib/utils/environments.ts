@@ -4,20 +4,15 @@ import { toast } from 'svelte-sonner';
 import { m } from '#lib/paraglide/messages.js';
 import type { APIRequestConfig } from '#lib/services/api-service.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
-import {
-	environmentStore,
-	LOCAL_DOCKER_ENVIRONMENT_ID,
-	type EnvironmentRef
-} from '#lib/stores/environment.store.svelte.js';
-import type { Paginated } from '#lib/types/base.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
+import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 /** A row tagged by environment; `environmentTagged` tells it apart from DTOs that carry an environment. */
 export type EnvironmentRow<T> = T & { environmentId: string; environmentName: string; environmentTagged: true };
-export type EnvironmentFailure = { environment: EnvironmentRef; message: string };
 
 type Groups<T> = { groups?: { groupName: string; items: T[] }[] };
 type Page<T> = Paginated<T> & Groups<T>;
@@ -317,7 +312,13 @@ export async function fetchAcrossEnvironments<
 	// Picks are checked against filterEnvironments, so picking only ones this page skips shows nothing.
 	const picked = environmentFilterIds(environmentFilter, filterEnvironments);
 	const targets = picked.length > 0 ? environments.filter((env) => picked.includes(env.id)) : environments;
-	const pagination = { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: options.pagination?.limit ?? 0 };
+	const pagination = {
+		totalPages: 0,
+		totalItems: 0,
+		currentPage: 1,
+		itemsPerPage: options.pagination?.limit ?? 0,
+		hasNextPage: false
+	};
 	if (targets.length === 0) {
 		return { data: [], pagination, failedEnvironments: [], excludedEnvironments: [] } as unknown as EnvironmentPage<P>;
 	}

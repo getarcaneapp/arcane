@@ -11,8 +11,7 @@
 	import OidcStatusPanel from '#lib/components/oidc-status-panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { authService } from '#lib/services/auth-service.js';
-	import type { AuthenticationResponse, MFAChallenge as MFAChallengeData } from '#lib/types/auth.js';
-	import type { User } from '#lib/types/user.js';
+	import type { AuthenticationResponse, MFAChallenge as MFAChallengeData, User } from '#lib/types/api.js';
 	import { getAuthRedirectPath, isInAppPath, normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 

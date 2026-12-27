@@ -35,8 +35,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginatedWithCounts } from '#lib/types/base.js';
-	import type { GitOpsSync, GitOpsSyncCounts } from '#lib/types/gitops.js';
+	import type { GitOpsSync, PaginatedWithCountsGitOpsSyncGitOpsSyncCounts } from '#lib/types/api.js';
 	import type { FilterMap, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -49,7 +48,7 @@
 
 	type FieldVisibility = Record<string, boolean>;
 	type SyncRow = EnvironmentRow<GitOpsSync>;
-	type SyncPage = EnvironmentPage<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>>;
+	type SyncPage = EnvironmentPage<PaginatedWithCountsGitOpsSyncGitOpsSyncCounts>;
 
 	let {
 		syncs,

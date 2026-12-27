@@ -1,6 +1,6 @@
 import { ShieldAlertIcon, ShieldCheckIcon, ShieldXIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { HardenedImageInfo } from '#lib/types/image.js';
+import type { HardenedImageInfo } from '#lib/types/api.js';
 import { formatDate } from '#lib/utils/formatting.js';
 
 export interface HardenedImageDisplay {

@@ -56,12 +56,17 @@
 	import { volumeBackupListQuery, volumeBackupPoliciesQuery } from '#lib/query/volumes.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { volumeService } from '#lib/services/volume-service.js';
-	import type { BackupRestoreSelection, S3Destination } from '#lib/types/backup.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type {
+		BackupRestoreSelection,
+		CreateVolumeBackupRequest,
+		PaginatedWithWarningsVolumeBackup,
+		S3Destination,
+		VolumeBackupEntry,
+		VolumeBackupPolicy
+	} from '#lib/types/api.js';
 	import type { BackupFileProvider } from '#lib/types/ui/backup.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { VolumeBackupListResponse } from '#lib/types/ui/volume.js';
-	import type { VolumeBackupEntry, CreateVolumeBackupRequest, VolumeBackupPolicy } from '#lib/types/volume.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -150,14 +155,16 @@
 		placeholderData: (previous, query) =>
 			query?.queryKey[1] === currentEnvId && query?.queryKey[2] === volumeName ? previous : undefined
 	}));
-	const backupsPaginated = $derived<VolumeBackupListResponse>(
+	const backupsPaginated = $derived<PaginatedWithWarningsVolumeBackup>(
 		backupsQuery.data ?? {
 			data: [],
+			success: true,
 			pagination: {
 				currentPage: 1,
 				totalPages: 1,
 				totalItems: 0,
-				itemsPerPage: 10
+				itemsPerPage: 10,
+				hasNextPage: false
 			}
 		}
 	);

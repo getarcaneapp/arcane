@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { imageDetailQuery } from '#lib/query/images.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
-import type { ImageDetailSummary } from '#lib/types/image.js';
+import type { ImageDetailSummary } from '#lib/types/api.js';
 import { extractApiErrorStatus } from '#lib/utils/api.js';
 import { resolveDetailEnvironmentId } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

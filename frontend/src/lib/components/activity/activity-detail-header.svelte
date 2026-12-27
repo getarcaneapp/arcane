@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Activity, ActivityStatus } from '#lib/types/activity.js';
+	import type { Activity } from '#lib/types/api.js';
 	import { cn } from '#lib/utils.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
 
@@ -18,7 +18,7 @@
 		compact = false
 	}: {
 		activity: Activity;
-		status: ActivityStatus;
+		status: Activity['status'];
 		target: string;
 		batch?: boolean;
 		/** Narrow surfaces (tray, mobile) stack the facts in two columns and shrink the title. */

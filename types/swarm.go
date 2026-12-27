@@ -117,7 +117,7 @@ type (
 
 	NodeAgentReconcileResult struct {
 		NodeID        string               `json:"nodeId"`
-		State         NodeAgentState       `json:"state"`
+		State         NodeAgentState       `json:"state" enum:"none,pending,offline,connected,mismatched,ambiguous"`
 		EnvironmentID *string              `json:"environmentId,omitempty"`
 		Candidates    []NodeAgentCandidate `json:"candidates,omitempty"`
 	}
@@ -161,7 +161,7 @@ type (
 		NodeID        *string                         `json:"nodeId,omitempty"`
 		Error         *string                         `json:"error,omitempty"`
 		EnvironmentID string                          `json:"environmentId"`
-		State         SwarmJoinEnvironmentResultState `json:"state"`
+		State         SwarmJoinEnvironmentResultState `json:"state" enum:"joined,already_member,joined_unverified,failed"`
 	}
 
 	SwarmJoinEnvironmentsResponse struct {
@@ -179,8 +179,8 @@ type (
 	}
 
 	NodeAgentStatus struct {
-		State            NodeAgentState        `json:"state"`
-		BindingKind      *NodeAgentBindingKind `json:"bindingKind,omitempty"`
+		State            NodeAgentState        `json:"state" enum:",none,pending,offline,connected,mismatched,ambiguous"`
+		BindingKind      *NodeAgentBindingKind `json:"bindingKind,omitempty" enum:"local,environment,dedicated"`
 		EnvironmentID    *string               `json:"environmentId,omitempty"`
 		EnvironmentName  *string               `json:"environmentName,omitempty"`
 		EnvironmentType  *string               `json:"environmentType,omitempty"`
@@ -242,7 +242,7 @@ type (
 		ID        string              `json:"id"`
 		Name      string              `json:"name"`
 		Image     string              `json:"image"`
-		Mode      string              `json:"mode"`
+		Mode      string              `json:"mode" enum:"unknown,global,replicated,replicated-job,global-job"`
 		StackName string              `json:"stackName,omitempty"`
 		Ports     []SwarmServicePort  `json:"ports"`
 		Nodes     []string            `json:"nodes"`

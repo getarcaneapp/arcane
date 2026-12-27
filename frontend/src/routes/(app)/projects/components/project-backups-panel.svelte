@@ -60,17 +60,18 @@
 	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { S3Destination, SystemBackupDestination } from '#lib/types/backup.js';
-	import type { Paginated } from '#lib/types/base.js';
 	import type {
+		PaginatedProjectBackup,
 		ProjectBackup,
 		ProjectBackupPolicy,
 		ProjectExportOptions,
 		ProjectVolume,
+		S3Destination,
+		SystemBackupRun,
 		UpdateProjectBackupPolicy
-	} from '#lib/types/project.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { activityToastOptions } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -118,7 +119,7 @@
 	let optionsError = $state<string | null>(null);
 	let checkedOverrides = $state.raw<Record<string, boolean>>({});
 	let stopContainers = $state(true);
-	let destination = $state<SystemBackupDestination>('local');
+	let destination = $state<SystemBackupRun['destination']>('local');
 	let s3DestinationId = $state('');
 	let creating = $state(false);
 
@@ -203,8 +204,12 @@
 		placeholderData: (previous, query) =>
 			query?.queryKey[1] === environmentId && query?.queryKey[2] === projectId ? previous : undefined
 	}));
-	const backups = $derived<Paginated<ProjectBackup>>(
-		backupsQuery.data ?? { data: [], pagination: { currentPage: 1, totalPages: 1, totalItems: 0, itemsPerPage: 10 } }
+	const backups = $derived<PaginatedProjectBackup>(
+		backupsQuery.data ?? {
+			data: [],
+			success: true,
+			pagination: { currentPage: 1, totalPages: 1, totalItems: 0, itemsPerPage: 10, hasNextPage: false }
+		}
 	);
 
 	function invalidateBackups() {
@@ -621,7 +626,7 @@
 				<SelectWithLabel
 					id="project-backup-destination"
 					value={destination}
-					onValueChange={(value) => (destination = value as SystemBackupDestination)}
+					onValueChange={(value) => (destination = value as SystemBackupRun['destination'])}
 					label={m.backups_destination_label()}
 					options={backupDestinationOptions(s3Destinations.length > 0)}
 					disabled={creating}

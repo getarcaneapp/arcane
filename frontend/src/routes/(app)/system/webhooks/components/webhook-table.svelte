@@ -17,9 +17,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { webhookService } from '#lib/services/webhook-service.js';
-	import type { Paginated } from '#lib/types/base.js';
+	import type { PaginatedWebhook, Webhook } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { Webhook } from '#lib/types/webhook.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
@@ -33,7 +32,7 @@
 		onRetry,
 		onEdit
 	}: {
-		webhooks: EnvironmentPage<Paginated<Webhook>>;
+		webhooks: EnvironmentPage<PaginatedWebhook>;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 		onEdit: (item: WebhookRow) => void;

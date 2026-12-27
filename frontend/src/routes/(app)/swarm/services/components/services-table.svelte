@@ -13,9 +13,8 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ContainersIcon, GlobeIcon, TrashIcon, NetworksIcon, InspectIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceSummary, SwarmServicePort } from '#lib/types/swarm.js';
+	import type { PaginatedSwarmServiceSummary, SwarmServicePort, SwarmServiceSummary } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { SwarmServicesPaginatedResponse } from '#lib/types/ui/swarm.js';
 	import { getSwarmServiceModeLabel, getSwarmServiceModeVariant } from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 
@@ -40,7 +39,7 @@
 	const queryClient = useQueryClient();
 
 	type ServiceRow = EnvironmentRow<SwarmServiceSummary>;
-	type ServicePage = EnvironmentPage<SwarmServicesPaginatedResponse>;
+	type ServicePage = EnvironmentPage<PaginatedSwarmServiceSummary>;
 
 	const MAX_OVERFLOW_ITEMS = 3;
 
