@@ -48,6 +48,7 @@ import (
 	"getarcane.dev/cli/v3/pkg/repos"
 	"getarcane.dev/cli/v3/pkg/selfupdate"
 	"getarcane.dev/cli/v3/pkg/settings"
+	"getarcane.dev/cli/v3/pkg/swarm"
 	"getarcane.dev/cli/v3/pkg/system"
 	"getarcane.dev/cli/v3/pkg/templates"
 	"getarcane.dev/cli/v3/pkg/updater"
@@ -136,6 +137,7 @@ func NewRootCommand() *cobra.Command {
 	generateCmd := generate.Command()
 	cmdutil.SetScope(cmdutil.ScopeGlobal, generateCmd)
 	root.AddCommand(
+		swarm.Command(),
 		configClient.Command(), completion.NewCommand(root), doctor.Command(), generateCmd, version.Command(), auth.Command(),
 		containers.Command(), imagesCmd, volumes.Command(), networks.Command(), projects.Command(), agents.Command(),
 		registries.Command(), repos.Command(), templates.Command(), settings.Command(), jobs.Command(), system.Command(),

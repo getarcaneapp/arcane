@@ -21,6 +21,7 @@ require (
 	github.com/go-openapi/testify/v2 v2.9.1
 	github.com/gofrs/flock v0.13.2
 	github.com/mattn/go-runewidth v0.0.34
+	github.com/moby/moby/api v1.57.1
 	github.com/muesli/cancelreader v0.2.2
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.2
@@ -102,7 +103,6 @@ require (
 	github.com/mattn/go-shellwords v1.0.18 // indirect
 	github.com/mitchellh/mapstructure v1.5.1-0.20231216201459-8508981c8b6c // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
-	github.com/moby/moby/api v1.57.1 // indirect
 	github.com/moby/moby/client v0.6.4 // indirect
 	github.com/moby/term v0.5.2 // indirect
 	github.com/muesli/mango v0.2.0 // indirect

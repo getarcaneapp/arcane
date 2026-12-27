@@ -33,6 +33,7 @@ type (
 	}
 
 	LogStream struct {
+		Edit func(*types.LogMessage)
 		Path string
 		Kind string
 		LogOptions
@@ -109,7 +110,7 @@ func AddLogFlags(cmd *cobra.Command, opts *LogOptions) {
 
 func StreamLogs(cmd *cobra.Command, c *client.Client, spec LogStream) error {
 	jsonMode := JSONOutputEnabled(cmd)
-	structured := jsonMode || spec.Kind == LogKindProject
+	structured := jsonMode || spec.Kind == LogKindProject || spec.Edit != nil
 	conn, err := c.DialWebSocket(cmd.Context(), spec.Path, url.Values{
 		"format":     {kit.Ternary(structured, "json", "text")},
 		"follow":     {strconv.FormatBool(spec.Follow)},
@@ -144,6 +145,12 @@ func StreamLogs(cmd *cobra.Command, c *client.Client, spec LogStream) error {
 		}
 		if message, failed := strings.CutPrefix(entry.Message, failurePrefix); failed && entry.Level == "error" {
 			return fmt.Errorf("failed to stream %s logs: %s", spec.Kind, message)
+		}
+		if spec.Edit != nil {
+			spec.Edit(&entry)
+		}
+		if jsonMode && spec.Edit != nil {
+			return PrintJSONLine(entry)
 		}
 		if jsonMode {
 			_, printErr := fmt.Fprintln(output.Stdout(), string(data))

@@ -140,6 +140,10 @@ func (a *AppContext) SelectEnvironment(id string) {
 	}
 }
 
+func (a *AppContext) LimitEnvironments(ids []string) {
+	a.environments = slices.DeleteFunc(slices.Clone(a.environments), func(env types.Environment) bool { return !slices.Contains(ids, env.ID) })
+}
+
 func (a *AppContext) Environments(ctx context.Context) ([]types.Environment, error) {
 	a.environmentsOnce.Do(func() {
 		c, err := a.Client()
