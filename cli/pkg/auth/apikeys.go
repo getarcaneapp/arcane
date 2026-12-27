@@ -158,6 +158,6 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 			}))
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

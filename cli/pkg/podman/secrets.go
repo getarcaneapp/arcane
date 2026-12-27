@@ -218,6 +218,7 @@ func newSecretUpdateCmd() *cobra.Command {
 		Short:   "Replace a Podman secret's value",
 		Long: "Replace a Podman secret's value from --file, or from a hidden prompt (or one line of stdin) when --file is omitted. " +
 			"Podman replaces the whole secret, so pass --driver, --driver-opt and --label again to keep them.",
+		Example:      "  arcane-cli podman secrets update db-password --file password.txt",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -283,6 +284,6 @@ func newSecretDeleteCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(secretRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

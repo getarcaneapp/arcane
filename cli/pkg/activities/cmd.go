@@ -101,7 +101,7 @@ func newListCmd() *cobra.Command {
 					}
 					return []string{
 						item.ID,
-						string(item.Type),
+						strings.ReplaceAll(string(item.Type), "_", " "),
 						string(item.Status),
 						resource,
 						output.Time(item.StartedAt),
@@ -118,7 +118,7 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.status, "status", "", "", "Filter by status",
 		types.ActivityStatusQueued, types.ActivityStatusRunning, types.ActivityStatusSuccess, types.ActivityStatusFailed, types.ActivityStatusCancelled)
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.activityType, "type", "", "", "Filter by activity type",
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.activityType, "type", "", "", "Only show activities of this type",
 		types.ActivityTypeJobRun, types.ActivityTypeImagePull, types.ActivityTypeImageBuild, types.ActivityTypeImageUpdateCheck,
 		types.ActivityTypeProjectPull, types.ActivityTypeProjectBuild, types.ActivityTypeProjectDeploy, types.ActivityTypeProjectRedeploy,
 		types.ActivityTypeProjectDown, types.ActivityTypeProjectRestart, types.ActivityTypeProjectDestroy, types.ActivityTypeProjectJobRun, types.ActivityTypeContainerStart,
@@ -126,8 +126,8 @@ func newListCmd() *cobra.Command {
 		types.ActivityTypeContainerDelete, types.ActivityTypeContainerKill, types.ActivityTypeContainerPause, types.ActivityTypeContainerUnpause,
 		types.ActivityTypeVulnerabilityScan, types.ActivityTypeImagePatch, types.ActivityTypeAutoUpdate, types.ActivityTypeSystemPrune,
 		types.ActivityTypeResourceAction)
-	cmd.Flags().StringVar(&opts.resourceType, "resource-type", "", "Filter by resource type")
-	cmd.Flags().StringVar(&opts.search, "search", "", "Search query")
+	cmd.Flags().StringVar(&opts.resourceType, "resource-type", "", "Only show activities of this kind of resource")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show activities whose type, resource, message or error contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "startedAt", "endedAt", "durationMs", "type", "status", "resourceType", "resourceName")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	return cmd
@@ -160,20 +160,25 @@ func newGetCmd() *cobra.Command {
 					item := data.Activity
 					output.Header("Activity Details")
 					output.KeyValue("ID", item.ID)
-					output.KeyValue("Type", string(item.Type))
+					output.KeyValue("Type", strings.ReplaceAll(string(item.Type), "_", " "))
 					output.KeyValue("Status", string(item.Status))
 					output.KeyValue("Resource", resourceLabel(item))
 					if item.Progress != nil {
 						output.KeyValue("Progress", strconv.Itoa(*item.Progress)+"%")
 					}
 					output.KeyValue("Step", item.Step)
-					if item.StartedBy != nil {
-						output.KeyValue("Started By", cmp.Or(item.StartedBy.DisplayName, item.StartedBy.Username))
+					if by := item.StartedBy; by != nil {
+						if by.Username == by.UserID {
+							if user, userErr := c.GetJSON[types.User](cmd.Context(), clitypes.User(by.UserID)); userErr == nil {
+								by.DisplayName, by.Username = kit.FromPtr(user.Data.DisplayName), user.Data.Username
+							}
+						}
+						output.KeyValue("Started By", cmp.Or(by.DisplayName, by.Username))
 					}
 					output.KeyValue("Started", item.StartedAt)
 					output.KeyValue("Ended", item.EndedAt)
 					if item.DurationMs != nil {
-						output.KeyValue("Duration", (time.Duration(*item.DurationMs) * time.Millisecond).String())
+						output.KeyValue("Duration", output.Duration(time.Duration(*item.DurationMs)*time.Millisecond))
 					}
 					output.KeyValue("Error", kit.FromPtr(item.Error))
 
@@ -227,7 +232,7 @@ func newCancelCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(activityRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Cancel without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -256,14 +261,14 @@ func newClearCmd() *cobra.Command {
 				Path:           clitypes.ActivitiesHistory(c.EnvID()),
 				FailureMessage: "failed to clear activity history",
 				Render: func(data types.ActivityClearHistoryResult) error {
-					output.Success("Cleared %d finished activities", data.Deleted)
+					output.Success("Cleared %s", output.Count(int(data.Deleted), "finished activities"))
 					return nil
 				},
 			})
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Clear without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

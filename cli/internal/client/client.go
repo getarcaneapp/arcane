@@ -524,7 +524,7 @@ func (c *Client) refreshAccessToken(ctx context.Context) error {
 
 	c.jwtToken = result.Data.Token
 	c.refreshToken = newRefresh
-	charmLog.Default().Debug("Access token refreshed successfully")
+	charmLog.Default().Debug("Access token refreshed")
 
 	cfg, err := config.Load(ctx)
 	if err != nil {

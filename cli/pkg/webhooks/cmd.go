@@ -306,7 +306,7 @@ func newDeleteCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(webhookRef, command)
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 

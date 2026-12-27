@@ -61,19 +61,19 @@ func newProfileGetCmd() *cobra.Command {
 					output.KeyValue("Display Name", data.DisplayName)
 					output.KeyValue("Email", data.Email)
 					output.KeyValue("Avatar", kit.Ternary(data.AvatarURL != nil, "Uploaded", "Default"))
-					output.KeyValue("Background image", kit.Ternary(data.BackdropURL != nil, "Uploaded", "None uploaded"))
+					output.KeyValue("Background Image", kit.Ternary(data.BackdropURL != nil, "Uploaded", "None uploaded"))
 					output.Header("Preferences")
 					output.KeyValue("Language", data.Locale)
-					output.KeyValue("Time format", string(data.TimeFormat))
+					output.KeyValue("Time Format", string(data.TimeFormat))
 					if data.FontSize != nil {
-						output.KeyValue("Font size", fmt.Sprintf("%d px", *data.FontSize))
+						output.KeyValue("Font Size", fmt.Sprintf("%d px", *data.FontSize))
 					}
-					output.KeyValue("Theme mode", data.Preferences.ThemeMode)
+					output.KeyValue("Theme Mode", data.Preferences.ThemeMode)
 					output.KeyValue("Theme", data.Preferences.ApplicationTheme)
-					output.KeyValue("Accent color", data.Preferences.AccentColor)
-					output.KeyValue("Landing page", data.Preferences.DefaultLandingPage)
-					output.KeyValue("Container shell", data.Preferences.DefaultShell)
-					output.KeyValue("Notification position", data.Preferences.ToastPosition)
+					output.KeyValue("Accent Color", data.Preferences.AccentColor)
+					output.KeyValue("Landing Page", data.Preferences.DefaultLandingPage)
+					output.KeyValue("Container Shell", data.Preferences.DefaultShell)
+					output.KeyValue("Notification Position", data.Preferences.ToastPosition)
 					output.Info("Use --json to see every preference")
 					return nil
 				},
@@ -179,7 +179,7 @@ func newProfileUpdateCmd() *cobra.Command {
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.themeMode, "theme-mode", "", "", "Light or dark mode in the web UI", "light", "dark", "system")
 	cmd.Flags().StringVar(&opts.landingPage, "landing-page", "", "Page the web UI opens after signing in, e.g. /projects")
 	cmd.Flags().StringVar(&opts.shell, "shell", "", "Shell for container terminals: a path, auto, or empty for the agent's default")
-	cmd.Flags().StringVar(&opts.preferences, "preferences", "", "JSON file with preferences to change, or - for stdin")
+	cmd.Flags().StringVar(&opts.preferences, "preferences", "", "Path to a JSON file with preferences to change, or - for stdin")
 	return cmd
 }
 
@@ -251,7 +251,7 @@ func newAvatarCmd() *cobra.Command {
 			})
 		},
 	}
-	remove.Flags().BoolVarP(&force, "force", "f", false, "Force deletion without confirmation")
+	remove.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.AddCommand(upload, download, remove)
 	return cmd
 }
@@ -333,7 +333,7 @@ func newBackdropCmd() *cobra.Command {
 			return nil
 		},
 	}
-	remove.Flags().BoolVarP(&force, "force", "f", false, "Force deletion without confirmation")
+	remove.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.AddCommand(upload, download, remove)
 	return cmd
 }

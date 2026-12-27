@@ -78,7 +78,7 @@ func newS3ListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only destinations whose name, endpoint or bucket contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show destinations whose name, endpoint or bucket contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "name", "endpoint", "bucket", "region", "createdAt")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of destinations to show")
@@ -243,7 +243,7 @@ access key; --secret-access-key - prompts for it or reads it from stdin.`,
 				}
 			}
 			if len(req) == 0 {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New("nothing to change; pass at least one flag, such as --name or --endpoint")
 			}
 
 			dest, err := c.DoJSON[types.S3Destination](cmd.Context(), http.MethodPatch, clitypes.BackupsS3Destination(resolved.ID), req)
@@ -309,7 +309,7 @@ policies first.`,
 		},
 	}
 	cmd.Flags().BoolVar(&opts.localOnly, "local-only", false, "Delete Arcane's records of the destination and its backups without contacting the bucket")
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

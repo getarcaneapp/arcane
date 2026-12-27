@@ -51,7 +51,7 @@ func newStatusCmd() *cobra.Command {
 					}
 					output.KeyValue("Token", data.Token.KeyPrefix+"...")
 					output.KeyValue("Created", data.Token.CreatedAt)
-					output.KeyValue("Last used", cmp.Or(output.Time(kit.FromPtr(data.Token.LastUsedAt)), "Never"))
+					output.KeyValue("Last Used", cmp.Or(output.Time(kit.FromPtr(data.Token.LastUsedAt)), "Never"))
 					return nil
 				},
 			})
@@ -100,7 +100,7 @@ func newRotateCmd() *cobra.Command {
 			}))
 		},
 	}
-	command.Flags().BoolVarP(&force, "force", "f", false, "Replace the token without confirmation")
+	command.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
@@ -126,6 +126,6 @@ func newRevokeCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&force, "force", "f", false, "Revoke the token without confirmation")
+	command.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }

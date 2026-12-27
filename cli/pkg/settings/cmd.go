@@ -127,7 +127,7 @@ func newUpdateCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
-	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "JSON file that maps setting keys to values, or - for standard input")
+	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "Path to a JSON file that maps setting keys to values, or - for standard input")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
@@ -201,7 +201,7 @@ func runSettingsUpdate(cmd *cobra.Command, update types.SettingsUpdate) error {
 	if cmdutil.JSONOutputEnabled(cmd) {
 		return cmdutil.PrintJSON(snapshot)
 	}
-	output.Success("Updated %s", keys)
+	output.Success("%s %s updated", kit.Ternary(len(update) == 1, "Setting", "Settings"), keys)
 	return nil
 }
 

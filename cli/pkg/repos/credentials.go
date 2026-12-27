@@ -118,7 +118,7 @@ func newCredentialPublicKeyCmd() *cobra.Command {
 
 func (o *credentialFlags) register(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringVar(&o.file, "file", "", "JSON file with the credential (- for stdin)")
+	flags.StringVar(&o.file, "file", "", "Path to a JSON file with the credential (- for stdin)")
 	flags.StringVar(&o.name, "name", "", "Credential name")
 	flags.StringVar(&o.username, "username", "", "Username for HTTP authentication")
 	flags.StringVar(&o.tokenFile, "token-file", "", "File with the token for HTTP authentication (- for stdin)")
@@ -277,6 +277,6 @@ func newCredentialDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

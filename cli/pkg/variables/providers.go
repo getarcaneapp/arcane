@@ -132,7 +132,7 @@ func printProviderMutation(result types.ProviderMutationResponse, message string
 		output.KeyValue("Kind", result.Provider.Kind)
 		output.KeyValue("Scope", scopeLabel(result.Provider.AllEnvironments, result.Provider.EnvironmentIDs))
 		output.KeyValue("Keys", strconv.Itoa(result.Provider.LastKeyCount))
-		output.KeyValue("Last error", result.Provider.LastError)
+		output.KeyValue("Last Error", result.Provider.LastError)
 	}
 	return nil
 }
@@ -206,15 +206,15 @@ func newProvidersGetCmd() *cobra.Command {
 					output.KeyValue("Scope", scopeLabel(data.AllEnvironments, data.EnvironmentIDs))
 					output.KeyValue("Inject", data.InjectIntoContainers)
 					output.KeyValue("Path", data.Path)
-					output.KeyValue("Key prefix", data.KeyPrefix)
+					output.KeyValue("Key Prefix", data.KeyPrefix)
 					for _, key := range slices.Sorted(maps.Keys(data.Inputs)) {
 						output.KeyValue("Input", key+"="+data.Inputs[key])
 					}
-					output.KeyValue("Saved credentials", data.CredentialKeys)
-					output.KeyValue("Last fetch", data.LastFetchedAt)
-					output.KeyValue("Last error", data.LastError)
+					output.KeyValue("Saved Credentials", data.CredentialKeys)
+					output.KeyValue("Last Fetch", data.LastFetchedAt)
+					output.KeyValue("Last Error", data.LastError)
 					output.KeyValue("Keys", data.LastKeys)
-					output.KeyValue("Skipped keys", kit.Ternary(data.LastSkippedKeyCount > 0, strconv.Itoa(data.LastSkippedKeyCount), ""))
+					output.KeyValue("Skipped Keys", kit.Ternary(data.LastSkippedKeyCount > 0, strconv.Itoa(data.LastSkippedKeyCount), ""))
 					return nil
 				},
 			})
@@ -249,7 +249,7 @@ func newProvidersValidateCmd() *cobra.Command {
 					output.KeyValue("Kind", data.Kind)
 					output.KeyValue("Inputs", fieldList(data.Inputs))
 					output.KeyValue("Credentials", fieldList(data.Credentials))
-					output.KeyValue("Path required", data.PathRequired)
+					output.KeyValue("Path Required", data.PathRequired)
 					return nil
 				},
 			})
@@ -349,7 +349,7 @@ func newProvidersUpdateCmd() *cobra.Command {
 				return err
 			}
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass at least one setting, such as --path")
+				return errors.New("nothing to change; pass at least one setting, such as --path")
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -472,7 +472,7 @@ func newProvidersTestCmd() *cobra.Command {
 			if cmdutil.JSONOutputEnabled(cmd) {
 				return nil
 			}
-			output.Success("Provider returned %d keys (%d skipped)", result.Data.KeyCount, result.Data.SkippedKeyCount)
+			output.Success("Provider returned %s (%d skipped)", output.Count(result.Data.KeyCount, "keys"), result.Data.SkippedKeyCount)
 			for _, key := range result.Data.Keys {
 				if writeErr := output.PrintText("  " + key + "\n"); writeErr != nil {
 					return writeErr
@@ -482,6 +482,6 @@ func newProvidersTestCmd() *cobra.Command {
 		},
 	}
 	bindProviderFlags(command, &opts)
-	command.Flags().StringVar(&id, "id", "", "ID or name of a saved provider to test; other flags override its stored values")
+	command.Flags().StringVar(&id, "id", "", "Saved provider, by ID or name, to test; other flags override its stored values")
 	return command
 }

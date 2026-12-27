@@ -238,6 +238,16 @@ func instrumentCommandTree(cmd *cobra.Command) {
 	}
 	cmd.Annotations["arcane:logging-wrapped"] = "true"
 
+	preRun := cmd.PreRunE
+	cmd.PreRunE = func(command *cobra.Command, args []string) error {
+		if err := cmp.Or(command.ValidateRequiredFlags(), command.ValidateFlagGroups()); err != nil {
+			return flagError(command, err)
+		}
+		if preRun == nil {
+			return nil
+		}
+		return preRun(command, args)
+	}
 	if cmd.Args != nil {
 		validateArgs := cmd.Args
 		cmd.Args = func(command *cobra.Command, args []string) error {
@@ -268,6 +278,31 @@ func instrumentCommandTree(cmd *cobra.Command) {
 			originalRun(command, args)
 		}
 	}
+}
+
+func flagError(cmd *cobra.Command, err error) error {
+	message := err.Error()
+	list := message[strings.LastIndexAny(message, "[(")+1:]
+	list, _, _ = strings.Cut(list, "]")
+	var names []string
+	for name := range strings.FieldsSeq(strings.NewReplacer(`s) "`, "", `", "`, " ", `" not set`, "").Replace(list)) {
+		names = append(names, "--"+name)
+	}
+	switch {
+	case strings.HasPrefix(message, "required flag"), strings.Contains(message, "must all be set"):
+		message = "missing " + strings.Join(names, ", ")
+	case strings.HasPrefix(message, "at least one of the flags"):
+		message = "pass at least one of " + strings.Join(names, ", ")
+		if len(names) > 5 {
+			message = "pass at least one option, such as " + strings.Join(names[:2], " or ")
+		}
+		if cmd.Name() == "update" {
+			message = "nothing to change; " + message
+		}
+	case strings.Contains(message, "none of the others can be"):
+		message = "flags " + strings.Join(names, " and ") + " cannot be used together"
+	}
+	return fmt.Errorf("%s\n\nUsage: %s\nRun `%s --help` to see the available flags", message, cmd.UseLine(), cmd.CommandPath())
 }
 
 func argumentError(cmd *cobra.Command, args []string, err error) error {

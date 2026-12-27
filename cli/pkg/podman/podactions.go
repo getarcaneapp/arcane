@@ -89,7 +89,7 @@ func newPodPruneCmd() *cobra.Command {
 					for i, pod := range deleted {
 						ids[i] = pod.ID[:min(len(pod.ID), 12)]
 					}
-					output.Success("Stopped pods deleted: %d", len(deleted))
+					output.Success("%s pruned", output.Count(len(deleted), "stopped pods"))
 					output.KeyValue("Deleted", ids)
 					return nil
 				},
@@ -168,7 +168,7 @@ func showPodStats(cmd *cobra.Command, args []string) error {
 					sample.PIDS,
 				}
 			}
-			return cmdutil.PrintTable(cmd, []string{"POD", "CONTAINER", "CPU", "MEMORY", "NET IN / OUT", "DISK READ / WRITE", "PIDS"}, rows, cmdutil.TableSummary{Resource: "running pods"})
+			return cmdutil.PrintTable(cmd, []string{"POD", "CONTAINER", "CPU", "MEMORY", "NET IN / OUT", "DISK READ / WRITE", "PIDS"}, rows, cmdutil.TableSummary{Resource: "containers"})
 		},
 	})
 }

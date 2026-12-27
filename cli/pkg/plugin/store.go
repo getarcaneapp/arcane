@@ -270,7 +270,7 @@ Run it again for an installed plugin to copy it to agents that missed it. That n
 	cmd.Flags().StringSliceVar(&opts.background, "background", nil, "Let the plugin use the Arcane API by itself with these permissions, or all")
 	cmd.Flags().BoolVar(&opts.public, "public", false, "Let people open the plugin's public routes without signing in")
 	cmd.Flags().BoolVar(&opts.roles, "roles", false, "Create the roles the plugin brings; no user gets them automatically")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Install without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -414,7 +414,7 @@ Use --agent to remove a plugin that exists on one agent only.`,
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Uninstall without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -473,7 +473,7 @@ func newRegistriesCmd() *cobra.Command {
 	add.Flags().Bool("disabled", false, "Add the registry without using it yet")
 	remove := newRegistryChangeCmd("remove", "Remove a plugin registry", "Registry %s removed")
 	remove.Aliases = []string{"rm", "delete"}
-	remove.Flags().BoolP("force", "f", false, "Remove without confirmation")
+	remove.Flags().BoolP("force", "f", false, "Skip the confirmation prompt")
 	cmd.AddCommand(
 		newRegistriesListCmd(),
 		add,
@@ -727,6 +727,6 @@ Use --file to send a whole JSON object.`,
 	}
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	cmd.Flags().StringArrayVarP(&opts.params, "param", "p", nil, "Parameter as key=value (repeatable)")
-	cmd.Flags().StringVar(&opts.file, "file", "", "JSON file with the parameters, or - for standard input")
+	cmd.Flags().StringVar(&opts.file, "file", "", "Path to a JSON file with the parameters, or - for standard input")
 	return cmd
 }

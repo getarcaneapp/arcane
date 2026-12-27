@@ -322,7 +322,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -355,7 +355,7 @@ func newDeleteRegistryCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -694,8 +694,10 @@ func newUpdateCmd() *cobra.Command {
 		envFile     string
 	}
 	cmd := &cobra.Command{
-		Use:          "update <template>",
-		Short:        "Update a template",
+		Use:   "update <template>",
+		Short: "Update a template",
+		Example: `  arcane-cli templates update nginx --description "Web server"
+  arcane-cli templates update nginx --file compose.yaml --env-file .env`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -725,7 +727,7 @@ func newUpdateCmd() *cobra.Command {
 				req[file.key] = string(data)
 			}
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass --name, --description, --file or --env-file")
+				return errors.New("nothing to change; pass at least one of --name, --description, --file or --env-file")
 			}
 			template, err := savedTemplates.Find(cmd, c, args[0])
 			if err != nil {
@@ -817,6 +819,7 @@ func newDefaultsSaveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "save",
 		Short:        "Save the files new projects start from",
+		Example:      `  arcane-cli templates default save --file compose.yaml --env-file .env`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -943,7 +946,7 @@ func newRegistriesUpdateCmd() *cobra.Command {
 			}
 
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass --name, --url, --description or --enabled")
+				return errors.New("nothing to change; pass at least one of --name, --url, --description or --enabled")
 			}
 			registry, err := registries.Find(cmd, c, args[0])
 			if err != nil {

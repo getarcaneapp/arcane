@@ -202,7 +202,7 @@ func newScanCmd() *cobra.Command {
 				Render: func(data types.VulnerabilityScanResult) error {
 					if data.Status == types.VulnerabilityScanStatusPending || data.Status == types.VulnerabilityScanStatusScanning {
 						output.Success("Scanning %s", data.ImageName)
-						output.Info("Run `arcane-cli images vulnerabilities get %s` to see the result", args[0])
+						output.Info("Follow it with `arcane-cli images vulnerabilities get %s --agent %s`", args[0], c.EnvID())
 						return nil
 					}
 					output.Header("Vulnerability Scan")
@@ -280,11 +280,16 @@ func newImageCmd() *cobra.Command {
 				}
 			}
 
+			query := findingsQuery(findingFilters{severity: opts.severity, search: opts.search}, false, opts.sort, opts.order)
+			if !cmdutil.JSONOutputEnabled(cmd) && opts.sort == "" && opts.order == "" {
+				query.Set("sort", "severity")
+				query.Set("order", "desc")
+			}
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Vulnerability]{
 				Resource: "vulnerabilities",
 				Endpoint: clitypes.ImageVulnerabilitiesList(c.EnvID(), imageID),
 				Params:   cmdutil.ListParams{Resource: "vulnerabilities", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
-				Query:    findingsQuery(findingFilters{severity: opts.severity, search: opts.search}, false, opts.sort, opts.order),
+				Query:    query,
 				Headers:  []string{"CVE ID", "SEVERITY", "PACKAGE", "VERSION", "FIXED IN"},
 				Row: func(item types.Vulnerability) []string {
 					return []string{
@@ -303,7 +308,7 @@ func newImageCmd() *cobra.Command {
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	command.Flags().Var(&opts.severity, "severity", severityUsage)
-	command.Flags().StringVar(&opts.search, "search", "", "Show only vulnerabilities whose ID, package or title contains this text")
+	command.Flags().StringVar(&opts.search, "search", "", "Only show vulnerabilities whose ID, package or title contains this text")
 	addSortFlags(command, &opts.sort, &opts.order, "severity", "vulnerabilityId", "pkgName", "installedVersion", "fixedVersion")
 	return command
 }
@@ -407,7 +412,7 @@ func newIgnoredCmd() *cobra.Command {
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of ignore records to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().StringVar(&opts.search, "search", "", "Show only records whose CVE ID, package, version, image ID or reason contains this text")
+	command.Flags().StringVar(&opts.search, "search", "", "Only show records whose CVE ID, package, version, image ID or reason contains this text")
 	addSortFlags(command, &opts.sort, &opts.order, "createdAt", "vulnerabilityId")
 	return command
 }

@@ -182,10 +182,10 @@ func newPodInspectCmd() *cobra.Command {
 					output.KeyValue("State", data.State)
 					output.KeyValue("Created", data.Created)
 					output.KeyValue("Hostname", data.Hostname)
-					output.KeyValue("Infra container", data.InfraContainerID[:min(len(data.InfraContainerID), 12)])
-					output.KeyValue("Shared namespaces", data.SharedNamespaces)
-					output.KeyValue("Restart policy", data.RestartPolicy)
-					output.KeyValue("Exit policy", data.ExitPolicy)
+					output.KeyValue("Infra Container", data.InfraContainerID[:min(len(data.InfraContainerID), 12)])
+					output.KeyValue("Shared Namespaces", data.SharedNamespaces)
+					output.KeyValue("Restart Policy", data.RestartPolicy)
+					output.KeyValue("Exit Policy", data.ExitPolicy)
 					infra := kit.FromPtr(data.InfraConfig)
 					output.KeyValue("Networks", infra.Networks)
 					for _, port := range slices.Sorted(maps.Keys(infra.PortBindings)) {
@@ -197,10 +197,10 @@ func newPodInspectCmd() *cobra.Command {
 						output.KeyValue("Mount", cmp.Or(mount.Name, mount.Source)+" -> "+mount.Destination+kit.Ternary(mount.RW, "", " (read-only)"))
 					}
 					if data.CPUQuota > 0 && data.CPUPeriod > 0 {
-						output.KeyValue("CPU limit", strconv.FormatFloat(float64(data.CPUQuota)/float64(data.CPUPeriod), 'g', 4, 64))
+						output.KeyValue("CPU Limit", strconv.FormatFloat(float64(data.CPUQuota)/float64(data.CPUPeriod), 'g', 4, 64))
 					}
 					if data.MemoryLimit > 0 {
-						output.KeyValue("Memory limit", output.UnsignedBytes(data.MemoryLimit))
+						output.KeyValue("Memory Limit", output.UnsignedBytes(data.MemoryLimit))
 					}
 					for _, key := range slices.Sorted(maps.Keys(data.Labels)) {
 						output.KeyValue("Label", key+"="+data.Labels[key])
@@ -249,6 +249,6 @@ func newPodDeleteCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(podRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Stop and remove running containers and skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt and delete the pod even if its containers are running")
 	return cmd
 }

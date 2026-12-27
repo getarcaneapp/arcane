@@ -50,7 +50,7 @@ func newMFAStatusCmd() *cobra.Command {
 			output.KeyValue("Passkeys", status.PasskeyCount)
 			switch {
 			case status.Enabled:
-				output.KeyValue("Recovery codes left", status.RecoveryCodesRemaining)
+				output.KeyValue("Recovery Codes Left", status.RecoveryCodesRemaining)
 				if status.RecoveryCodesRemaining < 3 {
 					output.Info("Create new recovery codes with `arcane-cli auth mfa recovery`")
 				}
@@ -147,7 +147,7 @@ func newMFADisableCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.passwordFile, "password-file", "", passwordFileUsage)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Turn off MFA without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -194,7 +194,7 @@ func newMFARecoveryCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.passwordFile, "password-file", "", passwordFileUsage)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Replace the codes without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

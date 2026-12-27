@@ -172,7 +172,7 @@ func saveSession(cmd *cobra.Command, session types.AuthenticationResponse) error
 
 	output.Success("Signed in")
 	path, _ := config.AuthPath()
-	output.KeyValue("Session saved to", path)
+	output.KeyValue("Session Saved To", path)
 	if session.User != nil && session.User.RequiresPasswordChange {
 		output.Warning("You must change your password before you can do anything else. Run `arcane-cli auth password`.")
 	}
@@ -240,7 +240,7 @@ func newLogoutCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&opts.others, "others", false, "Sign out every other session and keep this one")
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "With --others, sign out without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt of --others")
 	return cmd
 }
 
@@ -266,7 +266,7 @@ func newMeCmd() *cobra.Command {
 					output.KeyValue("Username", data.Username)
 					output.KeyValue("Display Name", data.DisplayName)
 					output.KeyValue("Email", data.Email)
-					output.KeyValue("Global admin", data.IsGlobalAdmin)
+					output.KeyValue("Global Admin", data.IsGlobalAdmin)
 					groups := make([]string, len(data.Groups))
 					for i, group := range data.Groups {
 						groups[i] = group.Name
@@ -383,7 +383,7 @@ func newRefreshCmd() *cobra.Command {
 					}
 					output.Success("Session refreshed")
 					path, _ := config.AuthPath()
-					output.KeyValue("Session saved to", path)
+					output.KeyValue("Session Saved To", path)
 					return nil
 				},
 			})
@@ -448,10 +448,10 @@ func newOidcConfigCmd() *cobra.Command {
 			output.KeyValue("Client ID", cmp.Or(result.ClientID, "Not set"))
 			output.KeyValue("Redirect URL", result.RedirectUri)
 			output.KeyValue("Scopes", result.Scopes)
-			output.KeyValue("Authorization endpoint", result.AuthorizationEndpoint)
-			output.KeyValue("Token endpoint", result.TokenEndpoint)
-			output.KeyValue("User info endpoint", result.UserinfoEndpoint)
-			output.KeyValue("Device endpoint", result.DeviceAuthorizationEndpoint)
+			output.KeyValue("Authorization Endpoint", result.AuthorizationEndpoint)
+			output.KeyValue("Token Endpoint", result.TokenEndpoint)
+			output.KeyValue("User Info Endpoint", result.UserinfoEndpoint)
+			output.KeyValue("Device Endpoint", result.DeviceAuthorizationEndpoint)
 			return nil
 		},
 	}

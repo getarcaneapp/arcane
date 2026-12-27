@@ -482,7 +482,7 @@ func newBuildsCmd() *cobra.Command {
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.EnumVarP(command, command.Flags(), &opts.status, "status", "", "", "Filter by status", "running", "success", "failed")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.provider, "provider", "", "", "Filter by provider", "local", "depot")
-	command.Flags().StringVar(&opts.search, "search", "", "Show only builds that contain this text")
+	command.Flags().StringVar(&opts.search, "search", "", "Only show builds that contain this text")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "createdAt", "completedAt", "status")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	command.AddCommand(newBuildsGetCmd(), newWorkspaceCmd())
@@ -607,6 +607,6 @@ func readBuildStream(cmd *cobra.Command, reader io.Reader) error {
 	if jsonMode {
 		return cmdutil.PrintJSON(frames)
 	}
-	output.Success("Image built successfully")
+	output.Success("Image built")
 	return nil
 }

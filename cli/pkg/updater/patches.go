@@ -90,7 +90,7 @@ func newPatchesApproveCmd() *cobra.Command {
 			return decidePatch(cmd, args[0], "approve", force)
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Deploy without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
@@ -107,7 +107,7 @@ func newPatchesRejectCmd() *cobra.Command {
 			return decidePatch(cmd, args[0], "reject", force)
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Reject without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
@@ -125,7 +125,7 @@ func newPatchesRollbackCmd() *cobra.Command {
 			return decidePatch(cmd, args[0], "rollback", force)
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Roll back without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }

@@ -104,7 +104,7 @@ func newServicesCmd() *cobra.Command {
 							status,
 							service.Image,
 							cmp.Or(service.ContainerName, "not created"),
-							strings.Join(service.Ports, ", "),
+							strings.Join(slices.Compact(slices.Sorted(slices.Values(service.Ports))), ", "),
 						}
 					}
 					return output.Table([]string{"SERVICE", "STATUS", "IMAGE", "CONTAINER", "PORTS"}, rows)
@@ -300,7 +300,7 @@ func renderUpdateInfo(name string, info types.ProjectUpdateInfo) error {
 		return err
 	}
 	if info.HasUpdate {
-		output.Info("Update the project with: arcane-cli projects upgrade %s", name)
+		output.Info("Update the project with `arcane-cli projects upgrade %s`", name)
 	}
 	return nil
 }

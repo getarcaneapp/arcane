@@ -208,7 +208,7 @@ func newCreateCmd(resource string) *cobra.Command {
 				FailureMessage: "failed to create " + resource,
 				Body:           req,
 				Render: func(data types.GlobalVariableMutationResponse) error {
-					return printMutationResult(data, fmt.Sprintf("Created %s %s", resource, opts.key))
+					return printMutationResult(data, strings.ToUpper(resource[:1])+resource[1:]+" "+opts.key+" created")
 				},
 			})
 		},
@@ -241,7 +241,7 @@ func newUpdateCmd(resource string) *cobra.Command {
 				{flag: "inject", key: "injectIntoContainers", value: opts.inject},
 			}, agentScopeFields(opts.envIDs)...)...)
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass at least one setting, such as --value")
+				return errors.New("nothing to change; pass at least one setting, such as --value")
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -261,7 +261,7 @@ func newUpdateCmd(resource string) *cobra.Command {
 				FailureMessage: "failed to update " + resource,
 				Body:           req,
 				Render: func(data types.GlobalVariableMutationResponse) error {
-					return printMutationResult(data, "Updated "+resource+" "+cmp.Or(kit.FromPtr(data.Variable).Key, variable.Key))
+					return printMutationResult(data, strings.ToUpper(resource[:1])+resource[1:]+" "+cmp.Or(kit.FromPtr(data.Variable).Key, variable.Key)+" updated")
 				},
 			})
 		},
@@ -294,7 +294,7 @@ func newDeleteCmd(resource string) *cobra.Command {
 				Prompt:         fmt.Sprintf("Delete %s %s? Its value is lost, and projects that use it no longer get it on their next deploy.", resource, variable.Key),
 				Path:           clitypes.Variable(variable.ID),
 				FailureMessage: "failed to delete " + resource,
-				SuccessMessage: "Deleted " + resource + " " + variable.Key,
+				SuccessMessage: strings.ToUpper(resource[:1]) + resource[1:] + " " + variable.Key + " deleted",
 			})
 		},
 	}
@@ -326,13 +326,19 @@ func newSyncCmd() *cobra.Command {
 				Path:           clitypes.VariablesSync(),
 				FailureMessage: failureMessage,
 				Render: func(data []types.EnvironmentSyncStatus) error {
-					headers := []string{"AGENT ID", "NAME", "STATUS", "LAST SYNCED", "ERROR"}
+					headers := []string{"AGENT", "STATUS", "LAST SYNCED", "ERROR"}
+					names := map[string]string{}
+					if app, ok := runtime.From(cmd.Context()); ok {
+						agents, _ := app.Agents(cmd.Context())
+						for _, agent := range agents {
+							names[agent.ID] = agent.Name
+						}
+					}
 					rows := make([][]string, len(data))
 					for i, status := range data {
 						lastSynced := output.Time(kit.FromPtr(status.LastSyncedAt))
 						rows[i] = []string{
-							status.EnvironmentID,
-							status.EnvironmentName,
+							cmp.Or(status.EnvironmentName, names[status.EnvironmentID], status.EnvironmentID),
 							status.Status,
 							lastSynced,
 							status.Error,

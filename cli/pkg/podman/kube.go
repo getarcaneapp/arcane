@@ -144,14 +144,14 @@ func newKubeDownCmd() *cobra.Command {
 				FailureMessage: "failed to tear down kube YAML",
 				Render: func(data types.KubeDownReport) error {
 					output.Success("Removed the pods in %s", args[0])
-					output.KeyValue("Stopped pods", len(data.StopReport))
-					output.KeyValue("Removed pods", len(data.RmReport))
+					output.KeyValue("Stopped Pods", len(data.StopReport))
+					output.KeyValue("Removed Pods", len(data.RmReport))
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Also delete the volumes the YAML created, with their data, and skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt and also delete the volumes the YAML created, with their data")
 	return cmd
 }
 

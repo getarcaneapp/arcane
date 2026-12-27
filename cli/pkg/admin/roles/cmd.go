@@ -104,7 +104,7 @@ func newGetCmd() *cobra.Command {
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("Description", kit.FromPtr(data.Description))
 					output.KeyValue("Built-in", data.BuiltIn)
-					output.KeyValue("Assigned users", strconv.Itoa(data.AssignedUserCount))
+					output.KeyValue("Assigned Users", strconv.Itoa(data.AssignedUserCount))
 					rows := make([][]string, len(data.Permissions))
 					for i, p := range data.Permissions {
 						rows[i] = []string{p}
@@ -250,7 +250,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 

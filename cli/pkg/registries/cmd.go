@@ -110,7 +110,7 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only registries whose URL, username or description contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show registries whose URL, username or description contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "url", "username", "registryType", "enabled", "createdAt", "updatedAt")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of registries to show")
@@ -257,14 +257,15 @@ An Amazon ECR registry takes AWS keys instead. Without them it uses the IAM role
 	cmd.Flags().StringVar(&opts.url, "url", "", "Registry URL (e.g. ghcr.io, docker.io, registry.example.com)")
 	cmd.Flags().StringVar(&opts.username, "username", "", "Username")
 	cmd.Flags().StringVar(&opts.token, "token", "", "Access token or password (- prompts for it or reads it from stdin)")
+	cmdutil.AliasFlags(cmd, map[string]string{"password": "token"})
 	cmd.Flags().StringVar(&opts.description, "description", "", "Description")
 	cmd.Flags().BoolVar(&opts.insecure, "insecure", false, "Allow insecure (HTTP) connections")
 	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable registry")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.registryType, "registry-type", "", "generic", "Registry type", "generic", "ecr")
-	cmd.Flags().StringVar(&opts.awsKeyID, "aws-access-key-id", "", "AWS Access Key ID (ECR only; omit both keys to use the host's IAM role)")
-	cmd.Flags().StringVar(&opts.awsSecret, "aws-secret-access-key", "", "AWS Secret Access Key (ECR only; - prompts for it or reads it from stdin)")
+	cmd.Flags().StringVar(&opts.awsKeyID, "aws-access-key-id", "", "Access key ID for AWS (ECR only; omit both keys to use the host's IAM role)")
+	cmd.Flags().StringVar(&opts.awsSecret, "aws-secret-access-key", "", "Secret access key for AWS (ECR only; - prompts for it or reads it from stdin)")
 	cmd.Flags().StringArrayVar(&opts.repositories, "repository", nil, "Repository to offer when pushing a build, such as myorg/app (repeatable)")
-	cmd.Flags().StringVar(&opts.awsRegion, "aws-region", "", "AWS region (ECR only)")
+	cmd.Flags().StringVar(&opts.awsRegion, "aws-region", "", "Region of the registry (ECR only)")
 	_ = cmd.MarkFlagRequired("url")
 	return cmd
 }
@@ -286,12 +287,12 @@ func newUpdateCmd() *cobra.Command {
 		Use:   "update <registry-id|url>",
 		Short: "Update container registry",
 		Long:  "Change the options you pass and keep the rest. A new URL also needs the password or AWS keys again.",
-		Example: `  arcane-cli registries update ghcr.io --password - < token.txt
+		Example: `  arcane-cli registries update ghcr.io --token - < token.txt
   arcane-cli registries update ghcr.io --repository myorg/app --repository myorg/api`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := readSecret(cmd, &opts.password, "Password", "password"); err != nil {
+			if err := readSecret(cmd, &opts.password, "Token", "token"); err != nil {
 				return err
 			}
 			if err := readSecret(cmd, &opts.awsSecret, "AWS secret access key", "aws-secret-access-key"); err != nil {
@@ -306,7 +307,7 @@ func newUpdateCmd() *cobra.Command {
 			}{
 				{changed: cmd.Flags().Changed("url"), key: "url", value: opts.url},
 				{changed: cmd.Flags().Changed("username"), key: "username", value: opts.username},
-				{changed: cmd.Flags().Changed("password"), key: "token", value: opts.password},
+				{changed: cmd.Flags().Changed("token"), key: "token", value: opts.password},
 				{changed: cmd.Flags().Changed("enabled"), key: "enabled", value: opts.enabled},
 				{changed: cmd.Flags().Changed("description"), key: "description", value: opts.description},
 				{changed: cmd.Flags().Changed("insecure"), key: "insecure", value: opts.insecure},
@@ -321,7 +322,7 @@ func newUpdateCmd() *cobra.Command {
 			}
 
 			if len(req) == 0 {
-				return errors.New("nothing to change; pass at least one option, such as --username or --password")
+				return errors.New("nothing to change; pass at least one option, such as --username or --token")
 			}
 			c, registry, err := resolveRegistry(cmd, args[0])
 			if err != nil {
@@ -342,14 +343,15 @@ func newUpdateCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.url, "url", "", "Registry URL")
 	cmd.Flags().StringVar(&opts.username, "username", "", "Username")
-	cmd.Flags().StringVar(&opts.password, "password", "", "Access token or password (- prompts for it or reads it from stdin)")
+	cmd.Flags().StringVar(&opts.password, "token", "", "Access token or password (- prompts for it or reads it from stdin)")
+	cmdutil.AliasFlags(cmd, map[string]string{"password": "token"})
 	cmd.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable registry")
 	cmd.Flags().StringVar(&opts.description, "description", "", "Description")
 	cmd.Flags().BoolVar(&opts.insecure, "insecure", false, "Allow insecure (HTTP) connections")
 	cmd.Flags().StringArrayVar(&opts.repositories, "repository", nil, "Repository to offer when pushing a build (repeatable, replaces the current list; an empty value clears it)")
-	cmd.Flags().StringVar(&opts.awsKeyID, "aws-access-key-id", "", "AWS Access Key ID (ECR only; an empty value switches to the host's IAM role)")
-	cmd.Flags().StringVar(&opts.awsSecret, "aws-secret-access-key", "", "AWS Secret Access Key (ECR only; - prompts for it or reads it from stdin)")
-	cmd.Flags().StringVar(&opts.awsRegion, "aws-region", "", "AWS region (ECR only)")
+	cmd.Flags().StringVar(&opts.awsKeyID, "aws-access-key-id", "", "Access key ID for AWS (ECR only; an empty value switches to the host's IAM role)")
+	cmd.Flags().StringVar(&opts.awsSecret, "aws-secret-access-key", "", "Secret access key for AWS (ECR only; - prompts for it or reads it from stdin)")
+	cmd.Flags().StringVar(&opts.awsRegion, "aws-region", "", "Region of the registry (ECR only)")
 	return cmd
 }
 
@@ -379,7 +381,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

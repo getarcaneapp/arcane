@@ -78,7 +78,7 @@ When an agent enrolls with the new token, the one that is connected now disconne
 	}
 	cmdutil.EnumVarP(command, command.Flags(), &opts.format, "format", "", "all", "Which snippet to print", "all", "docker", "compose")
 	command.Flags().BoolVar(&opts.mtls, "mtls", false, "Print the snippets that use mTLS certificates")
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Create the token without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 

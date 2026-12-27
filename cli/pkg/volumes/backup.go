@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -64,6 +62,7 @@ func newRenameCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "rename <volume-name> <new-name>",
 		Short:        "Rename an unused volume",
+		Example:      `  arcane-cli volumes rename app-data app-data-old`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -98,7 +97,7 @@ func newRenameCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Rename without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -209,18 +208,27 @@ func newBackupsPolicyCreateCmd() *cobra.Command {
 func newBackupsPolicyUpdateCmd() *cobra.Command {
 	var opts backupPolicyOptions
 	cmd := &cobra.Command{
-		Use:   "update <volume-name>",
+		Use:   "update <volume-name> [policy-id]",
 		Short: "Update volume backup policies",
-		Long: `Change one backup policy of a volume. --policy-id can be left out when the volume has a single policy.
+		Long: `Change one backup policy of a volume. The policy ID can be left out when the volume has a single policy.
 
 --file replaces every policy of the volume instead. It takes the output of "policy <volume-name> --json";
 policies left out of the file are deleted.`,
 		Example:      `  arcane-cli volumes backups policy update app-data --enabled --schedule "0 3 * * *" --retention 14`,
-		Args:         cobra.ExactArgs(1),
+		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 2 {
+				if opts.policyID != "" && opts.policyID != args[1] {
+					return errors.New("pass the policy ID once, as an argument or with --policy-id")
+				}
+				if opts.policyFile != "" {
+					return errors.New("--file replaces every policy and cannot be combined with a policy ID")
+				}
+				opts.policyID = args[1]
+			}
 			if !backups.FlagsChanged(cmd) {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New(backups.NothingToChange)
 			}
 			return runPolicyChange(cmd, args[0], "Backup policies for volume %s saved", opts)
 		},
@@ -228,8 +236,8 @@ policies left out of the file are deleted.`,
 	cmd.Flags().BoolVar(&opts.policyEnabled, "enabled", false, "Enable or disable the policy")
 	cmd.Flags().BoolVar(&opts.policyLocal, "local", false, "Store backups locally")
 	opts.addFlags(cmd)
-	cmd.Flags().StringVar(&opts.policyID, "policy-id", "", "Policy to update when the volume has multiple policies")
-	cmd.Flags().StringVar(&opts.policyFile, "file", "", "JSON file with every policy of the volume")
+	cmd.Flags().StringVar(&opts.policyID, "policy-id", "", "Same as the policy-id argument")
+	cmd.Flags().StringVar(&opts.policyFile, "file", "", "Path to a JSON file with every policy of the volume (use - for stdin)")
 	return cmd
 }
 
@@ -239,6 +247,7 @@ func newBackupsPolicyDeleteCmd() *cobra.Command {
 		Use:          "delete <volume-name> <policy-id>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a backup policy of a volume",
+		Example:      `  arcane-cli volumes backups policy delete app-data 1a2b3c4d`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -268,7 +277,7 @@ func newBackupsPolicyDeleteCmd() *cobra.Command {
 			return saveVolumePolicies(cmd, c, resolved.Name, "Backup policy deleted from volume "+resolved.Name, slices.Delete(policies, index, index+1))
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -281,10 +290,10 @@ func (opts *backupPolicyOptions) addFlags(cmd *cobra.Command) {
 }
 
 func (opts *backupListOptions) addFlags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&opts.searchFlag, "search", "", "Show only backups whose status, trigger, destination or error contains this text")
+	cmd.Flags().StringVar(&opts.searchFlag, "search", "", "Only show backups whose status, trigger, destination or error contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sortFlag, "sort", "", "", "Field to sort by", "createdAt", "status", "trigger", "destination", "size")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.orderFlag, "order", "", "", "Sort order", "asc", "desc")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.managedFlag, "managed-by", "", "", "Show only backups made by this kind of policy",
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.managedFlag, "managed-by", "", "", "Only show backups made by this kind of policy",
 		types.BackupManagementTypeSystem, types.BackupManagementTypeVolume, types.BackupManagementTypeProject)
 	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of backups to show")
 	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
@@ -403,7 +412,8 @@ func newBackupsCreateCmd() *cobra.Command {
 		types.VolumeBackupDestinationLocal, types.VolumeBackupDestinationS3, types.VolumeBackupDestinationLocalS3)
 	cmd.Flags().StringVar(&opts.backupCreateS3Destination, "s3-destination", "", "S3 destination name or ID")
 	cmd.Flags().BoolVar(&opts.backupCreateLocal, "local", false, "Also keep a local copy when backing up to S3")
-	cmd.Flags().StringVar(&opts.backupCreatePolicyID, "policy-id", "", "Backup policy whose settings should be used")
+	cmd.Flags().StringVar(&opts.backupCreatePolicyID, "policy", "", "Backup policy whose settings should be used, by ID")
+	cmdutil.AliasFlags(cmd, map[string]string{"policy-id": "policy"})
 	return cmd
 }
 
@@ -523,7 +533,7 @@ volume first.`,
 	}
 	opts.selection.AddFlags(cmd)
 	cmd.Flags().StringVar(&opts.restoreArchiveFile, "file", "", "Local tar.gz backup archive to upload and restore")
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Restore without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	for _, name := range []string{"path", "search", "all-files"} {
 		cmd.MarkFlagsMutuallyExclusive("file", name)
 	}
@@ -554,7 +564,7 @@ func newBackupsDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -649,6 +659,7 @@ func newBackupsFilesCmd() *cobra.Command {
 				FailureMessage: "failed to list backup files",
 				Render: func(data []string) error {
 					if len(data) == 0 {
+						output.Info("Backup %s has no files", backups.ShortID(backup.ID))
 						return nil
 					}
 					return output.PrintText(strings.Join(data, "\n") + "\n")
@@ -850,7 +861,7 @@ func runBackupList(cmd *cobra.Command, args []string, opts backupListOptions) er
 	for i, backup := range result.Data {
 		rows[i] = []string{
 			backups.ShortID(backup.ID),
-			output.Bytes(backup.Size),
+			kit.Ternary(backup.Size > 0, output.Bytes(backup.Size), ""),
 			output.Time(backup.CreatedAt),
 			backup.Status,
 			backup.Trigger,
@@ -953,13 +964,9 @@ func runPolicyChange(cmd *cobra.Command, volumeName, done string, opts backupPol
 
 func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opts backupPolicyOptions) ([]types.UpdateBackupPolicy, error) {
 	if opts.policyFile != "" {
-		policyPath, readFileErr := filepath.Abs(opts.policyFile)
+		raw, readFileErr := cmdutil.ReadInput(cmd, opts.policyFile, "policies file")
 		if readFileErr != nil {
-			return nil, fmt.Errorf("failed to read policy file: %w", readFileErr)
-		}
-		raw, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), policyPath)
-		if readFileErr != nil {
-			return nil, fmt.Errorf("failed to read policy file: %w", readFileErr)
+			return nil, readFileErr
 		}
 		var payload types.UpdateVolumeBackupPolicies
 		if unmarshalErr := json.Unmarshal(raw, &payload); unmarshalErr != nil {
@@ -985,7 +992,7 @@ func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opt
 		})
 		targetIndex = len(policies) - 1
 	} else if targetIndex, err = backups.FindPolicy(ids, opts.policyID); err != nil {
-		return nil, fmt.Errorf("volume %s: %w; run `arcane-cli volumes backups policy %s` and use --policy-id", name, err, name)
+		return nil, fmt.Errorf("volume %s: %w; run `arcane-cli volumes backups policy %s` and pass the policy ID", name, err, name)
 	}
 
 	target := &policies[targetIndex]

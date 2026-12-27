@@ -440,7 +440,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force removal of a running container and skip the confirmation prompt")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt and delete the container even if it is running")
 	command.Flags().BoolVar(&opts.deleteVolumes, "volumes", false, "Remove anonymous volumes associated with the container")
 	return command
 }
@@ -468,7 +468,7 @@ func newCountsCmd() *cobra.Command {
 					output.KeyValue("Stopped", data.StoppedContainers)
 					output.KeyValue("Total", data.TotalContainers)
 					output.KeyValue("Unhealthy", data.UnhealthyContainers)
-					output.KeyValue("Updates available", data.UpdatesAvailable)
+					output.KeyValue("Updates Available", data.UpdatesAvailable)
 					return nil
 				},
 			})

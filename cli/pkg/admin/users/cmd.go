@@ -187,10 +187,10 @@ func newGetCmd() *cobra.Command {
 					output.KeyValue("Display Name", kit.FromPtr(data.DisplayName))
 					output.KeyValue("Email", kit.FromPtr(data.Email))
 					output.KeyValue("Status", kit.Ternary(data.Disabled, "Disabled", "Active"))
-					output.KeyValue("Signs in with", kit.Ternary(data.OidcSubjectId != nil, "Identity provider (OIDC)", kit.Ternary(data.LdapID != nil, "LDAP", "Password")))
-					output.KeyValue("Global admin", data.IsGlobalAdmin)
+					output.KeyValue("Signs In With", kit.Ternary(data.OidcSubjectId != nil, "Identity provider (OIDC)", kit.Ternary(data.LdapID != nil, "LDAP", "Password")))
+					output.KeyValue("Global Admin", data.IsGlobalAdmin)
 					if data.RequiresPasswordChange {
-						output.KeyValue("Must change password", true)
+						output.KeyValue("Must Change Password", true)
 					}
 					groups := make([]string, len(data.Groups))
 					for i, group := range data.Groups {
@@ -301,7 +301,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 

@@ -324,7 +324,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
@@ -335,9 +335,9 @@ func printCredential(cred types.FederatedCredential) {
 	output.KeyValue("Enabled", cred.Enabled)
 	output.KeyValue("Issuer URL", cred.IssuerURL)
 	output.KeyValue("Audiences", cred.Audiences)
-	output.KeyValue("Subject claim", cred.SubjectClaim)
-	output.KeyValue("Subject match", cred.SubjectMatch)
-	output.KeyValue("Match type", cred.MatchType)
+	output.KeyValue("Subject Claim", cred.SubjectClaim)
+	output.KeyValue("Subject Match", cred.SubjectMatch)
+	output.KeyValue("Match Type", cred.MatchType)
 	output.KeyValue("Role", cmp.Or(cred.RoleName, cred.RoleID))
 	scope := "All agents"
 	if cred.EnvironmentID != nil {
@@ -347,8 +347,8 @@ func printCredential(cred types.FederatedCredential) {
 		}
 	}
 	output.KeyValue("Agent", scope)
-	output.KeyValue("Token lifetime", (time.Duration(cred.TokenTTLSeconds) * time.Second).String())
-	output.KeyValue("Service user", cred.ServiceUsername)
-	output.KeyValue("Last used", cred.LastUsedAt)
+	output.KeyValue("Token Lifetime", output.Duration(time.Duration(cred.TokenTTLSeconds)*time.Second))
+	output.KeyValue("Service User", cred.ServiceUsername)
+	output.KeyValue("Last Used", cred.LastUsedAt)
 	output.KeyValue("Expires", cred.ExpiresAt)
 }

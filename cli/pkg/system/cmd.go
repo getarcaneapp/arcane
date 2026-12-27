@@ -90,7 +90,7 @@ func newPruneCmd() *cobra.Command {
 				Render: func(data types.PruneAllResult) error {
 					output.Success("System prune started")
 					if kit.FromPtr(data.ActivityID) != "" {
-						output.Info("See the result with: arcane-cli activities get %s", *data.ActivityID)
+						output.Info("Follow it with `arcane-cli activities watch %s --agent %s`", *data.ActivityID, c.EnvID())
 					}
 					return nil
 				},
@@ -222,7 +222,7 @@ func newContainersStartCmd() *cobra.Command {
 				FailureMessage: "failed to start containers",
 				Render: func(data types.ContainerActionResult) error {
 					if len(data.Errors) == 0 {
-						output.Success("%s", kit.Ternary(opts.startStoppedOnlyFlag, "Started all stopped containers", "Started all containers"))
+						output.Success("%s", kit.Ternary(opts.startStoppedOnlyFlag, "All stopped containers started", "All containers started"))
 					}
 					return nil
 				},
@@ -253,7 +253,7 @@ func newContainersStopCmd() *cobra.Command {
 				FailureMessage: "failed to stop all containers",
 				Render: func(data types.ContainerActionResult) error {
 					if len(data.Errors) == 0 {
-						output.Success("%s", "Stopped all containers")
+						output.Success("All containers stopped")
 					}
 					return nil
 				},
@@ -370,15 +370,15 @@ func newUpgradeCmd() *cobra.Command {
 							output.Success("Arcane is already up to date")
 							return nil
 						}
-						output.Success("System upgrade initiated")
-						output.Info("Follow it with: arcane-cli system upgrade progress --agent %s", c.EnvID())
+						output.Success("System upgrade started")
+						output.Info("Follow it with `arcane-cli system upgrade progress --agent %s`", c.EnvID())
 						return nil
 					},
 				})
 			}
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.Flags().StringVar(&opts.target, "target", "", "Release version to upgrade to (default: the newest available)")
 	cmd.Flags().BoolVar(&opts.all, "all", false, "Update all agents with available updates")
 	cmd.Flags().BoolVar(&opts.status, "status", false, "Show the status of the latest upgrade job (requires --all)")

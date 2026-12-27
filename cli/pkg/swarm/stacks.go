@@ -163,7 +163,7 @@ func newStackGetCmd() *cobra.Command {
 					printFields(
 						[2]string{"Name", stack.Name},
 						[2]string{"Services", kit.Ternary(stack.Services == 0, "none, the stack is down", strconv.Itoa(stack.Services))},
-						[2]string{"Saved files", kit.Ternary(summary.HasSource, "Yes", "No")},
+						[2]string{"Saved Files", kit.Ternary(summary.HasSource, "Yes", "No")},
 						[2]string{"Created", stack.CreatedAt.Format(time.RFC3339)},
 						[2]string{"Updated", stack.UpdatedAt.Format(time.RFC3339)},
 					)
@@ -341,7 +341,7 @@ func newStackDeployCmd() *cobra.Command {
 				FailureMessage: "failed to deploy stack " + args[0],
 				Render: func(deployed types.SwarmStackDeployResponse) error {
 					output.Success("Stack %s deployed", deployed.Name)
-					output.Info("Follow its tasks: arcane-cli swarm stacks tasks %s", deployed.Name)
+					output.Info("Follow it with `arcane-cli swarm stacks tasks %s`", deployed.Name)
 					return nil
 				},
 			})

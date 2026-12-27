@@ -125,7 +125,7 @@ func newNodesCmd() *cobra.Command {
 			name:         "drain",
 			short:        "Move all tasks off a node and give it no new ones",
 			prompt:       "Drain %s? Its tasks stop and move to other nodes.",
-			done:         "%[1]s is drained. Undo with: arcane-cli swarm nodes activate %[1]s",
+			done:         "%[1]s is drained. Undo with `arcane-cli swarm nodes activate %[1]s`",
 			availability: mobySwarm.NodeAvailabilityDrain,
 		},
 		{
@@ -232,18 +232,18 @@ func newNodeGetCmd() *cobra.Command {
 						[2]string{"Status", output.TintStatus(node.Status)},
 						[2]string{"Availability", node.Availability},
 						[2]string{"Address", node.Address},
-						[2]string{"Manager address", node.ManagerAddress},
+						[2]string{"Manager Address", node.ManagerAddress},
 						[2]string{"Reachability", node.Reachability},
 						[2]string{"Engine", node.EngineVersion},
 						[2]string{"Platform", node.Platform},
 						[2]string{"Joined", node.CreatedAt.Format(time.RFC3339)},
 						[2]string{"Updated", node.UpdatedAt.Format(time.RFC3339)},
-						[2]string{"Arcane agent", nodeAgent(node.Agent)},
+						[2]string{"Arcane Agent", nodeAgent(node.Agent)},
 						[2]string{"Agent ID", kit.FromPtr(node.Agent.EnvironmentID)},
-						[2]string{"Agent reports node", kit.FromPtr(node.Agent.ReportedHostname)},
+						[2]string{"Agent Reports Node", kit.FromPtr(node.Agent.ReportedHostname)},
 					)
 					for _, candidate := range node.Agent.Candidates {
-						output.KeyValue("Can attach", fmt.Sprintf("%s (%s)", candidate.EnvironmentName, candidate.EnvironmentID))
+						output.KeyValue("Can Attach", fmt.Sprintf("%s (%s)", candidate.EnvironmentName, candidate.EnvironmentID))
 					}
 					printLabels("Labels", node.Labels)
 					printLabels("Engine Labels", node.SystemLabels)
@@ -322,7 +322,7 @@ func newNodeDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Remove the node even if it is still running, and skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt and remove the node even if it is still running")
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
@@ -551,7 +551,7 @@ func newNodeAgentReconcileCmd() *cobra.Command {
 					for i, node := range nodes.Data {
 						rows[i] = []string{node.ID[:min(len(node.ID), 12)], node.Hostname, nodeAgent(node.Agent)}
 					}
-					output.Success("Checked %d nodes", len(response.Results))
+					output.Success("Checked %s", output.Count(len(response.Results), "nodes"))
 					return cmdutil.PrintTable(cmd, []string{"ID", "HOSTNAME", "ARCANE AGENT"}, rows)
 				},
 			})

@@ -130,6 +130,6 @@ func newMappingsDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }

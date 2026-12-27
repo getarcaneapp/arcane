@@ -358,8 +358,8 @@ test.describe('arcane-cli e2e', () => {
 			const show = await runCLI(config.configPath, ['config', 'show']);
 			const showOutput = show.stdout.replace(/[ \t]+/g, ' ');
 			expect(showOutput).toContain(`Server URL ${baseURL}`);
-			expect(showOutput).toContain('API key arc_');
-			expect(showOutput).toContain('Log level info');
+			expect(showOutput).toContain('API Key arc_');
+			expect(showOutput).toContain('Log Level info');
 		} finally {
 			await config.cleanup();
 		}
@@ -372,7 +372,7 @@ test.describe('arcane-cli e2e', () => {
 			const show = await runCLI(config.configPath, ['config', 'show']);
 			const showOutput = show.stdout.replace(/[ \t]+/g, ' ');
 			expect(showOutput).toContain(`Server URL ${serverURL}`);
-			expect(showOutput).toContain('Log level info');
+			expect(showOutput).toContain('Log Level info');
 		} finally {
 			await config.cleanup();
 		}

@@ -53,7 +53,7 @@ func (o *repositoryFlags) register(cmd *cobra.Command) {
 	flags.StringVar(&o.tokenFile, "token-file", "", "File with the token for HTTP authentication (- for stdin)")
 	flags.StringVar(&o.username, "username", "", "Username for HTTP authentication")
 	flags.StringVar(&o.sshKey, "ssh-key", "", "Path to the private SSH key (- for stdin, empty clears it)")
-	cmdutil.EnumVarP(cmd, flags, &o.sshHostKeyVerify, "ssh-host-key-verification", "", "", "SSH host key verification", "strict", "accept_new", "skip")
+	cmdutil.EnumVarP(cmd, flags, &o.sshHostKeyVerify, "ssh-host-key-verification", "", "", "How to verify the SSH host key", "strict", "accept_new", "skip")
 	flags.StringVar(&o.authorName, "author-name", "", "Author name for commits Arcane pushes")
 	flags.StringVar(&o.authorEmail, "author-email", "", "Author email for commits Arcane pushes")
 	flags.StringVar(&o.signingKey, "signing-key", "", "Path to an armored OpenPGP private key used to sign commits (- for stdin, empty clears it)")
@@ -216,7 +216,7 @@ func newUpdateCmd() *cobra.Command {
 				return err
 			}
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass at least one setting, such as --url")
+				return errors.New("nothing to change; pass at least one setting, such as --url")
 			}
 			resolved, _, err := RepoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {

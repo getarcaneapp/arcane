@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -130,9 +129,6 @@ func newUpdateCmd() *cobra.Command {
 					req[field.key] = field.value
 				}
 			}
-			if len(req) == 0 {
-				return errors.New("no updates provided (set at least one interval flag)")
-			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -162,6 +158,8 @@ func newUpdateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.vulnerabilityScanInterval, "vulnerability-scan-interval", "", "Vulnerability scan job interval (cron expression)")
 	cmd.Flags().StringVar(&opts.imageAutoPatchInterval, "image-auto-patch-interval", "", "Image auto patch job interval (cron expression)")
 	cmd.Flags().StringVar(&opts.autoHealInterval, "auto-heal-interval", "", "Auto heal job interval (cron expression)")
+	cmd.MarkFlagsOneRequired("agent-health-interval", "event-cleanup-interval", "expired-sessions-cleanup-interval", "auto-update-interval", "docker-client-refresh-interval",
+		"polling-interval", "scheduled-prune-interval", "vulnerability-scan-interval", "image-auto-patch-interval", "auto-heal-interval")
 	return cmd
 }
 
@@ -257,14 +255,14 @@ func newRunCmd() *cobra.Command {
 
 func printSchedules(schedules types.JobScheduleConfig) {
 	output.Header("Job Schedules")
-	output.KeyValue("Agent health", schedules.EnvironmentHealthInterval)
-	output.KeyValue("Event cleanup", schedules.EventCleanupInterval)
-	output.KeyValue("Expired session cleanup", schedules.ExpiredSessionsCleanupInterval)
-	output.KeyValue("Auto update", schedules.AutoUpdateInterval)
-	output.KeyValue("Docker client refresh", schedules.DockerClientRefreshInterval)
-	output.KeyValue("Image update polling", schedules.PollingInterval)
-	output.KeyValue("Scheduled prune", schedules.ScheduledPruneInterval)
-	output.KeyValue("Vulnerability scan", schedules.VulnerabilityScanInterval)
-	output.KeyValue("Image auto patch", schedules.ImageAutoPatchInterval)
-	output.KeyValue("Auto heal", schedules.AutoHealInterval)
+	output.KeyValue("Agent Health", schedules.EnvironmentHealthInterval)
+	output.KeyValue("Event Cleanup", schedules.EventCleanupInterval)
+	output.KeyValue("Expired Session Cleanup", schedules.ExpiredSessionsCleanupInterval)
+	output.KeyValue("Auto Update", schedules.AutoUpdateInterval)
+	output.KeyValue("Docker Client Refresh", schedules.DockerClientRefreshInterval)
+	output.KeyValue("Image Update Polling", schedules.PollingInterval)
+	output.KeyValue("Scheduled Prune", schedules.ScheduledPruneInterval)
+	output.KeyValue("Vulnerability Scan", schedules.VulnerabilityScanInterval)
+	output.KeyValue("Image Auto Patch", schedules.ImageAutoPatchInterval)
+	output.KeyValue("Auto Heal", schedules.AutoHealInterval)
 }

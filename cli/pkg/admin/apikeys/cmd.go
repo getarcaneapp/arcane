@@ -192,7 +192,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
@@ -307,8 +307,8 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "API key name")
-	command.Flags().StringVarP(&opts.description, "description", "d", "", "API key description")
+	command.Flags().StringVar(&opts.name, "name", "", "Name of the API key")
+	command.Flags().StringVarP(&opts.description, "description", "d", "", "Description of the API key")
 	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
 		"Replace the key's permission grants. Use `permission[@envId]`, e.g. projects:jobs:run@<envId> (repeatable). "+

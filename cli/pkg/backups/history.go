@@ -87,9 +87,9 @@ func newHistoryCmd() *cobra.Command {
 		types.BackupManagementTypeVolume,
 		types.BackupManagementTypeProject,
 	}
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.resourceType, "type", "", "", "Show only backups of this kind", kinds...)
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.managedBy, "managed-by", "", "", "Show only backups made by this kind of policy", kinds...)
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only backups whose ID, name, status, trigger or error contains this text")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.resourceType, "type", "", "", "Only show backups of this kind", kinds...)
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.managedBy, "managed-by", "", "", "Only show backups made by this kind of policy", kinds...)
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show backups whose ID, name, status, trigger or error contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "createdAt", "resourceName", "type", "status", "trigger", "destination", "size")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of backups to show")
@@ -174,7 +174,7 @@ backup; --refresh reads the storage again, which can take a while for S3.`,
 						return tableErr
 					}
 					if last := data.LastBackup; last != nil {
-						output.KeyValue("Last backup", fmt.Sprintf("%s, %s", last.ResourceName, output.Time(last.CreatedAt)))
+						output.KeyValue("Last Backup", fmt.Sprintf("%s, %s", last.ResourceName, output.Time(last.CreatedAt)))
 					}
 					return nil
 				},

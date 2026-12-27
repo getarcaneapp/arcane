@@ -916,6 +916,10 @@ func DiagnosticsGoroutines(envID string) string {
 	return pathf("/api/agents/%s/diagnostics/goroutines", envID)
 }
 
+func DiagnosticsRuntimeStream() string { return "/api/diagnostics/stream" }
+
+func DiagnosticsStream(kind string) string { return pathf("/api/diagnostics/%s/stream", kind) }
+
 func DiagnosticsCommandLine(envID string) string {
 	return pathf("/api/agents/%s/debug/pprof/cmdline", envID)
 }
