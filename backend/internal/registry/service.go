@@ -88,6 +88,7 @@ type (
 		Username      string
 		Token         string
 		ServerAddress string
+		Insecure      bool
 	}
 
 	cachedEnabledRegistry struct {
@@ -214,7 +215,7 @@ func NewContainerRegistryService(p ContainerRegistryServiceParams) *ContainerReg
 	}
 	// Trace a copy so the injected client keeps its raw transport.
 	distributionHTTPClient := &http.Client{
-		Transport:     otelhttp.NewTransport(rawHTTPClient.Transport),
+		Transport:     arcaneregistry.GuardedTransport{Inner: otelhttp.NewTransport(rawHTTPClient.Transport)},
 		CheckRedirect: rawHTTPClient.CheckRedirect,
 		Jar:           rawHTTPClient.Jar,
 		Timeout:       rawHTTPClient.Timeout,
@@ -648,6 +649,23 @@ func (s *ContainerRegistryService) GetRegistryAuthsForImage(ctx context.Context,
 	}
 }
 
+func (s *ContainerRegistryService) AllowPlainHTTPForImage(ctx context.Context, imageRef string) context.Context {
+	entries, err := s.loadEnabledRegistryEntries(ctx)
+	if err != nil {
+		return ctx
+	}
+	candidates, err := arcaneregistry.MatchingForImage(imageRef, entries, func(entry cachedEnabledRegistry) string { return entry.registry.URL })
+	if err != nil {
+		return ctx
+	}
+	for _, candidate := range candidates {
+		if credential, credErr := s.resolveCachedCredential(ctx, candidate); credErr == nil && credential != nil {
+			return arcaneregistry.AllowPlainHTTP(ctx, credential.Insecure)
+		}
+	}
+	return arcaneregistry.AllowPlainHTTP(ctx, true)
+}
+
 func (s *ContainerRegistryService) GetAllRegistryAuthConfigs(ctx context.Context) (map[string]mobyRegistry.AuthConfig, error) {
 	entries, err := s.loadEnabledRegistryEntries(ctx)
 	if err != nil {
@@ -882,7 +900,11 @@ func (s *ContainerRegistryService) TestRegistry(ctx context.Context, registryURL
 		ServerAddress: normalizeRegistryServerAddress(registryURL),
 	})
 	if err != nil {
-		if insecure && (strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") || strings.Contains(err.Error(), "connection refused")) {
+		plainHTTP := strings.Contains(err.Error(), "server gave HTTP response to HTTPS client")
+		if plainHTTP && !insecure {
+			return arcaneregistry.ErrPlainHTTPPassword
+		}
+		if insecure && (plainHTTP || strings.Contains(err.Error(), "connection refused")) {
 			return s.testInsecureRegistry(ctx, registryURL, authn.AuthConfig{Username: strings.TrimSpace(username), Password: strings.TrimSpace(token)})
 		}
 		return fmt.Errorf("registry login failed: %w", err)
@@ -897,7 +919,7 @@ func (s *ContainerRegistryService) testInsecureRegistry(ctx context.Context, reg
 	if err != nil {
 		return fmt.Errorf("invalid registry URL %q: %w", registryURL, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultRegistry)
+	ctx, cancel := context.WithTimeout(arcaneregistry.AllowPlainHTTP(ctx, true), timeouts.DefaultRegistry)
 	defer cancel()
 	authorized, err := transport.NewWithContext(ctx, reg, authn.FromConfig(credential), s.baseRegistryTransport, nil)
 	if err != nil {
@@ -1158,6 +1180,8 @@ func classifyDigestError(err error) error {
 	_, isNetErr := errors.AsType[net.Error](err)
 	dnsErr, isDNSErr := errors.AsType[*net.DNSError](err)
 	switch {
+	case errors.Is(err, arcaneregistry.ErrPlainHTTPPassword):
+		return common.Classify(common.ErrBadRequest, arcaneregistry.ErrPlainHTTPPassword)
 	case strings.Contains(strings.ToLower(err.Error()), "tls handshake timeout"):
 		// Checked before the net.Error case so a joined daemon timeout is not reported as unavailable.
 		return common.Classify(common.ErrTimeout, err)
@@ -1244,7 +1268,7 @@ func registryOperationAcrossEndpoints[T any](
 		budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
 		mirrorCtx, cancel := context.WithTimeout(ctx, budget/time.Duration(len(endpoints)-i))
 		// Mirrors are anonymous pull-through caches; never forward upstream credentials to a mirror host.
-		value, mirrorErr := fetch(mirrorCtx, mirror, nil)
+		value, mirrorErr := fetch(arcaneregistry.AllowPlainHTTP(mirrorCtx, true), mirror, nil)
 		cancel()
 		if mirrorErr == nil {
 			return value, &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: registryHost}, nil
@@ -1392,6 +1416,10 @@ func registryOperationWithCredentials[T any](
 			Username:      strings.TrimSpace(cred.Username),
 			Token:         strings.TrimSpace(cred.Token),
 			ServerAddress: normalizeRegistryServerAddress(cred.URL),
+			Insecure: slices.ContainsFunc(entries, func(entry cachedEnabledRegistry) bool {
+				entryHost, _ := arcaneregistry.SplitRegistryURL(entry.registry.URL)
+				return entry.registry.Insecure && entryHost == host
+			}),
 		}
 		allCandidates = append(allCandidates, registryCredentialCandidate{
 			external: &resolved,
@@ -1435,7 +1463,7 @@ func registryOperationWithCredentials[T any](
 		}
 
 		lastResult = &types.ContainerRegistryDigestResult{AuthMethod: "credential", AuthUsername: credential.Username, AuthRegistry: registryHost, UsedCredential: true}
-		value, fetchErr := fetch(ctx, credential)
+		value, fetchErr := fetch(arcaneregistry.AllowPlainHTTP(ctx, credential.Insecure), credential)
 		if fetchErr == nil {
 			return value, lastResult, nil
 		}
@@ -1455,7 +1483,7 @@ func registryOperationWithCredentials[T any](
 			"error", lastErr.Error())
 	}
 
-	value, err := fetch(ctx, nil)
+	value, err := fetch(arcaneregistry.AllowPlainHTTP(ctx, true), nil)
 	switch {
 	case err == nil:
 		return value, &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: registryHost}, nil
@@ -1547,6 +1575,7 @@ func decryptGenericRegistryCredential(reg *ContainerRegistry) (*resolvedRegistry
 		Username:      strings.TrimSpace(reg.Username),
 		Token:         strings.TrimSpace(token),
 		ServerAddress: normalizeRegistryServerAddress(reg.URL),
+		Insecure:      reg.Insecure,
 	}, nil
 }
 

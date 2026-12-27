@@ -219,7 +219,7 @@ func (s *Service) target(ctx context.Context, id string) (*target, error) {
 	}
 
 	options := append([]remote.Option{
-		remote.WithContext(ctx),
+		remote.WithContext(registry.AllowPlainHTTP(ctx, credential == nil || reg.Insecure)),
 		remote.WithAuth(kit.Ternary(credential == nil,
 			authn.Anonymous,
 			authn.FromConfig(authn.AuthConfig{Username: kit.FromPtr(credential).Username, Password: kit.FromPtr(credential).Token}),
@@ -259,6 +259,9 @@ func classifyBrowseError(err error, message string) error {
 		return nil
 	}
 
+	if errors.Is(err, registry.ErrPlainHTTPPassword) {
+		return common.Classify(common.ErrBadRequest, registry.ErrPlainHTTPPassword)
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return common.Classify(common.ErrTimeout, fmt.Errorf("%s: %w", message, err))
 	}
