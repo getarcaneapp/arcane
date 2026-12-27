@@ -13,7 +13,11 @@ func Command() *cobra.Command {
 	var dest string
 	var targets []string
 	var index bool
-	cmd := &cobra.Command{Use: "plugin", Short: "Develop Arcane plugins"}
+	cmd := &cobra.Command{
+		Use:     "plugin",
+		Aliases: []string{"plugins"},
+		Short:   "Install, run and develop Arcane plugins",
+	}
 	build := &cobra.Command{
 		Use:   "build [directory]",
 		Short: "Build a trusted Go plugin and run it locally to generate its manifest",
@@ -38,7 +42,19 @@ func Command() *cobra.Command {
 	build.Flags().StringSliceVar(&targets, "target", nil, "Target os-arch (repeatable, defaults to all Arcane release platforms and this machine)")
 	build.Flags().StringVarP(&dest, "archive", "o", "", "ZIP path (default <plugin-id>.zip)")
 	build.Flags().BoolVar(&index, "index", false, "Also write index.json next to the ZIP. Attach both to a GitHub release to make the repository installable")
-	cmd.AddCommand(build)
+	cmd.AddCommand(
+		build,
+		newListCmd(),
+		newGetCmd(),
+		newStoreCmd(),
+		newInstallCmd(),
+		newUninstallCmd(),
+		newImportCmd(),
+		newRegistriesCmd(),
+		newSignInCmd(),
+		newPageCmd(),
+		newCallCmd(),
+	)
 	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }

@@ -136,6 +136,11 @@ func RunScoped(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	if len(environments) == 0 {
 		return errors.New("no enabled agents available")
 	}
+	if len(environments) == 1 {
+		app.SelectEnvironment(environments[0].ID)
+		defer app.SelectEnvironment("")
+		return run(cmd, args)
+	}
 	if JSONOutputEnabled(cmd) || !prompt.IsInteractive() {
 		return errors.New("an agent destination is required; pass --agent <id>")
 	}

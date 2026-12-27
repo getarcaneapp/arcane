@@ -44,6 +44,9 @@ func Command() *cobra.Command {
 	cmd.AddCommand(newSchedulesCmd())
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newRunCmd())
+	cmd.AddCommand(newJobGetCmd())
+	cmd.AddCommand(newRestartCmd())
+	cmd.AddCommand(newRunsCmd())
 	return cmd
 }
 
@@ -184,16 +187,16 @@ func newListCmd() *cobra.Command {
 				return cmdutil.PrintJSON(result)
 			}
 
-			headers := []string{"ID", "NAME", "CATEGORY", "SCHEDULE", "NEXT RUN", "ENABLED"}
+			headers := []string{"ID", "NAME", "CATEGORY", "SCHEDULE", "NEXT RUN", "LAST STATUS", "ENABLED"}
 			rows := make([][]string, len(result.Jobs))
 			for i, job := range result.Jobs {
-				nextRun := output.Time(kit.FromPtr(job.NextRun))
 				rows[i] = []string{
 					job.ID,
 					job.Name,
 					job.Category,
 					job.Schedule,
-					nextRun,
+					output.Time(kit.FromPtr(job.NextRun)),
+					statusLabel(kit.FromPtr(job.LastRun).Status),
 					kit.Ternary(job.Enabled, "Yes", "No"),
 				}
 			}
@@ -242,7 +245,8 @@ func newRunCmd() *cobra.Command {
 			output.Success("%s", result.Message)
 			output.KeyValue("Job", args[0])
 			output.KeyValue("Run ID", result.RunID)
-			output.KeyValue("Status", string(result.Status))
+			output.KeyValue("Status", statusLabel(result.Status))
+			output.Info("Follow it with `arcane-cli jobs runs get %s %s --agent %s`", args[0], result.RunID, c.EnvID())
 			return nil
 		},
 	}

@@ -3,6 +3,8 @@ package events
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -10,9 +12,12 @@ import (
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
+	"getarcane.dev/cli/v3/internal/runtime"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
 )
+
+var eventHeaders = []string{"ID", "SEVERITY", "TYPE", "TITLE", "RESOURCE", "USER", "TIMESTAMP"}
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
@@ -24,15 +29,23 @@ func Command() *cobra.Command {
 	command.AddCommand(newListCmd())
 	command.AddCommand(newDeleteCmd())
 	command.AddCommand(newStatsCmd())
+	command.AddCommand(newRecentCmd())
+	command.AddCommand(newClearCmd())
+	command.AddCommand(newWatchCmd())
 	return command
 }
 
 func newListCmd() *cobra.Command {
 	var opts struct {
-		limit   int
-		start   int
-		all     bool
-		envOnly bool
+		severity string
+		search   string
+		sort     string
+		order    string
+		types    []string
+		limit    int
+		start    int
+		all      bool
+		envOnly  bool
 	}
 	command := &cobra.Command{
 		Use:          "list",
@@ -51,24 +64,26 @@ func newListCmd() *cobra.Command {
 				endpoint = clitypes.EventsEnvironment(c.EnvID())
 			}
 
+			query := url.Values{}
+			for key, value := range map[string]string{
+				"severity": opts.severity,
+				"search":   opts.search,
+				"sort":     opts.sort,
+				"order":    opts.order,
+				"type":     strings.Join(opts.types, ","),
+			} {
+				if value != "" {
+					query.Set(key, value)
+				}
+			}
+
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Event]{
+				Query:    query,
 				Resource: "events",
 				Endpoint: endpoint,
 				Params:   cmdutil.ListParams{Resource: "events", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
-				Headers:  []string{"ID", "TYPE", "RESOURCE", "USER", "TIMESTAMP"},
-				Row: func(evt types.Event) []string {
-					resource := kit.FromPtr(evt.ResourceName)
-					if resource != "" && kit.FromPtr(evt.ResourceType) != "" {
-						resource += " (" + *evt.ResourceType + ")"
-					}
-					return []string{
-						evt.ID,
-						evt.Type,
-						resource,
-						kit.FromPtr(evt.Username),
-						output.Time(evt.Timestamp),
-					}
-				},
+				Headers:  eventHeaders,
+				Row:      eventRow,
 			})
 		},
 	}
@@ -78,7 +93,28 @@ func newListCmd() *cobra.Command {
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	command.Flags().BoolVar(&opts.envOnly, "per-agent", false, "List each agent's events instead of global events")
+	command.Flags().StringVar(&opts.search, "search", "", "Search query")
+	command.Flags().StringSliceVar(&opts.types, "type", nil, "Filter by event type or category, such as container or container.start")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.severity, "severity", "", "", "Filter by severity", "info", "success", "warning", "error")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.sort, "sort", "", "timestamp", "Field to sort by", "timestamp", "severity", "type", "title", "resourceName", "resourceType", "username")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "desc", "Sort order", "asc", "desc")
 	return command
+}
+
+func eventRow(evt types.Event) []string {
+	resource := kit.FromPtr(evt.ResourceName)
+	if resource != "" && kit.FromPtr(evt.ResourceType) != "" {
+		resource += " (" + *evt.ResourceType + ")"
+	}
+	return []string{
+		evt.ID,
+		evt.Severity,
+		evt.Type,
+		evt.Title,
+		resource,
+		kit.FromPtr(evt.Username),
+		output.Time(evt.Timestamp),
+	}
 }
 
 func newDeleteCmd() *cobra.Command {
@@ -112,7 +148,7 @@ func newDeleteCmd() *cobra.Command {
 func newStatsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "stats",
-		Short:        "Show global event counts by severity",
+		Short:        "Show event counts by severity",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -121,9 +157,14 @@ func newStatsCmd() *cobra.Command {
 				return err
 			}
 
+			path := clitypes.EventsStats()
+			if app, ok := runtime.From(cmd.Context()); ok && app.EnvOverride != "" {
+				path = cmdutil.AppendQuery(path, url.Values{"environmentId": {app.EnvOverride}})
+			}
+
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.EventSeverityCounts]{
 				Method:         http.MethodGet,
-				Path:           clitypes.EventsStats(),
+				Path:           path,
 				FailureMessage: "failed to get event stats",
 				Render: func(data types.EventSeverityCounts) error {
 					output.Header("Event Stats")

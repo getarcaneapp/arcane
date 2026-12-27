@@ -82,6 +82,24 @@ func EnvironmentDeployment(envID string) string {
 	return pathf("/api/agents/%s/deployment", envID)
 }
 
+func EnvironmentMTLSBundle(envID string) string {
+	return pathf("/api/agents/%s/deployment/mtls/bundle", envID)
+}
+
+func EnvironmentMTLSFile(envID, name string) string {
+	return pathf("/api/agents/%s/deployment/mtls/%s", envID, name)
+}
+
+func AgentMTLSCA() string { return "/api/agent/mtls/ca" }
+
+func EnvironmentSync(envID string) string { return pathf("/api/agents/%s/sync", envID) }
+
+func EnrollmentTokens() string { return "/api/enrollment-tokens" }
+
+func EnrollmentToken(id string) string { return pathf("/api/enrollment-tokens/%s", id) }
+
+func EnrollmentTokenSecret(id string) string { return pathf("/api/enrollment-tokens/%s/token", id) }
+
 func EnvironmentVersion(envID string) string {
 	return pathf("/api/agents/%s/version", envID)
 }
@@ -454,6 +472,18 @@ func JobAction(envID, jobID, action string) string {
 	return pathf("/api/agents/%s/jobs/%s", envID, jobID) + "?" + url.Values{"action": {action}}.Encode()
 }
 
+func JobRuns(envID, jobID string) string {
+	return pathf("/api/agents/%s/jobs/%s/runs", envID, jobID)
+}
+
+func JobRun(envID, jobID, runID string) string {
+	return pathf("/api/agents/%s/jobs/%s/runs/%s", envID, jobID, runID)
+}
+
+func JobRunAction(envID, jobID, runID, action string) string {
+	return JobRun(envID, jobID, runID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
 func Settings(envID string) string { return pathf("/api/agents/%s/settings", envID) }
 
 func ManagerSettings() string { return "/api/settings" }
@@ -463,6 +493,10 @@ func AuthenticationSettings() string { return "/api/settings/authentication" }
 func SettingsPublic(envID string) string {
 	return pathf("/api/agents/%s/settings/public", envID)
 }
+
+func SettingsCategories() string { return "/api/settings/categories" }
+
+func SettingsSearch() string { return "/api/settings/search" }
 
 func NotificationsSettings() string {
 	return "/api/notifications/settings"
@@ -474,6 +508,18 @@ func NotificationSettingsProvider(provider string) string {
 
 func NotificationSettingsProviderAction(provider, action string) string {
 	return NotificationSettingsProvider(provider) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func NotificationsEmailTemplateDefault() string { return "/api/notifications/email/template/default" }
+
+func NotificationsEmailTemplatePreview() string { return "/api/notifications/email/template/preview" }
+
+func ApnsStatus() string { return "/api/apns/status" }
+
+func ApnsDevice(id string) string { return pathf("/api/apns/devices/%s", id) }
+
+func ApnsDeviceAction(id, action string) string {
+	return ApnsDevice(id) + "?" + url.Values{"action": {action}}.Encode()
 }
 
 func ContainerRegistries() string { return "/api/registries" }
@@ -495,6 +541,10 @@ func EventsEnvironment(envID string) string {
 }
 
 func EventsStats() string { return "/api/events/stats" }
+
+func EventsRecent(envID string) string { return pathf("/api/agents/%s/events", envID) }
+
+func Stream() string { return "/api/stream" }
 
 func Templates() string { return "/api/templates" }
 
@@ -649,6 +699,64 @@ func ActivityAction(envID, activityID, action string) string {
 func ActivitiesHistory(envID string) string {
 	return pathf("/api/agents/%s/activities/history", envID)
 }
+
+func Search() string { return "/api/search" }
+
+func Ports(envID string) string { return pathf("/api/agents/%s/ports", envID) }
+
+func Health() string { return "/api/health" }
+
+func HealthReady() string { return "/api/health/ready" }
+
+func DiagnosticsActors(envID string) string {
+	return pathf("/api/agents/%s/diagnostics/actors", envID)
+}
+
+func DiagnosticsGoroutines(envID string) string {
+	return pathf("/api/agents/%s/diagnostics/goroutines", envID)
+}
+
+func DiagnosticsCommandLine(envID string) string {
+	return pathf("/api/agents/%s/debug/pprof/cmdline", envID)
+}
+
+func DiagnosticsProfile(envID, name string) string {
+	return pathf("/api/agents/%s/debug/pprof/%s", envID, name)
+}
+
+func Plugins(envID string) string { return pathf("/api/agents/%s/plugins", envID) }
+
+func PluginPage(envID, pluginID string) string {
+	return pathf("/api/agents/%s/plugins/%s/page", envID, pluginID)
+}
+
+func PluginCall(envID, pluginID, method string) string {
+	return pathf("/api/agents/%s/plugins/%s/api/%s", envID, pluginID, method)
+}
+
+func PluginsStore() string { return "/api/plugins/store" }
+
+func PluginsStoreItem(pluginID string) string { return pathf("/api/plugins/store/%s", pluginID) }
+
+func PluginsStoreInstall(pluginID string) string {
+	return pathf("/api/plugins/store/%s/install", pluginID)
+}
+
+func PluginsRegistries() string { return "/api/plugins/store/registries" }
+
+func PluginsSignIn() string { return "/api/plugins/signin" }
+
+func AppLogo() string { return "/api/app/images/logo" }
+
+func AppLogoVariant(variant string) string { return pathf("/api/app/images/logo/%s", variant) }
+
+func AppFavicon() string { return "/api/app/images/favicon" }
+
+func AppProfileImage() string { return "/api/app/images/profile" }
+
+func AppPWA() string { return "/api/app/images/pwa" }
+
+func AppPWAIcon(filename string) string { return pathf("/api/app/images/pwa/%s", filename) }
 
 func Webhooks(envID string) string { return pathf("/api/agents/%s/webhooks", envID) }
 
