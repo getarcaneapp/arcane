@@ -46,42 +46,6 @@ type (
 		TransactionID string
 	}
 
-	PasskeySummary struct {
-		CreatedAt               time.Time  `json:"createdAt"`
-		UpdatedAt               *time.Time `json:"updatedAt,omitempty"`
-		LastUsedAt              *time.Time `json:"lastUsedAt,omitempty"`
-		ID                      string     `json:"id"`
-		Name                    string     `json:"name"`
-		RPID                    string     `json:"rpId"`
-		AAGUID                  string     `json:"aaguid,omitempty"`
-		AuthenticatorAttachment string     `json:"authenticatorAttachment,omitempty"`
-		Transports              []string   `json:"transports,omitempty"`
-		BackupEligible          bool       `json:"backupEligible"`
-		BackupState             bool       `json:"backupState"`
-		CloneWarning            bool       `json:"cloneWarning"`
-	}
-
-	PasskeyCapabilities struct {
-		PasskeyCount               int  `json:"passkeyCount"`
-		PasskeyMFAEnabled          bool `json:"passkeyMfaEnabled"`
-		HasLocalPassword           bool `json:"hasLocalPassword"`
-		HasOIDCFallback            bool `json:"hasOidcFallback"`
-		CanEnrollWithActiveSession bool `json:"canEnrollWithActiveSession"`
-		CanDeleteLastPasskey       bool `json:"canDeleteLastPasskey"`
-		RequiresStepUp             bool `json:"requiresStepUp"`
-	}
-
-	MFAStatus struct {
-		Enabled                bool `json:"enabled"`
-		PasskeyCount           int  `json:"passkeyCount"`
-		RecoveryCodesRemaining int  `json:"recoveryCodesRemaining"`
-	}
-
-	StepUpGrant struct {
-		ExpiresAt time.Time `json:"expiresAt"`
-		Token     string    `json:"token"`
-	}
-
 	AuthenticationCompletion struct {
 		User   *userInternal.User
 		Meta   types.SessionMeta
@@ -488,7 +452,7 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, userID, sessionI
 	return &PasskeyChallenge{CeremonyID: ceremony.ID, Options: creation.Response, ExpiresAt: ceremony.ExpiresAt}, nil
 }
 
-func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegistrationRequest) (*PasskeySummary, error) {
+func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegistrationRequest) (*types.PasskeySummary, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -761,7 +725,7 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 	}, nil
 }
 
-func (s *PasskeyService) FinishStepUp(ctx context.Context, transactionID, sessionID string, payload []byte) (*StepUpGrant, error) {
+func (s *PasskeyService) FinishStepUp(ctx context.Context, transactionID, sessionID string, payload []byte) (*types.StepUpGrant, error) {
 	transaction, err := s.loadPendingTransaction(ctx, transactionID, authTransactionKindStepUp)
 	if err != nil {
 		return nil, err
@@ -778,7 +742,7 @@ func (s *PasskeyService) FinishStepUp(ctx context.Context, transactionID, sessio
 	return s.issueStepUpGrant(ctx, transaction.ID)
 }
 
-func (s *PasskeyService) CreatePasswordStepUpGrant(ctx context.Context, userID, sessionID string) (*StepUpGrant, error) {
+func (s *PasskeyService) CreatePasswordStepUpGrant(ctx context.Context, userID, sessionID string) (*types.StepUpGrant, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -813,7 +777,7 @@ func (s *PasskeyService) VerifyStepUpToken(ctx context.Context, userID, sessionI
 	return kit.Ternary[error](count != 1, ErrPasskeyStepUpRequired, nil)
 }
 
-func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]PasskeySummary, error) {
+func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]types.PasskeySummary, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -821,14 +785,14 @@ func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]Pas
 	if err := s.db.WithContext(ctx).Where("user_id = ? AND rp_id = ?", userID, s.rpID).Order("created_at ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to list passkeys: %w", err)
 	}
-	result := make([]PasskeySummary, len(rows))
+	result := make([]types.PasskeySummary, len(rows))
 	for i := range rows {
 		result[i] = passkeySummary(rows[i])
 	}
 	return result, nil
 }
 
-func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oidcEnabled bool) (*PasskeyCapabilities, error) {
+func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oidcEnabled bool) (*types.PasskeyCapabilities, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -842,7 +806,7 @@ func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oid
 	}
 	hasPassword := strings.TrimSpace(user.PasswordHash) != ""
 	hasOIDC := oidcEnabled && strings.TrimSpace(kit.FromPtr(user.OidcSubjectId)) != ""
-	return &PasskeyCapabilities{
+	return &types.PasskeyCapabilities{
 		PasskeyMFAEnabled:          user.PasskeyMFAEnabled,
 		PasskeyCount:               passkeyCount,
 		HasLocalPassword:           hasPassword,
@@ -853,7 +817,7 @@ func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oid
 	}, nil
 }
 
-func (s *PasskeyService) RenamePasskey(ctx context.Context, req RenamePasskeyRequest) (*PasskeySummary, error) {
+func (s *PasskeyService) RenamePasskey(ctx context.Context, req RenamePasskeyRequest) (*types.PasskeySummary, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -916,7 +880,7 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 	})
 }
 
-func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*MFAStatus, error) {
+func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*types.MFAStatus, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -932,7 +896,7 @@ func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*MFAS
 	if countRecoveryCodesErr := s.db.WithContext(ctx).Model(&PasskeyRecoveryCode{}).Where("user_id = ? AND used_at IS NULL", userID).Count(&recoveryCodes).Error; countRecoveryCodesErr != nil {
 		return nil, fmt.Errorf("failed to count recovery codes: %w", countRecoveryCodesErr)
 	}
-	return &MFAStatus{Enabled: user.PasskeyMFAEnabled, PasskeyCount: passkeyCount, RecoveryCodesRemaining: int(recoveryCodes)}, nil
+	return &types.MFAStatus{Enabled: user.PasskeyMFAEnabled, PasskeyCount: passkeyCount, RecoveryCodesRemaining: int(recoveryCodes)}, nil
 }
 
 func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepUpToken string) ([]string, error) {
@@ -1220,7 +1184,7 @@ func (s *PasskeyService) completeTransaction(ctx context.Context, transactionID 
 	return kit.Ternary[error](result.RowsAffected != 1, ErrPasskeyTransaction, nil)
 }
 
-func (s *PasskeyService) issueStepUpGrant(ctx context.Context, transactionID string) (*StepUpGrant, error) {
+func (s *PasskeyService) issueStepUpGrant(ctx context.Context, transactionID string) (*types.StepUpGrant, error) {
 	token := kit.RandomString(43)
 	now := time.Now()
 	result := s.db.WithContext(ctx).Model(&AuthTransaction{}).
@@ -1241,7 +1205,7 @@ func (s *PasskeyService) issueStepUpGrant(ctx context.Context, transactionID str
 	if err := s.db.WithContext(ctx).Where("id = ?", transactionID).First(&transaction).Error; err != nil {
 		return nil, fmt.Errorf("failed to load step-up grant: %w", err)
 	}
-	return &StepUpGrant{Token: token, ExpiresAt: transaction.ExpiresAt}, nil
+	return &types.StepUpGrant{Token: token, ExpiresAt: transaction.ExpiresAt}, nil
 }
 
 func (s *PasskeyService) authorizeManagement(ctx context.Context, userID, sessionID, stepUpToken string, allowFirstEnrollment bool) error {
@@ -1405,9 +1369,9 @@ func transactionSessionMeta(transaction *AuthTransaction, method string, verifie
 	}
 }
 
-func passkeySummary(row Passkey) PasskeySummary {
+func passkeySummary(row Passkey) types.PasskeySummary {
 	transports := append([]string(nil), row.Transports...)
-	return PasskeySummary{
+	return types.PasskeySummary{
 		ID:                      row.ID,
 		Name:                    row.Name,
 		RPID:                    row.RPID,

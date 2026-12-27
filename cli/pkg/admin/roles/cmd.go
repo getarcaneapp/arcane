@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/cli/v3/pkg/admin/identity"
 	"getarcane.dev/types/v3"
 )
 
@@ -36,9 +37,10 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
-		limit int
-		start int
-		all   bool
+		search cmdutil.SearchFlags
+		limit  int
+		start  int
+		all    bool
 	}
 	command := &cobra.Command{
 		Use:          "list",
@@ -55,6 +57,7 @@ func newListCmd() *cobra.Command {
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Role]{
 				Resource: "roles",
 				Endpoint: clitypes.Roles(),
+				Query:    opts.search.Query(),
 				Params:   cmdutil.ListParams{Resource: "roles", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
 				Headers:  []string{"ID", "NAME", "TYPE", "USERS", "PERMISSIONS"},
 				Row: func(r types.Role) []string {
@@ -69,6 +72,7 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
+	opts.search.Register(command, "name or description", "name", "builtIn")
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of roles to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
@@ -77,7 +81,7 @@ func newListCmd() *cobra.Command {
 
 func newGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "get <role-id>",
+		Use:          "get <role-id|name>",
 		Short:        "Get role details",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -86,9 +90,13 @@ func newGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			role, err := identity.Roles.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Role]{
 				Method:         http.MethodGet,
-				Path:           clitypes.Role(args[0]),
+				Path:           clitypes.Role(role.ID),
 				FailureMessage: "failed to get role",
 				Render: func(data types.Role) error {
 					output.Header("Role Details")
@@ -163,12 +171,16 @@ func newUpdateCmd() *cobra.Command {
 		permissions []string
 	}
 	command := &cobra.Command{
-		Use:          "update <role-id>",
+		Use:          "update <role-id|name>",
 		Short:        "Update a custom role (built-in roles are immutable)",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			role, err := identity.Roles.Find(cmd, c, args[0])
 			if err != nil {
 				return err
 			}
@@ -188,9 +200,13 @@ func newUpdateCmd() *cobra.Command {
 				}
 			}
 
+			if len(body) == 0 {
+				return errors.New("nothing to change; pass at least one of --name, --description or --permission")
+			}
+
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Role]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.Role(args[0]),
+				Path:           clitypes.Role(role.ID),
 				Body:           body,
 				FailureMessage: "failed to update role",
 				Render: func(data types.Role) error {
@@ -211,7 +227,7 @@ func newDeleteCmd() *cobra.Command {
 		force bool
 	}
 	command := &cobra.Command{
-		Use:          "delete <role-id>",
+		Use:          "delete <role-id|name>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a custom role (built-in roles cannot be deleted)",
 		Args:         cobra.ExactArgs(1),
@@ -221,12 +237,16 @@ func newDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			role, err := identity.Roles.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Delete role %s? This removes every assignment of it.", args[0]),
-				Path:           clitypes.Role(args[0]),
+				Prompt:         fmt.Sprintf("Delete role %s? Every user and group that has it loses its permissions.", role.Name),
+				Path:           clitypes.Role(role.ID),
 				FailureMessage: "failed to delete role",
-				SuccessMessage: fmt.Sprintf("Role %s deleted", args[0]),
+				SuccessMessage: fmt.Sprintf("Role %s deleted", role.Name),
 			})
 		},
 	}
@@ -270,7 +290,7 @@ func newPermissionsCmd() *cobra.Command {
 
 func newAssignmentsCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "assignments <user-id>",
+		Use:          "assignments <user-id|username>",
 		Short:        "List a user's role assignments",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -279,24 +299,16 @@ func newAssignmentsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			user, err := identity.Users.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[[]types.RoleAssignment]{
 				Method:         http.MethodGet,
-				Path:           clitypes.UserRoleAssignments(args[0]),
+				Path:           clitypes.UserRoleAssignments(user.ID),
 				FailureMessage: "failed to list assignments",
 				Render: func(data []types.RoleAssignment) error {
-					if len(data) == 0 {
-						output.Info("No role assignments for user %s", args[0])
-						return nil
-					}
-					rows := make([][]string, len(data))
-					for i, a := range data {
-						scope := "global"
-						if a.EnvironmentID != nil {
-							scope = *a.EnvironmentID
-						}
-						rows[i] = []string{a.RoleID, scope, a.Source, output.Time(a.CreatedAt)}
-					}
-					return output.Table([]string{"ROLE", "AGENT", "SOURCE", "CREATED"}, rows)
+					return printUserAssignments(cmd, c, data)
 				},
 			})
 		},
@@ -308,51 +320,55 @@ func newAssignCmd() *cobra.Command {
 		roles []string
 	}
 	command := &cobra.Command{
-		Use:   "assign <user-id>",
+		Use:   "assign <user-id|username>",
 		Short: "Replace a user's manual role assignments",
-		Long: "Replace every MANUAL role assignment on the user with the set passed via --role. OIDC-sourced assignments are " +
-			"left untouched — manage those via OIDC role mappings.\n\nEach --role flag accepts `<roleId>[:<envId>]`. Omit " +
-			"the env id for a global assignment. Pass --role multiple times to assign more than one role. Pass --role \"\" " +
-			"(empty) once to clear every manual assignment.",
-
-		Example: `  arcane-cli admin roles assign u_123 --role role_editor:env_prod --role role_viewer
-  arcane-cli admin roles assign u_123 --role role_admin
-  arcane-cli admin roles assign u_123 --role ""    # clear all manual assignments`,
+		Long: "Replace every role that was assigned to the user by hand. Roles from OIDC, LDAP or groups stay.\n\n" + identity.AssignmentHelp +
+			" Pass --role more than once to assign several roles, or --role \"\" to remove all of them.",
+		Example: `  arcane-cli admin roles assign alex --role Editor:production --role Viewer
+  arcane-cli admin roles assign alex --role Deployer:production:project:0b5e7c1a-3f1c-4a57-9d0e-0f6f1f1f7a10
+  arcane-cli admin roles assign alex --role ""    # remove every role assigned by hand`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			assignments := make([]types.UserRoleAssignmentInput, 0, len(opts.roles))
-			for _, raw := range opts.roles {
-				token := strings.TrimSpace(raw)
-				if token == "" {
-					continue
-				}
-				roleID, envID, hasEnv := strings.Cut(token, ":")
-				assignments = append(assignments, types.UserRoleAssignmentInput{
-					RoleID:        roleID,
-					EnvironmentID: kit.Ternary(hasEnv && envID != "", new(envID), nil),
-				})
-			}
-			req := types.SetUserRoleAssignments{
-				Assignments: assignments,
-			}
 			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			user, err := identity.Users.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
+			assignments, err := identity.ParseAssignments(cmd, c, opts.roles)
 			if err != nil {
 				return err
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[[]types.RoleAssignment]{
 				Method:         http.MethodPut,
-				Path:           clitypes.UserRoleAssignments(args[0]),
+				Path:           clitypes.UserRoleAssignments(user.ID),
 				FailureMessage: "failed to set assignments",
-				Body:           req,
+				Body:           types.SetUserRoleAssignments{Assignments: assignments},
 				Render: func(data []types.RoleAssignment) error {
-					output.Success("User %s now has %d role assignments", args[0], len(data))
-					return nil
+					output.Success("Roles of %s updated", user.Username)
+					return printUserAssignments(cmd, c, data)
 				},
 			})
 		},
 	}
-	command.Flags().StringArrayVar(&opts.roles, "role", nil, "Role to grant as `<roleId>[:<envId>]` (repeatable). Pass --role \"\" to clear all manual assignments.")
+	command.Flags().StringArrayVar(&opts.roles, "role", nil, "Role to assign, e.g. Editor or Viewer:production (repeatable, \"\" removes all)")
 	_ = command.MarkFlagRequired("role")
 	return command
+}
+
+func printUserAssignments(cmd *cobra.Command, c *client.Client, assignments []types.RoleAssignment) error {
+	summaries := make([]types.RoleAssignmentSummary, len(assignments))
+	for i, assignment := range assignments {
+		summaries[i] = types.RoleAssignmentSummary{
+			RoleID:        assignment.RoleID,
+			EnvironmentID: assignment.EnvironmentID,
+			ResourceType:  assignment.ResourceType,
+			ResourceID:    assignment.ResourceID,
+			Source:        assignment.Source,
+		}
+	}
+	return identity.PrintAssignments(cmd, c, summaries)
 }

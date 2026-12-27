@@ -24,7 +24,35 @@ func pathf(format string, args ...any) string {
 
 func AuthLogout() string { return "/api/auth/logout" }
 
+func AuthLogin() string { return "/api/auth/login" }
+
+func AuthMFARecovery() string { return "/api/auth/mfa/recovery" }
+
+func AuthSessions() string { return "/api/auth/sessions" }
+
 func AuthMe() string { return "/api/auth/me" }
+
+func AuthMeProfile() string { return "/api/auth/me/profile" }
+
+func AuthMeAvatar() string { return "/api/auth/me/avatar" }
+
+func AuthMeBackdrop() string { return "/api/auth/me/backdrop" }
+
+func AuthMeMFA() string { return "/api/auth/me/mfa" }
+
+func AuthMeMFAEnable() string { return "/api/auth/me/mfa/enable" }
+
+func AuthMeMFADisable() string { return "/api/auth/me/mfa/disable" }
+
+func AuthMeMFARecovery() string { return "/api/auth/me/mfa/recovery?action=regenerate" }
+
+func AuthMePasskeys() string { return "/api/auth/me/passkeys" }
+
+func AuthMePasskey(id string) string { return pathf("/api/auth/me/passkeys/%s", id) }
+
+func AuthMePasskeyCapabilities() string { return "/api/auth/me/passkeys/capabilities" }
+
+func AuthMePasswordStepUp() string { return "/api/auth/me/passkeys/reauth/password" }
 
 func AuthPassword() string { return "/api/auth/password" }
 
@@ -38,6 +66,8 @@ func OIDCDeviceToken() string { return "/api/oidc/device/token" }
 
 func OIDCStatus() string { return "/api/oidc/status" }
 
+func OIDCConfig() string { return "/api/oidc/config" }
+
 func ApiKeys() string { return "/api/apikeys" }
 
 func ApiKey(id string) string { return pathf("/api/apikeys/%s", id) }
@@ -50,6 +80,8 @@ func Users() string { return "/api/users" }
 
 func User(id string) string { return pathf("/api/users/%s", id) }
 
+func UserAvatar(id string) string { return pathf("/api/users/%s/avatar", id) }
+
 func UserRoleAssignments(userID string) string {
 	return pathf("/api/users/%s/roles", userID)
 }
@@ -60,6 +92,18 @@ func Role(id string) string { return pathf("/api/roles/%s", id) }
 
 func RolesAvailablePermissions() string { return "/api/roles/permissions" }
 
+func Groups() string { return "/api/groups" }
+
+func Group(id string) string { return pathf("/api/groups/%s", id) }
+
+func GroupMembers(id string) string { return pathf("/api/groups/%s/members", id) }
+
+func GroupRoles(id string) string { return pathf("/api/groups/%s/roles", id) }
+
+func GroupIdpMappings() string { return "/api/groups/idp-mappings" }
+
+func GroupIdpMapping(id string) string { return pathf("/api/groups/idp-mappings/%s", id) }
+
 func OidcRoleMappings() string { return "/api/oidc/mappings" }
 
 func OidcRoleMapping(id string) string { return pathf("/api/oidc/mappings/%s", id) }
@@ -67,6 +111,12 @@ func OidcRoleMapping(id string) string { return pathf("/api/oidc/mappings/%s", i
 func FederatedCredentials() string { return "/api/federated/credentials" }
 
 func FederatedCredential(id string) string { return pathf("/api/federated/credentials/%s", id) }
+
+func ScimConfig() string { return "/api/scim/config" }
+
+func ScimToken() string { return "/api/scim/token" }
+
+func LdapSync() string { return "/api/ldap/sync" }
 
 func Environments() string { return "/api/agents" }
 

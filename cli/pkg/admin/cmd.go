@@ -7,9 +7,12 @@ import (
 	"getarcane.dev/cli/v3/pkg/admin/apikeys"
 	"getarcane.dev/cli/v3/pkg/admin/events"
 	"getarcane.dev/cli/v3/pkg/admin/federatedcredentials"
+	"getarcane.dev/cli/v3/pkg/admin/groups"
+	"getarcane.dev/cli/v3/pkg/admin/ldap"
 	"getarcane.dev/cli/v3/pkg/admin/notifications"
 	"getarcane.dev/cli/v3/pkg/admin/oidcmappings"
 	"getarcane.dev/cli/v3/pkg/admin/roles"
+	"getarcane.dev/cli/v3/pkg/admin/scim"
 	"getarcane.dev/cli/v3/pkg/admin/users"
 	"getarcane.dev/cli/v3/pkg/backups"
 )
@@ -24,9 +27,11 @@ func Command() *cobra.Command {
 	command.AddCommand(backups.Command())
 	command.AddCommand(users.Command())
 	command.AddCommand(roles.Command())
+	command.AddCommand(groups.Command())
 	command.AddCommand(oidcmappings.Command())
 	command.AddCommand(apikeys.Command())
 	command.AddCommand(federatedcredentials.Command())
+	command.AddCommand(scim.Command(), ldap.Command())
 	command.AddCommand(events.Command())
 	command.AddCommand(notifications.Command())
 	return command

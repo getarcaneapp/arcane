@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -31,19 +32,42 @@ func Command() *cobra.Command {
 		Short:       "Sign in and manage your account",
 	}
 	cmd.AddCommand(newFederatedCmd(), newLoginCmd(), newLogoutCmd(), newMeCmd(), newPasswordCmd(), newRefreshCmd(), newOidcStatusCmd(), newAPIKeysCmd())
+	cmd.AddCommand(newProfileCmd(), newAvatarCmd(), newBackdropCmd(), newPasskeysCmd(), newMFACmd())
 	return cmd
 }
 
 func newLoginCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "login",
-		Short:        "Sign in through your browser (OIDC device authorization)",
+	var opts struct {
+		username     string
+		passwordFile string
+		recoveryFile string
+	}
+	cmd := &cobra.Command{
+		Use:   "login",
+		Short: "Sign in with your browser, or with a username and password",
+		Long: "Sign in to Arcane. Without --username, you sign in with your identity provider in a browser.\n\n" +
+			"With --username, Arcane asks for your password. If your account uses MFA, it also asks for one of your recovery codes, because passkeys need a browser. " +
+			"You can pipe the password on the first line of stdin and the recovery code on the second.\n\n" +
+			"With --json, the tokens are printed and not saved.",
+		Example: `  arcane-cli auth login
+  arcane-cli auth login --username alex
+  arcane-cli auth login --username alex --password-file ./password.txt`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.username == "" && (opts.passwordFile != "" || opts.recoveryFile != "") {
+				return errors.New("--password-file and --recovery-file need --username")
+			}
 			c, err := cmdutil.UnauthClientFromCommand(cmd)
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("username") {
+				session, loginErr := passwordLogin(cmd, c, opts.username, opts.passwordFile, opts.recoveryFile)
+				if loginErr != nil {
+					return loginErr
+				}
+				return saveSession(cmd, session)
 			}
 
 			reqBody, err := json.Marshal(types.OidcDeviceAuthRequest{})
@@ -90,39 +114,103 @@ func newLoginCmd() *cobra.Command {
 				return tokenErr
 			}
 
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(tokenResult)
-			}
-
-			cfg, loadErr := config.Load(cmd.Context())
-			if loadErr != nil {
-				return fmt.Errorf("failed to load config: %w", loadErr)
-			}
-			cfg.JWTToken = tokenResult.Token
-			cfg.RefreshToken = tokenResult.RefreshToken
-			cfg.APIKey = ""
-			if saveErr := config.SaveTokens(cmd.Context(), cfg); saveErr != nil {
-				return fmt.Errorf("failed to save token: %w", saveErr)
-			}
-
-			output.Success("Signed in")
-			path, _ := config.AuthPath()
-			output.KeyValue("Session saved to", path)
-			return nil
+			return saveSession(cmd, tokenResult)
 		},
 	}
+	cmd.Flags().StringVarP(&opts.username, "username", "u", "", "Sign in with this username and a password")
+	cmd.Flags().StringVar(&opts.passwordFile, "password-file", "", passwordFileUsage)
+	cmd.Flags().StringVar(&opts.recoveryFile, "recovery-file", "", "Read an MFA recovery code from this file (default: hidden prompt, or the next line of stdin)")
+	return cmd
+}
+
+func passwordLogin(cmd *cobra.Command, c *client.Client, username, passwordFile, recoveryFile string) (types.AuthenticationResponse, error) {
+	password, err := cmdutil.ReadSecret(cmd, passwordFile, "Password", "password-file")
+	if err != nil {
+		return types.AuthenticationResponse{}, err
+	}
+	login, err := c.DoJSON[types.ApiResponse[types.AuthenticationResponse]](cmd.Context(), http.MethodPost, clitypes.AuthLogin(), types.AuthLogin{
+		Username: username,
+		Password: password,
+	})
+	if err != nil {
+		return types.AuthenticationResponse{}, fmt.Errorf("sign-in failed: %w", err)
+	}
+	if login.Data.Status == types.AuthenticationStatusMFARequired {
+		output.Warning("This account uses MFA. Enter one of your recovery codes. Each code works once.")
+		code, codeErr := cmdutil.ReadSecret(cmd, recoveryFile, "Recovery code", "recovery-file")
+		if codeErr != nil {
+			return types.AuthenticationResponse{}, codeErr
+		}
+		login, err = c.DoJSON[types.ApiResponse[types.AuthenticationResponse]](cmd.Context(), http.MethodPost, clitypes.AuthMFARecovery(), map[string]string{
+			"transactionId": kit.FromPtr(login.Data.MFA).TransactionID,
+			"code":          code,
+		})
+		if err != nil {
+			return types.AuthenticationResponse{}, fmt.Errorf("sign-in failed: %w", err)
+		}
+	}
+	if login.Data.Token == "" {
+		return types.AuthenticationResponse{}, errors.New("sign-in failed: the server did not return a session")
+	}
+	return login.Data, nil
+}
+
+func saveSession(cmd *cobra.Command, session types.AuthenticationResponse) error {
+	if cmdutil.JSONOutputEnabled(cmd) {
+		return cmdutil.PrintJSON(session)
+	}
+	cfg, err := config.Load(cmd.Context())
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+	cfg.JWTToken = session.Token
+	cfg.RefreshToken = session.RefreshToken
+	cfg.APIKey = ""
+	if saveErr := config.SaveTokens(cmd.Context(), cfg); saveErr != nil {
+		return fmt.Errorf("failed to save token: %w", saveErr)
+	}
+
+	output.Success("Signed in")
+	path, _ := config.AuthPath()
+	output.KeyValue("Session saved to", path)
+	if session.User != nil && session.User.RequiresPasswordChange {
+		output.Warning("You must change your password before you can do anything else. Run `arcane-cli auth password`.")
+	}
+	return nil
 }
 
 func newLogoutCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "logout",
-		Short:        "Sign out of Arcane",
+	var opts struct {
+		others bool
+		force  bool
+	}
+	cmd := &cobra.Command{
+		Use:   "logout",
+		Short: "Sign out of Arcane",
+		Long: "Sign out of Arcane on this computer. An API key in your config stays and keeps working.\n\n" +
+			"With --others, stay signed in here and sign out everywhere else. Every other browser, phone and command line signed in as you must sign in again. API keys keep working.",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
+			}
+
+			if opts.others {
+				cfg, loadErr := config.Load(cmd.Context())
+				if loadErr != nil {
+					return fmt.Errorf("failed to load config: %w", loadErr)
+				}
+				return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
+					Force: opts.force,
+					Prompt: kit.Ternary(cfg.APIKey == "",
+						"Sign out all your other sessions? Every other browser, phone and command line signed in as you must sign in again. API keys keep working.",
+						"Sign out all sessions of the API key's owner? Every browser, phone and command line signed in as that user must sign in again. API keys keep working."),
+					Path:           clitypes.AuthSessions(),
+					FailureMessage: "failed to sign out the other sessions",
+					SuccessMessage: "All other sessions are signed out",
+				})
 			}
 
 			result, err := c.PostJSON[types.MessageResponse](cmd.Context(), clitypes.AuthLogout(), nil)
@@ -143,9 +231,18 @@ func newLogoutCmd() *cobra.Command {
 			}
 
 			output.Success("Signed out")
+			if strings.TrimSpace(os.Getenv("ARCANE_TOKEN")) != "" {
+				output.Warning("ARCANE_TOKEN is still set, but its session has ended. Commands fail until you remove it with `unset ARCANE_TOKEN`.")
+			}
+			if cfg.APIKey != "" {
+				output.Warning("The API key in your config still works. Remove it with `arcane-cli config set api-key \"\"`.")
+			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&opts.others, "others", false, "Sign out every other session and keep this one")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "With --others, sign out without confirmation")
+	return cmd
 }
 
 func newMeCmd() *cobra.Command {
@@ -201,6 +298,7 @@ func newPasswordCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "password",
 		Short:        "Change password",
+		Long:         "Change your password. This signs out your other sessions.\n\nArcane asks for both passwords. You can also pipe them on stdin, one per line, with the current password first.",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -216,8 +314,8 @@ func newPasswordCmd() *cobra.Command {
 
 			if newPassword == "" {
 				var err error
-				if newPassword, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "New password", "new"); err != nil {
-					return fmt.Errorf("failed to read new password: %w", err)
+				if newPassword, err = cmdutil.ReadNewPassword(cmd, "", "new"); err != nil {
+					return err
 				}
 			}
 
@@ -232,14 +330,14 @@ func newPasswordCmd() *cobra.Command {
 				Body:           types.PasswordChange{CurrentPassword: currentPassword, NewPassword: newPassword},
 				FailureMessage: "password change failed",
 				Render: func(types.MessageResponse) error {
-					output.Success("Password changed")
+					output.Success("Password changed. Your other sessions are signed out.")
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.currentPassword, "current", "", "Current password")
-	cmd.Flags().StringVar(&opts.newPassword, "new", "", "New password")
+	cmd.Flags().StringVar(&opts.currentPassword, "current", "", "Current password (visible in your shell history; leave it out to be asked)")
+	cmd.Flags().StringVar(&opts.newPassword, "new", "", "New password (visible in your shell history; leave it out to be asked)")
 	return cmd
 }
 
@@ -297,7 +395,7 @@ func newRefreshCmd() *cobra.Command {
 }
 
 func newOidcStatusCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:          "oidc",
 		Aliases:      []string{"oidc-status"},
 		Short:        "Show OIDC configuration status",
@@ -321,6 +419,40 @@ func newOidcStatusCmd() *cobra.Command {
 			output.Header("OIDC Status")
 			output.KeyValue("Provider", cmp.Or(result.ProviderName, "Not set"))
 			output.KeyValue("Merge Accounts", result.MergeAccounts)
+			return nil
+		},
+	}
+	cmd.AddCommand(newOidcConfigCmd())
+	return cmd
+}
+
+func newOidcConfigCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:          "config",
+		Short:        "Show the OIDC client settings to register with your identity provider",
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			result, err := c.DoJSON[types.OidcConfigResponse](cmd.Context(), http.MethodGet, clitypes.OIDCConfig(), nil)
+			if err != nil {
+				return fmt.Errorf("failed to get the OIDC configuration: %w", err)
+			}
+			if cmdutil.JSONOutputEnabled(cmd) {
+				return cmdutil.PrintJSON(result)
+			}
+			output.Header("OIDC client")
+			output.KeyValue("Issuer URL", cmp.Or(result.IssuerUrl, "Not set"))
+			output.KeyValue("Client ID", cmp.Or(result.ClientID, "Not set"))
+			output.KeyValue("Redirect URL", result.RedirectUri)
+			output.KeyValue("Scopes", result.Scopes)
+			output.KeyValue("Authorization endpoint", result.AuthorizationEndpoint)
+			output.KeyValue("Token endpoint", result.TokenEndpoint)
+			output.KeyValue("User info endpoint", result.UserinfoEndpoint)
+			output.KeyValue("Device endpoint", result.DeviceAuthorizationEndpoint)
 			return nil
 		},
 	}
@@ -403,8 +535,8 @@ func pollDeviceToken(cmd *cobra.Command, c *client.Client, deviceAuth types.Oidc
 			case strings.Contains(lower, "access_denied"):
 				return types.AuthenticationResponse{}, errors.New("device authorization denied")
 			case strings.Contains(lower, "mfa_required"):
-				return types.AuthenticationResponse{}, errors.New("this account has MFA enabled, which browser-based CLI login cannot complete; create a personal API key in " +
-					"Arcane (Account -> API keys) and run: arcane-cli config set api-key <key>")
+				return types.AuthenticationResponse{}, errors.New("this account uses MFA, which the browser sign-in for the CLI cannot complete; " +
+					"run `arcane-cli auth login --username <name>` and enter your password and a recovery code")
 			default:
 				return types.AuthenticationResponse{}, fmt.Errorf("device token exchange failed: %w", &client.StatusError{StatusCode: tokenResp.StatusCode, Body: string(tokenBody)})
 			}
