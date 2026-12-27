@@ -8,11 +8,16 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	kit "kit.getarcane.app"
+
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/runtime"
@@ -25,7 +30,7 @@ func Command() *cobra.Command {
 		Use:   "updates",
 		Short: "Check for image updates",
 	}
-	command.AddCommand(newCheckCmd(), newCheckAllCmd(), newCheckImageCmd(), newSummaryCmd())
+	command.AddCommand(newCheckCmd(), newGetCmd(), newCheckAllCmd(), newCheckImageCmd(), newSummaryCmd())
 	return command
 }
 
@@ -100,6 +105,73 @@ func newCheckCmd() *cobra.Command {
 	}
 	command.Flags().BoolVar(&opts.all, "all", false, "Check every image for updates")
 	return command
+}
+
+func newGetCmd() *cobra.Command {
+	known := map[string]bool{}
+	return &cobra.Command{
+		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
+		Use:          "get <image-ref>...",
+		Short:        "Show the result of the last update check",
+		Long:         "Show what the last update check found, without contacting the registry. Run `arcane-cli images updates check` for a new check.",
+		Example:      `  arcane-cli images updates get nginx:alpine redis:7`,
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[map[string]*types.ImageUpdateInfo]{
+				Method:         http.MethodGet,
+				Path:           cmdutil.AppendQuery(clitypes.ImageUpdatesRefs(c.EnvID()), url.Values{"imageRefs": {strings.Join(args, ",")}}),
+				FailureMessage: "failed to get update status",
+				Render: func(data map[string]*types.ImageUpdateInfo) error {
+					rows := make([][]string, len(args))
+					for i, ref := range args {
+						info := kit.FromPtr(data[ref])
+						state := kit.Ternary(info.HasUpdate, "Yes", "No")
+						switch {
+						case data[ref] == nil:
+							state = "Not checked yet"
+							_, lookupErr := c.GetJSON[jsontext.Value](cmd.Context(), clitypes.Image(c.EnvID(), ref))
+							statusErr, ok := errors.AsType[*client.StatusError](lookupErr)
+							switch {
+							case ok && statusErr.StatusCode == http.StatusNotFound:
+								state = "No such image"
+							case lookupErr != nil:
+								return fmt.Errorf("failed to look up image %s: %w", ref, lookupErr)
+							default:
+								known[ref] = true
+							}
+						case info.Error != "":
+							state = "Check failed"
+						}
+						known[ref] = known[ref] || data[ref] != nil
+						rows[i] = []string{
+							ref,
+							state,
+							info.CurrentVersion,
+							kit.Ternary(info.HasUpdate, cmp.Or(info.LatestVersion, info.LatestDigest[:min(len(info.LatestDigest), 19)]), ""),
+							output.Time(info.CheckTime),
+							cmp.Or(info.Error, info.BlockedReason),
+						}
+					}
+					return cmdutil.PrintTable(cmd, []string{"IMAGE", "UPDATE", "CURRENT", "LATEST", "CHECKED", "NOTE"}, rows, cmdutil.TableSummary{Resource: "images"})
+				},
+			})
+		},
+		PostRunE: func(cmd *cobra.Command, args []string) error {
+			if cmdutil.JSONOutputEnabled(cmd) {
+				return nil
+			}
+			missing := slices.DeleteFunc(slices.Clone(args), func(ref string) bool { return known[ref] })
+			if len(missing) > 0 {
+				return fmt.Errorf("image not found: %s; see `arcane-cli images list`", strings.Join(missing, ", "))
+			}
+			return nil
+		},
+	}
 }
 
 func newCheckAllCmd() *cobra.Command {

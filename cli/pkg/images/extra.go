@@ -17,6 +17,7 @@ import (
 	"time"
 
 	charmLog "charm.land/log/v2"
+	"github.com/docker/go-units"
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
@@ -168,9 +169,11 @@ func newTagCmd() *cobra.Command {
 
 func newExportCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "export <image-id|name> [output-file]",
-		Short:        "Download an image as a tar archive",
-		Example:      `  arcane-cli images export nginx:alpine nginx.tar`,
+		Use:   "export <image-id|name> [output-file]",
+		Short: "Download an image as a tar archive",
+		Example: `  arcane-cli images export nginx:alpine nginx.tar
+  arcane-cli images export nginx:alpine - | gzip > nginx.tar.gz`,
+		Long:         "Download an image as a tar archive. Pass - to write to stdout.",
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -178,6 +181,12 @@ func newExportCmd() *cobra.Command {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
+			}
+
+			if len(args) == 2 && args[1] == "-" {
+				if targetErr := checkStdoutTarget(cmd); targetErr != nil {
+					return targetErr
+				}
 			}
 
 			// Exporting large images can take a long time
@@ -208,6 +217,12 @@ func newExportCmd() *cobra.Command {
 			defer func() { _ = resp.Body.Close() }()
 			if ensureSuccessStatusErr := cmdutil.EnsureSuccessStatus(resp); ensureSuccessStatusErr != nil {
 				return fmt.Errorf("failed to export image: %w", ensureSuccessStatusErr)
+			}
+			if outputFile == "-" {
+				if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
+					return fmt.Errorf("failed to export image: %w", copyErr)
+				}
+				return nil
 			}
 
 			outputPath, err := filepath.Abs(outputFile)
@@ -248,6 +263,16 @@ func newExportCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func checkStdoutTarget(cmd *cobra.Command) error {
+	if cmdutil.JSONOutputEnabled(cmd) {
+		return errors.New("- writes the file itself to stdout; pass a file name with --json, or drop --json")
+	}
+	if output.IsTerminal(output.Stdout()) {
+		return errors.New("the file would be printed to the terminal; redirect the output or pass a file name")
+	}
+	return nil
 }
 
 func newAttestationsCmd() *cobra.Command {
@@ -340,13 +365,22 @@ func newBuildCmd() *cobra.Command {
 		target     string
 		network    string
 		provider   string
+		isolation  string
+		shmSize    string
 		tags       []string
 		args       []string
 		platforms  []string
+		labels     []string
+		cacheFrom  []string
+		cacheTo    []string
+		addHosts   []string
+		ulimits    []string
+		allow      []string
 		noCache    bool
 		pull       bool
 		push       bool
 		load       bool
+		privileged bool
 	}
 	command := &cobra.Command{
 		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeDestination},
@@ -373,26 +407,43 @@ func newBuildCmd() *cobra.Command {
 				Platforms: opts.platforms, Network: opts.network,
 				Provider: opts.provider, NoCache: opts.noCache,
 				Pull: opts.pull, Push: opts.push, Load: opts.load,
+				CacheFrom: opts.cacheFrom, CacheTo: opts.cacheTo,
+				ExtraHosts: opts.addHosts, Entitlements: opts.allow,
+				Isolation: opts.isolation, Privileged: opts.privileged,
+			}
+			if opts.shmSize != "" {
+				size, sizeErr := units.RAMInBytes(opts.shmSize)
+				if sizeErr != nil {
+					return fmt.Errorf("invalid --shm-size %q; expected a size such as 128m", opts.shmSize)
+				}
+				requestBody.ShmSize = size
 			}
 			if opts.inlineFile != "" {
-				inlinePath, absErr := filepath.Abs(opts.inlineFile)
-				if absErr != nil {
-					return fmt.Errorf("failed to read Dockerfile: %w", absErr)
-				}
-				content, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), inlinePath)
-				if readFileErr != nil {
-					return fmt.Errorf("failed to read Dockerfile: %w", readFileErr)
+				content, readErr := cmdutil.ReadInput(cmd, opts.inlineFile, "Dockerfile")
+				if readErr != nil {
+					return readErr
 				}
 				requestBody.DockerfileInline = string(content)
 			}
-			if len(opts.args) > 0 {
-				requestBody.BuildArgs = make(map[string]string, len(opts.args))
-				for _, arg := range opts.args {
-					key, value, valid := strings.Cut(arg, "=")
+			for _, pairs := range []struct {
+				target *map[string]string
+				flag   string
+				values []string
+			}{
+				{target: &requestBody.BuildArgs, flag: "build-arg", values: opts.args},
+				{target: &requestBody.Labels, flag: "label", values: opts.labels},
+				{target: &requestBody.Ulimits, flag: "ulimit", values: opts.ulimits},
+			} {
+				if len(pairs.values) == 0 {
+					continue
+				}
+				*pairs.target = make(map[string]string, len(pairs.values))
+				for _, pair := range pairs.values {
+					key, value, valid := strings.Cut(pair, "=")
 					if !valid || key == "" {
-						return fmt.Errorf("invalid build arg %q; expected KEY=VALUE", arg)
+						return fmt.Errorf("invalid --%s %q; expected KEY=VALUE", pairs.flag, pair)
 					}
-					requestBody.BuildArgs[key] = value
+					(*pairs.target)[key] = value
 				}
 			}
 			payload, marshalErr := json.Marshal(requestBody, json.OmitZeroStructFields(true))
@@ -418,7 +469,7 @@ func newBuildCmd() *cobra.Command {
 	}
 	command.Flags().StringArrayVarP(&opts.tags, "tag", "t", nil, "Image tag (repeatable)")
 	command.Flags().StringVarP(&opts.dockerfile, "file", "f", "", "Dockerfile path within the build context")
-	command.Flags().StringVar(&opts.inlineFile, "dockerfile-inline", "", "Local Dockerfile whose content is sent as the inline Dockerfile")
+	command.Flags().StringVar(&opts.inlineFile, "dockerfile-inline", "", "Local Dockerfile to build with instead of one in the context (- reads stdin)")
 	command.Flags().StringArrayVar(&opts.args, "build-arg", nil, "Build argument KEY=VALUE (repeatable)")
 	command.Flags().StringVar(&opts.target, "target", "", "Target build stage")
 	command.Flags().StringArrayVar(&opts.platforms, "platform", nil, "Target platform (repeatable)")
@@ -428,6 +479,15 @@ func newBuildCmd() *cobra.Command {
 	command.Flags().BoolVar(&opts.pull, "pull", false, "Always pull referenced base images")
 	command.Flags().BoolVar(&opts.push, "push", false, "Push the image after building")
 	command.Flags().BoolVar(&opts.load, "load", false, "Load the image into the local Docker daemon")
+	command.Flags().StringArrayVar(&opts.labels, "label", nil, "Image label KEY=VALUE (repeatable)")
+	command.Flags().StringArrayVar(&opts.cacheFrom, "cache-from", nil, "Cache source, such as type=registry,ref=myorg/app:cache (repeatable)")
+	command.Flags().StringArrayVar(&opts.cacheTo, "cache-to", nil, "Cache target (repeatable, depot only)")
+	command.Flags().StringArrayVar(&opts.addHosts, "add-host", nil, "Extra host HOST:IP (repeatable, local only)")
+	command.Flags().StringArrayVar(&opts.ulimits, "ulimit", nil, "Resource limit such as nofile=1024:2048 (repeatable, local only)")
+	command.Flags().StringVar(&opts.shmSize, "shm-size", "", "Shared memory size such as 128m (local only)")
+	command.Flags().StringVar(&opts.isolation, "isolation", "", "Container isolation technology (local only)")
+	command.Flags().StringArrayVar(&opts.allow, "allow", nil, "Extra privilege such as network.host (repeatable, depot only)")
+	command.Flags().BoolVar(&opts.privileged, "privileged", false, "Run the build with full privileges (depot only)")
 	return command
 }
 
@@ -435,6 +495,9 @@ func newBuildsCmd() *cobra.Command {
 	var opts struct {
 		status   string
 		provider string
+		search   string
+		sort     string
+		order    string
 		limit    int
 		start    int
 		all      bool
@@ -451,35 +514,29 @@ func newBuildsCmd() *cobra.Command {
 				return err
 			}
 
-			query := url.Values{}
-			if opts.status != "" {
-				query.Set("status", opts.status)
-			}
-			if opts.provider != "" {
-				query.Set("provider", opts.provider)
-			}
-
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.ImageBuildRecord]{
 				Resource: "builds",
 				Endpoint: clitypes.ImageBuilds(c.EnvID()),
 				Params:   cmdutil.ListParams{Resource: "builds", Limit: opts.limit, FallbackDefault: 0, Start: opts.start, All: opts.all},
-				Query:    query,
-				Headers:  []string{"ID", "IMAGE", "STATUS", "STARTED", "DURATION"},
+				Query: queryValues(map[string]string{
+					"status":   opts.status,
+					"provider": opts.provider,
+					"search":   opts.search,
+					"sort":     opts.sort,
+					"order":    opts.order,
+				}),
+				Headers: []string{"ID", "IMAGE", "STATUS", "STARTED", "DURATION"},
 				Row: func(record types.ImageBuildRecord) []string {
 					label := truncateCell(record.ContextDir, 40)
 					if len(record.Tags) > 0 {
 						label = record.Tags[0]
-					}
-					duration := ""
-					if record.DurationMs != nil {
-						duration = (time.Duration(*record.DurationMs) * time.Millisecond).Round(time.Second).String()
 					}
 					return []string{
 						record.ID,
 						label,
 						record.Status,
 						output.Time(record.CreatedAt),
-						duration,
+						formatDuration(record.DurationMs),
 					}
 				},
 			})
@@ -490,7 +547,10 @@ func newBuildsCmd() *cobra.Command {
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.EnumVarP(command, command.Flags(), &opts.status, "status", "", "", "Filter by status", "running", "success", "failed")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.provider, "provider", "", "", "Filter by provider", "local", "depot")
-	command.AddCommand(newBuildsGetCmd())
+	command.Flags().StringVar(&opts.search, "search", "", "Show only builds that contain this text")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "createdAt", "completedAt", "status")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
+	command.AddCommand(newBuildsGetCmd(), newWorkspaceCmd())
 	return command
 }
 
@@ -528,14 +588,11 @@ func newBuildsGetCmd() *cobra.Command {
 					if len(record.Platforms) > 0 {
 						output.KeyValue("Platforms", strings.Join(record.Platforms, ", "))
 					}
+					output.KeyValue("Target", record.Target)
 					output.KeyValue("User", kit.FromPtr(record.Username))
 					output.KeyValue("Started", record.CreatedAt)
 					output.KeyValue("Completed", record.CompletedAt)
-					duration := ""
-					if record.DurationMs != nil {
-						duration = (time.Duration(*record.DurationMs) * time.Millisecond).Round(time.Second).String()
-					}
-					output.KeyValue("Duration", duration)
+					output.KeyValue("Duration", formatDuration(record.DurationMs))
 					output.KeyValue("Digest", kit.FromPtr(record.Digest))
 					output.KeyValue("Error", kit.FromPtr(record.ErrorMessage))
 
