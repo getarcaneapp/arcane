@@ -9,6 +9,7 @@
 		font: 0.875rem/1.5 var(--font-sans, system-ui);
 		letter-spacing: var(--interface-tracking, normal);
 		text-rendering: geometricPrecision;
+		font-variant-ligatures: none;
 		color: var(--card-foreground);
 		accent-color: var(--primary);
 	}
