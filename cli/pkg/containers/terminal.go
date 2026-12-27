@@ -2,15 +2,12 @@ package containers
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,21 +21,14 @@ import (
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/types/v3"
 )
 
 type (
 	terminalSpec struct {
-		query    url.Values
-		path     string
-		name     string
-		endInput bool
-		raw      bool
-	}
-
-	terminalResize struct {
-		Type string `json:"type"`
-		Cols int    `json:"cols"`
-		Rows int    `json:"rows"`
+		path string
+		name string
+		raw  bool
 	}
 
 	terminalLine struct {
@@ -46,64 +36,7 @@ type (
 	}
 )
 
-const (
-	detachKey        = 0x1d
-	endInputKeys     = "\x15\x04"
-	endInputInterval = 500 * time.Millisecond
-)
-
-func newExecCmd() *cobra.Command {
-	var opts struct {
-		shell string
-		user  string
-	}
-	command := &cobra.Command{
-		Use:   "exec <container-id|name>",
-		Short: "Open a shell in a container",
-		Long: "Open a shell in a running container. Press Ctrl+] to leave a shell that does not respond.\n\n" +
-			"Piped input is typed into the shell, which then exits. The server does not report the shell's exit status.",
-		Example:      "  arcane-cli containers exec web\n  echo 'ls -la /' | arcane-cli containers exec web",
-		SilenceUsage: true,
-		Args: func(_ *cobra.Command, args []string) error {
-			switch len(args) {
-			case 0:
-				return errors.New("a container ID or name is required")
-			case 1:
-				return nil
-			default:
-				return fmt.Errorf("exec opens a shell and takes no command; pipe the command instead: echo %q | arcane-cli containers exec %s", strings.Join(args[1:], " "), args[0])
-			}
-		},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := cmdutil.ClientFromCommand(cmd)
-			if err != nil {
-				return err
-			}
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
-			if err != nil {
-				return err
-			}
-			raw := interactiveTerminal(cmd)
-			query := url.Values{
-				"shell": {cmp.Or(opts.shell, kit.Ternary(raw, "auto", "/bin/sh"))},
-				"user":  {opts.user},
-			}
-			if width, height, sizeErr := term.GetSize(os.Stdout.Fd()); raw && sizeErr == nil {
-				query.Set("cols", strconv.Itoa(width))
-				query.Set("rows", strconv.Itoa(height))
-			}
-			return runTerminal(cmd, c, terminalSpec{
-				path:     clitypes.ContainerExecStream(c.EnvID(), resolved.ID),
-				query:    query,
-				raw:      raw,
-				endInput: true,
-			})
-		},
-	}
-	command.Flags().StringVar(&opts.shell, "shell", "", "Shell to start (default bash when the container has it, otherwise sh; piped input uses sh)")
-	command.Flags().StringVarP(&opts.user, "user", "u", "", "User to run the shell as (name, UID, or UID:GID)")
-	return command
-}
+const detachKey = 0x1d
 
 func newAttachCmd() *cobra.Command {
 	return &cobra.Command{
@@ -139,7 +72,7 @@ func interactiveTerminal(cmd *cobra.Command) bool {
 func runTerminal(cmd *cobra.Command, c *client.Client, spec terminalSpec) error {
 	ctx, cancel := context.WithCancel(cmd.Context())
 	defer cancel()
-	conn, err := c.DialWebSocket(ctx, spec.path, spec.query)
+	conn, err := c.DialWebSocket(ctx, spec.path, nil)
 	if err != nil {
 		return fmt.Errorf("failed to open terminal: %w", err)
 	}
@@ -162,7 +95,9 @@ func runTerminal(cmd *cobra.Command, c *client.Client, spec terminalSpec) error 
 	go func() {
 		defer close(inputDone)
 		_, _ = output.ReadWithContext(ctx, cmd.InOrStdin(), func(input io.Reader) (struct{}, error) {
-			return struct{}{}, sendInput(ctx, cancel, conn, input, spec)
+			return struct{}{}, sendInput(input, spec.raw, cancel, func(data []byte) error {
+				return conn.Write(ctx, websocket.MessageBinary, data)
+			})
 		})
 	}()
 
@@ -204,37 +139,26 @@ func runTerminal(cmd *cobra.Command, c *client.Client, spec terminalSpec) error 
 	return streamErr
 }
 
-func sendInput(ctx context.Context, detach func(), conn *websocket.Conn, input io.Reader, spec terminalSpec) error {
-	buffer := make([]byte, 4096)
-	unfinishedLine := false
+func sendInput(input io.Reader, raw bool, detach func(), send func([]byte) error) error {
+	buffer := make([]byte, 32<<10)
 	for {
 		n, readErr := input.Read(buffer)
 		data := buffer[:n]
 		detachAt := -1
-		if spec.raw {
+		if raw {
 			detachAt = bytes.IndexByte(data, detachKey)
 		}
 		if detachAt >= 0 {
 			data = data[:detachAt]
 		}
 		if len(data) > 0 {
-			unfinishedLine = data[len(data)-1] != '\n'
-		}
-		ending := errors.Is(readErr, io.EOF) && spec.endInput
-		if ending && unfinishedLine {
-			data = append(data, '\n')
-		}
-		if len(data) > 0 {
-			if writeErr := conn.Write(ctx, websocket.MessageBinary, data); writeErr != nil {
-				return writeErr
+			if sendErr := send(data); sendErr != nil {
+				return sendErr
 			}
 		}
 		if detachAt >= 0 {
 			detach()
 			return nil
-		}
-		if ending {
-			return endShell(ctx, conn)
 		}
 		if readErr != nil {
 			return readErr
@@ -242,25 +166,10 @@ func sendInput(ctx context.Context, detach func(), conn *websocket.Conn, input i
 	}
 }
 
-func endShell(ctx context.Context, conn *websocket.Conn) error {
-	ticker := time.NewTicker(endInputInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-		if err := conn.Write(ctx, websocket.MessageBinary, []byte(endInputKeys)); err != nil {
-			return err
-		}
-	}
-}
-
 func syncTerminalSize(ctx context.Context, conn *websocket.Conn) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
-	var sent terminalResize
+	var sent types.ContainerExecControl
 	for {
 		select {
 		case <-ctx.Done():
@@ -268,10 +177,10 @@ func syncTerminalSize(ctx context.Context, conn *websocket.Conn) {
 		case <-ticker.C:
 		}
 		width, height, err := term.GetSize(os.Stdout.Fd())
-		size := terminalResize{
-			Type: "resize",
-			Cols: width,
-			Rows: height,
+		size := types.ContainerExecControl{
+			Type: types.ContainerExecTypeResize,
+			Cols: uint(max(width, 0)),
+			Rows: uint(max(height, 0)),
 		}
 		if err != nil || size == sent {
 			continue

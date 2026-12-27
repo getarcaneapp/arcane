@@ -43,6 +43,12 @@ func (h *WebSocketHandler) proxiedRoutes() []middleware.EchoRoute {
 		},
 		{
 			Method:     http.MethodGet,
+			Path:       "/agents/:id/ws/containers/:containerId/exec",
+			Permission: authz.PermContainersExec,
+			Handler:    h.ContainerTerminal,
+		},
+		{
+			Method:     http.MethodGet,
 			Path:       "/agents/:id/ws/containers/:containerId/attach",
 			Permission: authz.PermContainersExec,
 			Handler:    h.ContainerTerminal,

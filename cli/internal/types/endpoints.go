@@ -201,7 +201,7 @@ func ContainerLogsStream(envID, containerID string) string {
 }
 
 func ContainerExecStream(envID, containerID string) string {
-	return pathf("/api/agents/%s/ws/containers/%s/terminal", envID, containerID)
+	return pathf("/api/agents/%s/ws/containers/%s/exec", envID, containerID)
 }
 
 func ContainerAttachStream(envID, containerID string) string {
