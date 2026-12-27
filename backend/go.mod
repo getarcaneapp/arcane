@@ -9,7 +9,7 @@ replace (
 
 require (
 	getarcane.dev/cli/v3 v3.0.0
-	getarcane.dev/copacetic v0.5.1
+	getarcane.dev/copacetic v0.5.2
 	getarcane.dev/types/v3 v3.0.0
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/aws/aws-sdk-go-v2 v1.51.2
