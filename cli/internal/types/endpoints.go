@@ -696,6 +696,150 @@ func PodmanSecret(envID, secretID string) string {
 	return pathf("/api/agents/%s/podman/secrets/%s", envID, secretID)
 }
 
+func SwarmStatus(envID string) string {
+	return pathf("/api/agents/%s/swarm/status", envID)
+}
+
+func SwarmInfo(envID string) string {
+	return pathf("/api/agents/%s/swarm/info", envID)
+}
+
+func SwarmInit(envID string) string { return pathf("/api/agents/%s/swarm/init", envID) }
+
+func SwarmJoin(envID string) string { return pathf("/api/agents/%s/swarm/join", envID) }
+
+func SwarmLeave(envID string) string { return pathf("/api/agents/%s/swarm/leave", envID) }
+
+func SwarmUnlock(envID string) string { return pathf("/api/agents/%s/swarm/unlock", envID) }
+
+func SwarmSpec(envID string) string {
+	return pathf("/api/agents/%s/swarm/spec", envID)
+}
+
+func SwarmUnlockKey(envID string) string {
+	return pathf("/api/agents/%s/swarm/unlock/key", envID)
+}
+
+func SwarmJoinTokens(envID string) string {
+	return pathf("/api/agents/%s/swarm/join/tokens", envID)
+}
+
+func SwarmJoinTokensAction(envID, action string) string {
+	return SwarmJoinTokens(envID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func SwarmJoinCandidates(envID string) string {
+	return pathf("/api/agents/%s/swarm/join/candidates", envID)
+}
+
+func SwarmJoinAgents(envID string) string {
+	return pathf("/api/agents/%s/swarm/join/agents", envID)
+}
+
+func SwarmNodes(envID string) string {
+	return pathf("/api/agents/%s/swarm/nodes", envID)
+}
+
+func SwarmNode(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s", envID, nodeID)
+}
+
+func SwarmNodeAction(envID, nodeID, action string) string {
+	return SwarmNode(envID, nodeID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func SwarmNodeTasks(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s/tasks", envID, nodeID)
+}
+
+func SwarmNodeAgentBinding(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s/agent/binding", envID, nodeID)
+}
+
+func SwarmNodeAgentDeployment(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s/agent/deployment", envID, nodeID)
+}
+
+func SwarmNodeAgentsReconcile(envID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/agents/reconcile", envID)
+}
+
+func SwarmServices(envID string) string {
+	return pathf("/api/agents/%s/swarm/services", envID)
+}
+
+func SwarmService(envID, serviceID string) string {
+	return pathf("/api/agents/%s/swarm/services/%s", envID, serviceID)
+}
+
+func SwarmServiceAction(envID, serviceID, action string) string {
+	return SwarmService(envID, serviceID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func SwarmServiceTasks(envID, serviceID string) string {
+	return pathf("/api/agents/%s/swarm/services/%s/tasks", envID, serviceID)
+}
+
+func SwarmServiceLogsStream(envID, serviceID string) string {
+	return pathf("/api/agents/%s/ws/swarm/services/%s/logs", envID, serviceID)
+}
+
+func SwarmTasks(envID string) string {
+	return pathf("/api/agents/%s/swarm/tasks", envID)
+}
+
+func SwarmStacks(envID string) string {
+	return pathf("/api/agents/%s/swarm/stacks", envID)
+}
+
+func SwarmStack(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s", envID, name)
+}
+
+func SwarmStackUp(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/up", envID, name)
+}
+
+func SwarmStackDown(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/down", envID, name)
+}
+
+func SwarmStackForceUpdate(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/force-update", envID, name)
+}
+
+func SwarmStackServices(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/services", envID, name)
+}
+
+func SwarmStackTasks(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/tasks", envID, name)
+}
+
+func SwarmStackSource(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/source", envID, name)
+}
+
+func SwarmStackRender(envID string) string {
+	return pathf("/api/agents/%s/swarm/stacks/config/render", envID)
+}
+
+func SwarmConfigs(envID string) string {
+	return pathf("/api/agents/%s/swarm/configs", envID)
+}
+
+func SwarmConfig(envID, configID string) string {
+	return pathf("/api/agents/%s/swarm/configs/%s", envID, configID)
+}
+
+func SwarmSecrets(envID string) string {
+	return pathf("/api/agents/%s/swarm/secrets", envID)
+}
+
+func SwarmSecret(envID, secretID string) string {
+	return pathf("/api/agents/%s/swarm/secrets/%s", envID, secretID)
+}
+
 func GitOpsSyncs(envID string) string { return pathf("/api/agents/%s/gitops/syncs", envID) }
 
 func GitOpsSync(envID, syncID string) string {

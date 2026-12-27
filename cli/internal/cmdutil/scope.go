@@ -14,8 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/prompt"
 	"getarcane.dev/cli/v3/internal/runtime"
@@ -177,21 +175,11 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 			app.AllConfirmed = false
 		}()
 	}
-	limit := kit.Ternary(opts.Mutation, len(environments), 64)
-	// The limit is at least 2, so only more environments need it.
-	if !opts.Mutation && len(environments) > 2 {
-		c, clientErr := ClientFromCommand(cmd)
-		if clientErr != nil {
-			return clientErr
-		}
-		publicSettings, settingsErr := c.DoJSON[types.SettingsSnapshot](cmd.Context(), http.MethodGet, clitypes.SettingsPublic("0"), nil)
-		if settingsErr != nil {
-			return fmt.Errorf("failed to read the agent limit: %w", settingsErr)
-		}
-		for _, setting := range publicSettings.Settings {
-			if parsed, parseErr := strconv.Atoi(setting.Value); setting.Key == "allEnvironmentsLimit" && parseErr == nil && parsed > 0 {
-				limit = parsed
-			}
+	limit := len(environments)
+	if !opts.Mutation {
+		var limitErr error
+		if limit, limitErr = AgentLimit(cmd, len(environments)); limitErr != nil {
+			return limitErr
 		}
 	}
 	merged := &mergedScope{
@@ -228,6 +216,26 @@ func agentsPrompt(cmd *cobra.Command, environments []types.Environment) string {
 		return fmt.Sprintf("%s on %s?", cmd.Short, cmp.Or(environments[0].Name, environments[0].ID))
 	}
 	return fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments))
+}
+
+func AgentLimit(cmd *cobra.Command, wanted int) (int, error) {
+	if wanted <= 2 {
+		return 2, nil
+	}
+	c, err := ClientFromCommand(cmd)
+	if err != nil {
+		return 0, err
+	}
+	publicSettings, err := c.DoJSON[types.SettingsSnapshot](cmd.Context(), http.MethodGet, clitypes.SettingsPublic("0"), nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read the agent limit: %w", err)
+	}
+	for _, setting := range publicSettings.Settings {
+		if parsed, parseErr := strconv.Atoi(setting.Value); setting.Key == "allEnvironmentsLimit" && parseErr == nil && parsed > 0 {
+			return parsed, nil
+		}
+	}
+	return 64, nil
 }
 
 func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command, []string) error, mutation bool) error {
