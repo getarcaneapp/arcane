@@ -1,12 +1,12 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Progress } from '@getarcaneapp/ui/progress';
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { getUsageTone, usagePercent } from '#lib/components/metric-ring.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import TimeSeriesChart, { type TimeSeries } from '#lib/components/time-series-chart.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Progress } from '#lib/components/ui/progress/index.js';
 	import {
 		ActivityIcon,
 		AlertIcon,

@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import type { Snippet } from 'svelte';
 
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 

@@ -32,15 +32,16 @@
 </script>
 
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Checkbox from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { ScrollArea } from '@getarcaneapp/ui/scroll-area';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Checkbox from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {

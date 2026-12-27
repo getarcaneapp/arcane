@@ -3,17 +3,17 @@
 	// informed by amir20/dozzle's LogItem.vue and GroupedLogItem.vue.
 	import { dev } from '$app/env';
 	import { page } from '$app/state';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

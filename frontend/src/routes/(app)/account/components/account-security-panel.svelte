@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import PasskeySettings from '#lib/components/auth/passkey-settings.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import { LogoutIcon, ShieldAlertIcon } from '#lib/icons/index.js';

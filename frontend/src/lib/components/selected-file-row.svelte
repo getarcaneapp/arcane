@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { displaySize } from '#lib/components/ui/file-drop-zone/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { displaySize } from '@getarcaneapp/ui/file-drop-zone';
+
 	import { CloseIcon } from '#lib/icons/index.js';
 
 	let { file, disabled = false, onRemove }: { file: File; disabled?: boolean; onRemove: () => void } = $props();

@@ -1,14 +1,14 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { Tabs } from 'bits-ui';
 	import { onMount, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SettingsSidebar, { sidebarItem } from '#lib/components/settings/settings-sidebar.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { getSettingsFormContext } from '#lib/hooks/settings-form-context.js';
 	import { NotificationsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { ArrowLeftIcon, ArrowRightIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectRevisionQuery, projectRevisionsQuery } from '#lib/query/projects.js';

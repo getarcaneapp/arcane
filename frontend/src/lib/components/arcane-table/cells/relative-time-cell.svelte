@@ -1,5 +1,6 @@
 <script lang="ts">
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
 

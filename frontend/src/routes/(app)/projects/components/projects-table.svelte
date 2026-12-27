@@ -1,5 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
 	import type { Snippet } from 'svelte';
@@ -11,7 +16,6 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { PortBadge } from '#lib/components/badges/index.js';
 	import ProjectTransferDialog, {
 		projectTransferTargets
@@ -20,10 +24,6 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import {
 		AlertIcon,
 		ContainersIcon,

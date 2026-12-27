@@ -1,9 +1,9 @@
 <script lang="ts">
+	import * as Tooltip from '@getarcaneapp/ui/tooltip';
+	import { cn, type WithElementRef } from '@getarcaneapp/ui/utils';
 	import type { HTMLAttributes } from 'svelte/elements';
 
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import { cn, type WithElementRef } from '#lib/utils.js';
 
 	import { SIDEBAR_COOKIE_MAX_AGE, SIDEBAR_COOKIE_NAME, SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON } from './constants.js';
 	import { setSidebar } from './context.svelte.js';

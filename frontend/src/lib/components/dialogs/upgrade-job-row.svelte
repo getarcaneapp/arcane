@@ -1,13 +1,13 @@
 <script lang="ts">
+	import { Progress } from '@getarcaneapp/ui/progress';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { slide } from 'svelte/transition';
 
-	import { Progress } from '#lib/components/ui/progress/index.js';
-	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { SuccessIcon, ClockIcon, AlertIcon, ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { MANAGER_ENVIRONMENT_ID } from '#lib/stores/upgrade-job.store.svelte.js';
 	import type { UpgradeJobResult } from '#lib/types/api.js';
-	import { cn } from '#lib/utils.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
 	import { formatUpgradeVersions, upgradeStageLabels, upgradeStatusDisplay } from './upgrade-job';

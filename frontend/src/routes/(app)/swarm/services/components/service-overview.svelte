@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import {
 		DetailMetaStrip,
 		DetailSection,
@@ -6,7 +8,6 @@
 		KeyValueGrid,
 		type DetailMetaItem
 	} from '#lib/components/resource-detail/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ConnectionIcon, LayersIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmServiceInspect } from '#lib/types/api.js';

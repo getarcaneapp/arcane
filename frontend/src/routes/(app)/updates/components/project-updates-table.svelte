@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
 	import { useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -14,7 +15,6 @@
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ProjectsIcon, ImagesIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';

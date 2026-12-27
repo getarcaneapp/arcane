@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as Avatar from '@getarcaneapp/ui/avatar';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 
-	import * as Avatar from '#lib/components/ui/avatar/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
 	import { EditIcon, LogoutIcon, SettingsIcon, UserIcon } from '#lib/icons/index.js';

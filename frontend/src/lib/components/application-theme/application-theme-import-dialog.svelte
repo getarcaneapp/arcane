@@ -1,11 +1,11 @@
 <script lang="ts">
+	import { FileDropZone, type FileDropZoneProps } from '@getarcaneapp/ui/file-drop-zone';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import { z } from 'zod/v4';
 
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { FileDropZone, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { CustomTheme, ThemePalette } from '#lib/types/api.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';

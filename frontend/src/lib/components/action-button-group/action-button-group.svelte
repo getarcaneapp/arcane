@@ -1,19 +1,19 @@
 <script lang="ts">
-	import { flushSync } from 'svelte';
-
 	import {
 		ArcaneButton,
 		actionConfigs,
 		type ActionConfig,
 		type ArcaneButtonSize,
 		type ArcaneButtonTone
-	} from '#lib/components/arcane-button/index.js';
-	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	} from '@getarcaneapp/ui/arcane-button';
+	import * as ButtonGroup from '@getarcaneapp/ui/button-group';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { cn } from '@getarcaneapp/ui/utils';
+	import { flushSync } from 'svelte';
+
 	import { ArrowDownIcon, EllipsisIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	import type { ActionButton, ActionGroup } from './types.js';
 

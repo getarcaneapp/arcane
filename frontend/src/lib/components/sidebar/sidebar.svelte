@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 	import { tick, type ComponentProps } from 'svelte';
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
@@ -8,7 +9,6 @@
 	import EnvironmentFilter from '#lib/components/environment-filter.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { SearchIcon } from '#lib/icons/index.js';

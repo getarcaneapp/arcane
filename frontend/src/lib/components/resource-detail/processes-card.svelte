@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import * as Table from '@getarcaneapp/ui/table';
+
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { LayoutListIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';

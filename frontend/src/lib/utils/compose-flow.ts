@@ -1,8 +1,8 @@
+import { arcaneButtonVariants, actionConfigs } from '@getarcaneapp/ui/arcane-button';
 import { toast } from 'svelte-sonner';
 import { parseDocument } from 'yaml';
 import { z } from 'zod/v4';
 
-import { arcaneButtonVariants, actionConfigs } from '#lib/components/arcane-button/variants.js';
 import { m } from '#lib/paraglide/messages.js';
 import { templateService } from '#lib/services/template-service.js';
 import userStore from '#lib/stores/user-store.svelte.js';

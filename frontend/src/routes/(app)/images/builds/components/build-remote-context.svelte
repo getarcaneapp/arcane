@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+
 	import { m } from '#lib/paraglide/messages.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 

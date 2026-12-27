@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
@@ -7,8 +9,6 @@
 	import RoleAssignmentsEditor, { roleAssignmentsSchema } from '#lib/components/forms/role-assignments-editor.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { Environment, Role, User, UserBody, UserRoleAssignmentInput } from '#lib/types/api.js';

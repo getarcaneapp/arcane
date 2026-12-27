@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { onMount, tick } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import type { NavigationAccess, NavigationItem } from '#lib/config/navigation-config.js';
 	import { ArrowsUpDownIcon, CheckIcon, EyeOffIcon, EyeOnIcon, ResetIcon } from '#lib/icons/index.js';

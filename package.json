@@ -3,6 +3,7 @@
 	"private": true,
 	"workspaces": [
 		"frontend",
+		"packages/*",
 		"tests"
 	],
 	"scripts": {

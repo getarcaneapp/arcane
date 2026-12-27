@@ -1,12 +1,12 @@
 <script lang="ts" generics="TPolicy extends BackupPolicy, TUpdate extends { id?: string } = UpdateBackupPolicy">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import BackupPolicyFields from '#lib/components/backup-policy-fields.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { s3DestinationAllQuery } from '#lib/query/backups.js';
 	import type { S3Destination, UpdateBackupPolicy } from '#lib/types/api.js';

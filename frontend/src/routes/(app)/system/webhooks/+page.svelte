@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import { Snippet } from '@getarcaneapp/ui/snippet';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import WebhookFormSheet from '#lib/components/sheets/webhook-form-sheet.svelte';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Snippet } from '#lib/components/ui/snippet/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';

@@ -1,15 +1,15 @@
 <script lang="ts">
+	import * as Accordion from '@getarcaneapp/ui/accordion';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Accordion from '#lib/components/ui/accordion/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { NetworkCreateOptions, NetworkIPAMConfig } from '#lib/types/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';

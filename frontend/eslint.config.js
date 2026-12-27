@@ -14,6 +14,13 @@ export default [
 			parserOptions: { parser: tsParser }
 		},
 		plugins: { shadcn },
+		settings: {
+			shadcn: {
+				ui: ['@getarcaneapp/ui', '#lib/components/ui'],
+				ignoreImports: ['^@getarcaneapp/ui/arcane-(button|tooltip)$'],
+				themeImports: ['^@getarcaneapp/ui/']
+			}
+		},
 		rules: shadcnRules
 	},
 	{

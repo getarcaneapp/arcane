@@ -1,7 +1,8 @@
 <script lang="ts">
+	import * as Card from '@getarcaneapp/ui/card';
+
 	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
 	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { CodeIcon, VariableIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { Progress } from '@getarcaneapp/ui/progress';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+
 	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { DetailMetaStrip, DetailSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Progress } from '#lib/components/ui/progress/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AlertIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ContainerDetails, StatsStreamPayload } from '#lib/types/api.js';

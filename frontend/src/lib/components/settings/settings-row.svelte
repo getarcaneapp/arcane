@@ -1,17 +1,17 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
 	import { SettingLock } from '#lib/components/badges/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { getSettingsReadOnly, hasSettingsReadOnly } from '#lib/hooks/settings-form-context.js';
 	import { AlertIcon, InfoIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SettingState } from '#lib/types/api.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
-	import { cn } from '#lib/utils.js';
 
 	import MixedValuesPopover from './mixed-values-popover.svelte';
 

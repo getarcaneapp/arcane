@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import { Separator } from '#lib/components/ui/separator/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Input } from '@getarcaneapp/ui/input';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { Separator } from '@getarcaneapp/ui/separator';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { FilterIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	type FilterableColumn = {
 		getFilterValue: () => unknown;

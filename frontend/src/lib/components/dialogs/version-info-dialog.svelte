@@ -1,11 +1,11 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import { mode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ExternalLinkIcon, GithubIcon, BookOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';

@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { tick } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { InfoIcon, EditIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	let {
 		value = $bindable(),

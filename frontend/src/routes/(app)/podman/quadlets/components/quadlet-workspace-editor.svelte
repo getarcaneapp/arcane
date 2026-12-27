@@ -32,20 +32,20 @@
 </script>
 
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { analyzeQuadlet } from '#lib/components/code-editor/analysis/quadlet.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { quadletResourcesQuery } from '#lib/query/podman.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { composeTreeSplitProps } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

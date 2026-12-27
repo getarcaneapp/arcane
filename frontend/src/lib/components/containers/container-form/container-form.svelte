@@ -1,9 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, tick } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import KeyValueEditor from '#lib/components/form/key-value-editor.svelte';
 	import NetworkAttachmentEditor from '#lib/components/form/network-attachment-editor.svelte';
@@ -12,11 +17,6 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import VolumeMountEditor from '#lib/components/form/volume-mount-editor.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import {
 		CloseIcon,
 		ContainersIcon,

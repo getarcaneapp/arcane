@@ -1,16 +1,16 @@
 <script lang="ts">
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { badgeVariants } from '@getarcaneapp/ui/badge';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { mergeProps } from 'bits-ui';
 
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import { badgeVariants } from '#lib/components/ui/badge/index.js';
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentSettingsQuery } from '#lib/query/environments.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerPort, ServicePortConfig } from '#lib/types/api.js';
-	import { cn } from '#lib/utils.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { toPortHref } from '#lib/utils/navigation.js';
 

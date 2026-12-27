@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
 	import { onMount, untrack, type Snippet } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import type {
 		CodeLanguage,
 		CodeValidationMode,
@@ -13,8 +15,6 @@
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { CodeIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

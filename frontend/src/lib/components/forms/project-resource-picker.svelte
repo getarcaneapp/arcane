@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { Input } from '@getarcaneapp/ui/input';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';

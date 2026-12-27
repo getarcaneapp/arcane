@@ -1,9 +1,10 @@
 <script lang="ts" generics="T extends object">
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Switch } from '@getarcaneapp/ui/switch';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
+
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import Textarea from '#lib/components/ui/textarea/textarea.svelte';
 
 	import type {
 		ProviderFieldKey,

@@ -1,13 +1,13 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Popover from '@getarcaneapp/ui/popover';
 	import { toast } from 'svelte-sonner';
 
 	import AccentColorPicker from '#lib/components/accent-color/accent-color-picker.svelte';
 	import CustomColorDialog from '#lib/components/accent-color/custom-color.svelte';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import {

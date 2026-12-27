@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';

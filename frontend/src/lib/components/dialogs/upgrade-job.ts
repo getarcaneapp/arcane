@@ -1,6 +1,6 @@
+import type { CodeBlockLineToken } from '@getarcaneapp/ui/code-block';
 import type { Attachment } from 'svelte/attachments';
 
-import type { CodeBlockLineToken } from '#lib/components/ui/code-block/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { UpgradeJobResult } from '#lib/types/api.js';
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { watch } from 'runed';
 	import { untrack } from 'svelte';
@@ -6,8 +8,6 @@
 
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { ActivityIcon, ContainersIcon, ProjectsIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';

@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import * as Table from '@getarcaneapp/ui/table';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 	import { DetailSection } from '#lib/components/resource-detail/index.js';
 	import ResourceName from '#lib/components/resource-name.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { ArrowRightIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerInventoryQuery } from '#lib/query/containers.js';

@@ -1,9 +1,9 @@
 <script lang="ts">
+	import * as Card from '@getarcaneapp/ui/card';
+	import * as CodeBlock from '@getarcaneapp/ui/code-block';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import type { Snippet } from 'svelte';
 
-	import * as Card from '#lib/components/ui/card/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { CodeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';

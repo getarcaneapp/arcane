@@ -1,15 +1,15 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { SvelteMap } from 'svelte/reactivity';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FeatureDisabled from '#lib/components/features/feature-disabled.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { BULK_FETCH_MAX_ITEMS, BULK_FETCH_PAGE_SIZE } from '#lib/constants/table-pagination.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {

@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as ButtonGroup from '@getarcaneapp/ui/button-group';
+	import { Input } from '@getarcaneapp/ui/input';
+
 	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import type { LockableFormTabProps } from './tab-props';

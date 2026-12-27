@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { cn } from '@getarcaneapp/ui/utils';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import LocalePicker from '#lib/components/locale-picker.svelte';
 	import ThemeModeSelector from '#lib/components/theme-mode/theme-mode-selector.svelte';
 	import { ArrowDownIcon, LogoutIcon, LanguageIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { User } from '#lib/types/api.js';
-	import { cn } from '#lib/utils.js';
 
 	type Props = {
 		user: User;

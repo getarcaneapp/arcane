@@ -1,13 +1,13 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Input } from '@getarcaneapp/ui/input';
 	import { FitAddon } from '@xterm/addon-fit';
-	import { Terminal } from '@xterm/xterm';
-	import { mode } from 'mode-watcher';
 
 	import '@xterm/xterm/css/xterm.css';
+	import { Terminal } from '@xterm/xterm';
+	import { mode } from 'mode-watcher';
 	import { untrack } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import type { Snippet } from 'svelte';
 	import type { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';

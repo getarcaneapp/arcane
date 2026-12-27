@@ -1,5 +1,6 @@
 <script lang="ts">
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+
 	import { EnvironmentsIcon, AgentIcon } from '#lib/icons/index.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';

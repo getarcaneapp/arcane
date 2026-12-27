@@ -11,9 +11,8 @@
 </script>
 
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
-
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		items?: DetailMetaItem[];

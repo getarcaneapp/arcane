@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
+
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ProjectVolume } from '#lib/types/api.js';
 

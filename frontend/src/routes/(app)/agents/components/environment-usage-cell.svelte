@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Progress } from '@getarcaneapp/ui/progress';
+
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import MetricRing, {
 		formatRingPercent,
@@ -9,7 +11,6 @@
 		usagePercent,
 		type MetricRingVariant
 	} from '#lib/components/metric-ring.svelte';
-	import { Progress } from '#lib/components/ui/progress/index.js';
 	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { HostDiskUsage } from '#lib/types/api.js';

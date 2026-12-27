@@ -1,10 +1,10 @@
 <script lang="ts">
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import * as Drawer from '@getarcaneapp/ui/drawer';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import * as Popover from '@getarcaneapp/ui/popover';
 	import { onMount } from 'svelte';
 
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as Drawer from '#lib/components/ui/drawer/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 
 	import ActivityCenterInspector from './activity-center-inspector.svelte';

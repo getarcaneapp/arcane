@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import type { Action, ArcaneButtonTone } from '#lib/components/arcane-button/variants.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import type { Action, ArcaneButtonTone } from '@getarcaneapp/ui/arcane-button';
 
 	interface Props {
 		open?: boolean;
