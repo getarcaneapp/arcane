@@ -16,7 +16,7 @@ var s3DestinationRef = cmdutil.ResourceRef[types.S3Destination, types.S3Destinat
 	Singular: "S3 destination",
 	Plural:   "S3 destinations",
 	IDHint:   "the destination ID",
-	ListCmd:  "arcane admin backups s3 list",
+	ListCmd:  "arcane-cli admin backups s3 list",
 	GetPath:  func(_, identifier string) string { return clitypes.BackupsS3Destination(identifier) },
 	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.S3Destination, error) {
 		destinations, err := c.DoJSON[[]types.S3Destination](ctx, http.MethodGet, clitypes.BackupsS3Options(), nil)

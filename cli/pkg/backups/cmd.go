@@ -87,7 +87,7 @@ func newListCmd() *cobra.Command {
 						string(run.Destination),
 						kit.Ternary(run.Size > 0, output.Bytes(run.Size), ""),
 						run.S3DestinationName,
-						run.CreatedAt.Format("2006-01-02 15:04"),
+						output.Time(run.CreatedAt),
 					}
 				},
 			})
@@ -163,16 +163,13 @@ alone stores it in S3, and --local together with --s3-destination stores it in b
 				return cmdutil.PrintJSON(run)
 			}
 
-			output.Success("Backup %s created successfully", run.ID)
-			output.KeyValue("ID", run.ID)
+			output.Success("Backup %s created", run.ID)
 			output.KeyValue("Status", run.Status)
 			output.KeyValue("Destination", string(run.Destination))
 			if run.Size > 0 {
 				output.KeyValue("Size", output.Bytes(run.Size))
 			}
-			if run.S3DestinationName != "" {
-				output.KeyValue("S3 Destination", run.S3DestinationName)
-			}
+			output.KeyValue("S3 Destination", run.S3DestinationName)
 			return nil
 		},
 	}
@@ -209,7 +206,7 @@ func newDeleteCmd() *cobra.Command {
 				Path:           clitypes.Backup(args[0]),
 				Body:           types.DeleteSystemBackupRequest{RecoveryKey: opts.recoveryKey},
 				FailureMessage: "failed to delete backup",
-				SuccessMessage: fmt.Sprintf("Backup %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Backup %s deleted", args[0]),
 			})
 		},
 	}
@@ -307,11 +304,9 @@ func newUploadCmd() *cobra.Command {
 				return cmdutil.PrintJSON(run)
 			}
 
-			output.Success("Backup %s uploaded successfully", run.ID)
+			output.Success("Backup %s uploaded", run.ID)
 			output.KeyValue("Destination", string(run.Destination))
-			if run.S3DestinationName != "" {
-				output.KeyValue("S3 Destination", run.S3DestinationName)
-			}
+			output.KeyValue("S3 Destination", run.S3DestinationName)
 			return nil
 		},
 	}
@@ -361,7 +356,7 @@ func newDiscoverCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to discover backups",
 				Render: func(data int) error {
-					output.Success("Discovered %d backup(s)", data)
+					output.Success("Discovered %d backups", data)
 					return nil
 				},
 			})
@@ -396,7 +391,7 @@ func newPoliciesCmd() *cobra.Command {
 				return cmdutil.PrintJSON(result)
 			}
 
-			return renderSystemPolicies(result)
+			return renderSystemPolicies(cmd, result)
 		},
 	}
 	cmd.AddCommand(newPoliciesUpdateCmd())
@@ -406,8 +401,9 @@ func newPoliciesCmd() *cobra.Command {
 func newPoliciesUpdateCmd() *cobra.Command {
 	var opts policiesUpdateOptions
 	cmd := &cobra.Command{
-		Use:   "update",
-		Short: "Update Arcane system backup policies",
+		Use:     "update",
+		Short:   "Update Arcane system backup policies",
+		Example: `  arcane-cli admin backups policies update --enabled --schedule "0 3 * * *" --retention 14`,
 		Long: `Update a system backup policy with flags: the current policies are fetched, the targeted
 policy is modified, and the whole set is saved back. A new policy is created when none exist.
 Alternatively, --file replaces all policies from a raw JSON payload.`,
@@ -438,8 +434,8 @@ Alternatively, --file replaces all policies from a raw JSON payload.`,
 				return cmdutil.PrintJSON(result)
 			}
 
-			output.Success("Backup policies updated successfully")
-			return renderSystemPolicies(result)
+			output.Success("Backup policies updated")
+			return renderSystemPolicies(cmd, result)
 		},
 	}
 	cmd.Flags().StringVar(&opts.file, "file", "", "JSON file with the full policies payload (use - for stdin); replaces all policies")
@@ -497,7 +493,7 @@ func newRecoveryKeyGenerateCmd() *cobra.Command {
 			jsonMode := cmdutil.JSONOutputEnabled(cmd)
 			if !jsonMode {
 				output.Header("Generated Recovery Key")
-				_, _ = fmt.Fprintln(output.Stdout(), result.RecoveryKey)
+				_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", result.RecoveryKey)
 				output.Warning("Store this recovery key somewhere safe. Backups encrypted with it cannot be restored without it.")
 			}
 
@@ -512,7 +508,7 @@ func newRecoveryKeyGenerateCmd() *cobra.Command {
 				if jsonMode {
 					return cmdutil.PrintJSON(result)
 				}
-				_, _ = fmt.Fprintln(output.Stdout(), "Run `arcane admin backups recovery set` to store it on the server later.")
+				output.Info("To save it on the server later, run `arcane-cli admin backups recovery set`")
 				return nil
 			}
 			storeRequest := types.SystemBackupRecoveryKey{RecoveryKey: result.RecoveryKey}
@@ -522,7 +518,7 @@ func newRecoveryKeyGenerateCmd() *cobra.Command {
 			if jsonMode {
 				return cmdutil.PrintJSON(result)
 			}
-			output.Success("Recovery key stored on the server")
+			output.Success("Recovery key saved on the server")
 			return nil
 		},
 	}
@@ -565,7 +561,7 @@ func newRecoveryKeySetCmd() *cobra.Command {
 				return cmdutil.PrintJSON(status)
 			}
 
-			output.Success("Recovery key configured successfully")
+			output.Success("Recovery key saved on the server")
 			return nil
 		},
 	}
@@ -573,7 +569,7 @@ func newRecoveryKeySetCmd() *cobra.Command {
 	return cmd
 }
 
-func renderSystemPolicies(policies types.SystemBackupPolicyCollection) error {
+func renderSystemPolicies(cmd *cobra.Command, policies types.SystemBackupPolicyCollection) error {
 	output.Header("System Backup Policies")
 	output.KeyValue("Recovery Key", kit.Ternary(policies.RecoveryKeyStored, "Configured", "Not configured"))
 
@@ -582,20 +578,20 @@ func renderSystemPolicies(policies types.SystemBackupPolicyCollection) error {
 	for i, policy := range policies.Policies {
 		lastRun := ""
 		if policy.LastRun != nil {
-			lastRun = fmt.Sprintf("%s (%s)", policy.LastRun.CreatedAt.Format("2006-01-02 15:04"), policy.LastRun.Status)
+			lastRun = fmt.Sprintf("%s (%s)", output.Time(policy.LastRun.CreatedAt), policy.LastRun.Status)
 		}
 		rows[i] = []string{
 			policy.ID,
-			strconv.FormatBool(policy.Enabled),
+			kit.Ternary(policy.Enabled, "Yes", "No"),
 			policy.Schedule,
 			strconv.Itoa(policy.RetentionCount),
-			strconv.FormatBool(policy.LocalEnabled),
-			strconv.FormatBool(policy.S3Enabled),
+			kit.Ternary(policy.LocalEnabled, "Yes", "No"),
+			kit.Ternary(policy.S3Enabled, "Yes", "No"),
 			policy.S3DestinationName,
 			lastRun,
 		}
 	}
-	return output.Table(headers, rows)
+	return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "backup policies"})
 }
 
 func (opts policiesUpdateOptions) requestFromFile(ctx context.Context) (types.UpdateSystemBackupPolicies, error) {
@@ -653,7 +649,7 @@ func (opts policiesUpdateOptions) requestFromFlags(cmd *cobra.Command, c *client
 
 	switch {
 	case opts.id != "" && targetIndex == -1:
-		return req, fmt.Errorf("policy %q not found; run `arcane admin backups policies`", opts.id)
+		return req, fmt.Errorf("policy %q not found; run `arcane-cli admin backups policies`", opts.id)
 	case opts.id == "" && len(req.Policies) > 1:
 		return req, fmt.Errorf("%d backup policies exist; select one with --policy-id", len(req.Policies))
 	case opts.id == "" && len(req.Policies) == 1:

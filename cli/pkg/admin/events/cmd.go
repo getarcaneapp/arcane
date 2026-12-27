@@ -57,16 +57,16 @@ func newListCmd() *cobra.Command {
 				Params:   cmdutil.ListParams{Resource: "events", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
 				Headers:  []string{"ID", "TYPE", "RESOURCE", "USER", "TIMESTAMP"},
 				Row: func(evt types.Event) []string {
-					resource := ""
-					if evt.ResourceName != nil && evt.ResourceType != nil {
-						resource = fmt.Sprintf("%s (%s)", *evt.ResourceName, *evt.ResourceType)
+					resource := kit.FromPtr(evt.ResourceName)
+					if resource != "" && kit.FromPtr(evt.ResourceType) != "" {
+						resource += " (" + *evt.ResourceType + ")"
 					}
 					return []string{
 						evt.ID,
 						evt.Type,
 						resource,
 						kit.FromPtr(evt.Username),
-						evt.Timestamp.String(),
+						output.Time(evt.Timestamp),
 					}
 				},
 			})
@@ -101,7 +101,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete event %s?", args[0]),
 				Path:           clitypes.Event(args[0]),
 				FailureMessage: "failed to delete event",
-				SuccessMessage: "Event deleted successfully",
+				SuccessMessage: fmt.Sprintf("Event %s deleted", args[0]),
 			})
 		},
 	}

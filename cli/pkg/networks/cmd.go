@@ -24,7 +24,7 @@ var networkRef = cmdutil.ResourceRef[types.NetworkInspect, types.NetworkSummary]
 	Singular:          "network",
 	Plural:            "networks",
 	IDHint:            "the network ID",
-	ListCmd:           "arcane networks list",
+	ListCmd:           "arcane-cli networks list",
 	GetPath:           clitypes.Network,
 	IdentifierOf:      func(data types.NetworkInspect) string { return data.ID },
 	ListPath:          clitypes.Networks,
@@ -115,7 +115,7 @@ func newListCmd() *cobra.Command {
 						net.Name,
 						net.Driver,
 						net.Scope,
-						net.Created.Format("2006-01-02 15:04"),
+						output.Time(net.Created),
 						kit.Ternary(net.InUse, "Yes", "No"),
 					}
 				},
@@ -159,12 +159,19 @@ func newGetCmd() *cobra.Command {
 			output.KeyValue("Name", resolved.Name)
 			output.KeyValue("Driver", resolved.Driver)
 			output.KeyValue("Scope", resolved.Scope)
-			output.KeyValue("Created", resolved.Created.Format("2006-01-02 15:04"))
+			output.KeyValue("Created", resolved.Created)
 			output.KeyValue("Internal", resolved.Internal)
 			output.KeyValue("Attachable", resolved.Attachable)
 			output.KeyValue("Ingress", resolved.Ingress)
-			output.KeyValue("Containers", len(resolved.ContainersList))
-			return nil
+			for _, config := range resolved.IPAM.Config {
+				output.KeyValue("Subnet", config.Subnet)
+				output.KeyValue("Gateway", config.Gateway)
+			}
+			rows := make([][]string, len(resolved.ContainersList))
+			for i, item := range resolved.ContainersList {
+				rows[i] = []string{item.Name, item.IPv4Address, item.IPv6Address}
+			}
+			return cmdutil.PrintTable(cmd, []string{"CONTAINER", "IPV4", "IPV6"}, rows, cmdutil.TableSummary{Resource: "connected containers"})
 		},
 	}
 }
@@ -196,7 +203,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete network %s?", display),
 				Path:           clitypes.Network(c.EnvID(), resolved.ID),
 				FailureMessage: "failed to delete network",
-				SuccessMessage: fmt.Sprintf("Network %s deleted successfully", display),
+				SuccessMessage: fmt.Sprintf("Network %s deleted", display),
 			})
 		},
 	}
@@ -207,7 +214,7 @@ func newDeleteCmd() *cobra.Command {
 func newCountsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "counts",
-		Short:        "Get network usage counts",
+		Short:        "Show how many networks are in use",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -260,9 +267,8 @@ func newPruneCmd() *cobra.Command {
 				Body:           nil,
 				FailureMessage: "failed to prune networks",
 				Render: func(data types.NetworkPruneReport) error {
-					output.Success("Networks pruned successfully")
-					output.KeyValue("Deleted networks", len(data.NetworksDeleted))
-					output.KeyValue("Space Reclaimed", output.UnsignedBytes(data.SpaceReclaimed))
+					output.Success("Pruned %d networks", len(data.NetworksDeleted))
+					output.KeyValue("Deleted", data.NetworksDeleted)
 					return nil
 				},
 			})
@@ -289,6 +295,7 @@ func newCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a network",
+		Example:      `  arcane-cli networks create --name backend --subnet 10.20.0.0/24 --gateway 10.20.0.1`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -347,7 +354,7 @@ func newCreateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to create network",
 				Render: func(data types.NetworkCreateResponse) error {
-					output.Success("Network %s created successfully", opts.networkCreateName)
+					output.Success("Network %s created", opts.networkCreateName)
 					output.KeyValue("ID", data.ID)
 					if data.Warning != "" {
 						output.Warning("%s", data.Warning)
@@ -381,6 +388,7 @@ func newConnectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "connect <network-id|name> <container-id|name>",
 		Short:        "Connect a container to a network",
+		Example:      `  arcane-cli networks connect backend web --alias api`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -489,7 +497,7 @@ func newDisconnectCmd() *cobra.Command {
 func newTopologyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "topology",
-		Short:        "Show the network topology",
+		Short:        "Show which containers are on which network",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

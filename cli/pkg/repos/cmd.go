@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -24,7 +23,7 @@ var repoRef = cmdutil.ResourceRef[types.GitRepository, types.GitRepository]{
 	Singular: "repository",
 	Plural:   "repositories",
 	IDHint:   "the repository ID",
-	ListCmd:  "arcane repos list",
+	ListCmd:  "arcane-cli repos list",
 	GetPath:  func(_, identifier string) string { return clitypes.GitRepository(identifier) },
 	ListPath: func(string) string { return clitypes.GitRepositories() },
 	Matches: func(item types.GitRepository, identifierLower, original string) bool {
@@ -87,8 +86,8 @@ func newListCmd() *cobra.Command {
 						repo.Name,
 						repo.URL,
 						repo.AuthType,
-						strconv.FormatBool(repo.Enabled),
-						repo.CreatedAt.Format("2006-01-02 15:04:05"),
+						kit.Ternary(repo.Enabled, "Yes", "No"),
+						output.Time(repo.CreatedAt),
 					}
 				},
 			})
@@ -119,8 +118,10 @@ func newCreateCmd() *cobra.Command {
 		enabled          bool
 	}
 	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a git repository",
+		Use:   "create",
+		Short: "Add a git repository",
+		Example: `  arcane-cli repos create --name shop --url https://github.com/myorg/shop.git --auth-type none
+  arcane-cli repos create --name shop --url git@github.com:myorg/shop.git --auth-type ssh --ssh-key ~/.ssh/id_ed25519`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -178,7 +179,7 @@ func newCreateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to create repository",
 				Render: func(data types.GitRepository) error {
-					output.Success("Repository created successfully")
+					output.Success("Repository %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("URL", data.URL)
@@ -235,29 +236,19 @@ func newGetCmd() *cobra.Command {
 			output.KeyValue("ID", resolved.ID)
 			output.KeyValue("Name", resolved.Name)
 			output.KeyValue("URL", resolved.URL)
-			if resolved.Provider != "" {
-				output.KeyValue("Provider", resolved.Provider)
-			}
+			output.KeyValue("Provider", resolved.Provider)
 			output.KeyValue("Auth Type", resolved.AuthType)
-			if resolved.CredentialID != nil {
-				output.KeyValue("Credential ID", *resolved.CredentialID)
-			}
-			if resolved.Username != "" {
-				output.KeyValue("Username", resolved.Username)
-			}
-			if resolved.SSHHostKeyVerification != "" {
-				output.KeyValue("SSH Host Key Verification", resolved.SSHHostKeyVerification)
-			}
+			output.KeyValue("Credential ID", kit.FromPtr(resolved.CredentialID))
+			output.KeyValue("Username", resolved.Username)
+			output.KeyValue("SSH host key check", resolved.SSHHostKeyVerification)
 			if resolved.CommitAuthorName != "" || resolved.CommitAuthorEmail != "" {
 				output.KeyValue("Commit Author", strings.TrimSpace(resolved.CommitAuthorName+" <"+resolved.CommitAuthorEmail+">"))
 			}
 			output.KeyValue("Signing Key", resolved.HasSigningKey)
-			if resolved.Description != nil {
-				output.KeyValue("Description", *resolved.Description)
-			}
+			output.KeyValue("Description", kit.FromPtr(resolved.Description))
 			output.KeyValue("Enabled", resolved.Enabled)
-			output.KeyValue("Created", resolved.CreatedAt.Format("2006-01-02 15:04:05"))
-			output.KeyValue("Updated", resolved.UpdatedAt.Format("2006-01-02 15:04:05"))
+			output.KeyValue("Created", resolved.CreatedAt)
+			output.KeyValue("Updated", resolved.UpdatedAt)
 			return nil
 		},
 	}
@@ -355,7 +346,7 @@ func newUpdateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to update repository",
 				Render: func(data types.GitRepository) error {
-					output.Success("Repository updated successfully")
+					output.Success("Repository %s updated", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("URL", data.URL)
@@ -411,7 +402,7 @@ func newDeleteCmd() *cobra.Command {
 				Path:           clitypes.GitRepository(resolved.ID),
 				Body:           nil,
 				FailureMessage: "failed to delete repository",
-				SuccessMessage: "Repository deleted successfully",
+				SuccessMessage: fmt.Sprintf("Repository %s deleted", resolved.Name),
 			})
 		},
 	}
@@ -441,7 +432,7 @@ func newTestCmd() *cobra.Command {
 				Path:           clitypes.GitRepositoryAction(resolved.ID, "test"),
 				FailureMessage: "repository connection test failed",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", "Repository connection test successful")
+					output.Success("Connected to repository %s", resolved.Name)
 					return nil
 				},
 			})
@@ -474,21 +465,9 @@ func newBranchesCmd() *cobra.Command {
 					headers := []string{"BRANCH", "DEFAULT"}
 					rows := make([][]string, len(data.Branches))
 					for i, branch := range data.Branches {
-						isDefault := ""
-						if branch.IsDefault {
-							isDefault = "*"
-						}
-						rows[i] = []string{
-							branch.Name,
-							isDefault,
-						}
+						rows[i] = []string{branch.Name, kit.Ternary(branch.IsDefault, "Yes", "No")}
 					}
-
-					if tableErr := output.Table(headers, rows); tableErr != nil {
-						return tableErr
-					}
-					_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d branches\n", len(data.Branches))
-					return nil
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "branches"})
 				},
 			})
 		},
@@ -539,7 +518,7 @@ func newFilesCmd() *cobra.Command {
 					for i, node := range files {
 						size := ""
 						if node.Type == types.FileTreeNodeTypeFile {
-							size = strconv.FormatInt(node.Size, 10)
+							size = output.Bytes(node.Size)
 						}
 						rows[i] = []string{
 							node.Name,
@@ -549,11 +528,7 @@ func newFilesCmd() *cobra.Command {
 						}
 					}
 
-					if tableErr := output.Table(headers, rows); tableErr != nil {
-						return tableErr
-					}
-					_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d entries\n", len(files))
-					return nil
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "files"})
 				},
 			})
 		},

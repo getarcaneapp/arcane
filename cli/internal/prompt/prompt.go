@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -19,9 +20,9 @@ type (
 	}
 
 	selectModel struct {
-		list     list.Model
-		choice   int
-		canceled bool
+		list   list.Model
+		choice int
+		done   bool
 	}
 )
 
@@ -43,12 +44,13 @@ func Select(label string, options []string) (int, error) {
 		items[i] = selectItem{index: i, title: option}
 	}
 
-	model := selectModel{list: list.New(items, list.NewDefaultDelegate(), 0, 0), choice: -1}
-	model.list.Title = ""
+	delegate := list.NewDefaultDelegate()
+	delegate.ShowDescription = false
+	delegate.SetSpacing(0)
+	model := selectModel{list: list.New(items, delegate, 0, 0), choice: -1}
+	model.list.Title = "Select " + cmp.Or(label, "an option")
 	model.list.SetShowStatusBar(false)
-	model.list.SetFilteringEnabled(true)
-	model.list.SetShowHelp(true)
-	finalModel, err := tea.NewProgram(model).Run()
+	finalModel, err := tea.NewProgram(model, tea.WithOutput(output.Stderr())).Run()
 	if err != nil {
 		return -1, err
 	}
@@ -57,22 +59,14 @@ func Select(label string, options []string) (int, error) {
 	if !ok {
 		return -1, errors.New("failed to read selection")
 	}
-	if result.canceled {
-		return -1, errors.New("selection canceled")
-	}
 	if result.choice < 0 {
-		return -1, errors.New("selection required")
+		return -1, errors.New("selection canceled")
 	}
 	if result.choice >= len(options) {
 		return -1, errors.New("selection out of range")
 	}
 
-	_, _ = fmt.Fprint(output.Stderr(), "\033[H\033[2J")
-	if label == "" {
-		_, _ = fmt.Fprintf(output.Stderr(), "Selected: %s\n\n", options[result.choice])
-	} else {
-		_, _ = fmt.Fprintf(output.Stderr(), "Selected %s: %s\n\n", label, options[result.choice])
-	}
+	_, _ = fmt.Fprintf(output.Stderr(), "Selected %s: %s\n", cmp.Or(label, "option"), options[result.choice])
 	return result.choice, nil
 }
 
@@ -89,14 +83,17 @@ func (m selectModel) Init() tea.Cmd {
 func (m selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.list.SetSize(max(msg.Width, 20), max(msg.Height-4, 6))
+		m.list.SetSize(max(msg.Width, 20), max(min(msg.Height-2, len(m.list.Items())+6), 8))
 		return m, nil
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "q", "esc", "ctrl+c":
-			m.canceled = true
+		key := msg.String()
+		filtering := m.list.FilterState() == list.Filtering
+		switch {
+		case key == "ctrl+c", !filtering && (key == "q" || key == "esc"):
+			m.done = true
 			return m, tea.Quit
-		case "enter":
+		case !filtering && key == "enter":
+			m.done = true
 			selected, ok := m.list.SelectedItem().(selectItem)
 			if ok {
 				m.choice = selected.index
@@ -111,5 +108,8 @@ func (m selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m selectModel) View() tea.View {
+	if m.done {
+		return tea.NewView("")
+	}
 	return tea.NewView("\n" + m.list.View())
 }

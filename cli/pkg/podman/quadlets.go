@@ -1,7 +1,6 @@
 package podman
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -28,7 +27,7 @@ var quadletRef = cmdutil.ResourceRef[types.QuadletDetail, types.QuadletDetail]{
 	Singular:          "quadlet",
 	Plural:            "quadlets",
 	IDHint:            "the quadlet file name",
-	ListCmd:           "arcane podman quadlets list",
+	ListCmd:           "arcane-cli podman quadlets list",
 	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.QuadletDetail, error) {
 		return searchPodman(ctx, c, internaltypes.PodmanQuadlets(c.EnvID()), func(quadlet types.QuadletDetail) bool {
 			return strings.EqualFold(quadlet.Name, identifier) || strings.EqualFold(quadlet.UnitName, identifier)
@@ -60,10 +59,10 @@ func newQuadletsCmd() *cobra.Command {
 		newQuadletInstallCmd(),
 		newQuadletDeleteCmd(),
 	)
-	for _, action := range []struct{ name, verb string }{
-		{name: "start", verb: "Start"},
-		{name: "stop", verb: "Stop"},
-		{name: "restart", verb: "Restart"},
+	for _, action := range []struct{ name, verb, done string }{
+		{name: "start", verb: "Start", done: "started"},
+		{name: "stop", verb: "Stop", done: "stopped"},
+		{name: "restart", verb: "Restart", done: "restarted"},
 	} {
 		actionCmd := &cobra.Command{
 			Use:          action.name + " <name>",
@@ -81,9 +80,9 @@ func newQuadletsCmd() *cobra.Command {
 					Path:           internaltypes.PodmanQuadletAction(c.EnvID(), args[0], action.name),
 					FailureMessage: "failed to " + action.name + " quadlet",
 					Render: func(data types.PodmanUnitStatus) error {
-						output.Success("Quadlet %s: %s completed", args[0], action.name)
+						output.Success("Quadlet %s %s", args[0], action.done)
 						output.KeyValue("Unit", data.Name)
-						output.KeyValue("State", output.TintStatus(data.ActiveState)+" ("+data.SubState+")")
+						output.KeyValue("State", data.ActiveState+" ("+data.SubState+")")
 						return nil
 					},
 				})
@@ -135,8 +134,8 @@ func newQuadletListCmd() *cobra.Command {
 						quadlet.Name,
 						quadlet.UnitName,
 						string(quadlet.Type),
-						output.TintStatus(quadlet.Status),
-						cmp.Or(quadlet.App, "-"),
+						quadlet.Status,
+						quadlet.App,
 					}
 				},
 			})
@@ -174,12 +173,12 @@ func newQuadletGetCmd() *cobra.Command {
 					output.KeyValue("Unit", data.UnitName)
 					output.KeyValue("Type", data.Type)
 					output.KeyValue("Path", data.Path)
-					output.KeyValue("Status", output.TintStatus(data.Status))
-					output.KeyValue("App", cmp.Or(data.App, "-"))
+					output.KeyValue("Status", data.Status)
+					output.KeyValue("App", data.App)
 					output.KeyValue("Template", kit.Ternary(data.Template, "Yes", "No"))
 					if data.UnitStatus != nil {
 						output.KeyValue("Load state", data.UnitStatus.LoadState)
-						output.KeyValue("Active state", output.TintStatus(data.UnitStatus.ActiveState)+" ("+data.UnitStatus.SubState+")")
+						output.KeyValue("Active state", data.UnitStatus.ActiveState+" ("+data.UnitStatus.SubState+")")
 					}
 					if len(data.Containers) == 0 {
 						return nil
@@ -190,7 +189,7 @@ func newQuadletGetCmd() *cobra.Command {
 							container.ID[:min(len(container.ID), 12)],
 							strings.Join(container.Names, ", "),
 							container.Image,
-							output.TintStatus(container.State),
+							container.State,
 						}
 					}
 					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "IMAGE", "STATE"}, rows)
@@ -210,6 +209,7 @@ func newQuadletInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "install <file>",
 		Short:        "Install a quadlet file",
+		Example:      `  arcane-cli podman quadlets install web.container`,
 		Long:         "Install a quadlet file. The file name, including its extension (.container, .pod, .kube, .network, .volume, .image, .build), becomes the quadlet name.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -295,7 +295,7 @@ func newQuadletDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete quadlet %s?", args[0]),
 				Path:           internaltypes.PodmanQuadlet(c.EnvID(), args[0]),
 				FailureMessage: "failed to delete quadlet",
-				SuccessMessage: fmt.Sprintf("Quadlet %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Quadlet %s deleted", args[0]),
 			})
 		},
 	}

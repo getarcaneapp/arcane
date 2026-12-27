@@ -52,6 +52,6 @@ func TestEnvironmentsTunnelRestartPrintsSession(t *testing.T) {
 
 	out, errOut, err := testutil.Execute(t, []string{"--config", testutil.WriteConfig(t, srv.URL), "agents", "tunnel", "restart", "env-1"})
 	require.NoError(t, err, "stdout=%s\nstderr=%s", out, errOut)
-	require.Contains(t, out, "Agent tunnel reconnected")
+	require.Contains(t, out, "Tunnel of agent env-1 reconnected")
 	require.Contains(t, out, "session-new")
 }

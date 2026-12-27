@@ -1,11 +1,13 @@
 package agents
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/spf13/cobra"
+
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -60,7 +62,7 @@ func newListCmd() *cobra.Command {
 						env.Name,
 						env.ApiUrl,
 						env.Status,
-						strconv.FormatBool(env.Enabled),
+						kit.Ternary(env.Enabled, "Yes", "No"),
 					}
 				},
 			})
@@ -92,7 +94,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete agent %s?", args[0]),
 				Path:           clitypes.Environment(args[0]),
 				FailureMessage: "failed to delete agent",
-				SuccessMessage: "Agent deleted successfully",
+				SuccessMessage: fmt.Sprintf("Agent %s deleted", args[0]),
 			})
 		},
 	}
@@ -147,8 +149,13 @@ func newTestCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.EnvironmentTest(args[0]),
 				FailureMessage: "failed to test agent",
-				Render: func(types.EnvironmentTest) error {
-					output.Success("%s", "Agent connection test successful")
+				Render: func(data types.EnvironmentTest) error {
+					message := cmp.Or(kit.FromPtr(data.Message), "Agent "+args[0]+" is "+data.Status)
+					if data.Status != "online" {
+						output.Warning("%s", message)
+						return nil
+					}
+					output.Success("%s", message)
 					return nil
 				},
 			})
@@ -168,7 +175,7 @@ func newTunnelCmd() *cobra.Command {
 func newTunnelRestartCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "restart <id>",
-		Short:        "Restart the agent tunnel for an agent",
+		Short:        "Restart the tunnel to an agent",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -183,10 +190,10 @@ func newTunnelRestartCmd() *cobra.Command {
 				FailureMessage: "failed to restart agent tunnel",
 				Render: func(data types.EnvironmentTunnelRestart) error {
 					if !data.Reconnected {
-						output.Warning("Agent tunnel closed. The agent has not reconnected yet.")
+						output.Warning("Tunnel of agent %s closed. The agent has not reconnected yet.", args[0])
 						return nil
 					}
-					output.Success("Agent tunnel reconnected")
+					output.Success("Tunnel of agent %s reconnected", args[0])
 					output.KeyValue("Session ID", data.SessionID)
 					return nil
 				},
@@ -225,7 +232,7 @@ func newUpdateCmd() *cobra.Command {
 				FailureMessage: "failed to update agent",
 				Body:           req,
 				Render: func(data types.Environment) error {
-					output.Success("Agent updated successfully")
+					output.Success("Agent %s updated", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("API URL", data.ApiUrl)
@@ -247,7 +254,7 @@ func newCreateCmd() *cobra.Command {
 	}
 	command := &cobra.Command{
 		Use:          "create",
-		Short:        "Create agent",
+		Short:        "Create an agent and print how to start it",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -265,7 +272,7 @@ func newCreateCmd() *cobra.Command {
 					"enabled": opts.enabled,
 				},
 				Render: func(data types.Environment) error {
-					output.Success("Agent created successfully")
+					output.Success("Agent %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("API URL", data.ApiUrl)
@@ -275,11 +282,11 @@ func newCreateCmd() *cobra.Command {
 					if snippetsErr != nil {
 						return fmt.Errorf("failed to create deployment snippets: %w", snippetsErr)
 					}
-					output.Warning("Single-use agent enrollment token (shown only once):")
+					output.Warning("Copy the enrollment token now. It works once and will not be shown again.")
 					output.KeyValue("Enrollment Token", snippets.Data.EnrollmentToken)
-					output.Header("Docker Run")
+					output.Header("Start the agent with Docker")
 					_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", snippets.Data.DockerRun)
-					output.Header("Docker Compose")
+					output.Header("Or with Docker Compose")
 					_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", snippets.Data.DockerCompose)
 					return nil
 				},
@@ -316,7 +323,7 @@ func newVersionCmd() *cobra.Command {
 					output.KeyValue("Revision", data.ShortRevision)
 					output.KeyValue("Go Version", data.GoVersion)
 					output.KeyValue("Build Time", data.BuildTime)
-					output.KeyValue("Update Available", strconv.FormatBool(data.UpdateAvailable))
+					output.KeyValue("Update Available", data.UpdateAvailable)
 					return nil
 				},
 			})

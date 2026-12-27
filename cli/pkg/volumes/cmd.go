@@ -1,9 +1,11 @@
 package volumes
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,12 +19,27 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+type (
+	volumeSize struct {
+		types.EnvironmentTag
+
+		Name     string `json:"name"`
+		Size     int64  `json:"size"`
+		RefCount int64  `json:"refCount"`
+	}
+
+	volumeUsage struct {
+		Containers []string `json:"containers"`
+		InUse      bool     `json:"inUse"`
+	}
+)
+
 var volumeRef = cmdutil.ResourceRef[types.Volume, types.Volume]{
 	EnvironmentScoped: true,
 	Singular:          "volume",
 	Plural:            "volumes",
 	IDHint:            "the volume name",
-	ListCmd:           "arcane volumes list",
+	ListCmd:           "arcane-cli volumes list",
 	GetPath:           clitypes.Volume,
 	IdentifierOf:      func(data types.Volume) string { return data.Name },
 	ListPath:          clitypes.Volumes,
@@ -194,7 +211,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete volume %s?", resolved.Name),
 				Path:           cmdutil.AppendQuery(clitypes.Volume(c.EnvID(), resolved.Name), url.Values{"force": []string{strconv.FormatBool(opts.forceFlag)}}),
 				FailureMessage: "failed to delete volume",
-				SuccessMessage: fmt.Sprintf("Volume %s deleted successfully", resolved.Name),
+				SuccessMessage: fmt.Sprintf("Volume %s deleted", resolved.Name),
 			})
 		},
 	}
@@ -205,7 +222,7 @@ func newDeleteCmd() *cobra.Command {
 func newCountsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "counts",
-		Short:        "Get volume usage counts",
+		Short:        "Show how many volumes are in use",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -213,13 +230,16 @@ func newCountsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VolumeUsageCounts]{
 				Method:         http.MethodGet,
 				Path:           clitypes.VolumesCounts(c.EnvID()),
 				FailureMessage: "failed to get volume counts",
-				Render: func(data any) error {
+				Render: func(data types.VolumeUsageCounts) error {
 					output.Header("Volume Usage Counts")
-					return cmdutil.PrintJSON(data)
+					output.KeyValue("Total volumes", data.Total)
+					output.KeyValue("In use", data.Inuse)
+					output.KeyValue("Unused", data.Unused)
+					return nil
 				},
 			})
 		},
@@ -248,11 +268,15 @@ func newPruneCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VolumePruneReport]{
 				Method:         http.MethodPost,
 				Path:           clitypes.VolumesPrune(c.EnvID()),
 				FailureMessage: "failed to prune volumes",
-				Render:         func(any) error { output.Success("%s", "Volumes pruned successfully"); return nil },
+				Render: func(data types.VolumePruneReport) error {
+					output.Success("Pruned %d volumes, reclaimed %s", len(data.VolumesDeleted), output.UnsignedBytes(data.SpaceReclaimed))
+					output.KeyValue("Deleted", data.VolumesDeleted)
+					return nil
+				},
 			})
 		},
 	}
@@ -264,7 +288,7 @@ func newPruneCmd() *cobra.Command {
 func newSizesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "sizes",
-		Short:        "Get volume sizes",
+		Short:        "Show how much space each volume takes",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -272,13 +296,25 @@ func newSizesCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[[]volumeSize]{
 				Method:         http.MethodGet,
 				Path:           clitypes.VolumesSizes(c.EnvID()),
 				FailureMessage: "failed to get volume sizes",
-				Render: func(data any) error {
-					output.Header("Volume Sizes")
-					return cmdutil.PrintJSON(data)
+				Render: func(data []volumeSize) error {
+					slices.SortFunc(data, func(a, b volumeSize) int { return cmp.Or(cmp.Compare(b.Size, a.Size), cmp.Compare(a.Name, b.Name)) })
+					merged := slices.ContainsFunc(data, func(item volumeSize) bool { return item.EnvironmentName != "" })
+					headers := []string{"NAME", "SIZE", "CONTAINERS"}
+					if merged {
+						headers = slices.Concat([]string{"AGENT"}, headers)
+					}
+					rows := make([][]string, len(data))
+					for i, item := range data {
+						rows[i] = []string{item.Name, output.Bytes(item.Size), strconv.FormatInt(item.RefCount, 10)}
+						if merged {
+							rows[i] = slices.Concat([]string{item.EnvironmentName}, rows[i])
+						}
+					}
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "volumes"})
 				},
 			})
 		},
@@ -290,7 +326,7 @@ func newSizesCmd() *cobra.Command {
 func newUsageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "usage <volume-name>",
-		Short:        "Get specific volume usage",
+		Short:        "Show which containers use a volume",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -305,13 +341,18 @@ func newUsageCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[volumeUsage]{
 				Method:         http.MethodGet,
 				Path:           clitypes.VolumeUsage(c.EnvID(), resolved.Name),
 				FailureMessage: "failed to get volume usage",
-				Render: func(data any) error {
+				Render: func(data volumeUsage) error {
 					output.Header("Volume Usage: %s", resolved.Name)
-					return cmdutil.PrintJSON(data)
+					output.KeyValue("In use", data.InUse)
+					for i, id := range data.Containers {
+						data.Containers[i] = id[:min(len(id), 12)]
+					}
+					output.KeyValue("Containers", data.Containers)
+					return nil
 				},
 			})
 		},
@@ -328,6 +369,7 @@ func newCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a volume",
+		Example:      `  arcane-cli volumes create --name app-data --label team=web`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -369,7 +411,7 @@ func newCreateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to create volume",
 				Render: func(data types.Volume) error {
-					output.Success("Volume %s created successfully", data.Name)
+					output.Success("Volume %s created", data.Name)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("Driver", data.Driver)
 					output.KeyValue("Mountpoint", data.Mountpoint)

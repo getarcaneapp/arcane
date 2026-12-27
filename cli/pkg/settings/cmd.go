@@ -5,14 +5,18 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
@@ -82,7 +86,8 @@ func newUpdateCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "update",
-		Short:        "Update settings",
+		Short:        "Update settings from a JSON file",
+		Example:      `  arcane-cli settings update --file settings.json`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -104,7 +109,7 @@ func newUpdateCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
-	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "Settings JSON file")
+	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "JSON file that maps setting keys to values")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
@@ -113,6 +118,7 @@ func newSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "set <key> <value>",
 		Short:        "Set one setting",
+		Example:      `  arcane-cli settings set pollingInterval "0 * * * *"`,
 		SilenceUsage: true,
 		Args:         cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -139,7 +145,7 @@ func runSettingsUpdate(cmd *cobra.Command, update types.SettingsUpdate) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if statusErr, ok := errors.AsType[*cmdutil.HTTPStatusError](cmdutil.EnsureSuccessStatus(resp)); ok {
+	if statusErr, ok := errors.AsType[*client.StatusError](cmdutil.EnsureSuccessStatus(resp)); ok {
 		var problem struct {
 			Detail string `json:"detail"`
 		}
@@ -156,14 +162,14 @@ func runSettingsUpdate(cmd *cobra.Command, update types.SettingsUpdate) error {
 	if cmdutil.JSONOutputEnabled(cmd) {
 		return cmdutil.PrintJSON(snapshot)
 	}
-	output.Success("Settings updated successfully")
+	output.Success("Updated %s", strings.Join(slices.Sorted(maps.Keys(update)), ", "))
 	return nil
 }
 
 func newPublicCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "public",
-		Short:        "List public settings",
+		Short:        "List settings that need no sign-in to read",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -200,7 +206,7 @@ func runSettingsList(cmd *cobra.Command, cfg settingsListConfig) error {
 	headers := []string{"KEY", "TYPE", "VALUE", "SOURCE", "LOCKED"}
 	rows := make([][]string, len(result.Settings))
 	for i, s := range result.Settings {
-		rows[i] = []string{s.Key, s.Type, s.Value, s.Source, kit.Ternary(s.Locked, cmp.Or(s.LockReason, "yes"), "no")}
+		rows[i] = []string{s.Key, s.Type, s.Value, s.Source, kit.Ternary(s.Locked, cmp.Or(s.LockReason, "Yes"), "No")}
 	}
 
 	return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: cfg.totalLabel})

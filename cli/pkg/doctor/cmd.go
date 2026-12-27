@@ -32,7 +32,7 @@ func Command() *cobra.Command {
 	return &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
 		Use:          "doctor",
-		Short:        "Run CLI diagnostics",
+		Short:        "Check the CLI configuration and server connection",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,13 +57,13 @@ func Command() *cobra.Command {
 				{
 					Name:    "server_url",
 					Status:  kit.Ternary(serverConfigured, "ok", "fail"),
-					Details: kit.Ternary(serverConfigured, cfg.ServerURL, "server_url is not configured (run `arcane config set server-url <url>`)"),
+					Details: kit.Ternary(serverConfigured, cfg.ServerURL, "server_url is not configured (run `arcane-cli config set server-url <url>`)"),
 				},
 				{Name: "agent", Status: "ok", Details: kit.Ternary(app.AllEnvironments(), "all", app.EnvID())},
 				{
 					Name:    "auth",
 					Status:  kit.Ternary(hasAuth, "ok", "fail"),
-					Details: kit.Ternary(hasAuth, "credentials configured", "authentication is not configured (run `arcane config set api-key ...` or `arcane auth login`)"),
+					Details: kit.Ternary(hasAuth, "credentials configured", "authentication is not configured (run `arcane-cli config set api-key ...` or `arcane-cli auth login`)"),
 				},
 			}
 
@@ -94,17 +94,24 @@ func Command() *cobra.Command {
 				}
 			} else {
 				output.Header("Arcane CLI Diagnostics")
+				labels := map[string]string{
+					"config_path":    "Config file",
+					"server_url":     "Server URL",
+					"agent":          "Agent",
+					"auth":           "Credentials",
+					"api_connection": "Server connection",
+				}
 				rows := make([][]string, len(rep.Checks))
 				for i, item := range rep.Checks {
-					rows[i] = []string{item.Name, item.Status, item.Details}
+					rows[i] = []string{labels[item.Name], item.Status, item.Details}
 				}
 				if tableErr := output.Table([]string{"CHECK", "STATUS", "DETAILS"}, rows); tableErr != nil {
 					return tableErr
 				}
 				if rep.Healthy {
-					output.Success("Doctor checks passed")
+					output.Success("Everything looks good")
 				} else {
-					output.Warning("Doctor found issues")
+					output.Warning("Some checks failed")
 				}
 			}
 

@@ -109,7 +109,7 @@ func TestRunScopedMerged(t *testing.T) {
 				require.NoError(t, runErr)
 			} else {
 				require.ErrorContains(t, runErr, tt.wantErr)
-				require.Contains(t, stderr.String(), tt.wantErr)
+				require.NotContains(t, stderr.String(), tt.wantErr)
 			}
 			require.Equal(t, []string{tt.scope}, requests)
 			for _, want := range tt.wantOut {

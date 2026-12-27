@@ -31,7 +31,7 @@ import (
 var buildRef = cmdutil.ResourceRef[types.ImageBuildRecord, types.ImageBuildRecord]{
 	EnvironmentScoped: true,
 	Singular:          "build", Plural: "builds",
-	IDHint: "the identifier", ListCmd: "arcane-cli images builds",
+	IDHint: "the build ID", ListCmd: "arcane-cli images builds",
 	GetPath: clitypes.ImageBuild, ListPath: clitypes.ImageBuilds,
 	Matches: func(item types.ImageBuildRecord, lower, original string) bool {
 		return strings.EqualFold(item.ID, original)
@@ -67,10 +67,10 @@ func newSearchCmd() *cobra.Command {
 					headers := []string{"NAME", "DESCRIPTION", "STARS", "OFFICIAL"}
 					var rows [][]string
 					for _, item := range data {
-						rows = append(rows, []string{item.Name, truncateCell(item.Description, 60), strconv.Itoa(item.StarCount), kit.Ternary(item.Official, "Yes", "")})
+						rows = append(rows, []string{item.Name, truncateCell(item.Description, 60), strconv.Itoa(item.StarCount), kit.Ternary(item.Official, "Yes", "No")})
 					}
 
-					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "results", Total: int64(len(data)), Paginated: true})
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "images"})
 				},
 			})
 		},
@@ -109,12 +109,12 @@ func newHistoryCmd() *cobra.Command {
 					for _, item := range data {
 						created := ""
 						if item.Created > 0 {
-							created = time.Unix(item.Created, 0).Format(time.RFC3339)
+							created = output.Time(time.Unix(item.Created, 0))
 						}
 						rows = append(rows, []string{created, truncateCell(item.CreatedBy, 60), output.Bytes(item.Size), truncateCell(item.Comment, 30)})
 					}
 
-					return cmdutil.PrintTable(cmd, headers, rows)
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "layers"})
 				},
 			})
 		},
@@ -125,6 +125,7 @@ func newTagCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "tag <image-id|name> <new-ref>",
 		Short:        "Add a repository tag to an image",
+		Example:      `  arcane-cli images tag nginx:alpine registry.example.com/nginx:prod`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -156,9 +157,8 @@ func newTagCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
 				Method: http.MethodPost, Path: path, Body: types.ImageTagRequest{Repository: repository, Tag: tag}, FailureMessage: "failed to tag image",
-				Render: func(data types.MessageResponse) error {
-					output.Success("%s", data.Message)
-
+				Render: func(types.MessageResponse) error {
+					output.Success("Tagged %s as %s", args[0], args[1])
 					return nil
 				},
 			})
@@ -170,6 +170,7 @@ func newExportCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "export <image-id|name> [output-file]",
 		Short:        "Download an image as a tar archive",
+		Example:      `  arcane-cli images export nginx:alpine nginx.tar`,
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -304,9 +305,7 @@ func newAttestationsCmd() *cobra.Command {
 					output.Header("Image Attestations")
 					output.KeyValue("Image", data.ImageRef)
 					output.KeyValue("Subject Digest", data.SubjectDigest)
-					if data.Platform != "" {
-						output.KeyValue("Platform", data.Platform)
-					}
+					output.KeyValue("Platform", data.Platform)
 
 					if len(data.Attestations) == 0 {
 						output.Info("No attestations found")
@@ -318,7 +317,6 @@ func newAttestationsCmd() *cobra.Command {
 					for _, att := range data.Attestations {
 						rows = append(rows, []string{att.PredicateType, att.Platform, truncateCell(att.Digest, 19), output.Bytes(att.Size)})
 					}
-					_, _ = fmt.Fprintln(output.Stdout())
 					if tableErr := cmdutil.PrintTable(cmd, headers, rows); tableErr != nil {
 						return tableErr
 					}
@@ -351,9 +349,11 @@ func newBuildCmd() *cobra.Command {
 		load       bool
 	}
 	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
-		Use:          "build <context-dir|git-url>",
-		Short:        "Build an image with BuildKit on the server",
+		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeDestination},
+		Use:         "build <context-dir|git-url>",
+		Short:       "Build an image with BuildKit on the server",
+		Example: `  arcane-cli images build https://github.com/myorg/app.git --tag myorg/app:latest
+  arcane-cli images build /srv/projects/app --file Dockerfile.prod --tag app:prod --build-arg VERSION=1.2`,
 		Long:         "Build a Docker image using BuildKit with streaming progress output.\n\nThe context argument is a build context directory on the Arcane server or a Git URL.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -477,8 +477,8 @@ func newBuildsCmd() *cobra.Command {
 					return []string{
 						record.ID,
 						label,
-						output.TintStatus(record.Status),
-						record.CreatedAt.Format(time.RFC3339),
+						record.Status,
+						output.Time(record.CreatedAt),
 						duration,
 					}
 				},
@@ -518,38 +518,26 @@ func newBuildsGetCmd() *cobra.Command {
 
 					output.Header("Build Details")
 					output.KeyValue("ID", record.ID)
-					output.KeyValue("Status", output.TintStatus(record.Status))
-					if record.Provider != "" {
-						output.KeyValue("Provider", record.Provider)
-					}
+					output.KeyValue("Status", record.Status)
+					output.KeyValue("Provider", record.Provider)
 					output.KeyValue("Context", record.ContextDir)
-					if record.Dockerfile != "" {
-						output.KeyValue("Dockerfile", record.Dockerfile)
-					}
+					output.KeyValue("Dockerfile", record.Dockerfile)
 					if len(record.Tags) > 0 {
 						output.KeyValue("Tags", strings.Join(record.Tags, ", "))
 					}
 					if len(record.Platforms) > 0 {
 						output.KeyValue("Platforms", strings.Join(record.Platforms, ", "))
 					}
-					if kit.FromPtr(record.Username) != "" {
-						output.KeyValue("User", *record.Username)
-					}
-					output.KeyValue("Started", record.CreatedAt.Format(time.RFC3339))
-					if record.CompletedAt != nil {
-						output.KeyValue("Completed", record.CompletedAt.Format(time.RFC3339))
-					}
+					output.KeyValue("User", kit.FromPtr(record.Username))
+					output.KeyValue("Started", record.CreatedAt)
+					output.KeyValue("Completed", record.CompletedAt)
 					duration := ""
 					if record.DurationMs != nil {
 						duration = (time.Duration(*record.DurationMs) * time.Millisecond).Round(time.Second).String()
 					}
 					output.KeyValue("Duration", duration)
-					if kit.FromPtr(record.Digest) != "" {
-						output.KeyValue("Digest", *record.Digest)
-					}
-					if kit.FromPtr(record.ErrorMessage) != "" {
-						output.KeyValue("Error", *record.ErrorMessage)
-					}
+					output.KeyValue("Digest", kit.FromPtr(record.Digest))
+					output.KeyValue("Error", kit.FromPtr(record.ErrorMessage))
 
 					if kit.FromPtr(record.Output) != "" {
 						output.Header("Output")

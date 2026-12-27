@@ -107,7 +107,7 @@ func newPodCreateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to create pod",
 				Render: func(data types.PodCreateResponse) error {
-					output.Success("Pod %s created successfully", opts.name)
+					output.Success("Pod %s created", opts.name)
 					output.KeyValue("ID", data.ID)
 					return nil
 				},

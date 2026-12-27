@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"time"
@@ -46,7 +47,7 @@ func newAPIKeysListCmd() *cobra.Command {
 				FailureMessage: "failed to list API keys",
 				Render: func(data []types.ApiKey) error {
 					if len(data) == 0 {
-						output.Info("No API keys found")
+						output.Info("You have no personal API keys. Create one with `arcane-cli auth api-keys create <name>`")
 						return nil
 					}
 
@@ -58,9 +59,9 @@ func newAPIKeysListCmd() *cobra.Command {
 							key.Name,
 							key.Kind,
 							key.KeyPrefix,
-							kit.Ternary(key.ExpiresAt != nil, kit.FromPtr(key.ExpiresAt).Format("2006-01-02 15:04"), "never"),
-							kit.Ternary(key.LastUsedAt != nil, kit.FromPtr(key.LastUsedAt).Format("2006-01-02 15:04"), "never"),
-							key.CreatedAt.Format("2006-01-02 15:04"),
+							cmp.Or(output.Time(kit.FromPtr(key.ExpiresAt)), "Never"),
+							cmp.Or(output.Time(kit.FromPtr(key.LastUsedAt)), "Never"),
+							output.Time(key.CreatedAt),
 						}
 					}
 					return output.Table(headers, rows)
@@ -105,10 +106,10 @@ func newAPIKeysCreateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to create API key",
 				Render: func(data types.ApiKeyCreatedDto) error {
-					output.Success("API key created")
+					output.Success("API key %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
-					output.Warning("The key secret is shown only once — store it now:")
+					output.Warning("Copy the key now. It will not be shown again.")
 					output.KeyValue("Key", data.Key)
 					return nil
 				},
@@ -116,7 +117,7 @@ func newAPIKeysCreateCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.description, "description", "", "Description of the API key")
-	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
+	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	return cmd
 }
 
@@ -141,7 +142,7 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
 				Path:           clitypes.AuthMeApiKey(args[0]),
 				FailureMessage: "failed to delete API key",
-				SuccessMessage: "API key deleted",
+				SuccessMessage: fmt.Sprintf("API key %s deleted", args[0]),
 			})
 		},
 	}

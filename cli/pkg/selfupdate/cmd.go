@@ -170,13 +170,11 @@ func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel st
 
 	output.Header("Arcane CLI Update")
 	output.KeyValue("Channel", plan.Channel)
-	output.KeyValue("Version", plan.Version)
-	output.KeyValue("Current SHA", plan.CurrentSHA)
-	if plan.ExpectedSHA != "" {
-		output.KeyValue("Latest SHA", plan.ExpectedSHA)
-	}
-	output.KeyValue("Artifact SHA", plan.ArtifactSHA)
-	output.KeyValue("Signature", "verified")
+	output.KeyValue("Current version", config.Version)
+	output.KeyValue("Latest version", plan.Version)
+	output.KeyValue("Signature", "Verified")
+	opts.verboseCLIUpdate("current SHA-256: %s", plan.CurrentSHA)
+	opts.verboseCLIUpdate("artifact SHA-256: %s", plan.ArtifactSHA)
 
 	if !plan.UpdateNeeded {
 		output.Success("arcane-cli is already up to date")
@@ -184,14 +182,14 @@ func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel st
 	}
 
 	if opts.dryRun {
-		output.Info("Update available: %s", plan.ArtifactURL)
+		output.Info("Update available. Run `arcane-cli self-update` to install it")
 		return nil
 	}
 
 	if installCLIUpdateErr := opts.installCLIUpdate(ctx, plan, jsonMode); installCLIUpdateErr != nil {
 		return installCLIUpdateErr
 	}
-	output.Success("arcane-cli updated successfully")
+	output.Success("arcane-cli updated to %s", plan.Version)
 	return nil
 }
 

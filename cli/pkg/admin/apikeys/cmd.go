@@ -1,6 +1,7 @@
 package apikeys
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,16 +60,13 @@ func newListCmd() *cobra.Command {
 				Params:   cmdutil.ListParams{Resource: "apikeys", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
 				Headers:  []string{"ID", "NAME", "DESCRIPTION", "PERMISSIONS", "CREATED", "LAST USED"},
 				Row: func(key types.ApiKey) []string {
-					lastUsed := "Never"
-					if key.LastUsedAt != nil {
-						lastUsed = key.LastUsedAt.Format("2006-01-02 15:04")
-					}
+					lastUsed := cmp.Or(output.Time(kit.FromPtr(key.LastUsedAt)), "Never")
 					return []string{
 						key.ID,
 						key.Name,
 						kit.FromPtr(key.Description),
 						strconv.Itoa(len(key.Permissions)),
-						key.CreatedAt.Format("2006-01-02 15:04"),
+						output.Time(key.CreatedAt),
 						lastUsed,
 					}
 				},
@@ -90,6 +88,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create <name>",
 		Short:        "Create a new API key",
+		Example:      `  arcane-cli admin api-keys create ci --permission projects:deploy --expires-at 2027-01-31T00:00:00Z`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -125,20 +124,19 @@ func newCreateCmd() *cobra.Command {
 					ExpiresAt:   expiresAt,
 				},
 				Render: func(data types.ApiKeyCreatedDto) error {
-					output.Success("API key created successfully")
-					output.Header("API Key Details")
+					output.Success("API key %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("Key", data.Key)
-					output.KeyValue("Created", data.CreatedAt.Format("2006-01-02 15:04"))
-					output.Warning("Store the token securely - it will not be shown again!")
+					output.KeyValue("Created", data.CreatedAt)
+					output.Warning("Copy the key now. It will not be shown again.")
 					return nil
 				},
 			})
 		},
 	}
 	command.Flags().StringVarP(&opts.description, "description", "d", "", "Description for the API key")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
+	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
 		"Permission to grant as `permission[@envId]`, e.g. projects:deploy@<envId> (repeatable, required). "+
 			"Omit @envId for a global grant. The legacy resource:action:envId form still works. Cannot exceed your own permissions.")
@@ -166,7 +164,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
 				Path:           clitypes.ApiKey(args[0]),
 				FailureMessage: "failed to delete API key",
-				SuccessMessage: "API key deleted successfully",
+				SuccessMessage: fmt.Sprintf("API key %s deleted", args[0]),
 			})
 		},
 	}
@@ -194,32 +192,16 @@ func newGetCmd() *cobra.Command {
 					output.Header("API Key Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
-					if data.Description != nil {
-						output.KeyValue("Description", *data.Description)
-					}
+					output.KeyValue("Description", kit.FromPtr(data.Description))
 					output.KeyValue("Key Prefix", data.KeyPrefix)
-					output.KeyValue("Created", data.CreatedAt.Format("2006-01-02 15:04"))
-					if data.LastUsedAt != nil {
-						output.KeyValue("Last Used", data.LastUsedAt.Format("2006-01-02 15:04"))
+					output.KeyValue("Created", data.CreatedAt)
+					output.KeyValue("Last Used", data.LastUsedAt)
+					output.KeyValue("Expires", data.ExpiresAt)
+					rows := make([][]string, len(data.Permissions))
+					for i, g := range data.Permissions {
+						rows[i] = []string{g.Permission, cmp.Or(kit.FromPtr(g.EnvironmentID), "global")}
 					}
-					if data.ExpiresAt != nil {
-						output.KeyValue("Expires", data.ExpiresAt.Format("2006-01-02 15:04"))
-					}
-					output.KeyValue("Permissions", strconv.Itoa(len(data.Permissions)))
-					if len(data.Permissions) > 0 {
-						rows := make([][]string, len(data.Permissions))
-						for i, g := range data.Permissions {
-							scope := "global"
-							if g.EnvironmentID != nil {
-								scope = *g.EnvironmentID
-							}
-							rows[i] = []string{g.Permission, scope}
-						}
-						if tableErr := output.Table([]string{"PERMISSION", "SCOPE"}, rows); tableErr != nil {
-							return tableErr
-						}
-					}
-					return nil
+					return cmdutil.PrintTable(cmd, []string{"PERMISSION", "AGENT"}, rows, cmdutil.TableSummary{Resource: "permissions"})
 				},
 			})
 		},
@@ -248,7 +230,7 @@ func newUpdateCmd() *cobra.Command {
 			if opts.expiresAt != "" {
 				parsedTime, parseErr := time.Parse(time.RFC3339, opts.expiresAt)
 				if parseErr != nil {
-					return fmt.Errorf("invalid expires-at format (use RFC3339): %w", parseErr)
+					return fmt.Errorf("invalid --expires-at format (use RFC3339): %w", parseErr)
 				}
 				expiresAt = &parsedTime
 			}
@@ -278,8 +260,8 @@ func newUpdateCmd() *cobra.Command {
 				Path:           clitypes.ApiKey(args[0]),
 				FailureMessage: "failed to update API key",
 				Body:           body,
-				Render: func(types.ApiKey) error {
-					output.Success("API key updated successfully")
+				Render: func(data types.ApiKey) error {
+					output.Success("API key %s updated", data.Name)
 					return nil
 				},
 			})
@@ -287,7 +269,7 @@ func newUpdateCmd() *cobra.Command {
 	}
 	command.Flags().StringVar(&opts.name, "name", "", "API key name")
 	command.Flags().StringVarP(&opts.description, "description", "d", "", "API key description")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
+	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
 		"Replace the key's permission grants. Use `permission[@envId]`, e.g. projects:jobs:run@<envId> (repeatable). "+
 			"The legacy resource:action:envId form still works. Pass --permission \"\" once to clear all grants.")

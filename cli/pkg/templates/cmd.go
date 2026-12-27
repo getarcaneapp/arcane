@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -39,10 +40,11 @@ var templateRef = cmdutil.ResourceRef[types.Template, types.Template]{
 	Singular:         "template",
 	Plural:           "templates",
 	IDHint:           "the template ID",
-	ListCmd:          "arcane templates list",
+	ListCmd:          "arcane-cli templates list",
 	GetPath:          func(_, identifier string) string { return clitypes.Template(identifier) },
 	SearchCandidates: searchTemplateCandidates,
 	SelectCandidate:  selectTemplateCandidate,
+	Label:            func(match types.Template) string { return match.Name + " (" + match.ID + ")" },
 	Promote:          func(match types.Template) *types.Template { return &match },
 }
 
@@ -84,7 +86,7 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 
-			headers := []string{"NAME", "CUSTOM", "REMOTE", "DESCRIPTION"}
+			headers := []string{"ID", "NAME", "CUSTOM", "REMOTE", "DESCRIPTION"}
 
 			if opts.templateListAll {
 				return cmdutil.Run(cmd, c, cmdutil.Spec[[]types.Template]{
@@ -95,17 +97,14 @@ func newListCmd() *cobra.Command {
 						rows := make([][]string, len(data))
 						for i, tpl := range data {
 							rows[i] = []string{
+								tpl.ID,
 								tpl.Name,
-								kit.Ternary(tpl.IsCustom, "yes", "no"),
-								kit.Ternary(tpl.IsRemote, "yes", "no"),
+								kit.Ternary(tpl.IsCustom, "Yes", "No"),
+								kit.Ternary(tpl.IsRemote, "Yes", "No"),
 								tpl.Description,
 							}
 						}
-						if tableErr := output.Table(headers, rows); tableErr != nil {
-							return tableErr
-						}
-						output.Showing(len(data), int64(len(data)), "templates")
-						return nil
+						return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "templates"})
 					},
 				})
 			}
@@ -117,9 +116,10 @@ func newListCmd() *cobra.Command {
 				Headers:  headers,
 				Row: func(tpl types.Template) []string {
 					return []string{
+						tpl.ID,
 						tpl.Name,
-						kit.Ternary(tpl.IsCustom, "yes", "no"),
-						kit.Ternary(tpl.IsRemote, "yes", "no"),
+						kit.Ternary(tpl.IsCustom, "Yes", "No"),
+						kit.Ternary(tpl.IsRemote, "Yes", "No"),
 						tpl.Description,
 					}
 				},
@@ -141,7 +141,7 @@ func newListCmd() *cobra.Command {
 func newDefaultCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "default",
-		Short:        "Get default templates",
+		Short:        "Show the files new projects start from",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -155,9 +155,10 @@ func newDefaultCmd() *cobra.Command {
 				Path:           clitypes.TemplatesDefault(),
 				FailureMessage: "failed to get default templates",
 				Render: func(data types.DefaultTemplatesResponse) error {
-					output.Header("Default Templates")
-					output.KeyValue("Compose Template", fmt.Sprintf("%d bytes", len(data.ComposeTemplate)))
-					output.KeyValue("Env Template", fmt.Sprintf("%d bytes", len(data.EnvTemplate)))
+					output.Header("Default Compose file")
+					_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", strings.TrimRight(data.ComposeTemplate, "\n"))
+					output.Header("Default environment file")
+					_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", strings.TrimRight(data.EnvTemplate, "\n"))
 					return nil
 				},
 			})
@@ -170,7 +171,7 @@ func newDefaultCmd() *cobra.Command {
 func newContentCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "content <template-id>",
-		Short:        "Get template content",
+		Short:        "Print a template's Compose and environment files",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -189,11 +190,11 @@ func newContentCmd() *cobra.Command {
 					output.KeyValue("Description", data.Template.Description)
 					output.KeyValue("Services", strconv.Itoa(len(data.Services)))
 					output.KeyValue("Env Variables", strconv.Itoa(len(data.EnvVariables)))
-					_, _ = fmt.Fprintln(output.Stdout(), "\n--- Compose Content ---")
-					_, _ = fmt.Fprintln(output.Stdout(), data.Content)
+					output.Header("Compose file")
+					_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", strings.TrimRight(data.Content, "\n"))
 					if data.EnvContent != "" {
-						_, _ = fmt.Fprintln(output.Stdout(), "\n--- Environment Content ---")
-						_, _ = fmt.Fprintln(output.Stdout(), data.EnvContent)
+						output.Header("Environment file")
+						_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", strings.TrimRight(data.EnvContent, "\n"))
 					}
 					return nil
 				},
@@ -223,20 +224,15 @@ func newRegistriesCmd() *cobra.Command {
 					headers := []string{"ID", "NAME", "URL", "ENABLED"}
 					rows := make([][]string, len(data))
 					for i, reg := range data {
-						enabled := kit.Ternary(reg.Enabled, "yes", "no")
 						rows[i] = []string{
 							reg.ID,
 							reg.Name,
 							reg.URL,
-							enabled,
+							kit.Ternary(reg.Enabled, "Yes", "No"),
 						}
 					}
 
-					if tableErr := output.Table(headers, rows); tableErr != nil {
-						return tableErr
-					}
-					_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d registries\n", len(data))
-					return nil
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "template registries"})
 				},
 			})
 		},
@@ -269,7 +265,7 @@ func newDeleteCmd() *cobra.Command {
 				Path:           clitypes.Template(args[0]),
 				Body:           nil,
 				FailureMessage: "failed to delete " + label,
-				SuccessMessage: fmt.Sprintf("Deleted %s successfully", label),
+				SuccessMessage: "Deleted " + label,
 			})
 		},
 	}
@@ -300,7 +296,7 @@ func newDeleteRegistryCmd() *cobra.Command {
 				Path:           clitypes.TemplateRegistry(args[0]),
 				Body:           nil,
 				FailureMessage: "failed to delete " + label,
-				SuccessMessage: fmt.Sprintf("Deleted %s successfully", label),
+				SuccessMessage: "Deleted " + label,
 			})
 		},
 	}
@@ -335,10 +331,8 @@ func newGetCmd() *cobra.Command {
 			output.KeyValue("ID", tpl.ID)
 			output.KeyValue("Name", tpl.Name)
 			output.KeyValue("Description", tpl.Description)
-			custom := kit.Ternary(tpl.IsCustom, "yes", "no")
-			remote := kit.Ternary(tpl.IsRemote, "yes", "no")
-			output.KeyValue("Custom", custom)
-			output.KeyValue("Remote", remote)
+			output.KeyValue("Custom", tpl.IsCustom)
+			output.KeyValue("Remote", tpl.IsRemote)
 			return nil
 		},
 	}
@@ -576,6 +570,7 @@ func newCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a new template",
+		Example:      `  arcane-cli templates create --name nginx --file compose.yaml --env-file .env`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -621,7 +616,7 @@ func newCreateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to create template",
 				Render: func(data types.Template) error {
-					output.Success("Template created successfully")
+					output.Success("Template %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					return nil
@@ -692,7 +687,7 @@ func newUpdateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to update template",
 				Render: func(data types.Template) error {
-					output.Success("Template updated successfully")
+					output.Success("Template %s updated", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					return nil
@@ -712,7 +707,7 @@ func newDownloadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "download <template-id>",
 		Short:        "Download template compose file",
-		Example:      "  arcane templates download <template-id> --output-file compose.yaml\n  arcane templates download <template-id> -o compose.yaml",
+		Example:      "  arcane-cli templates download <template-id> --output-file compose.yaml\n  arcane-cli templates download <template-id> -o compose.yaml",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -762,7 +757,7 @@ func newDownloadCmd() *cobra.Command {
 						Bytes int    `json:"bytes"`
 					}{Path: opts.outputFile, Bytes: len(data.Content)})
 				}
-				output.Success("Template downloaded to %s", opts.outputFile)
+				output.Success("Saved %s", opts.outputFile)
 				return nil
 			}
 			_, writeErr := fmt.Fprint(output.Stdout(), data.Content)
@@ -780,7 +775,7 @@ func newDefaultsSaveCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "save",
-		Short:        "Save default templates",
+		Short:        "Save the files new projects start from",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -822,7 +817,7 @@ func newDefaultsSaveCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to save default templates",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", "Default templates saved successfully")
+					output.Success("Default templates saved")
 					return nil
 				},
 			})
@@ -875,8 +870,7 @@ func newRegistriesUpdateCmd() *cobra.Command {
 				Body:           req,
 				FailureMessage: "failed to update registry",
 				Render: func(types.MessageResponse) error {
-					output.Success("Template registry updated successfully")
-					output.KeyValue("ID", args[0])
+					output.Success("Template registry %s updated", args[0])
 					return nil
 				},
 			})
@@ -895,7 +889,7 @@ func newFetchCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "fetch",
-		Short:        "Fetch remote template registries",
+		Short:        "List the templates a registry URL offers",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -910,13 +904,20 @@ func newFetchCmd() *cobra.Command {
 				Path:           path,
 				FailureMessage: "failed to fetch templates",
 				Render: func(data types.TemplateRemoteRegistry) error {
-					output.Success("Remote templates fetched successfully")
-					return nil
+					output.Header("%s", cmp.Or(data.Name, "Template registry"))
+					output.KeyValue("Description", data.Description)
+					output.KeyValue("Author", data.Author)
+					output.KeyValue("Version", data.Version)
+					rows := make([][]string, len(data.Templates))
+					for i, tpl := range data.Templates {
+						rows[i] = []string{tpl.ID, tpl.Name, tpl.Version, tpl.Description}
+					}
+					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "VERSION", "DESCRIPTION"}, rows, cmdutil.TableSummary{Resource: "templates"})
 				},
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.url, "url", "", "Registry URL to fetch templates from (required)")
+	cmd.Flags().StringVar(&opts.url, "url", "", "Registry URL to read templates from (required)")
 	_ = cmd.MarkFlagRequired("url")
 	return cmd
 }

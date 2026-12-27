@@ -21,7 +21,7 @@ func Command() *cobra.Command {
 		Use:     "users",
 		Aliases: []string{"user", "usr"},
 		Short:   "Manage users",
-		Long:    "Manage users. Role assignments are managed separately via `arcane admin roles assign` — the legacy `--role` flag has been removed alongside the binary admin/user model.",
+		Long:    "Manage users. Assign roles with `arcane-cli admin roles assign`.",
 	}
 	command.AddCommand(newListCmd())
 	command.AddCommand(newCreateCmd())
@@ -53,7 +53,7 @@ func newListCmd() *cobra.Command {
 				Resource: "users",
 				Endpoint: clitypes.Users(),
 				Params:   cmdutil.ListParams{Resource: "users", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
-				Headers:  []string{"ID", "USERNAME", "DISPLAY NAME", "EMAIL", "ROLE ASSIGNMENTS"},
+				Headers:  []string{"ID", "USERNAME", "DISPLAY NAME", "EMAIL", "ROLES"},
 				Row: func(usr types.User) []string {
 					return []string{
 						usr.ID,
@@ -80,9 +80,10 @@ func newCreateCmd() *cobra.Command {
 		email       string
 	}
 	command := &cobra.Command{
-		Use:   "create",
-		Short: "Create a new user",
-		Long:  "Create a new user. The user is created without any role assignments — grant them via `arcane admin roles assign <userId>` after creation.",
+		Use:     "create",
+		Short:   "Create a new user",
+		Example: `  arcane-cli admin users create --username alex --email alex@example.com`,
+		Long:    "Create a new user. A new user has no roles. Assign them with `arcane-cli admin roles assign <user-id>`.",
 
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
@@ -105,14 +106,15 @@ func newCreateCmd() *cobra.Command {
 				Body: types.User{
 					Username:    opts.username,
 					Password:    opts.password,
+					TimeFormat:  types.TimeFormatAuto,
 					DisplayName: kit.Ternary(cmd.Flags().Changed("display-name"), &opts.displayName, nil),
 					Email:       kit.Ternary(cmd.Flags().Changed("email"), &opts.email, nil),
 				},
 				Render: func(data types.User) error {
-					output.Success("User %s created successfully", data.Username)
+					output.Success("User %s created", data.Username)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Username", data.Username)
-					output.Info("No roles assigned. Use `arcane admin roles assign %s --role <roleId>` to grant access.", data.ID)
+					output.Info("This user has no roles yet. Assign one with `arcane-cli admin roles assign %s --role <role-id>`", data.ID)
 					return nil
 				},
 			})
@@ -146,29 +148,16 @@ func newGetCmd() *cobra.Command {
 					output.Header("User Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Username", data.Username)
-					if data.DisplayName != nil {
-						output.KeyValue("Display Name", *data.DisplayName)
-					}
-					if data.Email != nil {
-						output.KeyValue("Email", *data.Email)
-					}
+					output.KeyValue("Display Name", kit.FromPtr(data.DisplayName))
+					output.KeyValue("Email", kit.FromPtr(data.Email))
+					output.KeyValue("Disabled", data.Disabled)
 					output.KeyValue("Created", data.CreatedAt)
-
-					output.KeyValue("Role Assignments", roleAssignmentSummary(data.RoleAssignments))
-					if len(data.RoleAssignments) > 0 {
-						rows := make([][]string, len(data.RoleAssignments))
-						for i, a := range data.RoleAssignments {
-							env := "global"
-							if a.EnvironmentID != nil {
-								env = *a.EnvironmentID
-							}
-							rows[i] = []string{a.RoleID, env, a.Source}
-						}
-						if tableErr := output.Table([]string{"ROLE", "SCOPE", "SOURCE"}, rows); tableErr != nil {
-							return tableErr
-						}
+					output.KeyValue("Last Login", cmp.Or(kit.FromPtr(data.LastLogin), "Never"))
+					rows := make([][]string, len(data.RoleAssignments))
+					for i, a := range data.RoleAssignments {
+						rows[i] = []string{a.RoleID, a.RoleName, cmp.Or(kit.FromPtr(a.EnvironmentID), "global"), a.Source}
 					}
-					return nil
+					return cmdutil.PrintTable(cmd, []string{"ROLE ID", "ROLE", "AGENT", "SOURCE"}, rows, cmdutil.TableSummary{Resource: "role assignments"})
 				},
 			})
 		},
@@ -212,8 +201,8 @@ func newUpdateCmd() *cobra.Command {
 				Path:           clitypes.User(args[0]),
 				FailureMessage: "failed to update user",
 				Body:           body,
-				Render: func(types.User) error {
-					output.Success("User updated successfully")
+				Render: func(data types.User) error {
+					output.Success("User %s updated", data.Username)
 					return nil
 				},
 			})
@@ -245,7 +234,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete user %s?", args[0]),
 				Path:           clitypes.User(args[0]),
 				FailureMessage: "failed to delete user",
-				SuccessMessage: "User deleted successfully",
+				SuccessMessage: fmt.Sprintf("User %s deleted", args[0]),
 			})
 		},
 	}
@@ -261,11 +250,12 @@ func roleAssignmentSummary(assignments []types.RoleAssignmentSummary) string {
 	buckets := map[string]*bucket{}
 	var order []string
 	for _, a := range assignments {
-		b, ok := buckets[a.RoleID]
+		role := cmp.Or(a.RoleName, a.RoleID)
+		b, ok := buckets[role]
 		if !ok {
 			b = &bucket{}
-			buckets[a.RoleID] = b
-			order = append(order, a.RoleID)
+			buckets[role] = b
+			order = append(order, role)
 		}
 		if a.EnvironmentID == nil {
 			b.hasGlobal = true
@@ -280,12 +270,12 @@ func roleAssignmentSummary(assignments []types.RoleAssignmentSummary) string {
 		case b.hasGlobal && b.envScoped == 0:
 			parts = append(parts, roleID+" (global)")
 		case b.hasGlobal && b.envScoped > 0:
-			parts = append(parts, fmt.Sprintf("%s (global +%d envs)", roleID, b.envScoped))
+			parts = append(parts, fmt.Sprintf("%s (global +%d agents)", roleID, b.envScoped))
 		case b.envScoped == 1:
-			parts = append(parts, roleID+" on 1 env")
+			parts = append(parts, roleID+" on 1 agent")
 		default:
-			parts = append(parts, fmt.Sprintf("%s on %d envs", roleID, b.envScoped))
+			parts = append(parts, fmt.Sprintf("%s on %d agents", roleID, b.envScoped))
 		}
 	}
-	return cmp.Or(strings.Join(parts, ", "), "—")
+	return strings.Join(parts, ", ")
 }

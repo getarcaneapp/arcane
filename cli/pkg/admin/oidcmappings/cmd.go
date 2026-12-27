@@ -1,6 +1,7 @@
 package oidcmappings
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 
@@ -52,7 +53,7 @@ func newListCmd() *cobra.Command {
 						return nil
 					}
 
-					headers := []string{"ID", "CLAIM VALUE", "ROLE", "SCOPE"}
+					headers := []string{"ID", "CLAIM VALUE", "ROLE", "AGENT"}
 					rows := make([][]string, len(data))
 					for i, m := range data {
 						scope := "global"
@@ -77,7 +78,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create an OIDC role mapping",
-		Example:      `  arcane admin oidc-mappings create --claim docker-admins --role role_admin`,
+		Example:      `  arcane-cli admin oidc-mappings create --claim docker-admins --role role_admin`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -89,21 +90,17 @@ func newCreateCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.OidcRoleMappings(),
 				FailureMessage: "failed to create OIDC mapping",
-				Body: types.OidcRoleMapping{
+				Body: types.OidcRoleMappingSpec{
 					ClaimValue:    opts.claim,
 					RoleID:        opts.roleID,
 					EnvironmentID: kit.Ternary(cmd.Flags().Changed("agent") && opts.environment != "", new(opts.environment), nil),
 				},
 				Render: func(data types.OidcRoleMapping) error {
-					output.Success("OIDC mapping created")
+					output.Success("OIDC mapping for %s created", data.ClaimValue)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Claim value", data.ClaimValue)
 					output.KeyValue("Role", data.RoleID)
-					scope := "global"
-					if data.EnvironmentID != nil {
-						scope = *data.EnvironmentID
-					}
-					output.KeyValue("Scope", scope)
+					output.KeyValue("Agent", cmp.Or(kit.FromPtr(data.EnvironmentID), "global"))
 					return nil
 				},
 			})
@@ -154,8 +151,8 @@ func newUpdateCmd() *cobra.Command {
 				Path:           clitypes.OidcRoleMapping(args[0]),
 				Body:           body,
 				FailureMessage: "failed to update OIDC mapping",
-				Render: func(types.OidcRoleMapping) error {
-					output.Success("OIDC mapping updated")
+				Render: func(data types.OidcRoleMapping) error {
+					output.Success("OIDC mapping for %s updated", data.ClaimValue)
 					return nil
 				},
 			})
@@ -187,7 +184,7 @@ func newDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Delete OIDC mapping %s?", args[0]),
 				Path:           clitypes.OidcRoleMapping(args[0]),
 				FailureMessage: "failed to delete OIDC mapping",
-				SuccessMessage: "OIDC mapping deleted",
+				SuccessMessage: fmt.Sprintf("OIDC mapping %s deleted", args[0]),
 			})
 		},
 	}

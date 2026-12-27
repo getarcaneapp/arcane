@@ -1,7 +1,6 @@
 package podman
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -26,7 +25,7 @@ var secretRef = cmdutil.ResourceRef[types.PodmanSecret, types.PodmanSecret]{
 	Singular:          "Podman secret",
 	Plural:            "Podman secrets",
 	IDHint:            "the secret ID",
-	ListCmd:           "arcane podman secrets list",
+	ListCmd:           "arcane-cli podman secrets list",
 	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.PodmanSecret, error) {
 		return searchPodman(ctx, c, internaltypes.PodmanSecrets(c.EnvID()), func(secret types.PodmanSecret) bool {
 			return secret.Spec.Name == identifier || cmdutil.LooksLikeIDPrefix(strings.ToLower(identifier)) && strings.HasPrefix(secret.ID, strings.ToLower(identifier))
@@ -81,7 +80,7 @@ func newSecretListCmd() *cobra.Command {
 			}
 
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.PodmanSecret]{
-				Resource: "secrets",
+				Resource: "Podman secrets",
 				Endpoint: internaltypes.PodmanSecrets(c.EnvID()),
 				Params: cmdutil.ListParams{
 					Resource:        "secrets",
@@ -96,7 +95,7 @@ func newSecretListCmd() *cobra.Command {
 						secret.ID[:min(len(secret.ID), 12)],
 						secret.Spec.Name,
 						secret.Spec.Driver.Name,
-						secret.CreatedAt.Format("2006-01-02 15:04"),
+						output.Time(secret.CreatedAt),
 					}
 				},
 			})
@@ -131,9 +130,9 @@ func newSecretInspectCmd() *cobra.Command {
 					output.Header("Secret Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Spec.Name)
-					output.KeyValue("Driver", cmp.Or(data.Spec.Driver.Name, "-"))
-					output.KeyValue("Created", data.CreatedAt.Format("2006-01-02 15:04"))
-					output.KeyValue("Updated", data.UpdatedAt.Format("2006-01-02 15:04"))
+					output.KeyValue("Driver", data.Spec.Driver.Name)
+					output.KeyValue("Created", data.CreatedAt)
+					output.KeyValue("Updated", data.UpdatedAt)
 					for _, key := range slices.Sorted(maps.Keys(data.Spec.Labels)) {
 						output.KeyValue("Label "+key, data.Spec.Labels[key])
 					}
@@ -155,6 +154,7 @@ func newSecretCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create <name>",
 		Short:        "Create a Podman secret",
+		Example:      `  arcane-cli podman secrets create db-password --file ./password.txt`,
 		Long:         "Create a Podman secret from --file, or from a hidden prompt (or one line of stdin) when --file is omitted.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -190,8 +190,8 @@ func newSecretCreateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to create Podman secret",
 				Render: func(created types.PodmanSecretCreateResponse) error {
-					output.Success("Secret %s created successfully", args[0])
-					output.KeyValue("ID", cmp.Or(created.ID, "-"))
+					output.Success("Secret %s created", args[0])
+					output.KeyValue("ID", created.ID)
 					return nil
 				},
 			})
@@ -249,8 +249,8 @@ func newSecretUpdateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to update Podman secret",
 				Render: func(updated types.PodmanSecret) error {
-					output.Success("Secret %s updated successfully", args[0])
-					output.KeyValue("ID", cmp.Or(updated.ID, "-"))
+					output.Success("Secret %s updated", args[0])
+					output.KeyValue("ID", updated.ID)
 					return nil
 				},
 			})
@@ -284,7 +284,7 @@ func newSecretDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete secret %s?", args[0]),
 				Path:           internaltypes.PodmanSecret(c.EnvID(), args[0]),
 				FailureMessage: "failed to delete Podman secret",
-				SuccessMessage: fmt.Sprintf("Secret %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Secret %s deleted", args[0]),
 			})
 		},
 	}

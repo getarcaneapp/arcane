@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/cancelreader"
 )
 
@@ -22,6 +23,7 @@ type (
 	confirmModel struct {
 		out                  io.Writer
 		label                string
+		width                int
 		yes, confirmed, done bool
 	}
 )
@@ -217,6 +219,9 @@ func (m confirmModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.done {
 		return m, nil
 	}
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = size.Width
+	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch strings.ToLower(key.String()) {
 		case "left", "right", "up", "down", "tab", "shift+tab":
@@ -249,6 +254,7 @@ func (m confirmModel) View() tea.View {
 	} else {
 		no = "[ No ]"
 	}
+	label := strings.ReplaceAll(ansi.Wrap(m.label, max(m.width-4, 20), ""), "\n", "\n  ")
 	hint := renderFor(m.out, statusMutedStyle, "←/→ or tab: choose · enter: submit · esc: cancel")
-	return tea.NewView("\n  " + renderFor(m.out, headerStyle, m.label) + "\n\n  " + no + "  " + yes + "\n\n  " + hint + "\n")
+	return tea.NewView("\n  " + renderFor(m.out, headerStyle, label) + "\n\n  " + no + "  " + yes + "\n\n  " + hint + "\n")
 }

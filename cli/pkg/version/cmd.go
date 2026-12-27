@@ -55,9 +55,7 @@ func Command() *cobra.Command {
 			output.Header("Arcane Server")
 
 			output.KeyValue("Version", cmp.Or(result.DisplayVersion, result.CurrentVersion))
-			if result.Revision != "" {
-				output.KeyValue("Revision", result.Revision)
-			}
+			output.KeyValue("Revision", result.Revision)
 			if result.UpdateAvailable {
 				output.Warning("Update available! New version: %s", result.NewestVersion)
 				if result.ReleaseURL != "" {

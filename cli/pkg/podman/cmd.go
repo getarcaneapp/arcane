@@ -65,9 +65,7 @@ func newStatusCmd() *cobra.Command {
 					output.KeyValue("Quadlet apps", kit.Ternary(data.QuadletAppsSupported, "Supported", "Unsupported"))
 					output.KeyValue("Auto-update mode", data.AutoUpdateMode)
 					output.KeyValue("systemd", kit.Ternary(data.SystemdAvailable, string(data.SystemdScope), "Unavailable"))
-					if data.SystemdReason != "" {
-						output.KeyValue("systemd reason", data.SystemdReason)
-					}
+					output.KeyValue("systemd reason", data.SystemdReason)
 					return nil
 				},
 			})

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -63,7 +62,7 @@ var (
 		Singular:          "gitops sync",
 		Plural:            "gitops syncs",
 		IDHint:            "the sync ID",
-		ListCmd:           "arcane gitops list",
+		ListCmd:           "arcane-cli gitops list",
 		GetPath:           clitypes.GitOpsSync,
 		IdentifierOf:      func(item types.GitOpsSync) string { return item.ID },
 		ListPath:          clitypes.GitOpsSyncs,
@@ -123,8 +122,10 @@ func newListCmd() *cobra.Command {
 func newCreateCmd() *cobra.Command {
 	var opts createOptions
 	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a new GitOps sync",
+		Use:   "create",
+		Short: "Create a new GitOps sync",
+		Example: `  arcane-cli gitops create --name shop --repo-id <repository-id> --branch main --compose-path compose.yaml --auto-sync --interval 5
+  arcane-cli gitops create --name shop-backup --mode backup --repo-id <repository-id> --branch main --project shop --backup-directory shop`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE:         opts.run,
@@ -192,7 +193,7 @@ func (o *listOptions) run(cmd *cobra.Command, _ []string) error {
 
 	return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.GitOpsSync]{
 		Query:    kit.Ternary(o.mode != "", url.Values{"mode": []string{o.mode}}, nil),
-		Resource: "gitops syncs",
+		Resource: "GitOps syncs",
 		Endpoint: clitypes.GitOpsSyncs(c.EnvID()),
 		Params:   cmdutil.ListParams{Resource: "gitops-syncs", Limit: o.limit, FallbackDefault: 20, Start: o.start, All: o.all},
 		Headers:  []string{"ID", "NAME", "MODE", "BRANCH", "AUTO-SYNC", "LAST STATUS", "LAST SYNC"},
@@ -202,9 +203,9 @@ func (o *listOptions) run(cmd *cobra.Command, _ []string) error {
 				sync.Name,
 				cmp.Or(sync.Mode, types.GitOpsSyncModeDeploy),
 				sync.Branch,
-				strconv.FormatBool(sync.AutoSync),
+				kit.Ternary(sync.AutoSync, "Yes", "No"),
 				cmp.Or(kit.FromPtr(sync.LastSyncStatus), "-"),
-				kit.Ternary(sync.LastSyncAt != nil, kit.FromPtr(sync.LastSyncAt).Format("2006-01-02 15:04:05"), "-"),
+				output.Time(kit.FromPtr(sync.LastSyncAt)),
 			}
 		},
 	})
@@ -254,7 +255,8 @@ func (o *createOptions) run(cmd *cobra.Command, _ []string) error {
 		Body:           req,
 		FailureMessage: "failed to create gitops sync",
 		Render: func(data types.GitOpsSync) error {
-			output.Success("GitOps sync %s created successfully (ID: %s)", data.Name, data.ID)
+			output.Success("GitOps sync %s created", data.Name)
+			output.KeyValue("ID", data.ID)
 			return nil
 		},
 	})
@@ -284,22 +286,16 @@ func runGet(cmd *cobra.Command, args []string) error {
 	output.KeyValue("Project Name", resolved.ProjectName)
 	if resolved.Mode == types.GitOpsSyncModeBackup || resolved.Mode == types.GitOpsSyncModeBidirectional {
 		output.KeyValue("Backup Directory", resolved.BackupDirectory)
-		output.KeyValue("Backup Paths", cmp.Or(strings.Join(resolved.BackupPaths, ", "), "-"))
-		output.KeyValue("Commit Message", cmp.Or(resolved.CommitMessage, "-"))
+		output.KeyValue("Backup Paths", resolved.BackupPaths)
+		output.KeyValue("Commit Message", resolved.CommitMessage)
 		output.KeyValue("Backup On Save", resolved.BackupOnSave)
-		output.KeyValue("Backup State", cmp.Or(resolved.BackupState, "-"))
+		output.KeyValue("Backup State", resolved.BackupState)
 	}
 	output.KeyValue("Auto Sync", resolved.AutoSync)
 	output.KeyValue("Sync Interval", fmt.Sprintf("%d min", resolved.SyncInterval))
-	if resolved.LastSyncStatus != nil {
-		output.KeyValue("Last Status", *resolved.LastSyncStatus)
-	}
-	if resolved.LastSyncAt != nil {
-		output.KeyValue("Last Sync", resolved.LastSyncAt.Format("2006-01-02 15:04:05"))
-	}
-	if resolved.LastSyncCommit != nil {
-		output.KeyValue("Last Commit", *resolved.LastSyncCommit)
-	}
+	output.KeyValue("Last Status", kit.FromPtr(resolved.LastSyncStatus))
+	output.KeyValue("Last Sync", resolved.LastSyncAt)
+	output.KeyValue("Last Commit", kit.FromPtr(resolved.LastSyncCommit))
 	return nil
 }
 
@@ -342,7 +338,7 @@ func (o *updateOptions) run(cmd *cobra.Command, args []string) error {
 		Body:           req,
 		FailureMessage: "failed to update gitops sync",
 		Render: func(types.GitOpsSync) error {
-			output.Success("GitOps sync %s updated successfully", resolved.Name)
+			output.Success("GitOps sync %s updated", resolved.Name)
 			return nil
 		},
 	})
@@ -375,7 +371,7 @@ func newDeleteCmd() *cobra.Command {
 				Path:           clitypes.GitOpsSync(c.EnvID(), resolved.ID),
 				Body:           nil,
 				FailureMessage: "failed to delete gitops sync",
-				SuccessMessage: fmt.Sprintf("GitOps sync %s deleted successfully", resolved.Name),
+				SuccessMessage: fmt.Sprintf("GitOps sync %s deleted", resolved.Name),
 			})
 		},
 	}
@@ -388,7 +384,7 @@ func newStatusCmd() *cobra.Command {
 	var checkDrift bool
 	cmd := &cobra.Command{
 		Use:          "status <sync-id|name>",
-		Short:        "Get GitOps sync status",
+		Short:        "Show the last result and next run of a GitOps sync",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -414,24 +410,14 @@ func newStatusCmd() *cobra.Command {
 					output.Header("GitOps Sync Status")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Auto Sync", data.AutoSync)
-					if data.NextSyncAt != nil {
-						output.KeyValue("Next Sync", data.NextSyncAt.Format("2006-01-02 15:04:05"))
-					}
-					if data.LastSyncAt != nil {
-						output.KeyValue("Last Sync", data.LastSyncAt.Format("2006-01-02 15:04:05"))
-					}
-					if data.LastSyncStatus != nil {
-						output.KeyValue("Last Status", *data.LastSyncStatus)
-					}
-					if data.LastSyncError != nil {
-						output.KeyValue("Last Error", *data.LastSyncError)
-					}
-					if data.LastSyncCommit != nil {
-						output.KeyValue("Last Commit", *data.LastSyncCommit)
-					}
+					output.KeyValue("Next Sync", data.NextSyncAt)
+					output.KeyValue("Last Sync", data.LastSyncAt)
+					output.KeyValue("Last Status", kit.FromPtr(data.LastSyncStatus))
+					output.KeyValue("Last Error", kit.FromPtr(data.LastSyncError))
+					output.KeyValue("Last Commit", kit.FromPtr(data.LastSyncCommit))
 					if drift := data.Drift; drift != nil {
 						output.KeyValue("Drift", drift.Status)
-						output.KeyValue("Last Checked", drift.CheckedAt.Format("2006-01-02 15:04:05"))
+						output.KeyValue("Last Checked", drift.CheckedAt)
 						for _, change := range drift.Configuration {
 							output.KeyValue("Configuration", change)
 						}
@@ -454,7 +440,7 @@ func newStatusCmd() *cobra.Command {
 func newSyncCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "sync <sync-id|name>",
-		Short:        "Trigger a GitOps sync",
+		Short:        "Run a GitOps sync now",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -475,7 +461,7 @@ func newSyncCmd() *cobra.Command {
 				FailureMessage: "failed to trigger gitops sync",
 				Render: func(data types.GitOpsSyncResult) error {
 					if data.Success {
-						output.Success("Sync triggered successfully: %s", data.Message)
+						output.Success("GitOps sync %s ran: %s", resolved.Name, data.Message)
 						return nil
 					}
 					return fmt.Errorf("sync failed: %s %s", data.Message, kit.FromPtr(data.Error))
@@ -518,7 +504,7 @@ func newFilesCmd() *cobra.Command {
 				FailureMessage: "failed to get gitops sync files",
 				Render: func(data types.GitOpsBrowseResponse) error {
 					headers := []string{"NAME", "TYPE", "PATH", "SIZE"}
-					return output.Table(headers, flattenFileTree(data.Files, 0))
+					return cmdutil.PrintTable(cmd, headers, flattenFileTree(data.Files, 0), cmdutil.TableSummary{Resource: "files"})
 				},
 			})
 		},
@@ -540,7 +526,7 @@ func newImportCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "import",
-		Short:        "Import a GitOps sync configuration",
+		Short:        "Create a GitOps sync for a repository Arcane already has, by its URL",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -567,13 +553,11 @@ func newImportCmd() *cobra.Command {
 				Body:           []types.ImportGitOpsSyncRequest{req},
 				FailureMessage: "failed to import gitops sync",
 				Render: func(data types.ImportGitOpsSyncResponse) error {
-					output.Success("Import completed: %d succeeded, %d failed", data.SuccessCount, data.FailedCount)
-					if len(data.Errors) > 0 {
-						output.Warning("Errors:")
-						for _, e := range data.Errors {
-							_, _ = fmt.Fprintf(output.Stdout(), "  - %s\n", e)
-						}
+					if data.FailedCount == 0 {
+						output.Success("Imported GitOps sync %s", opts.name)
+						return nil
 					}
+					output.Warning("GitOps sync %s was not imported:\n  %s", opts.name, strings.Join(data.Errors, "\n  "))
 					return nil
 				},
 			})

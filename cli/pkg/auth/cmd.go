@@ -13,6 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
@@ -26,7 +28,7 @@ func Command() *cobra.Command {
 		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
 		Use:         "auth",
 		Aliases:     []string{"authentication"},
-		Short:       "Authentication operations",
+		Short:       "Sign in and manage your account",
 	}
 	cmd.AddCommand(newFederatedCmd(), newLoginCmd(), newLogoutCmd(), newMeCmd(), newPasswordCmd(), newRefreshCmd(), newOidcStatusCmd(), newAPIKeysCmd())
 	return cmd
@@ -35,7 +37,7 @@ func Command() *cobra.Command {
 func newLoginCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "login",
-		Short:        "Login to Arcane using OIDC device authorization",
+		Short:        "Sign in through your browser (OIDC device authorization)",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -61,7 +63,7 @@ func newLoginCmd() *cobra.Command {
 			}
 
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				return fmt.Errorf("device authorization failed (status %d): %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+				return fmt.Errorf("device authorization failed: %w", &client.StatusError{StatusCode: resp.StatusCode, Body: string(bodyBytes)})
 			}
 
 			var deviceAuth types.OidcDeviceAuthResponse
@@ -76,13 +78,11 @@ func newLoginCmd() *cobra.Command {
 				}
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "User code: %s\nComplete authorization in your browser to finish login.\n", deviceAuth.UserCode)
 			} else {
-				output.Header("Device Login")
-				output.KeyValue("Verification URL", deviceAuth.VerificationUri)
-				if deviceAuth.VerificationUriComplete != "" {
-					output.KeyValue("Verification URL (complete)", deviceAuth.VerificationUriComplete)
-				}
-				output.KeyValue("User code", deviceAuth.UserCode)
-				output.Info("Complete authorization in your browser to finish login.")
+				output.Header("Sign in with your browser")
+				output.KeyValue("Open", deviceAuth.VerificationUri)
+				output.KeyValue("Or open directly", deviceAuth.VerificationUriComplete)
+				output.KeyValue("Code", deviceAuth.UserCode)
+				output.Info("Waiting for you to finish in the browser. Press Ctrl+C to stop.")
 			}
 
 			tokenResult, tokenErr := pollDeviceToken(cmd, c, deviceAuth)
@@ -105,7 +105,7 @@ func newLoginCmd() *cobra.Command {
 				return fmt.Errorf("failed to save token: %w", saveErr)
 			}
 
-			output.Success("Login successful")
+			output.Success("Signed in")
 			path, _ := config.AuthPath()
 			output.KeyValue("Session saved to", path)
 			return nil
@@ -116,7 +116,7 @@ func newLoginCmd() *cobra.Command {
 func newLogoutCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "logout",
-		Short:        "Logout from Arcane",
+		Short:        "Sign out of Arcane",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -142,9 +142,7 @@ func newLogoutCmd() *cobra.Command {
 				return cmdutil.PrintJSON(result.Data)
 			}
 
-			output.Success("Logout successful")
-			path, _ := config.ConfigPath()
-			output.KeyValue("JWT token cleared from config", path)
+			output.Success("Signed out")
 			return nil
 		},
 	}
@@ -153,7 +151,7 @@ func newLogoutCmd() *cobra.Command {
 func newMeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "me",
-		Short:        "Get current user information",
+		Short:        "Show the signed-in user and their roles",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -168,7 +166,27 @@ func newMeCmd() *cobra.Command {
 				FailureMessage: "failed to get user info",
 				Render: func(data types.User) error {
 					output.Header("Current User")
-					return cmdutil.PrintJSON(data)
+					output.KeyValue("ID", data.ID)
+					output.KeyValue("Username", data.Username)
+					output.KeyValue("Display Name", data.DisplayName)
+					output.KeyValue("Email", data.Email)
+					output.KeyValue("Global admin", data.IsGlobalAdmin)
+					groups := make([]string, len(data.Groups))
+					for i, group := range data.Groups {
+						groups[i] = group.Name
+					}
+					output.KeyValue("Groups", groups)
+					output.KeyValue("Created", data.CreatedAt)
+					output.KeyValue("Last Login", data.LastLogin)
+					rows := make([][]string, len(data.RoleAssignments))
+					for i, assignment := range data.RoleAssignments {
+						rows[i] = []string{cmp.Or(assignment.RoleName, assignment.RoleID), cmp.Or(kit.FromPtr(assignment.EnvironmentID), "global"), assignment.Source}
+					}
+					if tableErr := cmdutil.PrintTable(cmd, []string{"ROLE", "AGENT", "SOURCE"}, rows, cmdutil.TableSummary{Resource: "role assignments"}); tableErr != nil {
+						return tableErr
+					}
+					output.Info("Use --json to list every permission")
+					return nil
 				},
 			})
 		},
@@ -214,7 +232,7 @@ func newPasswordCmd() *cobra.Command {
 				Body:           types.PasswordChange{CurrentPassword: currentPassword, NewPassword: newPassword},
 				FailureMessage: "password change failed",
 				Render: func(types.MessageResponse) error {
-					output.Success("Password changed successfully")
+					output.Success("Password changed")
 					return nil
 				},
 			})
@@ -231,7 +249,7 @@ func newRefreshCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "refresh",
-		Short:        "Refresh authentication token",
+		Short:        "Refresh the saved session",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -266,7 +284,7 @@ func newRefreshCmd() *cobra.Command {
 					if saveErr := config.SaveTokens(cmd.Context(), cfg); saveErr != nil {
 						return fmt.Errorf("failed to save token: %w", saveErr)
 					}
-					output.Success("Token refreshed successfully")
+					output.Success("Session refreshed")
 					path, _ := config.AuthPath()
 					output.KeyValue("Session saved to", path)
 					return nil
@@ -301,7 +319,8 @@ func newOidcStatusCmd() *cobra.Command {
 			}
 
 			output.Header("OIDC Status")
-			output.KeyValue("Merge Accounts", strconv.FormatBool(result.MergeAccounts))
+			output.KeyValue("Provider", cmp.Or(result.ProviderName, "Not set"))
+			output.KeyValue("Merge Accounts", result.MergeAccounts)
 			return nil
 		},
 	}
@@ -385,9 +404,9 @@ func pollDeviceToken(cmd *cobra.Command, c *client.Client, deviceAuth types.Oidc
 				return types.AuthenticationResponse{}, errors.New("device authorization denied")
 			case strings.Contains(lower, "mfa_required"):
 				return types.AuthenticationResponse{}, errors.New("this account has MFA enabled, which browser-based CLI login cannot complete; create a personal API key in " +
-					"Arcane (Account -> API keys) and run: arcane config set api-key <key>")
+					"Arcane (Account -> API keys) and run: arcane-cli config set api-key <key>")
 			default:
-				return types.AuthenticationResponse{}, fmt.Errorf("device token exchange failed (status %d): %s", tokenResp.StatusCode, strings.TrimSpace(string(tokenBody)))
+				return types.AuthenticationResponse{}, fmt.Errorf("device token exchange failed: %w", &client.StatusError{StatusCode: tokenResp.StatusCode, Body: string(tokenBody)})
 			}
 		}
 

@@ -10,7 +10,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -132,7 +131,7 @@ func printProviderMutation(result types.ProviderMutationResponse, message string
 		output.KeyValue("Kind", result.Provider.Kind)
 		output.KeyValue("Scope", scopeLabel(result.Provider.AllEnvironments, result.Provider.EnvironmentIDs))
 		output.KeyValue("Keys", strconv.Itoa(result.Provider.LastKeyCount))
-		output.KeyValue("Last error", cmp.Or(result.Provider.LastError, "-"))
+		output.KeyValue("Last error", result.Provider.LastError)
 	}
 	return nil
 }
@@ -157,23 +156,20 @@ func newProvidersListCmd() *cobra.Command {
 					headers := []string{"ID", "NAME", "KIND", "PRESET", "SCOPE", "ENABLED", "KEYS", "LAST FETCH", "ERROR"}
 					rows := make([][]string, len(data))
 					for i, item := range data {
-						lastFetch := "-"
-						if item.LastFetchedAt != nil {
-							lastFetch = item.LastFetchedAt.Format(time.RFC3339)
-						}
+						lastFetch := output.Time(kit.FromPtr(item.LastFetchedAt))
 						rows[i] = []string{
 							item.ID,
 							item.Name,
 							item.Kind,
-							cmp.Or(item.PresetID, "-"),
+							item.PresetID,
 							scopeLabel(item.AllEnvironments, item.EnvironmentIDs),
-							strconv.FormatBool(item.Enabled),
+							kit.Ternary(item.Enabled, "Yes", "No"),
 							strconv.Itoa(item.LastKeyCount),
 							lastFetch,
-							cmp.Or(item.LastError, "-"),
+							item.LastError,
 						}
 					}
-					return output.Table(headers, rows)
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "secret providers"})
 				},
 			})
 		},
@@ -183,7 +179,7 @@ func newProvidersListCmd() *cobra.Command {
 func newProvidersPresetsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "presets",
-		Short:        "List built-in provider presets",
+		Short:        "List built-in provider presets (* marks required fields)",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -219,7 +215,7 @@ func fieldList(fields []types.ProviderField) string {
 	for _, field := range fields {
 		names = append(names, kit.Ternary(field.Required, field.Key+"*", field.Key))
 	}
-	return cmp.Or(strings.Join(names, ","), "-")
+	return strings.Join(names, ", ")
 }
 
 func newProvidersCreateCmd() *cobra.Command {
@@ -227,6 +223,7 @@ func newProvidersCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a provider",
+		Example:      `  arcane-cli secrets providers create --name doppler --preset doppler --input project=shop --credentials-file ./doppler.env`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -283,7 +280,7 @@ func newProvidersUpdateCmd() *cobra.Command {
 				FailureMessage: "failed to update provider",
 				Body:           req,
 				Render: func(data types.ProviderMutationResponse) error {
-					return printProviderMutation(data, "Provider updated")
+					return printProviderMutation(data, "Provider "+cmp.Or(kit.FromPtr(data.Provider).Name, args[0])+" updated")
 				},
 			})
 		},
@@ -312,7 +309,7 @@ func newProvidersDeleteCmd() *cobra.Command {
 				Prompt:         fmt.Sprintf("Are you sure you want to delete provider %s?", args[0]),
 				Path:           clitypes.VariableProvider(args[0]),
 				FailureMessage: "failed to delete provider",
-				SuccessMessage: "Provider deleted",
+				SuccessMessage: fmt.Sprintf("Provider %s deleted", args[0]),
 			})
 		},
 	}
@@ -336,7 +333,7 @@ func newProvidersRefreshCmd() *cobra.Command {
 				Path:           clitypes.VariableProviderRefresh(args[0]),
 				FailureMessage: "failed to refresh provider",
 				Render: func(data types.ProviderMutationResponse) error {
-					return printProviderMutation(data, "Provider refreshed")
+					return printProviderMutation(data, "Provider "+cmp.Or(kit.FromPtr(data.Provider).Name, args[0])+" refreshed")
 				},
 			})
 		},
@@ -380,7 +377,7 @@ func newProvidersTestCmd() *cobra.Command {
 			}
 			output.Success("Provider returned %d keys (%d skipped)", result.Data.KeyCount, result.Data.SkippedKeyCount)
 			for _, key := range result.Data.Keys {
-				if _, writeErr := fmt.Fprintln(output.Stdout(), key); writeErr != nil {
+				if _, writeErr := fmt.Fprintf(output.Stdout(), "  %s\n", key); writeErr != nil {
 					return writeErr
 				}
 			}

@@ -1,14 +1,18 @@
 package output
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 	"github.com/mattn/go-runewidth"
 
@@ -16,7 +20,8 @@ import (
 )
 
 const (
-	ansiReset = "\x1b[0m"
+	ansiReset      = "\x1b[0m"
+	minColumnWidth = 12
 )
 
 var (
@@ -60,35 +65,86 @@ func setTheme(dark bool) {
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Success(format string, a ...any) {
-	msg := fmt.Sprintf(format, a...)
+	msg := stripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(humanWriter(), "\n  %s\n", renderFor(humanWriter(), successStyle, ("✓ "+msg)))
 }
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Warning(format string, a ...any) {
-	msg := fmt.Sprintf(format, a...)
+	msg := stripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(Stderr(), "\n  %s\n", renderFor(Stderr(), warnStyle, msg))
 }
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Info(format string, a ...any) {
-	msg := fmt.Sprintf(format, a...)
+	msg := stripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(humanWriter(), "\n  %s\n", renderFor(humanWriter(), infoStyle, msg))
 }
 
 //nolint:goprintffuncname // printf-style output helper; *f rename across call sites tracked separately
 func Header(format string, a ...any) {
-	msg := fmt.Sprintf(format, a...)
+	msg := stripControl(fmt.Sprintf(format, a...))
 	defer SuspendProgress()()
 	_, _ = fmt.Fprintf(humanWriter(), "\n  %s\n", renderFor(humanWriter(), headerStyle, msg))
 }
 
 func KeyValue(key string, value any) {
+	text := displayText(key, value)
+	if text == "" {
+		return
+	}
+	switch strings.ToLower(key) {
+	case "status", "state":
+		text = TintStatus(text)
+	}
 	defer SuspendProgress()()
-	_, _ = fmt.Fprintf(humanWriter(), "  %s %s\n", renderFor(humanWriter(), keyStyle, fmt.Sprintf("%-18s", key)), renderFor(humanWriter(), valueStyle, fmt.Sprint(value)))
+	_, _ = fmt.Fprintf(humanWriter(), "  %s %s\n", renderFor(humanWriter(), keyStyle, fmt.Sprintf("%-24s", key)), renderFor(humanWriter(), valueStyle, text))
+}
+
+func Time(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.Local().Format("2006-01-02 15:04:05")
+}
+
+func stripControl(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, ansi.Strip(text))
+}
+
+func displayText(label string, value any) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case bool:
+		return kit.Ternary(v, "Yes", "No")
+	case time.Time:
+		return Time(v)
+	case *time.Time:
+		return Time(kit.FromPtr(v))
+	case *string:
+		return displayText(label, kit.FromPtr(v))
+	case []string:
+		return stripControl(strings.Join(v, ", "))
+	case string:
+		switch strings.ToUpper(label) {
+		case "CREATED", "UPDATED", "STARTED", "COMPLETED", "COMPLETED AT", "BUILD TIME", "LAST LOGIN":
+			if parsed, err := time.Parse(time.RFC3339, v); err == nil {
+				return Time(parsed)
+			}
+		}
+		return stripControl(v)
+	default:
+		return stripControl(fmt.Sprint(v))
+	}
 }
 
 func Showing(shown int, total int64, label string) {
@@ -179,13 +235,16 @@ func Table(headers []string, rows [][]string) error {
 	for i, row := range rows {
 		displayRows[i] = make([]string, n)
 		copy(displayRows[i], row)
+		for col, cell := range displayRows[i] {
+			displayRows[i][col] = cmp.Or(displayText(headers[col], cell), "-")
+		}
 	}
 	rows = displayRows
 	if colorsEnabled() && IsTerminal(Stdout()) {
 		for _, row := range rows {
 			for col, header := range headers {
 				switch strings.ToUpper(strings.TrimSpace(header)) {
-				case "STATUS", "STATE":
+				case "STATUS", "STATE", "LAST STATUS":
 					row[col] = TintStatus(row[col])
 				case "ENABLED":
 					row[col] = TintEnabled(row[col])
@@ -273,7 +332,7 @@ func fitTableToTerminal(headers []string, rows [][]string) ([]string, [][]string
 		return displayHeaders, displayRows
 	}
 
-	fitWidths := fitColumnWidths(columnWidths, availableContentWidth)
+	fitWidths := fitColumnWidths(displayHeaders, columnWidths, availableContentWidth)
 	for i, header := range displayHeaders {
 		displayHeaders[i] = truncateVisible(header, fitWidths[i])
 	}
@@ -308,7 +367,7 @@ func truncateVisible(value string, maxWidth int) string {
 	return codes[0] + truncated + ansiReset
 }
 
-func fitColumnWidths(widths []int, available int) []int {
+func fitColumnWidths(headers []string, widths []int, available int) []int {
 	fitted := slices.Clone(widths)
 
 	if len(fitted) == 0 {
@@ -322,10 +381,18 @@ func fitColumnWidths(widths []int, available int) []int {
 		current += width
 	}
 	for current > available {
-		idx, maxWidth := -1, 1
+		idx, maxWidth := -1, minColumnWidth
 		for i, width := range fitted {
-			if width > maxWidth {
+			if width > maxWidth && !strings.HasSuffix(headers[i], "ID") {
 				idx, maxWidth = i, width
+			}
+		}
+		if idx < 0 {
+			maxWidth = 1
+			for i, width := range fitted {
+				if width > maxWidth {
+					idx, maxWidth = i, width
+				}
 			}
 		}
 		if idx < 0 {

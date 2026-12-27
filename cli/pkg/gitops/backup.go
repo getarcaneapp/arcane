@@ -102,15 +102,15 @@ func runPreview(cmd *cobra.Command, args []string) error {
 		Render: func(data types.GitOpsBackupPreview) error {
 			output.Header("GitOps Push Preview")
 			output.KeyValue("State", data.State)
-			output.KeyValue("Remote Commit", cmp.Or(data.RemoteCommit, "-"))
+			output.KeyValue("Remote Commit", data.RemoteCommit)
 			rows := make([][]string, 0, len(data.Changes)+len(data.Conflicts))
 			for _, change := range data.Changes {
-				rows = append(rows, []string{change.Path, change.Change, "false"})
+				rows = append(rows, []string{change.Path, change.Change, "No"})
 			}
 			for _, conflict := range data.Conflicts {
-				rows = append(rows, []string{conflict.Path, conflict.Change, "true"})
+				rows = append(rows, []string{conflict.Path, conflict.Change, "Yes"})
 			}
-			return output.Table([]string{"PATH", "CHANGE", "CONFLICT"}, rows)
+			return cmdutil.PrintTable(cmd, []string{"PATH", "CHANGE", "CONFLICT"}, rows, cmdutil.TableSummary{Resource: "changes"})
 		},
 	})
 }
@@ -135,13 +135,13 @@ func (o *historyOptions) run(cmd *cobra.Command, args []string) error {
 			for i, entry := range data.Entries {
 				rows[i] = []string{
 					entry.Commit[:min(len(entry.Commit), 12)],
-					entry.Date.Format("2006-01-02 15:04:05"),
+					output.Time(entry.Date),
 					entry.Author,
 					entry.Message,
 					strconv.Itoa(len(entry.Files)),
 				}
 			}
-			return output.Table([]string{"COMMIT", "DATE", "AUTHOR", "MESSAGE", "FILES"}, rows)
+			return cmdutil.PrintTable(cmd, []string{"COMMIT", "DATE", "AUTHOR", "MESSAGE", "FILES"}, rows, cmdutil.TableSummary{Resource: "revisions"})
 		},
 	})
 }
