@@ -89,6 +89,7 @@ export { default as ThermometerIcon } from 'virtual:icons/lucide/thermometer';
 export { default as StatsIcon } from 'virtual:icons/solar/chart-2-bold';
 
 export { default as LockIcon } from 'virtual:icons/solar/lock-keyhole-minimalistic-bold';
+export { default as UnlockIcon } from 'virtual:icons/solar/lock-keyhole-minimalistic-unlocked-bold';
 export { default as ShieldAlertIcon } from 'virtual:icons/solar/shield-warning-bold';
 export { default as ShieldXIcon } from 'virtual:icons/solar/shield-cross-bold';
 

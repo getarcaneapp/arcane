@@ -1238,7 +1238,6 @@
   "cluster": "Cluster",
   "swarm_cluster_subtitle": "Lifecycle and security operations",
   "swarm_cluster_stat_tokens": "Tokens",
-  "swarm_cluster_stat_unlock_key": "Unlock Key",
   "swarm_cluster_not_initialized": "Not initialized",
   "swarm_cluster_status_title": "Cluster Status",
   "swarm_cluster_status_subtitle": "Current swarm state and metadata",
@@ -5510,5 +5509,7 @@
   "diagnostics_database_journal_mode": "Journal mode",
   "swarm_cluster_locked": "Locked",
   "swarm_cluster_locked_title": "This swarm is locked",
-  "swarm_cluster_locked_description": "Docker restarted and needs the unlock key before this manager can rejoin its swarm. Without the key, the node can only be forced to leave."
+  "swarm_cluster_locked_description": "Enter the unlock key so this manager can rejoin its swarm.",
+  "swarm_cluster_locked_leave_description": "Without the key, this node can only leave by force.",
+  "swarm_cluster_current_unlock_key": "Current unlock key"
 }

@@ -140,10 +140,10 @@
 				variant="sheet"
 				title={environment.name}
 				description={m.swarm_cluster_subtitle()}
-				contentClass="sm:max-w-5xl"
+				contentClass="sm:max-w-180"
 			>
 				{#key environment.id}
-					<div class="px-6 py-6">
+					<div class="py-6">
 						<ClusterPanel
 							environmentId={environment.id}
 							locked={rows.some((row) => row.environment.id === environment.id && row.status?.locked)}
