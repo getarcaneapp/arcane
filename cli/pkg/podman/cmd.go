@@ -84,7 +84,6 @@ func newAutoUpdateCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "autoupdate",
-		Aliases:      []string{"auto-update"},
 		Short:        "Run podman auto-update",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,

@@ -20,7 +20,7 @@ import (
 func Command() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "federated",
-		Aliases: []string{"fedcreds", "federated-credentials"},
+		Aliases: []string{"fedcreds"},
 		Short:   "Manage workload identity federation trust rules",
 	}
 	command.AddCommand(newListCmd())

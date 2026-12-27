@@ -23,7 +23,7 @@ import (
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
-		Use:     "api-keys",
+		Use:     "apikeys",
 		Aliases: []string{"apikey", "key"},
 		Short:   "Manage API keys",
 	}

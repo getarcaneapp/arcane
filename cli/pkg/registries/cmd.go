@@ -298,7 +298,6 @@ func newDeleteCmd() *cobra.Command {
 func newUsageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "usage",
-		Aliases:      []string{"pull-usage"},
 		Short:        "Show pull usage and rate limits for configured registries",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,

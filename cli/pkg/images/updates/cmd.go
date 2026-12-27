@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -25,7 +26,7 @@ func Command() *cobra.Command {
 		Use:   "updates",
 		Short: "Check for image updates",
 	}
-	command.AddCommand(newCheckCmd(), newCheckAllCmd(), newCheckImageCmd(), newSummaryCmd())
+	command.AddCommand(newCheckCmd(), newSummaryCmd())
 	return command
 }
 
@@ -38,9 +39,9 @@ func newCheckCmd() *cobra.Command {
 			"arcane:scope":              cmdutil.ScopeAll,
 			"arcane:merged-action-flag": "all",
 		},
-		Use:   "check [image-ref...]",
+		Use:   "check [image-id | image-ref...]",
 		Short: "Check image references for updates",
-		Long: "Check image references for updates.\n\nWith a single reference the update status is checked directly; with " +
+		Long: "Check image references for updates.\n\nWith a single reference or sha256 image ID the update status is checked directly; with " +
 			"multiple references a batch check is performed. With --all every image is checked.",
 		Args:         cobra.ArbitraryArgs,
 		SilenceUsage: true,
@@ -78,7 +79,11 @@ func newCheckCmd() *cobra.Command {
 				return printBatchResults(cmd, result.Data)
 			}
 
-			result, err := c.GetJSON[jsontext.Value](cmd.Context(), clitypes.ImageUpdatesCheck(c.EnvID(), args[0]))
+			path := clitypes.ImageUpdatesCheck(c.EnvID(), args[0])
+			if strings.HasPrefix(args[0], "sha256:") {
+				path = clitypes.ImageUpdatesCheckById(c.EnvID(), args[0])
+			}
+			result, err := c.GetJSON[jsontext.Value](cmd.Context(), path)
 			if err != nil {
 				return fmt.Errorf("failed to check updates: %w", err)
 			}
@@ -98,57 +103,6 @@ func newCheckCmd() *cobra.Command {
 	}
 	command.Flags().BoolVar(&opts.all, "all", false, "Check every image for updates")
 	return command
-}
-
-func newCheckAllCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMergedAction},
-		Use:          "check-all",
-		Hidden:       true,
-		Short:        "Check all images for updates",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := cmdutil.ClientFromCommand(cmd)
-			if err != nil {
-				return err
-			}
-
-			return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
-				Method:         http.MethodPost,
-				Path:           clitypes.ImageUpdatesCheckAction(c.EnvID(), "all"),
-				Body:           struct{}{},
-				FailureMessage: "failed to check all updates",
-				Render: func(data jsontext.Value) error {
-					return printBatchResults(cmd, data)
-				},
-				Check: checkBatchResults,
-			})
-		},
-	}
-}
-
-func newCheckImageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "check-image <image-id>",
-		Hidden:       true,
-		Short:        "Check specific image for updates",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := cmdutil.ClientFromCommand(cmd)
-			if err != nil {
-				return err
-			}
-
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ImageUpdateResponse]{
-				Method:         http.MethodGet,
-				Path:           clitypes.ImageUpdatesCheckById(c.EnvID(), args[0]),
-				FailureMessage: "failed to check image update",
-				Render:         func(data types.ImageUpdateResponse) error { return printUpdateStatus(data, "") },
-			})
-		},
-	}
 }
 
 func newSummaryCmd() *cobra.Command {

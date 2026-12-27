@@ -85,14 +85,6 @@ func TestImageUpdateCommandsDecodeExpectedResponseTypes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/agents":
-			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"0","name":"Local","enabled":true},{"id":"remote","name":"Remote","enabled":true}]}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/agents/0/images":
-			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/agents/remote/images":
-			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"image-prefix-123","repoTags":["nginx:latest"]}]}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/agents/remote/images/updates/check/image-prefix-123":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"hasUpdate":false,"currentVersion":"remote-version"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/agents/0/images/updates/check" && r.URL.Query().Get("action") == "all":
 			_, _ = w.Write([]byte(`{
 				"success": true,
@@ -107,7 +99,7 @@ func TestImageUpdateCommandsDecodeExpectedResponseTypes(t *testing.T) {
 					}
 				}
 			}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/agents/0/images/updates/check/image-123":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/agents/0/images/updates/check/sha256:image-123":
 			_, _ = w.Write([]byte(`{
 				"success": true,
 				"data": {
@@ -138,11 +130,11 @@ func TestImageUpdateCommandsDecodeExpectedResponseTypes(t *testing.T) {
 	configPath := testutil.WriteConfig(t, srv.URL)
 	outBuf, errOut, err := testutil.Execute(
 		t,
-		[]string{"--config", configPath, "--agent", "0", "images", "updates", "check-all", "--json"},
+		[]string{"--config", configPath, "--agent", "0", "images", "updates", "check", "--all", "--json"},
 	)
 
 	require.NoError(t, err,
-		"check-all: %v (%s)", err, errOut)
+		"check --all: %v (%s)", err, errOut)
 
 	var batch types.ImageUpdateBatchResponse
 	{
@@ -156,11 +148,11 @@ func TestImageUpdateCommandsDecodeExpectedResponseTypes(t *testing.T) {
 
 	outBuf, errOut, err = testutil.Execute(
 		t,
-		[]string{"--config", configPath, "--agent", "0", "images", "updates", "check-image", "image-123", "--json"},
+		[]string{"--config", configPath, "--agent", "0", "images", "updates", "check", "sha256:image-123", "--json"},
 	)
 
 	require.NoError(t, err,
-		"check-image: %v (%s)", err, errOut)
+		"check image ID: %v (%s)", err, errOut)
 
 	var single types.ImageUpdateResponse
 	{
@@ -189,12 +181,6 @@ func TestImageUpdateCommandsDecodeExpectedResponseTypes(t *testing.T) {
 
 	require.False(t, summary.TotalImages != 4 || summary.ImagesWithUpdates != 2 || summary.DigestUpdates != 1,
 		"unexpected summary response: %+v", summary)
-
-	outBuf, errOut, err = testutil.Execute(t, []string{"--config", configPath, "images", "updates", "check-image", "image-prefix", "--json"})
-	require.NoError(t, err, errOut)
-	require.NoError(t, json.Unmarshal([]byte(outBuf), &single))
-	require.Equal(t, "remote-version", single.CurrentVersion)
-	require.Contains(t, errOut, "Remote (remote)")
 }
 
 func TestImageUpdateCommandsRejectHTTPAndEnvelopeFailures(t *testing.T) {
@@ -203,8 +189,8 @@ func TestImageUpdateCommandsRejectHTTPAndEnvelopeFailures(t *testing.T) {
 		args []string
 	}{
 		{name: "check", args: []string{"images", "updates", "check", "nginx:latest"}},
-		{name: "check-all", args: []string{"images", "updates", "check-all"}},
-		{name: "check-image", args: []string{"images", "updates", "check-image", "image-123"}},
+		{name: "check all", args: []string{"images", "updates", "check", "--all"}},
+		{name: "check image ID", args: []string{"images", "updates", "check", "sha256:image-123"}},
 		{name: "summary", args: []string{"images", "updates", "summary"}},
 	}
 	failures := []struct {

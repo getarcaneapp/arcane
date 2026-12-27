@@ -40,7 +40,7 @@ func newCredentialsCmd() *cobra.Command {
 		)
 	}})
 	group.AddCommand(&cobra.Command{
-		Use:   "public-key <id>",
+		Use:   "publickey <id>",
 		Short: "Print the credential's OpenSSH public key",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

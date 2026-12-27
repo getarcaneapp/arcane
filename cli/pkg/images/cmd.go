@@ -73,16 +73,10 @@ func Command() *cobra.Command {
 		Aliases:     []string{"image", "i"},
 		Short:       "Manage images",
 	}
-	updateCommand := updates.Command()
-	for _, child := range updateCommand.Commands() {
-		if child.Name() == "check-image" {
-			cmdutil.SetResource(ImageRef, child)
-		}
-	}
 	command.AddCommand(
 		newListCmd(), newGetCmd(), newRemoveCmd(), newPullCmd(), newPruneCmd(),
 		newCountsCmd(), newUploadCmd(), newSearchCmd(), newHistoryCmd(), newTagCmd(),
-		newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(), updateCommand,
+		newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(), updates.Command(),
 	)
 	return command
 }

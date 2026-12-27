@@ -44,7 +44,7 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
 		Use:         "repos",
-		Aliases:     []string{"repo", "git-repositories", "git-repos"},
+		Aliases:     []string{"repo"},
 		Short:       "Manage git repositories",
 	}
 	cmd.AddCommand(newListCmd())

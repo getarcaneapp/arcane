@@ -98,7 +98,7 @@ func Command() *cobra.Command {
 		newArchiveCmd(),
 		newUnarchiveCmd(),
 		newBuildCmd(),
-		newRunJobCmd(),
+		newJobsCmd(),
 		newUpdateServicesCmd(),
 		newWorkspaceCmd(),
 		newListCmd(),
@@ -672,7 +672,6 @@ func newUpdateIncludesCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "update <project-id|name>",
-		Aliases:      []string{"update-includes"},
 		Short:        "Update an include file in a project workspace",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,

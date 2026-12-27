@@ -291,8 +291,8 @@ const readOnlyJsonCommands: JsonReadOnlyCommand[] = [
 		expectation: expectJsonValue
 	},
 	{
-		name: 'auth api-keys list',
-		args: ['auth', 'api-keys', 'list', '--json'],
+		name: 'auth apikeys list',
+		args: ['auth', 'apikeys', 'list', '--json'],
 		expectation: expectJsonValue
 	},
 	{
@@ -532,7 +532,7 @@ test.describe('arcane-cli e2e', () => {
 		});
 	}
 
-	test('admin api-keys create, get, update, and delete mutate through the CLI', async () => {
+	test('admin apikeys create, get, update, and delete mutate through the CLI', async () => {
 		await withConfig(async (config) => {
 			const name = `cli-e2e-${Date.now()}`;
 			const updatedName = `${name}-updated`;
@@ -541,7 +541,7 @@ test.describe('arcane-cli e2e', () => {
 			try {
 				created = await runCLIJSON<CreatedApiKey>(config.configPath, [
 					'admin',
-					'api-keys',
+					'apikeys',
 					'create',
 					name,
 					'--description',
@@ -555,7 +555,7 @@ test.describe('arcane-cli e2e', () => {
 
 				const fetched = await runCLIJSON<{ id: string; name: string }>(config.configPath, [
 					'admin',
-					'api-keys',
+					'apikeys',
 					'get',
 					created.id
 				]);
@@ -563,7 +563,7 @@ test.describe('arcane-cli e2e', () => {
 
 				await runCLIJSON(config.configPath, [
 					'admin',
-					'api-keys',
+					'apikeys',
 					'update',
 					created.id,
 					'--name',
@@ -574,17 +574,17 @@ test.describe('arcane-cli e2e', () => {
 
 				const updated = await runCLIJSON<{ id: string; name: string }>(config.configPath, [
 					'admin',
-					'api-keys',
+					'apikeys',
 					'get',
 					created.id
 				]);
 				expect(updated).toEqual(expect.objectContaining({ id: created.id, name: updatedName }));
 
-				await runCLIJSON(config.configPath, ['--yes', 'admin', 'api-keys', 'delete', created.id]);
+				await runCLIJSON(config.configPath, ['--yes', 'admin', 'apikeys', 'delete', created.id]);
 
 				const list = await runCLIJSON<PaginatedResponse<{ id: string }>>(config.configPath, [
 					'admin',
-					'api-keys',
+					'apikeys',
 					'list',
 					'--limit',
 					'100'
@@ -593,7 +593,7 @@ test.describe('arcane-cli e2e', () => {
 				created = undefined;
 			} finally {
 				if (created) {
-					await runCLIJSON(config.configPath, ['--yes', 'admin', 'api-keys', 'delete', created.id]).catch(
+					await runCLIJSON(config.configPath, ['--yes', 'admin', 'apikeys', 'delete', created.id]).catch(
 						(error: unknown) => {
 							vitestExpect.soft(false, `Remove CLI test key: ${String(error)}`).toBe(true);
 						}
@@ -675,7 +675,7 @@ test.describe('arcane-cli remote environment RBAC', () => {
 		await withAdminConfig(async (config) => {
 			const created = await runCLIJSON<CreatedApiKey>(config.configPath, [
 				'admin',
-				'api-keys',
+				'apikeys',
 				'create',
 				`cli-rbac-readonly-${suffix}`,
 				'--description',

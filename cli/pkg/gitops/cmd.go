@@ -83,7 +83,7 @@ var (
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "gitops",
-		Aliases: []string{"gitops-syncs", "gs"},
+		Aliases: []string{"gs"},
 		Short:   "Manage GitOps syncs",
 	}
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)

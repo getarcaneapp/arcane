@@ -72,7 +72,7 @@ func Command() *cobra.Command {
 	var opts cliUpdateOptions
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "self-update",
+		Use:         "selfupdate",
 		Aliases:     []string{"self", "cli"},
 		Short:       "Update arcane-cli",
 		Long: `Update arcane-cli using the configured release channel.
@@ -80,7 +80,7 @@ func Command() *cobra.Command {
 Self-update verifies the release checksum file with Sigstore before installing.
 Trust data is fetched from tuf-repo-cdn.sigstore.dev and cached under the user
 cache directory at arcane-cli/sigstore, usable offline until expiry.
-Releases before v1.18.0 are unsigned and cannot be installed with self-update.
+Releases before v1.18.0 are unsigned and cannot be installed with selfupdate.
 Valid signatures do not prevent replay of older releases.`,
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error { return opts.runCLIUpdate(cmd, "") },
@@ -552,7 +552,7 @@ func (opts cliUpdateOptions) fetchCLIChecksums(ctx context.Context, checksumURL 
 	opts.verboseCLIUpdate("checksum bundle URL: %s", bundleURL)
 	bundleJSON, err := fetchBytes(ctx, bundleURL, "application/json", "bundle", maxCLIBundleSize)
 	if errors.Is(err, errCLIUpdateNotFound) {
-		return "", "", fmt.Errorf("failed to fetch %s: releases before v1.18.0 are unsigned and cannot be installed with self-update", bundleURL)
+		return "", "", fmt.Errorf("failed to fetch %s: releases before v1.18.0 are unsigned and cannot be installed with selfupdate", bundleURL)
 	}
 	if err != nil {
 		return "", "", err
@@ -643,7 +643,7 @@ func (opts cliUpdateOptions) verboseCLIUpdate(format string, args ...any) {
 	if !opts.verbose {
 		return
 	}
-	_, _ = fmt.Fprintf(output.CoordinatedWriter(output.Stderr()), "self-update: "+format+"\n", args...)
+	_, _ = fmt.Fprintf(output.CoordinatedWriter(output.Stderr()), "selfupdate: "+format+"\n", args...)
 }
 
 func sha256File(ctx context.Context, filePath string) (string, error) {

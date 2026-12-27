@@ -80,7 +80,6 @@ func newPruneCmd() *cobra.Command {
 func newDockerInfoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "info",
-		Aliases:      []string{"docker-info"},
 		Short:        "Get Docker daemon information",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,

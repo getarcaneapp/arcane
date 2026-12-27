@@ -96,7 +96,7 @@ func TestFetchCLIChecksumsSignatureVerification(t *testing.T) {
 		},
 		{
 			name: "unsigned release", checksums: checksums, status: http.StatusNotFound, bundleRequests: 1,
-			wantError: "releases before v1.18.0 are unsigned and cannot be installed with self-update",
+			wantError: "releases before v1.18.0 are unsigned and cannot be installed with selfupdate",
 		},
 		{name: "bundle HTTP failure", checksums: checksums, status: http.StatusServiceUnavailable, bundleRequests: 1, wantError: "HTTP 503 Service Unavailable"},
 		{

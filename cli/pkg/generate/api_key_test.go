@@ -11,7 +11,7 @@ import (
 
 func TestAPIKeyDefaultOutput(t *testing.T) {
 	cmd := generate.Command()
-	cmd.SetArgs([]string{"api-key"})
+	cmd.SetArgs([]string{"apikey"})
 
 	out, err := captureOutput(func() error {
 		_, err := cmd.ExecuteC()

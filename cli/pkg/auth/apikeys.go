@@ -17,8 +17,8 @@ import (
 
 func newAPIKeysCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "api-keys",
-		Aliases: []string{"apikeys", "key"},
+		Use:     "apikeys",
+		Aliases: []string{"apikey", "key"},
 		Short:   "Manage your own API keys",
 		Long: "Manage the current user's personal API keys. Personal keys inherit the owner's role permissions. Creating and " +
 			"deleting them requires a session login (an API key cannot mint or remove other keys).",

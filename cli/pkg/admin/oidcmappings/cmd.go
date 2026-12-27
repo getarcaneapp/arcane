@@ -16,9 +16,8 @@ import (
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
-		Use:     "oidc",
-		Aliases: []string{"oidc-mappings", "oidc-mapping"},
-		Short:   "Manage OIDC group → role mappings",
+		Use:   "oidc",
+		Short: "Manage OIDC group → role mappings",
 		Long: "Manage OIDC group → role mappings. On every OIDC login, Arcane looks up the user's groups claim and applies " +
 			"the matching mappings as source='oidc' role assignments. The groups claim itself is configured via the " +
 			"oidcGroupsClaim setting (default `groups`).",
@@ -77,7 +76,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create an OIDC role mapping",
-		Example:      `  arcane admin oidc-mappings create --claim docker-admins --role role_admin`,
+		Example:      `  arcane admin oidc create --claim docker-admins --role role_admin`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

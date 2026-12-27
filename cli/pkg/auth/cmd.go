@@ -281,7 +281,6 @@ func newRefreshCmd() *cobra.Command {
 func newOidcStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "oidc",
-		Aliases:      []string{"oidc-status"},
 		Short:        "Show OIDC configuration status",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,

@@ -204,9 +204,19 @@ func newBuildCmd() *cobra.Command {
 	return cmd
 }
 
-func newRunJobCmd() *cobra.Command {
+func newJobsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "jobs",
+		Aliases: []string{"job"},
+		Short:   "Run Compose jobs",
+	}
+	cmd.AddCommand(newJobsRunCmd())
+	return cmd
+}
+
+func newJobsRunCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "run-job <project-id|name> <job>",
+		Use:          "run <project-id|name> <job>",
 		Short:        "Run a Compose job and stream its output",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
