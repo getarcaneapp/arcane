@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/docker/go-units"
+	"golang.org/x/sync/errgroup"
 
 	kit "kit.getarcane.app"
 
@@ -318,10 +320,37 @@ func (s *Service) Action(ctx context.Context, nameOrID string, action podman.Pod
 	if err != nil {
 		return err
 	}
+	if action == podman.PodActionStop {
+		pod, inspectErr := rt.Client.PodInspect(ctx, nameOrID)
+		if inspectErr != nil {
+			return inspectErr
+		}
+		if slices.ContainsFunc(pod.Containers, func(c types.PodInspectContainer) bool { return c.State == "paused" }) {
+			return common.Classify(common.ErrConflict, fmt.Errorf("pod %s is paused; unpause it before you stop it", pod.Name))
+		}
+		if pod.State == "Degraded" {
+			return stopRunningContainers(ctx, rt.Client, pod, req.Timeout)
+		}
+	}
 	return rt.Client.PodAction(ctx, nameOrID, action, podman.PodActionOptions{
 		Timeout: req.Timeout,
 		Signal:  req.Signal,
 	})
+}
+
+func stopRunningContainers(ctx context.Context, client *podman.Client, pod types.PodInspect, timeout *int) error {
+	var group errgroup.Group
+	for _, container := range pod.Containers {
+		if container.ID != pod.InfraContainerID && container.State == "running" {
+			group.Go(func() error {
+				return client.ContainerStop(ctx, container.ID, timeout)
+			})
+		}
+	}
+	if err := group.Wait(); err != nil || pod.InfraContainerID == "" {
+		return err
+	}
+	return client.ContainerStop(ctx, pod.InfraContainerID, timeout)
 }
 
 func (s *Service) Remove(ctx context.Context, nameOrID string, force bool) error {
@@ -353,5 +382,25 @@ func (s *Service) Stats(ctx context.Context, namesOrIDs []string) ([]types.PodSt
 	if err != nil {
 		return nil, err
 	}
-	return rt.Client.PodStats(ctx, namesOrIDs)
+	stats, err := rt.Client.PodStats(ctx, namesOrIDs)
+	if err == nil || len(namesOrIDs) > 0 {
+		return stats, err
+	}
+
+	pods, listErr := rt.Client.PodList(ctx, nil)
+	if listErr != nil {
+		return nil, listErr
+	}
+	for _, pod := range pods {
+		podStats, podErr := rt.Client.PodStats(ctx, []string{pod.ID})
+		if podErr != nil {
+			slog.WarnContext(ctx, "Skipping a pod without usage data", "pod", pod.Name, "error", podErr)
+			continue
+		}
+		stats = append(stats, podStats...)
+	}
+	if len(stats) == 0 {
+		return nil, err
+	}
+	return stats, nil
 }

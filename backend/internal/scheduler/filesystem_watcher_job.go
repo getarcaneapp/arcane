@@ -53,17 +53,19 @@ func NewFilesystemWatcherJob(
 	}, nil
 }
 
-func (j *FilesystemWatcherJob) Start(ctx context.Context) error {
+func (j *FilesystemWatcherJob) Name() string { return "filesystem-watcher" }
+
+func (j *FilesystemWatcherJob) RunNow(ctx context.Context) error {
 	if err := j.RestartProjectsWatcher(ctx); err != nil {
 		return err
 	}
 	return j.RestartTemplatesWatcher(ctx)
 }
 
-func (j *FilesystemWatcherJob) Supervise(ctx context.Context) error {
+func (j *FilesystemWatcherJob) Start(ctx context.Context) error {
 	attempt := 0
 	for ctx.Err() == nil {
-		if startErr := j.Start(ctx); startErr != nil {
+		if startErr := j.RunNow(ctx); startErr != nil {
 			slog.WarnContext(ctx, "Filesystem watcher startup failed; retrying", "error", startErr)
 			if (concurrency.Backoff{Base: 5 * time.Second, Max: 5 * time.Minute}).Sleep(ctx, attempt) != nil {
 				return nil

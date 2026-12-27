@@ -31,7 +31,7 @@ var (
 	compactableStatuses = []types.RunStatus{types.RunStatusSucceeded, types.RunStatusSkipped, types.RunStatusCanceled}
 
 	ErrRunNotFound = errors.New("job run not found")
-
+	ErrJobNotFound = errors.New("job not found")
 	ErrRunConflict = errors.New("job run state changed")
 )
 

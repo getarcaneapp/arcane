@@ -192,6 +192,19 @@ func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (Contain
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
 }
 
+func (c *Client) ContainerStop(ctx context.Context, nameOrID string, timeout *int) error {
+	query := url.Values{}
+	if timeout != nil {
+		query.Set("timeout", strconv.Itoa(*timeout))
+	}
+	_, err := c.doText(ctx, request{
+		method: http.MethodPost,
+		path:   "/containers/" + url.PathEscape(nameOrID) + "/stop",
+		query:  query,
+	})
+	return err
+}
+
 func (c *Client) PruneBuildCache(ctx context.Context, options types.PruneBuildCacheOptions) (build.CachePruneReport, error) {
 	query, err := filtersQuery(
 		url.Values{"buildcache": {strconv.FormatBool(options.Mode == types.PruneBuildCacheModeAll)}},

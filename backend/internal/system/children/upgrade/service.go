@@ -607,7 +607,14 @@ func (s *Service) followUpgrader(ctx context.Context, upgraderID string) {
 	case <-ctx.Done():
 	case <-time.After(upgradeJobManagerNoRestartGrace):
 	}
-	s.progress.finish(kit.Ternary(exit == upgraderExitFailed, fmt.Sprintf("Upgrader exited with code %d", exitCode), "Upgrader exited without restarting Arcane"))
+	switch exit {
+	case upgraderExitSucceeded:
+		s.progress.finish("")
+	case upgraderExitFailed:
+		s.progress.finish(fmt.Sprintf("Upgrader exited with code %d", exitCode))
+	default:
+		s.progress.finish("Upgrader exited without restarting Arcane")
+	}
 }
 
 // A tag change also returns the Compose edit to save before the upgrader starts.
