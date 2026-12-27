@@ -25,11 +25,11 @@ import (
 )
 
 type nodeAction struct {
-	name         string
-	short        string
-	prompt       string
-	done         string
-	availability mobySwarm.NodeAvailability
+	body   any
+	name   string
+	short  string
+	prompt string
+	done   string
 }
 
 var (
@@ -122,23 +122,23 @@ func newNodesCmd() *cobra.Command {
 			done:   "%s is now a worker",
 		},
 		{
-			name:         "drain",
-			short:        "Move all tasks off a node and give it no new ones",
-			prompt:       "Drain %s? Its tasks stop and move to other nodes.",
-			done:         "%[1]s is drained. Undo with `arcane-cli swarm nodes activate %[1]s`",
-			availability: mobySwarm.NodeAvailabilityDrain,
+			name:   "drain",
+			short:  "Move all tasks off a node and give it no new ones",
+			prompt: "Drain %s? Its tasks stop and move to other nodes.",
+			done:   "%[1]s is drained. Undo with `arcane-cli swarm nodes activate %[1]s`",
+			body:   map[string]any{"availability": mobySwarm.NodeAvailabilityDrain},
 		},
 		{
-			name:         "pause",
-			short:        "Give a node no new tasks and keep the running ones",
-			done:         "%s takes no new tasks",
-			availability: mobySwarm.NodeAvailabilityPause,
+			name:  "pause",
+			short: "Give a node no new tasks and keep the running ones",
+			done:  "%s takes no new tasks",
+			body:  map[string]any{"availability": mobySwarm.NodeAvailabilityPause},
 		},
 		{
-			name:         "activate",
-			short:        "Let a node take tasks again",
-			done:         "%s takes tasks again",
-			availability: mobySwarm.NodeAvailabilityActive,
+			name:  "activate",
+			short: "Let a node take tasks again",
+			done:  "%s takes tasks again",
+			body:  map[string]any{"availability": mobySwarm.NodeAvailabilityActive},
 		},
 	} {
 		cmd.AddCommand(newNodeActionCmd(action))
@@ -164,21 +164,16 @@ func newNodeActionCmd(action nodeAction) *cobra.Command {
 					return confirmErr
 				}
 			}
-			spec := cmdutil.Spec[types.MessageResponse]{
-				Method:         http.MethodPost,
-				Path:           clitypes.SwarmNodeAction(c.EnvID(), node.ID, action.name),
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
+				Method:         kit.Ternary(action.body == nil, http.MethodPost, http.MethodPatch),
+				Path:           kit.Ternary(action.body == nil, clitypes.SwarmNodeAction(c.EnvID(), node.ID, action.name), clitypes.SwarmNode(c.EnvID(), node.ID)),
+				Body:           action.body,
 				FailureMessage: fmt.Sprintf("failed to %s node %s", action.name, node.Hostname),
 				Render: func(types.MessageResponse) error {
 					output.Success(action.done, node.Hostname)
 					return nil
 				},
-			}
-			if action.availability != "" {
-				spec.Method = http.MethodPatch
-				spec.Path = clitypes.SwarmNode(c.EnvID(), node.ID)
-				spec.Body = map[string]any{"availability": action.availability}
-			}
-			return cmdutil.Run(cmd, c, spec)
+			})
 		},
 	}
 	if action.prompt != "" {
