@@ -21,7 +21,7 @@ Arcane helps people manage Docker and Podman containers. Someone running their f
 
 **Contracts and clients.** Put shared API contracts in `types/`. Keep persistence models in the backend. When a response changes, check both the Svelte UI in `frontend/src/` and the Cobra commands in `cli/pkg/`. Keep CLI commands focused on input, API calls, and output.
 
-**UI package.** Shared components live in `packages/ui` and ship to plugins as `@getarcaneapp/ui`. Keep stores, services, SvelteKit imports, and Paraglide out of it. Add text to `labels.ts` and map it in [ui-labels.ts](frontend/src/lib/config/ui-labels.ts).
+**UI package.** Shared components live in `packages/ui` and ship to plugins as `@getarcaneapp/ui`. Keep app stores, services, SvelteKit imports, and Paraglide out of it. Add text to `labels.ts` and map it in [ui-labels.ts](frontend/src/lib/config/ui-labels.ts).
 
 **Environments.** Check local, remote, and edge agent behavior. Local Docker is environment `"0"`. In a `load` function, call `await parent()` before reading `environmentStore` or requesting `/agents/{id}/...`. Redirect away from environment-specific detail pages when the environment changes.
 

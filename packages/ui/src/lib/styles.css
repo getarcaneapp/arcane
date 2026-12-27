@@ -126,6 +126,10 @@
 	--glass-shadow-color: oklch(0 0 0 / 0.32);
 }
 
+@theme {
+	--font-code: var(--font-mono);
+}
+
 @theme inline {
 	--radius-xs: calc(var(--radius) - 6px);
 	--radius-sm: calc(var(--radius) - 4px);

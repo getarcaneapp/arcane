@@ -29,6 +29,18 @@ export default defineConfig({
 });
 ```
 
+Add the icon types:
+
+```json
+// tsconfig.json
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"types": ["$app/types", "unplugin-icons/types/svelte"]
+	}
+}
+```
+
 Import the styles in the stylesheet your page loads:
 
 ```css
