@@ -113,6 +113,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "cat <volume-name> <path>",
 		Short:        "Print a volume workspace file",
+		Example:      `  arcane-cli volumes workspace cat app-data conf/nginx.conf`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -214,7 +215,7 @@ func newWorkspacePutCmd() *cobra.Command {
 			}
 			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), localPath)
 			if err != nil {
-				return fmt.Errorf("failed to read local file: %w", err)
+				return fmt.Errorf("failed to read local file: %w", cmdutil.FileError(args[1], err))
 			}
 
 			relativePath := strings.Trim(filepath.ToSlash(args[2]), "/")
@@ -251,7 +252,7 @@ func newWorkspacePutCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Overwrite an existing file without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt before overwriting a file")
 	return cmd
 }
 
@@ -360,7 +361,7 @@ func newWorkspaceDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Delete a folder with everything in it")
 	return cmd
 }
@@ -401,7 +402,7 @@ overwritten and no safety backup is taken; "arcane-cli volumes backups restore -
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Restore without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

@@ -149,7 +149,7 @@ the file are removed.`,
 				return errors.New("--file replaces every policy and cannot be combined with a policy ID")
 			}
 			if !FlagsChanged(cmd) {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New(NothingToChange)
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -157,7 +157,7 @@ the file are removed.`,
 			}
 
 			if file != "" {
-				replacement, readErr := readPoliciesFile[types.UpdateGlobalProjectBackupPolicies](cmd.Context(), file)
+				replacement, readErr := readPoliciesFile[types.UpdateGlobalProjectBackupPolicies](cmd, file)
 				if readErr != nil {
 					return readErr
 				}
@@ -189,7 +189,7 @@ the file are removed.`,
 	}
 	opts.AddFlags(cmd)
 	scope.addFlags(cmd)
-	cmd.Flags().StringVar(&file, "file", "", "JSON file with every policy (use - for stdin)")
+	cmd.Flags().StringVar(&file, "file", "", "Path to a JSON file with every policy (use - for stdin)")
 	MarkPolicyFileExclusive(cmd, "selection", "project", "volume-selection", "volume")
 	return cmd
 }
@@ -226,7 +226,7 @@ func newProjectsPoliciesDeleteCmd() *cobra.Command {
 			return saveProjectPolicies(cmd, c, "Project backup policy deleted", slices.Delete(policies, index, index+1))
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -508,7 +508,7 @@ func renderProjectPolicies(data types.GlobalProjectBackupPolicyCollection) error
 			ShortID(policy.ID),
 			output.TintEnabled(kit.Ternary(policy.Enabled, "Yes", "No")),
 			policy.Schedule,
-			strconv.Itoa(policy.RetentionCount),
+			kit.Ternary(policy.RetentionCount == 0, "all", strconv.Itoa(policy.RetentionCount)),
 			kit.Ternary(policy.StopContainers, "Yes", "No"),
 			policyStorage(policy.LocalEnabled, policy.S3Enabled, cmp.Or(policy.S3DestinationName, policy.S3DestinationID)),
 			projects,
@@ -521,5 +521,5 @@ func renderProjectPolicies(data types.GlobalProjectBackupPolicyCollection) error
 		output.Info("There are no policies that back up many projects")
 		return nil
 	}
-	return output.Table([]string{"ID", "ENABLED", "SCHEDULE", "RETENTION", "STOP CONTAINERS", "DESTINATION", "PROJECTS", "VOLUMES", "LAST RUN", "LAST STATUS"}, rows)
+	return output.Table([]string{"ID", "ENABLED", "SCHEDULE", "KEEP", "STOPS CONTAINERS", "STORED IN", "PROJECTS", "VOLUMES", "LAST RUN", "LAST STATUS"}, rows)
 }

@@ -182,7 +182,7 @@ func newGetCmd() *cobra.Command {
 			for _, config := range resolved.IPAM.Config {
 				output.KeyValue("Subnet", config.Subnet)
 				output.KeyValue("Gateway", config.Gateway)
-				output.KeyValue("IP range", config.IPRange)
+				output.KeyValue("IP Range", config.IPRange)
 			}
 			for _, key := range slices.Sorted(maps.Keys(resolved.Options)) {
 				output.KeyValue("Option", key+"="+resolved.Options[key])
@@ -230,7 +230,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -252,8 +252,8 @@ func newCountsCmd() *cobra.Command {
 				FailureMessage: "failed to get network counts",
 				Render: func(data types.NetworkUsageCounts) error {
 					output.Header("Network Usage Counts")
-					output.KeyValue("Total networks", data.Total)
-					output.KeyValue("In use", data.Inuse)
+					output.KeyValue("Total Networks", data.Total)
+					output.KeyValue("In Use", data.Inuse)
 					output.KeyValue("Unused", data.Unused)
 					return nil
 				},
@@ -293,14 +293,14 @@ func newPruneCmd() *cobra.Command {
 				Body:           nil,
 				FailureMessage: "failed to prune networks",
 				Render: func(data types.NetworkPruneReport) error {
-					output.Success("Unused networks deleted: %d", len(data.NetworksDeleted))
+					output.Success("%s pruned", output.Count(len(data.NetworksDeleted), "networks"))
 					output.KeyValue("Deleted", data.NetworksDeleted)
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force prune without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
@@ -387,7 +387,7 @@ func newCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.name, "name", "", "Network name (required)")
 	cmd.Flags().StringVar(&opts.driver, "driver", "", "Network driver, such as bridge, overlay, macvlan or ipvlan (default bridge)")
 	cmd.Flags().StringArrayVar(&opts.subnets, "subnet", nil, "Subnet in CIDR format (repeatable)")
-	cmd.Flags().StringArrayVar(&opts.gateways, "gateway", nil, "IPv4 or IPv6 gateway of a subnet (repeatable)")
+	cmd.Flags().StringArrayVar(&opts.gateways, "gateway", nil, "Gateway, IPv4 or IPv6, of a subnet (repeatable)")
 	cmd.Flags().StringArrayVar(&opts.ipRanges, "ip-range", nil, "Part of a subnet that containers get addresses from (repeatable)")
 	cmd.Flags().StringArrayVar(&opts.reserved, "aux-address", nil, "Address that containers never get (NAME=IP, repeatable)")
 	cmd.Flags().BoolVar(&opts.internal, "internal", false, "Restrict external access to the network")
@@ -532,6 +532,7 @@ func newDisconnectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "disconnect <network-id|name> <container-id|name>",
 		Short:        "Disconnect a container from a network",
+		Example:      `  arcane-cli networks disconnect backend web`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -575,7 +576,7 @@ func newDisconnectCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.disconnectForce, "force", "f", false, "Force the disconnect")
+	cmd.Flags().BoolVarP(&opts.disconnectForce, "force", "f", false, "Disconnect the container even if it no longer responds")
 	return cmd
 }
 

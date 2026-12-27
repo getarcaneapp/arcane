@@ -126,14 +126,14 @@ func newStatusCmd() *cobra.Command {
 					}
 					output.Header("Podman Status")
 					output.KeyValue("Version", data.Version)
-					output.KeyValue("API version", data.APIVersion)
+					output.KeyValue("API Version", data.APIVersion)
 					output.KeyValue("Pods", data.PodCount)
 					output.KeyValue("Rootless", kit.Ternary(data.Rootless, "Yes", "No"))
 					output.KeyValue("Quadlets", kit.Ternary(data.QuadletsSupported, "Supported", "Unsupported"))
-					output.KeyValue("Quadlet apps", kit.Ternary(data.QuadletAppsSupported, "Supported", "Unsupported"))
-					output.KeyValue("Auto-update mode", data.AutoUpdateMode)
+					output.KeyValue("Quadlet Apps", kit.Ternary(data.QuadletAppsSupported, "Supported", "Unsupported"))
+					output.KeyValue("Auto-update Mode", data.AutoUpdateMode)
 					output.KeyValue("systemd", kit.Ternary(data.SystemdAvailable, string(data.SystemdScope), "Unavailable"))
-					output.KeyValue("systemd reason", data.SystemdReason)
+					output.KeyValue("systemd Reason", data.SystemdReason)
 					return nil
 				},
 			})
@@ -219,7 +219,7 @@ func newAutoUpdateCmd() *cobra.Command {
 						}
 					}
 					if len(data.Errors) > 0 {
-						return fmt.Errorf("auto-update reported %d error(s)", len(data.Errors))
+						return fmt.Errorf("auto-update reported %s", output.Count(len(data.Errors), "errors"))
 					}
 					return nil
 				},

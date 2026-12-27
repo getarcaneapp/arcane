@@ -127,11 +127,11 @@ GitHub Actions example:
 				_, _ = fmt.Fprintf(output.Stdout(), "export ARCANE_TOKEN_EXPIRES_AT=%s\n", "'"+strings.ReplaceAll(expiresAt.Format(time.RFC3339), "'", "'\\''")+"'")
 			default:
 				output.Success("Federated token exchange successful")
-				output.KeyValue("Token source", tokenSource)
-				output.KeyValue("Expires at", expiresAt.Format(time.RFC3339))
+				output.KeyValue("Token Source", tokenSource)
+				output.KeyValue("Expires At", expiresAt.Format(time.RFC3339))
 				if opts.persist {
 					path, _ := config.AuthPath()
-					output.KeyValue("Session saved to", path)
+					output.KeyValue("Session Saved To", path)
 				} else {
 					output.Info("Use --export, --json, or --persist to consume the token.")
 				}
@@ -145,7 +145,7 @@ GitHub Actions example:
 	cmd.Flags().StringVar(&opts.token, "token", "", "External OIDC token to exchange")
 	cmd.Flags().StringVar(&opts.tokenFile, "token-file", "", "Path to a file containing the external OIDC token")
 	cmd.Flags().BoolVar(&opts.tokenStdin, "token-stdin", false, "Read the external OIDC token from stdin")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.provider, "provider", "", ci.ProviderAuto, "OIDC token source",
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.provider, "provider", "", ci.ProviderAuto, "Source of the OIDC token",
 		ci.ProviderAuto, ci.ProviderGitHub, ci.ProviderGitLab, ci.ProviderGeneric)
 	cmd.Flags().BoolVar(&opts.persist, "persist", false, "Persist the exchanged Arcane token in CLI config")
 	cmd.Flags().BoolVar(&opts.export, "export", false, "Print shell exports for ARCANE_TOKEN and ARCANE_TOKEN_EXPIRES_AT")
@@ -165,7 +165,7 @@ func resolveFederatedSubjectToken(cmd *cobra.Command, provider, audience, federa
 		}
 		data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), tokenPath)
 		if err != nil {
-			return "", "", fmt.Errorf("failed to read token file: %w", err)
+			return "", "", fmt.Errorf("failed to read token file: %w", cmdutil.FileError(federatedTokenFile, err))
 		}
 		token = strings.TrimSpace(string(data))
 		if token == "" {

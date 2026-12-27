@@ -259,9 +259,9 @@ func newBulkActionCmd(action string) *cobra.Command {
 
 func addFindingFilters(command *cobra.Command, filters *findingFilters) {
 	command.Flags().Var(&filters.severity, "severity", severityUsage)
-	command.Flags().StringVar(&filters.image, "image", "", "Filter by image name (substring)")
-	command.Flags().StringVar(&filters.search, "search", "", "Show only vulnerabilities whose ID, package, version or title contains this text")
-	command.Flags().BoolVar(&filters.fixable, "fixable", false, "Show only vulnerabilities that a newer package version fixes")
+	command.Flags().StringVar(&filters.image, "image", "", "Only show vulnerabilities of images whose name contains this text")
+	command.Flags().StringVar(&filters.search, "search", "", "Only show vulnerabilities whose ID, package, version or title contains this text")
+	command.Flags().BoolVar(&filters.fixable, "fixable", false, "Only show vulnerabilities that a newer package version fixes")
 }
 
 func addSortFlags(command *cobra.Command, sort, order *string, fields ...string) {

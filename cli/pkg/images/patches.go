@@ -35,7 +35,7 @@ func newPatchCmd() *cobra.Command {
 The original image stays as it is, and containers keep running it until you deploy the patched one.
 An image that already has the new tag loses it.
 
-The patch runs in the background. Follow it with "arcane-cli images patches list".`,
+The patch runs in the background. Follow it with ` + "`arcane-cli images patches list`" + `.`,
 		Example: `  arcane-cli images patch nginx:1.29
   arcane-cli images patch nginx:1.29 --scan --tag 1.29-secure`,
 		Args:         cobra.ExactArgs(1),
@@ -67,7 +67,7 @@ The patch runs in the background. Follow it with "arcane-cli images patches list
 				Render: func(data types.PatchRecord) error {
 					output.Success("Patching %s as %s", data.OriginalRef, data.PatchedRef)
 					output.KeyValue("Activity", kit.FromPtr(data.ActivityID))
-					output.Info("Run `arcane-cli images patches list` to see when it is done")
+					output.Info("Follow it with `arcane-cli images patches list --agent %s`", c.EnvID())
 					return nil
 				},
 			})
@@ -145,8 +145,8 @@ func newPatchesListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.status, "status", "", "", "Show only patches with this status", "patching", "completed", "failed")
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only patches whose image contains this text")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.status, "status", "", "", "Only show patches with this status", "patching", "completed", "failed")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show patches whose image contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "createdAt", "status")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of patches to show")
@@ -210,7 +210,7 @@ func newPatchesTargetsCmd() *cobra.Command {
 			return WarnUnscanned(cmd, c)
 		},
 	}
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only images whose name contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show images whose name contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "imageName", "fixableCount", "scanTime")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of images to show")
@@ -264,5 +264,5 @@ func formatDuration(milliseconds *int64) string {
 	if milliseconds == nil {
 		return ""
 	}
-	return (time.Duration(*milliseconds) * time.Millisecond).Round(time.Second).String()
+	return output.Duration(time.Duration(*milliseconds) * time.Millisecond)
 }

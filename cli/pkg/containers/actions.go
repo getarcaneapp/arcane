@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"strings"
@@ -45,7 +46,7 @@ func newKillCmd() *cobra.Command {
 				Path:           path,
 				FailureMessage: "failed to kill container",
 				Render: func(types.MessageResponse) error {
-					output.Success("Container %s killed", containerDisplayName(resolved))
+					output.Success("Sent %s to container %s", cmp.Or(strings.TrimSpace(opts.signal), "SIGKILL"), containerDisplayName(resolved))
 					return nil
 				},
 			})

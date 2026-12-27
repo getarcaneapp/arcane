@@ -4,16 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -34,21 +31,12 @@ func (opts *recoveryKeyOptions) addFlags(cmd *cobra.Command) {
 }
 
 func (opts *recoveryKeyOptions) read(cmd *cobra.Command) (string, error) {
-	var data []byte
-	var err error
-	switch opts.file {
-	case "":
+	if opts.file == "" {
 		return opts.value, nil
-	case "-":
-		data, err = output.ReadWithContext(cmd.Context(), cmd.InOrStdin(), io.ReadAll)
-	default:
-		var path string
-		if path, err = filepath.Abs(opts.file); err == nil {
-			data, err = acfs.Host{Special: true}.ReadFile(cmd.Context(), path)
-		}
 	}
+	data, err := cmdutil.ReadInput(cmd, opts.file, "recovery key")
 	if err != nil {
-		return "", fmt.Errorf("failed to read recovery key: %w", err)
+		return "", err
 	}
 	key := strings.TrimSpace(string(data))
 	if key == "" {

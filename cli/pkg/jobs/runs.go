@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -49,7 +48,7 @@ func newRunsCmd() *cobra.Command {
 			name:   "cancel",
 			short:  "Cancel a job run that has not started",
 			action: "cancel",
-			done:   "Run %s of %s canceled",
+			done:   "Run %s of %s cancelled",
 		}),
 		newRunsActionCmd(runAction{
 			name:    "acknowledge",
@@ -120,6 +119,7 @@ func newRunsGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "get <job-id> <run-id>",
 		Short:        "Get the steps and results of a job run",
+		Example:      `  arcane-cli jobs runs get image-polling 01234567-89ab-cdef-0123-456789abcdef`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -147,6 +147,7 @@ func newRunsActionCmd(spec runAction) *cobra.Command {
 		Aliases:      spec.aliases,
 		Short:        spec.short,
 		Long:         spec.long,
+		Example:      "  arcane-cli jobs runs " + spec.name + " image-polling 01234567-89ab-cdef-0123-456789abcdef",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -305,5 +306,5 @@ func runDuration(run types.SchedulerRun) string {
 	if started.IsZero() || finished.IsZero() {
 		return ""
 	}
-	return finished.Sub(started).Round(time.Millisecond).String()
+	return output.Duration(finished.Sub(started))
 }

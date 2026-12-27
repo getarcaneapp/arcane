@@ -108,7 +108,7 @@ func newClearCmd() *cobra.Command {
 			return cmdutil.RunDelete(cmd, c, spec)
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 

@@ -92,10 +92,10 @@ func newPasskeysStatusCmd() *cobra.Command {
 					output.Header("Sign-in methods")
 					output.KeyValue("Passkeys", data.PasskeyCount)
 					output.KeyValue("Password", data.HasLocalPassword)
-					output.KeyValue("Identity provider", data.HasOIDCFallback)
+					output.KeyValue("Identity Provider", data.HasOIDCFallback)
 					output.KeyValue("MFA", kit.Ternary(data.PasskeyMFAEnabled, "On", "Off"))
 					if data.PasskeyCount == 1 {
-						output.KeyValue("Can delete last passkey", data.CanDeleteLastPasskey)
+						output.KeyValue("Can Delete Last Passkey", data.CanDeleteLastPasskey)
 					}
 					return nil
 				},
@@ -181,6 +181,6 @@ func newPasskeysDeleteCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.passwordFile, "password-file", "", passwordFileUsage)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

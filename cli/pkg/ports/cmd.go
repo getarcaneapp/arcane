@@ -87,7 +87,7 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 50, "Number of ports to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	cmd.Flags().StringVar(&opts.search, "search", "", "Search by port, address, protocol or container")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show ports whose number, address, protocol or container contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "hostPort", "containerPort", "protocol", "containerName", "hostIp", "isPublished")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	return cmd

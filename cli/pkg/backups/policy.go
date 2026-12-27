@@ -16,6 +16,8 @@ type (
 	}
 )
 
+const NothingToChange = "nothing to change; pass at least one flag, such as --schedule or --enabled"
+
 func NewPolicy() types.UpdateBackupPolicy {
 	return types.UpdateBackupPolicy{
 		Enabled:        true,

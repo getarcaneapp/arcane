@@ -111,6 +111,29 @@ func Time(value time.Time) string {
 	return value.Local().Format("2006-01-02 15:04:05")
 }
 
+func Duration(value time.Duration) string {
+	switch {
+	case value >= time.Hour:
+		value = value.Round(time.Minute)
+	case value >= time.Minute:
+		value = value.Round(time.Second)
+	case value >= time.Second:
+		value = value.Round(100 * time.Millisecond)
+	case value >= time.Millisecond:
+		value = value.Round(time.Millisecond)
+	case value > 0:
+		return "<1ms"
+	}
+	text := value.String()
+	if strings.HasSuffix(text, "m0s") {
+		text = strings.TrimSuffix(text, "0s")
+	}
+	if strings.HasSuffix(text, "h0m") {
+		text = strings.TrimSuffix(text, "0m")
+	}
+	return text
+}
+
 func StripControl(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
@@ -145,6 +168,25 @@ func displayText(label string, value any) string {
 	default:
 		return StripControl(fmt.Sprint(v))
 	}
+}
+
+func Count(count int, plural string) string {
+	if count != 1 {
+		return fmt.Sprintf("%d %s", count, plural)
+	}
+	noun, rest, _ := strings.Cut(plural, " with ")
+	switch {
+	case strings.HasSuffix(noun, "ies"):
+		noun = strings.TrimSuffix(noun, "ies") + "y"
+	case strings.HasSuffix(noun, "ches"), strings.HasSuffix(noun, "sses"):
+		noun = strings.TrimSuffix(noun, "es")
+	default:
+		noun = strings.TrimSuffix(noun, "s")
+	}
+	if rest != "" {
+		noun += " with " + rest
+	}
+	return "1 " + noun
 }
 
 func Showing(shown int, total int64, label string) {

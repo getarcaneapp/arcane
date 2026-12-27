@@ -17,7 +17,7 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-var eventHeaders = []string{"ID", "SEVERITY", "TYPE", "TITLE", "RESOURCE", "USER", "TIMESTAMP"}
+var eventHeaders = []string{"ID", "SEVERITY", "TYPE", "TITLE", "RESOURCE", "USER", "CREATED"}
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
@@ -93,8 +93,8 @@ func newListCmd() *cobra.Command {
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	command.Flags().BoolVar(&opts.envOnly, "per-agent", false, "List each agent's events instead of global events")
-	command.Flags().StringVar(&opts.search, "search", "", "Search query")
-	command.Flags().StringSliceVar(&opts.types, "type", nil, "Filter by event type or category, such as container or container.start")
+	command.Flags().StringVar(&opts.search, "search", "", "Only show events whose title, description, resource or user contains this text")
+	command.Flags().StringSliceVar(&opts.types, "type", nil, "Only show events of this type or category, such as container or container.start")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.severity, "severity", "", "", "Filter by severity", "info", "success", "warning", "error")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.sort, "sort", "", "timestamp", "Field to sort by", "timestamp", "severity", "type", "title", "resourceName", "resourceType", "username")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "desc", "Sort order", "asc", "desc")
@@ -141,7 +141,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 

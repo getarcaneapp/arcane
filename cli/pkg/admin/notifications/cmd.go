@@ -150,7 +150,7 @@ func newSettingsDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
@@ -230,7 +230,7 @@ func newSettingsSetCmd() *cobra.Command {
 		types.NotificationProviderGoogleChat, types.NotificationProviderGeneric)
 	command.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable the provider")
 	command.Flags().StringVar(&opts.config, "provider-config", "", "Provider configuration as a JSON object")
-	command.Flags().StringVar(&opts.file, "file", "", "JSON file with provider, enabled, and config fields, or - for standard input")
+	command.Flags().StringVar(&opts.file, "file", "", "Path to a JSON file with provider, enabled, and config fields, or - for standard input")
 	return command
 }
 

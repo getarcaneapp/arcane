@@ -64,7 +64,7 @@ func PrintTable(cmd *cobra.Command, headers []string, rows [][]string, summaries
 		partial := int64(len(rows)) < summary.Total && cmd.Flags().Lookup("all") != nil
 		output.Showing(len(rows), summary.Total, summary.Resource+kit.Ternary(partial, " (use --all to show every item)", ""))
 	default:
-		_, _ = fmt.Fprintf(output.Stdout(), "\n  Total: %d %s\n", len(rows), summary.Resource)
+		_, _ = fmt.Fprintf(output.Stdout(), "\n  Total: %s\n", output.Count(len(rows), summary.Resource))
 	}
 	return nil
 }

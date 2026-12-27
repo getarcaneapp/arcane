@@ -189,14 +189,14 @@ func printService(cmd *cobra.Command, summary *types.SwarmServiceSummary, servic
 		[2]string{"Image", container.Image},
 		[2]string{"Command", strings.Join(slices.Concat(container.Command, container.Args), " ")},
 		[2]string{"User", container.User},
-		[2]string{"Working directory", container.Dir},
+		[2]string{"Working Directory", container.Dir},
 		[2]string{"Ports", strings.Join(ports, ", ")},
 		[2]string{"Nodes", strings.Join(service.Nodes, ", ")},
 		[2]string{"Networks", strings.Join(summary.Networks, ", ")},
 		[2]string{"Constraints", strings.Join(kit.FromPtr(service.Spec.TaskTemplate.Placement).Constraints, ", ")},
-		[2]string{"CPU limit", kit.Ternary(limits.NanoCPUs > 0, strconv.FormatFloat(float64(limits.NanoCPUs)/1e9, 'f', -1, 64), "")},
-		[2]string{"Memory limit", kit.Ternary(limits.MemoryBytes > 0, output.Bytes(limits.MemoryBytes), "")},
-		[2]string{"Last update", cmp.Or(update.Message, strings.ReplaceAll(string(update.State), "_", " "))},
+		[2]string{"CPU Limit", kit.Ternary(limits.NanoCPUs > 0, strconv.FormatFloat(float64(limits.NanoCPUs)/1e9, 'f', -1, 64), "")},
+		[2]string{"Memory Limit", kit.Ternary(limits.MemoryBytes > 0, output.Bytes(limits.MemoryBytes), "")},
+		[2]string{"Last Update", cmp.Or(update.Message, strings.ReplaceAll(string(update.State), "_", " "))},
 		[2]string{"Created", service.CreatedAt.Format(time.RFC3339)},
 		[2]string{"Updated", service.UpdatedAt.Format(time.RFC3339)},
 	)
@@ -216,7 +216,7 @@ func printService(cmd *cobra.Command, summary *types.SwarmServiceSummary, servic
 		rows[i] = []string{mount.Type, mount.Source, mount.Target, kit.Ternary(mount.ReadOnly, "Yes", "No")}
 	}
 	output.Header("Mounts")
-	return cmdutil.PrintTable(cmd, []string{"TYPE", "SOURCE", "TARGET", "READ ONLY"}, rows)
+	return cmdutil.PrintTable(cmd, []string{"TYPE", "SOURCE", "TARGET", "READ-ONLY"}, rows)
 }
 
 func encodeServiceSpec(spec mobySwarm.ServiceSpec) (jsontext.Value, error) {

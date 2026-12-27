@@ -45,8 +45,8 @@ func renderInfo(info types.PodmanInfo) error {
 
 	output.Header("Podman Host")
 	output.KeyValue("Hostname", host.Hostname)
-	output.KeyValue("Podman version", info.Version.Version)
-	output.KeyValue("Operating system", strings.TrimSpace(host.Distribution.Distribution+" "+host.Distribution.Version))
+	output.KeyValue("Podman Version", info.Version.Version)
+	output.KeyValue("Operating System", strings.TrimSpace(host.Distribution.Distribution+" "+host.Distribution.Version))
 	output.KeyValue("Kernel", host.Kernel)
 	output.KeyValue("Architecture", cmp.Or(info.Version.OsArch, host.Arch))
 	output.KeyValue("Uptime", host.Uptime)
@@ -58,21 +58,21 @@ func renderInfo(info types.PodmanInfo) error {
 
 	output.Header("Runtime")
 	output.KeyValue("Rootless", host.Security.Rootless)
-	output.KeyValue("OCI runtime", cmp.Or(ociVersion, host.OCIRuntime.Name))
+	output.KeyValue("OCI Runtime", cmp.Or(ociVersion, host.OCIRuntime.Name))
 	output.KeyValue("Network", cmp.Or(host.NetworkBackendInfo.Version, host.NetworkBackend))
 	output.KeyValue("Cgroups", strings.TrimSpace(host.CgroupVersion+" "+host.CgroupManager))
-	output.KeyValue("Log driver", host.LogDriver)
+	output.KeyValue("Log Driver", host.LogDriver)
 	output.KeyValue("SELinux", kit.Ternary(host.Security.SELinuxEnabled, "Enabled", "Disabled"))
 	output.KeyValue("AppArmor", kit.Ternary(host.Security.AppArmorEnabled, "Enabled", "Disabled"))
 	output.KeyValue("Seccomp", kit.Ternary(host.Security.SeccompEnabled, "Enabled", "Disabled"))
 
 	output.Header("Storage")
 	output.KeyValue("Driver", store.GraphDriverName)
-	output.KeyValue("Storage path", store.GraphRoot)
-	output.KeyValue("Volume path", store.VolumePath)
+	output.KeyValue("Storage Path", store.GraphRoot)
+	output.KeyValue("Volume Path", store.VolumePath)
 	output.KeyValue("Images", store.ImageStore.Number)
 	output.KeyValue("Containers", fmt.Sprintf("%d (%d running, %d paused, %d stopped)",
 		store.ContainerStore.Number, store.ContainerStore.Running, store.ContainerStore.Paused, store.ContainerStore.Stopped))
-	output.KeyValue("Search registries", info.Registries.Search)
+	output.KeyValue("Search Registries", info.Registries.Search)
 	return nil
 }

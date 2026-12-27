@@ -247,7 +247,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force delete without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.Flags().BoolVar(&opts.removeStack, "remove-stack", false, "Also delete the swarm stack the sync deployed")
 	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
@@ -288,11 +288,11 @@ func newStatusCmd() *cobra.Command {
 					output.KeyValue("Last Status", kit.FromPtr(data.LastSyncStatus))
 					output.KeyValue("Last Error", kit.FromPtr(data.LastSyncError))
 					output.KeyValue("Last Commit", kit.FromPtr(data.LastSyncCommit))
-					output.KeyValue("Backup State", data.BackupState)
+					output.KeyValue("Backup State", strings.ReplaceAll(data.BackupState, "_", " "))
 					output.KeyValue("Backup Problem", kit.FromPtr(data.BackupFailureReason))
 					output.KeyValue("Last Backup", data.LastBackupAt)
 					if drift := data.Drift; drift != nil {
-						output.KeyValue("Drift", drift.Status)
+						output.KeyValue("Drift", strings.ReplaceAll(drift.Status, "_", " "))
 						output.KeyValue("Last Checked", drift.CheckedAt)
 						for _, change := range drift.Configuration {
 							output.KeyValue("Configuration", change)

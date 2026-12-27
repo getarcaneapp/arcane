@@ -110,8 +110,8 @@ func newListCmd() *cobra.Command {
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of agents to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().StringVar(&opts.search, "search", "", "Search by name or API URL")
-	command.Flags().StringSliceVar(&opts.connection, "type", nil, "Filter by connection (grpc, websocket, or agent for one that never connected)")
+	command.Flags().StringVar(&opts.search, "search", "", "Only show agents whose name or API URL contains this text")
+	command.Flags().StringSliceVar(&opts.connection, "type", nil, "Only show agents with this connection (grpc, websocket, or agent for one that never connected)")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "name", "status", "enabled", "apiUrl", "id")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	return command
@@ -145,7 +145,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
@@ -337,7 +337,7 @@ func newUpdateCmd() *cobra.Command {
 				req["enabled"] = opts.enabled
 			}
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass --name or --enabled")
+				return errors.New("nothing to change; pass at least one of --name or --enabled")
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {

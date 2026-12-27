@@ -129,7 +129,7 @@ func newGetCmd() *cobra.Command {
 			output.KeyValue("Auth Type", resolved.AuthType)
 			output.KeyValue("Credential ID", kit.FromPtr(resolved.CredentialID))
 			output.KeyValue("Username", resolved.Username)
-			output.KeyValue("SSH host key check", resolved.SSHHostKeyVerification)
+			output.KeyValue("SSH Host Key Check", resolved.SSHHostKeyVerification)
 			if resolved.CommitAuthorName != "" || resolved.CommitAuthorEmail != "" {
 				output.KeyValue("Commit Author", strings.TrimSpace(resolved.CommitAuthorName+" <"+resolved.CommitAuthorEmail+">"))
 			}
@@ -174,7 +174,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

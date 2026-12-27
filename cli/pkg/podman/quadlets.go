@@ -146,7 +146,7 @@ func newQuadletListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringArrayVar(&opts.names, "name", nil, "Filter by quadlet name")
+	cmd.Flags().StringArrayVar(&opts.names, "name", nil, "Only show the quadlet with this name (repeatable)")
 	cmd.Flags().StringArrayVar(&opts.statuses, "status", nil, "Filter by status")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of quadlets to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
@@ -183,8 +183,8 @@ func newQuadletGetCmd() *cobra.Command {
 					output.KeyValue("App", data.App)
 					output.KeyValue("Template", kit.Ternary(data.Template, "Yes", "No"))
 					if data.UnitStatus != nil {
-						output.KeyValue("Load state", data.UnitStatus.LoadState)
-						output.KeyValue("Active state", data.UnitStatus.ActiveState+" ("+data.UnitStatus.SubState+")")
+						output.KeyValue("Load State", data.UnitStatus.LoadState)
+						output.KeyValue("Active State", data.UnitStatus.ActiveState+" ("+data.UnitStatus.SubState+")")
 					}
 					output.KeyValue("Journal", kit.Ternary(data.JournalAvailable, "Available", "Not available"))
 					if len(data.Containers) == 0 {
@@ -284,6 +284,6 @@ func newQuadletDeleteCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(quadletRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

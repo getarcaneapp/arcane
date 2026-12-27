@@ -154,12 +154,12 @@ func newInfoCmd() *cobra.Command {
 						[2]string{"Name", spec.Name},
 						[2]string{"Created", info.CreatedAt.Format(time.RFC3339)},
 						[2]string{"Updated", info.UpdatedAt.Format(time.RFC3339)},
-						[2]string{"Manager autolock", kit.Ternary(spec.EncryptionConfig.AutoLockManagers, "On", "Off")},
-						[2]string{"Task history", history},
-						[2]string{"Node heartbeat", spec.Dispatcher.HeartbeatPeriod.String()},
-						[2]string{"Certificate expiry", strconv.FormatFloat(spec.CAConfig.NodeCertExpiry.Hours()/24, 'f', -1, 64) + " days"},
-						[2]string{"Snapshot interval", strconv.FormatUint(spec.Raft.SnapshotInterval, 10) + " log entries"},
-						[2]string{"Root CA rotation", kit.Ternary(info.RootRotationInProgress, "In progress", "")},
+						[2]string{"Manager Autolock", kit.Ternary(spec.EncryptionConfig.AutoLockManagers, "On", "Off")},
+						[2]string{"Task History", history},
+						[2]string{"Node Heartbeat", spec.Dispatcher.HeartbeatPeriod.String()},
+						[2]string{"Certificate Expiry", strconv.FormatFloat(spec.CAConfig.NodeCertExpiry.Hours()/24, 'f', -1, 64) + " days"},
+						[2]string{"Snapshot Interval", strconv.FormatUint(spec.Raft.SnapshotInterval, 10) + " log entries"},
+						[2]string{"Root CA Rotation", kit.Ternary(info.RootRotationInProgress, "In progress", "")},
 					)
 					printLabels("Labels", spec.Labels)
 					return nil
@@ -264,7 +264,7 @@ func newInitCmd() *cobra.Command {
 	cmd.Flags().Uint32Var(&opts.subnet, "default-addr-pool-mask-length", 0, "Subnet size taken from each address range (default 24)")
 	cmd.Flags().BoolVar(&opts.autolock, "autolock", false, "Keep restarted managers locked until they get the unlock key")
 	cmd.Flags().BoolVar(&opts.forceNew, "force-new-cluster", false, "Recover a swarm that lost its quorum, with this agent as the only manager")
-	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "JSON file with swarm settings (- for stdin)")
+	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "Path to a JSON file with swarm settings (- for stdin)")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }
@@ -500,7 +500,7 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "JSON file with all swarm settings (- for stdin)")
+	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "Path to a JSON file with all swarm settings (- for stdin)")
 	cmd.Flags().BoolVar(&opts.autolock, "autolock", false, "Keep restarted managers locked until they get the unlock key")
 	cmd.Flags().Int64Var(&opts.taskHistory, "task-history", 0, "Number of old tasks to keep per replica")
 	cmd.Flags().DurationVar(&opts.certExpiry, "cert-expiry", 0, "How long node certificates are valid, at least 1h")
@@ -658,10 +658,10 @@ func newKeyGetCmd() *cobra.Command {
 				FailureMessage: "failed to read the unlock key",
 				Render: func(key types.SwarmUnlockKeyResponse) error {
 					if key.UnlockKey == "" {
-						output.Info("This swarm has no unlock key because autolock is off. Turn it on with: arcane-cli swarm update --autolock")
+						output.Info("This swarm has no unlock key because autolock is off. Turn it on with `arcane-cli swarm update --autolock`")
 						return nil
 					}
-					output.KeyValue("Unlock key", key.UnlockKey)
+					output.KeyValue("Unlock Key", key.UnlockKey)
 					return nil
 				},
 			})

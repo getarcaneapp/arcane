@@ -1,8 +1,10 @@
 package cmdutil
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -11,6 +13,13 @@ import (
 
 	"getarcane.dev/cli/v3/internal/output"
 )
+
+func FileError(path string, err error) error {
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		return fmt.Errorf("%s: %w", path, pathErr.Err)
+	}
+	return err
+}
 
 func ReadInput(cmd *cobra.Command, path, label string) ([]byte, error) {
 	if path == "-" {
@@ -26,7 +35,7 @@ func ReadInput(cmd *cobra.Command, path, label string) ([]byte, error) {
 	}
 	data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), absPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read %s: %w", label, err)
+		return nil, fmt.Errorf("failed to read %s: %w", label, FileError(path, err))
 	}
 	return data, nil
 }

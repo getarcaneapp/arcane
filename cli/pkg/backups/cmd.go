@@ -2,15 +2,11 @@ package backups
 
 import (
 	"cmp"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -126,7 +121,7 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only backups whose status, trigger, destination or error contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show backups whose status, trigger, destination or error contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "createdAt", "status", "trigger", "destination", "size")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of backups to show")
@@ -282,7 +277,7 @@ func newDeleteCmd() *cobra.Command {
 		},
 	}
 	opts.key.addFlags(cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -365,7 +360,7 @@ Arcane takes a safety backup first in both cases.`,
 	}
 	opts.selection.AddFlags(cmd)
 	opts.key.addFlags(cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Restore without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -580,21 +575,22 @@ func newPoliciesDeleteCmd() *cobra.Command {
 			return saveSystemPolicies(cmd, c, "Backup policy deleted", slices.Delete(policies, index, index+1))
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
 func newPoliciesUpdateCmd() *cobra.Command {
 	var opts policiesUpdateOptions
 	cmd := &cobra.Command{
-		Use:     "update",
-		Short:   "Update Arcane system backup policies",
-		Example: `  arcane-cli admin backups policies update --enabled --schedule "0 3 * * *" --retention 14`,
+		Use:   "update [policy-id]",
+		Short: "Update Arcane system backup policies",
+		Example: `  arcane-cli admin backups policies update --enabled --schedule "0 3 * * *" --retention 14
+  arcane-cli admin backups policies update 1a2b3c4d --enabled=false`,
 		Long: `Update a system backup policy with flags: the current policies are fetched, the targeted
 policy is modified, and the whole set is saved back. A new policy is created when none exist.
 Alternatively, --file replaces all policies with those in a JSON file, such as the output of
 "policies list --json"; policies left out of the file are deleted.`,
-		Args:         cobra.NoArgs,
+		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -602,13 +598,22 @@ Alternatively, --file replaces all policies with those in a JSON file, such as t
 				return err
 			}
 
+			if len(args) == 1 {
+				if opts.id != "" && opts.id != args[0] {
+					return errors.New("pass the policy ID once, as an argument or with --policy-id")
+				}
+				if opts.file != "" {
+					return errors.New("--file replaces every policy and cannot be combined with a policy ID")
+				}
+				opts.id = args[0]
+			}
 			if !FlagsChanged(cmd) {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New(NothingToChange)
 			}
 
 			var req types.UpdateSystemBackupPolicies
 			if opts.file != "" {
-				req, err = readPoliciesFile[types.UpdateSystemBackupPolicies](cmd.Context(), opts.file)
+				req, err = readPoliciesFile[types.UpdateSystemBackupPolicies](cmd, opts.file)
 			} else {
 				req, err = opts.requestFromFlags(cmd, c)
 			}
@@ -619,8 +624,8 @@ Alternatively, --file replaces all policies with those in a JSON file, such as t
 			return saveSystemPolicies(cmd, c, "Backup policies updated", req.Policies)
 		},
 	}
-	cmd.Flags().StringVar(&opts.file, "file", "", "JSON file with the full policies payload (use - for stdin); replaces all policies")
-	cmd.Flags().StringVar(&opts.id, "policy-id", "", "Policy ID to update (defaults to the sole policy)")
+	cmd.Flags().StringVar(&opts.file, "file", "", "Path to a JSON file with the full policies payload (use - for stdin); replaces all policies")
+	cmd.Flags().StringVar(&opts.id, "policy-id", "", "Same as the policy-id argument")
 	cmd.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable the policy")
 	cmd.Flags().StringVar(&opts.schedule, "schedule", "", "Cron schedule for automatic backups")
 	cmd.Flags().IntVar(&opts.retention, "retention", 0, "Number of backups to retain (0 keeps all)")
@@ -914,31 +919,18 @@ func PrintDiscovered(count int, failures []string) {
 	if count == 0 {
 		output.Info("No new backups found")
 	} else {
-		output.Success("Found and added %d backup(s)", count)
+		output.Success("Found and added %s", output.Count(count, "backups"))
 	}
 	for _, failure := range failures {
 		output.Warning("%s", failure)
 	}
 }
 
-func readPoliciesFile[T any](ctx context.Context, path string) (T, error) {
+func readPoliciesFile[T any](cmd *cobra.Command, path string) (T, error) {
 	var req T
-	var data []byte
-	var err error
-	if path == "-" {
-		data, err = io.ReadAll(os.Stdin)
-		if err != nil {
-			return req, fmt.Errorf("failed to read policies from stdin: %w", err)
-		}
-	} else {
-		filePath, absErr := filepath.Abs(path)
-		if absErr != nil {
-			return req, fmt.Errorf("failed to read file %s: %w", path, absErr)
-		}
-		data, err = acfs.Host{Special: true}.ReadFile(ctx, filePath)
-		if err != nil {
-			return req, fmt.Errorf("failed to read file %s: %w", path, err)
-		}
+	data, err := cmdutil.ReadInput(cmd, path, "policies file")
+	if err != nil {
+		return req, err
 	}
 	if err = json.Unmarshal(data, &req); err != nil {
 		return req, fmt.Errorf("failed to parse policies file: %w", err)
@@ -999,7 +991,7 @@ func (opts *policiesUpdateOptions) requestFromFlags(cmd *cobra.Command, c *clien
 			UpdateBackupPolicy: types.UpdateBackupPolicy{LocalEnabled: true},
 		})
 	} else if index, err = FindPolicy(ids, opts.id); err != nil {
-		return types.UpdateSystemBackupPolicies{}, fmt.Errorf("%w; run `arcane-cli admin backups policies` and use --policy-id", err)
+		return types.UpdateSystemBackupPolicies{}, fmt.Errorf("%w; run `arcane-cli admin backups policies` and pass the policy ID", err)
 	}
 	if applyErr := opts.applyFlags(cmd, c, &policies[index].UpdateBackupPolicy); applyErr != nil {
 		return types.UpdateSystemBackupPolicies{}, applyErr

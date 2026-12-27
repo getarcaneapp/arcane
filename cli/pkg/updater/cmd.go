@@ -169,6 +169,9 @@ func RenderResult(data types.UpdaterResult) error {
 	output.KeyValue("Updated", strconv.Itoa(data.Updated))
 	output.KeyValue("Skipped", strconv.Itoa(data.Skipped))
 	output.KeyValue("Failed", strconv.Itoa(data.Failed))
+	if duration, err := time.ParseDuration(data.Duration); err == nil {
+		data.Duration = output.Duration(duration)
+	}
 	output.KeyValue("Duration", data.Duration)
 	if len(data.Items) == 0 {
 		return nil
@@ -192,7 +195,7 @@ func CheckResult(data types.UpdaterResult) error {
 		}
 	}
 	if len(reasons) == 0 {
-		return fmt.Errorf("updater failed for %d resources", data.Failed)
+		return fmt.Errorf("updater failed for %s", output.Count(data.Failed, "resources"))
 	}
-	return fmt.Errorf("updater failed for %d resources: %s", data.Failed, strings.Join(reasons, "; "))
+	return fmt.Errorf("updater failed for %s: %s", output.Count(data.Failed, "resources"), strings.Join(reasons, "; "))
 }

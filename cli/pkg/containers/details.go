@@ -42,23 +42,23 @@ func renderContainer(cmd *cobra.Command, c *client.Client, data *types.Container
 		output.KeyValue("Started", data.State.StartedAt)
 	} else if finished, err := time.Parse(time.RFC3339Nano, data.State.FinishedAt); err == nil && !finished.IsZero() {
 		output.KeyValue("Stopped", finished)
-		output.KeyValue("Exit code", data.State.ExitCode)
+		output.KeyValue("Exit Code", data.State.ExitCode)
 	}
 	output.KeyValue("Project", compose.ProjectName)
 	output.KeyValue("Service", compose.ServiceName)
-	output.KeyValue("Update available", kit.Ternary(update.HasUpdate, cmp.Or(update.LatestVersion, "Yes"), ""))
+	output.KeyValue("Update Available", kit.Ternary(update.HasUpdate, cmp.Or(update.LatestVersion, "Yes"), ""))
 	output.KeyValue("Auto-update", data.AutoUpdateEnabled)
 
 	output.KeyValue("Command", strings.Join(slices.Concat(data.Config.Entrypoint, data.Config.Cmd), " "))
 	output.KeyValue("Hostname", hostname)
 	output.KeyValue("User", data.Config.User)
-	output.KeyValue("Working directory", data.Config.WorkingDir)
-	output.KeyValue("Restart policy", data.HostConfig.RestartPolicy)
+	output.KeyValue("Working Directory", data.Config.WorkingDir)
+	output.KeyValue("Restart Policy", data.HostConfig.RestartPolicy)
 	if data.HostConfig.Memory > 0 {
-		output.KeyValue("Memory limit", output.Bytes(data.HostConfig.Memory))
+		output.KeyValue("Memory Limit", output.Bytes(data.HostConfig.Memory))
 	}
 	if data.HostConfig.NanoCPUs > 0 {
-		output.KeyValue("CPU limit", strconv.FormatFloat(float64(data.HostConfig.NanoCPUs)/1e9, 'g', 4, 64))
+		output.KeyValue("CPU Limit", strconv.FormatFloat(float64(data.HostConfig.NanoCPUs)/1e9, 'g', 4, 64))
 	}
 	if data.HostConfig.Privileged {
 		output.KeyValue("Privileged", true)

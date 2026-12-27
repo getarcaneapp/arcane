@@ -135,7 +135,7 @@ func newArchiveCmd() *cobra.Command {
 				Path:           clitypes.ProjectAction(c.EnvID(), resolved.ID, "archive", nil),
 				FailureMessage: "failed to archive project",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", fmt.Sprintf("Project %s archived successfully", resolved.Name))
+					output.Success("%s", fmt.Sprintf("Project %s archived", resolved.Name))
 					return nil
 				},
 			})
@@ -163,7 +163,7 @@ func newUnarchiveCmd() *cobra.Command {
 				Path:           clitypes.ProjectAction(c.EnvID(), resolved.ID, "unarchive", nil),
 				FailureMessage: "failed to unarchive project",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", fmt.Sprintf("Project %s unarchived successfully", resolved.Name))
+					output.Success("%s", fmt.Sprintf("Project %s unarchived", resolved.Name))
 					return nil
 				},
 			})
@@ -187,7 +187,7 @@ func newBuildCmd() *cobra.Command {
 			return runProjectStreamAction(cmd, args[0], projectStreamActionConfig{
 				endpoint:       clitypes.ProjectBuild,
 				failureMessage: "failed to build project images",
-				successMessage: "Images built successfully for project %s",
+				successMessage: "Images built for project %s",
 				body: types.ProjectBuildRequest{
 					Services: opts.buildServices,
 					Provider: opts.buildProvider,
@@ -217,7 +217,7 @@ func newRunJobCmd() *cobra.Command {
 					return clitypes.ProjectJobRun(envID, projectID, args[1])
 				},
 				failureMessage: "failed to run job " + args[1],
-				successMessage: "Job " + args[1] + " completed successfully in project %s",
+				successMessage: "Job " + args[1] + " completed in project %s",
 				unbounded:      true,
 			})
 		},
@@ -271,7 +271,7 @@ func upgradeOptions(cmd *cobra.Command, c *client.Client, projectID string, serv
 			return types.UpdaterOptions{}, fmt.Errorf("failed to check project updates: %w", err)
 		}
 		if check.Data.ErrorCount > 0 {
-			output.Warning("Update check failed for %d image(s): %s", check.Data.ErrorCount, kit.FromPtr(check.Data.ErrorMessage))
+			output.Warning("Update check failed for %s: %s", output.Count(check.Data.ErrorCount, "images"), kit.FromPtr(check.Data.ErrorMessage))
 		}
 		return types.UpdaterOptions{Type: "project", ResourceIds: []string{projectID}}, nil
 	}

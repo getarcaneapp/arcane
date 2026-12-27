@@ -61,7 +61,7 @@ var serviceModes = map[string]func() mobySwarm.ServiceMode{
 
 func addServiceFlags(cmd *cobra.Command, opts *serviceOptions) {
 	flags := cmd.Flags()
-	flags.StringVarP(&opts.file, "file", "f", "", "JSON file with all service settings (- for stdin)")
+	flags.StringVarP(&opts.file, "file", "f", "", "Path to a JSON file with all service settings (- for stdin)")
 	flags.StringVar(&opts.image, "image", "", "Image to run")
 	flags.Uint64Var(&opts.replicas, "replicas", 1, "Number of tasks to run, for replicated services and jobs")
 	flags.StringArrayVarP(&opts.env, "env-var", "e", nil, "Environment variable (KEY=VALUE)")
@@ -73,11 +73,11 @@ func addServiceFlags(cmd *cobra.Command, opts *serviceOptions) {
 	flags.StringArrayVar(&opts.networks, "network", nil, "Overlay network to connect to")
 	flags.StringArrayVar(&opts.constraints, "constraint", nil, "Rule for the nodes that may run it, such as node.role==worker")
 	flags.StringVar(&opts.memory, "memory", "", "Memory limit per task, such as 512m")
-	flags.Float64Var(&opts.cpus, "cpus", 0, "CPU limit per task, such as 0.5")
+	flags.Float64Var(&opts.cpus, "cpus", 0, "Limit of CPUs per task, such as 0.5")
 	flags.StringVar(&opts.hostname, "hostname", "", "Container hostname")
 	flags.StringVar(&opts.user, "user", "", "User to run as")
 	flags.StringVar(&opts.workdir, "workdir", "", "Working directory")
-	flags.StringVar(&opts.authFile, "registry-auth-file", "", "JSON file with username, password and serveraddress for a private registry (- for stdin)")
+	flags.StringVar(&opts.authFile, "registry-auth-file", "", "Path to a JSON file with username, password and serveraddress for a private registry (- for stdin)")
 	flags.BoolVar(&opts.noResolve, "no-resolve-image", false, "Do not ask the registry which image the tag points to")
 	addLabelFlags(cmd, &opts.labels)
 }

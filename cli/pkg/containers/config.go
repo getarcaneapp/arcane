@@ -84,7 +84,7 @@ func (o *configFlags) register(cmd *cobra.Command, listNote string) {
 	flags.StringVar(&o.memory, "memory", "", "Memory limit, such as 512m or 2g")
 	flags.StringVar(&o.memorySwap, "memory-swap", "", "Memory plus swap limit, such as 1g")
 	flags.Float64Var(&o.cpus, "cpus", 0, "Number of CPUs, such as 1.5")
-	flags.Int64Var(&o.cpuShares, "cpu-shares", 0, "CPU weight compared with other containers")
+	flags.Int64Var(&o.cpuShares, "cpu-shares", 0, "Relative CPU weight compared with other containers")
 	flags.BoolVar(&o.privileged, "privileged", false, "Give the container full access to the host")
 	flags.BoolVar(&o.readOnly, "read-only", false, "Make the container's own file system read-only")
 	flags.BoolVar(&o.autoRemove, "rm", false, "Delete the container when it exits")
@@ -376,7 +376,7 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVarP(&opts.file, "file", "f", "", "JSON file with the container's settings (- for stdin)")
+	command.Flags().StringVarP(&opts.file, "file", "f", "", "Path to a JSON file with the container's settings (- for stdin)")
 	opts.register(command, "")
 	command.Flags().StringVar(&opts.domainname, "domainname", "", "Container domain name")
 	command.Flags().StringSliceVar(&opts.expose, "expose", nil, "Port to expose without publishing it (PORT[/PROTOCOL], repeatable)")
@@ -434,7 +434,7 @@ func newEditCmd() *cobra.Command {
 			"Without flags, this prints the current settings as JSON. Save them to a file, edit it, and apply it with --file.\n" +
 			"--env-var and --label keep the other variables and labels. The other list flags replace the whole list.",
 		Example: "  arcane-cli containers edit web --memory 1g --restart always\n" +
-			"  arcane-cli containers edit web --env-var LOG_LEVEL=debug --unset-env OLD_SETTING\n" +
+			"  arcane-cli containers edit web --env-var LOG_LEVEL=debug --env-rm OLD_SETTING\n" +
 			"  arcane-cli containers edit web > web.json && arcane-cli containers edit web --file web.json",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -447,8 +447,8 @@ func newEditCmd() *cobra.Command {
 				return errors.New("an existing container cannot switch to host, none or another container's network; create a new one instead")
 			}
 			delete(fields, "environment")
-			changesEnv := cmd.Flags().Changed("env-var") || cmd.Flags().Changed("unset-env")
-			changesLabels := cmd.Flags().Changed("label") || cmd.Flags().Changed("unset-label")
+			changesEnv := cmd.Flags().Changed("env-var") || cmd.Flags().Changed("env-rm")
+			changesLabels := cmd.Flags().Changed("label") || cmd.Flags().Changed("label-rm")
 			changed := len(fields) > 0 || changesEnv || changesLabels || opts.clearHealthcheck
 			if changed && opts.file != "" {
 				return errors.New("--file cannot be combined with other settings")
@@ -527,10 +527,11 @@ func newEditCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVarP(&opts.file, "file", "f", "", "JSON file with the changed settings (- for stdin)")
+	command.Flags().StringVarP(&opts.file, "file", "f", "", "Path to a JSON file with the changed settings (- for stdin)")
 	opts.register(command, "; replaces the current list")
-	command.Flags().StringSliceVar(&opts.unsetEnv, "unset-env", nil, "Environment variable to remove (repeatable)")
-	command.Flags().StringSliceVar(&opts.unsetLabels, "unset-label", nil, "Label to remove (repeatable)")
+	command.Flags().StringSliceVar(&opts.unsetEnv, "env-rm", nil, "Environment variable to remove (repeatable)")
+	cmdutil.AliasFlags(command, map[string]string{"unset-env": "env-rm", "unset-label": "label-rm"})
+	command.Flags().StringSliceVar(&opts.unsetLabels, "label-rm", nil, "Label to remove (repeatable)")
 	command.Flags().BoolVar(&opts.clearHealthcheck, "clear-healthcheck", false, "Go back to the image's own health check")
 	return command
 }

@@ -66,7 +66,7 @@ func newRepositoriesListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only repositories whose name contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show repositories whose name contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort by name", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of repositories to show, or -1 for all")
 	cmd.Flags().IntVar(&opts.start, "start", 0, "Number of repositories to skip")
@@ -132,7 +132,7 @@ func newTagsListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show only tags whose name contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show tags whose name contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort by name", "asc", "desc")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of tags to show, up to 100")
 	cmd.Flags().IntVar(&opts.start, "start", 0, "Number of tags to skip")
@@ -181,7 +181,7 @@ too, and the image can no longer be pulled. The registry frees the storage when 
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

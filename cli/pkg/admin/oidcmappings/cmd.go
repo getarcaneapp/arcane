@@ -116,7 +116,7 @@ func newCreateCmd() *cobra.Command {
 				Render: func(data types.OidcRoleMapping) error {
 					output.Success("OIDC mapping for %s created", data.ClaimValue)
 					output.KeyValue("ID", data.ID)
-					output.KeyValue("Claim value", data.ClaimValue)
+					output.KeyValue("Claim Value", data.ClaimValue)
 					output.KeyValue("Role", opts.roleID)
 					output.KeyValue("Agent", cmp.Or(opts.environment, "All agents"))
 					return nil
@@ -124,7 +124,7 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.claim, "claim", "", "OIDC claim value (required)")
+	command.Flags().StringVar(&opts.claim, "claim", "", "Value of the OIDC claim (required)")
 	command.Flags().StringVar(&opts.roleID, "role", "", "Role to grant when the claim matches, by name or ID (required)")
 	command.Flags().StringVar(&opts.environment, "agent", "", "Scope the grant to one agent, by name or ID (omit for global)")
 	_ = command.MarkFlagRequired("claim")
@@ -222,6 +222,6 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }

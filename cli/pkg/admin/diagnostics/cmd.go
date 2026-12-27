@@ -25,22 +25,42 @@ func Command() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "diagnostics",
 		Aliases: []string{"diag"},
-		Short:   "Inspect the Arcane server process",
+		Short:   "Inspect and watch the Arcane server process",
 	}
-	command.AddCommand(newActorsCmd(), newGoroutinesCmd(), newCommandLineCmd(), newProfileCmd())
+	command.AddCommand(
+		newActorsCmd(),
+		newGoroutinesCmd(),
+		newCommandLineCmd(),
+		newProfileCmd(),
+		newRuntimeCmd(),
+		newConnectionsCmd(),
+		newDatabaseCmd(),
+		newLogsCmd(),
+		newLeaksCmd(),
+	)
 	return command
 }
 
 func newActorsCmd() *cobra.Command {
 	var opts struct {
-		all bool
+		all   bool
+		watch bool
 	}
 	command := &cobra.Command{
 		Use:          "actors",
 		Short:        "Show the workers that run background work, and their failures",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			if opts.watch {
+				cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.watch {
+				return watchActors(cmd, opts.all)
+			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -60,6 +80,7 @@ func newActorsCmd() *cobra.Command {
 	}
 	cmdutil.SetScope(cmdutil.ScopeRead, command)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, "Include idle workers")
+	command.Flags().BoolVarP(&opts.watch, "watch", "w", false, "Keep updating until interrupted")
 	return command
 }
 

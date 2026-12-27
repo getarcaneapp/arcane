@@ -230,7 +230,7 @@ func newCreateCmd() *cobra.Command {
 				Render: func(data types.GitOpsSync) error {
 					output.Success("GitOps sync %s created", data.Name)
 					output.KeyValue("ID", data.ID)
-					output.KeyValue("First sync", kit.FromPtr(data.LastSyncStatus))
+					output.KeyValue("First Sync", kit.FromPtr(data.LastSyncStatus))
 					if reason := kit.FromPtr(data.LastSyncError); reason != "" {
 						output.Warning("The first sync failed: %s\nRun it again with `arcane-cli gitops sync %s`", reason, data.Name)
 					}
@@ -268,7 +268,7 @@ func newUpdateCmd() *cobra.Command {
 				return err
 			}
 			if len(req) == 0 {
-				return errors.New("nothing to update; pass at least one setting, such as --branch")
+				return errors.New("nothing to change; pass at least one setting, such as --branch")
 			}
 			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 			if err != nil {
@@ -369,9 +369,9 @@ func newImportCmd() *cobra.Command {
 	}
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	opts.registerDeploy(cmd)
-	cmd.Flags().StringVar(&opts.file, "file", "", "JSON file with a list of syncs (- for stdin)")
+	cmd.Flags().StringVar(&opts.file, "file", "", "Path to a JSON file with a list of syncs (- for stdin)")
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the sync")
-	cmd.Flags().StringVar(&opts.repoURL, "repo-url", "", "URL or name of a repository in Arcane")
+	cmd.Flags().StringVar(&opts.repoURL, "repo-url", "", "Name or URL of a repository in Arcane")
 	cmd.Flags().IntVar(&opts.interval, "interval", 5, "Minutes between automatic syncs")
 	cmd.MarkFlagsOneRequired("file", "name")
 	cmd.MarkFlagsMutuallyExclusive("file", "name")

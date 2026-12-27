@@ -63,7 +63,7 @@ func Select(label string, options []string) (int, error) {
 		return -1, errors.New("failed to read selection")
 	}
 	if result.choice < 0 {
-		return -1, errors.New("selection canceled")
+		return -1, errors.New("cancelled")
 	}
 	if result.choice >= len(options) {
 		return -1, errors.New("selection out of range")

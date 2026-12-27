@@ -78,7 +78,7 @@ func newBackupsListCmd() *cobra.Command {
 					Start:           opts.start,
 					All:             opts.all,
 				},
-				Headers: []string{"ID", "CREATED", "STATUS", "TRIGGER", "DESTINATION", "SIZE", "VOLUMES"},
+				Headers: []string{"ID", "CREATED", "STATUS", "TRIGGER", "STORED IN", "SIZE", "VOLUMES"},
 				Row: func(backup types.ProjectBackup) []string {
 					return []string{
 						backup.ID[:min(len(backup.ID), 8)],
@@ -86,7 +86,7 @@ func newBackupsListCmd() *cobra.Command {
 						output.TintStatus(backup.Status),
 						backup.Trigger,
 						backups.StoredIn(backup.Destination, backup.S3DestinationName),
-						output.Bytes(backup.Size),
+						kit.Ternary(backup.Size > 0, output.Bytes(backup.Size), ""),
 						cmp.Or(strings.Join(includedVolumes(backup), ", "), "files only"),
 					}
 				},
@@ -103,6 +103,7 @@ func newBackupsGetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "get <project-id|name> <backup-id>",
 		Short:        "Show a project backup",
+		Example:      `  arcane-cli projects backups get demo 1a2b3c4d`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -279,7 +280,7 @@ Everything in the backup except bind mounts is restored unless a flag narrows th
 	cmd.Flags().BoolVar(&opts.noVolumes, "no-volumes", false, "Restore only the project files")
 	cmd.Flags().BoolVar(&opts.files, "files", true, "Restore the project files (default: whether the backup has them)")
 	cmd.Flags().BoolVar(&opts.redeploy, "redeploy", true, "Deploy the project after the restore (default: whether it is running)")
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Restore without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.MarkFlagsMutuallyExclusive("volume", "no-volumes")
 	return cmd
 }
@@ -346,6 +347,7 @@ func newBackupsDeleteCmd() *cobra.Command {
 		Use:          "delete <project-id|name> <backup-id>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a project backup",
+		Example:      `  arcane-cli projects backups delete demo 1a2b3c4d`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -367,7 +369,7 @@ func newBackupsDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -528,7 +530,7 @@ left out of the file are removed.`,
 				return errors.New("--file replaces every policy and cannot be combined with a policy ID")
 			}
 			if !backups.FlagsChanged(cmd) {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New(backups.NothingToChange)
 			}
 			c, project, err := resolveProject(cmd, args[0])
 			if err != nil {
@@ -572,7 +574,7 @@ left out of the file are removed.`,
 	}
 	opts.AddFlags(cmd)
 	volumes.addFlags(cmd)
-	cmd.Flags().StringVar(&file, "file", "", "JSON file with every policy of the project (use - for stdin)")
+	cmd.Flags().StringVar(&file, "file", "", "Path to a JSON file with every policy of the project (use - for stdin)")
 	backups.MarkPolicyFileExclusive(cmd, "volume", "all-volumes", "no-volumes")
 	return cmd
 }
@@ -583,6 +585,7 @@ func newPoliciesDeleteCmd() *cobra.Command {
 		Use:          "delete <project-id|name> <policy-id>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a project's backup policy",
+		Example:      `  arcane-cli projects backups policies delete demo 1a2b3c4d`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -608,7 +611,7 @@ func newPoliciesDeleteCmd() *cobra.Command {
 			return savePolicies(cmd, c, project, "Backup policy deleted from project "+project.Name, slices.Delete(policies, index, index+1))
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
@@ -684,7 +687,7 @@ func renderPolicies(data types.ProjectBackupPolicyCollection) error {
 			backups.ShortID(policy.ID),
 			output.TintEnabled(kit.Ternary(policy.Enabled, "Yes", "No")),
 			policy.Schedule,
-			strconv.Itoa(policy.RetentionCount),
+			kit.Ternary(policy.RetentionCount == 0, "all", strconv.Itoa(policy.RetentionCount)),
 			kit.Ternary(policy.StopContainers, "Yes", "No"),
 			backups.StoredIn(kit.Ternary(policy.S3Enabled, remote, types.VolumeBackupDestinationLocal), cmp.Or(policy.S3DestinationName, policy.S3DestinationID)),
 			volumes,
@@ -696,7 +699,7 @@ func renderPolicies(data types.ProjectBackupPolicyCollection) error {
 		output.Info("This project has no backup policies")
 		return nil
 	}
-	return output.Table([]string{"ID", "ENABLED", "SCHEDULE", "RETENTION", "STOP CONTAINERS", "DESTINATION", "VOLUMES", "LAST RUN", "LAST STATUS"}, rows)
+	return output.Table([]string{"ID", "ENABLED", "SCHEDULE", "KEEP", "STOPS CONTAINERS", "STORED IN", "VOLUMES", "LAST RUN", "LAST STATUS"}, rows)
 }
 
 func includedVolumes(backup types.ProjectBackup) []string {

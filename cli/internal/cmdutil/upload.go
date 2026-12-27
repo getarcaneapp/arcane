@@ -41,7 +41,7 @@ func UploadFileInChunks(ctx context.Context, c *client.Client, opts UploadOption
 	}
 	file, err := acfs.Host{}.OpenFile(ctx, absPath, acfs.OpenOptions{Read: true})
 	if err != nil {
-		return "", fmt.Errorf("failed to open file: %w", err)
+		return "", fmt.Errorf("failed to open file: %w", FileError(opts.FilePath, err))
 	}
 	defer func() { _ = file.Close() }()
 	fileInfo, err := file.Stat()

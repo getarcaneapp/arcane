@@ -123,7 +123,7 @@ func newResolveCmd() *cobra.Command {
 		types.GitOpsBackupConflictUseArcane,
 		types.GitOpsBackupConflictUseRepository,
 	)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Resolve without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }

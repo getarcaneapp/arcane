@@ -190,7 +190,7 @@ func newWorkspacePutCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Overwrite an existing file without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt before overwriting a file")
 	return cmd
 }
 
@@ -242,7 +242,7 @@ func newWorkspaceUploadCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to save the uploaded file",
 				Render: func(types.Workspace) error {
-					output.Success("Uploaded %s", target)
+					output.Success("%s uploaded", target)
 					return nil
 				},
 			})
@@ -252,7 +252,7 @@ func newWorkspaceUploadCmd() *cobra.Command {
 			return uploadErr
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Overwrite an existing file without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt before overwriting a file")
 	return cmd
 }
 
@@ -362,7 +362,7 @@ func newWorkspaceDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Delete a folder with everything in it")
 	return cmd
 }

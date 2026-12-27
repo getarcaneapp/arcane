@@ -175,11 +175,11 @@ func newListCmd() *cobra.Command {
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.EnumVarP(command, command.Flags(), &opts.updatesFilter, "updates", "", "", "Filter by update status", "has_update", "up_to_date", "error", "unknown")
 	command.Flags().StringVar(&opts.sort, "sort", "", "Field to sort by (repo, tag, size, created, inUse, vulnerabilities)")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.hardened, "hardened", "", "", "Show only Docker Hardened Images (false: only others), or those with this support status",
+	cmdutil.EnumVarP(command, command.Flags(), &opts.hardened, "hardened", "", "", "Only show Docker Hardened Images (false: only others), or those with this support status",
 		"true", "false", "supported", "ending_soon", "end_of_life", "unknown")
-	command.Flags().StringVar(&opts.label, "label", "", "Show only images with this label (key or key=value)")
+	command.Flags().StringVar(&opts.label, "label", "", "Only show images with this label (key or key=value)")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
-	command.Flags().StringVar(&opts.search, "search", "", "Search query")
+	command.Flags().StringVar(&opts.search, "search", "", "Only show images whose name, tag or ID contains this text")
 	command.Flags().BoolVar(&opts.inUseOnly, "inuse", false, "Only show images currently in use")
 	command.Flags().BoolVar(&opts.unusedOnly, "unused", false, "Only show images not in use")
 	command.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
@@ -311,7 +311,7 @@ func newRemoveCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force removal of image")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt and remove the image even if it has other tags or a stopped container uses it")
 	return command
 }
 
@@ -405,7 +405,7 @@ func newPruneCmd() *cobra.Command {
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ImagePruneReport]{
 				Method: http.MethodPost, Path: path, Body: requestBody, FailureMessage: "failed to prune images",
 				Render: func(data types.ImagePruneReport) error {
-					output.Success("Pruned %d images, reclaimed %s", len(data.ImagesDeleted), output.Bytes(data.SpaceReclaimed))
+					output.Success("%s pruned, %s reclaimed", output.Count(len(data.ImagesDeleted), "images"), output.Bytes(data.SpaceReclaimed))
 
 					return nil
 				},
@@ -616,6 +616,6 @@ func readPullStream(cmd *cobra.Command, reader io.Reader) error {
 	if jsonMode {
 		return cmdutil.PrintJSON(frames)
 	}
-	output.Success("Image pulled successfully")
+	output.Success("Image pulled")
 	return nil
 }

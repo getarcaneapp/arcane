@@ -182,13 +182,13 @@ func newRevisionsRestoreCmd() *cobra.Command {
 				FailureMessage: "failed to restore project revision",
 				Render: func(types.CreateProjectResponse) error {
 					output.Success("Compose files of project %s restored", project.Name)
-					output.Info("Apply them with: arcane-cli projects up %s", project.Name)
+					output.Info("Apply them with `arcane-cli projects up %s`", project.Name)
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Restore without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

@@ -234,7 +234,7 @@ func printObject(title string, found object) {
 		[2]string{"ID", found.id},
 		[2]string{"Name", found.name},
 		[2]string{"Driver", found.driver},
-		[2]string{"Template driver", found.engine},
+		[2]string{"Template Driver", found.engine},
 		[2]string{"Created", found.created.Format(time.RFC3339)},
 		[2]string{"Updated", found.updated.Format(time.RFC3339)},
 	)

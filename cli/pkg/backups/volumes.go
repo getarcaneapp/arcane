@@ -140,14 +140,14 @@ the file are deleted.`,
 				if len(args) > 0 {
 					return errors.New("--file replaces every policy and cannot be combined with a policy ID")
 				}
-				replacement, readErr := readPoliciesFile[types.UpdateSystemVolumeBackupPolicies](cmd.Context(), file)
+				replacement, readErr := readPoliciesFile[types.UpdateSystemVolumeBackupPolicies](cmd, file)
 				if readErr != nil {
 					return readErr
 				}
 				return saveVolumePolicies(cmd, c, "Volume backup policies replaced", replacement.Policies)
 			}
 			if !FlagsChanged(cmd) {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New(NothingToChange)
 			}
 
 			policies, ids, err := currentVolumePolicies(cmd, c)
@@ -169,7 +169,7 @@ the file are deleted.`,
 		},
 	}
 	opts.addPolicyFlags(cmd)
-	cmd.Flags().StringVar(&file, "file", "", "JSON file with every policy (use - for stdin)")
+	cmd.Flags().StringVar(&file, "file", "", "Path to a JSON file with every policy (use - for stdin)")
 	for _, name := range []string{"schedule", "enabled", "retention", "local", "s3", "s3-destination", "stop-containers", "ignore-anonymous", "selection", "volume"} {
 		cmd.MarkFlagsMutuallyExclusive("file", name)
 	}
@@ -207,7 +207,7 @@ func newVolumesPoliciesDeleteCmd() *cobra.Command {
 			return saveVolumePolicies(cmd, c, "Volume backup policy deleted", slices.Delete(policies, index, index+1))
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Delete without confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 

@@ -42,7 +42,7 @@ func checkQuadletInstall(report types.QuadletInstallReport) error {
 	for _, name := range slices.Sorted(maps.Keys(report.QuadletErrors)) {
 		failures = append(failures, filepath.Base(name)+": "+report.QuadletErrors[name])
 	}
-	return fmt.Errorf("%d quadlet file(s) failed to install\n%s", len(failures), strings.Join(failures, "\n"))
+	return fmt.Errorf("%s failed to install\n%s", output.Count(len(failures), "quadlet files"), strings.Join(failures, "\n"))
 }
 
 func newQuadletUpdateCmd() *cobra.Command {

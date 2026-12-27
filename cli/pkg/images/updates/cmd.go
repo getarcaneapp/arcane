@@ -317,7 +317,7 @@ func printBatchResults(cmd *cobra.Command, raw jsontext.Value) error {
 	if tableErr := cmdutil.PrintTable(cmd, headers, rows); tableErr != nil {
 		return tableErr
 	}
-	_, _ = fmt.Fprintf(output.Stdout(), "\n  Total: %d checked, %d with updates\n", len(result), updatesAvailable)
+	_, _ = fmt.Fprintf(output.Stdout(), "\n  Total: %s checked, %d with updates\n", output.Count(len(result), "images"), updatesAvailable)
 	return nil
 }
 

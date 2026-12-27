@@ -87,7 +87,7 @@ Use --agent for a backup that another agent keeps.`,
 }
 
 func (opts *BrowseOptions) AddFlags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&opts.search, "search", "", "Show the files anywhere in the backup whose path contains this text")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Only show files, anywhere in the backup, whose path contains this text")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 100, "Number of files to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)

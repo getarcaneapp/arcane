@@ -158,8 +158,8 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.inUseOnlyFlag, "inuse", false, "Only show volumes currently in use")
 	cmd.Flags().BoolVar(&opts.unusedOnlyFlag, "unused", false, "Only show volumes not in use")
 	cmd.Flags().BoolVar(&opts.includeFlag, "include-internal", false, "Include Arcane-internal volumes")
-	cmd.Flags().StringVar(&opts.searchFlag, "search", "", "Show only volumes that match this text")
-	cmd.Flags().StringVar(&opts.labelFlag, "label", "", "Show only volumes with this label (KEY or KEY=VALUE)")
+	cmd.Flags().StringVar(&opts.searchFlag, "search", "", "Only show volumes that match this text")
+	cmd.Flags().StringVar(&opts.labelFlag, "label", "", "Only show volumes with this label (KEY or KEY=VALUE)")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sortFlag, "sort", "", "", "Field to sort by", "name", "driver", "createdAt", "inUse", "size")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.orderFlag, "order", "", "", "Sort order", "asc", "desc")
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
@@ -251,7 +251,7 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force removal of a volume that is in use and skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt and delete the volume even if it is in use")
 	return cmd
 }
 
@@ -273,8 +273,8 @@ func newCountsCmd() *cobra.Command {
 				FailureMessage: "failed to get volume counts",
 				Render: func(data types.VolumeUsageCounts) error {
 					output.Header("Volume Usage Counts")
-					output.KeyValue("Total volumes", data.Total)
-					output.KeyValue("In use", data.Inuse)
+					output.KeyValue("Total Volumes", data.Total)
+					output.KeyValue("In Use", data.Inuse)
 					output.KeyValue("Unused", data.Unused)
 					return nil
 				},
@@ -315,14 +315,14 @@ func newPruneCmd() *cobra.Command {
 				Path:           clitypes.VolumesPrune(c.EnvID()),
 				FailureMessage: "failed to prune volumes",
 				Render: func(data types.VolumePruneReport) error {
-					output.Success("Pruned %d volumes, reclaimed %s", len(data.VolumesDeleted), output.UnsignedBytes(data.SpaceReclaimed))
+					output.Success("%s pruned, %s reclaimed", output.Count(len(data.VolumesDeleted), "volumes"), output.UnsignedBytes(data.SpaceReclaimed))
 					output.KeyValue("Deleted", data.VolumesDeleted)
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force prune without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
@@ -389,7 +389,7 @@ func newUsageCmd() *cobra.Command {
 				FailureMessage: "failed to get volume usage",
 				Render: func(data volumeUsage) error {
 					output.Header("Volume Usage: %s", resolved.Name)
-					output.KeyValue("In use", data.InUse)
+					output.KeyValue("In Use", data.InUse)
 					for i, id := range data.Containers {
 						data.Containers[i] = id[:min(len(id), 12)]
 					}

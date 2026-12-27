@@ -149,7 +149,7 @@ func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cobra.Command, chann
 	}
 
 	if !cmdutil.JSONOutputEnabled(cmd) {
-		output.Success("Set CLI update channel to %s", channel)
+		output.Success("CLI update channel set to %s", channel)
 	}
 	return opts.runCLIUpdate(cmd, channel)
 }
@@ -173,8 +173,8 @@ func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel st
 
 	output.Header("Arcane CLI Update")
 	output.KeyValue("Channel", plan.Channel)
-	output.KeyValue("Current version", config.Version)
-	output.KeyValue("Latest version", plan.Version)
+	output.KeyValue("Current Version", config.Version)
+	output.KeyValue("Latest Version", plan.Version)
 	output.KeyValue("Signature", "Verified")
 	opts.verboseCLIUpdate("current SHA-256: %s", plan.CurrentSHA)
 	opts.verboseCLIUpdate("artifact SHA-256: %s", plan.ArtifactSHA)
