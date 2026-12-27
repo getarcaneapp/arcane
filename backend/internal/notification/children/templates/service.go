@@ -45,7 +45,7 @@ func (s *Service) ImageUpdate(environmentName, imageRef string, updateInfo *type
 		Level:        shoutrrrTypes.Info,
 		RenderEmail: s.emailRenderer(func(appURL string) emailData {
 			rows := []emailRow{
-				{Label: "Environment", Value: environmentName},
+				{Label: "Agent", Value: environmentName},
 				{Label: "Image", Value: imageRef},
 				{Label: "Update Type", Value: updateInfo.UpdateType},
 			}
@@ -96,7 +96,7 @@ func (s *Service) ContainerUpdate(environmentName, containerName, imageRef, oldD
 				Environment: environmentName,
 				Event:       string(notifications.NotificationEventContainerUpdate),
 				Rows: []emailRow{
-					{Label: "Environment", Value: environmentName},
+					{Label: "Agent", Value: environmentName},
 					{Label: "Container", Value: containerName},
 					{Label: "Image", Value: imageRef},
 					{Label: "Old Digest", Value: oldDigest},
@@ -137,7 +137,7 @@ func (s *Service) Vulnerability(environmentName string, payload types.Notificati
 				Environment: environmentName,
 				Event:       string(notifications.NotificationEventVulnerabilityFound),
 				Rows: []emailRow{
-					{Label: "Environment", Value: environmentName},
+					{Label: "Agent", Value: environmentName},
 					{Label: "Overview", Value: payload.ImageName},
 					{Label: "Fixable Vulnerabilities", Value: payload.FixedVersion},
 					{Label: "Severity Breakdown", Value: payload.Severity},
@@ -166,7 +166,7 @@ func (s *Service) BatchImageUpdate(environmentName string, updates map[string]*t
 		DefaultTitle: notifications.BuildEmailSubject(environmentName, "Container Image Updates Available"),
 		Level:        shoutrrrTypes.Info,
 		RenderEmail: s.emailRenderer(func(appURL string) emailData {
-			rows := []emailRow{{Label: "Environment", Value: environmentName}}
+			rows := []emailRow{{Label: "Agent", Value: environmentName}}
 			for _, imageRef := range slices.Sorted(maps.Keys(updates)) {
 				current, latest := notifications.UpdateVersions(updates[imageRef])
 				rows = append(rows, emailRow{
@@ -218,7 +218,7 @@ func (s *Service) BatchContainerUpdate(environmentName string, entries []notific
 			sorted := slices.SortedFunc(slices.Values(entries), func(a, b notifications.ContainerUpdateBatchEntry) int {
 				return cmp.Compare(a.ContainerName, b.ContainerName)
 			})
-			rows := []emailRow{{Label: "Environment", Value: environmentName}}
+			rows := []emailRow{{Label: "Agent", Value: environmentName}}
 			for _, entry := range sorted {
 				rows = append(rows, emailRow{
 					Label: entry.ContainerName,
@@ -264,7 +264,7 @@ func (s *Service) PruneReport(environmentName string, result *types.PruneAllResu
 				Environment: environmentName,
 				Event:       string(notifications.NotificationEventPruneReport),
 				Rows: []emailRow{
-					{Label: "Environment", Value: environmentName},
+					{Label: "Agent", Value: environmentName},
 					{Label: "Status", Value: kit.Ternary(len(result.Errors) > 0, "Finished with errors: "+strings.Join(result.Errors, "; "), "Completed")},
 					{Label: "Total Reclaimed", Value: notifications.FormatBytes(result.SpaceReclaimed)},
 					{Label: "Containers", Value: notifications.FormatBytes(result.ContainerSpaceReclaimed)},
@@ -297,7 +297,7 @@ func (s *Service) AutoHeal(environmentName, containerName string) notifications.
 				Environment: environmentName,
 				Event:       string(notifications.NotificationEventAutoHeal),
 				Rows: []emailRow{
-					{Label: "Environment", Value: environmentName},
+					{Label: "Agent", Value: environmentName},
 					{Label: "Container", Value: containerName},
 				},
 				AppURL: appURL,
@@ -327,7 +327,7 @@ func (s *Service) MetricsAlert(environmentName string, alert types.NotificationD
 				Environment: environmentName,
 				Event:       string(notifications.NotificationEventMetricsAlert),
 				Rows: []emailRow{
-					{Label: "Environment", Value: environmentName},
+					{Label: "Agent", Value: environmentName},
 					{Label: "Metric", Value: label},
 					{Label: "Value", Value: fmt.Sprintf("%.1f%s", alert.Value, unit)},
 					{Label: "Threshold", Value: fmt.Sprintf("%.0f%s", alert.Threshold, unit)},
@@ -431,7 +431,7 @@ func (s *Service) ContainerEvent(environmentName, containerName string, eventTyp
 				Environment: environmentName,
 				Event:       string(eventType),
 				Rows: []emailRow{
-					{Label: "Environment", Value: environmentName},
+					{Label: "Agent", Value: environmentName},
 					{Label: "Container", Value: containerName},
 				},
 				AppURL: appURL,
@@ -449,7 +449,7 @@ func (s *Service) TestEmail(environmentName string) notifications.Content {
 				Intro:       "Your email setup is working correctly!",
 				Environment: environmentName,
 				Event:       testEmailEvent,
-				Rows:        []emailRow{{Label: "Environment", Value: environmentName}},
+				Rows:        []emailRow{{Label: "Agent", Value: environmentName}},
 				AppURL:      appURL,
 			}
 		}),

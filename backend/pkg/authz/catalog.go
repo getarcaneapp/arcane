@@ -217,42 +217,42 @@ var permissionCatalog = []PermissionCatalogResource{
 	},
 	{
 		Key:         "environments",
-		Label:       "Environments",
-		Description: "Docker environments managed by Arcane",
+		Label:       "Agents",
+		Description: "Docker agents managed by Arcane",
 		Scope:       PermissionScopeGlobal,
 		Actions: []PermissionCatalogAction{
 			{
 				Key:         "list",
 				Permission:  PermEnvironmentsList,
 				Label:       "List",
-				Description: "List environments",
+				Description: "List agents",
 			},
 			{
 				Key:         "read",
 				Permission:  PermEnvironmentsRead,
 				Label:       "Read",
-				Description: "View an environment, its version, and test its connection",
+				Description: "View an agent, its version, and test its connection",
 				Requires:    []string{PermEnvironmentsList},
 			},
 			{
 				Key:         "create",
 				Permission:  PermEnvironmentsCreate,
 				Label:       "Create",
-				Description: "Add environments",
+				Description: "Add agents",
 				Requires:    []string{PermEnvironmentsRead},
 			},
 			{
 				Key:         "update",
 				Permission:  PermEnvironmentsUpdate,
 				Label:       "Update",
-				Description: "Change environment details",
+				Description: "Change agent details",
 				Requires:    []string{PermEnvironmentsRead},
 			},
 			{
 				Key:         "delete",
 				Permission:  PermEnvironmentsDelete,
 				Label:       "Delete",
-				Description: "Remove environments",
+				Description: "Remove agents",
 				Requires:    []string{PermEnvironmentsRead},
 			},
 			{
@@ -266,7 +266,7 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "sync",
 				Permission:  PermEnvironmentsSync,
 				Label:       "Sync heartbeat",
-				Description: "Trigger an environment sync and heartbeat",
+				Description: "Trigger an agent sync and heartbeat",
 				Requires:    []string{PermEnvironmentsRead},
 			},
 			{
@@ -427,7 +427,7 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "sync",
 				Permission:  PermVariablesSync,
 				Label:       "Sync",
-				Description: "Sync global variables to environments",
+				Description: "Sync global variables to agents",
 				Requires:    []string{PermVariablesRead},
 			},
 			{
@@ -447,14 +447,14 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "providers-create",
 				Permission:  PermVariablesProvidersCreate,
 				Label:       "Create providers",
-				Description: "Add providers (container providers also require containers:create on the local environment)",
+				Description: "Add providers (container providers also require containers:create on the local agent)",
 				Requires:    []string{PermVariablesProvidersRead},
 			},
 			{
 				Key:         "providers-update",
 				Permission:  PermVariablesProvidersUpdate,
 				Label:       "Update providers",
-				Description: "Change providers and their credentials (container providers also require containers:create on the local environment)",
+				Description: "Change providers and their credentials (container providers also require containers:create on the local agent)",
 				Requires:    []string{PermVariablesProvidersRead},
 			},
 			{
@@ -658,7 +658,7 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "list",
 				Permission:  PermEventsList,
 				Label:       "List",
-				Description: "List events, event stats, and environment change feeds",
+				Description: "List events, event stats, and agent change feeds",
 			},
 			{
 				Key:         "delete",
@@ -987,7 +987,7 @@ var permissionCatalog = []PermissionCatalogResource{
 	{
 		Key:         "plugins",
 		Label:       "Plugins",
-		Description: "Installed environment plugins",
+		Description: "Installed agent plugins",
 		Scope:       PermissionScopeEnv,
 		Actions: []PermissionCatalogAction{
 			{
@@ -1161,7 +1161,7 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "join",
 				Permission:  PermSwarmJoin,
 				Label:       "Join",
-				Description: "Join a cluster and add environments to it",
+				Description: "Join a cluster and add agents to it",
 				Requires:    []string{PermSwarmRead},
 			},
 			{
@@ -1927,7 +1927,7 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "list",
 				Permission:  PermVulnsList,
 				Label:       "List",
-				Description: "View environment-wide vulnerability overviews, ignores, and patch targets",
+				Description: "View agent-wide vulnerability overviews, ignores, and patch targets",
 			},
 			{
 				Key:         "read",
@@ -2024,21 +2024,21 @@ var permissionCatalog = []PermissionCatalogResource{
 	},
 	{
 		Key:         "environment-settings",
-		Label:       "Environment Settings",
-		Description: "Per-environment Docker, storage, security, timeouts, builds, activity, and automations settings",
+		Label:       "Agent Settings",
+		Description: "Per-agent Docker, storage, security, timeouts, builds, activity, and automations settings",
 		Scope:       PermissionScopeEnv,
 		Actions: []PermissionCatalogAction{
 			{
 				Key:         "read",
 				Permission:  PermEnvironmentSettingsRead,
 				Label:       "Read",
-				Description: "View per-environment Docker, storage, security, timeouts, builds, activity, and automations settings",
+				Description: "View per-agent Docker, storage, security, timeouts, builds, activity, and automations settings",
 			},
 			{
 				Key:         "update",
 				Permission:  PermEnvironmentSettingsUpdate,
 				Label:       "Update",
-				Description: "Change per-environment Docker, storage, security, timeouts, builds, activity, and automations settings",
+				Description: "Change per-agent Docker, storage, security, timeouts, builds, activity, and automations settings",
 				Requires:    []string{PermEnvironmentSettingsRead},
 			},
 		},

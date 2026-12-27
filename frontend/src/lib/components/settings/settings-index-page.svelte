@@ -24,6 +24,8 @@
 		BackupIcon,
 		VolumesIcon,
 		ClockIcon,
+		ConnectionIcon,
+		PaletteIcon,
 		type IconType
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -88,7 +90,9 @@
 		remoteenvironment: AgentIcon,
 		backup: BackupIcon,
 		volumes: VolumesIcon,
-		clock: ClockIcon
+		clock: ClockIcon,
+		connection: ConnectionIcon,
+		palette: PaletteIcon
 	};
 
 	const categoryMessages: Record<string, { title: () => string; description: () => string }> = {
@@ -155,6 +159,14 @@
 		systembackups: {
 			title: m.system_backups_title,
 			description: m.system_backups_description
+		},
+		branding: {
+			title: m.branding,
+			description: m.branding_description
+		},
+		connectivity: {
+			title: m.connectivity,
+			description: m.connectivity_description
 		}
 	};
 
@@ -216,6 +228,16 @@
 			.filter((group) => group.categories.length > 0);
 	});
 
+	const searchResults = $derived.by((): NormalizedCategory[] => {
+		const query = categorySearch.searchQuery.trim().toLowerCase();
+		return [
+			...categorySearch.searchResults.map(normalize),
+			...[...navOnlyCategories, ...extraCategories].filter(({ title, description }) =>
+				`${title}\n${description}`.toLowerCase().includes(query)
+			)
+		];
+	});
+
 	const searchAdapter = {
 		get searchQuery() {
 			return categorySearch.searchQuery;
@@ -227,7 +249,7 @@
 			return categorySearch.showSearchResults;
 		},
 		get searchResults() {
-			return categorySearch.searchResults.map(normalize);
+			return searchResults;
 		},
 		get isSearching() {
 			return categorySearch.isSearching;
@@ -258,7 +280,7 @@
 	{#snippet resultsHeading()}
 		{m.settings_search_results({
 			query: categorySearch.searchQuery,
-			count: categorySearch.searchResults.length
+			count: searchResults.length
 		})}
 	{/snippet}
 	{#snippet moreKeywords(count: number)}

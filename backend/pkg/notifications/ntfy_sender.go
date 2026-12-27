@@ -11,6 +11,8 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 
 	kit "kit.getarcane.app"
+
+	"getarcane.dev/arcane/v3/internal/common"
 )
 
 const DefaultNtfyHost = "ntfy.sh"
@@ -69,7 +71,7 @@ func BuildNtfyURL(config NtfyConfig) (string, error) {
 
 func SendNtfy(ctx context.Context, config NtfyConfig, message string, level types.MessageLevel) error {
 	if config.Topic == "" {
-		return errors.New("ntfy topic is required")
+		return common.Classify(common.ErrValidation, errors.New("ntfy topic is required"))
 	}
 
 	shoutrrrURL, err := BuildNtfyURL(config)

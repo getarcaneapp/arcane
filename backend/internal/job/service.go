@@ -468,14 +468,14 @@ func (s *JobService) Submit(ctx context.Context, request types.SchedulerRequest)
 	}
 	if request.EnvironmentID != "0" {
 		if s.cfg.AgentEnabled {
-			return types.SchedulerRun{}, errors.New("agents cannot queue work for another environment")
+			return types.SchedulerRun{}, errors.New("agents cannot queue work for another agent")
 		}
 		env, err := s.environment.GetEnvironmentByID(ctx, request.EnvironmentID)
 		if err != nil {
 			return types.SchedulerRun{}, err
 		}
 		if !env.Enabled {
-			return types.SchedulerRun{}, errors.New("environment is disabled")
+			return types.SchedulerRun{}, errors.New("agent is disabled")
 		}
 		metadata, ok := types.GetJobMetadata(request.JobID)
 		if !strings.HasPrefix(request.JobID, "gitops-sync:") && !strings.HasPrefix(request.JobID, "volume-backup:") && (!ok || metadata.ManagerOnly || !metadata.CanRunManually) {

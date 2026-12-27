@@ -718,7 +718,7 @@ func (summary remoteBackupSummary) outcome(local types.SchedulerOutcome) (types.
 	switch {
 	case summary.failed > 0 && local.Status != types.RunStatusSucceeded && summary.succeeded == 0:
 		status = types.RunStatusFailed
-		message = fmt.Sprintf("Failed to start system backup on %d remote environments", summary.failed)
+		message = fmt.Sprintf("Failed to start system backup on %d remote agents", summary.failed)
 		err = errors.New(message)
 	case summary.failed > 0:
 		status = types.RunStatusPartial
@@ -728,7 +728,7 @@ func (summary remoteBackupSummary) outcome(local types.SchedulerOutcome) (types.
 		}
 	case summary.attempted == 0 && local.Status == "":
 		status = types.RunStatusSkipped
-		message = "No environment matched the backup selection"
+		message = "No agent matched the backup selection"
 	}
 	return types.SchedulerOutcome{ //exhaustruct:enforce
 		Status:     status,

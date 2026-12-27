@@ -144,7 +144,7 @@ func (h *NotificationHandler) DeleteNotificationSettings(ctx context.Context, in
 	provider := notifications.NotificationProvider(input.Provider)
 
 	if err := h.notificationService.DeleteSettings(ctx, provider); err != nil {
-		return nil, huma.Error500InternalServerError("Failed to delete notification settings: " + err.Error())
+		return nil, handlerutil.APIError(err)
 	}
 
 	return handlerutil.MessageOutput("Settings deleted successfully", ""), nil
@@ -193,7 +193,7 @@ func (h *NotificationHandler) DispatchNotification(ctx context.Context, input *D
 		return nil, err
 	}
 	if strings.TrimSpace(input.APIKey) == "" {
-		return nil, huma.Error401Unauthorized("missing remote environment access token")
+		return nil, huma.Error401Unauthorized("missing remote agent access token")
 	}
 	dispatchResponse, err := h.notificationService.DispatchNotification(ctx, input.APIKey, input.Body)
 	if err != nil {

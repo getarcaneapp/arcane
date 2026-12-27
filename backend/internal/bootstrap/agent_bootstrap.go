@@ -56,21 +56,21 @@ var agentConnectionChanges = map[agent.ConnectionState]agentConnectionChange{
 		eventType:   eventInternal.EventTypeEnvironmentConnect,
 		severity:    eventInternal.EventSeveritySuccess,
 		title:       "Agent Connected",
-		description: "Agent for environment '%s' connected",
+		description: "Agent '%s' connected",
 	},
 	agent.ConnectionStateUnresponsive: {
 		status:      environmentInternal.EnvironmentStatusError,
 		eventType:   eventInternal.EventTypeEnvironmentDisconnect,
 		severity:    eventInternal.EventSeverityWarning,
 		title:       "Agent Readiness Unresponsive",
-		description: "Agent for environment '%s' is connected, but its readiness check is not responding (its Docker daemon may be down or slow)",
+		description: "Agent '%s' is connected, but its readiness check is not responding (its Docker daemon may be down or slow)",
 	},
 	agent.ConnectionStateOffline: {
 		status:      environmentInternal.EnvironmentStatusOffline,
 		eventType:   eventInternal.EventTypeEnvironmentDisconnect,
 		severity:    eventInternal.EventSeverityWarning,
 		title:       "Agent Disconnected",
-		description: "Agent for environment '%s' disconnected",
+		description: "Agent '%s' disconnected",
 	},
 }
 

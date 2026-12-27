@@ -99,7 +99,7 @@ const (
 )
 
 var (
-	ErrClusterManagerUnreachable = common.Classify(common.ErrUnavailable, errors.New("a swarm manager environment is unreachable; retry enrollment"))
+	ErrClusterManagerUnreachable = common.Classify(common.ErrUnavailable, errors.New("a swarm manager agent is unreachable; retry enrollment"))
 
 	taskPagination = pagination.Config[types.SwarmTaskSummary]{
 		SearchAccessors: []pagination.SearchAccessor[types.SwarmTaskSummary]{

@@ -73,7 +73,7 @@ var (
 		Event:       string(notifications.NotificationEventMetricsAlert),
 		AppURL:      "https://arcane.example.com",
 		Rows: []emailRow{
-			{Label: "Environment", Value: "Local Docker"},
+			{Label: "Agent", Value: "Local Docker"},
 			{Label: "Metric", Value: "CPU usage"},
 			{Label: "Value", Value: "92.0%"},
 			{Label: "Threshold", Value: "90%"},

@@ -530,7 +530,7 @@ func passkeyHTTPError(err error) error {
 	case errors.Is(err, ErrPasskeyNoCredential):
 		return huma.Error409Conflict("no passkeys are registered")
 	case errors.Is(err, ErrPasskeyServiceUnavailable):
-		return huma.Error500InternalServerError("passkey service is unavailable")
+		return huma.Error409Conflict("passkeys need a host name: set ARCANE_APP_URL to a URL with a domain name, not an IP address")
 	case errors.Is(err, ErrPasskeyRecoveryCode):
 		return huma.Error401Unauthorized("invalid recovery code")
 	case errors.Is(err, ErrPasskeyName):

@@ -560,6 +560,15 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 	if unmarshalErr := json.Unmarshal([]byte(output), &files); unmarshalErr != nil {
 		return nil, fmt.Errorf("failed to decode Rustic file list: %w", unmarshalErr)
 	}
+	if name := path.Base(cleanedPath); len(files) == 1 && path.Base(files[0]) == name {
+		_, probeErr := e.runContainer(ctx, dockerClient, repository, password, []string{"ls", "--json", "--", source + name + "/"})
+		if probeErr = snapshotPathError(probeErr, cleanedPath); errors.Is(probeErr, common.ErrNotFound) {
+			return nil, common.Classify(common.ErrNotFound, fmt.Errorf("%s is a file, not a folder, in this backup", cleanedPath))
+		}
+		if probeErr != nil {
+			return nil, fmt.Errorf("failed to list Rustic snapshot: %w", probeErr)
+		}
+	}
 	if !recursive {
 		if files, err = markSnapshotDirectories(files, longOutput); err != nil {
 			return nil, err

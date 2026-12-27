@@ -206,12 +206,12 @@ const (
 )
 
 var (
-	ErrEnvironmentAccessTokenRequired = errors.New("environment access token required")
-	ErrInvalidEnvironmentAccessToken  = errors.New("invalid environment access token")
-	ErrEnvironmentNotFound            = common.Classify(common.ErrNotFound, errors.New("environment not found"))
-	ErrLocalEnvironmentTunnel         = common.Classify(common.ErrValidation, errors.New("local environment has no agent tunnel"))
+	ErrEnvironmentAccessTokenRequired = errors.New("agent access token required")
+	ErrInvalidEnvironmentAccessToken  = errors.New("invalid agent access token")
+	ErrEnvironmentNotFound            = common.Classify(common.ErrNotFound, errors.New("agent not found"))
+	ErrLocalEnvironmentTunnel         = common.Classify(common.ErrValidation, errors.New("the local agent has no tunnel"))
 	ErrAgentTunnelNotConnected        = common.Classify(common.ErrConflict, errors.New("agent tunnel is not connected"))
-	ErrEnrollmentTokenRevealForbidden = common.Classify(common.ErrForbidden, errors.New("revealing an environment's enrollment token requires the environments:pair permission for that environment"))
+	ErrEnrollmentTokenRevealForbidden = common.Classify(common.ErrForbidden, errors.New("revealing an agent's enrollment token requires the environments:pair permission for that agent"))
 	agentSlugPattern                  = regexp.MustCompile(`[^a-z0-9]+`)
 )
 
@@ -468,7 +468,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 	}
 
 	s.createEnvironmentEvent(ctx, env.ID, env.Name, eventInternal.EventTypeEnvironmentCreate,
-		"Environment Created", fmt.Sprintf("Environment '%s' was created", env.Name), eventInternal.EventSeveritySuccess, userID, username)
+		"Agent Created", fmt.Sprintf("Agent '%s' was created", env.Name), eventInternal.EventSeveritySuccess, userID, username)
 
 	if env.Enabled {
 		s.registerHealthJob(ctx, env.ID)
@@ -547,7 +547,7 @@ func (s *EnvironmentService) afterEnvironmentUpdate(ctx context.Context, id stri
 
 	if id != LocalEnvironmentID {
 		s.createEnvironmentEvent(ctx, id, updated.Name, eventInternal.EventTypeEnvironmentUpdate,
-			"Environment Updated", fmt.Sprintf("Environment '%s' was updated", updated.Name), eventInternal.EventSeverityInfo, userID, username)
+			"Agent Updated", fmt.Sprintf("Agent '%s' was updated", updated.Name), eventInternal.EventSeverityInfo, userID, username)
 	}
 
 	return updated, nil
@@ -649,7 +649,7 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 	s.NotifyRuntimeStateChanged()
 
 	s.createEnvironmentEvent(ctx, id, env.Name, eventInternal.EventTypeEnvironmentDelete,
-		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), eventInternal.EventSeverityWarning, userID, username)
+		"Agent Deleted", fmt.Sprintf("Agent '%s' was deleted", env.Name), eventInternal.EventSeverityWarning, userID, username)
 
 	return nil
 }
@@ -762,7 +762,7 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 	s.tunnels.Unregister(envID)
 
 	s.createEnvironmentEvent(ctx, envID, envName, eventInternal.EventTypeEnvironmentApiKeyRegenerated,
-		"API Key Regenerated", "Environment API key was regenerated and status set to pending", eventInternal.EventSeverityInfo, new(p.UserID), new(p.Username))
+		"API Key Regenerated", "Agent API key was regenerated and status set to pending", eventInternal.EventSeverityInfo, new(p.UserID), new(p.Username))
 
 	return nil
 }
@@ -843,9 +843,9 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 		ResourceID:     environmentID,
 		ResourceName:   environmentID,
 		User:           user,
-		Step:           "Syncing environment",
+		Step:           "Syncing agent",
 		Message:        "Syncing container registries, S3 destinations, and git repositories",
-		SuccessMessage: "Environment synced successfully",
+		SuccessMessage: "Agent synced successfully",
 		Metadata:       database.JSON{"action": "sync_environment"},
 	}, func(ctx context.Context) error {
 		var failedGroups []string
@@ -1069,7 +1069,7 @@ func (s *EnvironmentService) RescheduleHealthJobs(ctx context.Context) {
 // Child runs retain the parent identity so authorization is checked at execution.
 func (s *EnvironmentService) RunHealthChecksNow(ctx context.Context) error {
 	if s.config.AgentEnabled {
-		return errors.New("environment health scheduler unavailable")
+		return errors.New("agent health scheduler unavailable")
 	}
 	ids, err := s.ListEnabledEnvironmentIDs(ctx)
 	if err != nil {
@@ -1101,7 +1101,7 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 		return types.SchedulerOutcome{}, err
 	}
 	if !localEnvironment.Enabled {
-		return types.SchedulerOutcome{Status: types.RunStatusCanceled, Message: "Environment disabled"}, nil
+		return types.SchedulerOutcome{Status: types.RunStatusCanceled, Message: "Agent disabled"}, nil
 	}
 	wasOnline := localEnvironment.Status == string(EnvironmentStatusOnline)
 	status, err := s.TestConnection(ctx, envID)
@@ -1110,7 +1110,7 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 		slog.WarnContext(ctx, "environment health check failed", "environmentId", envID, "status", status, "error", err)
 		return types.SchedulerOutcome{Status: types.RunStatusRetrying}, err
 	case status != "online":
-		return types.SchedulerOutcome{Status: types.RunStatusRetrying, Message: "Environment is offline"}, errors.New("environment is offline")
+		return types.SchedulerOutcome{Status: types.RunStatusRetrying, Message: "Agent is offline"}, errors.New("agent is offline")
 	}
 
 	if retireErr := s.retireDepartedSwarmAgents(ctx, localEnvironment); retireErr != nil {
@@ -1183,7 +1183,7 @@ func (s *EnvironmentService) RestartTunnel(ctx context.Context, id string, userI
 	}
 
 	s.createEnvironmentEvent(ctx, id, envRecord.Name, eventInternal.EventTypeEnvironmentTunnelRestarted,
-		"Agent Tunnel Restarted", fmt.Sprintf("Agent tunnel for environment '%s' was restarted", envRecord.Name), eventInternal.EventSeverityInfo, userID, username)
+		"Agent Tunnel Restarted", fmt.Sprintf("Tunnel of agent '%s' was restarted", envRecord.Name), eventInternal.EventSeverityInfo, userID, username)
 
 	replacement, reconnected := s.tunnels.WaitForActive(ctx, id, agent.WaitForActiveOptions{Timeout: tunnelReconnectTimeout}).Get()
 	return types.EnvironmentTunnelRestart{
@@ -1421,7 +1421,7 @@ func (s *EnvironmentService) SyncToRemoteEnvironments(ctx context.Context, kind 
 	wg.Wait()
 
 	if failed := failedCount.Load(); failed > 0 {
-		return fmt.Errorf("failed to sync %s to %d remote environment(s)", kind, failed)
+		return fmt.Errorf("failed to sync %s to %d remote agent(s)", kind, failed)
 	}
 	return nil
 }
@@ -1443,7 +1443,7 @@ func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource
 			defer concurrency.RecoverToError(&errs[i], "environment reference check worker", "environmentId", env.ID)
 			used, checkErr := inUse(env)
 			if checkErr != nil {
-				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on environment %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
+				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on agent %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
 			} else if used {
 				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("still referenced by environment %s", env.Name))
 			}

@@ -110,7 +110,7 @@ func BuildImageUpdateNotificationMessage(format MessageFormat, environmentName, 
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "🔔 Container Image Update Notification"))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), EscapeNotificationText(format, imageRef))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), updateStatus)
 	if updateInfo != nil {
@@ -151,7 +151,7 @@ func BuildContainerUpdateNotificationMessage(format MessageFormat, environmentNa
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "✅ Container Successfully Updated"))
 	fmt.Fprintf(&message, "Your container has been updated with the latest image version.\n\n")
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), EscapeNotificationText(format, containerName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), EscapeNotificationText(format, imageRef))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), status)
@@ -196,7 +196,7 @@ func BuildBatchImageUpdateNotificationMessage(format MessageFormat, environmentN
 	}
 
 	fmt.Fprintf(&message, "%s\n\n%s\n", formatNotificationTitle(format, title), description)
-	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 
 	for _, imageRef := range imageRefs {
 		update := updates[imageRef]
@@ -275,7 +275,7 @@ func BuildBatchContainerUpdateNotificationMessage(format MessageFormat, environm
 	}
 
 	fmt.Fprintf(&message, "%s\n\n%s\n", formatNotificationTitle(format, title), description)
-	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 
 	for _, entry := range sorted {
 		switch format {
@@ -333,7 +333,7 @@ func BuildVulnerabilitySummaryNotificationMessage(format MessageFormat, environm
 	if strings.TrimSpace(summaryLabel) != "" {
 		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Summary:"), EscapeNotificationText(format, summaryLabel))
 	}
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	if strings.TrimSpace(overview) != "" {
 		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Overview:"), EscapeNotificationText(format, overview))
 	}
@@ -375,7 +375,7 @@ func BuildPruneReportNotificationMessage(format MessageFormat, environmentName s
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "🧹 System Prune Report"))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n\n", formatNotificationTitle(format, "Total Space Reclaimed:"), FormatBytes(result.SpaceReclaimed))
 	fmt.Fprintf(&message, "%s\n", formatNotificationTitle(format, "Breakdown:"))
 	fmt.Fprintf(&message, "- Containers: %s\n", FormatBytes(result.ContainerSpaceReclaimed))
@@ -404,7 +404,7 @@ func BuildAutoHealNotificationMessage(format MessageFormat, environmentName, con
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "Auto Heal"))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), EscapeNotificationText(format, containerName))
 	fmt.Fprintf(&message, "%s Automatically restarted because it was unhealthy.\n", formatNotificationTitle(format, "Status:"))
 	return message.String()
@@ -449,7 +449,7 @@ func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName 
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, kit.Ternary(alert.Resolved, "Metrics Recovered", "Metrics Alert")))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Metric:"), EscapeNotificationText(format, label))
 	fmt.Fprintf(&message, "%s %.1f%s\n", formatNotificationTitle(format, "Value:"), alert.Value, unit)
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), MetricsAlertStatus(alert))
@@ -468,7 +468,7 @@ func BuildContainerEventNotificationMessage(format MessageFormat, environmentNam
 	}
 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, title))
-	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), EscapeNotificationText(format, containerName))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), EscapeNotificationText(format, status))
 	return message.String()
