@@ -1046,10 +1046,8 @@ func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInt
 	}
 	paths := make([]string, 0, len(selection))
 	for _, selected := range selection {
-		if localSync.Mode == types.GitOpsSyncModeBidirectional {
-			if exists, existsErr := (acfs.Root{Path: project.Path}).Exists(ctx, "/"+selected); existsErr == nil && !exists {
-				continue
-			}
+		if exists, existsErr := (acfs.Root{Path: project.Path}).Exists(ctx, "/"+selected); existsErr == nil && !exists {
+			continue
 		}
 		paths = append(paths, selected)
 	}
