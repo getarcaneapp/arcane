@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -214,8 +215,15 @@ func (p typescriptPrinter) declare(name string) {
 	}
 	sent := slices.Clone(schema.Required)
 	for _, field := range reflect.VisibleFields(p.schemas.TypeFromRef("#/components/schemas/" + name)) {
-		property, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if (shared || !p.bodies[name]) && field.Tag.Get("required") == "false" && !strings.HasPrefix(options, "omit") {
+		tag, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		property := cmp.Or(tag, field.Name)
+		if schema.Properties[property] == nil || strings.HasPrefix(options, "omit") {
+			continue
+		}
+		if field.Type.Kind() == reflect.Pointer {
+			schema.Properties[property].Nullable = true
+		}
+		if (shared || !p.bodies[name]) && field.Tag.Get("required") == "false" {
 			sent = append(sent, property)
 		}
 	}

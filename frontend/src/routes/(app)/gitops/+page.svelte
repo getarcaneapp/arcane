@@ -51,14 +51,14 @@
 			target,
 			environmentId
 		}: {
-			sync: GitOpsSyncBody | GitOpsSyncBody;
+			sync: GitOpsSyncBody;
 			target: GitOpsSync | null;
 			environmentId: string;
 		}) => {
 			if (target) {
-				return gitOpsSyncService.updateSync(target.environmentId, target.id, sync as GitOpsSyncBody);
+				return gitOpsSyncService.updateSync(target.environmentId, target.id, sync);
 			}
-			return gitOpsSyncService.createSync(environmentId, sync as GitOpsSyncBody);
+			return gitOpsSyncService.createSync(environmentId, sync);
 		},
 		onSuccess: async (_result, { target }) => {
 			if (target) {
@@ -190,13 +190,7 @@
 		});
 	}
 
-	function handleSyncDialogSubmit({
-		sync,
-		isEditMode
-	}: {
-		sync: GitOpsSyncBody | GitOpsSyncBody;
-		isEditMode: boolean;
-	}) {
+	function handleSyncDialogSubmit({ sync, isEditMode }: { sync: GitOpsSyncBody; isEditMode: boolean }) {
 		saveSyncMutation.mutate({
 			sync,
 			target: isEditMode && syncToEdit?.id ? syncToEdit : null,

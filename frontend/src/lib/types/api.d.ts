@@ -1291,7 +1291,7 @@ export type DockerInfo = {
 	PidsLimit: boolean;
 	Plugins: PluginsInfo;
 	ProductLicense?: string;
-	RegistryConfig: DockerRegistryServiceConfig;
+	RegistryConfig: DockerRegistryServiceConfig | null;
 	RuncCommit: Commit;
 	Runtimes: Record<string, RuntimeWithStatus>;
 	SecurityOptions: string[];
@@ -3425,7 +3425,7 @@ export type Placement = {
 	preferences?: PlacementPreferences[];
 };
 export type PlacementPreference = {
-	Spread: SpreadOver;
+	Spread: SpreadOver | null;
 };
 export type PlacementPreferences = {
 	spread?: string;
@@ -4019,9 +4019,9 @@ export type PreStartHook = {
 export type PreviewPodmanQuadletIntent = 'create' | 'update';
 export type Privileges = {
 	AppArmor?: AppArmorOpts;
-	CredentialSpec: CredentialSpec;
+	CredentialSpec: CredentialSpec | null;
 	NoNewPrivileges: boolean;
-	SELinuxContext: SELinuxContext;
+	SELinuxContext: SELinuxContext | null;
 	Seccomp?: SeccompOpts;
 };
 export type Project = {
@@ -4928,7 +4928,7 @@ export type SeccompOpts = {
 	Profile?: string;
 };
 export type SecretReference = {
-	File: SecretReferenceFileTarget;
+	File: SecretReferenceFileTarget | null;
 	SecretID: string;
 	SecretName: string;
 };

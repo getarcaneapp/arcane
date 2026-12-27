@@ -52,17 +52,11 @@
 	const repositories = $derived(repositoriesQuery.data ?? data.repositories);
 
 	const saveRepositoryMutation = createMutation(() => ({
-		mutationFn: ({
-			repository,
-			target
-		}: {
-			repository: GitRepositoryBody | GitRepositoryBody;
-			target: GitRepository | null;
-		}) => {
+		mutationFn: ({ repository, target }: { repository: GitRepositoryBody; target: GitRepository | null }) => {
 			if (target) {
-				return gitRepositoryService.updateRepository(target.id, repository as GitRepositoryBody);
+				return gitRepositoryService.updateRepository(target.id, repository);
 			}
-			return gitRepositoryService.createRepository(repository as GitRepositoryBody);
+			return gitRepositoryService.createRepository(repository);
 		},
 		onSuccess: async (_result, { target }) => {
 			if (target) {
@@ -115,7 +109,7 @@
 		repository,
 		isEditMode
 	}: {
-		repository: GitRepositoryBody | GitRepositoryBody;
+		repository: GitRepositoryBody;
 		isEditMode: boolean;
 	}) {
 		saveRepositoryMutation.mutate({ repository, target: isEditMode && repositoryToEdit?.id ? repositoryToEdit : null });

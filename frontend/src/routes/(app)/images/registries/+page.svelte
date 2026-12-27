@@ -43,17 +43,11 @@
 	});
 
 	const saveRegistryMutation = createMutation(() => ({
-		mutationFn: ({
-			registry,
-			target
-		}: {
-			registry: ContainerRegistryBody | ContainerRegistryBody;
-			target: ContainerRegistry | null;
-		}) => {
+		mutationFn: ({ registry, target }: { registry: ContainerRegistryBody; target: ContainerRegistry | null }) => {
 			if (target) {
-				return containerRegistryService.updateRegistry(target.id, registry as ContainerRegistryBody);
+				return containerRegistryService.updateRegistry(target.id, registry);
 			}
-			return containerRegistryService.createRegistry(registry as ContainerRegistryBody);
+			return containerRegistryService.createRegistry(registry);
 		},
 		onSuccess: async (_result, { target }) => {
 			if (target) {
@@ -97,7 +91,7 @@
 		registry,
 		isEditMode
 	}: {
-		registry: ContainerRegistryBody | ContainerRegistryBody;
+		registry: ContainerRegistryBody;
 		isEditMode: boolean;
 	}) {
 		saveRegistryMutation.mutate({ registry, target: isEditMode && registryToEdit?.id ? registryToEdit : null });

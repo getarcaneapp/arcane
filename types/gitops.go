@@ -96,7 +96,7 @@ type (
 		ComposePath     string   `json:"composePath" required:"false" doc:"Compose file path in the repository; required for a deploy sync, set by Arcane for a backup or bidirectional sync"`
 		ID              string   `json:"id" readOnly:"true"`
 		TargetType      string   `json:"targetType" required:"false" doc:"What the sync deploys: project (default) or, for a deploy sync only, swarm_stack, which takes no projectId or pre-deploy script"`
-		Mode            string   `json:"mode" required:"false" enum:",deploy,backup,bidirectional" doc:"deploy (default) applies the repository to the project, backup commits it, bidirectional does both"`
+		Mode            string   `json:"mode" required:"false" enum:",deploy,backup,bidirectional" doc:"deploy (default) applies the repository, backup commits to it, bidirectional both; ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
 		CommitMessage   string   `json:"commitMessage,omitempty" maxLength:"200" doc:"Pushed commit subject; {project} and {user} are replaced; empty uses the default; backup and bidirectional syncs only"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true" enum:"never,pending,backing_up,backed_up,paused,failed,needs_attention"`

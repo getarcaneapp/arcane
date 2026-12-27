@@ -1,4 +1,4 @@
-import type { EnvironmentSyncStatus, PluginInfo, PluginStore } from '#lib/types/api.js';
+import type { EnvironmentSyncStatus, InstallOptions, PluginInfo, PluginStore, RegistryChange } from '#lib/types/api.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
@@ -11,8 +11,10 @@ class PluginService extends BaseAPIService {
 		return this.handleResponse<PluginStore>(this.api.get('/plugins/store'));
 	}
 
-	changeRegistry(url: string, action: 'add' | 'enable' | 'disable' | 'remove', enabled?: boolean) {
-		return this.handleResponse<void>(this.api.patch('/plugins/store/registries', { url, action, enabled }));
+	changeRegistry(url: string, action: RegistryChange['action'], enabled?: boolean) {
+		return this.handleResponse<void>(
+			this.api.patch('/plugins/store/registries', { url, action, enabled } satisfies RegistryChange)
+		);
 	}
 
 	upload(file: File) {
@@ -21,19 +23,16 @@ class PluginService extends BaseAPIService {
 		);
 	}
 
-	install(
-		plugin: PluginInfo,
-		grants: { allowRoles: boolean; publicRoutes: string[]; backgroundPermissions?: string[] }
-	) {
+	install(plugin: PluginInfo, grants: Pick<InstallOptions, 'allowRoles' | 'publicRoutes' | 'backgroundPermissions'>) {
 		return this.handleResponse<EnvironmentSyncStatus[]>(
 			this.api.post(`/plugins/store/${encodeURIComponent(plugin.id)}/install`, {
 				permissions: plugin.permissions,
-				version: plugin.version,
+				version: plugin.version ?? '',
 				sha256: plugin.sha256,
 				registryUrl: plugin.registryUrl,
 				...grants,
 				sync: plugin.distributed && plugin.enabled && !plugin.sha256
-			})
+			} satisfies InstallOptions)
 		);
 	}
 

@@ -16,7 +16,7 @@
 	type ContainerRegistryFormProps = {
 		open: boolean;
 		registryToEdit: ContainerRegistry | null;
-		onSubmit: (detail: { registry: ContainerRegistryBody | ContainerRegistryBody; isEditMode: boolean }) => void;
+		onSubmit: (detail: { registry: ContainerRegistryBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 

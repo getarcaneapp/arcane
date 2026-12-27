@@ -7,7 +7,7 @@ export type MixedSettingValue = {
 };
 
 export interface ResolvedSettings {
-	values: Settings;
+	values: Partial<Settings>;
 	meta: Partial<Record<keyof Settings, SettingState>>;
 	runtime: SettingsRuntime;
 	readOnly: boolean;

@@ -18,7 +18,7 @@
 		targetType?: string;
 		mode?: NonNullable<GitOpsSync['mode']>;
 		projectId?: string;
-		onSubmit: (detail: { sync: GitOpsSyncBody | GitOpsSyncBody; isEditMode: boolean }) => void;
+		onSubmit: (detail: { sync: GitOpsSyncBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 

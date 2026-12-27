@@ -36,7 +36,7 @@ export const gitSyncLimitKeys = new Set<keyof Settings>([
 ]);
 
 export const emptySettings: ResolvedSettings = {
-	values: {} as Settings,
+	values: {},
 	meta: {},
 	runtime: { frontendTracingEnabled: false, frontendMetricsEnabled: false, frontendLogsEnabled: false },
 	readOnly: false
@@ -173,7 +173,7 @@ class SettingsService extends BaseAPIService {
 		return {
 			values: Object.fromEntries(
 				snapshot.settings.map((meta) => [meta.key, parseSettingValue(meta.type, meta.value)])
-			) as Settings,
+			) as Partial<Settings>,
 			meta: Object.fromEntries(snapshot.settings.map((meta) => [meta.key, meta])),
 			runtime: snapshot.runtime,
 			readOnly: snapshot.readOnly

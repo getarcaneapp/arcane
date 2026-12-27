@@ -960,7 +960,7 @@
 		const composeContent = inputs.composeContent.value;
 		const envContent = inputs.envContent.value;
 		const overrideContent = inputs.overrideContent.value;
-		let editedFields: Pick<ProjectEdit, keyof ProjectEdit> = { envContent };
+		let editedFields: ProjectEdit = { envContent };
 		if (!gitOwnsFiles) {
 			// The compose file's name replaces an unsaved rename, which is locked by now and could block the save.
 			if (composeYamlName) form.setValue('name', serverName);

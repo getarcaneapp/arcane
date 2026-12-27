@@ -125,7 +125,7 @@
 		targetType?: string;
 		projectId?: string;
 		settings: ResolvedSettings;
-		onSubmit: (detail: { sync: GitOpsSyncBody | GitOpsSyncBody; isEditMode: boolean }) => void;
+		onSubmit: (detail: { sync: GitOpsSyncBody; isEditMode: boolean }) => void;
 	};
 
 	let {
@@ -241,7 +241,7 @@
 	function agentLimit(key: 'gitSyncMaxFiles' | 'gitSyncMaxTotalSizeMb' | 'gitSyncMaxBinarySizeMb') {
 		const meta = agentSettings.meta[key];
 		if (!meta || meta.source === 'default') return undefined;
-		return { value: settings[key], error: null };
+		return { value: settings[key] ?? 0, error: null };
 	}
 
 	const lockedLimits = $derived({
@@ -508,7 +508,7 @@
 		if (selectedTargetType !== 'project') handleTargetTypeChange('project');
 	}
 
-	function buildBackupPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody | GitOpsSyncBody {
+	function buildBackupPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody {
 		const name = data.name || backupNamePlaceholder;
 		const repositoryId = selectedRepository?.value || data.repositoryId;
 
@@ -556,7 +556,7 @@
 		};
 	}
 
-	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody | GitOpsSyncBody {
+	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody {
 		const fields = {
 			name: data.name || backupNamePlaceholder,
 			repositoryId: selectedRepository?.value || data.repositoryId,
@@ -595,7 +595,7 @@
 		);
 	}
 
-	function applyLifecycleFields(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncBody | GitOpsSyncBody) {
+	function applyLifecycleFields(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncBody) {
 		if (!shouldSubmitLifecycleFields(data)) return payload;
 		return {
 			...payload,
@@ -668,7 +668,7 @@
 			syncInterval: data.syncInterval
 		};
 
-		let payload: GitOpsSyncBody | GitOpsSyncBody = {
+		let payload: GitOpsSyncBody = {
 			...fields,
 			...(data.projectId ? { projectId: data.projectId } : {})
 		};

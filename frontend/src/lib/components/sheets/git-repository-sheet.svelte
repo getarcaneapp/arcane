@@ -22,7 +22,7 @@
 		clearSshKey?: boolean;
 		clearSigningKey?: boolean;
 		repositoryToEdit: GitRepository | null;
-		onSubmit: (detail: { repository: GitRepositoryBody | GitRepositoryBody; isEditMode: boolean }) => void;
+		onSubmit: (detail: { repository: GitRepositoryBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 

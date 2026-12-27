@@ -44,14 +44,14 @@
 	const activeTab = $derived(urlTab.value);
 	const isFormTab = $derived(formTabs.includes(activeTab));
 
-	const currentSettings = $derived<Settings>(settingsStore.current || data.settings!);
+	const currentSettings = $derived((settingsStore.current || data.settings) as Settings);
 	const isReadOnly = $derived(settingsStore.readOnly);
 	const isOidcLocked = $derived(settingsStore.isLocked('oidcEnabled'));
 	const isLdapLocked = $derived(settingsStore.isLocked('ldapEnabled'));
 	const isAutoLoginEnabled = $derived(data.autoLoginEnabled);
 
 	function readFormValues(): AuthenticationFormValues {
-		const source = settingsStore.current || data.settings!;
+		const source = currentSettings;
 		return {
 			authLocalEnabled: source.authLocalEnabled,
 			authSessionTimeout: source.authSessionTimeout,
