@@ -1407,7 +1407,7 @@
 				{m.project()}
 			</DropdownMenu.CheckboxItem>
 			<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
-				{m.environment()}
+				{m.agent()}
 			</DropdownMenu.CheckboxItem>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
