@@ -1,10 +1,14 @@
 package podman
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -58,11 +62,17 @@ func newPodsCmd() *cobra.Command {
 		newPodInspectCmd(),
 		newPodCreateCmd(),
 		newPodDeleteCmd(),
+		newPodKillCmd(),
+		newPodPruneCmd(),
+		newPodStatsCmd(),
+		newPodTopCmd(),
 	)
 	for _, action := range []struct{ name, verb, done string }{
 		{name: "start", verb: "Start", done: "started"},
 		{name: "stop", verb: "Stop", done: "stopped"},
 		{name: "restart", verb: "Restart", done: "restarted"},
+		{name: "pause", verb: "Pause", done: "paused"},
+		{name: "unpause", verb: "Unpause", done: "unpaused"},
 	} {
 		var timeout int
 		actionCmd := &cobra.Command{
@@ -99,6 +109,7 @@ func newPodsCmd() *cobra.Command {
 
 func newPodListCmd() *cobra.Command {
 	var opts struct {
+		cmdutil.SearchFlags
 		limit int
 		start int
 		all   bool
@@ -118,6 +129,7 @@ func newPodListCmd() *cobra.Command {
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Pod]{
 				Resource: "pods",
 				Endpoint: internaltypes.PodmanPods(c.EnvID()),
+				Query:    opts.Query(),
 				Params: cmdutil.ListParams{
 					Resource:        "pods",
 					Limit:           opts.limit,
@@ -141,6 +153,7 @@ func newPodListCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of pods to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
+	opts.Register(cmd, "name, ID, status or network", "name", "status", "created")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
 }
@@ -171,15 +184,37 @@ func newPodInspectCmd() *cobra.Command {
 					output.KeyValue("Hostname", data.Hostname)
 					output.KeyValue("Infra container", data.InfraContainerID[:min(len(data.InfraContainerID), 12)])
 					output.KeyValue("Shared namespaces", data.SharedNamespaces)
-					output.KeyValue("Containers", data.NumContainers)
-					if len(data.Containers) == 0 {
-						return nil
+					output.KeyValue("Restart policy", data.RestartPolicy)
+					output.KeyValue("Exit policy", data.ExitPolicy)
+					infra := kit.FromPtr(data.InfraConfig)
+					output.KeyValue("Networks", infra.Networks)
+					for _, port := range slices.Sorted(maps.Keys(infra.PortBindings)) {
+						for _, binding := range infra.PortBindings[port] {
+							output.KeyValue("Port", net.JoinHostPort(binding.HostIP, binding.HostPort)+" -> "+port)
+						}
+					}
+					for _, mount := range data.Mounts {
+						output.KeyValue("Mount", cmp.Or(mount.Name, mount.Source)+" -> "+mount.Destination+kit.Ternary(mount.RW, "", " (read-only)"))
+					}
+					if data.CPUQuota > 0 && data.CPUPeriod > 0 {
+						output.KeyValue("CPU limit", strconv.FormatFloat(float64(data.CPUQuota)/float64(data.CPUPeriod), 'g', 4, 64))
+					}
+					if data.MemoryLimit > 0 {
+						output.KeyValue("Memory limit", output.UnsignedBytes(data.MemoryLimit))
+					}
+					for _, key := range slices.Sorted(maps.Keys(data.Labels)) {
+						output.KeyValue("Label", key+"="+data.Labels[key])
 					}
 					rows := make([][]string, len(data.Containers))
 					for i, container := range data.Containers {
-						rows[i] = []string{container.ID[:min(len(container.ID), 12)], container.Name, container.State}
+						rows[i] = []string{
+							container.ID[:min(len(container.ID), 12)],
+							container.Name,
+							kit.Ternary(container.IsInfra, "(infra container)", container.Image),
+							container.State,
+						}
 					}
-					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "STATE"}, rows)
+					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "IMAGE", "STATE"}, rows, cmdutil.TableSummary{Resource: "containers"})
 				},
 			})
 		},
@@ -195,7 +230,7 @@ func newPodDeleteCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "delete <pod>",
 		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a pod",
+		Short:        "Delete a pod and its containers",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -206,7 +241,7 @@ func newPodDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete pod %s?", args[0]),
+				Prompt:         fmt.Sprintf("Delete pod %s and every container in it? Data in named volumes is kept.", args[0]),
 				Path:           cmdutil.AppendQuery(internaltypes.PodmanPod(c.EnvID(), args[0]), url.Values{"force": []string{strconv.FormatBool(opts.force)}}),
 				FailureMessage: "failed to delete pod",
 				SuccessMessage: fmt.Sprintf("Pod %s deleted", args[0]),

@@ -4,10 +4,9 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
-	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,6 +36,15 @@ type (
 	}
 )
 
+var Providers = cmdutil.NamedResource[types.Provider]{
+	Identify: func(item types.Provider) (string, string) { return item.ID, item.Name },
+	Singular: "provider",
+	Plural:   "providers",
+	GetPath:  clitypes.VariableProvider,
+	ListPath: clitypes.VariableProviders(),
+	ListCmd:  "arcane-cli secrets providers list",
+}
+
 func newProvidersCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "providers",
@@ -44,21 +52,23 @@ func newProvidersCmd() *cobra.Command {
 		Short:   "Manage external secret providers",
 	}
 	command.AddCommand(newProvidersListCmd())
+	command.AddCommand(newProvidersGetCmd())
 	command.AddCommand(newProvidersPresetsCmd())
 	command.AddCommand(newProvidersCreateCmd())
 	command.AddCommand(newProvidersUpdateCmd())
 	command.AddCommand(newProvidersDeleteCmd())
 	command.AddCommand(newProvidersRefreshCmd())
 	command.AddCommand(newProvidersTestCmd())
+	command.AddCommand(newProvidersValidateCmd())
 	return command
 }
 
 func bindProviderFlags(command *cobra.Command, opts *providerFlags) {
 	command.Flags().StringVar(&opts.name, "name", "", "Provider name")
 	command.Flags().StringVar(&opts.preset, "preset", "", "Preset ID (see 'secrets providers presets')")
-	command.Flags().StringVar(&opts.definitionFile, "definition-file", "", "Custom definition YAML file; overrides --preset")
+	command.Flags().StringVar(&opts.definitionFile, "definition-file", "", "Custom definition YAML file (- for stdin); overrides --preset")
 	command.Flags().StringToStringVar(&opts.inputs, "input", nil, "Input value as key=value (repeatable)")
-	command.Flags().StringToStringVar(&opts.credentials, "credential", nil, "Credential value as key=value (repeatable; an empty value clears the key on update)")
+	command.Flags().StringToStringVar(&opts.credentials, "credential", nil, "Credential value as key=value (repeatable, empty clears the key); visible in the process list, so prefer --credentials-file")
 	command.Flags().StringVar(&opts.credentialFile, "credentials-file", "", "File of KEY=VALUE credential lines (use - for stdin); --credential overrides its keys")
 	command.Flags().StringVar(&opts.path, "path", "", "Path passed to the definition")
 	command.Flags().StringVar(&opts.keyPrefix, "key-prefix", "", "Prefix added to every key")
@@ -70,7 +80,7 @@ func bindProviderFlags(command *cobra.Command, opts *providerFlags) {
 func providerRequest(cmd *cobra.Command, opts providerFlags) (map[string]any, error) {
 	credentials := map[string]string{}
 	if opts.credentialFile != "" {
-		content, err := readCredentialFile(cmd, opts.credentialFile)
+		content, err := cmdutil.ReadInput(cmd, opts.credentialFile, "credentials file")
 		if err != nil {
 			return nil, err
 		}
@@ -99,28 +109,16 @@ func providerRequest(cmd *cobra.Command, opts providerFlags) (map[string]any, er
 		{flag: "disabled", key: "enabled", value: !opts.disabled},
 	}, agentScopeFields(opts.envIDs)...)...)
 	if opts.definitionFile != "" {
-		content, err := os.ReadFile(opts.definitionFile)
+		if opts.definitionFile == "-" && opts.credentialFile == "-" {
+			return nil, errors.New("only one of --definition-file and --credentials-file can read stdin")
+		}
+		content, err := cmdutil.ReadInput(cmd, opts.definitionFile, "definition file")
 		if err != nil {
-			return nil, fmt.Errorf("failed to read definition file: %w", err)
+			return nil, err
 		}
 		req["definition"] = string(content)
 	}
 	return req, nil
-}
-
-func readCredentialFile(cmd *cobra.Command, path string) ([]byte, error) {
-	if path == "-" {
-		content, err := output.ReadWithContext(cmd.Context(), cmd.InOrStdin(), io.ReadAll)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read credentials from stdin: %w", err)
-		}
-		return content, nil
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read credentials file: %w", err)
-	}
-	return content, nil
 }
 
 func printProviderMutation(result types.ProviderMutationResponse, message string) error {
@@ -176,6 +174,86 @@ func newProvidersListCmd() *cobra.Command {
 	}
 }
 
+func newProvidersGetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:          "get <provider>",
+		Short:        "Show a provider's settings and the keys it supplies",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			provider, err := Providers.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Provider]{
+				Method:         http.MethodGet,
+				Path:           clitypes.VariableProvider(provider.ID),
+				FailureMessage: "failed to get provider",
+				Render: func(data types.Provider) error {
+					output.Header("Secret Provider")
+					output.KeyValue("ID", data.ID)
+					output.KeyValue("Name", data.Name)
+					output.KeyValue("Enabled", data.Enabled)
+					output.KeyValue("Type", cmp.Or(data.Definition.Name, data.PresetID))
+					output.KeyValue("Kind", data.Kind)
+					output.KeyValue("Scope", scopeLabel(data.AllEnvironments, data.EnvironmentIDs))
+					output.KeyValue("Inject", data.InjectIntoContainers)
+					output.KeyValue("Path", data.Path)
+					output.KeyValue("Key prefix", data.KeyPrefix)
+					for _, key := range slices.Sorted(maps.Keys(data.Inputs)) {
+						output.KeyValue("Input", key+"="+data.Inputs[key])
+					}
+					output.KeyValue("Saved credentials", data.CredentialKeys)
+					output.KeyValue("Last fetch", data.LastFetchedAt)
+					output.KeyValue("Last error", data.LastError)
+					output.KeyValue("Keys", data.LastKeys)
+					output.KeyValue("Skipped keys", kit.Ternary(data.LastSkippedKeyCount > 0, strconv.Itoa(data.LastSkippedKeyCount), ""))
+					return nil
+				},
+			})
+		},
+	}
+}
+
+func newProvidersValidateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:          "validate <file>",
+		Short:        "Check a custom provider definition without saving it",
+		Long:         "Check a custom provider definition YAML file, or stdin when the file is -, and list the inputs and credentials it asks for (* marks required ones).",
+		Example:      "  arcane-cli secrets providers validate ./my-provider.yaml",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			definition, err := cmdutil.ReadInput(cmd, args[0], "definition file")
+			if err != nil {
+				return err
+			}
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ProviderDefinition]{
+				Method:         http.MethodPost,
+				Path:           clitypes.VariableProvidersValidate(),
+				Body:           types.ProviderValidateInput{Definition: string(definition)},
+				FailureMessage: "the provider definition is not valid",
+				Render: func(data types.ProviderDefinition) error {
+					output.Success("The provider definition %s is valid", data.Name)
+					output.KeyValue("Kind", data.Kind)
+					output.KeyValue("Inputs", fieldList(data.Inputs))
+					output.KeyValue("Credentials", fieldList(data.Credentials))
+					output.KeyValue("Path required", data.PathRequired)
+					return nil
+				},
+			})
+		},
+	}
+}
+
 func newProvidersPresetsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "presets",
@@ -203,7 +281,7 @@ func newProvidersPresetsCmd() *cobra.Command {
 							fieldList(preset.Definition.Credentials),
 						}
 					}
-					return output.Table(headers, rows)
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "provider presets"})
 				},
 			})
 		},
@@ -258,7 +336,7 @@ func newProvidersCreateCmd() *cobra.Command {
 func newProvidersUpdateCmd() *cobra.Command {
 	var opts providerFlags
 	command := &cobra.Command{
-		Use:          "update <id>",
+		Use:          "update <provider>",
 		Short:        "Update a provider",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -268,19 +346,23 @@ func newProvidersUpdateCmd() *cobra.Command {
 				return err
 			}
 			if len(req) == 0 {
-				return errors.New("no updates provided (set at least one flag)")
+				return errors.New("nothing to update; pass at least one setting, such as --path")
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
+			provider, err := Providers.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ProviderMutationResponse]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.VariableProvider(args[0]),
+				Path:           clitypes.VariableProvider(provider.ID),
 				FailureMessage: "failed to update provider",
 				Body:           req,
 				Render: func(data types.ProviderMutationResponse) error {
-					return printProviderMutation(data, "Provider "+cmp.Or(kit.FromPtr(data.Provider).Name, args[0])+" updated")
+					return printProviderMutation(data, "Provider "+cmp.Or(kit.FromPtr(data.Provider).Name, provider.Name)+" updated")
 				},
 			})
 		},
@@ -294,7 +376,7 @@ func newProvidersDeleteCmd() *cobra.Command {
 		force bool
 	}
 	command := &cobra.Command{
-		Use:          "delete <id>",
+		Use:          "delete <provider>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a provider",
 		Args:         cobra.ExactArgs(1),
@@ -304,12 +386,16 @@ func newProvidersDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			provider, err := Providers.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete provider %s?", args[0]),
-				Path:           clitypes.VariableProvider(args[0]),
+				Prompt:         fmt.Sprintf("Delete provider %s with its saved credentials? Projects no longer get the keys it supplies.", provider.Name),
+				Path:           clitypes.VariableProvider(provider.ID),
 				FailureMessage: "failed to delete provider",
-				SuccessMessage: fmt.Sprintf("Provider %s deleted", args[0]),
+				SuccessMessage: fmt.Sprintf("Provider %s deleted", provider.Name),
 			})
 		},
 	}
@@ -319,7 +405,7 @@ func newProvidersDeleteCmd() *cobra.Command {
 
 func newProvidersRefreshCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "refresh <id>",
+		Use:          "refresh <provider>",
 		Short:        "Fetch a provider now and re-sync variables",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -328,12 +414,16 @@ func newProvidersRefreshCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			provider, err := Providers.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ProviderMutationResponse]{
 				Method:         http.MethodPost,
-				Path:           clitypes.VariableProviderRefresh(args[0]),
+				Path:           clitypes.VariableProviderRefresh(provider.ID),
 				FailureMessage: "failed to refresh provider",
 				Render: func(data types.ProviderMutationResponse) error {
-					return printProviderMutation(data, "Provider "+cmp.Or(kit.FromPtr(data.Provider).Name, args[0])+" refreshed")
+					return printProviderMutation(data, "Provider "+cmp.Or(kit.FromPtr(data.Provider).Name, provider.Name)+" refreshed")
 				},
 			})
 		},
@@ -353,12 +443,16 @@ func newProvidersTestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if id != "" {
-				req["id"] = id
-			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
+			}
+			if id != "" {
+				provider, findErr := Providers.Find(cmd, c, id)
+				if findErr != nil {
+					return findErr
+				}
+				req["id"] = provider.ID
 			}
 			result, err := c.DoEnvelope[types.ProviderTestResult](cmd.Context(), http.MethodPost, clitypes.VariableProvidersTest(), req)
 			if err != nil {
@@ -377,7 +471,7 @@ func newProvidersTestCmd() *cobra.Command {
 			}
 			output.Success("Provider returned %d keys (%d skipped)", result.Data.KeyCount, result.Data.SkippedKeyCount)
 			for _, key := range result.Data.Keys {
-				if _, writeErr := fmt.Fprintf(output.Stdout(), "  %s\n", key); writeErr != nil {
+				if writeErr := output.PrintText("  " + key + "\n"); writeErr != nil {
 					return writeErr
 				}
 			}
@@ -385,6 +479,6 @@ func newProvidersTestCmd() *cobra.Command {
 		},
 	}
 	bindProviderFlags(command, &opts)
-	command.Flags().StringVar(&id, "id", "", "Saved provider to test; other flags override its stored values")
+	command.Flags().StringVar(&id, "id", "", "ID or name of a saved provider to test; other flags override its stored values")
 	return command
 }

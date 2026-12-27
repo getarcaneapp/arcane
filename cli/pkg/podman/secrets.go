@@ -5,13 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -61,8 +58,17 @@ func newSecretsCmd() *cobra.Command {
 	return cmd
 }
 
+func secretValue(cmd *cobra.Command, file, label string) (string, error) {
+	if file == "" {
+		return cmdutil.ReadSecret(cmd, "", label, "file")
+	}
+	content, err := cmdutil.ReadInput(cmd, file, "the secret value")
+	return string(content), err
+}
+
 func newSecretListCmd() *cobra.Command {
 	var opts struct {
+		cmdutil.SearchFlags
 		limit int
 		start int
 		all   bool
@@ -82,6 +88,7 @@ func newSecretListCmd() *cobra.Command {
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.PodmanSecret]{
 				Resource: "Podman secrets",
 				Endpoint: internaltypes.PodmanSecrets(c.EnvID()),
+				Query:    opts.Query(),
 				Params: cmdutil.ListParams{
 					Resource:        "secrets",
 					Limit:           opts.limit,
@@ -104,6 +111,7 @@ func newSecretListCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of secrets to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
+	opts.Register(cmd, "name, ID or driver", "name", "driver", "createdAt", "updatedAt")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
 }
@@ -134,7 +142,7 @@ func newSecretInspectCmd() *cobra.Command {
 					output.KeyValue("Created", data.CreatedAt)
 					output.KeyValue("Updated", data.UpdatedAt)
 					for _, key := range slices.Sorted(maps.Keys(data.Spec.Labels)) {
-						output.KeyValue("Label "+key, data.Spec.Labels[key])
+						output.KeyValue("Label", key+"="+data.Spec.Labels[key])
 					}
 					return nil
 				},
@@ -147,9 +155,10 @@ func newSecretInspectCmd() *cobra.Command {
 
 func newSecretCreateCmd() *cobra.Command {
 	var opts struct {
-		labels map[string]string
-		file   string
-		driver string
+		labels        map[string]string
+		driverOptions map[string]string
+		file          string
+		driver        string
 	}
 	cmd := &cobra.Command{
 		Use:          "create <name>",
@@ -159,19 +168,9 @@ func newSecretCreateCmd() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			data, err := func() (string, error) {
-				if opts.file == "" {
-					return output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "Secret value", "file")
-				}
-				filePath, absErr := filepath.Abs(opts.file)
-				if absErr != nil {
-					return "", absErr
-				}
-				content, readErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
-				return string(content), readErr
-			}()
+			data, err := secretValue(cmd, opts.file, "Secret value")
 			if err != nil {
-				return fmt.Errorf("failed to read secret value: %w", err)
+				return err
 			}
 
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -183,10 +182,11 @@ func newSecretCreateCmd() *cobra.Command {
 				Method: http.MethodPost,
 				Path:   internaltypes.PodmanSecrets(c.EnvID()),
 				Body: types.PodmanSecretCreateRequest{
-					Name:   args[0],
-					Data:   data,
-					Driver: opts.driver,
-					Labels: opts.labels,
+					Name:          args[0],
+					Data:          data,
+					Driver:        opts.driver,
+					DriverOptions: opts.driverOptions,
+					Labels:        opts.labels,
 				},
 				FailureMessage: "failed to create Podman secret",
 				Render: func(created types.PodmanSecretCreateResponse) error {
@@ -197,8 +197,9 @@ func newSecretCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.file, "file", "", "Read the secret value from this file")
+	cmd.Flags().StringVar(&opts.file, "file", "", "Read the secret value from this file (- for stdin, keeping line breaks)")
 	cmd.Flags().StringVar(&opts.driver, "driver", "", "Secret driver (default file)")
+	cmd.Flags().StringToStringVar(&opts.driverOptions, "driver-opt", nil, "Secret driver option (KEY=VALUE)")
 	cmd.Flags().StringToStringVar(&opts.labels, "label", nil, "Label (KEY=VALUE)")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
@@ -206,32 +207,23 @@ func newSecretCreateCmd() *cobra.Command {
 
 func newSecretUpdateCmd() *cobra.Command {
 	var opts struct {
-		labels map[string]string
-		file   string
-		driver string
+		labels        map[string]string
+		driverOptions map[string]string
+		file          string
+		driver        string
 	}
 	cmd := &cobra.Command{
 		Use:     "update <name>",
 		Aliases: []string{"replace"},
 		Short:   "Replace a Podman secret's value",
 		Long: "Replace a Podman secret's value from --file, or from a hidden prompt (or one line of stdin) when --file is omitted. " +
-			"Podman replaces the whole secret, so pass --driver and --label again to keep them.",
+			"Podman replaces the whole secret, so pass --driver, --driver-opt and --label again to keep them.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			data, err := func() (string, error) {
-				if opts.file == "" {
-					return output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "New secret value", "file")
-				}
-				filePath, absErr := filepath.Abs(opts.file)
-				if absErr != nil {
-					return "", absErr
-				}
-				content, readErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
-				return string(content), readErr
-			}()
+			data, err := secretValue(cmd, opts.file, "New secret value")
 			if err != nil {
-				return fmt.Errorf("failed to read secret value: %w", err)
+				return err
 			}
 
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -243,9 +235,10 @@ func newSecretUpdateCmd() *cobra.Command {
 				Method: http.MethodPut,
 				Path:   internaltypes.PodmanSecret(c.EnvID(), args[0]),
 				Body: types.PodmanSecretUpdateRequest{
-					Data:   data,
-					Driver: opts.driver,
-					Labels: opts.labels,
+					Data:          data,
+					Driver:        opts.driver,
+					DriverOptions: opts.driverOptions,
+					Labels:        opts.labels,
 				},
 				FailureMessage: "failed to update Podman secret",
 				Render: func(updated types.PodmanSecret) error {
@@ -256,8 +249,9 @@ func newSecretUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.file, "file", "", "Read the new secret value from this file")
+	cmd.Flags().StringVar(&opts.file, "file", "", "Read the new secret value from this file (- for stdin, keeping line breaks)")
 	cmd.Flags().StringVar(&opts.driver, "driver", "", "Secret driver (default file)")
+	cmd.Flags().StringToStringVar(&opts.driverOptions, "driver-opt", nil, "Secret driver option (KEY=VALUE)")
 	cmd.Flags().StringToStringVar(&opts.labels, "label", nil, "Label (KEY=VALUE)")
 	cmdutil.SetResource(secretRef, cmd)
 	return cmd
@@ -281,7 +275,7 @@ func newSecretDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete secret %s?", args[0]),
+				Prompt:         fmt.Sprintf("Delete secret %s? Podman does not keep a copy of its value.", args[0]),
 				Path:           internaltypes.PodmanSecret(c.EnvID(), args[0]),
 				FailureMessage: "failed to delete Podman secret",
 				SuccessMessage: fmt.Sprintf("Secret %s deleted", args[0]),

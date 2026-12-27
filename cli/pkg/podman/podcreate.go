@@ -88,6 +88,7 @@ func newPodCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a pod",
+		Example:      "  arcane-cli podman pods create --name web --publish 8080:80\n  arcane-cli podman pods create --name api --network backend --memory 512m --cpus 1.5",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -102,9 +103,15 @@ func newPodCreateCmd() *cobra.Command {
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.PodCreateResponse]{
-				Method:         http.MethodPost,
-				Path:           internaltypes.PodmanPods(c.EnvID()),
-				Body:           req,
+				Method: http.MethodPost,
+				Path:   internaltypes.PodmanPods(c.EnvID()),
+				Body: struct {
+					BlkioWeight *uint16 `json:"blkioWeight,omitempty"`
+					types.PodCreateRequest
+				}{
+					BlkioWeight:      kit.NonZeroPtr(req.BlkioWeight),
+					PodCreateRequest: req,
+				},
 				FailureMessage: "failed to create pod",
 				Render: func(data types.PodCreateResponse) error {
 					output.Success("Pod %s created", opts.name)
@@ -149,7 +156,7 @@ func newPodCreateCmd() *cobra.Command {
 	flags.StringVar(&opts.hostsFile, "hosts-file", "", "Base file for /etc/hosts, or image or none")
 	flags.StringVar(&opts.cgroupParent, "cgroup-parent", "", "Parent cgroup of the pod")
 	flags.Float64Var(&opts.cpus, "cpus", 0, "Number of CPUs")
-	flags.Uint64VarP(&opts.cpuShares, "cpu-shares", "c", 0, "CPU shares (relative weight)")
+	flags.Uint64Var(&opts.cpuShares, "cpu-shares", 0, "CPU shares (relative weight)")
 	flags.StringVar(&opts.cpusetCPUs, "cpuset-cpus", "", "CPUs allowed to run the pod (0-3, 0,1)")
 	flags.StringVar(&opts.cpusetMems, "cpuset-mems", "", "Memory nodes allowed to run the pod (0-3, 0,1)")
 	flags.StringVarP(&opts.memory, "memory", "m", "", "Memory limit (512m, 2g)")
