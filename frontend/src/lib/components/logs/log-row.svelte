@@ -48,7 +48,7 @@
 
 	const first = $derived(displayLog.entries[0]);
 	const isStderr = $derived(first?.level === 'stderr' || first?.level === 'error');
-	const service = $derived(type === 'project' && showStreamLabels ? first?.service : undefined);
+	const service = $derived(type !== 'container' && showStreamLabels ? first?.service : undefined);
 	const timestamp = $derived(showTimestamps ? first?.timestamp : undefined);
 	const formattedTimestamp = $derived(timestamp ? formatTime(timestamp, { includeSeconds: true }) || timestamp : '');
 	const serviceColor = $derived.by(() => {

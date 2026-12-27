@@ -167,11 +167,21 @@ func managerAgents(cmd *cobra.Command) ([]types.EnvironmentData[types.SwarmRunti
 	managers := slices.DeleteFunc(slices.Clone(statuses.Environments), func(agent types.EnvironmentData[types.SwarmRuntimeStatus]) bool {
 		return agent.Data.ManagerNodeID == ""
 	})
+	var locked []string
+	for _, agent := range statuses.Environments {
+		if agent.Data.Locked {
+			locked = append(locked, agentName(cmd, agent.Environment.ID))
+		}
+	}
 	if len(managers) == 0 {
-		return nil, errors.Join(
-			errors.New("no agent is a swarm manager; start a swarm with `arcane-cli swarm init` or join one with `arcane-cli swarm join`"),
-			agentFailures(statuses.FailedEnvironments),
-		)
+		reason := errors.New("no agent is a swarm manager; start a swarm with `arcane-cli swarm init` or join one with `arcane-cli swarm join`")
+		if len(locked) > 0 {
+			reason = fmt.Errorf("the swarm is locked on %s; unlock it with `arcane-cli swarm unlock`", strings.Join(locked, ", "))
+		}
+		return nil, errors.Join(reason, agentFailures(statuses.FailedEnvironments))
+	}
+	if len(locked) > 0 {
+		output.Warning("Skipped agents whose swarm is locked: %s", strings.Join(locked, ", "))
 	}
 	if len(statuses.FailedEnvironments) > 0 {
 		skipped := make([]string, len(statuses.FailedEnvironments))
@@ -234,6 +244,7 @@ func agentStatuses(cmd *cobra.Command) (types.ApiResponse[types.SwarmRuntimeStat
 			failed.Name = cmp.Or(names[failed.ID], failed.Name, failed.ID)
 		}
 		merged.Data.Enabled = merged.Data.Enabled || response.Data.Enabled
+		merged.Data.Locked = merged.Data.Locked || response.Data.Locked
 		merged.Environments = append(merged.Environments, response.Environments...)
 		merged.FailedEnvironments = append(merged.FailedEnvironments, response.FailedEnvironments...)
 	}

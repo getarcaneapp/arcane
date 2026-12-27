@@ -104,6 +104,8 @@
 										<Badge variant="purple">{m.manager()}</Badge>
 									{:else if row.status?.enabled}
 										<Badge variant="blue">{m.worker()}</Badge>
+									{:else if row.status?.locked}
+										<Badge variant="amber">{m.swarm_cluster_locked()}</Badge>
 									{:else}
 										<Badge variant="gray">{m.swarm_cluster_not_initialized()}</Badge>
 									{/if}
@@ -142,7 +144,11 @@
 			>
 				{#key environment.id}
 					<div class="px-6 py-6">
-						<ClusterPanel environmentId={environment.id} onChanged={refresh} />
+						<ClusterPanel
+							environmentId={environment.id}
+							locked={rows.some((row) => row.environment.id === environment.id && row.status?.locked)}
+							onChanged={refresh}
+						/>
 					</div>
 				{/key}
 			</ResponsiveDialog>

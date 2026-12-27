@@ -5507,5 +5507,8 @@
   "diagnostics_database_table_size": "Table size",
   "diagnostics_database_index_size": "Index size",
   "diagnostics_database_wal": "Write-ahead log",
-  "diagnostics_database_journal_mode": "Journal mode"
+  "diagnostics_database_journal_mode": "Journal mode",
+  "swarm_cluster_locked": "Locked",
+  "swarm_cluster_locked_title": "This swarm is locked",
+  "swarm_cluster_locked_description": "Docker restarted and needs the unlock key before this manager can rejoin its swarm. Without the key, the node can only be forced to leave."
 }
