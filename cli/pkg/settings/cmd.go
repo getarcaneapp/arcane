@@ -138,7 +138,7 @@ func newSetCmd() *cobra.Command {
 		Use:   "set <key> <value>",
 		Short: "Set one setting",
 		Long:  "Set one setting. Pass - as the value to type it at a hidden prompt or read it from stdin, so that a secret stays out of your shell history and the process list.",
-		Example: `  arcane-cli settings set pollingInterval "0 * * * *"
+		Example: `  arcane-cli settings set maxConcurrentActivities 10
   arcane-cli settings set --scope authentication oidcClientSecret - < secret.txt`,
 		SilenceUsage: true,
 		Args:         cobra.ExactArgs(2),
