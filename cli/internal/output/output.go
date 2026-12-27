@@ -136,7 +136,7 @@ func displayText(label string, value any) string {
 		return stripControl(strings.Join(v, ", "))
 	case string:
 		switch strings.ToUpper(label) {
-		case "CREATED", "UPDATED", "STARTED", "COMPLETED", "COMPLETED AT", "BUILD TIME", "LAST LOGIN":
+		case "CREATED", "UPDATED", "MODIFIED", "REPLACED", "STARTED", "COMPLETED", "COMPLETED AT", "CHECKED", "JOINED", "BUILD TIME", "LAST LOGIN", "LAST RUN":
 			if parsed, err := time.Parse(time.RFC3339, v); err == nil {
 				return Time(parsed)
 			}
