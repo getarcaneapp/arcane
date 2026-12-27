@@ -364,6 +364,10 @@ func VolumeUsage(envID, volumeName string) string {
 	return pathf("/api/agents/%s/volumes/%s/usage", envID, volumeName)
 }
 
+func VolumeExport(envID, volumeName string) string {
+	return pathf("/api/agents/%s/volumes/%s/export", envID, volumeName)
+}
+
 func VolumeRename(envID, volumeName string) string {
 	return pathf("/api/agents/%s/volumes/%s/rename", envID, volumeName)
 }

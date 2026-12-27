@@ -67,6 +67,7 @@ func Command() *cobra.Command {
 	cmd.AddCommand(
 		newWorkspaceCmd(),
 		newRenameCmd(),
+		newExportCmd(),
 		newBackupsCmd(),
 		newListCmd(),
 		newGetCmd(),

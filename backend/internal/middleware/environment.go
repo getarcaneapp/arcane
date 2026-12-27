@@ -330,17 +330,18 @@ func (m *EnvironmentMiddleware) proxyPermitted(c *echo.Context, ps *authz.Permis
 
 	// Upload-session routes derive their permission from the {kind} segment; unknown kinds fail closed.
 	if len(segments) >= 2 && segments[0] == "uploads" && segments[1] != "" {
-		if len(segments) == 2 && method == http.MethodPost ||
+		download := method == http.MethodGet && (len(segments) == 4 && segments[3] == "download" || len(segments) == 5 && segments[3] == "chunks")
+		if download || len(segments) == 2 && method == http.MethodPost ||
 			len(segments) == 3 && (method == http.MethodGet || method == http.MethodDelete) ||
 			len(segments) == 5 && method == http.MethodPut && segments[3] == "chunks" {
-			if len(segments) == 3 && method == http.MethodDelete && segments[1] == types.UploadKindProjectArchive && ps.AllowsRoute(authz.PermProjectsExport, envID) {
+			allowed := func(conditions authz.PermissionConditions) bool {
+				perms := conditions.Required("kind", segments[1])
+				return len(perms) > 0 && !slices.ContainsFunc(perms, func(perm string) bool { return !ps.AllowsRoute(perm, envID) })
+			}
+			if (download || method == http.MethodDelete) && allowed(authz.UploadDownloadConditions) {
 				return true, 0, ""
 			}
-			perms := authz.UploadKindConditions.Required("kind", segments[1])
-			denied := len(perms) == 0 || slices.ContainsFunc(perms, func(perm string) bool {
-				return !ps.AllowsRoute(perm, envID)
-			})
-			if denied {
+			if download || !allowed(authz.UploadKindConditions) {
 				slog.DebugContext(ctx, "Denying proxied upload session request: permission denied",
 					"method", method, "path", strings.ReplaceAll(strings.ReplaceAll(suffix, "\n", ""), "\r", ""), "environmentId", envID)
 				return false, http.StatusForbidden, proxyForbiddenMessage

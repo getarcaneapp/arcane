@@ -13,8 +13,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humaecho"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -100,7 +98,8 @@ func (h *UploadHandler) requireSessionPermission(ctx context.Context, kind, envi
 }
 
 func (h *UploadHandler) requireDownloadPermission(ctx context.Context, kind, environmentID, uploadID string) error {
-	if kind != types.UploadKindProjectArchive {
+	perms := authz.UploadDownloadConditions.Required("kind", kind)
+	if len(perms) == 0 {
 		return huma.Error403Forbidden("permission denied: " + kind + " uploads cannot be downloaded")
 	}
 	session, err := h.uploadService.GetSession(ctx, kind, uploadID)
@@ -110,7 +109,13 @@ func (h *UploadHandler) requireDownloadPermission(ctx context.Context, kind, env
 		}
 		return huma.Error500InternalServerError(err.Error())
 	}
-	return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeProject, session.Target, []string{authz.PermProjectsExport})
+	if kind == types.UploadKindProjectArchive {
+		return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeProject, session.Target, perms)
+	}
+	if session.Source == "" {
+		return huma.Error403Forbidden("permission denied: only volume exports can be downloaded")
+	}
+	return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeVolume, session.Source, perms)
 }
 
 func sessionResponse(session *types.UploadSession) *handlerutil.Out[types.UploadSession] {
@@ -196,10 +201,7 @@ func (h *UploadHandler) DownloadSession(ctx context.Context, input *GetUploadSes
 }
 
 func (h *UploadHandler) DeleteSession(ctx context.Context, input *DeleteUploadSessionInput) (*handlerutil.Out[types.MessageResponse], error) {
-	session, _ := h.uploadService.GetSession(ctx, input.Kind, input.UploadID)
-	if input.Kind != types.UploadKindProjectArchive || middleware.RequireResourcePermissions(
-		ctx, input.EnvironmentID, authz.ResourceTypeProject, kit.FromPtr(session).Target, []string{authz.PermProjectsExport},
-	) != nil {
+	if h.requireDownloadPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID) != nil {
 		if err := h.requireSessionPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
 			return nil, err
 		}

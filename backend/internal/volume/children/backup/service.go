@@ -589,6 +589,9 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 	if err != nil {
 		return nil, err
 	}
+	if reachErr := backupInternal.CheckRemoteReachable(ctx, s.deps.S3Destinations, s3DestinationID); reachErr != nil {
+		return nil, reachErr
+	}
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return nil, err
@@ -953,7 +956,15 @@ func (s *Service) ExportVolumeArchive(ctx context.Context, volumeName string) (*
 	err = backupInternal.ArchiveOutput{
 		Add: func(ctx context.Context, _ mobyMount.Mount, size int64, body io.Reader) error {
 			var ingestErr error
-			session, ingestErr = s.deps.Uploads.IngestSession(ctx, types.UploadKindVolumeBackup, volumeName+".tar.gz", size, body)
+			session, ingestErr = s.deps.Uploads.WriteSession(ctx, uploadInternal.WriteSessionOptions{
+				Kind:     types.UploadKindVolumeBackup,
+				Filename: volumeName + ".tar.gz",
+				Source:   volumeName,
+				Write: func(w io.Writer) error {
+					_, copyErr := io.CopyN(w, body, size)
+					return copyErr
+				},
+			})
 			if ingestErr != nil {
 				return fmt.Errorf("failed to store volume archive: %w", ingestErr)
 			}
@@ -1007,7 +1018,11 @@ func (s *Service) RestoreFile(ctx context.Context, opts types.VolumeBackupFileRe
 	}
 	target := mobyMount.Mount{Type: mobyMount.TypeVolume, Source: opts.VolumeName, Target: "/volume"}
 	options := backupInternal.RestoreOptions{SourcePath: cleaned, DestinationPath: path.Join(target.Target, cleaned)}
-	if restoreErr := s.deps.Engine.RestoreSnapshot(ctx, dockerClient, repository, password, snapshotID, target, options); restoreErr != nil {
+	restoreErr := s.deps.Engine.RestoreSnapshot(ctx, dockerClient, repository, password, snapshotID, target, options)
+	if errors.Is(restoreErr, common.ErrNotFound) {
+		return "", common.Classify(common.ErrVolumeWorkspaceNotFound, restoreErr)
+	}
+	if restoreErr != nil {
 		return "", fmt.Errorf("failed to restore %s from Rustic snapshot: %w", cleaned, restoreErr)
 	}
 	return "", nil

@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -100,6 +101,70 @@ func newRenameCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Rename without confirmation")
 	return cmd
+}
+
+func newExportCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "export <volume-name> [output-file]",
+		Short: "Download everything in a volume as a tar.gz archive",
+		Long: `Download the current contents of a volume as a .tar.gz archive, without creating a backup. Containers that use the
+volume keep running, so stop them first if they write to it. Use - as the output file to write the archive to stdout.`,
+		Example: `  arcane-cli volumes export app-data
+  arcane-cli volumes export app-data app-data.tar.gz
+  arcane-cli volumes export app-data - | tar -tz`,
+		Args:         cobra.RangeArgs(1, 2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			toStdout := len(args) == 2 && args[1] == "-"
+			if toStdout {
+				if err := checkStdoutTarget(cmd); err != nil {
+					return err
+				}
+			}
+			c, volume, err := resolveVolume(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			c.SetTimeout(30 * time.Minute)
+
+			outputFile := volume.Name + ".tar.gz"
+			if len(args) == 2 {
+				outputFile = args[1]
+			}
+			info, statErr := os.Stat(outputFile)
+			if !toStdout && statErr == nil && info.IsDir() {
+				return fmt.Errorf("output path %s is a directory", outputFile)
+			}
+			exported, err := c.PostJSON[types.UploadSession](cmd.Context(), clitypes.VolumeExport(c.EnvID(), volume.Name), nil)
+			if err != nil {
+				return fmt.Errorf("failed to export volume: %w", err)
+			}
+			if exported.Data.Source == "" {
+				cmdutil.AbortUploadSession(cmd.Context(), c, exported.Data.Kind, exported.Data.ID)
+				return errors.New("this version of Arcane cannot download volume exports; update the agent or server that owns the volume")
+			}
+			if toStdout {
+				return cmdutil.StreamUploadSession(cmd.Context(), c, exported.Data)
+			}
+			special := statErr == nil && !info.Mode().IsRegular()
+			written, err := cmdutil.DownloadUploadSession(cmd.Context(), c, exported.Data, cmdutil.DownloadOptions{
+				OutputPath:   outputFile,
+				Special:      special,
+				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
+			})
+			if err != nil || special {
+				return err
+			}
+			if cmdutil.JSONOutputEnabled(cmd) {
+				return cmdutil.PrintJSON(struct {
+					Path  string `json:"path"`
+					Bytes int64  `json:"bytes"`
+				}{outputFile, written})
+			}
+			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
+			return nil
+		},
+	}
 }
 
 func newBackupsPolicyCmd() *cobra.Command {

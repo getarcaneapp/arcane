@@ -6394,6 +6394,7 @@ export type UploadSession = {
 	kind: 'image' | 'volume-backup' | 'build-workspace' | 'project-archive';
 	receivedChunks: number[];
 	size: number;
+	source?: string;
 	target?: string;
 	totalChunks: number;
 };

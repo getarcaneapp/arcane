@@ -26,6 +26,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
 )
 
@@ -52,6 +53,7 @@ const (
 	RepositoryReasonMissingBucket     = "missing_bucket"
 	RepositoryReasonMissingRepository = "missing_repository"
 	connectionTestPayload             = "arcane-s3-connection-test"
+	reachableTimeout                  = 30 * time.Second
 )
 
 func (c Configuration) Normalized() Configuration {
@@ -156,6 +158,7 @@ func (c Configuration) RusticEnvironment(rootParts ...string) []string {
 		"AWS_EC2_METADATA_DISABLED=true",
 		// Object Lock requires a checksum; Content-MD5 also works on stores without flexible checksums.
 		"OPENDAL_CHECKSUM_ALGORITHM=md5",
+		"RUSTIC_REPO_OPT_HTTP_CONNECT_TIMEOUT=10s",
 	}
 	if endpoint := c.EndpointURL(); endpoint != "" {
 		environment = append(environment, "RUSTIC_REPO_OPT_ENDPOINT="+endpoint)
@@ -208,6 +211,29 @@ func TestConnection(ctx context.Context, configuration Configuration) (err error
 		return fmt.Errorf("failed to delete S3 connection test object: %w", deleteObjectErr)
 	}
 	deleted = true
+	return nil
+}
+
+func CheckReachable(ctx context.Context, configuration Configuration) error {
+	configuration = configuration.Normalized()
+	client, err := newClient(ctx, configuration)
+	if err != nil {
+		return fmt.Errorf("failed to configure S3 destination %s: %w", configuration.Name, err)
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, reachableTimeout)
+	defer cancel()
+	err = checkBackupObject(checkCtx, client, configuration.Bucket, path.Join(configuration.Prefix, "config"))
+	sendErr, unanswered := errors.AsType[*url.Error](err)
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case checkCtx.Err() != nil:
+		return common.Classify(common.ErrTimeout, fmt.Errorf("S3 destination %s did not answer within %s", configuration.Name, reachableTimeout))
+	case unanswered:
+		return common.NewAPIError(
+			fmt.Sprintf("S3 destination %s cannot be reached: %s", configuration.Name, sendErr.Err), common.APIErrorCodeInternalServerError, http.StatusBadGateway,
+		)
+	}
 	return nil
 }
 
