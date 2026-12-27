@@ -340,6 +340,7 @@ html.reduce-effects *::after {
 	select,
 	textarea {
 		text-rendering: geometricPrecision;
+		font-variant-ligatures: none;
 	}
 
 	html,
@@ -356,13 +357,6 @@ html.reduce-effects *::after {
 	.cm-scroller,
 	.xterm {
 		letter-spacing: normal;
-	}
-
-	.font-mono {
-		font-variant-ligatures: none;
-		font-feature-settings:
-			'liga' 0,
-			'clig' 0;
 	}
 
 	* {
