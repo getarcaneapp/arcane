@@ -32,6 +32,7 @@ func Confirm(ctx context.Context, input io.Reader, out io.Writer, label string) 
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	label = strings.Join(strings.Fields(stripControl(label)), " ")
 	if !IsTerminal(input) {
 		return false, fmt.Errorf("confirmation required: re-run with --yes (%s)", label)
 	}

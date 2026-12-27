@@ -41,6 +41,10 @@ func TestEnvironmentsCreatePrintsEnrollmentTokenAndInstallCommands(t *testing.T)
 func TestEnvironmentsTunnelRestartPrintsSession(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/api/agents/env-1" {
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"env-1","name":"Agent One","status":"online","enabled":true}}`))
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/agents/env-1/tunnel/restart" {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"success":false,"error":"not found"}`))
@@ -52,6 +56,6 @@ func TestEnvironmentsTunnelRestartPrintsSession(t *testing.T) {
 
 	out, errOut, err := testutil.Execute(t, []string{"--config", testutil.WriteConfig(t, srv.URL), "agents", "tunnel", "restart", "env-1"})
 	require.NoError(t, err, "stdout=%s\nstderr=%s", out, errOut)
-	require.Contains(t, out, "Tunnel of agent env-1 reconnected")
+	require.Contains(t, out, "Tunnel of agent Agent One reconnected")
 	require.Contains(t, out, "session-new")
 }

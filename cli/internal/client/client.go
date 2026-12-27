@@ -615,16 +615,11 @@ func decodeResponseStrict[T any](resp *http.Response) (*types.ApiResponse[T], er
 }
 
 func (c *Client) TestConnection(ctx context.Context) error {
-	resp, err := c.Request(ctx, http.MethodGet, "/api/version", nil)
-	if err != nil {
+	if _, err := c.DoRaw(ctx, http.MethodGet, clitypes.VersionEndpoint, nil); err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("connection test failed with status %d: %s", resp.StatusCode, string(body))
+	if _, err := c.DoRaw(ctx, http.MethodGet, clitypes.AuthMe(), nil); err != nil {
+		return fmt.Errorf("the server did not accept your credentials: %w", err)
 	}
-
 	return nil
 }

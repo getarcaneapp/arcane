@@ -1,7 +1,12 @@
 package doctor
 
 import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
 	"errors"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -9,10 +14,13 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/runtime"
+	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -75,13 +83,17 @@ func Command() *cobra.Command {
 			default:
 				c, err := app.Client()
 				if err == nil {
-					err = c.TestConnection(cmd.Context())
+					_, err = c.DoRaw(cmd.Context(), http.MethodGet, clitypes.Health(), nil)
 				}
 				if err != nil {
 					checks = append(checks, checkResult{Name: "api_connection", Status: "fail", Details: err.Error()})
-				} else {
-					checks = append(checks, checkResult{Name: "api_connection", Status: "ok", Details: "connected"})
+					break
 				}
+				checks = append(checks, checkResult{Name: "api_connection", Status: "ok", Details: "connected"})
+				if _, authErr := c.DoRaw(cmd.Context(), http.MethodGet, clitypes.AuthMe(), nil); authErr != nil {
+					checks[len(checks)-2] = checkResult{Name: "auth", Status: "fail", Details: "the server did not accept your credentials: " + authErr.Error()}
+				}
+				checks = append(checks, serverChecks(cmd.Context(), c)...)
 			}
 			rep := report{
 				Healthy: !slices.ContainsFunc(checks, func(item checkResult) bool { return item.Status == "fail" }),
@@ -100,10 +112,12 @@ func Command() *cobra.Command {
 					"agent":          "Agent",
 					"auth":           "Credentials",
 					"api_connection": "Server connection",
+					"database":       "Server database",
+					"docker":         "Server Docker",
 				}
 				rows := make([][]string, len(rep.Checks))
 				for i, item := range rep.Checks {
-					rows[i] = []string{labels[item.Name], item.Status, item.Details}
+					rows[i] = []string{cmp.Or(labels[item.Name], item.Name), item.Status, item.Details}
 				}
 				if tableErr := output.Table([]string{"CHECK", "STATUS", "DETAILS"}, rows); tableErr != nil {
 					return tableErr
@@ -121,4 +135,28 @@ func Command() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func serverChecks(ctx context.Context, c *client.Client) []checkResult {
+	body, err := c.DoRaw(ctx, http.MethodGet, clitypes.HealthReady(), nil)
+	if statusErr, ok := errors.AsType[*client.StatusError](err); ok {
+		body = []byte(statusErr.Body)
+	}
+	var ready types.ReadinessResponse
+	if json.Unmarshal(body, &ready) != nil {
+		return nil
+	}
+	checks := make([]checkResult, 0, len(ready.Checks))
+	for _, name := range slices.Sorted(maps.Keys(ready.Checks)) {
+		result := ready.Checks[name]
+		switch result {
+		case "ok":
+			checks = append(checks, checkResult{Name: name, Status: "ok", Details: "reachable from the server"})
+		case "disabled":
+			checks = append(checks, checkResult{Name: name, Status: "skip", Details: "turned off on the server"})
+		default:
+			checks = append(checks, checkResult{Name: name, Status: "fail", Details: result})
+		}
+	}
+	return checks
 }

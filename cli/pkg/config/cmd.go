@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,7 +17,6 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/output"
@@ -220,7 +218,7 @@ func newConfigPathCmd() *cobra.Command {
 func newConfigTestCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "test",
-		Short: "Test the API connection",
+		Short: "Test the API connection and your credentials",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(cmd.Context())
@@ -236,26 +234,13 @@ func newConfigTestCmd() *cobra.Command {
 				output.Info("Testing connection to %s", cfg.ServerURL)
 			}
 
-			httpClient := &http.Client{Timeout: 10 * time.Second}
-			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, cfg.ServerURL+"/api/version", http.NoBody)
+			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
-				return fmt.Errorf("failed to create request: %w", err)
+				return err
 			}
-			if cfg.JWTToken != "" {
-				req.Header.Set("Authorization", "Bearer "+cfg.JWTToken)
-			} else {
-				req.Header.Set("X-Api-Key", cfg.APIKey)
-			}
-
-			resp, err := httpClient.Do(req)
-			if err != nil {
-				return fmt.Errorf("connection test failed: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-
-			if resp.StatusCode != http.StatusOK {
-				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("connection test failed: %w", &client.StatusError{StatusCode: resp.StatusCode, Body: string(body)})
+			c.SetTimeout(10 * time.Second)
+			if testErr := c.TestConnection(cmd.Context()); testErr != nil {
+				return fmt.Errorf("connection test failed: %w", testErr)
 			}
 
 			if cmdutil.JSONOutputEnabled(cmd) {

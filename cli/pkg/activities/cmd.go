@@ -39,12 +39,15 @@ func Command() *cobra.Command {
 		Short:   "Track background activities",
 	}
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
-	cmd.AddCommand(newListCmd(), newGetCmd(), newCancelCmd(), newClearCmd())
+	cmd.AddCommand(newListCmd(), newGetCmd(), newCancelCmd(), newClearCmd(), newWatchCmd())
 	return cmd
 }
 
 func newListCmd() *cobra.Command {
 	var opts struct {
+		search       string
+		sort         string
+		order        string
 		status       types.ActivityStatus
 		activityType types.ActivityType
 		resourceType string
@@ -65,6 +68,15 @@ func newListCmd() *cobra.Command {
 			}
 
 			query := url.Values{}
+			if opts.search != "" {
+				query.Set("search", opts.search)
+			}
+			if opts.sort != "" {
+				query.Set("sort", opts.sort)
+			}
+			if opts.order != "" {
+				query.Set("order", opts.order)
+			}
 			if opts.status != "" {
 				query.Set("status", string(opts.status))
 			}
@@ -109,12 +121,15 @@ func newListCmd() *cobra.Command {
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.activityType, "type", "", "", "Filter by activity type",
 		types.ActivityTypeJobRun, types.ActivityTypeImagePull, types.ActivityTypeImageBuild, types.ActivityTypeImageUpdateCheck,
 		types.ActivityTypeProjectPull, types.ActivityTypeProjectBuild, types.ActivityTypeProjectDeploy, types.ActivityTypeProjectRedeploy,
-		types.ActivityTypeProjectDown, types.ActivityTypeProjectRestart, types.ActivityTypeProjectDestroy, types.ActivityTypeContainerStart,
+		types.ActivityTypeProjectDown, types.ActivityTypeProjectRestart, types.ActivityTypeProjectDestroy, types.ActivityTypeProjectJobRun, types.ActivityTypeContainerStart,
 		types.ActivityTypeContainerStop, types.ActivityTypeContainerRestart, types.ActivityTypeContainerRedeploy, types.ActivityTypeContainerEdit,
 		types.ActivityTypeContainerDelete, types.ActivityTypeContainerKill, types.ActivityTypeContainerPause, types.ActivityTypeContainerUnpause,
 		types.ActivityTypeVulnerabilityScan, types.ActivityTypeImagePatch, types.ActivityTypeAutoUpdate, types.ActivityTypeSystemPrune,
 		types.ActivityTypeResourceAction)
 	cmd.Flags().StringVar(&opts.resourceType, "resource-type", "", "Filter by resource type")
+	cmd.Flags().StringVar(&opts.search, "search", "", "Search query")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sort, "sort", "", "", "Field to sort by", "startedAt", "endedAt", "durationMs", "type", "status", "resourceType", "resourceName")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	return cmd
 }
 

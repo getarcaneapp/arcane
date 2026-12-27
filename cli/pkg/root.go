@@ -43,9 +43,11 @@ import (
 	"getarcane.dev/cli/v3/pkg/networks"
 	"getarcane.dev/cli/v3/pkg/plugin"
 	"getarcane.dev/cli/v3/pkg/podman"
+	"getarcane.dev/cli/v3/pkg/ports"
 	"getarcane.dev/cli/v3/pkg/projects"
 	"getarcane.dev/cli/v3/pkg/registries"
 	"getarcane.dev/cli/v3/pkg/repos"
+	"getarcane.dev/cli/v3/pkg/search"
 	"getarcane.dev/cli/v3/pkg/selfupdate"
 	"getarcane.dev/cli/v3/pkg/settings"
 	"getarcane.dev/cli/v3/pkg/swarm"
@@ -143,6 +145,8 @@ func NewRootCommand() *cobra.Command {
 		registries.Command(), repos.Command(), templates.Command(), settings.Command(), jobs.Command(), system.Command(),
 		updater.Command(), selfupdate.Command(), admin.Command(), gitops.Command(), variables.Command(), variables.SecretsCommand(), activities.Command(),
 		webhooks.Command(), podman.Command(), plugin.Command(),
+		search.Command(),
+		ports.Command(),
 	)
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\nRun `%s --help` to see the available flags", err, cmd.CommandPath())
