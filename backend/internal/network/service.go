@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -261,6 +262,9 @@ func (s *NetworkService) ConnectContainer(ctx context.Context, networkID string,
 				"containerId": req.ContainerID,
 			},
 		}, networkConnectErr)
+		if message := networkConnectErr.Error(); strings.Contains(message, "already exists in network") || strings.Contains(message, "already connected to network") {
+			return common.NewAPIError("the container is already connected to this network", common.APIErrorCodeConflict, http.StatusConflict)
+		}
 		return fmt.Errorf("failed to connect container to network: %w", networkConnectErr)
 	}
 
@@ -303,6 +307,9 @@ func (s *NetworkService) DisconnectContainer(ctx context.Context, networkID stri
 				"containerId": req.ContainerID,
 			},
 		}, networkDisconnectErr)
+		if strings.Contains(networkDisconnectErr.Error(), "is not connected to") {
+			return common.NewAPIError("the container is not connected to this network", common.APIErrorCodeConflict, http.StatusConflict)
+		}
 		return fmt.Errorf("failed to disconnect container from network: %w", networkDisconnectErr)
 	}
 

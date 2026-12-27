@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
 	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
@@ -381,6 +383,34 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 		svc.StdinOpen = ctr.Config.OpenStdin
 		svc.Privileged = ctr.HostConfig.Privileged
 		svc.CapAdd = ctr.HostConfig.CapAdd
+		svc.ReadOnly = ctr.HostConfig.ReadonlyRootfs
+		svc.MemLimit = composeTypes.UnitBytes(ctr.HostConfig.Memory)
+		svc.MemReservation = composeTypes.UnitBytes(ctr.HostConfig.MemoryReservation)
+		svc.MemSwapLimit = composeTypes.UnitBytes(kit.Ternary(ctr.HostConfig.MemorySwap == 2*ctr.HostConfig.Memory, 0, ctr.HostConfig.MemorySwap))
+		svc.CPUS = float32(float64(ctr.HostConfig.NanoCPUs) / 1e9)
+		svc.CPUPeriod = kit.Ternary(ctr.HostConfig.NanoCPUs == 0, ctr.HostConfig.CPUPeriod, 0)
+		svc.CPUQuota = kit.Ternary(ctr.HostConfig.NanoCPUs == 0, ctr.HostConfig.CPUQuota, 0)
+		svc.CPUShares = ctr.HostConfig.CPUShares
+		svc.CPUSet = ctr.HostConfig.CpusetCpus
+		svc.Tmpfs = nil
+		for _, target := range slices.Sorted(maps.Keys(ctr.HostConfig.Tmpfs)) {
+			svc.Tmpfs = append(svc.Tmpfs, strings.TrimSuffix(target+":"+ctr.HostConfig.Tmpfs[target], ":"))
+		}
+		for _, hostMount := range ctr.HostConfig.Mounts {
+			if hostMount.Type != mobyMount.TypeTmpfs {
+				continue
+			}
+			options := kit.FromPtr(hostMount.TmpfsOptions)
+			svc.Volumes = append(svc.Volumes, composeTypes.ServiceVolumeConfig{
+				Type:     composeTypes.VolumeTypeTmpfs,
+				Target:   hostMount.Target,
+				ReadOnly: hostMount.ReadOnly,
+				Tmpfs: &composeTypes.ServiceVolumeTmpfs{
+					Size: composeTypes.UnitBytes(options.SizeBytes),
+					Mode: uint32(options.Mode),
+				},
+			})
+		}
 		svc.Devices = nil
 		for _, device := range ctr.HostConfig.Devices {
 			svc.Devices = append(svc.Devices, composeTypes.DeviceMapping{
@@ -400,6 +430,11 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 		}
 		for _, builtin := range builtinNetworks {
 			delete(svc.Networks, builtin)
+		}
+		for network, config := range svc.Networks {
+			ipam := kit.FromPtr(kit.FromPtr(ctr.NetworkSettings.Networks[network]).IPAMConfig)
+			config.Ipv4Address = kit.Ternary(ipam.IPv4Address.IsValid(), ipam.IPv4Address.String(), "")
+			config.Ipv6Address = kit.Ternary(ipam.IPv6Address.IsValid(), ipam.IPv6Address.String(), "")
 		}
 		if len(svc.Networks) == 0 || ctr.HostConfig.NetworkMode.IsContainer() {
 			svc.Networks = nil
