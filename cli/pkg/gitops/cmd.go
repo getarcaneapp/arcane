@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -14,50 +15,24 @@ import (
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
-	"getarcane.dev/cli/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	listOptions struct {
-		mode  string
-		limit int
-		start int
-		all   bool
-	}
-
-	createOptions struct {
-		name            string
-		mode            string
-		repoID          string
-		branch          string
-		composePath     string
-		projectName     string
-		project         string
-		backupDirectory string
-		commitMessage   string
-		backupPaths     []string
-		backupOnSave    bool
-		autoSync        bool
-		interval        int
-	}
-
-	updateOptions struct {
-		name          string
-		repoID        string
-		branch        string
-		composePath   string
-		projectName   string
-		commitMessage string
-		backupPaths   []string
-		backupOnSave  bool
-		autoSync      bool
-		interval      int
+		cmdutil.SearchFlags
+		mode     string
+		repo     string
+		project  string
+		autoSync string
+		limit    int
+		start    int
+		all      bool
 	}
 )
 
 var (
-	gitopsSyncRef = cmdutil.ResourceRef[types.GitOpsSync, types.GitOpsSync]{
+	SyncRef = cmdutil.ResourceRef[types.GitOpsSync, types.GitOpsSync]{
 		EnvironmentScoped: true,
 		Singular:          "gitops sync",
 		Plural:            "gitops syncs",
@@ -97,6 +72,7 @@ func Command() *cobra.Command {
 	cmd.AddCommand(newImportCmd())
 	cmd.AddCommand(newPreviewCmd())
 	cmd.AddCommand(newHistoryCmd())
+	cmd.AddCommand(newRevisionCmd())
 	cmd.AddCommand(newResolveCmd())
 	return cmd
 }
@@ -113,40 +89,13 @@ func newListCmd() *cobra.Command {
 	}
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.mode, "mode", "", "", "Only show syncs with this mode", syncModes...)
+	cmd.Flags().StringVar(&opts.repo, "repo-id", "", "Only show syncs that use this repository (ID or name)")
+	cmd.Flags().StringVar(&opts.project, "project-id", "", "Only show syncs linked to this project ID")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.autoSync, "auto-sync", "", "", "Only show syncs with automatic sync on (true) or off (false)", "true", "false")
+	opts.Register(cmd, "name, branch or path", "name", "repositoryId", "branch", "composePath", "projectName", "syncInterval", "autoSync", "lastSyncAt")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of syncs to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	return cmd
-}
-
-func newCreateCmd() *cobra.Command {
-	var opts createOptions
-	cmd := &cobra.Command{
-		Use:   "create",
-		Short: "Create a new GitOps sync",
-		Example: `  arcane-cli gitops create --name shop --repo-id <repository-id> --branch main --compose-path compose.yaml --auto-sync --interval 5
-  arcane-cli gitops create --name shop-backup --mode backup --repo-id <repository-id> --branch main --project shop --backup-directory shop`,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE:         opts.run,
-	}
-	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
-	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the sync configuration")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.mode, "mode", "", types.GitOpsSyncModeDeploy, "Sync direction: pull from Git, push to Git, or both", syncModes...)
-	cmd.Flags().StringVar(&opts.repoID, "repo-id", "", "Repository ID")
-	cmd.Flags().StringVar(&opts.branch, "branch", "", "Branch to sync from")
-	cmd.Flags().StringVar(&opts.composePath, "compose-path", "", "Path to docker-compose file (required for deploy mode)")
-	cmd.Flags().BoolVar(&opts.autoSync, "auto-sync", false, "Enable automatic sync")
-	cmd.Flags().IntVar(&opts.interval, "interval", 0, "Sync interval in minutes")
-	cmd.Flags().StringVar(&opts.projectName, "project-name", "", "Project name for the sync")
-	cmd.Flags().StringVar(&opts.project, "project", "", "Existing project ID or name to link (required for backup mode; bidirectional mode creates a new project when omitted)")
-	cmd.Flags().StringVar(&opts.backupDirectory, "backup-directory", "", "Repository directory that project files are pushed to (backup and bidirectional modes)")
-	cmd.Flags().StringArrayVar(&opts.backupPaths, "backup-path", nil, "Extra project path to push besides the compose files (repeatable; backup and bidirectional modes)")
-	cmd.Flags().StringVar(&opts.commitMessage, "commit-message", "", "Commit subject Arcane pushes, with {project} and {user} placeholders; empty uses the default (backup and bidirectional modes)")
-	cmd.Flags().BoolVar(&opts.backupOnSave, "backup-on-save", true, "Push to Git whenever project files are saved in Arcane (backup and bidirectional modes)")
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("repo-id")
-	_ = cmd.MarkFlagRequired("branch")
 	return cmd
 }
 
@@ -158,30 +107,7 @@ func newGetCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE:         runGet,
 	}
-	cmdutil.SetResource(gitopsSyncRef, cmd)
-	return cmd
-}
-
-func newUpdateCmd() *cobra.Command {
-	var opts updateOptions
-	cmd := &cobra.Command{
-		Use:          "update <sync-id|name>",
-		Short:        "Update a GitOps sync",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE:         opts.run,
-	}
-	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the sync configuration")
-	cmd.Flags().StringVar(&opts.repoID, "repo-id", "", "Repository ID")
-	cmd.Flags().StringVar(&opts.branch, "branch", "", "Branch to sync from")
-	cmd.Flags().StringVar(&opts.composePath, "compose-path", "", "Path to docker-compose file")
-	cmd.Flags().StringVar(&opts.projectName, "project-name", "", "Project name for the sync")
-	cmd.Flags().BoolVar(&opts.autoSync, "auto-sync", false, "Enable automatic sync")
-	cmd.Flags().IntVar(&opts.interval, "interval", 0, "Sync interval in minutes")
-	cmd.Flags().StringArrayVar(&opts.backupPaths, "backup-path", nil, "Extra project path to push besides the compose files; replaces the current list (repeatable; backup and bidirectional modes)")
-	cmd.Flags().StringVar(&opts.commitMessage, "commit-message", "", "Commit subject Arcane pushes, with {project} and {user} placeholders; empty uses the default (backup and bidirectional modes)")
-	cmd.Flags().BoolVar(&opts.backupOnSave, "backup-on-save", false, "Push to Git whenever project files are saved in Arcane (backup and bidirectional modes)")
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -191,73 +117,34 @@ func (o *listOptions) run(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
+	repositoryID, err := findRepository(cmd, c, o.repo)
+	if err != nil {
+		return err
+	}
+	query := o.Query()
+	for name, value := range map[string]string{"mode": o.mode, "repositoryId": repositoryID, "projectId": o.project, "autoSync": o.autoSync} {
+		if value != "" {
+			query.Set(name, value)
+		}
+	}
+
 	return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.GitOpsSync]{
-		Query:    kit.Ternary(o.mode != "", url.Values{"mode": []string{o.mode}}, nil),
+		Query:    query,
 		Resource: "GitOps syncs",
 		Endpoint: clitypes.GitOpsSyncs(c.EnvID()),
 		Params:   cmdutil.ListParams{Resource: "gitops-syncs", Limit: o.limit, FallbackDefault: 20, Start: o.start, All: o.all},
-		Headers:  []string{"ID", "NAME", "MODE", "BRANCH", "AUTO-SYNC", "LAST STATUS", "LAST SYNC"},
+		Headers:  []string{"ID", "NAME", "MODE", "REPOSITORY", "BRANCH", "AUTO-SYNC", "LAST STATUS", "LAST SYNC"},
 		Row: func(sync types.GitOpsSync) []string {
 			return []string{
 				sync.ID,
 				sync.Name,
 				cmp.Or(sync.Mode, types.GitOpsSyncModeDeploy),
+				kit.FromPtr(sync.Repository).Name,
 				sync.Branch,
 				kit.Ternary(sync.AutoSync, "Yes", "No"),
 				cmp.Or(kit.FromPtr(sync.LastSyncStatus), "-"),
 				output.Time(kit.FromPtr(sync.LastSyncAt)),
 			}
-		},
-	})
-}
-
-func (o *createOptions) run(cmd *cobra.Command, _ []string) error {
-	c, err := cmdutil.ClientFromCommand(cmd)
-	if err != nil {
-		return err
-	}
-
-	req := map[string]any{
-		"name":         o.name,
-		"mode":         o.mode,
-		"repositoryId": o.repoID,
-		"branch":       o.branch,
-		"autoSync":     o.autoSync,
-	}
-	if o.project != "" {
-		resolved, _, resolveErr := projects.ProjectRef.Resolve(cmd.Context(), c, o.project, cmdutil.AllowPrompt(cmd))
-		if resolveErr != nil {
-			return resolveErr
-		}
-		req["projectId"] = resolved.ID
-	}
-	for _, field := range []struct {
-		value any
-		flag  string
-		key   string
-	}{
-		{flag: "compose-path", key: "composePath", value: o.composePath},
-		{flag: "project-name", key: "projectName", value: o.projectName},
-		{flag: "interval", key: "syncInterval", value: o.interval},
-		{flag: "backup-directory", key: "backupDirectory", value: o.backupDirectory},
-		{flag: "commit-message", key: "commitMessage", value: o.commitMessage},
-		{flag: "backup-path", key: "backupPaths", value: o.backupPaths},
-		{flag: "backup-on-save", key: "backupOnSave", value: o.backupOnSave},
-	} {
-		if cmd.Flags().Changed(field.flag) {
-			req[field.key] = field.value
-		}
-	}
-
-	return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitOpsSync]{
-		Method:         http.MethodPost,
-		Path:           clitypes.GitOpsSyncs(c.EnvID()),
-		Body:           req,
-		FailureMessage: "failed to create gitops sync",
-		Render: func(data types.GitOpsSync) error {
-			output.Success("GitOps sync %s created", data.Name)
-			output.KeyValue("ID", data.ID)
-			return nil
 		},
 	})
 }
@@ -268,7 +155,7 @@ func runGet(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	resolved, err := gitopsSyncRef.Fetch(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+	resolved, err := SyncRef.Fetch(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 	if err != nil {
 		return err
 	}
@@ -281,72 +168,47 @@ func runGet(cmd *cobra.Command, args []string) error {
 	output.KeyValue("ID", resolved.ID)
 	output.KeyValue("Name", resolved.Name)
 	output.KeyValue("Mode", cmp.Or(resolved.Mode, types.GitOpsSyncModeDeploy))
+	output.KeyValue("Repository", cmp.Or(kit.FromPtr(resolved.Repository).Name, resolved.RepositoryID))
 	output.KeyValue("Branch", resolved.Branch)
 	output.KeyValue("Compose Path", resolved.ComposePath)
-	output.KeyValue("Project Name", resolved.ProjectName)
+	output.KeyValue("Override Path", resolved.ComposeOverridePath)
+	output.KeyValue(kit.Ternary(resolved.TargetType == targetSwarmStack, "Swarm Stack", "Project Name"), resolved.ProjectName)
 	if resolved.Mode == types.GitOpsSyncModeBackup || resolved.Mode == types.GitOpsSyncModeBidirectional {
 		output.KeyValue("Backup Directory", resolved.BackupDirectory)
 		output.KeyValue("Backup Paths", resolved.BackupPaths)
 		output.KeyValue("Commit Message", resolved.CommitMessage)
 		output.KeyValue("Backup On Save", resolved.BackupOnSave)
 		output.KeyValue("Backup State", resolved.BackupState)
+		output.KeyValue("Backup Problem", kit.FromPtr(resolved.BackupFailureReason))
+	}
+	if resolved.Mode != types.GitOpsSyncModeBackup {
+		output.KeyValue("Redeploy", resolved.RedeployPolicy)
+		output.KeyValue("Whole Directory", resolved.SyncDirectory)
+		output.KeyValue("Pull Images", resolved.PullImageAfterSync)
+	}
+	output.KeyValue("Max Files", kit.Ternary(resolved.MaxSyncFiles > 0, strconv.Itoa(resolved.MaxSyncFiles), "Unlimited"))
+	output.KeyValue("Max Total Size", kit.Ternary(resolved.MaxSyncTotalSize > 0, output.Bytes(resolved.MaxSyncTotalSize), "Unlimited"))
+	output.KeyValue("Max Binary Size", kit.Ternary(resolved.MaxSyncBinarySize > 0, output.Bytes(resolved.MaxSyncBinarySize), "Unlimited"))
+	if script := kit.FromPtr(resolved.PreDeployScriptPath); script != "" {
+		output.KeyValue("Pre-deploy Script", script)
+		output.KeyValue("Pre-deploy Image", kit.FromPtr(resolved.PreDeployRunnerImage))
+		output.KeyValue("Pre-deploy Network", resolved.PreDeployNetworkMode)
+		output.KeyValue("Pre-deploy Timeout", fmt.Sprintf("%d sec", resolved.PreDeployTimeoutSec))
+		output.KeyValue("Pre-deploy Result", kit.FromPtr(resolved.PreDeployLastRunStatus))
 	}
 	output.KeyValue("Auto Sync", resolved.AutoSync)
 	output.KeyValue("Sync Interval", fmt.Sprintf("%d min", resolved.SyncInterval))
 	output.KeyValue("Last Status", kit.FromPtr(resolved.LastSyncStatus))
 	output.KeyValue("Last Sync", resolved.LastSyncAt)
+	output.KeyValue("Last Error", kit.FromPtr(resolved.LastSyncError))
 	output.KeyValue("Last Commit", kit.FromPtr(resolved.LastSyncCommit))
 	return nil
 }
 
-func (o *updateOptions) run(cmd *cobra.Command, args []string) error {
-	c, err := cmdutil.ClientFromCommand(cmd)
-	if err != nil {
-		return err
-	}
-
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
-	if err != nil {
-		return err
-	}
-
-	req := map[string]any{}
-	for _, field := range []struct {
-		value any
-		flag  string
-		key   string
-	}{
-		{flag: "name", key: "name", value: o.name},
-		{flag: "repo-id", key: "repositoryId", value: o.repoID},
-		{flag: "branch", key: "branch", value: o.branch},
-		{flag: "compose-path", key: "composePath", value: o.composePath},
-		{flag: "project-name", key: "projectName", value: o.projectName},
-		{flag: "auto-sync", key: "autoSync", value: o.autoSync},
-		{flag: "commit-message", key: "commitMessage", value: o.commitMessage},
-		{flag: "interval", key: "syncInterval", value: o.interval},
-		{flag: "backup-path", key: "backupPaths", value: o.backupPaths},
-		{flag: "backup-on-save", key: "backupOnSave", value: o.backupOnSave},
-	} {
-		if cmd.Flags().Changed(field.flag) {
-			req[field.key] = field.value
-		}
-	}
-
-	return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitOpsSync]{
-		Method:         http.MethodPatch,
-		Path:           clitypes.GitOpsSync(c.EnvID(), resolved.ID),
-		Body:           req,
-		FailureMessage: "failed to update gitops sync",
-		Render: func(types.GitOpsSync) error {
-			output.Success("GitOps sync %s updated", resolved.Name)
-			return nil
-		},
-	})
-}
-
 func newDeleteCmd() *cobra.Command {
 	var opts struct {
-		force bool
+		force       bool
+		removeStack bool
 	}
 	cmd := &cobra.Command{
 		Use:          "delete <sync-id|name>",
@@ -360,15 +222,25 @@ func newDeleteCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 			if err != nil {
 				return err
 			}
 
+			name := cmp.Or(resolved.Name, resolved.ID)
+			prompt := fmt.Sprintf("Delete GitOps sync %s? Its project and files stay, but no longer follow the Git repository.", name)
+			if resolved.Mode == types.GitOpsSyncModeBackup {
+				prompt = fmt.Sprintf("Delete GitOps sync %s? Its project is no longer backed up to Git. The files already pushed stay there.", name)
+			}
+			path := clitypes.GitOpsSync(c.EnvID(), resolved.ID)
+			if opts.removeStack {
+				prompt = fmt.Sprintf("Delete GitOps sync %s and the swarm stack %s it deployed, with all of the stack's services?", name, resolved.ProjectName)
+				path += "?removeStack=true"
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete gitops sync %s?", cmp.Or(resolved.Name, resolved.ID)),
-				Path:           clitypes.GitOpsSync(c.EnvID(), resolved.ID),
+				Prompt:         prompt,
+				Path:           path,
 				Body:           nil,
 				FailureMessage: "failed to delete gitops sync",
 				SuccessMessage: fmt.Sprintf("GitOps sync %s deleted", resolved.Name),
@@ -376,7 +248,8 @@ func newDeleteCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force delete without confirmation")
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmd.Flags().BoolVar(&opts.removeStack, "remove-stack", false, "Also delete the swarm stack the sync deployed")
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -393,7 +266,7 @@ func newStatusCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 			if err != nil {
 				return err
 			}
@@ -415,6 +288,9 @@ func newStatusCmd() *cobra.Command {
 					output.KeyValue("Last Status", kit.FromPtr(data.LastSyncStatus))
 					output.KeyValue("Last Error", kit.FromPtr(data.LastSyncError))
 					output.KeyValue("Last Commit", kit.FromPtr(data.LastSyncCommit))
+					output.KeyValue("Backup State", data.BackupState)
+					output.KeyValue("Backup Problem", kit.FromPtr(data.BackupFailureReason))
+					output.KeyValue("Last Backup", data.LastBackupAt)
 					if drift := data.Drift; drift != nil {
 						output.KeyValue("Drift", drift.Status)
 						output.KeyValue("Last Checked", drift.CheckedAt)
@@ -433,7 +309,7 @@ func newStatusCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&checkDrift, "check-drift", false, "Check local files and runtime before showing status")
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -449,7 +325,7 @@ func newSyncCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 			if err != nil {
 				return err
 			}
@@ -469,7 +345,7 @@ func newSyncCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -488,7 +364,7 @@ func newFilesCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 			if err != nil {
 				return err
 			}
@@ -510,71 +386,7 @@ func newFilesCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.path, "path", "", "Path within the repository to browse")
-	cmdutil.SetResource(gitopsSyncRef, cmd)
-	return cmd
-}
-
-func newImportCmd() *cobra.Command {
-	var opts struct {
-		name        string
-		repoURL     string
-		branch      string
-		composePath string
-		projectName string
-		interval    int
-		autoSync    bool
-	}
-	cmd := &cobra.Command{
-		Use:          "import",
-		Short:        "Create a GitOps sync for a repository Arcane already has, by its URL",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := cmdutil.ClientFromCommand(cmd)
-			if err != nil {
-				return err
-			}
-
-			req := types.ImportGitOpsSyncRequest{
-				SyncName:          opts.name,
-				GitRepo:           opts.repoURL,
-				Branch:            opts.branch,
-				DockerComposePath: opts.composePath,
-				AutoSync:          opts.autoSync,
-				SyncInterval:      opts.interval,
-				ProjectName:       opts.projectName,
-			}
-
-			// The endpoint accepts a batch, so a single sync still has to be wrapped
-			// in an array.
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ImportGitOpsSyncResponse]{
-				Method:         http.MethodPost,
-				Path:           clitypes.GitOpsSyncsImport(c.EnvID()),
-				Body:           []types.ImportGitOpsSyncRequest{req},
-				FailureMessage: "failed to import gitops sync",
-				Render: func(data types.ImportGitOpsSyncResponse) error {
-					if data.FailedCount == 0 {
-						output.Success("Imported GitOps sync %s", opts.name)
-						return nil
-					}
-					output.Warning("GitOps sync %s was not imported:\n  %s", opts.name, strings.Join(data.Errors, "\n  "))
-					return nil
-				},
-			})
-		},
-	}
-	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
-	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the sync configuration")
-	cmd.Flags().StringVar(&opts.repoURL, "repo-url", "", "Git repository URL")
-	cmd.Flags().StringVar(&opts.branch, "branch", "", "Branch to sync from")
-	cmd.Flags().StringVar(&opts.composePath, "compose-path", "", "Path to docker-compose file")
-	cmd.Flags().BoolVar(&opts.autoSync, "auto-sync", false, "Enable automatic sync")
-	cmd.Flags().IntVar(&opts.interval, "interval", 5, "Sync interval in minutes")
-	cmd.Flags().StringVar(&opts.projectName, "project-name", "", "Project name for the sync")
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("repo-url")
-	_ = cmd.MarkFlagRequired("branch")
-	_ = cmd.MarkFlagRequired("compose-path")
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 

@@ -3,8 +3,10 @@ package networks
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/http"
-	"net/url"
+	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -71,6 +73,8 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
+		cmdutil.SearchFlags
+		label          string
 		limitFlag      int
 		startFlag      int
 		allFlag        bool
@@ -89,7 +93,10 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 
-			query := url.Values{}
+			query := opts.Query()
+			if opts.label != "" {
+				query.Set("label", opts.label)
+			}
 			if opts.inUseOnlyFlag {
 				query.Set("inUse", "true")
 			}
@@ -108,15 +115,20 @@ func newListCmd() *cobra.Command {
 					All:             opts.allFlag,
 				},
 				Query:   query,
-				Headers: []string{"ID", "NAME", "DRIVER", "SCOPE", "CREATED", "IN USE"},
+				Headers: []string{"ID", "NAME", "DRIVER", "SCOPE", "SUBNET", "CREATED", "IN USE"},
 				Row: func(net types.NetworkSummary) []string {
+					subnets := make([]string, len(net.IPAM.Config))
+					for i, config := range net.IPAM.Config {
+						subnets[i] = config.Subnet
+					}
 					return []string{
 						net.ID[:min(len(net.ID), 12)],
 						net.Name,
 						net.Driver,
 						net.Scope,
+						strings.Join(subnets, ", "),
 						output.Time(net.Created),
-						kit.Ternary(net.InUse, "Yes", "No"),
+						kit.Ternary(net.InUse || net.IsDefault, "Yes", "No"),
 					}
 				},
 			})
@@ -127,6 +139,8 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
 	cmd.Flags().BoolVar(&opts.inUseOnlyFlag, "inuse", false, "Only show networks currently in use")
 	cmd.Flags().BoolVar(&opts.unusedOnlyFlag, "unused", false, "Only show networks not in use")
+	cmd.Flags().StringVar(&opts.label, "label", "", "Filter by label (key or key=value)")
+	opts.Register(cmd, "name, ID, driver, scope or subnet", "name", "driver", "scope", "subnet", "gateway", "created", "inUse")
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
 	return cmd
@@ -163,9 +177,18 @@ func newGetCmd() *cobra.Command {
 			output.KeyValue("Internal", resolved.Internal)
 			output.KeyValue("Attachable", resolved.Attachable)
 			output.KeyValue("Ingress", resolved.Ingress)
+			output.KeyValue("IPv4", resolved.EnableIPv4)
+			output.KeyValue("IPv6", resolved.EnableIPv6)
 			for _, config := range resolved.IPAM.Config {
 				output.KeyValue("Subnet", config.Subnet)
 				output.KeyValue("Gateway", config.Gateway)
+				output.KeyValue("IP range", config.IPRange)
+			}
+			for _, key := range slices.Sorted(maps.Keys(resolved.Options)) {
+				output.KeyValue("Option", key+"="+resolved.Options[key])
+			}
+			for _, key := range slices.Sorted(maps.Keys(resolved.Labels)) {
+				output.KeyValue("Label", key+"="+resolved.Labels[key])
 			}
 			rows := make([][]string, len(resolved.ContainersList))
 			for i, item := range resolved.ContainersList {
@@ -200,7 +223,7 @@ func newDeleteCmd() *cobra.Command {
 			display := cmp.Or(resolved.Name, resolved.ID[:min(len(resolved.ID), 12)])
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.forceFlag,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete network %s?", display),
+				Prompt:         fmt.Sprintf("Delete network %s? Containers can no longer reach each other over it.", display),
 				Path:           clitypes.Network(c.EnvID(), resolved.ID),
 				FailureMessage: "failed to delete network",
 				SuccessMessage: fmt.Sprintf("Network %s deleted", display),
@@ -247,11 +270,14 @@ func newPruneCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "prune",
-		Short:        "Remove unused networks",
+		Short:        "Delete every network that no container uses",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to prune unused networks?", Force: opts.forceFlag})
+			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+				Label: "Delete every network that no container uses? You can create them again, but their settings and addresses are lost.",
+				Force: opts.forceFlag,
+			})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
 			}
@@ -267,7 +293,7 @@ func newPruneCmd() *cobra.Command {
 				Body:           nil,
 				FailureMessage: "failed to prune networks",
 				Render: func(data types.NetworkPruneReport) error {
-					output.Success("Pruned %d networks", len(data.NetworksDeleted))
+					output.Success("Unused networks deleted: %d", len(data.NetworksDeleted))
 					output.KeyValue("Deleted", data.NetworksDeleted)
 					return nil
 				},
@@ -281,80 +307,74 @@ func newPruneCmd() *cobra.Command {
 
 func newCreateCmd() *cobra.Command {
 	var opts struct {
-		networkCreateName       string
-		networkCreateDriver     string
-		networkCreateSubnet     string
-		networkCreateGateway    string
-		networkCreateIPRange    string
-		networkCreateLabels     []string
-		networkCreateOpts       []string
-		networkCreate           bool
-		networkCreateAttachable bool
-		networkCreateIPv6       bool
+		options    map[string]string
+		ipamOpts   map[string]string
+		name       string
+		driver     string
+		ipamDriver string
+		labels     []string
+		subnets    []string
+		gateways   []string
+		ipRanges   []string
+		reserved   []string
+		internal   bool
+		attachable bool
+		ingress    bool
+		ipv4       bool
+		ipv6       bool
 	}
 	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a network",
-		Example:      `  arcane-cli networks create --name backend --subnet 10.20.0.0/24 --gateway 10.20.0.1`,
+		Use:   "create",
+		Short: "Create a network",
+		Example: "  arcane-cli networks create --name backend --subnet 10.20.0.0/24 --gateway 10.20.0.1\n" +
+			"  arcane-cli networks create --name lan --driver macvlan --subnet 192.168.1.0/24 --opt parent=eth0\n" +
+			"  arcane-cli networks create --name dual --ipv6 --subnet 10.30.0.0/24 --subnet fd00:30::/64",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := cmdutil.ClientFromCommand(cmd)
+			pools, err := addressPools(opts.subnets, opts.gateways, opts.ipRanges, opts.reserved)
 			if err != nil {
 				return err
 			}
-
 			var ipam *types.NetworkIPAM
-			var options, labels map[string]string
-
-			if opts.networkCreateSubnet != "" || opts.networkCreateGateway != "" || opts.networkCreateIPRange != "" {
+			if len(pools) > 0 || opts.ipamDriver != "" || len(opts.ipamOpts) > 0 {
 				ipam = &types.NetworkIPAM{
-					Config: []types.NetworkIPAMConfig{{
-						Subnet:  opts.networkCreateSubnet,
-						Gateway: opts.networkCreateGateway,
-						IPRange: opts.networkCreateIPRange,
-					}},
+					Driver:  opts.ipamDriver,
+					Options: opts.ipamOpts,
+					Config:  pools,
 				}
 			}
-
-			if len(opts.networkCreateOpts) > 0 {
-				options = make(map[string]string)
-				for _, opt := range opts.networkCreateOpts {
-					parts := strings.SplitN(opt, "=", 2)
-					if len(parts) == 2 {
-						options[parts[0]] = parts[1]
-					}
-				}
+			labels := make(map[string]string, len(opts.labels))
+			for _, label := range opts.labels {
+				key, value, _ := strings.Cut(label, "=")
+				labels[key] = value
 			}
 
-			if len(opts.networkCreateLabels) > 0 {
-				labels = make(map[string]string)
-				for _, lbl := range opts.networkCreateLabels {
-					parts := strings.SplitN(lbl, "=", 2)
-					if len(parts) == 2 {
-						labels[parts[0]] = parts[1]
-					}
-				}
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.NetworkCreateResponse]{
 				Method: http.MethodPost,
 				Path:   clitypes.Networks(c.EnvID()),
 				Body: types.Network{
-					Name: opts.networkCreateName,
+					Name: opts.name,
 					Options: types.NetworkCreateOptions{
-						Driver:     opts.networkCreateDriver,
-						Internal:   opts.networkCreate,
-						Attachable: opts.networkCreateAttachable,
-						EnableIPv6: opts.networkCreateIPv6,
+						Driver:     opts.driver,
+						Internal:   opts.internal,
+						Attachable: opts.attachable,
+						Ingress:    opts.ingress,
+						EnableIPv4: kit.Ternary(cmd.Flags().Changed("ipv4"), &opts.ipv4, nil),
+						EnableIPv6: opts.ipv6,
 						IPAM:       ipam,
-						Options:    options,
+						Options:    opts.options,
 						Labels:     labels,
 					},
 				},
 				FailureMessage: "failed to create network",
 				Render: func(data types.NetworkCreateResponse) error {
-					output.Success("Network %s created", opts.networkCreateName)
+					output.Success("Network %s created", opts.name)
 					output.KeyValue("ID", data.ID)
 					if data.Warning != "" {
 						output.Warning("%s", data.Warning)
@@ -364,19 +384,84 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.networkCreateName, "name", "", "Network name (required)")
-	cmd.Flags().StringVar(&opts.networkCreateDriver, "driver", "", "Network driver (e.g. bridge, overlay)")
-	cmd.Flags().StringVar(&opts.networkCreateSubnet, "subnet", "", "Subnet in CIDR format")
-	cmd.Flags().StringVar(&opts.networkCreateGateway, "gateway", "", "IPv4 or IPv6 gateway for the subnet")
-	cmd.Flags().StringVar(&opts.networkCreateIPRange, "ip-range", "", "Allocate container IPs from a sub-range")
-	cmd.Flags().BoolVar(&opts.networkCreate, "internal", false, "Restrict external access to the network")
-	cmd.Flags().BoolVar(&opts.networkCreateAttachable, "attachable", false, "Allow manual container attachment")
-	cmd.Flags().BoolVar(&opts.networkCreateIPv6, "ipv6", false, "Enable IPv6 networking")
-	cmd.Flags().StringArrayVar(&opts.networkCreateLabels, "label", nil, "Label (KEY=VALUE)")
-	cmd.Flags().StringArrayVar(&opts.networkCreateOpts, "opt", nil, "Driver option (KEY=VALUE)")
+	cmd.Flags().StringVar(&opts.name, "name", "", "Network name (required)")
+	cmd.Flags().StringVar(&opts.driver, "driver", "", "Network driver, such as bridge, overlay, macvlan or ipvlan (default bridge)")
+	cmd.Flags().StringArrayVar(&opts.subnets, "subnet", nil, "Subnet in CIDR format (repeatable)")
+	cmd.Flags().StringArrayVar(&opts.gateways, "gateway", nil, "IPv4 or IPv6 gateway of a subnet (repeatable)")
+	cmd.Flags().StringArrayVar(&opts.ipRanges, "ip-range", nil, "Part of a subnet that containers get addresses from (repeatable)")
+	cmd.Flags().StringArrayVar(&opts.reserved, "aux-address", nil, "Address that containers never get (NAME=IP, repeatable)")
+	cmd.Flags().BoolVar(&opts.internal, "internal", false, "Restrict external access to the network")
+	cmd.Flags().BoolVar(&opts.attachable, "attachable", false, "Allow manual container attachment")
+	cmd.Flags().BoolVar(&opts.ingress, "ingress", false, "Create the swarm's routing-mesh network")
+	cmd.Flags().BoolVar(&opts.ipv4, "ipv4", true, "Enable IPv4 networking")
+	cmd.Flags().BoolVar(&opts.ipv6, "ipv6", false, "Enable IPv6 networking")
+	cmd.Flags().StringArrayVar(&opts.labels, "label", nil, "Label (KEY=VALUE)")
+	cmd.Flags().StringToStringVar(&opts.options, "opt", nil, "Driver option (KEY=VALUE)")
+	cmd.Flags().StringVar(&opts.ipamDriver, "ipam-driver", "", "Address management driver")
+	cmd.Flags().StringToStringVar(&opts.ipamOpts, "ipam-opt", nil, "Address management driver option (KEY=VALUE)")
 	_ = cmd.MarkFlagRequired("name")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
+}
+
+func addressPools(subnets, gateways, ipRanges, reserved []string) ([]types.NetworkIPAMConfig, error) {
+	if len(subnets) == 0 && len(gateways) <= 1 && len(ipRanges) <= 1 && len(reserved) == 0 {
+		if len(gateways)+len(ipRanges) == 0 {
+			return nil, nil
+		}
+		return []types.NetworkIPAMConfig{{
+			Gateway: strings.Join(gateways, ""),
+			IPRange: strings.Join(ipRanges, ""),
+		}}, nil
+	}
+	prefixes := make([]netip.Prefix, len(subnets))
+	pools := make([]types.NetworkIPAMConfig, len(subnets))
+	for i, subnet := range subnets {
+		prefix, err := netip.ParsePrefix(subnet)
+		if err != nil {
+			return nil, fmt.Errorf("invalid --subnet %q: use CIDR format, such as 10.20.0.0/24", subnet)
+		}
+		prefixes[i] = prefix
+		pools[i] = types.NetworkIPAMConfig{Subnet: subnet}
+	}
+	poolOf := func(flag, value, address string) (int, error) {
+		parsed, err := netip.ParseAddr(address)
+		if err != nil {
+			return 0, fmt.Errorf("invalid --%s %q", flag, value)
+		}
+		index := slices.IndexFunc(prefixes, func(prefix netip.Prefix) bool { return prefix.Contains(parsed) })
+		if index < 0 {
+			return 0, fmt.Errorf("--%s %s is not inside any --subnet", flag, value)
+		}
+		return index, nil
+	}
+	for _, gateway := range gateways {
+		index, err := poolOf("gateway", gateway, gateway)
+		if err != nil {
+			return nil, err
+		}
+		pools[index].Gateway = gateway
+	}
+	for _, ipRange := range ipRanges {
+		address, _, _ := strings.Cut(ipRange, "/")
+		index, err := poolOf("ip-range", ipRange, address)
+		if err != nil {
+			return nil, err
+		}
+		pools[index].IPRange = ipRange
+	}
+	for _, entry := range reserved {
+		name, address, _ := strings.Cut(entry, "=")
+		index, err := poolOf("aux-address", entry, address)
+		if err != nil {
+			return nil, err
+		}
+		if pools[index].AuxAddress == nil {
+			pools[index].AuxAddress = make(map[string]string)
+		}
+		pools[index].AuxAddress[name] = address
+	}
+	return pools, nil
 }
 
 func newConnectCmd() *cobra.Command {

@@ -148,6 +148,14 @@ func ContainersCounts(envID string) string {
 	return pathf("/api/agents/%s/containers/counts", envID)
 }
 
+func ContainersCompose(envID string) string {
+	return pathf("/api/agents/%s/containers/compose", envID)
+}
+
+func ContainersSwarmHostnames(envID string) string {
+	return pathf("/api/agents/%s/containers/swarm-tasks/hostnames", envID)
+}
+
 func Images(envID string) string { return pathf("/api/agents/%s/images", envID) }
 
 func Image(envID, imageID string) string {
@@ -534,6 +542,8 @@ func VariableProviderRefresh(id string) string {
 
 func VariableProvidersTest() string { return "/api/variables/providers/test" }
 
+func VariableProvidersValidate() string { return "/api/variables/providers/validate" }
+
 func VariableProviderPresets() string { return "/api/variables/providers/presets" }
 
 func Backups() string { return "/api/backups" }
@@ -660,6 +670,8 @@ func WebhookTrigger(token string) string { return pathf("/api/webhooks/trigger/%
 
 func PodmanStatus(envID string) string { return pathf("/api/agents/%s/podman/status", envID) }
 
+func PodmanInfo(envID string) string { return pathf("/api/agents/%s/podman/info", envID) }
+
 func PodmanAutoUpdate(envID string) string {
 	return pathf("/api/agents/%s/podman/autoupdate", envID)
 }
@@ -668,6 +680,18 @@ func PodmanPods(envID string) string { return pathf("/api/agents/%s/podman/pods"
 
 func PodmanPod(envID, podID string) string {
 	return pathf("/api/agents/%s/podman/pods/%s", envID, podID)
+}
+
+func PodmanPodTop(envID, podID string) string {
+	return pathf("/api/agents/%s/podman/pods/%s/top", envID, podID)
+}
+
+func PodmanPodsPrune(envID string) string {
+	return pathf("/api/agents/%s/podman/pods/prune", envID)
+}
+
+func PodmanPodsStats(envID string) string {
+	return pathf("/api/agents/%s/podman/pods/stats", envID)
 }
 
 func PodmanPodAction(envID, podID, action string) string {
@@ -680,6 +704,18 @@ func PodmanQuadlets(envID string) string {
 
 func PodmanQuadlet(envID, name string) string {
 	return pathf("/api/agents/%s/podman/quadlets/%s", envID, name)
+}
+
+func PodmanQuadletFile(envID, name string) string {
+	return pathf("/api/agents/%s/podman/quadlets/%s/file", envID, name)
+}
+
+func PodmanQuadletJournal(envID, name string) string {
+	return pathf("/api/agents/%s/podman/quadlets/%s/journal", envID, name)
+}
+
+func PodmanQuadletPreview(envID string) string {
+	return pathf("/api/agents/%s/podman/quadlets/tools/preview", envID)
 }
 
 func PodmanQuadletAction(envID, name, action string) string {
@@ -866,6 +902,10 @@ func GitOpsSyncBackupHistory(envID, syncID string) string {
 	return pathf("/api/agents/%s/gitops/syncs/%s/backup/history", envID, syncID)
 }
 
+func GitOpsSyncBackupRevision(envID, syncID, commit string) string {
+	return pathf("/api/agents/%s/gitops/syncs/%s/backup/history/%s", envID, syncID, commit)
+}
+
 func GitOpsSyncBackupResolve(envID, syncID string) string {
 	return pathf("/api/agents/%s/gitops/syncs/%s/backup/resolve", envID, syncID)
 }
@@ -877,6 +917,10 @@ func GitOpsSyncsImport(envID string) string {
 func GitCredentials() string { return "/api/gitops/credentials" }
 
 func GitCredential(id string) string { return pathf("/api/gitops/credentials/%s", id) }
+
+func GitCredentialPublicKey(id string) string {
+	return pathf("/api/gitops/credentials/%s/public-key", id)
+}
 
 func GitRepositories() string { return "/api/gitops/repositories" }
 

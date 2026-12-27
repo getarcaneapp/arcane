@@ -43,19 +43,6 @@ func SecretsCommand() *cobra.Command {
 	return command
 }
 
-func requireManualSecret(cmd *cobra.Command, c *client.Client, id string) error {
-	variables, err := c.GetJSON[[]types.GlobalVariable](cmd.Context(), clitypes.Variables())
-	if err != nil {
-		return fmt.Errorf("failed to look up manual secret: %w", err)
-	}
-	for _, v := range variables.Data {
-		if v.ID == id && v.IsSecret {
-			return nil
-		}
-	}
-	return fmt.Errorf("manual secret %q not found; manage external keys through their provider", id)
-}
-
 func listSecrets(cmd *cobra.Command, _ []string) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {

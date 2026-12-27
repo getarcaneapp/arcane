@@ -7,14 +7,20 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"uuid"
 
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/cli/v3/pkg/containers"
+	"getarcane.dev/cli/v3/pkg/gitops"
+	"getarcane.dev/cli/v3/pkg/projects"
+	"getarcane.dev/cli/v3/pkg/variables"
 	"getarcane.dev/types/v3"
 )
 
@@ -24,7 +30,7 @@ var webhookRef = cmdutil.ResourceRef[types.Webhook, types.Webhook]{
 	IDHint: "the webhook ID", ListCmd: "arcane-cli webhooks list",
 	GetPath: nil, ListPath: clitypes.Webhooks,
 	Matches: func(item types.Webhook, lower, original string) bool {
-		return strings.EqualFold(item.ID, original)
+		return strings.EqualFold(item.ID, original) || strings.EqualFold(item.Name, original)
 	},
 	Label:        func(item types.Webhook) string { return item.Name + " (" + item.ID + ")" },
 	Promote:      func(item types.Webhook) *types.Webhook { return &item },
@@ -48,6 +54,7 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
+		cmdutil.SearchFlags
 		limitFlag int
 		startFlag int
 		allFlag   bool
@@ -67,6 +74,7 @@ func newListCmd() *cobra.Command {
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Webhook]{
 				Resource: "webhooks",
 				Endpoint: clitypes.Webhooks(c.EnvID()),
+				Query:    opts.Query(),
 				Params: cmdutil.ListParams{
 					Resource:        "webhooks",
 					Limit:           opts.limitFlag,
@@ -82,6 +90,7 @@ func newListCmd() *cobra.Command {
 	command.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of webhooks to show")
 	command.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
+	opts.Register(command, "name, target, action or token prefix", "name", "enabled", "tokenPrefix", "targetType", "actionType", "targetName", "lastTriggeredAt", "createdAt")
 	cmdutil.SetScope(cmdutil.ScopeRead, command)
 	return command
 }
@@ -129,7 +138,7 @@ func targetDescription(targets types.WebhookTargets, name string) string {
 func addTargetFlags(command *cobra.Command, opts *types.Webhook) {
 	flags := command.Flags()
 	cmdutil.EnumVarP(command, flags, &opts.TargetMode, "target-mode", "", "", "Project or GitOps scope on this agent", "selected", "all", "repository")
-	flags.StringVar(&opts.TargetID, "target-id", "", "Single container, project, GitOps sync, or provider ID")
+	flags.StringVar(&opts.TargetID, "target-id", "", "Container, project, GitOps sync, or provider to run the action on (ID; create also takes a name)")
 	flags.StringSliceVar(&opts.ResourceIDs, "resource-ids", nil, "Selected project or GitOps sync IDs (comma-separated or repeated)")
 	flags.StringVar(&opts.RepositoryID, "repository-id", "", "Git repository ID for repository mode")
 	flags.StringVar(&opts.Branch, "branch", "", "Limit GitOps syncs to this branch (empty for any branch)")
@@ -138,17 +147,43 @@ func addTargetFlags(command *cobra.Command, opts *types.Webhook) {
 	command.MarkFlagsMutuallyExclusive("target-id", "resource-ids", "repository-id")
 }
 
+func findTarget(cmd *cobra.Command, c *client.Client, targetType, target string) (string, error) {
+	if _, err := uuid.Parse(target); err == nil || target == "" {
+		return target, nil
+	}
+	allowPrompt := cmdutil.AllowPrompt(cmd)
+	switch targetType {
+	case "container":
+		container, _, err := containers.ContainerRef.Resolve(cmd.Context(), c, target, allowPrompt)
+		return kit.FromPtr(container).ID, err
+	case "project":
+		project, _, err := projects.ProjectRef.Resolve(cmd.Context(), c, target, allowPrompt)
+		return kit.FromPtr(project).ID, err
+	case "gitops":
+		sync, _, err := gitops.SyncRef.Resolve(cmd.Context(), c, target, allowPrompt)
+		return kit.FromPtr(sync).ID, err
+	case "provider":
+		provider, err := variables.Providers.Find(cmd, c, target)
+		return kit.FromPtr(provider).ID, err
+	default:
+		return target, nil
+	}
+}
+
 func newCreateCmd() *cobra.Command {
 	var opts types.Webhook
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a webhook",
-		Example:      `  arcane-cli webhooks create --name deploy-shop --target project --action redeploy --target-id <project-id>`,
+		Example:      `  arcane-cli webhooks create --name deploy-shop --target project --action redeploy --target-id shop`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
+				return err
+			}
+			if opts.TargetID, err = findTarget(cmd, c, opts.TargetType, opts.TargetID); err != nil {
 				return err
 			}
 
@@ -188,7 +223,7 @@ func newCreateCmd() *cobra.Command {
 func newUpdateCmd() *cobra.Command {
 	var opts types.Webhook
 	command := &cobra.Command{
-		Use:          "update <webhook-id>",
+		Use:          "update <webhook>",
 		Short:        "Update a webhook",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -219,14 +254,18 @@ func newUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			webhook, _, err := webhookRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			if err != nil {
+				return err
+			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.Webhook(c.EnvID(), args[0]),
+				Path:           clitypes.Webhook(c.EnvID(), webhook.ID),
 				Body:           body,
 				FailureMessage: "failed to update webhook",
 				Render: func(jsontext.Value) error {
-					output.Success("Webhook %s updated", args[0])
+					output.Success("Webhook %s updated", webhook.Name)
 					return nil
 				},
 			})
@@ -243,7 +282,7 @@ func newDeleteCmd() *cobra.Command {
 		force bool
 	}
 	command := &cobra.Command{
-		Use:          "delete <webhook-id>",
+		Use:          "delete <webhook>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete a webhook",
 		Args:         cobra.ExactArgs(1),
@@ -253,12 +292,16 @@ func newDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			webhook, _, err := webhookRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			if err != nil {
+				return err
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete webhook %s?", args[0]),
-				Path:           clitypes.Webhook(c.EnvID(), args[0]),
+				Prompt:         fmt.Sprintf("Delete webhook %s? Its URL stops working at once and cannot be restored.", webhook.Name),
+				Path:           clitypes.Webhook(c.EnvID(), webhook.ID),
 				FailureMessage: "failed to delete webhook",
-				SuccessMessage: fmt.Sprintf("Webhook %s deleted", args[0]),
+				SuccessMessage: fmt.Sprintf("Webhook %s deleted", webhook.Name),
 			})
 		},
 	}
@@ -268,29 +311,48 @@ func newDeleteCmd() *cobra.Command {
 }
 
 func newTriggerCmd() *cobra.Command {
+	var tokenFile string
 	command := &cobra.Command{
-		Use:          "trigger <token>",
-		Short:        "Trigger a webhook by token",
-		Long:         "Trigger a webhook by its token. The token is the sole authentication mechanism; no login is required. The server accepts the trigger and runs the action in the background.",
-		Args:         cobra.ExactArgs(1),
+		Use:   "trigger [token]",
+		Short: "Trigger a webhook by token",
+		Long: "Trigger a webhook by its token. The token is the sole authentication mechanism; no login is required. The server accepts the trigger and runs the action in the background.\n\n" +
+			"Other users can see an argument in the process list. Leave the token out to type it at a prompt or pipe it in, or pass --token-file.",
+		Example:      "  arcane-cli webhooks trigger --token-file ./webhook-token\n  echo \"$WEBHOOK_TOKEN\" | arcane-cli webhooks trigger",
+		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 && tokenFile != "" {
+				return errors.New("pass the token as an argument or with --token-file, not both")
+			}
+			token := strings.Join(args, "")
+			if token == "" {
+				value, readErr := cmdutil.ReadSecret(cmd, tokenFile, "Webhook token", "token-file")
+				if readErr != nil {
+					return readErr
+				}
+				token = value
+			}
 			c, err := cmdutil.UnauthClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
+			err = cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
 				Method:         http.MethodPost,
-				Path:           clitypes.WebhookTrigger(args[0]),
+				Path:           clitypes.WebhookTrigger(token),
 				FailureMessage: "failed to trigger webhook",
 				Render: func(jsontext.Value) error {
 					output.Success("Webhook trigger accepted; the action is running in the background")
 					return nil
 				},
 			})
+			if err != nil && strings.Contains(err.Error(), token) {
+				return errors.New(strings.ReplaceAll(err.Error(), token, "<token>"))
+			}
+			return err
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeGlobal, command)
+	command.Flags().StringVar(&tokenFile, "token-file", "", "File with the webhook token (- for stdin)")
 	return command
 }
