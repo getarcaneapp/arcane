@@ -35,6 +35,11 @@ const (
 	podmanKeepGroups      = "keep-groups"
 )
 
+var (
+	defaultShmSizes = []int64{64 << 20, 65536000}
+	defaultRuntimes = []string{"", "runc", "crun", "oci", "io.containerd.runc.v2"}
+)
+
 func detachFromHTTPContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if activity.IsAppLifecycleContext(parent) {
 		return context.WithTimeout(parent, timeout)
@@ -350,6 +355,7 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 	if compat.DetectEngineCompatibility(version, mobySystem.Info{}).Name == "podman" {
 		builtinNetworks = append(builtinNetworks, "podman")
 	}
+	var notes strings.Builder
 	for _, containerID := range containerIDs {
 		inspected, inspectErr := apiClient.ContainerInspect(ctx, containerID, mobyClient.ContainerInspectOptions{})
 		if inspectErr != nil {
@@ -360,87 +366,16 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 		if imageErr != nil && !cerrdefs.IsNotFound(imageErr) {
 			return "", imageErr
 		}
-		defaults := kit.FromPtr(image.Config)
 
 		name := cmp.Or(ctr.Config.Labels[api.ServiceLabel], strings.TrimPrefix(ctr.Name, "/"))
-		svc := model.Services[name]
-		if !slices.Equal(ctr.Config.Entrypoint, defaults.Entrypoint) {
-			svc.Entrypoint = composeTypes.ShellCommand(ctr.Config.Entrypoint)
-			svc.Command = composeTypes.ShellCommand(ctr.Config.Cmd)
+		service, serviceErr := composeService(model.Services[name], ctr, image, builtinNetworks)
+		if serviceErr != nil {
+			return "", fmt.Errorf("read options of container %s: %w", name, serviceErr)
 		}
-		if !slices.Equal(ctr.Config.Cmd, defaults.Cmd) {
-			svc.Command = composeTypes.ShellCommand(ctr.Config.Cmd)
+		if len(service.SecurityOpt) != len(ctr.HostConfig.SecurityOpt) {
+			_, _ = fmt.Fprintf(&notes, "# %q: the custom seccomp profile of this container is missing here. Save the profile to a file and add it under security_opt as seccomp=<file>.\n", name)
 		}
-		for _, env := range defaults.Env {
-			if slices.Contains(ctr.Config.Env, env) {
-				key, _, _ := strings.Cut(env, "=")
-				delete(svc.Environment, key)
-			}
-		}
-		svc.User = ctr.Config.User
-		svc.WorkingDir = ctr.Config.WorkingDir
-		svc.Tty = ctr.Config.Tty
-		svc.StdinOpen = ctr.Config.OpenStdin
-		svc.Privileged = ctr.HostConfig.Privileged
-		svc.CapAdd = ctr.HostConfig.CapAdd
-		svc.ReadOnly = ctr.HostConfig.ReadonlyRootfs
-		svc.MemLimit = composeTypes.UnitBytes(ctr.HostConfig.Memory)
-		svc.MemReservation = composeTypes.UnitBytes(ctr.HostConfig.MemoryReservation)
-		svc.MemSwapLimit = composeTypes.UnitBytes(kit.Ternary(ctr.HostConfig.MemorySwap == 2*ctr.HostConfig.Memory, 0, ctr.HostConfig.MemorySwap))
-		svc.CPUS = float32(float64(ctr.HostConfig.NanoCPUs) / 1e9)
-		svc.CPUPeriod = kit.Ternary(ctr.HostConfig.NanoCPUs == 0, ctr.HostConfig.CPUPeriod, 0)
-		svc.CPUQuota = kit.Ternary(ctr.HostConfig.NanoCPUs == 0, ctr.HostConfig.CPUQuota, 0)
-		svc.CPUShares = ctr.HostConfig.CPUShares
-		svc.CPUSet = ctr.HostConfig.CpusetCpus
-		svc.Tmpfs = nil
-		for _, target := range slices.Sorted(maps.Keys(ctr.HostConfig.Tmpfs)) {
-			svc.Tmpfs = append(svc.Tmpfs, strings.TrimSuffix(target+":"+ctr.HostConfig.Tmpfs[target], ":"))
-		}
-		for _, hostMount := range ctr.HostConfig.Mounts {
-			if hostMount.Type != mobyMount.TypeTmpfs {
-				continue
-			}
-			options := kit.FromPtr(hostMount.TmpfsOptions)
-			svc.Volumes = append(svc.Volumes, composeTypes.ServiceVolumeConfig{
-				Type:     composeTypes.VolumeTypeTmpfs,
-				Target:   hostMount.Target,
-				ReadOnly: hostMount.ReadOnly,
-				Tmpfs: &composeTypes.ServiceVolumeTmpfs{
-					Size: composeTypes.UnitBytes(options.SizeBytes),
-					Mode: uint32(options.Mode),
-				},
-			})
-		}
-		svc.Devices = nil
-		for _, device := range ctr.HostConfig.Devices {
-			svc.Devices = append(svc.Devices, composeTypes.DeviceMapping{
-				Source:      device.PathOnHost,
-				Target:      device.PathInContainer,
-				Permissions: device.CgroupPermissions,
-			})
-		}
-		svc.Restart = string(ctr.HostConfig.RestartPolicy.Name)
-		if retries := ctr.HostConfig.RestartPolicy.MaximumRetryCount; retries > 0 {
-			svc.Restart = fmt.Sprintf("%s:%d", svc.Restart, retries)
-		}
-		for i := range svc.Ports {
-			if svc.Ports[i].HostIP == (netip.Addr{}).String() {
-				svc.Ports[i].HostIP = ""
-			}
-		}
-		for _, builtin := range builtinNetworks {
-			delete(svc.Networks, builtin)
-		}
-		for network, config := range svc.Networks {
-			ipam := kit.FromPtr(kit.FromPtr(ctr.NetworkSettings.Networks[network]).IPAMConfig)
-			config.Ipv4Address = kit.Ternary(ipam.IPv4Address.IsValid(), ipam.IPv4Address.String(), "")
-			config.Ipv6Address = kit.Ternary(ipam.IPv6Address.IsValid(), ipam.IPv6Address.String(), "")
-		}
-		if len(svc.Networks) == 0 || ctr.HostConfig.NetworkMode.IsContainer() {
-			svc.Networks = nil
-			svc.NetworkMode = string(ctr.HostConfig.NetworkMode)
-		}
-		model.Services[name] = svc
+		model.Services[name] = service
 	}
 	model = model.WithoutUnnecessaryResources()
 	for name := range model.Networks {
@@ -456,7 +391,191 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 		}
 	}
 	content, err := model.MarshalYAML()
-	return strings.ReplaceAll(string(content), "$", "$$"), err
+	return notes.String() + strings.ReplaceAll(string(content), "$", "$$"), err
+}
+
+func composeService(
+	generated composeTypes.ServiceConfig,
+	ctr mobyContainer.InspectResponse,
+	image mobyClient.ImageInspectResult,
+	builtinNetworks []string,
+) (composeTypes.ServiceConfig, error) {
+	host := ctr.HostConfig
+	defaults := kit.FromPtr(image.Config)
+	extraHosts, err := composeTypes.NewHostsList(host.ExtraHosts)
+	if err != nil {
+		return composeTypes.ServiceConfig{}, err
+	}
+	customEntrypoint := !slices.Equal(ctr.Config.Entrypoint, defaults.Entrypoint)
+	customCommand := customEntrypoint || !slices.Equal(ctr.Config.Cmd, defaults.Cmd)
+	restart := kit.Ternary(
+		host.RestartPolicy.MaximumRetryCount > 0,
+		fmt.Sprintf("%s:%d", host.RestartPolicy.Name, host.RestartPolicy.MaximumRetryCount),
+		string(host.RestartPolicy.Name),
+	)
+	networks := composeNetworks(generated.Networks, ctr, builtinNetworks)
+	securityOpts := slices.DeleteFunc(slices.Clone(host.SecurityOpt), func(option string) bool {
+		return strings.HasPrefix(option, "seccomp={")
+	})
+
+	return composeTypes.ServiceConfig{
+		Name:           generated.Name,
+		Restart:        restart,
+		Scale:          generated.Scale,
+		CapAdd:         host.CapAdd,
+		CapDrop:        host.CapDrop,
+		Cgroup:         kit.Ternary(host.CgroupnsMode.IsHost(), "host", ""),
+		CPUPeriod:      kit.Ternary(host.NanoCPUs == 0, host.CPUPeriod, 0),
+		CPUQuota:       kit.Ternary(host.NanoCPUs == 0, host.CPUQuota, 0),
+		CPUS:           float32(float64(host.NanoCPUs) / 1e9),
+		CPUSet:         host.CpusetCpus,
+		CPUShares:      host.CPUShares,
+		Command:        kit.Ternary(customCommand, composeTypes.ShellCommand(ctr.Config.Cmd), generated.Command),
+		Devices:        composeDevices(host.Devices),
+		DNS:            composeDNS(host.DNS),
+		DNSOpts:        host.DNSOptions,
+		DNSSearch:      host.DNSSearch,
+		Entrypoint:     kit.Ternary(customEntrypoint, composeTypes.ShellCommand(ctr.Config.Entrypoint), generated.Entrypoint),
+		Environment:    composeEnvironment(generated.Environment, ctr.Config.Env, defaults.Env),
+		ExtraHosts:     extraHosts,
+		GroupAdd:       host.GroupAdd,
+		Image:          generated.Image,
+		Init:           host.Init,
+		Ipc:            kit.Ternary(host.IpcMode.IsHost(), "host", ""),
+		Labels:         generated.Labels,
+		MemLimit:       composeTypes.UnitBytes(host.Memory),
+		MemReservation: composeTypes.UnitBytes(host.MemoryReservation),
+		MemSwapLimit:   composeTypes.UnitBytes(kit.Ternary(host.MemorySwap == 2*host.Memory, 0, host.MemorySwap)),
+		NetworkMode:    kit.Ternary(len(networks) == 0, string(host.NetworkMode), ""),
+		Networks:       networks,
+		OomScoreAdj:    int64(host.OomScoreAdj),
+		Pid:            kit.Ternary(host.PidMode.IsHost(), "host", ""),
+		PidsLimit:      kit.FromPtr(host.PidsLimit),
+		Privileged:     host.Privileged,
+		ReadOnly:       host.ReadonlyRootfs,
+		Runtime:        kit.Ternary(slices.Contains(defaultRuntimes, host.Runtime), "", host.Runtime),
+		Secrets:        generated.Secrets,
+		SecurityOpt:    securityOpts,
+		ShmSize:        composeTypes.UnitBytes(kit.Ternary(host.IpcMode.IsHost() || slices.Contains(defaultShmSizes, host.ShmSize), 0, host.ShmSize)),
+		Sysctls:        host.Sysctls,
+		Tmpfs:          composeTmpfs(host.Tmpfs),
+		Ulimits:        composeUlimits(host.Ulimits),
+		User:           ctr.Config.User,
+		UserNSMode:     kit.Ternary(host.UsernsMode.IsHost(), "host", ""),
+		Uts:            kit.Ternary(host.UTSMode.IsHost(), "host", ""),
+		Volumes:        composeVolumes(generated.Volumes, host.Mounts),
+		WorkingDir:     ctr.Config.WorkingDir,
+		HealthCheck:    generated.HealthCheck,
+		Ports:          composePorts(generated.Ports),
+		StdinOpen:      ctr.Config.OpenStdin,
+		Tty:            ctr.Config.Tty,
+	}, nil
+}
+
+func composeEnvironment(environment composeTypes.MappingWithEquals, current, defaults []string) composeTypes.MappingWithEquals {
+	custom := maps.Clone(environment)
+	for _, env := range defaults {
+		if slices.Contains(current, env) {
+			key, _, _ := strings.Cut(env, "=")
+			delete(custom, key)
+		}
+	}
+	return custom
+}
+
+func composeNetworks(
+	generated map[string]*composeTypes.ServiceNetworkConfig,
+	ctr mobyContainer.InspectResponse,
+	builtinNetworks []string,
+) map[string]*composeTypes.ServiceNetworkConfig {
+	if ctr.HostConfig.NetworkMode.IsContainer() {
+		return nil
+	}
+	networks := make(map[string]*composeTypes.ServiceNetworkConfig, len(generated))
+	for name, network := range generated {
+		if slices.Contains(builtinNetworks, name) {
+			continue
+		}
+		ipam := kit.FromPtr(kit.FromPtr(ctr.NetworkSettings.Networks[name]).IPAMConfig)
+		networks[name] = &composeTypes.ServiceNetworkConfig{
+			Aliases:     network.Aliases,
+			Ipv4Address: kit.Ternary(ipam.IPv4Address.IsValid(), ipam.IPv4Address.String(), ""),
+			Ipv6Address: kit.Ternary(ipam.IPv6Address.IsValid(), ipam.IPv6Address.String(), ""),
+		}
+	}
+	return networks
+}
+
+func composePorts(generated []composeTypes.ServicePortConfig) []composeTypes.ServicePortConfig {
+	ports := make([]composeTypes.ServicePortConfig, 0, len(generated))
+	for _, port := range generated {
+		ports = append(ports, composeTypes.ServicePortConfig{
+			Target:    port.Target,
+			Published: port.Published,
+			Protocol:  port.Protocol,
+			HostIP:    kit.Ternary(port.HostIP == (netip.Addr{}).String(), "", port.HostIP),
+		})
+	}
+	return ports
+}
+
+func composeVolumes(generated []composeTypes.ServiceVolumeConfig, mounts []mobyMount.Mount) []composeTypes.ServiceVolumeConfig {
+	volumes := slices.Clone(generated)
+	for _, hostMount := range mounts {
+		if hostMount.Type != mobyMount.TypeTmpfs {
+			continue
+		}
+		options := kit.FromPtr(hostMount.TmpfsOptions)
+		volumes = append(volumes, composeTypes.ServiceVolumeConfig{
+			Type:     composeTypes.VolumeTypeTmpfs,
+			Target:   hostMount.Target,
+			ReadOnly: hostMount.ReadOnly,
+			Tmpfs: &composeTypes.ServiceVolumeTmpfs{
+				Size: composeTypes.UnitBytes(options.SizeBytes),
+				Mode: uint32(options.Mode),
+			},
+		})
+	}
+	return volumes
+}
+
+func composeTmpfs(mounts map[string]string) composeTypes.StringList {
+	tmpfs := make(composeTypes.StringList, 0, len(mounts))
+	for _, target := range slices.Sorted(maps.Keys(mounts)) {
+		tmpfs = append(tmpfs, strings.TrimSuffix(target+":"+mounts[target], ":"))
+	}
+	return tmpfs
+}
+
+func composeDNS(servers []netip.Addr) composeTypes.StringList {
+	dns := make(composeTypes.StringList, 0, len(servers))
+	for _, server := range servers {
+		dns = append(dns, server.String())
+	}
+	return dns
+}
+
+func composeDevices(mappings []mobyContainer.DeviceMapping) []composeTypes.DeviceMapping {
+	devices := make([]composeTypes.DeviceMapping, 0, len(mappings))
+	for _, device := range mappings {
+		devices = append(devices, composeTypes.DeviceMapping{
+			Source:      device.PathOnHost,
+			Target:      device.PathInContainer,
+			Permissions: device.CgroupPermissions,
+		})
+	}
+	return devices
+}
+
+func composeUlimits(limits []*mobyContainer.Ulimit) map[string]*composeTypes.UlimitsConfig {
+	ulimits := make(map[string]*composeTypes.UlimitsConfig, len(limits))
+	for _, limit := range limits {
+		ulimits[strings.TrimPrefix(strings.ToLower(limit.Name), "rlimit_")] = &composeTypes.UlimitsConfig{
+			Soft: int(limit.Soft),
+			Hard: int(limit.Hard),
+		}
+	}
+	return ulimits
 }
 
 func ComposeDown(ctx context.Context, opts types.ComposeDownOptions) error {
