@@ -1,17 +1,17 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import * as Table from '@getarcaneapp/ui/table';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import ResponsiveDialog from '#lib/components/ui/responsive-dialog/responsive-dialog.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { DownloadIcon, LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';

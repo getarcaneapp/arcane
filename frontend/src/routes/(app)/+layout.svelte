@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto, afterNavigate } from '$app/navigation';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -11,7 +12,6 @@
 	import AppSidebar from '#lib/components/sidebar/sidebar.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { getNavigationItems, filterByPermissions, type NavigationItem } from '#lib/config/navigation-config.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';

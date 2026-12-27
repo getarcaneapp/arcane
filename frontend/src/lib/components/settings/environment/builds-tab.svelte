@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import type { BuildsTabProps } from './tab-props';

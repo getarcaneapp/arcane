@@ -1,8 +1,8 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import * as Table from '@getarcaneapp/ui/table';
 	import { onMount, type Snippet } from 'svelte';
 
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { DatabaseDiagnostics, DatabaseInfo, DatabasePool } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';

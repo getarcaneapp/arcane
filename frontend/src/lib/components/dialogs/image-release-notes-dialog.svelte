@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageReleaseNotesQuery } from '#lib/query/images.js';

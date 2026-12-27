@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import type { Activity } from '#lib/types/api.js';
-	import { cn } from '#lib/utils.js';
 
 	import { activityStatusLabel } from './activity-labels';
 

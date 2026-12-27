@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageHistoryQuery } from '#lib/query/images.js';
 	import { hasPermission } from '#lib/utils/auth.js';

@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Select from '@getarcaneapp/ui/select';
+
 	import { m } from '#lib/paraglide/messages.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 	import { buildGlobalEnvironmentOptions, createRoleEnvironmentLabelers } from '#lib/utils/options.js';

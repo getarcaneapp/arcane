@@ -9,11 +9,13 @@ services:
       - '3000:3000'
     volumes:
       - ${HOST_PROJECT_ROOT:-..}/frontend:/app/frontend:cached
+      - ${HOST_PROJECT_ROOT:-..}/packages:/app/packages:cached
       - ${HOST_PROJECT_ROOT:-..}/package.json:/app/package.json:ro
       - ${HOST_PROJECT_ROOT:-..}/pnpm-workspace.yaml:/app/pnpm-workspace.yaml:ro
       - ${HOST_PROJECT_ROOT:-..}/pnpm-lock.yaml:/app/pnpm-lock.yaml:ro
       - /app/node_modules
       - /app/frontend/node_modules
+      - /app/packages/ui/node_modules
       - pnpm-cache:/home/vp/.local/share/pnpm/store
     environment:
       - NODE_ENV=development

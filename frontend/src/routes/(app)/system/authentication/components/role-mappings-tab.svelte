@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import OidcMappingFormSheet from '#lib/components/sheets/oidc-mapping-form-sheet.svelte';

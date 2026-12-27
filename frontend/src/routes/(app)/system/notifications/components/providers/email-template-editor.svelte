@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+
 	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';

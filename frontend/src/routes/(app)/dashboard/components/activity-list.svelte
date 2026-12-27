@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import {
 		activityStatusAccentClass,
 		activityTarget,
@@ -6,11 +10,8 @@
 	} from '#lib/components/activity/activity-labels.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import { cn } from '#lib/utils.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 
 	import { isDeployActivity, type CollapsedActivity } from '../overview.helpers';

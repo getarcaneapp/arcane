@@ -1,21 +1,22 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQueries, createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { MediaQuery } from 'svelte/reactivity';
 
 	import { type ActionButton } from '#lib/components/action-button-group/index.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { DataTableViewOptions } from '#lib/components/arcane-table/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import {
@@ -62,7 +63,6 @@
 	} from '#lib/types/api.js';
 	import type { DashboardEnvironmentCardState, DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
-	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';

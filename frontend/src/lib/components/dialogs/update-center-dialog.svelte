@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { AlertIcon, ExternalLinkIcon, SuccessIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { latestReleaseQuery, releaseNotesQuery } from '#lib/query/system.js';

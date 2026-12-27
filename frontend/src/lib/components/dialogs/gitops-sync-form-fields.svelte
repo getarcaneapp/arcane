@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Button } from '@getarcaneapp/ui/button';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ArrowRightIcon, CodeIcon, InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GitOpsSync } from '#lib/types/api.js';

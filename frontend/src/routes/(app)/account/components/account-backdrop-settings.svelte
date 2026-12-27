@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Slider } from '@getarcaneapp/ui/slider';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
-	import { Slider } from '#lib/components/ui/slider/index.js';
 	import {
 		BACKDROP_CUSTOM,
 		BACKDROP_DEFAULT_BLUR,
@@ -19,7 +20,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { userService } from '#lib/services/user-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';

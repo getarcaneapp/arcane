@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Switch } from '@getarcaneapp/ui/switch';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createMutation, createQuery, matchQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
 	import { PersistedState } from 'runed';
@@ -11,8 +18,6 @@
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import ActionButtons from '#lib/components/action-buttons.svelte';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -30,10 +35,6 @@
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useBackupActivity } from '#lib/hooks/use-backup-activity.svelte.js';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
@@ -88,7 +89,6 @@
 		WorkspaceFileChange,
 		WorkspaceFileContent
 	} from '#lib/types/api.js';
-	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -107,7 +107,7 @@
 	import { environmentName, listScopes } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { gitOpsComposeEditUrl, gitOpsFileEditUrl, gitOpsProjectUrl } from '#lib/utils/gitops.js';
-	import { toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
+	import { clickOnShortcut, toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
@@ -2006,7 +2006,7 @@
 								disabled={!canSave}
 								loading={isLoading.saving}
 								loadingLabel={m.common_saving()}
-								shortcut={['mod', 's']}
+								{@attach clickOnShortcut(['mod', 's'])}
 								onclick={handleSaveChanges}
 							/>
 						</div>

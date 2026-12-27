@@ -25,11 +25,12 @@
 </script>
 
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import * as Select from '@getarcaneapp/ui/select';
+
 	import { CloseIcon } from '#lib/icons/index.js';
 	import type { Environment, Role, RoleAssignment } from '#lib/types/api.js';
 	import {

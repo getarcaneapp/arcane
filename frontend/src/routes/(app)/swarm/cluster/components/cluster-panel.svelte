@@ -1,17 +1,17 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { Input } from '@getarcaneapp/ui/input';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Switch } from '@getarcaneapp/ui/switch';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { EyeOffIcon, EyeOnIcon, SettingsIcon, UsersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmInfoQuery, swarmJoinTokensQuery, swarmUnlockKeyQuery } from '#lib/query/swarm.js';

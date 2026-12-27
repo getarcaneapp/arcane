@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { PersistedState } from 'runed';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import PluginStore from '#lib/components/plugins/plugin-store.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {

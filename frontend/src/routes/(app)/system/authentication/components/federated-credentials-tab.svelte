@@ -1,14 +1,14 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import { Snippet } from '@getarcaneapp/ui/snippet';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import FederatedCredentialFormSheet from '#lib/components/sheets/federated-credential-form-sheet.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Snippet } from '#lib/components/ui/snippet/index.js';
 	import { LockIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { federatedCredentialListQuery } from '#lib/query/federated-credentials.js';

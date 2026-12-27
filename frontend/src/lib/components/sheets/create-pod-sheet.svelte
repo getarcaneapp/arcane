@@ -1,4 +1,8 @@
 <script lang="ts">
+	import * as Accordion from '@getarcaneapp/ui/accordion';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
@@ -9,10 +13,6 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Accordion from '#lib/components/ui/accordion/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { EnvironmentRef, PodCreateRequest } from '#lib/types/api.js';
 	import { applyApiFieldError } from '#lib/utils/api.js';

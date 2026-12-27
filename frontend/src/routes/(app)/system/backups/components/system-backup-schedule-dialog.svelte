@@ -1,10 +1,10 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { systemBackupOptionsQuery, systemProjectBackupOptionsQuery } from '#lib/query/backups.js';

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as Alert from '@getarcaneapp/ui/alert';
+
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

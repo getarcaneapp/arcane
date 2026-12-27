@@ -1,11 +1,12 @@
 <script lang="ts" generics="TData extends Record<string, any>">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import * as ButtonGroup from '@getarcaneapp/ui/button-group';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import {
 		ResetIcon,
 		SearchIcon,
@@ -16,7 +17,6 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import { cn } from '#lib/utils.js';
 	import { ENVIRONMENT_FILTER } from '#lib/utils/environments.js';
 	import { debounced } from '#lib/utils/ws.js';
 

@@ -3,7 +3,8 @@
 </script>
 
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Input } from '@getarcaneapp/ui/input';
+
 	import { m } from '#lib/paraglide/messages.js';
 
 	import RowListEditor from './row-list-editor.svelte';

@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import TrendChart from '#lib/components/trend-chart.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
 	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon, ShieldCheckIcon, StatsIcon } from '#lib/icons/index.js';

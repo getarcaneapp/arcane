@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createSubscriber } from 'svelte/reactivity';
 
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import {
 		ArrowDownIcon,
 		EnvironmentsIcon,
@@ -15,7 +16,6 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Environment } from '#lib/types/api.js';
-	import { cn } from '#lib/utils.js';
 	import {
 		bytes,
 		formatDateTimeShort,

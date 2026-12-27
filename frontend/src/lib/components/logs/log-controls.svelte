@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { Input } from '@getarcaneapp/ui/input';
+	import * as Select from '@getarcaneapp/ui/select';
+
 	import type { UseLogPreferences } from '#lib/hooks/use-log-preferences.svelte.js';
 	import { DownloadIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';

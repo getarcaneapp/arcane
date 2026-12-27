@@ -1,4 +1,7 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import {
 		browserSupportsWebAuthn,
 		startAuthentication,
@@ -8,10 +11,7 @@
 	} from '@simplewebauthn/browser';
 	import { onMount, tick } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AlertIcon, ApiKeyIcon, ShieldCheckIcon, SuccessIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ApiKeyFormSheet from '#lib/components/sheets/api-key-form-sheet.svelte';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AddIcon, ApiKeyIcon, CopyIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeysMineQuery } from '#lib/query/api-keys.js';

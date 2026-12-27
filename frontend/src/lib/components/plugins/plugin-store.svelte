@@ -1,16 +1,16 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
 	import { templateTypeFilters } from '#lib/components/arcane-table/data.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RegistryManager from '#lib/components/registry-manager.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { DownloadIcon, RegistryIcon, SearchIcon, RefreshIcon, UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';

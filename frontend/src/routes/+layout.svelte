@@ -2,18 +2,20 @@
 	import { dev } from '$app/env';
 	import { afterNavigate, beforeNavigate, refreshAll } from '$app/navigation';
 	import { navigating, page } from '$app/state';
+	import { ButtonTooltip } from '@getarcaneapp/ui/arcane-button';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { setUiLabels } from '@getarcaneapp/ui/labels';
+	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import { SvelteQueryDevtools } from '@tanstack/svelte-query-devtools';
 	import { ModeWatcher } from 'mode-watcher';
 
-	import ButtonTooltip from '#lib/components/arcane-button/button-tooltip.svelte';
 	import ConfirmDialog from '#lib/components/confirm-dialog/confirm-dialog.svelte';
 	import Error from '#lib/components/error.svelte';
 	import LoadingIndicator from '#lib/components/loading-indicator.svelte';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { getNavigationTitleForPath } from '#lib/config/navigation-config.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
+	import { uiLabels } from '#lib/config/ui-labels.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
 	import {
 		clearNavigationBypass,
@@ -34,6 +36,8 @@
 	import './layout.css';
 
 	let { data, children }: LayoutProps = $props();
+
+	setUiLabels(uiLabels);
 
 	$effect(() => {
 		void setTelemetry(

@@ -1,16 +1,17 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as CodeBlock from '@getarcaneapp/ui/code-block';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import * as Table from '@getarcaneapp/ui/table';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { onMount } from 'svelte';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		ActivityIcon,
@@ -32,7 +33,6 @@
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { Diagnostics, GoroutineLeakReport } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
-	import { cn } from '#lib/utils.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { downloadBlob } from '#lib/utils/browser-download.js';

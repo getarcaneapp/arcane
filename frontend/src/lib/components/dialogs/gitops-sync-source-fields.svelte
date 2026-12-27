@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Select from '@getarcaneapp/ui/select';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import type { Snippet } from 'svelte';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GitBranchInfo, GitRepository } from '#lib/types/api.js';
 

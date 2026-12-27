@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import PinnedScrollRegion from '#lib/components/pinned-scroll-region.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { m } from '#lib/paraglide/messages.js';

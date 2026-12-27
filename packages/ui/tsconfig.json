@@ -1,0 +1,20 @@
+{
+	"include": ["src", "vite.config.ts"],
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+	"compilerOptions": {
+		"target": "es2026",
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"lib": ["esnext", "dom", "dom.iterable"],
+		"strict": true,
+		"skipLibCheck": true,
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"noUncheckedIndexedAccess": true,
+		"noPropertyAccessFromIndexSignature": true,
+		"noEmit": true,
+		"types": ["unplugin-icons/types/svelte"]
+	}
+}

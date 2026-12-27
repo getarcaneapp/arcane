@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import IconImage from '#lib/components/icon-image.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ExternalLinkIcon, ImagesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';

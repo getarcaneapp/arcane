@@ -42,8 +42,9 @@
 </script>
 
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	let { markdown, class: className }: { markdown: string; class?: string } = $props();
 

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { ResolvedPathname } from '$app/types';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
 	import type { Snippet } from 'svelte';
 
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { ArrowRightIcon, InfoIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

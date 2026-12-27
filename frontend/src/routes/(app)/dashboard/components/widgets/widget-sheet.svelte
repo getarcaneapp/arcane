@@ -60,10 +60,11 @@
 </script>
 
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as RadioGroup from '@getarcaneapp/ui/radio-group';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+
 	import {
 		createDashboardWidget,
 		DASHBOARD_WIDGET_TYPES,

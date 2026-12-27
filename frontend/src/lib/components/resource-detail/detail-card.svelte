@@ -1,8 +1,8 @@
 <script lang="ts">
+	import * as Card from '@getarcaneapp/ui/card';
 	import type { Snippet } from 'svelte';
 
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import type { IconType } from '#lib/icons/index.js';
 
 	interface Props {

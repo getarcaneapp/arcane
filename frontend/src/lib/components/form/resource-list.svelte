@@ -1,12 +1,12 @@
 <script lang="ts" generics="T">
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
 	import type { Snippet } from 'svelte';
 
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
 	import SearchInput from '#lib/components/form/search-input.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { FolderXIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

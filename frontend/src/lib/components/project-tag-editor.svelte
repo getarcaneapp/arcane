@@ -16,13 +16,13 @@
 </script>
 
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Command from '@getarcaneapp/ui/command';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { mergeProps } from 'bits-ui';
 	import { toast } from 'svelte-sonner';
 
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Command from '#lib/components/ui/command/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { AddIcon, CheckIcon, LockIcon } from '#lib/icons/index.js';
 	import type { ProjectTag, ProjectTagOption } from '#lib/types/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

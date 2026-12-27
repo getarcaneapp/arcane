@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import type { SystemBackupRun } from '#lib/types/api.js';
 	import { backupStatusLabel, backupStatusVariant } from '#lib/utils/backups.js';
 

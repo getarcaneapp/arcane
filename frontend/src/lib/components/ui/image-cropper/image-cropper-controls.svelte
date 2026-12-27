@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@getarcaneapp/ui/utils';
 
 	import type { ImageCropperControlsProps } from './types';
 

@@ -1,11 +1,11 @@
 <script lang="ts">
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import PermissionPicker from '#lib/components/role-editor/permission-picker.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ApiKey, ApiKeyBody, ApiKeyPermissionGrant, PermissionsManifest } from '#lib/types/api.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';

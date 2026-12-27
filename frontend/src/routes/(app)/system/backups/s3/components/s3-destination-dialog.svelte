@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
@@ -6,7 +7,6 @@
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
 	import type { S3Destination, S3DestinationBody } from '#lib/types/api.js';

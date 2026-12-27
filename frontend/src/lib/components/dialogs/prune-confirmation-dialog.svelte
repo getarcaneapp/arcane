@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import * as Select from '@getarcaneapp/ui/select';
+
 	import PruneConfirmationDialogContent from '#lib/components/dialogs/prune-confirmation-dialog-content.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PruneAllRequest, Settings } from '#lib/types/api.js';
 

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { mergedSettingsQuery } from '#lib/query/settings.js';
 	import type { GitOpsSync, GitOpsSyncBody } from '#lib/types/api.js';

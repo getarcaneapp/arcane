@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+
 	import FileTreeRow from '#lib/components/file-tree-row.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { FolderOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
