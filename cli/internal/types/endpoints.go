@@ -116,6 +116,34 @@ func ContainerAutoUpdate(envID, containerID string) string {
 	return pathf("/api/agents/%s/containers/%s/autoupdate", envID, containerID)
 }
 
+func ContainerProcesses(envID, containerID string) string {
+	return pathf("/api/agents/%s/containers/%s/processes", envID, containerID)
+}
+
+func ContainerMetrics(envID, containerID string) string {
+	return pathf("/api/agents/%s/containers/%s/metrics", envID, containerID)
+}
+
+func ContainerLogsDownload(envID, containerID string) string {
+	return pathf("/api/agents/%s/containers/%s/logs/download", envID, containerID)
+}
+
+func ContainerLogsStream(envID, containerID string) string {
+	return pathf("/api/agents/%s/ws/containers/%s/logs", envID, containerID)
+}
+
+func ContainerExecStream(envID, containerID string) string {
+	return pathf("/api/agents/%s/ws/containers/%s/terminal", envID, containerID)
+}
+
+func ContainerAttachStream(envID, containerID string) string {
+	return pathf("/api/agents/%s/ws/containers/%s/attach", envID, containerID)
+}
+
+func ContainersStatsStream(envID string) string {
+	return pathf("/api/agents/%s/ws/containers/stats", envID)
+}
+
 func ContainersCounts(envID string) string {
 	return pathf("/api/agents/%s/containers/counts", envID)
 }
@@ -304,6 +332,14 @@ func ProjectRuntime(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/runtime", envID, projectID)
 }
 
+func ProjectMetrics(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/metrics", envID, projectID)
+}
+
+func ProjectLogsStream(envID, projectID string) string {
+	return pathf("/api/agents/%s/ws/projects/%s/logs", envID, projectID)
+}
+
 func ProjectBuild(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/build", envID, projectID)
 }
@@ -346,6 +382,22 @@ func SystemDockerInfo(envID string) string {
 	return pathf("/api/agents/%s/system/docker/info", envID)
 }
 
+func SystemDiskUsage(envID string) string {
+	return pathf("/api/agents/%s/system/df", envID)
+}
+
+func SystemTemperatures(envID string) string {
+	return pathf("/api/agents/%s/system/temperatures", envID)
+}
+
+func SystemMetrics(envID string) string {
+	return pathf("/api/agents/%s/metrics/host", envID)
+}
+
+func SystemStatsStream(envID string) string {
+	return pathf("/api/agents/%s/ws/system/stats", envID)
+}
+
 func SystemContainersAction(envID, action string) string {
 	return pathf("/api/agents/%s/system/containers", envID) + "?" + url.Values{"action": {action}}.Encode()
 }
@@ -356,6 +408,10 @@ func SystemUpgrade(envID string) string { return pathf("/api/agents/%s/system/up
 
 func SystemUpgradeCheck(envID string) string {
 	return pathf("/api/agents/%s/system/upgrade/check", envID)
+}
+
+func SystemUpgradeProgress(envID string) string {
+	return pathf("/api/agents/%s/system/upgrade/progress", envID)
 }
 
 func SystemUpgradeJobs(envID string) string {

@@ -102,6 +102,12 @@ func Command() *cobra.Command {
 		newCommitCmd(),
 		newEditCmd(),
 		newAutoUpdateCmd(),
+		newLogsCmd(),
+		newExecCmd(),
+		newAttachCmd(),
+		newStatsCmd(),
+		newTopCmd(),
+		newMetricsCmd(),
 	)
 	return command
 }

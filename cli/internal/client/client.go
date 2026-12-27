@@ -19,6 +19,7 @@ import (
 	"time"
 
 	charmLog "charm.land/log/v2"
+	"github.com/coder/websocket"
 
 	kit "kit.getarcane.app"
 
@@ -54,6 +55,7 @@ const (
 	defaultTimeout = 10 * time.Minute
 	defaultEnvID   = "0"
 	maxErrorBody   = 4096
+	streamLimit    = 16 << 20
 )
 
 var retryableStatusCodes = map[int]struct{}{
@@ -270,6 +272,43 @@ func (c *Client) RequestRaw(ctx context.Context, method, path string, body io.Re
 	charmLog.Default().Debug("Raw response received", "method", method, "url", fullURL, "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
 
 	return resp, nil
+}
+
+func (c *Client) DialWebSocket(ctx context.Context, path string, query url.Values) (*websocket.Conn, error) {
+	loading := output.StartLoading(ctx)
+	defer loading.Stop()
+	fullURL, err := c.resolveURL(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(query) > 0 {
+		fullURL += "?" + query.Encode()
+	}
+
+	for refreshed := false; ; refreshed = true {
+		handshake := &http.Request{Header: http.Header{}}
+		c.applyAuth(handshake)
+		charmLog.Default().Debug("Opening stream", "url", fullURL, "env_id", c.envID)
+		conn, resp, dialErr := websocket.Dial(ctx, fullURL, &websocket.DialOptions{
+			HTTPClient: c.httpClient,
+			HTTPHeader: handshake.Header,
+		})
+		if dialErr == nil {
+			conn.SetReadLimit(streamLimit)
+			return conn, nil
+		}
+		if resp == nil {
+			return nil, fmt.Errorf("failed to open stream: %w", dialErr)
+		}
+		if resp.StatusCode == http.StatusUnauthorized && !refreshed && c.jwtToken != "" && c.refreshToken != "" {
+			if refreshErr := c.refreshAccessToken(ctx); refreshErr != nil {
+				return nil, refreshErr
+			}
+			continue
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return nil, &StatusError{StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(body))}
+	}
 }
 
 func (c *Client) resolveURL(path string) (string, error) {

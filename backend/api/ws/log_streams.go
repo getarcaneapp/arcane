@@ -137,7 +137,7 @@ func broadcastLogStreamError(ctx context.Context, label, resourceID, format stri
 	errorPrefix := "Failed to stream " + label + " logs: "
 
 	if format == "json" {
-		msg := ws.LogMessage{
+		msg := types.LogMessage{
 			Seq:       ls.seq.Add(1),
 			Level:     "error",
 			Message:   errorPrefix + err.Error(),
@@ -185,9 +185,9 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 			"project",
 			params,
 			streamLogs,
-			func(line string) ws.LogMessage {
+			func(line string) types.LogMessage {
 				level, service, message, timestamp := ws.NormalizeProjectLine(line)
-				return ws.LogMessage{
+				return types.LogMessage{
 					Level:     level,
 					Message:   message,
 					Service:   service,
@@ -204,9 +204,9 @@ func (h *WebSocketHandler) ProjectLogs(c *echo.Context) error {
 	return nil
 }
 
-func normalizeContainerLogMessage(line string) ws.LogMessage {
+func normalizeContainerLogMessage(line string) types.LogMessage {
 	level, message, timestamp := ws.NormalizeContainerLine(line)
-	return ws.LogMessage{
+	return types.LogMessage{
 		Level:     level,
 		Message:   message,
 		Timestamp: timestamp,
@@ -217,7 +217,7 @@ func (h *WebSocketHandler) startLogHub(
 	key, resourceID, label string,
 	params logStreamParams,
 	stream func(context.Context, string, chan<- string, types.LogStreamOptions) error,
-	normalizeJSON func(string) ws.LogMessage,
+	normalizeJSON func(string) types.LogMessage,
 	normalizeText func(string) string,
 	onEmptyHook func(*wsLogStream),
 ) *wsLogStream {
@@ -290,13 +290,13 @@ func startLogForwarders(
 	ls *wsLogStream,
 	lines <-chan string,
 	params logStreamParams,
-	normalizeJSON func(string) ws.LogMessage,
+	normalizeJSON func(string) types.LogMessage,
 	normalizeText func(string) string,
 ) {
 	if params.format == "json" {
-		messages := mapLogLines(ctx, lines, func(line string) ws.LogMessage {
+		messages := mapLogLines(ctx, lines, func(line string) types.LogMessage {
 			message := normalizeJSON(line)
-			return ws.LogMessage{
+			return types.LogMessage{
 				Seq:         ls.seq.Add(1),
 				Level:       message.Level,
 				Message:     message.Message,
