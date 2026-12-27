@@ -5392,8 +5392,6 @@
   "upload_zip": "Upload ZIP",
   "install_on_all_agents_description": "Installs on the manager and all enabled agents. Offline agents sync when they reconnect.",
   "upload_zip_description": "Upload a ZIP up to 32 MiB with plugin.yaml at its root. Review the permissions before installing.",
-  "review_install": "Review install",
-  "install_everywhere": "Install everywhere",
   "sync_to_all_agents": "Sync to all agents",
   "installed": "Installed",
   "api_permissions_description": "These permissions only cover Arcane API calls.",
@@ -5432,7 +5430,6 @@
   "activity_started": "Activity started",
   "plugins_preview": "Plugins (Preview)",
   "uninstall": "Uninstall",
-  "uninstall_everywhere": "Uninstall everywhere",
   "uninstall_plugin": "Uninstall {name}?",
   "uninstall_plugin_local": "This stops the plugin on {environment} and deletes its directory, settings and stored data. This cannot be undone.",
   "uninstall_plugin_everywhere": "This stops the plugin and deletes its directory, settings and stored data on the manager and all enabled agents. Offline agents will remove matching copies when they reconnect.",
@@ -5442,8 +5439,6 @@
   "clear_stored_password": "Clear stored password",
   "customize_sidebar": "Customize sidebar",
   "show_name": "Show {name}",
-  "review_update": "Review update",
-  "update_everywhere": "Update everywhere",
   "installed_on": "Installed on",
   "plugin_run_not_permitted": "You do not have permission to run this plugin.",
   "http_routes": "HTTP routes",
@@ -5511,5 +5506,6 @@
   "swarm_cluster_locked_title": "This swarm is locked",
   "swarm_cluster_locked_description": "Enter the unlock key so this manager can rejoin its swarm.",
   "swarm_cluster_locked_leave_description": "Without the key, this node can only leave by force.",
-  "swarm_cluster_current_unlock_key": "Current unlock key"
+  "swarm_cluster_current_unlock_key": "Current unlock key",
+  "install": "Install"
 }
