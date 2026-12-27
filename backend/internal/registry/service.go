@@ -666,6 +666,18 @@ func (s *ContainerRegistryService) AllowPlainHTTPForImage(ctx context.Context, i
 	return arcaneregistry.AllowPlainHTTP(ctx, true)
 }
 
+func (s *ContainerRegistryService) IsInsecureHost(ctx context.Context, host string) bool {
+	entries, err := s.loadEnabledRegistryEntries(ctx)
+	if err != nil {
+		return false
+	}
+	entries = slices.DeleteFunc(slices.Clone(entries), func(entry cachedEnabledRegistry) bool {
+		entryHost, _ := arcaneregistry.SplitRegistryURL(entry.registry.URL)
+		return entryHost != host
+	})
+	return len(entries) > 0 && !slices.ContainsFunc(entries, func(entry cachedEnabledRegistry) bool { return !entry.registry.Insecure })
+}
+
 func (s *ContainerRegistryService) GetAllRegistryAuthConfigs(ctx context.Context) (map[string]mobyRegistry.AuthConfig, error) {
 	entries, err := s.loadEnabledRegistryEntries(ctx)
 	if err != nil {
@@ -1417,8 +1429,8 @@ func registryOperationWithCredentials[T any](
 			Token:         strings.TrimSpace(cred.Token),
 			ServerAddress: normalizeRegistryServerAddress(cred.URL),
 			Insecure: slices.ContainsFunc(entries, func(entry cachedEnabledRegistry) bool {
-				entryHost, _ := arcaneregistry.SplitRegistryURL(entry.registry.URL)
-				return entry.registry.Insecure && entryHost == host
+				entryHost, entryNamespace := arcaneregistry.SplitRegistryURL(entry.registry.URL)
+				return entry.registry.Insecure && entryHost == host && entryNamespace == namespace
 			}),
 		}
 		allCandidates = append(allCandidates, registryCredentialCandidate{

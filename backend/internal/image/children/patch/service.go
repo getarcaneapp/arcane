@@ -442,7 +442,7 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts p
 		if opts.clean {
 			return s.tag(ctx, record.OriginalImageID, output)
 		}
-		return copacetic.Patch(s.registryService.AllowPlainHTTPForImage(ctx, copaImageRef), &copacetic.Options{
+		return copacetic.Patch(s.allowPlainHTTP(ctx, copaImageRef), &copacetic.Options{
 			Image:       copaImageRef,
 			Report:      reportPath,
 			PatchedTag:  output[strings.LastIndex(output, ":")+1:],
@@ -530,6 +530,15 @@ func (s *Service) verifyPatchedImage(ctx context.Context, record *ImagePatchReco
 	}
 }
 
+func (s *Service) allowPlainHTTP(ctx context.Context, imageRef string) context.Context {
+	ref, err := name.ParseReference(imageRef)
+	if err != nil {
+		return registry.AllowPlainHTTP(ctx, false)
+	}
+	auth, err := authn.DefaultKeychain.Resolve(ref.Context())
+	return registry.AllowPlainHTTP(ctx, (err == nil && auth == authn.Anonymous) || s.registryService.IsInsecureHost(ctx, ref.Context().RegistryStr()))
+}
+
 // platformPinnedRef resolves a tag reference to the manifest digest of
 // the given platform when the registry serves a multi-platform index. This
 // makes copa patch a single platform (keeping the plain patched tag) instead
@@ -571,7 +580,7 @@ func (s *Service) platformPinnedRef(ctx context.Context, imageRef string, target
 		}
 	}
 	if desc == nil {
-		desc, err = remote.Get(ref, remote.WithContext(s.registryService.AllowPlainHTTPForImage(ctx, imageRef)), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
+		desc, err = remote.Get(ref, remote.WithContext(s.allowPlainHTTP(ctx, imageRef)), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
 		if err != nil {
 			return ""
 		}
