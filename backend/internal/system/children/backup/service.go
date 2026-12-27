@@ -545,6 +545,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 	// S3-only runs write straight to S3 so no local repository is created.
 	repository, err := func() (backupInternal.Repository, error) {
 		if !checkpoint.LocalEnabled {
+			if reachErr := backupInternal.CheckRemoteReachable(ctx, s.s3Destinations, run.S3DestinationID); reachErr != nil {
+				return backupInternal.Repository{}, reachErr
+			}
 			return s.remoteRepository(ctx, run.S3DestinationID)
 		}
 		return s.localRepository(ctx, dockerClient, false)
@@ -610,6 +613,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 	remote, err := s.remoteRepository(ctx, run.S3DestinationID)
 	if err != nil {
 		return run, err
+	}
+	if reachErr := backupInternal.CheckRemoteReachable(ctx, s.s3Destinations, run.S3DestinationID); reachErr != nil {
+		return run, fmt.Errorf("failed to create S3 system recovery snapshot: %w", reachErr)
 	}
 	if progressErr := progress("remote", types.RunStatusRunning, ""); progressErr != nil {
 		return run, progressErr
@@ -1136,6 +1142,9 @@ func (s *Service) UploadBackup(ctx context.Context, id string, request types.Upl
 	remoteRepository, err := s.remoteRepository(ctx, request.S3DestinationID)
 	if err != nil {
 		return nil, err
+	}
+	if reachErr := backupInternal.CheckRemoteReachable(ctx, s.s3Destinations, request.S3DestinationID); reachErr != nil {
+		return nil, reachErr
 	}
 	snapshot, err := s.engine.Replicate(ctx, dockerClient, localRepository, run.LocalSnapshotID, remoteRepository, key, "arcane-system-recovery")
 	if err != nil {

@@ -174,6 +174,24 @@ func DownloadUploadSession(ctx context.Context, c *client.Client, session types.
 	return copyUploadSession(ctx, file, resp.Body, session, opts.ShowProgress)
 }
 
+func StreamUploadSession(ctx context.Context, c *client.Client, session types.UploadSession) (err error) {
+	defer func() {
+		if err != nil {
+			AbortUploadSession(ctx, c, session.Kind, session.ID)
+		}
+	}()
+	resp, err := c.Request(ctx, http.MethodGet, clitypes.UploadSessionDownload(c.EnvID(), session.Kind, session.ID), nil)
+	if err != nil {
+		return fmt.Errorf("failed to download file: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if statusErr := EnsureSuccessStatus(resp); statusErr != nil {
+		return fmt.Errorf("failed to download file: %w", statusErr)
+	}
+	_, err = copyUploadSession(ctx, output.Stdout(), resp.Body, session, false)
+	return err
+}
+
 func copyUploadSession(ctx context.Context, file io.Writer, body io.Reader, session types.UploadSession, showProgress bool) (int64, error) {
 	written, err := output.Copy(ctx, file, body, output.TransferOptions{
 		Total:        session.Size,

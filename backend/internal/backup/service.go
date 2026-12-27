@@ -303,6 +303,8 @@ const (
 	EnvironmentSystemRoot          = "arcane-environment-recovery"
 	rusticRepositoryMissingMessage = "No repository config file found"
 	rusticWrongPasswordMessage     = "No suitable key found"
+	rusticPathMissingMessage       = "not found in tree"
+	rusticNotFolderMessage         = "` is not a directory."
 	DeletionBatchSize              = 500
 	dataDirectory                  = "data"
 
@@ -486,6 +488,14 @@ func (e *Engine) RestoreSnapshot(ctx context.Context, dockerClient *mobyClient.C
 	command := RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options)
 	mounts := append([]mobyMount.Mount{target}, options.ExtraMounts...)
 	_, err := e.run(ctx, dockerClient, repository, password, command, mounts...)
+	return snapshotPathError(err, options.SourcePath)
+}
+
+func snapshotPathError(err error, filePath string) error {
+	exitErr, exited := errors.AsType[*rustic.ExitError](err)
+	if exited && (strings.Contains(exitErr.Message, rusticPathMissingMessage) || strings.Contains(exitErr.Message, rusticNotFolderMessage)) {
+		return common.Classify(common.ErrNotFound, fmt.Errorf("%s does not exist in this backup", filePath))
+	}
 	return err
 }
 
@@ -527,7 +537,7 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 	group.Go(func() error {
 		var runErr error
 		if output, runErr = e.runContainer(ctx, dockerClient, repository, password, command); runErr != nil {
-			return fmt.Errorf("failed to list Rustic snapshot: %w", runErr)
+			return fmt.Errorf("failed to list Rustic snapshot: %w", snapshotPathError(runErr, cleanedPath))
 		}
 		return nil
 	})
@@ -538,7 +548,7 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 		group.Go(func() error {
 			var runErr error
 			if longOutput, runErr = e.runContainer(ctx, dockerClient, repository, password, longCommand); runErr != nil {
-				return fmt.Errorf("failed to list Rustic snapshot metadata: %w", runErr)
+				return fmt.Errorf("failed to list Rustic snapshot metadata: %w", snapshotPathError(runErr, cleanedPath))
 			}
 			return nil
 		})
@@ -1241,6 +1251,14 @@ func RemoteSnapshotChecker(ctx context.Context, destinations *s3Internal.S3Desti
 	}
 }
 
+func CheckRemoteReachable(ctx context.Context, destinations *s3Internal.S3DestinationService, destinationID string) error {
+	configuration, err := destinations.Configuration(ctx, destinationID)
+	if err != nil {
+		return err
+	}
+	return s3.CheckReachable(ctx, configuration)
+}
+
 func CheckRemoteRepository(ctx context.Context, destinations *s3Internal.S3DestinationService, destinationID, root string) (types.BackupRepositoryObservation, error) {
 	configuration, err := destinations.Configuration(ctx, destinationID)
 	if err != nil {
@@ -1888,6 +1906,9 @@ func (r *VolumeRepository) WriteRunSnapshots(ctx context.Context, dockerClient *
 	remote, err := r.Remote(ctx, *run.Snapshots.S3DestinationID, "")
 	if err != nil {
 		return err
+	}
+	if reachErr := CheckRemoteReachable(ctx, r.deps.S3Destinations, *run.Snapshots.S3DestinationID); reachErr != nil {
+		return reachErr
 	}
 	if !run.Local {
 		return r.writeRunSnapshot(ctx, dockerClient, run, write, remote)

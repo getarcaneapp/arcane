@@ -458,30 +458,6 @@ func checkOutputTarget(cmd *cobra.Command, outputFile string) error {
 	return nil
 }
 
-func streamExport(cmd *cobra.Command, c *client.Client, session types.UploadSession) (err error) {
-	defer func() {
-		if err != nil {
-			cmdutil.AbortUploadSession(cmd.Context(), c, session.Kind, session.ID)
-		}
-	}()
-	resp, err := c.Request(cmd.Context(), http.MethodGet, clitypes.UploadSessionDownload(c.EnvID(), session.Kind, session.ID), nil)
-	if err != nil {
-		return fmt.Errorf("failed to download project archive: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if statusErr := cmdutil.EnsureSuccessStatus(resp); statusErr != nil {
-		return fmt.Errorf("failed to download project archive: %w", statusErr)
-	}
-	written, err := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{})
-	if err != nil {
-		return fmt.Errorf("failed to download project archive: %w", err)
-	}
-	if written != session.Size {
-		return fmt.Errorf("failed to download project archive: got %d of %d bytes", written, session.Size)
-	}
-	return nil
-}
-
 func newExportCmd() *cobra.Command {
 	var opts struct {
 		volumes    []string
@@ -542,7 +518,7 @@ func newExportCmd() *cobra.Command {
 			}
 
 			if len(args) == 2 && args[1] == "-" {
-				return streamExport(cmd, c, exported.Data)
+				return cmdutil.StreamUploadSession(cmd.Context(), c, exported.Data)
 			}
 
 			outputFile := filepath.Base(exported.Data.Filename)

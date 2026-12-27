@@ -6,7 +6,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -64,25 +63,27 @@ func RegisterUploads(api huma.API, service *UploadService) {
 		BodyReadTimeout: 10 * time.Minute,
 	}, h.UploadChunk)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
+	huma.Register(api, huma.Operation{
 		OperationID: "read-upload-chunk",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/uploads/{kind}/{uploadId}/chunks/{index}",
 		Summary:     "Read a chunk",
-		Description: "Download the bytes of one received chunk of a project-archive upload session",
+		Description: "Download the bytes of one received chunk of a project-archive or volume-backup upload session",
 		Tags:        []string{"Uploads"},
 		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermProjectsExport, h.ReadChunk)
+		Metadata:    map[string]any{authz.MetaPermissionConditions: authz.UploadDownloadConditions},
+	}, h.ReadChunk)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
+	huma.Register(api, huma.Operation{
 		OperationID: "download-upload-session",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/uploads/{kind}/{uploadId}/download",
 		Summary:     "Download an upload session",
-		Description: "Stream the file of a complete project-archive upload session; the session is deleted once the whole file was sent",
+		Description: "Stream the file of a complete project-archive or volume-backup upload session; the session is deleted once the whole file was sent",
 		Tags:        []string{"Uploads"},
 		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermProjectsExport, h.DownloadSession)
+		Metadata:    map[string]any{authz.MetaPermissionConditions: authz.UploadDownloadConditions},
+	}, h.DownloadSession)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "get-upload-session",

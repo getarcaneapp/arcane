@@ -923,7 +923,8 @@ func (s *Service) Get(ctx context.Context, projectID, backupID string) (types.Pr
 	if entry.ProjectID != projectID {
 		return types.ProjectBackup{}, common.Classify(common.ErrNotFound, errors.New("project backup not found"))
 	}
-	return entry.DTO(DTOOptions{}), nil
+	name, available := s.deps.Repository.DescribeRemote(ctx)(entry.S3DestinationID, entry.RemoteInstanceID, entry.RemoteSnapshotID)
+	return entry.DTO(DTOOptions{S3DestinationName: name, RemoteAvailable: available}), nil
 }
 
 func (s *Service) Delete(ctx context.Context, projectID, backupID string) error {
