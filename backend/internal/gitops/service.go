@@ -1168,9 +1168,11 @@ func (s *GitOpsSyncService) reconcileBidirectional(
 			Actor:       req.Actor,
 			Result:      &types.GitOpsSyncResult{SyncedAt: result.SyncedAt},
 			Expected:    plan.Expected,
+			Env:         plan.Env,
 			Commit:      commit,
 			Files:       plan.Files,
 			Removed:     plan.Removed,
+			EnvChanged:  plan.EnvChanged,
 			DeferDeploy: true,
 		})
 		if pullErr != nil {
