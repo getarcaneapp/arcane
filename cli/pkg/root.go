@@ -126,7 +126,7 @@ func NewRootCommand() *cobra.Command {
 	cmdutil.EnumVarP(root, flags, &opts.logLevel, "log-level", "", "info", "Log level", "debug", "info", "warn", "error", "fatal")
 	flags.StringVarP(&opts.configPath, "config", "c", "", "Path to config file (default ~/.config/arcanecli.yml)")
 	cmdutil.EnumVarP(root, flags, &opts.outputMode, "output", "", "text", "Output mode", "text", "json")
-	flags.StringVar(&opts.envOverride, "agent", "", "Limit this invocation to one agent ID (default: all agents)")
+	flags.StringVar(&opts.envOverride, "agent", "", "Limit this invocation to one agent, by name or ID (default: all agents)")
 	flags.BoolVarP(&opts.assumeYes, "yes", "y", false, "Answer yes to every prompt")
 	flags.BoolVar(&opts.noColor, "no-color", false, "Disable colored output")
 	flags.DurationVar(&opts.requestTimeout, "request-timeout", 0, "Timeout for each HTTP request (e.g. 30s, 2m)")

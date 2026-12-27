@@ -15,7 +15,7 @@ import (
 
 func ReadSecret(cmd *cobra.Command, path, label, flagName string) (string, error) {
 	var value string
-	if path == "" {
+	if path == "" || path == "-" && output.IsTerminal(cmd.InOrStdin()) {
 		typed, err := output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), label, flagName)
 		if err != nil {
 			return "", fmt.Errorf("failed to read the %s: %w", strings.ToLower(label), err)

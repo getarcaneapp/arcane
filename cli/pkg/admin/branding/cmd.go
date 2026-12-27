@@ -128,7 +128,7 @@ func newGetCmd() *cobra.Command {
 				OutputFile:     cmd.Flags().Arg(1),
 				DefaultName:    "arcane-" + args[0],
 				FailureMessage: fmt.Sprintf("failed to download the %s image", args[0]),
-				Label:          "Image",
+				AbsolutePath:   true,
 			})
 		},
 	}

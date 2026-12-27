@@ -5,13 +5,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"mime"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -115,11 +114,9 @@ volume keep running, so stop them first if they write to it. Use - as the output
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			toStdout := len(args) == 2 && args[1] == "-"
-			if toStdout {
-				if err := checkStdoutTarget(cmd); err != nil {
-					return err
-				}
+			outputFile := strings.Join(args[1:], "")
+			if err := cmdutil.CheckOutputFile(cmd, outputFile, ""); err != nil {
+				return err
 			}
 			c, volume, err := resolveVolume(cmd, args[0])
 			if err != nil {
@@ -127,13 +124,9 @@ volume keep running, so stop them first if they write to it. Use - as the output
 			}
 			c.SetTimeout(30 * time.Minute)
 
-			outputFile := volume.Name + ".tar.gz"
-			if len(args) == 2 {
-				outputFile = args[1]
-			}
-			info, statErr := os.Stat(outputFile)
-			if !toStdout && statErr == nil && info.IsDir() {
-				return fmt.Errorf("output path %s is a directory", outputFile)
+			defaultName := volume.Name + ".tar.gz"
+			if existsErr := cmdutil.CheckOutputFile(cmd, outputFile, defaultName); existsErr != nil {
+				return existsErr
 			}
 			exported, err := c.PostJSON[types.UploadSession](cmd.Context(), clitypes.VolumeExport(c.EnvID(), volume.Name), nil)
 			if err != nil {
@@ -143,26 +136,15 @@ volume keep running, so stop them first if they write to it. Use - as the output
 				cmdutil.AbortUploadSession(cmd.Context(), c, exported.Data.Kind, exported.Data.ID)
 				return errors.New("this version of Arcane cannot download volume exports; update the agent or server that owns the volume")
 			}
-			if toStdout {
-				return cmdutil.StreamUploadSession(cmd.Context(), c, exported.Data)
-			}
-			special := statErr == nil && !info.Mode().IsRegular()
-			written, err := cmdutil.DownloadUploadSession(cmd.Context(), c, exported.Data, cmdutil.DownloadOptions{
-				OutputPath:   outputFile,
-				Special:      special,
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
+			saved, err := cmdutil.SaveUploadSession(cmd, c, exported.Data, cmdutil.SaveSpec{
+				OutputFile:     outputFile,
+				DefaultName:    defaultName,
+				FailureMessage: "failed to download volume",
 			})
-			if err != nil || special {
+			if err != nil {
 				return err
 			}
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{outputFile, written})
-			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-			return nil
+			return cmdutil.PrintSaved(cmd, saved)
 		},
 	}
 }
@@ -626,79 +608,24 @@ func newBackupsDownloadCmd() *cobra.Command {
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 2 && args[1] == "-" {
-				if err := checkStdoutTarget(cmd); err != nil {
-					return err
-				}
+			outputFile := strings.Join(args[1:], "")
+			if err := cmdutil.CheckOutputFile(cmd, outputFile, ""); err != nil {
+				return err
 			}
 			c, backup, err := resolveBackup(cmd, args[0])
 			if err != nil {
 				return err
 			}
 
-			// Downloading large backups can take a long time
-			c.SetTimeout(30 * time.Minute)
-
-			resp, err := c.Request(cmd.Context(), http.MethodGet, clitypes.VolumeBackupDownload(c.EnvID(), backup.ID), nil)
-			if err != nil {
-				return fmt.Errorf("failed to download backup: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if ensureSuccessStatusErr := cmdutil.EnsureSuccessStatus(resp); ensureSuccessStatusErr != nil {
-				return fmt.Errorf("failed to download backup: %w", ensureSuccessStatusErr)
-			}
-
-			outputFile := ""
-			if len(args) == 2 {
-				outputFile = args[1]
-			}
-			if outputFile == "-" {
-				if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
-					return fmt.Errorf("failed to download backup: %w", copyErr)
-				}
-				return nil
-			}
-			if outputFile == "" {
-				outputFile = backup.ID + ".tar.gz"
-				if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil {
-					outputFile = cmp.Or(params["filename"], outputFile)
-				}
-			}
-
-			outputPath, openErr := filepath.Abs(outputFile)
-			if openErr != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
-			}
-			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-				Mode:     0o600,
-				Write:    true,
-				Create:   true,
-				Truncate: true,
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
+				Path:           clitypes.VolumeBackupDownload(c.EnvID(), backup.ID),
+				OutputFile:     outputFile,
+				DefaultName:    backup.ID + ".tar.gz",
+				FailureMessage: "failed to download backup",
+				Label:          "Downloading backup",
+				Timeout:        30 * time.Minute,
+				ServerName:     true,
 			})
-			if openErr != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
-			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-				Total:        resp.ContentLength,
-				Label:        "Downloading backup",
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-			})
-			if copyErr != nil {
-				_ = file.Close()
-				return fmt.Errorf("failed to write file %s: %w", outputFile, copyErr)
-			}
-			if closeErr := file.Close(); closeErr != nil {
-				return fmt.Errorf("failed to write file %s: %w", outputFile, closeErr)
-			}
-
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{outputFile, written})
-			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-			return nil
 		},
 	}
 	return cmd
@@ -721,10 +648,10 @@ func newBackupsFilesCmd() *cobra.Command {
 				Path:           clitypes.VolumeBackupFiles(c.EnvID(), backup.ID),
 				FailureMessage: "failed to list backup files",
 				Render: func(data []string) error {
-					for _, file := range data {
-						_, _ = fmt.Fprintln(output.Stdout(), file)
+					if len(data) == 0 {
+						return nil
 					}
-					return nil
+					return output.PrintText(strings.Join(data, "\n") + "\n")
 				},
 			})
 		},
@@ -855,16 +782,6 @@ S3 destinations are also searched for the backups of other Arcane instances. Not
 	cmd.MarkFlagsMutuallyExclusive("s3-destination", "local")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
-}
-
-func checkStdoutTarget(cmd *cobra.Command) error {
-	if cmdutil.JSONOutputEnabled(cmd) {
-		return errors.New("- writes the file itself to stdout; pass a file name with --json, or drop --json")
-	}
-	if output.IsTerminal(output.Stdout()) {
-		return errors.New("the file would be printed to the terminal; redirect the output or pass a file name")
-	}
-	return nil
 }
 
 func resolveBackup(cmd *cobra.Command, identifier string) (*client.Client, *types.SystemVolumeBackupHistoryEntry, error) {

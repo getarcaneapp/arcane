@@ -136,6 +136,9 @@ func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cobra.Command, chann
 	if channel != cliUpdateChannelNext && channel != cliUpdateChannelStable {
 		return fmt.Errorf("invalid update channel %q (expected stable or next)", channel)
 	}
+	if opts.dryRun {
+		return opts.runCLIUpdate(cmd, channel)
+	}
 	cfg, err := config.Load(cmd.Context())
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -182,7 +185,7 @@ func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel st
 	}
 
 	if opts.dryRun {
-		output.Info("Update available. Run `arcane-cli self-update` to install it")
+		output.Info("Update available. Run `arcane-cli self-update%s` to install it", kit.Ternary(overrideChannel != "", " channel "+overrideChannel, ""))
 		return nil
 	}
 

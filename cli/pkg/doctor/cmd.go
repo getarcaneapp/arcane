@@ -75,6 +75,10 @@ func Command() *cobra.Command {
 				},
 			}
 
+			if fileErr := config.RequireFile(); fileErr != nil {
+				checks[0] = checkResult{Name: "config_path", Status: "fail", Details: fileErr.Error()}
+			}
+
 			switch {
 			case !serverConfigured:
 				checks = append(checks, checkResult{Name: "api_connection", Status: "skip", Details: "server_url missing"})
@@ -92,6 +96,9 @@ func Command() *cobra.Command {
 				checks = append(checks, checkResult{Name: "api_connection", Status: "ok", Details: "connected"})
 				if _, authErr := c.DoRaw(cmd.Context(), http.MethodGet, clitypes.AuthMe(), nil); authErr != nil {
 					checks[len(checks)-2] = checkResult{Name: "auth", Status: "fail", Details: "the server did not accept your credentials: " + authErr.Error()}
+				}
+				if resolveErr := app.ResolveOverride(cmd.Context()); resolveErr != nil {
+					checks[2] = checkResult{Name: "agent", Status: "fail", Details: resolveErr.Error()}
 				}
 				checks = append(checks, serverChecks(cmd.Context(), c)...)
 			}

@@ -476,7 +476,7 @@ func newStackSourceCmd() *cobra.Command {
 					if index < 0 {
 						return fmt.Errorf("stack %s has no saved file %s; it has %s", stack.Name, opts.path, strings.Join(names, ", "))
 					}
-					if _, writeErr := output.Stdout().Write(savedContents(source)[index]); writeErr != nil {
+					if writeErr := output.PrintText(string(savedContents(source)[index])); writeErr != nil {
 						return writeErr
 					}
 					if len(names) > 1 && !cmd.Flags().Changed("path") {
@@ -585,8 +585,7 @@ func newStackRenderCmd() *cobra.Command {
 					for _, warning := range rendered.Warnings {
 						output.Warning("%s", warning)
 					}
-					_, writeErr := fmt.Fprintln(output.Stdout(), strings.TrimSuffix(rendered.RenderedCompose, "\n"))
-					return writeErr
+					return output.PrintText(strings.TrimSuffix(rendered.RenderedCompose, "\n") + "\n")
 				},
 			})
 		},

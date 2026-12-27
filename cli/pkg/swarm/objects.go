@@ -261,8 +261,7 @@ func newConfigGetCmd() *cobra.Command {
 				FailureMessage: "failed to read config " + item.Spec.Name,
 				Render: func(config types.SwarmConfig) error {
 					if content {
-						_, writeErr := output.Stdout().Write(config.Spec.Data)
-						return writeErr
+						return output.PrintText(string(config.Spec.Data))
 					}
 					printObject("Config Details", configKind.describe(config))
 					if !utf8.Valid(config.Spec.Data) {
@@ -270,8 +269,7 @@ func newConfigGetCmd() *cobra.Command {
 						return nil
 					}
 					output.Header("Content")
-					_, writeErr := fmt.Fprintln(output.Stdout(), strings.TrimSuffix(string(config.Spec.Data), "\n"))
-					return writeErr
+					return output.PrintText(strings.TrimSuffix(string(config.Spec.Data), "\n") + "\n")
 				},
 			})
 		},

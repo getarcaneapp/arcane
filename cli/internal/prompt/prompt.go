@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -40,8 +41,10 @@ func Select(label string, options []string) (int, error) {
 
 	defer output.SuspendProgress()()
 	items := make([]list.Item, len(options))
+	titles := make([]string, len(options))
 	for i, option := range options {
-		items[i] = selectItem{index: i, title: option}
+		titles[i] = strings.Join(strings.Fields(output.StripControl(option)), " ")
+		items[i] = selectItem{index: i, title: titles[i]}
 	}
 
 	delegate := list.NewDefaultDelegate()
@@ -66,7 +69,7 @@ func Select(label string, options []string) (int, error) {
 		return -1, errors.New("selection out of range")
 	}
 
-	_, _ = fmt.Fprintf(output.Stderr(), "Selected %s: %s\n", cmp.Or(label, "option"), options[result.choice])
+	_, _ = fmt.Fprintf(output.Stderr(), "Selected %s: %s\n", cmp.Or(label, "option"), titles[result.choice])
 	return result.choice, nil
 }
 

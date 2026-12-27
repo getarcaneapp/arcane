@@ -180,7 +180,9 @@ func newGetCmd() *cobra.Command {
 					if len(data.Messages) > 0 {
 						output.Header("Messages")
 						for _, msg := range data.Messages {
-							_, _ = fmt.Fprintf(output.Stdout(), "  %s [%s] %s\n", output.Time(msg.CreatedAt), msg.Level, msg.Message)
+							if printErr := output.PrintText(fmt.Sprintf("  %s [%s] %s\n", output.Time(msg.CreatedAt), msg.Level, msg.Message)); printErr != nil {
+								return printErr
+							}
 						}
 					}
 					return nil

@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
-	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/cli/v3/internal/client"
@@ -59,7 +57,13 @@ func newLogsCmd() *cobra.Command {
 				return err
 			}
 			if opts.download != "" {
-				return downloadLogs(cmd, c, resolved.ID, opts.download)
+				return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
+					Path:           clitypes.ContainerLogsDownload(c.EnvID(), resolved.ID),
+					OutputFile:     opts.download,
+					FailureMessage: "failed to download container logs",
+					Label:          "Downloading container logs",
+					Mode:           0o666,
+				})
 			}
 			return cmdutil.StreamLogs(cmd, c, cmdutil.LogStream{
 				Path:       clitypes.ContainerLogsStream(c.EnvID(), resolved.ID),
@@ -71,56 +75,6 @@ func newLogsCmd() *cobra.Command {
 	cmdutil.AddLogFlags(command, &opts.LogOptions)
 	command.Flags().StringVar(&opts.download, "download", "", "Save every retained line, with timestamps, to this file (- for standard output)")
 	return command
-}
-
-func downloadLogs(cmd *cobra.Command, c *client.Client, containerID, target string) error {
-	resp, err := c.Request(cmd.Context(), http.MethodGet, clitypes.ContainerLogsDownload(c.EnvID(), containerID), nil)
-	if err != nil {
-		return fmt.Errorf("failed to download container logs: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if statusErr := cmdutil.EnsureSuccessStatus(resp); statusErr != nil {
-		return fmt.Errorf("failed to download container logs: %w", statusErr)
-	}
-	if target == "-" {
-		if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
-			return fmt.Errorf("failed to download container logs: %w", copyErr)
-		}
-		return nil
-	}
-
-	outputPath, err := filepath.Abs(target)
-	if err != nil {
-		return fmt.Errorf("failed to create file %s: %w", target, err)
-	}
-	file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-		Mode:     0o666,
-		Write:    true,
-		Create:   true,
-		Truncate: true,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to create file %s: %w", target, err)
-	}
-	written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-		Total:        resp.ContentLength,
-		Label:        "Downloading container logs",
-		ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-	})
-	if writeErr := errors.Join(copyErr, file.Close()); writeErr != nil {
-		return fmt.Errorf("failed to save container logs: %w", writeErr)
-	}
-	if cmdutil.JSONOutputEnabled(cmd) {
-		return cmdutil.PrintJSON(struct {
-			Path  string `json:"path"`
-			Bytes int64  `json:"bytes"`
-		}{
-			Path:  target,
-			Bytes: written,
-		})
-	}
-	output.Success("Saved %s (%s)", target, output.Bytes(written))
-	return nil
 }
 
 func newStatsCmd() *cobra.Command {

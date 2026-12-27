@@ -3,7 +3,6 @@ package projects
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -82,25 +81,13 @@ func resolveAgent(cmd *cobra.Command, identifier string) (types.Environment, err
 	if !ok {
 		return types.Environment{ID: identifier, Name: identifier}, nil
 	}
-	agents, err := app.Environments(cmd.Context())
+	agent, err := app.FindAgent(cmd.Context(), identifier)
 	if err != nil {
 		return types.Environment{}, err
 	}
-	var named []types.Environment
-	for _, agent := range agents {
-		if agent.ID == identifier {
-			agent.Name = cmp.Or(agent.Name, agent.ID)
-			return agent, nil
-		}
-		if agent.Name == identifier {
-			named = append(named, agent)
-		}
+	if !agent.Enabled {
+		return types.Environment{}, fmt.Errorf("agent %s is not enabled", identifier)
 	}
-	switch len(named) {
-	case 0:
-		return types.Environment{}, fmt.Errorf("agent %q not found or not enabled; run `arcane-cli agents list`", identifier)
-	case 1:
-		return named[0], nil
-	}
-	return types.Environment{}, errors.New("more than one agent has that name; use the agent ID")
+	agent.Name = cmp.Or(agent.Name, agent.ID)
+	return agent, nil
 }

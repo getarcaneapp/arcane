@@ -7,9 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
@@ -75,8 +73,7 @@ func newUpdatesNotesCmd() *cobra.Command {
 					output.KeyValue("Link", cmp.Or(data.ReleaseURL, data.SourceURL))
 					switch data.Status {
 					case "found":
-						_, printErr := fmt.Fprintf(output.Stdout(), "\n%s\n", WithoutControlCodes(strings.TrimSpace(data.Notes)))
-						return printErr
+						return output.PrintText("\n" + strings.TrimSpace(data.Notes) + "\n")
 					case "link":
 						output.Info("The notes are only available at the link")
 					case "not_found":
@@ -94,13 +91,4 @@ func newUpdatesNotesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.version, "version", "", "Show the notes of this version instead")
 	cmd.Flags().StringVar(&opts.digest, "digest", "", "Show the notes of the version with this manifest digest instead")
 	return cmd
-}
-
-func WithoutControlCodes(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, ansi.Strip(text))
 }

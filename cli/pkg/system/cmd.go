@@ -301,22 +301,16 @@ func newConvertCmd() *cobra.Command {
 				return fmt.Errorf("failed to convert command: failed to decode response: %w", decodeErr)
 			}
 
-			output.Header("Conversion Result")
-			if result.ServiceName != "" {
-				_, _ = fmt.Fprintf(output.Stdout(), "Service: %s\n\n", result.ServiceName)
-			}
-			if result.DockerCompose != "" {
-				_, _ = fmt.Fprintln(output.Stdout(), "Docker Compose:")
-				_, _ = fmt.Fprintln(output.Stdout(), result.DockerCompose)
+			if printErr := output.PrintText(strings.TrimRight(result.DockerCompose, "\n") + "\n"); printErr != nil {
+				return printErr
 			}
 			if result.EnvVars != "" {
-				_, _ = fmt.Fprintln(output.Stdout(), "Environment Variables:")
-				_, _ = fmt.Fprintln(output.Stdout(), result.EnvVars)
+				output.Warning("Environment variables:\n%s", result.EnvVars)
 			}
 			return nil
 		},
 	}
-	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 

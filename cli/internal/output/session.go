@@ -111,7 +111,7 @@ func (w coordinatedWriter) Write(p []byte) (int, error) {
 
 func WriteError(w io.Writer, err error) {
 	defer SuspendProgress()()
-	message := strings.ReplaceAll(strings.ReplaceAll(stripControl(err.Error()), "\n", "\n  "), "\n  \n", "\n\n")
+	message := strings.ReplaceAll(strings.ReplaceAll(StripControl(err.Error()), "\n", "\n  "), "\n  \n", "\n\n")
 	_, _ = fmt.Fprintf(w, "\n  %s\n  %s\n", renderFor(w, headerStyle.Foreground(statusOffline), "Error"), message)
 }
 

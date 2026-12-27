@@ -24,7 +24,14 @@ func ClientFromCommand(cmd *cobra.Command) (*client.Client, error) {
 		return nil, errors.New("nil command")
 	}
 	if app, ok := runtime.From(cmd.Context()); ok {
-		return app.Client()
+		c, err := app.Client()
+		if err != nil {
+			return nil, err
+		}
+		if resolveErr := app.ResolveOverride(cmd.Context()); resolveErr != nil {
+			return nil, resolveErr
+		}
+		return c, nil
 	}
 	return client.NewFromConfig(cmd.Context())
 }

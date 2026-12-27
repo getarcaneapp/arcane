@@ -108,12 +108,14 @@ func newRevisionsGetCmd() *cobra.Command {
 					output.KeyValue("Reason", revisionReason(data.Source))
 					output.KeyValue("Can Be Restored", kit.Ternary(data.RestoreSupported, "Yes", "No"))
 					output.Header("%s", data.ComposeFileName)
-					_, _ = fmt.Fprintln(output.Stdout(), strings.TrimRight(data.ComposeContent, "\n"))
-					if data.OverrideContent != nil {
-						output.Header("%s", kit.FromPtr(data.OverrideFileName))
-						_, _ = fmt.Fprintln(output.Stdout(), strings.TrimRight(*data.OverrideContent, "\n"))
+					if printErr := output.PrintText(strings.TrimRight(data.ComposeContent, "\n") + "\n"); printErr != nil {
+						return printErr
 					}
-					return nil
+					if data.OverrideContent == nil {
+						return nil
+					}
+					output.Header("%s", kit.FromPtr(data.OverrideFileName))
+					return output.PrintText(strings.TrimRight(*data.OverrideContent, "\n") + "\n")
 				},
 			})
 		},

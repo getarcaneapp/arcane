@@ -482,7 +482,6 @@ func TestContainersListJSONContract(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(out), &result), out)
 			if tc.explicit {
-				require.NotContains(t, paths, "/api/agents")
 				require.Empty(t, result.Environments)
 				require.Contains(t, out, "counts")
 				return

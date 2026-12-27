@@ -234,14 +234,14 @@ A profile can contain names and paths from your system, so check it before you s
 				OutputFile:     opts.output,
 				DefaultName:    name + ".pprof",
 				FailureMessage: fmt.Sprintf("failed to download the %s profile", name),
-				Label:          "Profile",
 				Timeout:        5 * time.Minute,
+				AbsolutePath:   true,
 			}
 			switch {
 			case name == "cpu":
 				spec.Path = cmdutil.AppendQuery(clitypes.DiagnosticsProfile(c.EnvID(), "profile"), query)
 			case name == "trace":
-				spec.DefaultName, spec.Label = "trace.out", "Trace"
+				spec.DefaultName = "trace.out"
 			case opts.text && opts.output == "":
 				spec.OutputFile = "-"
 			}

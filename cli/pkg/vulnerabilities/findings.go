@@ -5,10 +5,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -154,8 +151,8 @@ func newExportCmd() *cobra.Command {
 		SilenceUsage: true,
 		Args:         cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			toStdout := slices.Equal(args, []string{"-"})
-			if toStdout && cmdutil.JSONOutputEnabled(cmd) {
+			outputFile := strings.Join(args, "")
+			if outputFile == "-" && cmdutil.JSONOutputEnabled(cmd) {
 				return errors.New("the export is a CSV file; pass a file name with --json, or drop --json")
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -172,33 +169,19 @@ func newExportCmd() *cobra.Command {
 				return fmt.Errorf("failed to export vulnerabilities: %w", statusErr)
 			}
 
-			outputFile := cmp.Or(slices.Concat(args, []string{""})[0], "vulnerabilities-"+time.Now().Format("20060102-150405")+".csv")
+			saved, err := cmdutil.SaveBody(cmd, cmdutil.SaveSpec{
+				OutputFile:  outputFile,
+				DefaultName: "vulnerabilities-" + time.Now().Format("20060102-150405") + ".csv",
+				Label:       "Exporting vulnerabilities",
+			}, resp.Body, resp.ContentLength)
 			missing := missingAgents(resp.Header.Get("X-Arcane-Failed-Environments"))
-			if toStdout {
-				if output.IsTerminal(output.Stdout()) {
-					content, readErr := io.ReadAll(resp.Body)
-					_, printErr := fmt.Fprint(output.Stdout(), images.WithoutControlCodes(string(content)))
-					err = errors.Join(readErr, printErr)
-				} else {
-					_, err = io.Copy(output.Stdout(), resp.Body)
-				}
-				if err != nil {
-					err = fmt.Errorf("failed to write the export: %w", err)
-				}
-				return errors.Join(err, missing, images.WarnUnscanned(cmd, c))
-			}
-			written, err := saveExport(cmd, outputFile, resp)
 			if err != nil {
-				return fmt.Errorf("failed to write the export: %w", err)
+				return errors.Join(fmt.Errorf("failed to write the export: %w", err), missing)
 			}
 			if cmdutil.JSONOutputEnabled(cmd) {
-				return errors.Join(missing, cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{Path: outputFile, Bytes: written}))
+				return errors.Join(missing, cmdutil.PrintSaved(cmd, saved))
 			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-			return errors.Join(missing, images.WarnUnscanned(cmd, c))
+			return errors.Join(cmdutil.PrintSaved(cmd, saved), missing, images.WarnUnscanned(cmd, c))
 		},
 	}
 	addFindingFilters(command, &opts.filters)
@@ -302,28 +285,6 @@ func findingsQuery(filters findingFilters, ignored bool, sort, order string) url
 		}
 	}
 	return query
-}
-
-func saveExport(cmd *cobra.Command, outputFile string, resp *http.Response) (int64, error) {
-	outputPath, err := filepath.Abs(outputFile)
-	if err != nil {
-		return 0, err
-	}
-	file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-		Mode:     0o600,
-		Write:    true,
-		Create:   true,
-		Truncate: true,
-	})
-	if err != nil {
-		return 0, err
-	}
-	written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-		Total:        resp.ContentLength,
-		Label:        "Exporting vulnerabilities",
-		ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-	})
-	return written, errors.Join(copyErr, file.Close())
 }
 
 func missingAgents(header string) error {

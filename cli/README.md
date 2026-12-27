@@ -52,7 +52,7 @@ Set the Arcane server URL:
 ## Useful Global Flags
 
 - `--output text|json` for output mode (`--json` is an alias for `--output json`)
-- `--agent <id>` to limit one command to a single agent
+- `--agent <name or id>` to limit one command to a single agent
 - `--yes` to auto-confirm destructive prompts
 - `--no-color` to disable ANSI color output
 - `--request-timeout <duration>` to override HTTP timeout per command

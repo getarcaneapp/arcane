@@ -240,14 +240,18 @@ func newGetCmd() *cobra.Command {
 					if len(data.Config.Env) > 0 {
 						output.Header("Environment Variables")
 						for _, env := range data.Config.Env {
-							_, _ = fmt.Fprintf(output.Stdout(), "  %s\n", env)
+							if printErr := output.PrintText("  " + env + "\n"); printErr != nil {
+								return printErr
+							}
 						}
 					}
 
 					if len(data.Config.ExposedPorts) > 0 {
 						output.Header("Exposed Ports")
 						for _, p := range slices.Sorted(maps.Keys(data.Config.ExposedPorts)) {
-							_, _ = fmt.Fprintf(output.Stdout(), "  %s\n", p)
+							if printErr := output.PrintText("  " + p + "\n"); printErr != nil {
+								return printErr
+							}
 						}
 					}
 

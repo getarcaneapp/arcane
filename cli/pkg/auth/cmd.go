@@ -213,14 +213,13 @@ func newLogoutCmd() *cobra.Command {
 				})
 			}
 
-			result, err := c.PostJSON[types.MessageResponse](cmd.Context(), clitypes.AuthLogout(), nil)
-			if err != nil {
-				return fmt.Errorf("logout failed: %w", err)
-			}
-
 			cfg, err := config.Load(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
+			}
+			result, err := c.PostJSON[types.MessageResponse](cmd.Context(), clitypes.AuthLogout(), types.AuthLogout{RefreshToken: cfg.RefreshToken})
+			if err != nil {
+				return fmt.Errorf("logout failed: %w", err)
 			}
 			if saveErr := config.ClearTokens(cmd.Context(), cfg); saveErr != nil {
 				return fmt.Errorf("failed to clear token: %w", saveErr)

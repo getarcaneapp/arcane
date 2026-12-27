@@ -104,9 +104,11 @@ func newConfigSetCmd() *cobra.Command {
 
 Keys: server-url, api-key, jwt-token, federated-audience, log-level,
 cli-update-channel, default-limit and pagination.resources.<resource>.limit.
+Pass - as the value of api-key or jwt-token to type it at a hidden prompt or read it from stdin.
 The flags below set the same values.`,
 		Example: `  arcane-cli config set server-url http://localhost:3552
   arcane-cli config set server-url http://localhost:3552 api-key arc_xxxxxxxxxxxxx
+  arcane-cli config set api-key - < key.txt
   arcane-cli config set default-limit 25
   arcane-cli config set pagination.resources.images.limit 100`,
 		Args: cobra.ArbitraryArgs,
@@ -148,6 +150,17 @@ The flags below set the same values.`,
 				flagArgs = append(flagArgs, "resource-limit", pair)
 				resource, _, _ := strings.Cut(pair, "=")
 				updatedKeys = append(updatedKeys, "pagination.resources."+types.NormalizePaginatedResource(resource)+".limit")
+			}
+
+			for i := 1; i < len(args); i += 2 {
+				key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(args[i-1])), " ", "")
+				if args[i] == "-" && slices.Contains([]string{"api-key", "apikey", "api_key", "jwt-token", "jwt", "jwt_token"}, key) {
+					secret, secretErr := cmdutil.ReadSecret(cmd, "-", key, "")
+					if secretErr != nil {
+						return secretErr
+					}
+					args[i] = secret
+				}
 			}
 
 			if setErr := applyConfigSetArgs(cmd.Context(), cfg, args, flagArgs, w); setErr != nil {
@@ -226,6 +239,9 @@ func newConfigTestCmd() *cobra.Command {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
 
+			if fileErr := config.RequireFile(); fileErr != nil {
+				return fileErr
+			}
 			if validateErr := cfg.Validate(); validateErr != nil {
 				return validateErr
 			}
@@ -336,6 +352,11 @@ With --auth, move ~/.arcanecli/auth.json instead, for example when it is damaged
 
 			_, _ = fmt.Fprintf(output.Stdout(), "Backed up %s to %s\n", filepath.Base(path), backupPath)
 			_, _ = fmt.Fprintf(output.Stdout(), "Removed original at %s\n", path)
+			if opts.auth {
+				output.Warning("Saved sessions on this computer are gone. Sign in with `arcane-cli auth login`, or rename the backup to restore them.")
+				return nil
+			}
+			output.Warning("Commands have no server or API key now. Run `arcane-cli config init` for a new config, or rename the backup to restore it.")
 			return nil
 		},
 	}

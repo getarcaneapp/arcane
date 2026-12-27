@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -350,8 +348,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 					if data.Content == "" && data.ReadOnlyReason != "" {
 						return fmt.Errorf("file %s has no inline content (%s); use `arcane-cli projects workspace download` instead", args[1], data.ReadOnlyReason)
 					}
-					_, _ = fmt.Fprint(output.Stdout(), data.Content)
-					return nil
+					return output.PrintText(data.Content)
 				},
 			})
 		},
@@ -368,10 +365,9 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 		Args:         cobra.RangeArgs(2, 3),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 3 {
-				if err := checkOutputTarget(cmd, args[2]); err != nil {
-					return err
-				}
+			outputFile, defaultName := strings.Join(args[2:], ""), path.Base(args[1])
+			if err := cmdutil.CheckOutputFile(cmd, outputFile, defaultName); err != nil {
+				return err
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -383,79 +379,16 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 				return err
 			}
 
-			reqPath := clitypes.ProjectWorkspaceFileDownload(c.EnvID(), resolved.ID) + "?relativePath=" + url.QueryEscape(args[1])
-			resp, err := c.Request(cmd.Context(), http.MethodGet, reqPath, nil)
-			if err != nil {
-				return fmt.Errorf("failed to download workspace file: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if ensureSuccessStatusErr := cmdutil.EnsureSuccessStatus(resp); ensureSuccessStatusErr != nil {
-				return fmt.Errorf("failed to download workspace file: %w", ensureSuccessStatusErr)
-			}
-			if len(args) == 3 && args[2] == "-" {
-				if _, copyErr := output.Copy(cmd.Context(), output.Stdout(), resp.Body, output.TransferOptions{}); copyErr != nil {
-					return fmt.Errorf("failed to download workspace file: %w", copyErr)
-				}
-				return nil
-			}
-
-			outputFile := path.Base(args[1])
-			if len(args) == 3 {
-				outputFile = args[2]
-			}
-
-			outputPath, err := filepath.Abs(outputFile)
-			if err != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, err)
-			}
-			file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-				Mode:     0o666,
-				Write:    true,
-				Create:   true,
-				Truncate: true,
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
+				Path:           clitypes.ProjectWorkspaceFileDownload(c.EnvID(), resolved.ID) + "?relativePath=" + url.QueryEscape(args[1]),
+				OutputFile:     outputFile,
+				DefaultName:    defaultName,
+				FailureMessage: "failed to download workspace file",
+				Label:          "Downloading workspace file",
+				Mode:           0o666,
 			})
-			if err != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, err)
-			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-				Total:        resp.ContentLength,
-				Label:        "Downloading workspace file",
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-			})
-			closeErr := file.Close()
-			if copyErr != nil {
-				return fmt.Errorf("failed to write workspace file: %w", copyErr)
-			}
-			if closeErr != nil {
-				return fmt.Errorf("failed to write workspace file: %w", closeErr)
-			}
-
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{outputFile, written})
-			}
-			output.Success("Downloaded %s (%d bytes) to %s", args[1], written, outputFile)
-			return nil
 		},
 	}
-}
-
-func checkOutputTarget(cmd *cobra.Command, outputFile string) error {
-	if outputFile != "-" {
-		if info, err := os.Stat(outputFile); err == nil && info.IsDir() {
-			return fmt.Errorf("output path %s is a directory", outputFile)
-		}
-		return nil
-	}
-	if cmdutil.JSONOutputEnabled(cmd) {
-		return errors.New("- writes the file itself to stdout; pass a file name with --json, or drop --json")
-	}
-	if output.IsTerminal(output.Stdout()) {
-		return errors.New("the file would be printed to the terminal; redirect the output or pass a file name")
-	}
-	return nil
 }
 
 func newExportCmd() *cobra.Command {
@@ -477,10 +410,9 @@ func newExportCmd() *cobra.Command {
 			if opts.stop && !opts.allVolumes && len(opts.volumes) == 0 {
 				return errors.New("--stop requires --volume or --all-volumes")
 			}
-			if len(args) == 2 {
-				if err := checkOutputTarget(cmd, args[1]); err != nil {
-					return err
-				}
+			outputFile := strings.Join(args[1:], "")
+			if err := cmdutil.CheckOutputFile(cmd, outputFile, ""); err != nil {
+				return err
 			}
 
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -517,45 +449,27 @@ func newExportCmd() *cobra.Command {
 				return errors.New("the server does not support exporting volumes; upgrade Arcane")
 			}
 
-			if len(args) == 2 && args[1] == "-" {
-				return cmdutil.StreamUploadSession(cmd.Context(), c, exported.Data)
-			}
-
-			outputFile := filepath.Base(exported.Data.Filename)
-			if len(args) == 2 {
-				outputFile = args[1]
-			}
-			info, statErr := os.Stat(outputFile)
-			if statErr == nil && info.IsDir() {
-				cmdutil.AbortUploadSession(cmd.Context(), c, exported.Data.Kind, exported.Data.ID)
-				return fmt.Errorf("output path %s is a directory", outputFile)
-			}
-			special := statErr == nil && !info.Mode().IsRegular()
-			written, err := cmdutil.DownloadUploadSession(cmd.Context(), c, exported.Data, cmdutil.DownloadOptions{
-				OutputPath:   outputFile,
-				Special:      special,
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
+			saved, err := cmdutil.SaveUploadSession(cmd, c, exported.Data, cmdutil.SaveSpec{
+				OutputFile:     outputFile,
+				DefaultName:    filepath.Base(exported.Data.Filename),
+				FailureMessage: "failed to download project archive",
 			})
 			if err != nil {
-				return fmt.Errorf("failed to download project archive: %w", err)
-			}
-			if special {
-				return nil
+				return err
 			}
 
-			if cmdutil.JSONOutputEnabled(cmd) {
+			if saved.Path != "" && cmdutil.JSONOutputEnabled(cmd) {
 				return cmdutil.PrintJSON(struct {
 					Path    string   `json:"path"`
 					Volumes []string `json:"volumes"`
 					Bytes   int64    `json:"bytes"`
 				}{
-					Path:    outputFile,
+					Path:    saved.Path,
 					Volumes: volumes,
-					Bytes:   written,
+					Bytes:   saved.Bytes,
 				})
 			}
-			output.Success("Saved %s (%s)", outputFile, output.Bytes(written))
-			return nil
+			return cmdutil.PrintSaved(cmd, saved)
 		},
 	}
 	cmd.Flags().StringArrayVar(&opts.volumes, "volume", nil, "Compose key of a named or local external volume whose data to include (repeatable)")

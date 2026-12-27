@@ -14,6 +14,7 @@ import (
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
+	"getarcane.dev/cli/v3/internal/runtime"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
 )
@@ -83,6 +84,21 @@ func changedFlagFields(cmd *cobra.Command, fields ...flagField) map[string]any {
 		}
 	}
 	return req
+}
+
+func resolveAgents(cmd *cobra.Command, agents []string) error {
+	app, ok := runtime.From(cmd.Context())
+	if !ok || slices.Equal(agents, []string{"all"}) {
+		return nil
+	}
+	for i, agent := range agents {
+		id, err := app.AgentID(cmd.Context(), agent)
+		if err != nil {
+			return err
+		}
+		agents[i] = id
+	}
+	return nil
 }
 
 func agentScopeFields(envIDs []string) []flagField {
@@ -169,6 +185,9 @@ func newCreateCmd(resource string) *cobra.Command {
 			if err := opts.read(cmd, resource == "secret" || opts.secret); err != nil {
 				return err
 			}
+			if err := resolveAgents(cmd, opts.envIDs); err != nil {
+				return err
+			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -194,7 +213,7 @@ func newCreateCmd(resource string) *cobra.Command {
 			})
 		},
 	}
-	bindVariableFlags(command, &opts, resource, "Agent ID to scope the "+resource+" to (repeatable; default: all agents)")
+	bindVariableFlags(command, &opts, resource, "Agent to scope the "+resource+" to, by name or ID (repeatable; default: all agents)")
 	// "key" is registered by bindVariableFlags.
 	_ = command.MarkFlagRequired("key")
 	return command
@@ -209,6 +228,9 @@ func newUpdateCmd(resource string) *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := opts.read(cmd, false); err != nil {
+				return err
+			}
+			if err := resolveAgents(cmd, opts.envIDs); err != nil {
 				return err
 			}
 			req := changedFlagFields(cmd, append([]flagField{
@@ -244,7 +266,7 @@ func newUpdateCmd(resource string) *cobra.Command {
 			})
 		},
 	}
-	bindVariableFlags(command, &opts, resource, "Agent ID to scope the "+resource+" to (repeatable; pass \"all\" for every agent)")
+	bindVariableFlags(command, &opts, resource, "Agent to scope the "+resource+" to, by name or ID (repeatable; pass \"all\" for every agent)")
 	return command
 }
 

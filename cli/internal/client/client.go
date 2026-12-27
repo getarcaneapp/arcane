@@ -142,6 +142,9 @@ func NewUnauthenticated(cfg *clitypes.Config) (*Client, error) {
 }
 
 func NewFromConfig(ctx context.Context) (*Client, error) {
+	if err := config.RequireFile(); err != nil {
+		return nil, err
+	}
 	cfg, err := config.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load config: %w", err)
@@ -222,13 +225,13 @@ func (c *Client) Request(ctx context.Context, method, path string, body any, hea
 			}
 
 			start := time.Now()
-			charmLog.Default().Debug("Sending request", "method", method, "url", fullURL, "env_id", c.envID, "streaming_body", true)
-			resp, newRequestWithContextErr := c.httpClient.Do(req)
-			if newRequestWithContextErr != nil {
-				charmLog.Default().Debug("Request failed", "method", method, "url", fullURL, "env_id", c.envID, "duration", time.Since(start).String(), "error", newRequestWithContextErr)
-				return nil, c.requestError(newRequestWithContextErr)
+			charmLog.Default().Debug("Sending request", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "streaming_body", true)
+			resp, doErr := c.httpClient.Do(req)
+			if doErr != nil {
+				charmLog.Default().Debug("Request failed", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "duration", time.Since(start).String(), "error", c.requestError(doErr))
+				return nil, c.requestError(doErr)
 			}
-			charmLog.Default().Debug("Response received", "method", method, "url", fullURL, "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
+			charmLog.Default().Debug("Response received", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
 			return resp, nil
 		default:
 			jsonBody, marshalErr := json.Marshal(body)
@@ -263,13 +266,13 @@ func (c *Client) RequestRaw(ctx context.Context, method, path string, body io.Re
 	}
 
 	start := time.Now()
-	charmLog.Default().Debug("Sending raw request", "method", method, "url", fullURL, "env_id", c.envID)
+	charmLog.Default().Debug("Sending raw request", "method", method, "url", loggedURL(fullURL), "env_id", c.envID)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		charmLog.Default().Debug("Raw request failed", "method", method, "url", fullURL, "env_id", c.envID, "duration", time.Since(start).String(), "error", err)
+		charmLog.Default().Debug("Raw request failed", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "duration", time.Since(start).String(), "error", c.requestError(err))
 		return nil, c.requestError(err)
 	}
-	charmLog.Default().Debug("Raw response received", "method", method, "url", fullURL, "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
+	charmLog.Default().Debug("Raw response received", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "status", resp.Status, "duration", time.Since(start).String())
 
 	return resp, nil
 }
@@ -288,7 +291,7 @@ func (c *Client) DialWebSocket(ctx context.Context, path string, query url.Value
 	for refreshed := false; ; refreshed = true {
 		handshake := &http.Request{Header: http.Header{}}
 		c.applyAuth(handshake)
-		charmLog.Default().Debug("Opening stream", "url", fullURL, "env_id", c.envID)
+		charmLog.Default().Debug("Opening stream", "url", loggedURL(fullURL), "env_id", c.envID)
 		conn, resp, dialErr := websocket.Dial(ctx, fullURL, &websocket.DialOptions{
 			HTTPClient: c.httpClient,
 			HTTPHeader: handshake.Header,
@@ -353,12 +356,12 @@ func (c *Client) doRequest(ctx context.Context, method, fullURL string, bodyByte
 		}
 
 		start := time.Now()
-		charmLog.Default().Debug("Sending request", "method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt, "max_attempts", attempts, "body_bytes", len(bodyBytes))
+		charmLog.Default().Debug("Sending request", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "attempt", attempt, "max_attempts", attempts, "body_bytes", len(bodyBytes))
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
-			charmLog.Default().Debug("Request failed", "method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt, "duration", time.Since(start).String(), "error", err)
+			charmLog.Default().Debug("Request failed", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "attempt", attempt, "duration", time.Since(start).String(), "error", c.requestError(err))
 			if attempt < attempts && c.shouldRetry(method, 0, err) {
-				charmLog.Default().Debug("Retrying request after transport error", "method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt, "max_attempts", attempts)
+				charmLog.Default().Debug("Retrying request after transport error", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "attempt", attempt, "max_attempts", attempts)
 				if backoffErr := c.waitRetry(ctx, attempt); backoffErr != nil {
 					return nil, backoffErr
 				}
@@ -366,10 +369,10 @@ func (c *Client) doRequest(ctx context.Context, method, fullURL string, bodyByte
 			}
 			return nil, c.requestError(err)
 		}
-		charmLog.Default().Debug("Response received", "method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt, "status", resp.Status, "duration", time.Since(start).String())
+		charmLog.Default().Debug("Response received", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "attempt", attempt, "status", resp.Status, "duration", time.Since(start).String())
 
 		if resp.StatusCode == http.StatusUnauthorized && allowRefresh && c.jwtToken != "" && c.refreshToken != "" {
-			charmLog.Default().Debug("Refreshing access token after unauthorized response", "method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt)
+			charmLog.Default().Debug("Refreshing access token after unauthorized response", "method", method, "url", loggedURL(fullURL), "env_id", c.envID, "attempt", attempt)
 			_ = resp.Body.Close()
 			if refreshAccessTokenErr := c.refreshAccessToken(ctx); refreshAccessTokenErr != nil {
 				return nil, refreshAccessTokenErr
@@ -380,7 +383,7 @@ func (c *Client) doRequest(ctx context.Context, method, fullURL string, bodyByte
 
 		if attempt < attempts && c.shouldRetry(method, resp.StatusCode, nil) {
 			charmLog.Default().Debug("Retrying request after retryable status",
-				"method", method, "url", fullURL, "env_id", c.envID, "attempt", attempt, "max_attempts", attempts, "status", resp.Status)
+				"method", method, "url", loggedURL(fullURL), "env_id", c.envID, "attempt", attempt, "max_attempts", attempts, "status", resp.Status)
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 			_ = resp.Body.Close()
 			if backoffErr := c.waitRetry(ctx, attempt); backoffErr != nil {
@@ -393,6 +396,19 @@ func (c *Client) doRequest(ctx context.Context, method, fullURL string, bodyByte
 	}
 
 	return nil, fmt.Errorf("request failed after %d attempts", attempts)
+}
+
+func loggedURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "invalid URL"
+	}
+	logged := *parsed
+	logged.RawQuery, logged.Fragment = "", ""
+	if prefix, _, found := strings.Cut(parsed.Path, clitypes.WebhookTrigger("")); found {
+		logged.Path, logged.RawPath = prefix+clitypes.WebhookTrigger("xxxxx"), ""
+	}
+	return logged.Redacted()
 }
 
 func (c *Client) requestError(err error) error {
@@ -469,7 +485,7 @@ func (c *Client) refreshAccessToken(ctx context.Context) error {
 		return errors.New("invalid base URL")
 	}
 	refreshURL := c.baseURLParsed.ResolveReference(&url.URL{Path: clitypes.AuthRefresh()}).String()
-	charmLog.Default().Debug("Sending token refresh request", "url", refreshURL)
+	charmLog.Default().Debug("Sending token refresh request", "url", loggedURL(refreshURL))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, refreshURL, bytes.NewReader(bodyBytes))
 	if err != nil {
@@ -481,11 +497,11 @@ func (c *Client) refreshAccessToken(ctx context.Context) error {
 	start := time.Now()
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		charmLog.Default().Debug("Token refresh request failed", "url", refreshURL, "duration", time.Since(start).String(), "error", err)
+		charmLog.Default().Debug("Token refresh request failed", "url", loggedURL(refreshURL), "duration", time.Since(start).String(), "error", c.requestError(err))
 		return fmt.Errorf("token refresh failed: %w", c.requestError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
-	charmLog.Default().Debug("Token refresh response received", "url", refreshURL, "status", resp.Status, "duration", time.Since(start).String())
+	charmLog.Default().Debug("Token refresh response received", "url", loggedURL(refreshURL), "status", resp.Status, "duration", time.Since(start).String())
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

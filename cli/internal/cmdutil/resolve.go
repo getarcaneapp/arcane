@@ -171,7 +171,7 @@ func (ref ResourceRef[D, S]) Resolve(ctx context.Context, c *client.Client, iden
 		c.SetEnvironment(selected.envID)
 	}
 	if allEnvironments && !prompted {
-		_, _ = fmt.Fprintf(output.Stderr(), "Selected %s: %s\n", ref.Singular, selected.label)
+		_, _ = fmt.Fprintf(output.Stderr(), "Selected %s: %s\n", ref.Singular, output.StripControl(selected.label))
 	}
 	return selected.details, selected.complete, nil
 }
@@ -180,9 +180,13 @@ func (ref ResourceRef[D, S]) agentSelectionError(identifier string, candidates [
 	if len(candidates) == 1 {
 		return fmt.Errorf("%s %q requires an agent selection because some agents could not be checked; pass --agent <id>", ref.Singular, identifier)
 	}
+	oneAgent := !slices.ContainsFunc(candidates, func(item resourceCandidate[D]) bool { return item.envID != candidates[0].envID })
 	matches := make([]string, min(len(candidates), MaxPromptOptions))
 	for i := range matches {
 		matches[i] = "\n" + candidates[i].label
+	}
+	if oneAgent {
+		return fmt.Errorf("%d %s match %q; use %s of one of them:%s", len(candidates), ref.Plural, identifier, ref.IDHint, strings.Join(matches, ""))
 	}
 	return fmt.Errorf("%s %q requires an agent selection; pass --agent <id> with one of the %d matches:%s", ref.Singular, identifier, len(candidates), strings.Join(matches, ""))
 }
