@@ -1,6 +1,7 @@
 package container
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/v2"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -102,10 +104,12 @@ type (
 	containerNameContextKey struct{}
 
 	ExecOptions struct {
-		Shell string
-		User  string
-		Cols  uint
-		Rows  uint
+		Shell   string
+		User    string
+		Command []string
+		Cols    uint
+		Rows    uint
+		TTY     bool
 	}
 
 	TerminalSession struct {
@@ -114,6 +118,7 @@ type (
 		hijackedResp mobyClient.HijackedResponse
 		dockerClient *mobyClient.Client
 		containerID  string
+		hangup       string
 		closeOnce    sync.Once
 		tty          bool
 	}
@@ -165,7 +170,8 @@ type (
 )
 
 const (
-	AutoShell = "auto"
+	AutoShell        = "auto"
+	execStartFailure = "OCI runtime exec failed"
 
 	containerGroupByProject = "project"
 	containerNoProjectGroup = "No Project"
@@ -2699,15 +2705,18 @@ func (s *ContainerService) CalculateStatusCounts(items []types.ContainerSummary)
 	}
 }
 
-func (s *ContainerService) CreateExec(ctx context.Context, containerID string, opts ExecOptions) (string, error) {
+func (s *ContainerService) StartExec(ctx context.Context, containerID string, opts ExecOptions) (*TerminalSession, error) {
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		return "", fmt.Errorf("failed to connect to Docker: %w", err)
+		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
 	cmd := []string{cmp.Or(opts.Shell, "/bin/sh")}
 	if opts.Shell == AutoShell {
 		cmd = []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"}
+	}
+	if len(opts.Command) > 0 {
+		cmd = opts.Command
 	}
 
 	execResp, err := dockerClient.ExecCreate(ctx, containerID, mobyClient.ExecCreateOptions{
@@ -2715,7 +2724,7 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, o
 		AttachStdin:  true,
 		AttachStdout: true,
 		AttachStderr: true,
-		TTY:          true,
+		TTY:          opts.TTY,
 		ConsoleSize: mobyClient.ConsoleSize{
 			Height: opts.Rows,
 			Width:  opts.Cols,
@@ -2723,10 +2732,24 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, o
 		Cmd: cmd,
 	})
 	if err != nil {
-		return "", fmt.Errorf("failed to create exec: %w", err)
+		return nil, fmt.Errorf("failed to create exec: %w", err)
+	}
+	execAttach, err := dockerClient.ExecAttach(ctx, execResp.ID, mobyClient.ExecAttachOptions{
+		TTY: opts.TTY,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to attach to exec: %w", err)
 	}
 
-	return execResp.ID, nil
+	return &TerminalSession{
+		ExecID:       execResp.ID,
+		Stdin:        execAttach.Conn,
+		tty:          opts.TTY,
+		hangup:       kit.Ternary(opts.TTY, "\x03\x04"+kit.Ternary(len(opts.Command) == 0, "exit\n", ""), ""),
+		containerID:  containerID,
+		hijackedResp: execAttach.HijackedResponse,
+		dockerClient: dockerClient,
+	}, nil
 }
 
 func (s *ContainerService) AttachContainer(ctx context.Context, containerID string) (*TerminalSession, error) {
@@ -2774,20 +2797,62 @@ func (s *ContainerService) ResizeTerminal(ctx context.Context, session *Terminal
 	return err
 }
 
-func (e *TerminalSession) CopyOutput(dst io.Writer) error {
+func (e *TerminalSession) CopyOutput(stdout, stderr io.Writer) error {
 	if !e.tty {
-		_, err := mobyStdCopy.StdCopy(dst, dst, e.hijackedResp.Reader)
+		_, err := mobyStdCopy.StdCopy(stdout, stderr, e.hijackedResp.Reader)
 		return err
 	}
-	_, err := io.Copy(dst, e.hijackedResp.Reader)
+	_, err := io.Copy(stdout, e.hijackedResp.Reader)
 	return err
+}
+
+func (e *TerminalSession) CloseInput() error {
+	return e.hijackedResp.CloseWrite()
+}
+
+func (e *TerminalSession) Wait(ctx context.Context, stdout, stderr io.Writer) (int, error) {
+	_, _ = e.hijackedResp.Reader.Peek(1)
+	inspect, err := e.dockerClient.ExecInspect(ctx, e.ExecID, mobyClient.ExecInspectOptions{})
+	if err != nil {
+		return 1, fmt.Errorf("inspect exec %s: %w", e.ExecID, err)
+	}
+	if !inspect.Running && inspect.PID == 0 && (inspect.ExitCode == 126 || inspect.ExitCode == 127) {
+		head, _ := e.hijackedResp.Reader.Peek(len(execStartFailure) + 8)
+		if bytes.Contains(head, []byte(execStartFailure)) {
+			var message strings.Builder
+			if copyErr := e.CopyOutput(&message, &message); copyErr != nil {
+				return inspect.ExitCode, copyErr
+			}
+			return inspect.ExitCode, errors.New(strings.TrimSpace(message.String()))
+		}
+	}
+	copyErr := e.CopyOutput(stdout, stderr)
+	if copyErr != nil && (!errors.Is(copyErr, syscall.ECONNRESET) || e.hijackedResp.Conn.LocalAddr().Network() != "unix") {
+		return 1, copyErr
+	}
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		inspect, err = e.dockerClient.ExecInspect(ctx, e.ExecID, mobyClient.ExecInspectOptions{})
+		if err != nil {
+			return 1, fmt.Errorf("inspect exec %s: %w", e.ExecID, err)
+		}
+		if !inspect.Running {
+			return inspect.ExitCode, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 1, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (e *TerminalSession) Close(ctx context.Context) error {
 	var closeErr error
 	e.closeOnce.Do(func() {
 		// Never send shell cleanup input to the container's main process.
-		if e.ExecID == "" {
+		if e.hangup == "" {
 			e.hijackedResp.Close()
 			return
 		}
@@ -2795,8 +2860,7 @@ func (e *TerminalSession) Close(ctx context.Context) error {
 
 		deadline, _ := ctx.Deadline()
 		_ = e.hijackedResp.Conn.SetWriteDeadline(deadline)
-		_, _ = e.hijackedResp.Conn.Write([]byte{0x03, 0x04})
-		_, _ = e.hijackedResp.Conn.Write([]byte("exit\n"))
+		_, _ = e.hijackedResp.Conn.Write([]byte(e.hangup))
 		e.hijackedResp.Close()
 
 		pollCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
@@ -2822,29 +2886,6 @@ func (e *TerminalSession) Close(ctx context.Context) error {
 	})
 
 	return closeErr
-}
-
-func (s *ContainerService) AttachExec(ctx context.Context, containerID, execID string) (*TerminalSession, error) {
-	dockerClient, err := s.dockerService.GetClient(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
-	}
-
-	execAttach, err := dockerClient.ExecAttach(ctx, execID, mobyClient.ExecAttachOptions{
-		TTY: true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to attach to exec: %w", err)
-	}
-
-	return &TerminalSession{
-		ExecID:       execID,
-		Stdin:        execAttach.Conn,
-		tty:          true,
-		containerID:  containerID,
-		hijackedResp: execAttach.HijackedResponse,
-		dockerClient: dockerClient,
-	}, nil
 }
 
 func (d *demuxedLogs) Close() error {

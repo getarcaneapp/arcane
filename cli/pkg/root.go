@@ -186,6 +186,9 @@ func Execute() {
 			}
 		}),
 		fang.WithErrorHandler(func(w io.Writer, _ fang.Styles, err error) {
+			if exitErr, ok := errors.AsType[*cmdutil.ExitError](err); ok && exitErr.Err == nil {
+				return
+			}
 			if statusErr, ok := errors.AsType[*client.StatusError](err); ok && strings.Contains(statusErr.Error(), "Unauthorized") {
 				err = fmt.Errorf("%w\n\nSign in with `arcane-cli auth login`, or set a key with `arcane-cli config set api-key <key>`", err)
 			}
@@ -198,6 +201,9 @@ func Execute() {
 		fang.WithCommit(config.Revision),
 	); err != nil {
 		cancel()
+		if exitErr, ok := errors.AsType[*cmdutil.ExitError](err); ok {
+			os.Exit(exitErr.Code)
+		}
 		os.Exit(1)
 	}
 	cancel()
