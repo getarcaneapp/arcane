@@ -2217,6 +2217,14 @@ func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.Res
 		Details:          kit.Ternary(len(result.Details) > 0, maps.Clone(result.Details), nil),
 	}).Error
 	name := cmp.Or(strings.TrimSpace(result.ResourceName), result.ResourceID)
+	if result.ResourceType == updater.ResourceTypeContainer {
+		switch result.Status {
+		case updater.StatusUpdated, updater.StatusRestarted:
+			slog.InfoContext(ctx, "container update applied", "container", name, "image", result.NewImage, "status", result.Status)
+		case updater.StatusFailed:
+			slog.WarnContext(ctx, "container update failed", "container", name, "image", result.NewImage, "status", result.Status, "error", errorText)
+		}
+	}
 	status := cmp.Or(map[updater.ResourceStatus]types.RunStatus{
 		updater.StatusUpdated:   types.RunStatusSucceeded,
 		updater.StatusRestarted: types.RunStatusSucceeded,
