@@ -1,6 +1,7 @@
 package images
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -79,10 +80,12 @@ func Command() *cobra.Command {
 			cmdutil.SetResource(ImageRef, child)
 		}
 	}
+	updateCommand.AddCommand(newUpdatesNotesCmd())
 	command.AddCommand(
 		newListCmd(), newGetCmd(), newRemoveCmd(), newPullCmd(), newPruneCmd(),
 		newCountsCmd(), newUploadCmd(), newSearchCmd(), newHistoryCmd(), newTagCmd(),
-		newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(), updateCommand,
+		newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(),
+		newPatchCmd(), newPatchesCmd(), updateCommand,
 	)
 	return command
 }
@@ -93,6 +96,8 @@ func newListCmd() *cobra.Command {
 		order         string
 		search        string
 		updatesFilter string
+		hardened      string
+		label         string
 		limit         int
 		start         int
 		inUseOnly     bool
@@ -131,6 +136,12 @@ func newListCmd() *cobra.Command {
 			if opts.updatesFilter != "" {
 				query.Set("updates", opts.updatesFilter)
 			}
+			if opts.hardened != "" {
+				query.Set("hardened", opts.hardened)
+			}
+			if opts.label != "" {
+				query.Set("label", opts.label)
+			}
 
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.ImageSummary]{
 				Resource: "images",
@@ -143,14 +154,18 @@ func newListCmd() *cobra.Command {
 					All:             opts.all,
 				},
 				Query:   query,
-				Headers: []string{"ID", "REPOSITORY:TAG", "SIZE", "IN USE"},
+				Headers: []string{"ID", "REPOSITORY:TAG", "SIZE", "IN USE", "UPDATE"},
 				Row: func(img types.ImageSummary) []string {
 					tag := "<none>"
 					if len(img.RepoTags) > 0 {
 						tag = img.RepoTags[0]
 					}
+					update := kit.Ternary(kit.FromPtr(img.UpdateInfo).HasUpdate, "Yes", "No")
+					if img.UpdateInfo == nil {
+						update = ""
+					}
 					id := strings.TrimPrefix(img.ID, "sha256:")
-					return []string{id[:min(len(id), 12)], tag, output.Bytes(img.Size), kit.Ternary(img.InUse, "Yes", "No")}
+					return []string{id[:min(len(id), 12)], tag, output.Bytes(img.Size), kit.Ternary(img.InUse, "Yes", "No"), update}
 				},
 			})
 		},
@@ -159,7 +174,10 @@ func newListCmd() *cobra.Command {
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.EnumVarP(command, command.Flags(), &opts.updatesFilter, "updates", "", "", "Filter by update status", "has_update", "up_to_date", "error", "unknown")
-	command.Flags().StringVar(&opts.sort, "sort", "", "Field to sort by")
+	command.Flags().StringVar(&opts.sort, "sort", "", "Field to sort by (repo, tag, size, created, inUse, vulnerabilities)")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.hardened, "hardened", "", "", "Show only Docker Hardened Images (false: only others), or those with this support status",
+		"true", "false", "supported", "ending_soon", "end_of_life", "unknown")
+	command.Flags().StringVar(&opts.label, "label", "", "Show only images with this label (key or key=value)")
 	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
 	command.Flags().StringVar(&opts.search, "search", "", "Search query")
 	command.Flags().BoolVar(&opts.inUseOnly, "inuse", false, "Only show images currently in use")
@@ -206,6 +224,14 @@ func newGetCmd() *cobra.Command {
 					output.KeyValue("Author", data.Author)
 
 					output.KeyValue("Working Dir", data.Config.WorkingDir)
+					update := kit.FromPtr(data.UpdateInfo)
+					if update.HasUpdate {
+						output.KeyValue("Update Available", cmp.Or(update.LatestVersion, update.LatestDigest[:min(len(update.LatestDigest), 19)]))
+					}
+					hardened := kit.FromPtr(data.Hardened)
+					output.KeyValue("Hardened Image", hardened.Name)
+					output.KeyValue("Support", strings.ReplaceAll(string(hardened.SupportStatus), "_", " "))
+					output.KeyValue("End of Life", hardened.EndOfLifeDate)
 
 					if len(data.Config.Cmd) > 0 {
 						output.KeyValue("Cmd", strings.Join(data.Config.Cmd, " "))
@@ -328,12 +354,15 @@ func newPullCmd() *cobra.Command {
 
 func newPruneCmd() *cobra.Command {
 	var opts struct {
+		until    string
 		dangling bool
 	}
 	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMergedAction},
-		Use:          "prune",
-		Short:        "Remove unused images",
+		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeMergedAction},
+		Use:         "prune",
+		Short:       "Remove unused images",
+		Example: `  arcane-cli images prune
+  arcane-cli images prune --until 168h`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -350,8 +379,22 @@ func newPruneCmd() *cobra.Command {
 			requestBody := map[string]any{
 				"dangling": opts.dangling,
 			}
+			label := "Remove every image that no container uses?"
+			switch {
+			case opts.until != "":
+				requestBody = map[string]any{
+					"mode":  types.PruneImageModeOlderThan,
+					"until": opts.until,
+				}
+				label = fmt.Sprintf("Remove unused images created before %s?", opts.until)
+				if _, durationErr := time.ParseDuration(opts.until); durationErr == nil {
+					label = fmt.Sprintf("Remove unused images that are older than %s?", opts.until)
+				}
+			case opts.dangling:
+				label = "Remove images that have no tag and that no container uses?"
+			}
 
-			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to remove unused images?"})
+			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: label})
 			if confirmErr != nil || !confirmed {
 				return confirmErr
 			}
@@ -365,7 +408,9 @@ func newPruneCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVar(&opts.dangling, "dangling", false, "Only remove dangling images")
+	command.Flags().BoolVar(&opts.dangling, "dangling", false, "Only remove images without a tag")
+	command.Flags().StringVar(&opts.until, "until", "", "Only remove unused images created before this age or date, such as 168h or 2026-01-31")
+	command.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "dangling", "until") }
 	return command
 }
 
@@ -395,6 +440,10 @@ func newCountsCmd() *cobra.Command {
 					output.KeyValue("Unused", data.Unused)
 					output.KeyValue("Total", data.Total)
 					output.KeyValue("Total Size", output.Bytes(data.TotalSize))
+					if data.HardenedEndingSoon+data.HardenedEndOfLife > 0 {
+						output.KeyValue("Support Ending Soon", data.HardenedEndingSoon)
+						output.KeyValue("Past End of Life", data.HardenedEndOfLife)
+					}
 
 					return nil
 				},

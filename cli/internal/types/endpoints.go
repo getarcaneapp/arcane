@@ -188,6 +188,30 @@ func ImageBuild(envID, buildID string) string {
 	return pathf("/api/agents/%s/images/builds/%s", envID, buildID)
 }
 
+func ImagePatch(envID, imageID string) string {
+	return pathf("/api/agents/%s/images/%s/patch", envID, imageID)
+}
+
+func ImagePatches(envID string) string { return pathf("/api/agents/%s/images/patches", envID) }
+
+func ImagePatchTargets(envID string) string {
+	return pathf("/api/agents/%s/images/patches/targets", envID)
+}
+
+func BuildWorkspace(envID string) string { return pathf("/api/agents/%s/builds/workspace", envID) }
+
+func BuildWorkspaceFile(envID string) string {
+	return pathf("/api/agents/%s/builds/workspace/file", envID)
+}
+
+func BuildWorkspaceFileDownload(envID string) string {
+	return pathf("/api/agents/%s/builds/workspace/file/download", envID)
+}
+
+func BuildWorkspaceUpload(envID string) string {
+	return pathf("/api/agents/%s/builds/workspace/upload", envID)
+}
+
 func UploadSessions(envID, kind string) string {
 	return pathf("/api/agents/%s/uploads/%s", envID, kind)
 }
@@ -218,6 +242,14 @@ func ImageUpdatesCheckById(envID, imageID string) string {
 
 func ImageUpdatesSummary(envID string) string {
 	return pathf("/api/agents/%s/images/updates/summary", envID)
+}
+
+func ImageUpdatesRefs(envID string) string {
+	return pathf("/api/agents/%s/images/updates/refs", envID)
+}
+
+func ImageUpdatesReleaseNotes(envID string) string {
+	return pathf("/api/agents/%s/images/updates/releasenotes", envID)
 }
 
 func Networks(envID string) string { return pathf("/api/agents/%s/networks", envID) }
@@ -498,6 +530,16 @@ func UpdaterHistory(envID string) string {
 	return pathf("/api/agents/%s/updater/history", envID)
 }
 
+func UpdaterOverview(envID string) string {
+	return pathf("/api/agents/%s/updater/overview", envID)
+}
+
+func UpdaterPatches(envID string) string { return pathf("/api/agents/%s/updater/patches", envID) }
+
+func UpdaterPatchAction(envID, deploymentID, action string) string {
+	return pathf("/api/agents/%s/updater/patches/%s", envID, deploymentID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
 func JobSchedules(envID string) string { return pathf("/api/agents/%s/jobs/schedules", envID) }
 
 func Jobs(envID string) string { return pathf("/api/agents/%s/jobs", envID) }
@@ -537,6 +579,16 @@ func ContainerRegistryAction(id, action string) string {
 }
 
 func ContainerRegistriesPullUsage() string { return "/api/registries/usage" }
+
+func ContainerRegistryRepositories(id string) string {
+	return pathf("/api/registries/%s/repositories", id)
+}
+
+func ContainerRegistryTags(id string) string { return pathf("/api/registries/%s/tags", id) }
+
+func ToolsImageVersions(envID string) string {
+	return pathf("/api/agents/%s/registries/tools/versions", envID)
+}
 
 func Events() string { return "/api/events" }
 
@@ -676,6 +728,14 @@ func ImageVulnerabilitiesList(envID, imageID string) string {
 	return pathf("/api/agents/%s/images/%s/vulnerabilities/list", envID, imageID)
 }
 
+func ImageVulnerabilities(envID, imageID string) string {
+	return pathf("/api/agents/%s/images/%s/vulnerabilities", envID, imageID)
+}
+
+func ImagesVulnerabilitySummaries(envID string) string {
+	return pathf("/api/agents/%s/images/vulnerabilities/summaries", envID)
+}
+
 func VulnerabilitiesScannerStatus(envID string) string {
 	return pathf("/api/agents/%s/vulnerabilities/scanner", envID)
 }
@@ -694,6 +754,22 @@ func VulnerabilitiesIgnored(envID string) string {
 
 func VulnerabilityIgnored(envID, ignoreID string) string {
 	return pathf("/api/agents/%s/vulnerabilities/ignored/%s", envID, ignoreID)
+}
+
+func VulnerabilitiesIgnoredBulk(envID, action string) string {
+	return pathf("/api/agents/%s/vulnerabilities/ignored/bulk", envID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func VulnerabilitiesExport(envID string) string {
+	return pathf("/api/agents/%s/vulnerabilities/export", envID)
+}
+
+func VulnerabilitiesImages(envID string) string {
+	return pathf("/api/agents/%s/vulnerabilities/images", envID)
+}
+
+func VulnerabilitiesOverview(envID string) string {
+	return pathf("/api/agents/%s/vulnerabilities/overview", envID)
 }
 
 func Activities(envID string) string { return pathf("/api/agents/%s/activities", envID) }
