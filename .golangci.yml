@@ -104,6 +104,12 @@ linters:
               desc: Go migrations must not depend on application packages that change after the migration version.
             - pkg: getarcane.dev/types
               desc: Go migrations must not depend on shared contracts that change after the migration version.
+        generate:
+          files:
+            - '**/cli/pkg/generate/**'
+          deny:
+            - pkg: getarcane.dev/cli/v3/internal
+              desc: The backend embeds this package, so it must not pull in the CLI's TUI dependencies.
 
     exhaustruct_v5:
       explicit-mode: true
