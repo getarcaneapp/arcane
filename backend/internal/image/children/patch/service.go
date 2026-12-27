@@ -18,6 +18,7 @@ import (
 
 	"github.com/containerd/platforms"
 	"github.com/distribution/reference"
+	"github.com/docker/cli/cli/config/configfile"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -258,12 +259,9 @@ func (s *Service) startPatch(
 		originalDigest = ref.RegistryHost + "/" + ref.Repository + "@" + digests[0]
 	}
 
-	// Copa reads registry credentials from the docker config; refresh it before any registry lookups.
-	s.writeRegistryAuthConfig(ctx)
-
 	// Unless the all-platforms setting is on, pin update-all patches to this image's platform manifest so copa
 	// patches one platform and keeps the plain patched tag. Report-mode patches are always single-platform.
-	copaImageRef := func() string {
+	resolveCopaImageRef := func(ctx context.Context) string {
 		if opts.stage {
 			return originalDigest
 		}
@@ -275,7 +273,7 @@ func (s *Service) startPatch(
 			}), imageRef)
 		}
 		return imageRef
-	}()
+	}
 
 	// Each attempt gets its own activity, since a finished activity never reopens.
 	started, startErr := s.activityService.StartActivity(ctx, activityInternal.StartActivityRequest{
@@ -334,12 +332,21 @@ func (s *Service) startPatch(
 		return nil, nil, saveErr
 	}
 
-	slog.InfoContext(ctx, "image patch queued", "environmentId", envID, "imageRef", imageRef, "patchedRef", patchedRef, "mode", mode, "patchTarget", copaImageRef)
-	return record, func() error { return s.runPatch(runCtx, record, opts, []byte(report.Data), copaImageRef, activityID) }, nil
+	slog.InfoContext(ctx, "image patch queued", "environmentId", envID, "imageRef", imageRef, "patchedRef", patchedRef, "mode", mode)
+	return record, func() error {
+		return s.runPatch(runCtx, record, opts, []byte(report.Data), resolveCopaImageRef, activityID)
+	}, nil
 }
 
 // runPatch executes one recorded patch with Copacetic and settles its record and activity.
-func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts patchRequest, reportData []byte, copaImageRef, activityID string) (runErr error) {
+func (s *Service) runPatch(
+	ctx context.Context,
+	record *ImagePatchRecord,
+	opts patchRequest,
+	reportData []byte,
+	resolveCopaImageRef func(context.Context) string,
+	activityID string,
+) (runErr error) {
 	ctx, span := otel.Tracer(logging.InstrumentationName).Start(ctx, "image.patch", trace.WithAttributes(
 		attribute.String("arcane.environment.id", record.EnvironmentID),
 		attribute.String("arcane.image.patch_id", record.ID),
@@ -374,6 +381,14 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts p
 	if err = os.Setenv("DOCKER_HOST", dockerHost); err != nil {
 		return fail(fmt.Errorf("failed to set DOCKER_HOST for image patching: %w", err), 0)
 	}
+	restoreRegistryAuth, err := s.loadRegistryAuth(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to prepare registry credentials for image patching", "error", err)
+	} else {
+		defer restoreRegistryAuth()
+	}
+	copaImageRef := resolveCopaImageRef(ctx)
+	slog.InfoContext(ctx, "image patch started", "imageRef", record.OriginalRef, "patchedRef", record.PatchedRef, "patchTarget", copaImageRef)
 
 	// Copa consumes the scan report as a file; materialize the stored report
 	// into a temp file for the duration of the run.
@@ -620,66 +635,56 @@ func resolvePatchedRef(imageRef, patchedTag, suffix string) (string, error) {
 	return localName + ":" + tag, nil
 }
 
-// writeRegistryAuthConfig merges Arcane's registry credentials into the
-// docker config file copa reads for BuildKit registry auth. It only touches the
-// config when DOCKER_CONFIG is set, i.e. the deployment (normally Arcane's own
-// startup) owns that directory — a user's ~/.docker/config.json is never modified.
-func (s *Service) writeRegistryAuthConfig(ctx context.Context) {
+func (s *Service) loadRegistryAuth(ctx context.Context) (func(), error) {
+	previous := os.Getenv(configfile.DockerEnvConfigKey)
 	configDir := strings.TrimSpace(os.Getenv("DOCKER_CONFIG"))
 	if configDir == "" {
-		return
+		return func() {}, nil
 	}
 
 	authConfigs, err := s.registryService.GetAllRegistryAuthConfigs(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "failed to load registry credentials for image patching", "error", err)
-		return
+		return nil, fmt.Errorf("load registry credentials: %w", err)
+	}
+	if dockerHub, ok := authConfigs[name.DefaultRegistry]; ok {
+		authConfigs[authn.DefaultAuthKey] = dockerHub
 	}
 	arcaneConfig, err := vuln.BuildDockerConfigJSON(authConfigs)
-	if err != nil || len(arcaneConfig) == 0 {
-		return
+	if err != nil {
+		return nil, fmt.Errorf("encode registry credentials: %w", err)
+	}
+	if len(arcaneConfig) == 0 {
+		return func() {}, nil
 	}
 
-	var arcane struct {
+	var merged struct {
 		Auths map[string]jsontext.Value `json:"auths"`
 	}
-	if unmarshalErr := json.Unmarshal(arcaneConfig, &arcane); unmarshalErr != nil {
-		return
+	for _, config := range []string{string(arcaneConfig), previous} {
+		if strings.TrimSpace(config) == "" {
+			continue
+		}
+		if decodeErr := json.Unmarshal([]byte(config), &merged); decodeErr != nil {
+			return nil, fmt.Errorf("decode registry credentials: %w", decodeErr)
+		}
+	}
+	payload, err := json.Marshal(merged)
+	if err != nil {
+		return nil, fmt.Errorf("encode registry credentials: %w", err)
 	}
 
 	if mkdirAllErr := (acfs.Root{Path: filepath.Dir(configDir)}).MkdirAll(ctx, "/"+filepath.Base(configDir), 0o700); mkdirAllErr != nil {
-		slog.WarnContext(ctx, "failed to create docker config directory for image patching", "path", configDir, "error", mkdirAllErr)
-		return
+		return nil, fmt.Errorf("create docker config directory: %w", mkdirAllErr)
+	}
+	writeErr := (acfs.Root{Path: configDir}).Write(ctx, "/config.json", []byte("{}"), acfs.WriteOptions{Mode: 0o600, Exclusive: true})
+	if writeErr != nil && !errors.Is(writeErr, acfs.ErrAlreadyExists) {
+		return nil, fmt.Errorf("create docker config: %w", writeErr)
 	}
 
-	merged := map[string]jsontext.Value{}
-	if existing, readFileErr := (acfs.Root{Path: configDir}).ReadFile(ctx, "/config.json"); readFileErr == nil {
-		if decodeExistingConfigErr := json.Unmarshal(existing, &merged); decodeExistingConfigErr != nil {
-			slog.WarnContext(ctx, "existing docker config is not valid JSON; leaving it untouched", "path", configDir, "error", decodeExistingConfigErr)
-			return
-		}
+	if setErr := os.Setenv(configfile.DockerEnvConfigKey, string(payload)); setErr != nil {
+		return nil, fmt.Errorf("set registry credentials: %w", setErr)
 	}
-
-	auths := map[string]jsontext.Value{}
-	if raw, ok := merged["auths"]; ok {
-		if decodeAuthConfigErr := json.Unmarshal(raw, &auths); decodeAuthConfigErr != nil {
-			auths = map[string]jsontext.Value{}
-		}
-	}
-	maps.Copy(auths, arcane.Auths)
-	authsRaw, err := json.Marshal(auths)
-	if err != nil {
-		return
-	}
-	merged["auths"] = authsRaw
-
-	payload, err := json.Marshal(merged)
-	if err != nil {
-		return
-	}
-	if writeErr := (acfs.Root{Path: configDir}).Write(ctx, "/config.json", payload, acfs.WriteOptions{Mode: 0o600}); writeErr != nil {
-		slog.WarnContext(ctx, "failed to write docker config for image patching", "path", configDir, "error", writeErr)
-	}
+	return func() { _ = os.Setenv(configfile.DockerEnvConfigKey, previous) }, nil
 }
 
 func (s *Service) finishPatchRecord(ctx context.Context, record *ImagePatchRecord, status types.PatchStatus, errMessage string, packagesUpdated *int, durationMs int64) {
