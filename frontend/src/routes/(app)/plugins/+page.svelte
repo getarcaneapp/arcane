@@ -107,7 +107,7 @@
 			title: m.uninstall_plugin({ name }),
 			message,
 			confirm: {
-				label: everywhere ? m.uninstall_everywhere() : m.uninstall(),
+				label: m.uninstall(),
 				destructive: true,
 				action: async () => {
 					saving = true;
@@ -320,7 +320,7 @@
 											{:else if admin}
 												<ArcaneButton
 													action="remove"
-													customLabel={distributed ? m.uninstall_everywhere() : m.uninstall()}
+													customLabel={m.uninstall()}
 													disabled={saving}
 													onclick={() => uninstall(plugin, copies[0]!.environment)}
 												/>

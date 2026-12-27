@@ -11,7 +11,7 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RegistryManager from '#lib/components/registry-manager.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import { DownloadIcon, RegistryIcon, SearchIcon, RefreshIcon, UploadIcon } from '#lib/icons/index.js';
+	import { RegistryIcon, SearchIcon, UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
@@ -20,7 +20,7 @@
 	import { firstLine } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import PluginInstallDialog from './plugin-install-dialog.svelte';
+	import PluginInstallDialog, { installAction } from './plugin-install-dialog.svelte';
 
 	let {
 		managing,
@@ -62,11 +62,6 @@
 	const current = $derived(Math.min(page, pages));
 	const rows = $derived(filtered.slice((current - 1) * limit, current * limit));
 
-	function reviewLabel(plugin: PluginInfo) {
-		if (!plugin.enabled) return m.review_install();
-		if (plugin.sha256) return m.review_update();
-		return plugin.distributed ? m.sync_to_all_agents() : m.review_install();
-	}
 	async function addRegistry({ url, enabled }: { url: string; enabled: boolean }) {
 		await pluginService.changeRegistry(url, 'add', enabled);
 		const { data } = await catalog.refetch();
@@ -221,14 +216,7 @@
 									{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}
 								</p>
 							{:else}
-								<ArcaneButton
-									action={active ? 'sync' : 'base'}
-									tone={active ? 'outline-info' : 'outline-primary'}
-									icon={active ? RefreshIcon : DownloadIcon}
-									class="min-w-40"
-									customLabel={reviewLabel(plugin)}
-									onclick={() => (reviewing = plugin)}
-								/>
+								<ArcaneButton {...installAction(plugin)} class="min-w-40" onclick={() => (reviewing = plugin)} />
 							{/if}
 						</li>
 					{/each}
