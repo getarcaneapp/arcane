@@ -68,7 +68,7 @@ func newRepositoriesListCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.search, "search", "", "Show only repositories whose name contains this text")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.order, "order", "", "", "Sort by name", "asc", "desc")
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of repositories to show, up to 100")
+	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of repositories to show, or -1 for all")
 	cmd.Flags().IntVar(&opts.start, "start", 0, "Number of repositories to skip")
 	return cmd
 }

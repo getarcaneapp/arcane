@@ -105,8 +105,8 @@ func (h *SystemHandler) RunContainersAction(ctx context.Context, input *Containe
 func (h *SystemHandler) ConvertDockerRun(ctx context.Context, input *ConvertDockerRunInput) (*ConvertDockerRunOutput, error) {
 	result, err := convert.Convert(input.Body.DockerRunCommand, convert.Options{})
 	if err != nil {
-		if errors.Is(err, convert.ErrParse) {
-			return nil, huma.Error400BadRequest("Failed to parse docker run command. Please check the syntax.")
+		if errors.Is(err, convert.ErrParse) || errors.Is(err, convert.ErrConversion) {
+			return nil, huma.Error400BadRequest("Failed to convert docker run command: " + err.Error())
 		}
 		return nil, huma.Error500InternalServerError("Failed to convert to Docker Compose format.")
 	}

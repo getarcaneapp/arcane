@@ -862,7 +862,7 @@ func (s *ContainerRegistryService) getCachedRateLimit(ctx context.Context, regis
 	return &entry.RateLimit, entry.CheckedAt, true
 }
 
-func (s *ContainerRegistryService) TestRegistry(ctx context.Context, registryURL, username, token string) (testErr error) {
+func (s *ContainerRegistryService) TestRegistry(ctx context.Context, registryURL, username, token string, insecure bool) (testErr error) {
 	ctx, span := otel.Tracer(logging.InstrumentationName).Start(ctx, "registry.test_credentials", trace.WithAttributes(
 		attribute.String("arcane.registry.host", kitregistry.Normalize(registryURL)),
 	))
@@ -882,9 +882,39 @@ func (s *ContainerRegistryService) TestRegistry(ctx context.Context, registryURL
 		ServerAddress: normalizeRegistryServerAddress(registryURL),
 	})
 	if err != nil {
+		if insecure && (strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") || strings.Contains(err.Error(), "connection refused")) {
+			return s.testInsecureRegistry(ctx, registryURL, authn.AuthConfig{Username: strings.TrimSpace(username), Password: strings.TrimSpace(token)})
+		}
 		return fmt.Errorf("registry login failed: %w", err)
 	}
 
+	return nil
+}
+
+func (s *ContainerRegistryService) testInsecureRegistry(ctx context.Context, registryURL string, credential authn.AuthConfig) error {
+	host, _ := arcaneregistry.SplitRegistryURL(registryURL)
+	reg, err := name.NewRegistry(host, name.StrictValidation, name.Insecure)
+	if err != nil {
+		return fmt.Errorf("invalid registry URL %q: %w", registryURL, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultRegistry)
+	defer cancel()
+	authorized, err := transport.NewWithContext(ctx, reg, authn.FromConfig(credential), s.baseRegistryTransport, nil)
+	if err != nil {
+		return fmt.Errorf("registry login failed: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reg.Scheme()+"://"+reg.RegistryStr()+"/v2/", http.NoBody)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{Transport: authorized}).Do(req)
+	if err != nil {
+		return fmt.Errorf("registry login failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if statusErr := transport.CheckError(resp, http.StatusOK); statusErr != nil {
+		return fmt.Errorf("registry login failed: %w", statusErr)
+	}
 	return nil
 }
 
@@ -893,7 +923,7 @@ func (s *ContainerRegistryService) TestECRRegistry(ctx context.Context, reg *Con
 	if err != nil {
 		return fmt.Errorf("failed to obtain ECR token: %w", err)
 	}
-	return s.TestRegistry(ctx, reg.URL, ecrUser, ecrPass)
+	return s.TestRegistry(ctx, reg.URL, ecrUser, ecrPass, false)
 }
 
 // WithFreshImageDigests makes ImageDigest calls under ctx read the registry instead of cached digests,
