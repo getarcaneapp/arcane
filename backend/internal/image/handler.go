@@ -83,6 +83,12 @@ type (
 		Body          types.ImageTagRequest
 	}
 
+	UntagImageInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		ImageID       string `path:"name" doc:"Full image ID"`
+		Reference     string `query:"reference" required:"true" doc:"Tag to remove, exactly as listed in the image's repoTags"`
+	}
+
 	GetImageHistoryInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ImageName     string `path:"name" doc:"Image ID or image reference"`
@@ -234,6 +240,22 @@ func (h *ImageHandler) TagImage(ctx context.Context, input *TagImageInput) (*han
 	}
 
 	return handlerutil.MessageOutput("Image tagged successfully", ""), nil
+}
+
+func (h *ImageHandler) UntagImage(ctx context.Context, input *UntagImageInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesTag, input.ImageID); err != nil {
+		return nil, err
+	}
+	user, err := handlerutil.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if untagErr := h.imageService.UntagImage(ctx, input.ImageID, input.Reference, *user); untagErr != nil {
+		return nil, huma.NewError(common.ToAPIError(common.ClassifyDockerError(untagErr)).HTTPStatus(), untagErr.Error())
+	}
+
+	return handlerutil.MessageOutput("Image tag removed successfully", ""), nil
 }
 
 func (h *ImageHandler) GetImageHistory(ctx context.Context, input *GetImageHistoryInput) (*handlerutil.Out[[]types.ImageHistoryItem], error) {

@@ -944,7 +944,7 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "tag",
 				Permission:  PermImagesTag,
 				Label:       "Tag",
-				Description: "Tag images",
+				Description: "Add and remove image tags",
 				Requires:    []string{PermImagesRead},
 			},
 			{

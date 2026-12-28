@@ -146,6 +146,16 @@ func RegisterImages(
 	}, authz.PermImagesTag, h.TagImage)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "untag-image",
+		Method:      http.MethodDelete,
+		Path:        "/agents/{id}/images/{name}/tag",
+		Summary:     "Untag image",
+		Description: "Remove one repository tag from an image. The last tag cannot be removed",
+		Tags:        []string{"Images"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermImagesTag, h.UntagImage)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "get-image-history",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/images/{name}/history",

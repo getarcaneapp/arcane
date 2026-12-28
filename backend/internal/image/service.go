@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -83,6 +84,7 @@ type (
 		patch           *patch.Service
 		patchWorkflow   *flow.Workflow
 		projectIDCache  *cache.Cache[struct{}, map[string]string]
+		tagMu           sync.Mutex
 	}
 
 	imageRefUpdateLookup struct {
@@ -684,6 +686,9 @@ func (s *ImageService) TagImage(ctx context.Context, source string, req types.Im
 
 	target := kit.Ternary(tag != "", repository+":"+tag, repository)
 
+	s.tagMu.Lock()
+	defer s.tagMu.Unlock()
+
 	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", target)()
 	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
 		return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: source, Target: target})
@@ -717,6 +722,64 @@ func (s *ImageService) TagImage(ctx context.Context, source string, req types.Im
 		},
 	}); logErr != nil {
 		slog.WarnContext(ctx, "could not log image tag action", "err", logErr, "image", source, "target", target)
+	}
+
+	return nil
+}
+
+func (s *ImageService) UntagImage(ctx context.Context, imageID, target string, user types.Actor) error {
+	s.tagMu.Lock()
+	defer s.tagMu.Unlock()
+
+	inspected, err := s.inspectImage(ctx, target)
+	if err != nil {
+		return fmt.Errorf("failed to inspect image tag: %w", err)
+	}
+	tags, _ := imageref.SplitRepositoryReferences(inspected.RepoTags, nil)
+	if inspected.ID != imageID || !slices.Contains(tags, target) {
+		return common.Classify(common.ErrNotFound, fmt.Errorf("image %s has no tag %s", imageID, target))
+	}
+	if len(tags) == 1 {
+		return common.ErrImageLastTag
+	}
+
+	defer s.eventService.BeginDockerResourceSuppressionWindow("image", imageID, target)()
+	removed, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
+		return dockerClient.ImageRemove(ctx, target, mobyClient.ImageRemoveOptions{})
+	})
+	if err != nil {
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
+			ResourceType:  "image",
+			ResourceID:    imageID,
+			ResourceName:  target,
+			UserID:        user.ID,
+			Username:      user.Username,
+			EnvironmentID: "0",
+			Metadata:      database.JSON{"action": "untag"},
+		}, err)
+		return fmt.Errorf("failed to remove image tag: %w", err)
+	}
+
+	if named, parseErr := reference.ParseNormalizedNamed(target); parseErr == nil {
+		record := s.db.WithContext(ctx).Where("id = ? AND repository || ':' || tag = ?", imageID, reference.FamiliarString(named))
+		if recordErr := record.Delete(&imageupdateInternal.ImageUpdateRecord{}).Error; recordErr != nil {
+			slog.WarnContext(ctx, "failed to delete update record of removed image tag", "image", imageID, "target", target, "error", recordErr)
+		}
+	}
+	s.CleanupRemovedImages(ctx, removed.Items)
+
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageUntag,
+		ResourceType:  "image",
+		ResourceID:    imageID,
+		ResourceName:  target,
+		UserID:        user.ID,
+		Username:      user.Username,
+		EnvironmentID: "0",
+		Metadata:      database.JSON{"action": "untag"},
+	}); logErr != nil {
+		slog.WarnContext(ctx, "could not log image untag action", "err", logErr, "image", imageID, "target", target)
 	}
 
 	return nil
