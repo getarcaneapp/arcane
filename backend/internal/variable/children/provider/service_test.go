@@ -61,6 +61,7 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 		DB:           dbWrap,
 		HTTPClient:   server.Client(),
 		DockerClient: unavailableDocker,
+		Reschedule:   func(context.Context, string, string) {},
 	})
 
 	providerPerms := authz.NewPermissionSet()

@@ -82,6 +82,7 @@ type (
 		CredentialKeys       []string           `json:"credentialKeys" readOnly:"true" doc:"Credential keys that have a stored value"`
 		Path                 string             `json:"path,omitempty"`
 		KeyPrefix            string             `json:"keyPrefix,omitempty"`
+		RefreshInterval      string             `json:"refreshInterval,omitempty" doc:"Cron schedule of this provider; empty uses the default schedule"`
 		LastError            string             `json:"lastError,omitempty" readOnly:"true"`
 		EnvironmentIDs       []string           `json:"environmentIds"`
 		LastKeys             []string           `json:"lastKeys" readOnly:"true" doc:"Key names yielded by the last successful fetch"`
@@ -101,6 +102,7 @@ type (
 		Credentials          map[string]string `json:"credentials" required:"false" doc:"Values for the definition's credentials; on update, omitted keys are kept and an empty value clears the key"`
 		Path                 string            `json:"path" required:"false" doc:"Optional path passed to the definition as .path"`
 		KeyPrefix            string            `json:"keyPrefix" required:"false" doc:"Prefix prepended to every yielded key"`
+		RefreshInterval      string            `json:"refreshInterval" required:"false" doc:"Cron schedule of this provider; empty uses the default schedule"`
 		EnvironmentIDs       []string          `json:"environmentIds" required:"false"`
 		AllEnvironments      bool              `json:"allEnvironments" required:"false"`
 		InjectIntoContainers bool              `json:"injectIntoContainers" required:"false"`

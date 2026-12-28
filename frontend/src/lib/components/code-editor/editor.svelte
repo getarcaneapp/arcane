@@ -9,6 +9,7 @@
 		yaml: 'compose',
 		env: 'env',
 		json: 'none',
+		ini: 'none',
 		toml: 'none',
 		dockerfile: 'none',
 		shell: 'none',
@@ -24,10 +25,9 @@
 		yaml: async () => [(await import('@codemirror/lang-yaml')).yaml()],
 		env: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/properties')).properties)],
 		json: async () => [(await import('@codemirror/lang-json')).json()],
+		ini: async () => [StreamLanguage.define((await import('./stream-languages')).ini)],
 		toml: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/toml')).toml)],
-		dockerfile: async () => [
-			StreamLanguage.define((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile)
-		],
+		dockerfile: async () => [StreamLanguage.define((await import('./stream-languages')).dockerfile)],
 		shell: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell)],
 		javascript: async () => [(await import('@codemirror/lang-javascript')).javascript({ jsx: true })],
 		typescript: async () => [(await import('@codemirror/lang-javascript')).javascript({ typescript: true, jsx: true })],
@@ -759,6 +759,7 @@
 		yaml: createEnterIndentKeymap('yaml'),
 		env: createEnterIndentKeymap('env'),
 		json: createEnterIndentKeymap('json'),
+		ini: createEnterIndentKeymap('ini'),
 		toml: createEnterIndentKeymap('toml'),
 		dockerfile: createEnterIndentKeymap('dockerfile'),
 		shell: createEnterIndentKeymap('shell'),

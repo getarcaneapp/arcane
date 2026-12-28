@@ -1165,6 +1165,7 @@ export type DeploymentSnippet = {
 	dockerCompose: string;
 	dockerRun: string;
 	enrollmentToken: string;
+	installCommand: string;
 	mtls?: DeploymentSnippetMTLS;
 };
 export type DeploymentSnippetFile = {
@@ -1179,6 +1180,7 @@ export type DeploymentSnippetMTLS = {
 	dockerRun: string;
 	files: DeploymentSnippetFile[];
 	hostDirHint: string;
+	installCommand: string;
 };
 export type DevelopConfig = {
 	watch?: Trigger[];
@@ -4333,6 +4335,7 @@ export type Provider = {
 	name: string;
 	path?: string;
 	presetId?: string;
+	refreshInterval?: string;
 	updatedAt?: string;
 };
 export type ProviderDefinition = {
@@ -4397,6 +4400,7 @@ export type ProviderInput = {
 	name?: string;
 	path?: string;
 	presetId?: string;
+	refreshInterval?: string;
 };
 export type ProviderInputBody = {
 	id: string;
@@ -4426,6 +4430,7 @@ export type ProviderTestInput = {
 	name?: string;
 	path?: string;
 	presetId?: string;
+	refreshInterval?: string;
 };
 export type ProviderTestResult = {
 	error?: string;
@@ -5607,6 +5612,7 @@ export type SwarmNodeAgentDeployment = {
 	dockerRun: string;
 	enrollmentToken: string;
 	environmentId: string;
+	installCommand: string;
 	mtls?: DeploymentSnippetMTLS;
 };
 export type SwarmNodeBody = {
@@ -6502,6 +6508,7 @@ export type UserPreferences = {
 	mobileNavigationShowLabels?: boolean;
 	monospaceFont?: string;
 	oledMode?: boolean;
+	rowActionsStyle?: 'floating' | 'compact' | 'plain' | 'edge';
 	sidebarLayout?: SidebarLayout;
 	sidebarPinned?: boolean;
 	splitPaneSizes?: Record<string, number>;

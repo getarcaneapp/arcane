@@ -4,6 +4,7 @@ export type CodeLanguage =
 	| 'yaml'
 	| 'env'
 	| 'json'
+	| 'ini'
 	| 'toml'
 	| 'dockerfile'
 	| 'shell'

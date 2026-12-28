@@ -37,6 +37,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
@@ -56,6 +57,8 @@ type (
 		kvService       *kvInternal.KVService
 		providers       *provider.Service
 		refreshWorkflow *flow.Workflow
+		engine          *flow.Engine
+		jobs            *entityjobs.Registry
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
 		syncLocks concurrency.KeyedMutex
@@ -75,7 +78,9 @@ type (
 	VariableServiceParams struct {
 		fx.In
 
+		Ctx             context.Context
 		DB              *database.DB
+		Scheduler       types.DynamicScheduler
 		Environments    environmentInternal.RemoteProxy
 		Tunnels         *agent.TunnelRegistry
 		SettingsService *settingsInternal.SettingsService
@@ -109,7 +114,7 @@ func validateVariableKey(key string) error {
 }
 
 func NewVariableService(p VariableServiceParams) *VariableService {
-	return &VariableService{
+	s := &VariableService{
 		syncGate:        concurrency.SyncGate{Expiry: variableResendInterval},
 		db:              p.DB,
 		dockerService:   p.DockerService,
@@ -117,12 +122,19 @@ func NewVariableService(p VariableServiceParams) *VariableService {
 		tunnels:         p.Tunnels,
 		settingsService: p.SettingsService,
 		kvService:       p.KVService,
-		providers: provider.NewService(provider.ServiceParams{
-			DB:           p.DB,
-			DockerClient: p.DockerService.GetClient,
+		jobs: entityjobs.New(entityjobs.Config{
+			Lifecycle: p.Ctx,
+			Scheduler: p.Scheduler,
+			JobPrefix: "provider-refresh:",
 		}),
 		syncStatus: make(map[string]types.EnvironmentSyncStatus),
 	}
+	s.providers = provider.NewService(provider.ServiceParams{
+		DB:           p.DB,
+		DockerClient: p.DockerService.GetClient,
+		Reschedule:   s.rescheduleProvider,
+	})
+	return s
 }
 
 func (s *VariableService) ListVariables(ctx context.Context) ([]types.GlobalVariable, error) {
@@ -426,8 +438,18 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 		Timeout:     30 * time.Minute,
 		Steps: []workflow.StepSpec{
 			// A provider that fails keeps its last values, so its error is reported without stopping delivery.
-			workflow.Step("refresh", engine.Handler(func(ctx context.Context, _ flow.Task) (any, error) {
-				if refreshErr := s.providers.RefreshAll(ctx); refreshErr != nil {
+			workflow.Step("refresh", engine.Handler(func(ctx context.Context, t flow.Task) (any, error) {
+				var providerID string
+				if payloadErr := t.Payload(&providerID); payloadErr != nil {
+					return nil, payloadErr
+				}
+				var refreshErr error
+				if providerID == "" {
+					refreshErr = s.providers.RefreshAll(ctx)
+				} else {
+					_, refreshErr = s.providers.Refresh(ctx, providerID)
+				}
+				if refreshErr != nil && !errors.Is(refreshErr, provider.ErrProviderNotFound) {
 					return refreshErr.Error(), nil
 				}
 				return "", nil
@@ -499,7 +521,37 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 		return err
 	}
 	s.refreshWorkflow = refreshWorkflow
+	s.engine = engine
 	return nil
+}
+
+func (s *VariableService) RegisterProviderJobsOnStartup(ctx context.Context) error {
+	var scheduled []provider.Provider
+	if err := s.db.WithContext(ctx).Select("id", "refresh_interval").
+		Where("enabled = ? AND refresh_interval <> ?", true, "").
+		Find(&scheduled).Error; err != nil {
+		return fmt.Errorf("failed to load provider schedules: %w", err)
+	}
+	for _, record := range scheduled {
+		s.rescheduleProvider(ctx, record.ID, record.RefreshInterval)
+	}
+	return nil
+}
+
+func (s *VariableService) rescheduleProvider(ctx context.Context, id, refreshInterval string) {
+	if refreshInterval == "" {
+		s.jobs.Unregister(ctx, id)
+		return
+	}
+	s.jobs.Add(ctx, &flow.Job{
+		Engine:   s.engine,
+		Workflow: s.refreshWorkflow,
+		JobName:  s.jobs.JobName(id),
+		Payload:  id,
+		ScheduleFn: func(context.Context) string {
+			return refreshInterval
+		},
+	})
 }
 
 func (s *VariableService) RefreshWorkflow() *flow.Workflow { return s.refreshWorkflow }

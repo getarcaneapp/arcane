@@ -316,8 +316,10 @@ const WORKSPACE_LANGUAGE_EXTENSIONS: Partial<Record<string, CodeLanguage>> = {
 	yaml: 'yaml',
 	yml: 'yaml',
 	json: 'json',
+	ini: 'ini',
 	toml: 'toml',
 	dockerfile: 'dockerfile',
+	containerfile: 'dockerfile',
 	sh: 'shell',
 	bash: 'shell',
 	zsh: 'shell',
@@ -352,7 +354,7 @@ export function workspaceFileLanguage(relativePath: string): CodeLanguage {
 	if (['yaml', 'yml', 'json', 'toml'].includes(extension) && lower.includes('.')) {
 		return WORKSPACE_LANGUAGE_EXTENSIONS[extension] ?? 'plaintext';
 	}
-	if (basename === 'dockerfile' || basename.startsWith('dockerfile.')) return 'dockerfile';
+	if (['dockerfile', 'containerfile'].includes(basename.split('.', 1)[0] ?? '')) return 'dockerfile';
 	if (!lower.includes('.') || !Object.hasOwn(WORKSPACE_LANGUAGE_EXTENSIONS, extension)) return 'plaintext';
 	return WORKSPACE_LANGUAGE_EXTENSIONS[extension] ?? 'plaintext';
 }

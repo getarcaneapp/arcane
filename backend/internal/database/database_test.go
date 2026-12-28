@@ -1926,6 +1926,19 @@ func TestMigration00152_DropUnusedIndexesUpDown(t *testing.T) {
 	assert.Equal(t, before, restored)
 }
 
+func TestMigration00154_ProviderRefreshIntervalUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB := migratedSQLiteDB(t, 154)
+	rawDB.SetMaxOpenConns(1)
+	const column = `SELECT COUNT(*) FROM pragma_table_info('providers') WHERE name = 'refresh_interval'`
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 153))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00151_GitOpsAppliedEnvContentUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB := migratedSQLiteDB(t, 151)

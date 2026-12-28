@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -12,11 +11,11 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import {
 		ArrowDownIcon,
 		ClockIcon,
-		EllipsisIcon,
 		HammerIcon,
 		InfoIcon,
 		RedeployIcon,
@@ -246,23 +245,18 @@
 {/snippet}
 
 {#snippet BuildHistoryRowActions({ item }: { item: BuildRow })}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger data-row-select-ignore>
-			<ArcaneButton action="inspect" tone="ghost" size="icon" showLabel={false} icon={EllipsisIcon} />
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end">
-			<DropdownMenu.Item onclick={() => openDetails(item)}>
-				<InfoIcon class="size-4" />
-				{m.common_view_details()}
+	<RowActionsMenu name={getBuildTitle(item)}>
+		<DropdownMenu.Item onclick={() => openDetails(item)}>
+			<InfoIcon class="size-4" />
+			{m.common_view_details()}
+		</DropdownMenu.Item>
+		{#if hasPermission('images:build', item.environmentId)}
+			<DropdownMenu.Item onclick={() => onApplyBuild(item, item.environmentId)}>
+				<RedeployIcon class="size-4" />
+				{m.build_rebuild()}
 			</DropdownMenu.Item>
-			{#if hasPermission('images:build', item.environmentId)}
-				<DropdownMenu.Item onclick={() => onApplyBuild(item, item.environmentId)}>
-					<RedeployIcon class="size-4" />
-					{m.build_rebuild()}
-				</DropdownMenu.Item>
-			{/if}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+		{/if}
+	</RowActionsMenu>
 {/snippet}
 
 {#snippet BuildHistoryMobileCard({

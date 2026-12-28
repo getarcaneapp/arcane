@@ -181,6 +181,8 @@
 					dockerRun={deployment.dockerRun}
 					dockerComposeLabel={m.common_docker_compose()}
 					dockerCompose={deployment.dockerCompose}
+					installCommandLabel={m.interactive_installer()}
+					installCommand={deployment.installCommand}
 					preClass="pr-12"
 				/>
 			</div>

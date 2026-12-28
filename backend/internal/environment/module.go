@@ -185,7 +185,7 @@ func RegisterEnvironments(api huma.API, h *EnvironmentHandler) {
 		Method:      "POST",
 		Path:        "/agents/{id}/deployment",
 		Summary:     "Create deployment snippets",
-		Description: "Mint a single-use enrollment token for the environment and return Docker run and compose snippets that use it",
+		Description: "Mint a single-use enrollment token for the environment and return the Docker run, compose and installer snippets that use it",
 		Tags:        []string{"Environments"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermEnvironmentsPair, h.CreateDeploymentSnippets)

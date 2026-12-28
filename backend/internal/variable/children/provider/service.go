@@ -24,6 +24,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/providers"
@@ -37,6 +38,7 @@ type (
 		engine     *providers.Engine
 		entries    *cache.Cache[string, []types.EnvVariable]
 		failures   *cache.Cache[string, error]
+		reschedule func(ctx context.Context, id, refreshInterval string)
 		fetchLocks concurrency.KeyedMutex
 	}
 
@@ -44,6 +46,7 @@ type (
 		DB           *database.DB
 		HTTPClient   *http.Client
 		DockerClient providers.DockerClientFunc
+		Reschedule   func(ctx context.Context, id, refreshInterval string)
 	}
 
 	WriteRequest struct {
@@ -94,8 +97,9 @@ func NewService(p ServiceParams) *Service {
 			HTTPClient:   p.HTTPClient,
 			DockerClient: p.DockerClient,
 		}),
-		entries:  &cache.Cache[string, []types.EnvVariable]{},
-		failures: &cache.Cache[string, error]{},
+		entries:    &cache.Cache[string, []types.EnvVariable]{},
+		failures:   &cache.Cache[string, error]{},
+		reschedule: p.Reschedule,
 	}
 }
 
@@ -162,6 +166,10 @@ func (s *Service) Create(ctx context.Context, req WriteRequest) (types.Provider,
 	if err != nil {
 		return types.Provider{}, err
 	}
+	refreshInterval, err := normalizeRefreshInterval(req.Input.RefreshInterval)
+	if err != nil {
+		return types.Provider{}, err
+	}
 	definition, credentials, err := encodeConfig(config)
 	if err != nil {
 		return types.Provider{}, err
@@ -176,6 +184,7 @@ func (s *Service) Create(ctx context.Context, req WriteRequest) (types.Provider,
 		Credentials:          credentials,
 		Path:                 config.path,
 		KeyPrefix:            config.keyPrefix,
+		RefreshInterval:      refreshInterval,
 		LastKeys:             []string{},
 		AllEnvironments:      len(envIDs) == 0,
 		InjectIntoContainers: req.Input.InjectIntoContainers,
@@ -199,6 +208,7 @@ func (s *Service) Create(ctx context.Context, req WriteRequest) (types.Provider,
 		return types.Provider{}, err
 	}
 	defer unlock()
+	s.reschedule(ctx, record.ID, kit.Ternary(record.Enabled, refreshInterval, ""))
 	return s.refetch(ctx, record.ID, true)
 }
 
@@ -240,6 +250,10 @@ func (s *Service) Update(ctx context.Context, id string, req WriteRequest) (type
 	if err != nil {
 		return types.Provider{}, err
 	}
+	refreshInterval, err := normalizeRefreshInterval(kit.Ternary(req.Submitted["refreshInterval"], req.Input.RefreshInterval, record.RefreshInterval))
+	if err != nil {
+		return types.Provider{}, err
+	}
 	definition, credentials, err := encodeConfig(config)
 	if err != nil {
 		return types.Provider{}, err
@@ -256,6 +270,7 @@ func (s *Service) Update(ctx context.Context, id string, req WriteRequest) (type
 		Credentials:          credentials,
 		Path:                 config.path,
 		KeyPrefix:            config.keyPrefix,
+		RefreshInterval:      refreshInterval,
 		LastError:            record.LastError,
 		Environments:         record.Environments,
 		LastKeys:             kit.Ternary(record.LastKeys != nil, record.LastKeys, []string{}),
@@ -281,6 +296,7 @@ func (s *Service) Update(ctx context.Context, id string, req WriteRequest) (type
 	if err != nil {
 		return types.Provider{}, err
 	}
+	s.reschedule(ctx, id, kit.Ternary(updated.Enabled, refreshInterval, ""))
 	if sameFetch(base, config) {
 		return s.Get(ctx, id)
 	}
@@ -297,6 +313,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if deleteErr := providerScope.Delete(ctx, s.db, id, ErrProviderNotFound); deleteErr != nil {
 		return deleteErr
 	}
+	s.reschedule(ctx, id, "")
 	s.engine.ForgetProvider(id)
 	s.entries.Delete(id)
 	s.failures.Delete(id)
@@ -312,10 +329,10 @@ func (s *Service) Refresh(ctx context.Context, id string) (types.Provider, error
 	return s.refetch(ctx, id, false)
 }
 
-// RefreshAll refetches every enabled provider; a provider that fails keeps its last values.
+// RefreshAll refetches every enabled provider without its own schedule; a provider that fails keeps its last values.
 func (s *Service) RefreshAll(ctx context.Context) error {
 	var ids []string
-	if err := s.db.WithContext(ctx).Model(&Provider{}).Where("enabled = ?", true).Order("created_at, id").Pluck("id", &ids).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&Provider{}).Where("enabled = ? AND refresh_interval = ?", true, "").Order("created_at, id").Pluck("id", &ids).Error; err != nil {
 		return fmt.Errorf("failed to load providers: %w", err)
 	}
 	var errs []error
@@ -632,6 +649,17 @@ func (s *Service) mergeConfig(base providerConfig, input types.ProviderInput, su
 	return config, nil
 }
 
+func normalizeRefreshInterval(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return "", nil
+	}
+	normalized, err := schedule.Normalize(value, "refresh")
+	if err != nil {
+		return "", common.Classify(common.ErrValidation, &types.FieldError{Field: "refreshInterval", Err: err})
+	}
+	return normalized, nil
+}
+
 func configOf(record Provider) (providerConfig, error) {
 	var definition types.ProviderDefinition
 	if err := json.Unmarshal([]byte(record.Definition), &definition); err != nil {
@@ -754,6 +782,7 @@ func toDTO(record Provider, presets []types.ProviderPreset) (types.Provider, err
 		CredentialKeys:       slices.Sorted(maps.Keys(config.credentials)),
 		Path:                 record.Path,
 		KeyPrefix:            record.KeyPrefix,
+		RefreshInterval:      record.RefreshInterval,
 		EnvironmentIDs:       environmentInternal.IDs(record.Environments),
 		LastError:            record.LastError,
 		LastKeys:             record.LastKeys,

@@ -134,6 +134,8 @@
 						dockerRun={createdSnippets.dockerRun}
 						dockerComposeLabel={m.common_docker_compose()}
 						dockerCompose={createdSnippets.dockerCompose}
+						installCommandLabel={m.interactive_installer()}
+						installCommand={createdSnippets.installCommand}
 					/>
 				{/if}
 

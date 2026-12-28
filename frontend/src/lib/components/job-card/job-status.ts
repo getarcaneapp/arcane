@@ -68,6 +68,20 @@ export function jobNameLabel(job: Pick<JobStatus, 'id' | 'name'>): string {
 	return target.length ? m.jobs_dynamic_job_name({ name: label, target: target.join(':') }) : label;
 }
 
+export function scheduleLabel(value: string): string {
+	if (value === '0 * * * *') return m.jobs_cron_example_hourly();
+	if (value === '0 */6 * * *') return m.jobs_cron_example_every_6hours();
+	if (value === '0 0 * * *') return m.jobs_cron_example_daily();
+	const minutes = Number(/^\*\/(\d+) \* \* \* \*$/.exec(value)?.[1]);
+	if (minutes > 1 && minutes < 60 && 60 % minutes === 0) {
+		return m.every_n_minutes({ count: minutes });
+	}
+	const daily = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/.exec(value);
+	if (daily?.[1] && daily[2])
+		return m.daily_at_time({ time: `${daily[2].padStart(2, '0')}:${daily[1].padStart(2, '0')}` });
+	return value;
+}
+
 export function jobStatusTone(status: string | undefined): 'green' | 'red' | 'amber' | 'blue' | 'gray' {
 	switch (status) {
 		case 'succeeded':
