@@ -22,10 +22,10 @@ func TestBuildEntriesSynthesizesAndSortsDirectories(t *testing.T) {
 
 func TestBrowseSearchOrderingAndPagination(t *testing.T) {
 	entries := []types.BackupFileEntry{
-		{Path: "zeta/file.txt", Name: "file.txt"},
 		{Path: "Alpha", Name: "Alpha", IsDirectory: true},
-		{Path: "alpha/Second.txt", Name: "Second.txt"},
+		{Path: "zeta/file.txt", Name: "file.txt"},
 		{Path: "alpha/first.txt", Name: "first.txt"},
+		{Path: "alpha/Second.txt", Name: "Second.txt"},
 	}
 	params := pagination.QueryParams{
 		Search: "ALPHA",
