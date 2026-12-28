@@ -17,11 +17,11 @@ js check='':
 
 [arg('check', long, value='--check')]
 frontend check='':
-    vp fmt {{ check }} frontend packages
+    vp fmt {{ check }} frontend packages/ui
 
 [arg('check', long, value='--check')]
 tests check='':
-    vp fmt {{ check }} tests
+    vp fmt {{ check }} packages/tests
 
 # Go modules with the formatters configured in .golangci.yml
 [arg('check', long, value='--check')]

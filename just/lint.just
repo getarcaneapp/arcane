@@ -25,7 +25,7 @@ frontend:
 
 # Type check Playwright tests
 tests:
-    vp -C tests run check
+    vp -C packages/tests run check
 
 # Backend, CLI, and types modules
 go: backend cli types

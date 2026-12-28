@@ -12,7 +12,7 @@ import { removeApiResource, readApiData } from '../utils/fetch.util';
 import { disableBackdropBlur, waitForDialogReady } from '../utils/playwright.util';
 import { baseURL } from '../utils/report';
 
-const AVATAR_PATH = fileURLToPath(new URL('../../backend/resources/images/icon-128x128.png', import.meta.url));
+const AVATAR_PATH = fileURLToPath(new URL('../../../backend/resources/images/icon-128x128.png', import.meta.url));
 
 type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';

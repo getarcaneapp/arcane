@@ -8,7 +8,7 @@ ENV CI=true
 WORKDIR /app
 
 COPY --chown=vp:vp --parents pnpm-lock.yaml pnpm-workspace.yaml package.json \
-    frontend/package.json packages/ui/package.json tests/package.json ./
+    frontend/package.json packages/ui/package.json packages/tests/package.json ./
 
 RUN --mount=type=cache,id=arcane-pnpm-v3,target=/home/vp/.local/share/pnpm/store,sharing=locked,uid=1000,gid=1000 \
     vp install --frozen-lockfile --prefer-offline --filter arcane-frontend...

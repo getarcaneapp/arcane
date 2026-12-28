@@ -18,7 +18,6 @@ const chromiumContext = {
 		storageState: authStateFile
 	}
 };
-// Specs grouped into later phases to avoid cross-file Docker count, remote-agent, or global-state races.
 const resourceSpecs = [
 	'spec/projects.spec.ts',
 	'spec/restore/project.spec.ts',
@@ -35,7 +34,6 @@ const responsive = {
 	sequence: { groupOrder: 0 }
 };
 
-// fmt/lint config lives in the root vite.config.ts (Vite+ resolves them from the workspace root).
 export default defineConfig({
 	test: {
 		globalSetup: [

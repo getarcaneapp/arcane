@@ -37,7 +37,7 @@ function ensureProjectsDirIsContainerWritable(projectsDir: string) {
 }
 
 function rusticImage() {
-	const source = fs.readFileSync(path.resolve(__dirname, '../../backend/pkg/rustic/image.go'), 'utf8');
+	const source = fs.readFileSync(path.resolve(__dirname, '../../../backend/pkg/rustic/image.go'), 'utf8');
 	const image = /DefaultImage\s*=\s*"([^"]+)"/.exec(source)?.[1];
 	if (!image) throw new Error('rustic.DefaultImage not found in backend/pkg/rustic/image.go');
 	return image;

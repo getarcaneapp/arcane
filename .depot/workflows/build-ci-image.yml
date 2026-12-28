@@ -10,7 +10,7 @@ on:
       - '.depot/actions/publish-images/action.yml'
       - 'just/deps/install.just'
       - 'pnpm-lock.yaml'
-      - 'tests/package.json'
+      - 'packages/tests/package.json'
   schedule:
     - cron: '17 4 * * 1'
 
@@ -51,7 +51,7 @@ jobs:
           run-install: false
 
       - name: Install E2E test dependencies
-        run: vp -C tests install
+        run: vp -C packages/tests install
 
       - name: Install GCC and envsubst
         run: |
@@ -59,7 +59,7 @@ jobs:
           sudo apt-get install -y gcc gettext-base
 
       - name: Install version tools
-        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: just,git-cliff@2.14.2
           fallback: none
@@ -86,7 +86,7 @@ jobs:
           export DOCKER_CONFIG="$(mktemp -d)"
           trap 'rm -rf "$DOCKER_CONFIG"' EXIT
           printf '%s' "$DEPOT_TOKEN" | docker login g7r5wqb57k.registry.depot.dev --username x-token --password-stdin
-          version="$(vp -C tests exec node -p 'require("playwright/package.json").version')"
+          version="$(vp -C packages/tests exec node -p 'require("playwright/package.json").version')"
           docker pull public.ecr.aws/nginx/nginx:stable-alpine
           docker pull public.ecr.aws/docker/library/busybox:1.37
           docker pull getarcaneapp/tools:latest

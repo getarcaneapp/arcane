@@ -27,16 +27,16 @@ export default defineConfig({
 			'frontend/messages/**',
 			'frontend/src/lib/paraglide/**',
 			'frontend/src/lib/types/api.d.ts',
-			'tests/.report/**'
+			'packages/tests/.report/**'
 		]
 	},
 	staged: {
-		'{frontend,packages}/**/*': "sh -c 'just format frontend --check'",
-		'tests/**/*.{ts,tsx,js,jsx,mts,cts}': "sh -c 'just format tests --check'",
+		'{frontend,packages/ui}/**/*': "sh -c 'just format frontend --check'",
+		'packages/tests/**/*.{ts,tsx,js,jsx,mts,cts}': "sh -c 'just format tests --check'",
 		'{backend,cli,types}/**/*': "sh -c 'just format go --check'"
 	},
 	test: {
-		exclude: ['**/node_modules/**', 'tests/**'],
+		exclude: ['**/node_modules/**', 'packages/tests/**'],
 		passWithNoTests: true
 	},
 	lint: {

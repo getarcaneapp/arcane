@@ -1,4 +1,4 @@
-import type { Activity } from '../../frontend/src/lib/types/api';
+import type { Activity } from '../../../frontend/src/lib/types/api';
 import { expect, test, type Page, type Route } from '../fixtures/test.fixture';
 import {
 	S3_ACCESS_KEY_ID,

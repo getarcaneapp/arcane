@@ -107,7 +107,7 @@ services:
     build:
       args:
         - BUILD_TAGS=playwright
-      context: ../..
+      context: ../../..
       dockerfile: docker/Dockerfile
 
 volumes:

@@ -3,8 +3,7 @@
 	"private": true,
 	"workspaces": [
 		"frontend",
-		"packages/*",
-		"tests"
+		"packages/*"
 	],
 	"scripts": {
 		"preinstall": "npx only-allow pnpm",
