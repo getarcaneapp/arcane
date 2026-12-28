@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	import { createContext } from 'svelte';
+
+	const [getParentContent, setParentContent, hasParentContent] = createContext<() => HTMLElement | null>();
+</script>
+
 <script lang="ts">
 	import { Tooltip as TooltipPrimitive } from 'bits-ui';
 	import type { ComponentProps } from 'svelte';
@@ -23,9 +29,12 @@
 		arrowClasses?: string;
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof TooltipPortal>>;
 	} = $props();
+
+	const parentContent = hasParentContent() ? getParentContent() : undefined;
+	setParentContent(() => ref);
 </script>
 
-<TooltipPortal {...portalProps}>
+<TooltipPortal to={parentContent?.() ?? undefined} {...portalProps}>
 	<TooltipPrimitive.Content
 		bind:ref
 		data-slot="tooltip-content"
@@ -38,7 +47,9 @@
 		)}
 		{...restProps}
 	>
-		{@render children?.()}
+		<TooltipPrimitive.Provider>
+			{@render children?.()}
+		</TooltipPrimitive.Provider>
 		<TooltipPrimitive.Arrow class={cn('fill-popover/90 dark:fill-popover/95', arrowClasses)} />
 	</TooltipPrimitive.Content>
 </TooltipPortal>
