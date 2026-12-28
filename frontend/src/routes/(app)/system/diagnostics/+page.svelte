@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Diagnostics, GoroutineLeakReport } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
@@ -31,7 +32,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { diagnosticsService } from '#lib/services/diagnostics-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { Diagnostics, GoroutineLeakReport } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

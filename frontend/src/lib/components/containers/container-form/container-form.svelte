@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ImageSearchResult } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
@@ -29,7 +30,6 @@
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { volumeListForEnvironmentQuery } from '#lib/query/volumes.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageSearchResult } from '#lib/types/api.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

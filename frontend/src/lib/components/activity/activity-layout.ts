@@ -1,5 +1,6 @@
+import type { UserPreferences } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { UserPreferences } from '#lib/types/api.js';
 import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 export const activityCenterLayout = userPreferenceState('activityCenterLayout', 'tray');

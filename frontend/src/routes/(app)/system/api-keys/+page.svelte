@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto, ApiKeyPermissionGrant } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { Snippet } from '@getarcaneapp/ui/snippet';
@@ -13,7 +14,6 @@
 	import { apiKeyListQuery } from '#lib/query/api-keys.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto, ApiKeyPermissionGrant } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

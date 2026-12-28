@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -18,7 +19,6 @@
 	import { imageService } from '#lib/services/image-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { ensureStandaloneContainerUpdatesFilter, ensureUpdatesFilter } from '#lib/utils/docker.js';

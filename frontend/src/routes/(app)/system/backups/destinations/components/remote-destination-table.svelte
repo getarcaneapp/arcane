@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PaginatedRemoteDestination, RemoteDestination } from '@getarcaneapp/types';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -13,7 +14,6 @@
 	import { EditIcon, AgentIcon, ClockIcon, GlobeIcon, TestIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
-	import type { PaginatedRemoteDestination, RemoteDestination } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { remoteDestinationTypeLabels } from '#lib/utils/backups.js';
 	import { formatOptionalDateTime } from '#lib/utils/formatting.js';

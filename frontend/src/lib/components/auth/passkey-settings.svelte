@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { MFAStatus, PasskeyCapabilities, PasskeySummary, StepUpGrant } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -13,7 +14,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { mfaStatusQuery, passkeyCapabilitiesQuery, passkeysQuery } from '#lib/query/auth.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { MFAStatus, PasskeyCapabilities, PasskeySummary, StepUpGrant } from '#lib/types/api.js';
 	import { formatDate, parseInstant } from '#lib/utils/formatting.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

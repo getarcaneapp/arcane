@@ -1,9 +1,9 @@
+import type { EnvironmentRef } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { buildWorkspaceService } from '#lib/services/build-workspace-service.js';
 import { imageService } from '#lib/services/image-service.js';
-import type { EnvironmentRef } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { parseImageRef } from '#lib/utils/docker.js';
 import { environmentRows, fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';

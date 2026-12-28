@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ContainerSummary } from '@getarcaneapp/types';
 	import { Skeleton } from '@getarcaneapp/ui/skeleton';
 	import type { Snippet } from 'svelte';
 
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerSummary } from '#lib/types/api.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 
 	import { getContainerDisplayName } from '../../containers/container-table.helpers';

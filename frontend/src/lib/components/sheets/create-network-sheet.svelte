@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { NetworkCreateOptions, NetworkIPAMConfig } from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -11,7 +12,6 @@
 	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { NetworkCreateOptions, NetworkIPAMConfig } from '#lib/types/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { keyValueRowsToRecord, parseKeyValuePairs } from '#lib/utils/form-parsers.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

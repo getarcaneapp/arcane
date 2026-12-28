@@ -1,11 +1,4 @@
 import type {
-	AuthenticationResponseJSON,
-	PublicKeyCredentialCreationOptionsJSON,
-	PublicKeyCredentialRequestOptionsJSON,
-	RegistrationResponseJSON
-} from '@simplewebauthn/browser';
-
-import type {
 	AuthenticationResponse,
 	MFAStatus,
 	MobilePasskeyCompletion,
@@ -15,7 +8,13 @@ import type {
 	PasskeySummary,
 	RecoveryCodesResponse,
 	StepUpGrant
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import type {
+	AuthenticationResponseJSON,
+	PublicKeyCredentialCreationOptionsJSON,
+	PublicKeyCredentialRequestOptionsJSON,
+	RegistrationResponseJSON
+} from '@simplewebauthn/browser';
 
 import BaseAPIService from './api-service';
 

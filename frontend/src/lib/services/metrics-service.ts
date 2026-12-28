@@ -1,4 +1,4 @@
-import type { GetHostMetricsRange, HostMetricsHistory, MetricsHistoryResourceMetricPoint } from '#lib/types/api.js';
+import type { GetHostMetricsRange, HostMetricsHistory, MetricsHistoryResourceMetricPoint } from '@getarcaneapp/types';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

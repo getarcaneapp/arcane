@@ -1,7 +1,4 @@
 <script lang="ts" module>
-	import { z } from 'zod/v4';
-
-	import { m } from '#lib/paraglide/messages.js';
 	import type {
 		FileTreeNode,
 		GitBranchInfo,
@@ -9,7 +6,10 @@
 		GitOpsSyncBody,
 		GitRepository,
 		Project
-	} from '#lib/types/api.js';
+	} from '@getarcaneapp/types';
+	import { z } from 'zod/v4';
+
+	import { m } from '#lib/paraglide/messages.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { ResolvedSettings } from '#lib/types/ui/settings.js';

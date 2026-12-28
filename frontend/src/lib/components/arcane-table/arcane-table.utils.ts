@@ -1,6 +1,6 @@
+import type { EnvironmentRef, TablePreferences } from '@getarcaneapp/types';
 import type { ColumnFiltersState, RowData, RowModel } from '@tanstack/table-core';
 
-import type { EnvironmentRef, TablePreferences } from '#lib/types/api.js';
 import type { FilterMap, FilterValue, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { TableDisplayEntry } from '#lib/types/ui/tabledisplay.js';
 import type { PersistedPreferencesSnapshot } from '#lib/types/ui/tablepreferences.js';

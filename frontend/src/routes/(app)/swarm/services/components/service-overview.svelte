@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SwarmServiceInspect } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import {
@@ -10,7 +11,6 @@
 	} from '#lib/components/resource-detail/index.js';
 	import { ConnectionIcon, LayersIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceInspect } from '#lib/types/api.js';
 	import { SWARM_STACK_LABEL } from '#lib/utils/docker.js';
 	import {
 		capitalizeFirstLetter,

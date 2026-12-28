@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import type { NetworkSummary, PaginatedWithCountsNetworkSummaryNetworkUsageCounts } from '#lib/types/api.js';
+	import type { NetworkSummary, PaginatedWithCountsNetworkSummaryNetworkUsageCounts } from '@getarcaneapp/types';
+
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 	function ipamValues(item: NetworkSummary, key: 'subnet' | 'gateway'): string[] {

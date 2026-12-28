@@ -1,6 +1,5 @@
+import type { SettingMetadata } from '@getarcaneapp/types';
 import type { Component } from 'svelte';
-
-import type { SettingMetadata } from '#lib/types/api.js';
 
 export interface NormalizedCategory {
 	id: string;

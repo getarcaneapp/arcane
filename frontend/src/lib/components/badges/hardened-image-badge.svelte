@@ -1,9 +1,9 @@
 <script lang="ts">
+	import type { HardenedImageInfo } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { HardenedImageInfo } from '#lib/types/api.js';
 	import { hardenedImageDisplay } from '#lib/utils/hardened-images.js';
 
 	let { info }: { info: HardenedImageInfo } = $props();

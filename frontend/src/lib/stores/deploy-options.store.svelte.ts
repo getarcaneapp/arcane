@@ -1,4 +1,5 @@
-import type { DeployOptionsPreferences } from '#lib/types/api.js';
+import type { DeployOptionsPreferences } from '@getarcaneapp/types';
+
 import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 import settingsStore from './config-store.svelte.js';

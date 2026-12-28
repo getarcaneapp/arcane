@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { GlobalVariable, GlobalVariableBody, Provider } from '@getarcaneapp/types';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -15,7 +16,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { variableListQuery } from '#lib/query/variables.js';
 	import { variableService } from '#lib/services/variable-service.js';
-	import type { GlobalVariable, GlobalVariableBody, Provider } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

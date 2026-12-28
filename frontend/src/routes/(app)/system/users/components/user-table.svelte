@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PaginatedUser, Role, User } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
@@ -15,7 +16,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { userService } from '#lib/services/user-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { PaginatedUser, Role, User } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import {
 		BUILT_IN_ROLE_ADMIN,

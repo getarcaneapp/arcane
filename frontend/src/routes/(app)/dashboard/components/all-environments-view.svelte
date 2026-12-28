@@ -1,5 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type {
+		Environment,
+		EnvironmentFailure,
+		EnvironmentRef,
+		PruneAllRequest,
+		Settings,
+		VersionInfo
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
@@ -53,14 +61,6 @@
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type {
-		Environment,
-		EnvironmentFailure,
-		EnvironmentRef,
-		PruneAllRequest,
-		Settings,
-		VersionInfo
-	} from '#lib/types/api.js';
 	import type { DashboardEnvironmentCardState, DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';

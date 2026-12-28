@@ -1,8 +1,8 @@
 <script lang="ts">
+	import type { UpdaterOverview } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { UpdaterOverview } from '#lib/types/api.js';
 	import { formatDate, plainDateToInstantString } from '#lib/utils/formatting.js';
 
 	let { trend, days }: { trend: UpdaterOverview['trend']; days: number } = $props();

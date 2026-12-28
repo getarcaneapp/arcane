@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Activity, ContainerPaginatedResponse, ContainerSummary, ImageUpdateInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -27,7 +28,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Activity, ContainerPaginatedResponse, ContainerSummary, ImageUpdateInfo } from '#lib/types/api.js';
 	import type { PaginatedWithCounts, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

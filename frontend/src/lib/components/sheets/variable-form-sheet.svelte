@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, GlobalVariable, GlobalVariableBody } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
@@ -12,7 +13,6 @@
 	import EnvironmentScopeSelect from '#lib/components/sheets/environment-scope-select.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Environment, GlobalVariable, GlobalVariableBody } from '#lib/types/api.js';
 	import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { parseEnvText, normalizeVariableKeyInput } from '#lib/utils/env-file.js';
 	import { changedFields } from '#lib/utils/payload.js';

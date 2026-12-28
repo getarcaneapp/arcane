@@ -1,7 +1,7 @@
 <script lang="ts">
+	import type { Environment } from '@getarcaneapp/types';
 	import type { Snippet } from 'svelte';
 
-	import type { Environment } from '#lib/types/api.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 
 	import ContainerLogsWidget from './container-logs-widget.svelte';

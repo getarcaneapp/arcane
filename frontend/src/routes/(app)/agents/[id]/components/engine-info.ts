@@ -1,5 +1,6 @@
+import type { DockerInfo, PodmanInfo, PodmanInfoIDMap, PodmanStatus } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { DockerInfo, PodmanInfo, PodmanInfoIDMap, PodmanStatus } from '#lib/types/api.js';
 import { bytes, firstLine, formatDateTimeShort } from '#lib/utils/formatting.js';
 
 type Value = string | number | null | undefined;

@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { Environment, VersionInfo } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createSubscriber } from 'svelte/reactivity';
 
 	import { HealthIcon, TagIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, VersionInfo } from '#lib/types/api.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 
 	let {

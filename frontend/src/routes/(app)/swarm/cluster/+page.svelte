@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
@@ -10,7 +11,6 @@
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmStatusQuery } from '#lib/query/swarm.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { readableEnvironments } from '#lib/utils/environments.js';
 

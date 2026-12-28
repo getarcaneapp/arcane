@@ -11,7 +11,8 @@ import type {
 	ContainerProcesses,
 	ContainerStatusCounts,
 	MessageResponse
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
 import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 

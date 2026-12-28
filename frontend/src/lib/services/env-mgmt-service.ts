@@ -8,7 +8,8 @@ import type {
 	EnvironmentBody,
 	PaginatedEnvironment,
 	VersionInfo
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 

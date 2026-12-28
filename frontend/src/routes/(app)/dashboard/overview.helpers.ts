@@ -1,9 +1,4 @@
 import { resolve } from '$app/paths';
-
-import { activityTarget, activityTitle } from '#lib/components/activity/activity-labels.js';
-import { jobNameLabel } from '#lib/components/job-card/job-status.js';
-import * as m from '#lib/paraglide/messages.js';
-import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type {
 	Activity,
 	ApiKey,
@@ -18,7 +13,12 @@ import type {
 	SystemDiskUsage,
 	SystemStats,
 	VersionInfo
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
+import { activityTarget, activityTitle } from '#lib/components/activity/activity-labels.js';
+import { jobNameLabel } from '#lib/components/job-card/job-status.js';
+import * as m from '#lib/paraglide/messages.js';
+import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
 import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';

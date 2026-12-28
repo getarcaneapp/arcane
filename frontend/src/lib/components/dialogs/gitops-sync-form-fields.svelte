@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { GitOpsSync } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Button } from '@getarcaneapp/ui/button';
 	import * as Collapsible from '@getarcaneapp/ui/collapsible';
@@ -13,7 +14,6 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import { ArrowRightIcon, CodeIcon, InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitOpsSync } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	import type {

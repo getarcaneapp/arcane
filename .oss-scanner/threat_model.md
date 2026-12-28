@@ -163,5 +163,5 @@ Rate a bug class by who can trigger it and what they gain:
 - Anything that already requires global admin access, host root, or control of the environment variables, data directory or database.
 - Development-only features, including the `playwright` build tag, `packages/tests/`, `docker/compose.dev.yaml`, `scripts/` and CI workflows.
 - The `autologin` buildable, which signs visitors in to a shared demo account on purpose.
-- Generated code such as `frontend/src/lib/paraglide/` and `frontend/src/lib/types/api.d.ts`.
+- Generated code such as `frontend/src/lib/paraglide/` and `packages/types/src/api.d.ts`.
 - Denial of service through large traffic volume.

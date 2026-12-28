@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { UserPreferences } from '@getarcaneapp/types';
 	import { getLayoutMode, layoutModeStore, type LayoutMode } from '@getarcaneapp/ui/hooks/layout-mode';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Switch } from '@getarcaneapp/ui/switch';
@@ -18,7 +19,6 @@
 	import { DEFAULT_LANDING_PAGE, getLandingPageNavItems } from '#lib/config/navigation-config.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { UserPreferences } from '#lib/types/api.js';
 	import {
 		applyAccentColor,
 		applyGlassEffects,

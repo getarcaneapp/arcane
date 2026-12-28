@@ -1,4 +1,5 @@
-import type { PaginatedPortMapping } from '#lib/types/api.js';
+import type { PaginatedPortMapping } from '@getarcaneapp/types';
+
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 

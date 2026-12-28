@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PodInspect } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
 	import * as Table from '@getarcaneapp/ui/table';
@@ -8,7 +9,6 @@
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { ContainersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspect } from '#lib/types/api.js';
 
 	import { getContainerStatusLabel, getStateBadgeVariant } from '../../../containers/container-table.helpers';
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApnsDevice } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Switch } from '@getarcaneapp/ui/switch';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -12,7 +13,6 @@
 	import { apnsStatusQuery } from '#lib/query/notifications.js';
 	import { apnsService } from '#lib/services/apns-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { ApnsDevice } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

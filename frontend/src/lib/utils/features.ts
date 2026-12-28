@@ -1,5 +1,6 @@
+import type { FeatureDisabledError, Settings } from '@getarcaneapp/types';
+
 import { featureDefinitions } from '#lib/config/features.js';
-import type { FeatureDisabledError, Settings } from '#lib/types/api.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 
 export function resolveFeatures(settings: Partial<Settings>): EnvironmentFeatures {

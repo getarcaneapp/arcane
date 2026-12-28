@@ -1,3 +1,4 @@
+import type { EnvironmentFailure, EnvironmentRef } from '@getarcaneapp/types';
 import { error } from '@sveltejs/kit';
 import { toast } from 'svelte-sonner';
 
@@ -5,7 +6,6 @@ import { m } from '#lib/paraglide/messages.js';
 import type { APIRequestConfig } from '#lib/services/api-service.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
 import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';

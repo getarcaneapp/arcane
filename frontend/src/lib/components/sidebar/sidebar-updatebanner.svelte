@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { VersionInfo } from '@getarcaneapp/types';
 	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 
 	import UpdateAllDialog from '#lib/components/dialogs/update-all-dialog.svelte';
@@ -6,7 +7,6 @@
 	import { useUpgradeCheck } from '#lib/hooks/use-upgrade-check.svelte.js';
 	import { CircleArrowUpIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VersionInfo } from '#lib/types/api.js';
 
 	import UpdateAvailableBanner from './update-available-banner.svelte';
 

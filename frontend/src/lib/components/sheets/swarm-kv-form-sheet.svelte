@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
@@ -15,7 +16,6 @@
 	import { InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import type { SwarmKvSummary } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

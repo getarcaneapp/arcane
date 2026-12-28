@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Volume } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
@@ -8,7 +9,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Volume } from '#lib/types/api.js';
 	import { getManagedByLabel } from '#lib/utils/docker.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 

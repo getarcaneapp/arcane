@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SystemStats, VersionInfo } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge, badgeVariants } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
@@ -9,7 +10,6 @@
 	import { formatTemperature, getTemperatureTone, temperaturePercent } from '#lib/components/metric-ring.svelte';
 	import { CpuIcon, GpuIcon, MemoryStickIcon, ThermometerIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SystemStats, VersionInfo } from '#lib/types/api.js';
 	import type { DashboardEnvironmentOverview, DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 

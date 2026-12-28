@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import type { UpgradeJob, UpgradeJobResult, VersionInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Dialog from '@getarcaneapp/ui/dialog';
 	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
@@ -20,7 +21,6 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
 	import { versionStore } from '#lib/stores/version.store.svelte.js';
-	import type { UpgradeJob, UpgradeJobResult, VersionInfo } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';

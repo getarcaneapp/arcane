@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DashboardWidgetConfig, EnvironmentRef } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import { createQuery, keepPreviousData, skipToken, useQueryClient } from '@tanstack/svelte-query';
 
@@ -10,7 +11,6 @@
 	import { projectListQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { DashboardWidgetConfig, EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 

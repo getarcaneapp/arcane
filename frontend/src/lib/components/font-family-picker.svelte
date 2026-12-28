@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { UserPreferences } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { toast } from 'svelte-sonner';
@@ -8,7 +9,6 @@
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { UserPreferences } from '#lib/types/api.js';
 	import { toFontFamily, type FontSlot } from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 

@@ -2,6 +2,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import type { Provider, ProviderInput } from '@getarcaneapp/types';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -16,7 +17,6 @@
 	import { providerListQuery } from '#lib/query/providers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type { Provider, ProviderInput } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

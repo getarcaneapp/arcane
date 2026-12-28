@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RoleAssignmentSummary } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Avatar from '@getarcaneapp/ui/avatar';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -18,7 +19,6 @@
 	import { userService } from '#lib/services/user-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { RoleAssignmentSummary } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { avatarUploadLimitBytes, prepareAvatarUploadFile } from '#lib/utils/avatar-upload.js';
 	import { getDefaultProfilePicture } from '#lib/utils/docker.js';

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { KubeGenerateRequest } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
@@ -22,7 +23,6 @@
 	import { podmanKubeGenerateSourcesQuery, podmanKubeNetworksQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { KubeGenerateRequest } from '#lib/types/api.js';
 	import { PODMAN_KUBE_GENERATE_TYPES } from '#lib/types/ui/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

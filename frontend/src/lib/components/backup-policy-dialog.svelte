@@ -1,4 +1,5 @@
 <script lang="ts" generics="TPolicy extends BackupPolicy, TUpdate extends { id?: string } = UpdateBackupPolicy">
+	import type { RemoteDestination, UpdateBackupPolicy } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -9,7 +10,6 @@
 	import BackupPolicyFields from '#lib/components/backup-policy-fields.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { remoteDestinationAllQuery } from '#lib/query/backups.js';
-	import type { RemoteDestination, UpdateBackupPolicy } from '#lib/types/api.js';
 	import type { BackupPolicy, BackupPolicyForm } from '#lib/types/ui/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';

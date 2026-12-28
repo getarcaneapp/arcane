@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Webhook, WebhookBody } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -18,7 +19,6 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type { Webhook, WebhookBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

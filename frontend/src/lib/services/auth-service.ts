@@ -1,5 +1,14 @@
 import { browser } from '$app/env';
 import { goto, refreshAll } from '$app/navigation';
+import type {
+	AuthLogin,
+	AuthenticationResponse,
+	AutoLoginConfig,
+	MFAChallenge,
+	OidcStatusInfo,
+	SessionBootstrap,
+	User
+} from '@getarcaneapp/types';
 import type { QueryClient } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
@@ -9,15 +18,6 @@ import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
-import type {
-	AuthLogin,
-	AuthenticationResponse,
-	AutoLoginConfig,
-	MFAChallenge,
-	OidcStatusInfo,
-	SessionBootstrap,
-	User
-} from '#lib/types/api.js';
 import { parseInstant } from '#lib/utils/formatting.js';
 import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

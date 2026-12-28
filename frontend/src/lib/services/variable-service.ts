@@ -1,4 +1,4 @@
-import type { GlobalVariable, GlobalVariableBody, GlobalVariableMutationResponse } from '#lib/types/api.js';
+import type { GlobalVariable, GlobalVariableBody, GlobalVariableMutationResponse } from '@getarcaneapp/types';
 
 import BaseAPIService from './api-service';
 

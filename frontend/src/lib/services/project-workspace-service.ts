@@ -3,7 +3,8 @@ import type {
 	ProjectWorkspaceUpdateManifest,
 	Workspace,
 	WorkspaceFileContent
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
 import { createWorkspaceFormData } from '#lib/utils/workspace-files.js';
 
 import BaseAPIService from './api-service';

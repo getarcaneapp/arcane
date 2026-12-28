@@ -1,5 +1,6 @@
 import { refreshAll } from '$app/navigation';
 import { page } from '$app/state';
+import type { Settings } from '@getarcaneapp/types';
 import { createQuery, hashKey, useQueryClient } from '@tanstack/svelte-query';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -8,7 +9,6 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { settingsService } from '#lib/services/settings-service.js';
 import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
-import type { Settings } from '#lib/types/api.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';

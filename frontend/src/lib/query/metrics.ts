@@ -1,9 +1,9 @@
+import type { GetHostMetricsRange, HostMetricsHistory, MetricsHistoryResourceMetricPoint } from '@getarcaneapp/types';
 import { queryOptions, type Query } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { APIError } from '#lib/services/api-service.js';
 import { metricsService } from '#lib/services/metrics-service.js';
-import type { GetHostMetricsRange, HostMetricsHistory, MetricsHistoryResourceMetricPoint } from '#lib/types/api.js';
 
 const DEFAULT_SAMPLE_INTERVAL_SECONDS = 30;
 const UNSUPPORTED_AGENT_COMMAND = 'unsupported agent command';

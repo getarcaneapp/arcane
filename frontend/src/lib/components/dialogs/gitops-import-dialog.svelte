@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImportGitOpsSyncRequest } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { Textarea } from '@getarcaneapp/ui/textarea';
@@ -7,7 +8,6 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ImportGitOpsSyncRequest } from '#lib/types/api.js';
 
 	type GitOpsImportFormProps = {
 		open: boolean;

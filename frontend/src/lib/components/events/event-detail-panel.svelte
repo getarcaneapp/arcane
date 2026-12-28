@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { Event } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Event } from '#lib/types/api.js';
 
 	import { flattenMetadata, stringifyForDisplay } from './event-metadata';
 

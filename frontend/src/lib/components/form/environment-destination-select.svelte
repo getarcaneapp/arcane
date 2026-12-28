@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as Select from '@getarcaneapp/ui/select';
@@ -9,7 +10,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentName } from '#lib/utils/environments.js';
 

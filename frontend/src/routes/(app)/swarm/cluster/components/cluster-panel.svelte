@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SwarmInitRequest, SwarmJoinRequest, SwarmUpdateRequest } from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -21,7 +22,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmInfoQuery, swarmJoinTokensQuery, swarmUnlockKeyQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmInitRequest, SwarmJoinRequest, SwarmUpdateRequest } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseList } from '#lib/utils/form-parsers.js';

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ContainerStatusCounts } from '@getarcaneapp/types';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -8,7 +9,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import type { ContainerStatusCounts } from '#lib/types/api.js';
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';
 	import {
 		ENVIRONMENT_FILTER,

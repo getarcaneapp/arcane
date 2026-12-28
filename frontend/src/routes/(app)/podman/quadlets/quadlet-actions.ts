@@ -1,9 +1,9 @@
+import type { PodmanQuadletActionAction } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { podmanService } from '#lib/services/podman-service.js';
-import type { PodmanQuadletActionAction } from '#lib/types/api.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Entry } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -10,7 +11,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { FileTextIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Entry } from '#lib/types/api.js';
 	import { formatTime } from '#lib/utils/formatting.js';
 	import { createBackendLogsWebSocket } from '#lib/utils/ws.js';
 

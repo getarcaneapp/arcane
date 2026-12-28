@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { HostDiskUsage } from '@getarcaneapp/types';
 	import { Progress } from '@getarcaneapp/ui/progress';
 
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
@@ -13,7 +14,6 @@
 	} from '#lib/components/metric-ring.svelte';
 	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { HostDiskUsage } from '#lib/types/api.js';
 	import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 	import { bytes } from '#lib/utils/formatting.js';
 

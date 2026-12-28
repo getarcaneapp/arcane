@@ -1,10 +1,10 @@
 import { invalidate } from '$app/navigation';
+import type { EnvironmentChanges, StreamEvent } from '@getarcaneapp/types';
 
 import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { STREAM_CHANNEL_EVENTS, streamService } from '#lib/services/stream-service.js';
 import { createSSEStream } from '#lib/stores/sse-stream.svelte.js';
-import type { EnvironmentChanges, StreamEvent } from '#lib/types/api.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
 
 type ChannelSubscriber = {

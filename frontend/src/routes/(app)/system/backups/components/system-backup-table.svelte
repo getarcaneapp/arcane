@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PaginatedSystemVolumeBackupHistoryEntry, SystemVolumeBackupHistoryEntry } from '@getarcaneapp/types';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import type { Snippet } from 'svelte';
 
@@ -39,7 +40,6 @@
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginatedSystemVolumeBackupHistoryEntry, SystemVolumeBackupHistoryEntry } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';

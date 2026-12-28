@@ -1,3 +1,4 @@
+import type { EnvironmentRef, PodmanStatus } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { m } from '#lib/paraglide/messages.js';
@@ -10,7 +11,6 @@ import { networkService } from '#lib/services/network-service.js';
 import { podmanService } from '#lib/services/podman-service.js';
 import { volumeService } from '#lib/services/volume-service.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import type { EnvironmentRef, PodmanStatus } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';

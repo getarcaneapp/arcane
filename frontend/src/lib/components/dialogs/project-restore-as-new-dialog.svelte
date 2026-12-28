@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { ProjectBackup, ProjectVolume } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -13,7 +14,6 @@
 	import ProjectVolumeChecklist from '#lib/components/project-volume-checklist.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { ProjectBackup, ProjectVolume } from '#lib/types/api.js';
 	import { activityToastOptions } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

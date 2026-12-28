@@ -1,5 +1,6 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import type { DashboardWidgetConfig } from '@getarcaneapp/types';
 
 import {
 	ContainersIcon,
@@ -10,7 +11,6 @@ import {
 	type IconType
 } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { DashboardWidgetConfig } from '#lib/types/api.js';
 
 export type ResourceFilterKey = 'status' | 'updates' | 'inUse' | 'label';
 

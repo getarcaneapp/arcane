@@ -1,4 +1,5 @@
-import type { UploadSession } from '#lib/types/api.js';
+import type { UploadSession } from '@getarcaneapp/types';
+
 import type { UploadProgressCallback } from '#lib/types/ui/upload.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 

@@ -1,6 +1,7 @@
 <script lang="ts">
+	import type { VersionInfo } from '@getarcaneapp/types';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VersionInfo } from '#lib/types/api.js';
 
 	let {
 		versionInformation,

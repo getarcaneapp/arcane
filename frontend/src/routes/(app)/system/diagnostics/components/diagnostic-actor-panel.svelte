@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ActorDiagnostics, ActorTypeInfo } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import * as Table from '@getarcaneapp/ui/table';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -9,7 +10,6 @@
 	import { jobStatusLabel } from '#lib/components/job-card/job-status.js';
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ActorDiagnostics, ActorTypeInfo } from '#lib/types/api.js';
 	import { formatTime } from '#lib/utils/formatting.js';
 	import { createActorDiagnosticsWebSocket } from '#lib/utils/ws.js';
 

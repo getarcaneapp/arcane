@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, GlobalVariable } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 
@@ -14,7 +15,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { VariableIcon, LockIcon, EditIcon, ClockIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, GlobalVariable } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';

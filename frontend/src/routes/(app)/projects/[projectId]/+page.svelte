@@ -1,6 +1,16 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import type {
+		Project,
+		ProjectEdit,
+		ProjectIncludeFile,
+		ProjectRevisionDetail,
+		ProjectTag,
+		UserPreferences,
+		WorkspaceFileChange,
+		WorkspaceFileContent
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
@@ -79,16 +89,6 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-	import type {
-		Project,
-		ProjectEdit,
-		ProjectIncludeFile,
-		ProjectRevisionDetail,
-		ProjectTag,
-		UserPreferences,
-		WorkspaceFileChange,
-		WorkspaceFileContent
-	} from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

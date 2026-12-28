@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { CreateEnrollmentTokenRequest, EnrollmentToken, EnrollmentTokenCreated } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -18,7 +19,6 @@
 	import { enrollmentTokensQuery } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
-	import type { CreateEnrollmentTokenRequest, EnrollmentToken, EnrollmentTokenCreated } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';

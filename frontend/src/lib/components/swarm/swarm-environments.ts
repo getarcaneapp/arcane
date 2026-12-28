@@ -1,4 +1,5 @@
-import type { EnvironmentFailure, EnvironmentRef, SwarmRuntimeStatus } from '#lib/types/api.js';
+import type { EnvironmentFailure, EnvironmentRef, SwarmRuntimeStatus } from '@getarcaneapp/types';
+
 import { hasPermission } from '#lib/utils/auth.js';
 import { environmentScope, readableEnvironments, type EnvironmentSum } from '#lib/utils/environments.js';
 

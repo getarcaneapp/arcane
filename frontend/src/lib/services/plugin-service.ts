@@ -1,4 +1,10 @@
-import type { EnvironmentSyncStatus, InstallOptions, PluginInfo, PluginStore, RegistryChange } from '#lib/types/api.js';
+import type {
+	EnvironmentSyncStatus,
+	InstallOptions,
+	PluginInfo,
+	PluginStore,
+	RegistryChange
+} from '@getarcaneapp/types';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

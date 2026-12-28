@@ -1,4 +1,4 @@
-import type { SettingState, Settings, SettingsRuntime } from '../api';
+import type { SettingState, Settings, SettingsRuntime } from '@getarcaneapp/types';
 
 export type MixedSettingValue = {
 	label: string;

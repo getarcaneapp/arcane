@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+	import type { ProjectTag, ProjectTagOption } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Command from '@getarcaneapp/ui/command';
 	import * as Popover from '@getarcaneapp/ui/popover';
@@ -24,7 +25,6 @@
 	import { toast } from 'svelte-sonner';
 
 	import { AddIcon, CheckIcon, LockIcon } from '#lib/icons/index.js';
-	import type { ProjectTag, ProjectTagOption } from '#lib/types/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {

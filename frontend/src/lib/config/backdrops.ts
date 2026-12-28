@@ -1,5 +1,6 @@
+import type { User } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { User } from '#lib/types/api.js';
 
 export type BackdropPreset = {
 	id: string;

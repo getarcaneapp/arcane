@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { User } from '@getarcaneapp/types';
 	import * as Avatar from '@getarcaneapp/ui/avatar';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 
@@ -8,7 +9,6 @@
 	import { EditIcon, LogoutIcon, SettingsIcon, UserIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { User } from '#lib/types/api.js';
 
 	let {
 		user,

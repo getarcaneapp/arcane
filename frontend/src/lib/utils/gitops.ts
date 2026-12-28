@@ -1,4 +1,5 @@
-import type { GitOpsSync } from '#lib/types/api.js';
+import type { GitOpsSync } from '@getarcaneapp/types';
+
 import { toGitRouteUrl, toGitWebUrl } from '#lib/utils/navigation.js';
 
 function composeDirectory(sync: GitOpsSync): string {

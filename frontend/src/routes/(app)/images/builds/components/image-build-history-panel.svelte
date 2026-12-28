@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import type { ImageBuildRecord } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -27,7 +28,6 @@
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { imageBuildRecordQuery } from '#lib/query/images.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import type { ImageBuildRecord } from '#lib/types/api.js';
 	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission, isInAppPath } from '#lib/utils/auth.js';
 	import { type EnvironmentRow, readableEnvironments } from '#lib/utils/environments.js';

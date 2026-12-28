@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApiKeyCreatedDto } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -11,7 +12,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { scimConfigQuery } from '#lib/query/scim.js';
 	import { scimService } from '#lib/services/scim-service.js';
-	import type { ApiKeyCreatedDto } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';

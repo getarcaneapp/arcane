@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { Webhook, WebhookBody, WebhookCreated } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { Snippet } from '@getarcaneapp/ui/snippet';
@@ -14,7 +15,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { webhookListQuery } from '#lib/query/webhooks.js';
 	import { webhookService } from '#lib/services/webhook-service.js';
-	import type { Webhook, WebhookBody, WebhookCreated } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { type EnvironmentRow, hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
 	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -9,7 +10,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeysMineQuery } from '#lib/query/api-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto } from '#lib/types/api.js';
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';

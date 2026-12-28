@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { WorkspaceFileEntry } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -9,7 +10,6 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { WorkspaceFileEntry } from '#lib/types/api.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
 
 	import type { GitOpsSyncFormState } from './gitops-sync-form.svelte';

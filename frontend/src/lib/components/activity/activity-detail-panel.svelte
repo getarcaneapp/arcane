@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { Activity } from '@getarcaneapp/types';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { ActivityIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import type { Activity } from '#lib/types/api.js';
 
 	import ActivityOutput from './activity-output.svelte';
 

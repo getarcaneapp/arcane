@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerResourceSample } from '@getarcaneapp/types';
 	import { Badge, type BadgeVariant } from '@getarcaneapp/ui/badge';
 	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -7,7 +8,6 @@
 	import MetricRing, { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerDetailQuery } from '#lib/query/containers.js';
-	import type { ContainerResourceSample } from '#lib/types/api.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { rowKey } from '#lib/utils/environments.js';

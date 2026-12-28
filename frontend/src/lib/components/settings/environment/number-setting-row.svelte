@@ -1,9 +1,9 @@
 <script lang="ts">
+	import type { SettingState } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SettingState } from '#lib/types/api.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 

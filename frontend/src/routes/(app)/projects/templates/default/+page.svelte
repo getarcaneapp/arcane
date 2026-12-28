@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Template } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -12,7 +13,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { Template } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { composeFilesSchema } from '#lib/utils/compose-flow.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';

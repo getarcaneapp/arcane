@@ -1,4 +1,5 @@
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
+	import type { EnvironmentFailure, EnvironmentRef } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
 	import * as Popover from '@getarcaneapp/ui/popover';
@@ -20,7 +21,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
 	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { ENVIRONMENT_FILTER, rowKey } from '#lib/utils/environments.js';

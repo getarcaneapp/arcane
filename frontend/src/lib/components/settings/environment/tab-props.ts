@@ -1,4 +1,5 @@
-import type { EnvironmentRef, SettingState, Settings } from '#lib/types/api.js';
+import type { EnvironmentRef, SettingState, Settings } from '@getarcaneapp/types';
+
 import type { FormInputs } from '#lib/types/ui/form.js';
 import type { MixedSettingValue, ResolvedSettings } from '#lib/types/ui/settings.js';
 

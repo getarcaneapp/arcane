@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { Activity } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import type { Activity } from '#lib/types/api.js';
 
 	import { confirmCancelActivity } from './activity-cancel';
 	import { isActiveActivityStatus } from './activity-groups';

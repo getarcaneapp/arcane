@@ -1,4 +1,5 @@
-import type { Workspace, WorkspaceFileContent, WorkspaceUpdateManifest } from '#lib/types/api.js';
+import type { Workspace, WorkspaceFileContent, WorkspaceUpdateManifest } from '@getarcaneapp/types';
+
 import { createWorkspaceFormData } from '#lib/utils/workspace-files.js';
 
 import BaseAPIService from './api-service';

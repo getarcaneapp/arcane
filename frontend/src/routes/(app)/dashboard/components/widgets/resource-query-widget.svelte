@@ -1,5 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type {
+		DashboardWidgetConfig,
+		EnvironmentFailure,
+		EnvironmentRef,
+		PaginationResponse
+	} from '@getarcaneapp/types';
 	import { Badge, type BadgeVariant } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
 	import { Skeleton } from '@getarcaneapp/ui/skeleton';
@@ -15,12 +21,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { volumeListQuery } from '#lib/query/volumes.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type {
-		DashboardWidgetConfig,
-		EnvironmentFailure,
-		EnvironmentRef,
-		PaginationResponse
-	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { VolumeBody } from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { z } from 'zod/v4';
@@ -7,7 +8,6 @@
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VolumeBody } from '#lib/types/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { parseKeyValuePairs } from '#lib/utils/form-parsers.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

@@ -1,4 +1,4 @@
-import type { OidcRoleMapping, OidcRoleMappingBody } from '#lib/types/api.js';
+import type { OidcRoleMapping, OidcRoleMappingBody } from '@getarcaneapp/types';
 
 import BaseAPIService from './api-service';
 

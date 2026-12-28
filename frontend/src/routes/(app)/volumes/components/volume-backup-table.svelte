@@ -1,4 +1,12 @@
 <script lang="ts">
+	import type {
+		BackupRestoreSelection,
+		CreateVolumeBackupRequest,
+		PaginatedWithWarningsVolumeBackup,
+		RemoteDestination,
+		VolumeBackupEntry,
+		VolumeBackupPolicy
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ButtonGroup from '@getarcaneapp/ui/button-group';
@@ -56,14 +64,6 @@
 	import { volumeBackupListQuery, volumeBackupPoliciesQuery } from '#lib/query/volumes.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { volumeService } from '#lib/services/volume-service.js';
-	import type {
-		BackupRestoreSelection,
-		CreateVolumeBackupRequest,
-		PaginatedWithWarningsVolumeBackup,
-		RemoteDestination,
-		VolumeBackupEntry,
-		VolumeBackupPolicy
-	} from '#lib/types/api.js';
 	import type { BackupFileProvider } from '#lib/types/ui/backup.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';

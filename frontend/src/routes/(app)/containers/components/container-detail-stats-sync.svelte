@@ -1,7 +1,7 @@
 <script lang="ts">
+	import type { StatsHistorySample, StatsStreamPayload } from '@getarcaneapp/types';
 	import { untrack } from 'svelte';
 
-	import type { StatsHistorySample, StatsStreamPayload } from '#lib/types/api.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { createContainerStatsWebSocket } from '#lib/utils/ws.js';
 

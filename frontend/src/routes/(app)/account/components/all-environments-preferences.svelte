@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { UserPreferences } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Popover from '@getarcaneapp/ui/popover';
 	import { toast } from 'svelte-sonner';
@@ -17,7 +18,6 @@
 	} from '#lib/stores/environment-colors.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { UserPreferences } from '#lib/types/api.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 	const environments = $derived(environmentStore.available.filter((env) => env.enabled));

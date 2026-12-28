@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { User } from '@getarcaneapp/types';
 	import * as Select from '@getarcaneapp/ui/select';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -8,7 +9,6 @@
 	import { userService } from '#lib/services/user-service.js';
 	import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { User } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	let {

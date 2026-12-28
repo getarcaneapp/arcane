@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PodmanSecret } from '@getarcaneapp/types';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -11,7 +12,6 @@
 	import { podmanSecretListQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { PodmanSecret } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';

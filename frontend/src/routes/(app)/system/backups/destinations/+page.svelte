@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RemoteDestination, RemoteDestinationBody } from '@getarcaneapp/types';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -13,7 +14,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { RemoteDestination, RemoteDestinationBody } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { discoverDestinationBackups } from '#lib/utils/backups.js';

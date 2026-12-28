@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { UpgradeJobResult } from '@getarcaneapp/types';
 	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { SuccessIcon, ClockIcon, ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { MANAGER_ENVIRONMENT_ID } from '#lib/stores/upgrade-job.store.svelte.js';
-	import type { UpgradeJobResult } from '#lib/types/api.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
 	import { formatUpgradeVersions, upgradeStages, upgradeStatusDisplay } from './upgrade-job';

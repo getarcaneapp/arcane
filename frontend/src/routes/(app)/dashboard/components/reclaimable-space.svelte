@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { EnvironmentFailure, EnvironmentRef, SystemDiskUsage } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Skeleton } from '@getarcaneapp/ui/skeleton';
 
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
-	import type { EnvironmentFailure, EnvironmentRef, SystemDiskUsage } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	import { totalReclaimableBytes } from '../overview.helpers';

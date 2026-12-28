@@ -1,6 +1,7 @@
 <script lang="ts" module>
+	import type { Environment, RiskOverview, SystemStats } from '@getarcaneapp/types';
+
 	import type { ActionButton } from '#lib/components/action-button-group/index.js';
-	import type { Environment, RiskOverview, SystemStats } from '#lib/types/api.js';
 	import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 
 	export interface EnvironmentTableRow {

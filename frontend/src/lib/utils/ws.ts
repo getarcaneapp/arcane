@@ -1,5 +1,3 @@
-import { m } from '#lib/paraglide/messages.js';
-import { currentSessionSignal } from '#lib/services/api-service.js';
 import type {
 	ActorDiagnostics,
 	ContainerResourceSampleBatch,
@@ -9,8 +7,11 @@ import type {
 	DiagnosticsMessage,
 	StatsStreamPayload,
 	SystemStats
-} from '#lib/types/api.js';
-import type { Entry } from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import type { Entry } from '@getarcaneapp/types';
+
+import { m } from '#lib/paraglide/messages.js';
+import { currentSessionSignal } from '#lib/services/api-service.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export interface ReconnectWSOptions<T> {

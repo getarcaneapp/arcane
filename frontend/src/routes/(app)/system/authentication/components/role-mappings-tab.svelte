@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, OidcRoleMapping, OidcRoleMappingBody, Role } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -12,7 +13,6 @@
 	import { oidcMappingListQuery } from '#lib/query/oidc-mappings.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { oidcMappingService } from '#lib/services/oidc-mapping-service.js';
-	import type { Environment, OidcRoleMapping, OidcRoleMappingBody, Role } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
