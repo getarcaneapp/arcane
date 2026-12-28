@@ -71,6 +71,7 @@
 			oidcIssuerUrl: source.oidcIssuerUrl,
 			oidcScopes: source.oidcScopes,
 			oidcGroupsClaim: source.oidcGroupsClaim,
+			oidcPictureClaim: source.oidcPictureClaim,
 			oidcProviderName: source.oidcProviderName,
 			oidcProviderLogoUrl: source.oidcProviderLogoUrl,
 			ldapEnabled: source.ldapEnabled,

@@ -1655,7 +1655,7 @@
   "general_enable_gravatar_label": "Enable Gravatar",
   "general_enable_gravatar_description": "Use Gravatar as the fallback profile picture source for users without an uploaded photo.",
   "general_avatar_upload_size_label": "Profile Picture Upload Size (MB)",
-  "general_avatar_upload_size_description": "Maximum cropped profile picture size users can upload.",
+  "general_avatar_upload_size_description": "Maximum size for uploaded, OIDC and LDAP profile pictures.",
   "general_avatar_upload_size_help": "Allowed range: 1-50 MB.",
   "general_settings_saved": "Settings Updated Successfully",
   "security": "Security",
@@ -5539,5 +5539,8 @@
   "default_provider_schedule_description": "Refresh every enabled provider that has no schedule of its own.",
   "default_schedule_off": "Not refreshed. The default schedule is off.",
   "use_default_schedule": "Use default schedule",
-  "interactive_installer": "Interactive Installer"
+  "interactive_installer": "Interactive Installer",
+  "oidc_picture_claim_label": "Picture Claim",
+  "oidc_picture_claim_placeholder": "picture",
+  "oidc_picture_claim_help": "JSON path to the claim that contains the user's profile picture URL. Default: picture."
 }

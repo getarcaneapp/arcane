@@ -1,14 +1,12 @@
 package ldap
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -95,9 +93,7 @@ type (
 )
 
 const (
-	maxPictureBytes  = 2 << 20
 	syncSavepoint    = "ldap_sync"
-	pictureTimeout   = 15 * time.Second
 	directoryTimeout = 30 * time.Second
 	searchPageSize   = 500
 )
@@ -107,8 +103,6 @@ var (
 	ErrInvalidCredentials = errors.New("invalid LDAP credentials")
 	ErrMissingAttributes  = common.Classify(common.ErrBadRequest, errors.New("LDAP unique identifier and username attributes must be configured"))
 	ErrNoDirectoryUsers   = common.Classify(common.ErrConflict, errors.New("LDAP directory returned no usable users while LDAP-managed users exist; refusing to remove them"))
-
-	pictureMimeTypes = []string{"image/png", "image/jpeg", "image/webp"}
 )
 
 func NewLdapService(p LdapServiceParams) (*LdapService, error) {
@@ -244,15 +238,7 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 		if u.picture == "" {
 			continue
 		}
-		data, mimeType, pictureErr := s.loadPicture(ctx, u.picture)
-		if pictureErr == nil {
-			stored, storedType, readErr := s.userService.GetAvatar(ctx, u.id)
-			if readErr == nil && storedType == mimeType && bytes.Equal(stored, data) {
-				continue
-			}
-			pictureErr = s.userService.UploadAvatar(ctx, u.id, data, mimeType)
-		}
-		if pictureErr != nil {
+		if pictureErr := s.userService.SyncAvatar(ctx, s.httpClient, u.id, u.picture); pictureErr != nil {
 			slog.WarnContext(ctx, "Failed to save LDAP profile picture", "username", u.username, "error", pictureErr)
 		}
 	}
@@ -661,40 +647,4 @@ func settle(ctx context.Context, tx *gorm.DB, username string, err error) (bool,
 	}
 	slog.WarnContext(ctx, "Skipping LDAP change that would leave no global admin or references a missing role", "username", username, "error", err)
 	return false, nil
-}
-
-func (s *LdapService) loadPicture(ctx context.Context, picture string) ([]byte, string, error) {
-	data, decodeErr := base64.StdEncoding.DecodeString(picture)
-	if decodeErr != nil {
-		data = []byte(picture)
-	}
-	if parsed, parseErr := url.Parse(picture); parseErr == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") {
-		requestCtx, cancel := context.WithTimeout(ctx, pictureTimeout)
-		defer cancel()
-		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, picture, http.NoBody)
-		if err != nil {
-			return nil, "", fmt.Errorf("failed to create profile picture request: %w", err)
-		}
-		res, err := s.httpClient.Do(req)
-		if err != nil {
-			return nil, "", fmt.Errorf("failed to download profile picture: %w", err)
-		}
-		defer func() {
-			_ = res.Body.Close()
-		}()
-		if res.StatusCode != http.StatusOK {
-			return nil, "", fmt.Errorf("failed to download profile picture: unexpected status %d", res.StatusCode)
-		}
-		if data, err = io.ReadAll(io.LimitReader(res.Body, maxPictureBytes+1)); err != nil {
-			return nil, "", fmt.Errorf("failed to read profile picture: %w", err)
-		}
-	}
-	if len(data) > maxPictureBytes {
-		return nil, "", fmt.Errorf("profile picture must not exceed %d MB", maxPictureBytes>>20)
-	}
-	mimeType := http.DetectContentType(data)
-	if !slices.Contains(pictureMimeTypes, mimeType) {
-		return nil, "", fmt.Errorf("unsupported profile picture format %s", mimeType)
-	}
-	return data, mimeType, nil
 }

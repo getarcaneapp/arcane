@@ -284,7 +284,7 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 	userID := localUser.ID
 	now := time.Now()
 	localUser.LastLogin = &now
-	s.runInBackground(ctx, "update_last_login", func(ctx context.Context) error {
+	s.RunInBackground(ctx, "update_last_login", func(ctx context.Context) error {
 		if touchErr := s.userService.TouchLastLogin(ctx, userID, now); touchErr != nil {
 			return fmt.Errorf("failed to update user's last login time: %w", touchErr)
 		}
@@ -342,7 +342,7 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *userInternal
 	}
 	logUserID := localUser.ID
 	logUsername := localUser.Username
-	s.runInBackground(ctx, "log_user_login", func(ctx context.Context) error {
+	s.RunInBackground(ctx, "log_user_login", func(ctx context.Context) error {
 		return s.eventService.LogUserEvent(ctx, eventInternal.EventTypeUserLogin, logUserID, logUsername, metadata)
 	})
 
@@ -375,7 +375,7 @@ func (s *AuthService) LogLogout(ctx context.Context, localUser *userInternal.Use
 
 	userID := localUser.ID
 	username := localUser.Username
-	s.runInBackground(ctx, "log_user_logout", func(ctx context.Context) error {
+	s.RunInBackground(ctx, "log_user_logout", func(ctx context.Context) error {
 		return s.eventService.LogUserEvent(ctx, eventInternal.EventTypeUserLogout, userID, username, metadata)
 	})
 }
@@ -1023,7 +1023,7 @@ func uniqueOidcUsername(base, subject string) string {
 	return base + "_" + suffix
 }
 
-func (s *AuthService) runInBackground(ctx context.Context, name string, fn func(ctx context.Context) error) {
+func (s *AuthService) RunInBackground(ctx context.Context, name string, fn func(ctx context.Context) error) {
 	bgCtx := context.WithoutCancel(ctx)
 
 	go func() {

@@ -1,6 +1,7 @@
 package user
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -14,6 +15,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,6 +104,7 @@ const (
 	ScimProvisioning
 
 	BackdropMaxBytes         = 10 << 20
+	pictureTimeout           = 15 * time.Second
 	InitialAdminPasswordFile = "initial-admin-password"
 )
 
@@ -117,6 +120,8 @@ var (
 	ErrLdapUserNotDisabled    = common.Classify(common.ErrForbidden, errors.New("LDAP users must be disabled before they can be deleted"))
 	ErrBackdropTooLarge       = common.Classify(common.ErrValidation, fmt.Errorf("background image must be %d MB or smaller", BackdropMaxBytes>>20))
 	ErrBackdropUnsupported    = common.Classify(common.ErrValidation, errors.New("unsupported image format: only PNG, JPEG and WebP are accepted"))
+
+	pictureMimeTypes = []string{"image/png", "image/jpeg", "image/webp"}
 )
 
 func DefaultArgon2Params() *Argon2Params {
@@ -1164,6 +1169,47 @@ func (s *UserService) UploadAvatar(ctx context.Context, userID string, data []by
 	return err
 }
 
+func (s *UserService) SyncAvatar(ctx context.Context, client *http.Client, userID, picture string) error {
+	maxSizeMb := s.settingsService.GetIntSetting(ctx, "avatarMaxUploadSizeMb")
+	data, decodeErr := base64.StdEncoding.DecodeString(picture)
+	if decodeErr != nil {
+		data = []byte(picture)
+	}
+	if parsed, parseErr := url.Parse(picture); parseErr == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") {
+		requestCtx, cancel := context.WithTimeout(ctx, pictureTimeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, picture, http.NoBody)
+		if err != nil {
+			return fmt.Errorf("failed to create profile picture request: %w", err)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("failed to download profile picture: %w", err)
+		}
+		defer func() {
+			_ = res.Body.Close()
+		}()
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("failed to download profile picture: unexpected status %d", res.StatusCode)
+		}
+		if data, err = io.ReadAll(io.LimitReader(res.Body, int64(maxSizeMb)<<20+1)); err != nil {
+			return fmt.Errorf("failed to read profile picture: %w", err)
+		}
+	}
+	if len(data) > maxSizeMb<<20 {
+		return fmt.Errorf("profile picture must not exceed %d MB", maxSizeMb)
+	}
+	mimeType := http.DetectContentType(data)
+	if !slices.Contains(pictureMimeTypes, mimeType) {
+		return fmt.Errorf("unsupported profile picture format %s", mimeType)
+	}
+	stored, storedType, readErr := s.GetAvatar(ctx, userID)
+	if readErr == nil && storedType == mimeType && bytes.Equal(stored, data) {
+		return nil
+	}
+	return s.UploadAvatar(ctx, userID, data, mimeType)
+}
+
 func (s *UserService) DeleteAvatar(ctx context.Context, userID string) error {
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&UserAvatar{}).Error; err != nil {
@@ -1213,7 +1259,7 @@ func (s *UserService) UploadBackdrop(ctx context.Context, userID string, r io.Re
 		return ErrBackdropTooLarge
 	}
 	mimeType := http.DetectContentType(data)
-	if !slices.Contains([]string{"image/png", "image/jpeg", "image/webp"}, mimeType) {
+	if !slices.Contains(pictureMimeTypes, mimeType) {
 		return ErrBackdropUnsupported
 	}
 	sum := sha256.Sum256(data)

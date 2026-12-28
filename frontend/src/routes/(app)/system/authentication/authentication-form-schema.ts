@@ -31,6 +31,7 @@ const authenticationFields = z.object({
 	oidcIssuerUrl: z.string().trim(),
 	oidcScopes: z.string().trim(),
 	oidcGroupsClaim: z.string().trim(),
+	oidcPictureClaim: z.string().trim(),
 	oidcProviderName: z.string().trim(),
 	oidcProviderLogoUrl: z.string().trim(),
 	ldapEnabled: z.boolean(),
