@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EventSeverityCounts, PaginatedEvent } from '@getarcaneapp/types';
 	import { createQuery, type QueryKey } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -9,7 +10,6 @@
 	import { eventListQuery, eventStatsQuery } from '#lib/query/events.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { EventSeverityCounts, PaginatedEvent } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';

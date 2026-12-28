@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RecentUpdate, UpdatedResource } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -13,7 +14,6 @@
 	import { AlertIcon, ArrowDownIcon, ContainersIcon, ImagesIcon, ProjectsIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { MergedUpdaterOverview } from '#lib/query/images.js';
-	import type { RecentUpdate, UpdatedResource } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { ENVIRONMENT_FILTER, environmentFilterIds, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTime, formatRelativeTime } from '#lib/utils/formatting.js';

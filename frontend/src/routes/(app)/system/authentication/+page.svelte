@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Settings } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Switch } from '@getarcaneapp/ui/switch';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
@@ -13,7 +14,6 @@
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Settings } from '#lib/types/api.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 
 	import type { PageProps } from './$types';

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImageBuildRecord } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
@@ -9,7 +10,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { ImageBuildRecord } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

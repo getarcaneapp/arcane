@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { PodmanPodActionAction } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
@@ -26,7 +27,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanPodQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import type { PodmanPodActionAction } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { podmanStateVariant } from '#lib/utils/podman.js';

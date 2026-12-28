@@ -1,4 +1,4 @@
-import type { User } from '#lib/types/api.js';
+import type { User } from '@getarcaneapp/types';
 
 let currentTimeFormat = $state<NonNullable<User['timeFormat']>>('auto');
 

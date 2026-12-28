@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { Activity } from '@getarcaneapp/types';
 	import * as Popover from '@getarcaneapp/ui/popover';
 	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { CheckIcon, FilterIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import type { Activity } from '#lib/types/api.js';
 
 	import { activityStatusLabel, activityTypeLabel } from './activity-labels';
 

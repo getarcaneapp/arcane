@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { ProviderDefinition } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import type { Snippet } from 'svelte';
 
 	import IconImage from '#lib/components/icon-image.svelte';
 	import { ApiKeyIcon } from '#lib/icons/index.js';
-	import type { ProviderDefinition } from '#lib/types/api.js';
 
 	import { providerIconUrl } from './table-helpers.js';
 

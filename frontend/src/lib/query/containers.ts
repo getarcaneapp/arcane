@@ -1,9 +1,9 @@
+import type { EnvironmentRef } from '@getarcaneapp/types';
 import { queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { containerService } from '#lib/services/container-service.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import type { EnvironmentRef } from '#lib/types/api.js';
 import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 import { fetchAcrossEnvironments } from '#lib/utils/environments.js';
 

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { Environment } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as RadioGroup from '@getarcaneapp/ui/radio-group';
 
 	import EnvironmentMultiSelect from '#lib/components/sheets/environment-multi-select.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Environment } from '#lib/types/api.js';
 
 	let {
 		environments,

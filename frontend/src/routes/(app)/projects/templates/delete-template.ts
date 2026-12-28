@@ -1,8 +1,8 @@
+import type { Template } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
 import { templateService } from '#lib/services/template-service.js';
-import type { Template } from '#lib/types/api.js';
 import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 
 export function confirmDeleteTemplate(

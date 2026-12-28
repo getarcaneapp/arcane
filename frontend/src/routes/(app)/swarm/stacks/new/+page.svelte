@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
+	import type { SwarmSyncFile } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -26,7 +27,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmSyncFile } from '#lib/types/api.js';
 	import {
 		composeWorkspaceTabs,
 		createComposeEditorSchema,

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { BackupStorageStats, EnvironmentFailure, EnvironmentRef } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
@@ -6,7 +7,6 @@
 
 	import { CloudStorageIcon, EnvironmentsIcon, LocalFolderComputerIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { BackupStorageStats, EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
 	import { backupDestinationName, backupStorageMetrics, backupStorageTotals } from '#lib/utils/backups.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 

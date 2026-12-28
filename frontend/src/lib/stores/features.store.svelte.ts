@@ -1,3 +1,4 @@
+import type { EnvironmentRef, FeatureDisabledError } from '@getarcaneapp/types';
 import { QueryObserver } from '@tanstack/svelte-query';
 
 import { m } from '#lib/paraglide/messages.js';
@@ -6,7 +7,6 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { publicSettingsQuery } from '#lib/query/settings.js';
 import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import type { EnvironmentRef, FeatureDisabledError } from '#lib/types/api.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';

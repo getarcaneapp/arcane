@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { StepUpGrant } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Dialog from '@getarcaneapp/ui/dialog';
@@ -10,7 +11,6 @@
 	import { AlertIcon, ApiKeyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { StepUpGrant } from '#lib/types/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {

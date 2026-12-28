@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PaginatedSwarmServiceSummary, SwarmServicePort, SwarmServiceSummary } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient, type QueryKey } from '@tanstack/svelte-query';
@@ -13,7 +14,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { ContainersIcon, GlobeIcon, TrashIcon, NetworksIcon, InspectIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PaginatedSwarmServiceSummary, SwarmServicePort, SwarmServiceSummary } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { getSwarmServiceModeLabel, getSwarmServiceModeVariant } from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';

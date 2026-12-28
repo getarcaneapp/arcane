@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ImageListResponse, ImageSummary, VulnerabilityScanSummary } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -41,7 +42,6 @@
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { ImageListResponse, ImageSummary, VulnerabilityScanSummary } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
 	import type { CodeBlockLineVariant } from '@getarcaneapp/ui/code-block';
@@ -9,7 +10,6 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitOpsBackupHistoryQuery, gitOpsBackupRevisionQuery } from '#lib/query/gitops.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { formatDateTimeShort, firstLine } from '#lib/utils/formatting.js';
 
 	let {

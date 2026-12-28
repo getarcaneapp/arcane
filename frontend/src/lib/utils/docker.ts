@@ -1,4 +1,3 @@
-import { m } from '#lib/paraglide/messages.js';
 import type {
 	ContainerDetails,
 	ContainerPort,
@@ -9,7 +8,9 @@ import type {
 	StatsStreamPayload,
 	SwarmServiceSummary,
 	VulnerabilityScanSummary
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
+import { m } from '#lib/paraglide/messages.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { instantEpochMilliseconds } from '#lib/utils/formatting.js';
 

@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type {
+		SwarmServiceInspect,
+		SwarmServiceMount,
+		SwarmServiceNetworkDetail,
+		SwarmServicePort
+	} from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -38,12 +44,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmServiceQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type {
-		SwarmServiceInspect,
-		SwarmServiceMount,
-		SwarmServiceNetworkDetail,
-		SwarmServicePort
-	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';

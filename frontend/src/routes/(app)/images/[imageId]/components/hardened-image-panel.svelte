@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { HardenedImageInfo } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
@@ -6,7 +7,6 @@
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import { ExternalLinkIcon, ShieldAlertIcon, ShieldXIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { HardenedImageInfo } from '#lib/types/api.js';
 	import { formatDate, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { hardenedSupportSummary } from '#lib/utils/hardened-images.js';
 

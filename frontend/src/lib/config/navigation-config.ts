@@ -1,5 +1,6 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import type { FeatureDisabledError, PermissionsManifest, PluginInfo, PodmanStatus, User } from '@getarcaneapp/types';
 import type { Component } from 'svelte';
 import type { SVGAttributes } from 'svelte/elements';
 
@@ -44,7 +45,6 @@ import {
 import { m } from '#lib/paraglide/messages.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
-import type { FeatureDisabledError, PermissionsManifest, PluginInfo, PodmanStatus, User } from '#lib/types/api.js';
 import { canReachShownAccessSurface, userHasAnyAccess } from '#lib/utils/auth.js';
 import type { ShortcutKey } from '#lib/utils/navigation.js';
 

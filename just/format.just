@@ -17,7 +17,7 @@ js check='':
 
 [arg('check', long, value='--check')]
 frontend check='':
-    vp fmt {{ check }} frontend packages/ui
+    vp fmt {{ check }} frontend packages/types packages/ui
 
 [arg('check', long, value='--check')]
 tests check='':

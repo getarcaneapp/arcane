@@ -1,4 +1,4 @@
-import type { ContainerStatusCounts, Environment, ImageUsageCounts, VersionInfo } from '../api';
+import type { ContainerStatusCounts, Environment, ImageUsageCounts, VersionInfo } from '@getarcaneapp/types';
 
 export interface DashboardEnvironmentOverview {
 	environment: Environment;

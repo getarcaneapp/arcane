@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { PruneAllRequest, Settings } from '@getarcaneapp/types';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import * as Select from '@getarcaneapp/ui/select';
 
 	import PruneConfirmationDialogContent from '#lib/components/dialogs/prune-confirmation-dialog-content.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PruneAllRequest, Settings } from '#lib/types/api.js';
 
 	interface Props {
 		open: boolean;

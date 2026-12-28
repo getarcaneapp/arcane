@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { NetworkTopologyEdge } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
@@ -21,7 +22,6 @@
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { NetworkTopologyEdge } from '#lib/types/api.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import type { EnvironmentTopology } from './topology.js';

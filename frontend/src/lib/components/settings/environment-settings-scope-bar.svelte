@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 
 	let {
 		selectedId,

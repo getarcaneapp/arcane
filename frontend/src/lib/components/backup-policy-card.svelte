@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { SystemBackupRun, SystemVolumeBackupHistoryEntry } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import { EditIcon, PlayIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SystemBackupRun, SystemVolumeBackupHistoryEntry } from '#lib/types/api.js';
 	import type { BackupPolicy } from '#lib/types/ui/backup.js';
 	import {
 		backupDestinationFromFlags,

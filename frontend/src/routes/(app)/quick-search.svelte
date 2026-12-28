@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PermissionsManifest, PodmanStatus, User } from '@getarcaneapp/types';
 	import * as Command from '@getarcaneapp/ui/command';
 	import { createQuery } from '@tanstack/svelte-query';
 
@@ -15,7 +16,6 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { PermissionsManifest, PodmanStatus, User } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { canReachAccessSurfaceUrl } from '#lib/utils/auth.js';
 	import { environmentName } from '#lib/utils/environments.js';

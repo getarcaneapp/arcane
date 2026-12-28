@@ -1,9 +1,9 @@
+import type { GlobalVariable, Template, TemplateContent, User } from '@getarcaneapp/types';
 import type { QueryClient } from '@tanstack/svelte-query';
 
 import { m } from '#lib/paraglide/messages.js';
 import { templateAllQuery, templateContentQuery, templateDefaultsQuery } from '#lib/query/templates.js';
 import { variableListQuery } from '#lib/query/variables.js';
-import type { GlobalVariable, Template, TemplateContent, User } from '#lib/types/api.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { userHasPermission } from '#lib/utils/auth.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

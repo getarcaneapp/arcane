@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import type { ContainerDetails } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -15,7 +16,6 @@
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { networkService } from '#lib/services/network-service.js';
-	import type { ContainerDetails } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getCustomHostname } from '#lib/utils/docker.js';

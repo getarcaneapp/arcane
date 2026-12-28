@@ -1,4 +1,4 @@
-import type { Activity } from '../api';
+import type { Activity } from '@getarcaneapp/types';
 
 export interface ActivityBatchGroup {
 	kind: 'batch';

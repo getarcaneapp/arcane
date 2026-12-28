@@ -1,4 +1,4 @@
-import type { ApiKeyCreatedDto, ScimConfig } from '#lib/types/api.js';
+import type { ApiKeyCreatedDto, ScimConfig } from '@getarcaneapp/types';
 
 import BaseAPIService from './api-service';
 

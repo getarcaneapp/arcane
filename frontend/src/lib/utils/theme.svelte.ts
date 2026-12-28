@@ -1,4 +1,5 @@
-import type { ThemePalette } from '#lib/types/api.js';
+import type { ThemePalette } from '@getarcaneapp/types';
+
 import type { ThemeDefinition } from '#lib/types/ui/theme.js';
 import { trySync } from '#lib/utils/try-catch.js';
 

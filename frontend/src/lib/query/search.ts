@@ -1,8 +1,8 @@
+import type { EnvironmentRef } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { searchService } from '#lib/services/search-service.js';
-import type { EnvironmentRef } from '#lib/types/api.js';
 
 export function resourceSearchQuery(scope: string, environments: EnvironmentRef[], query: string, types: string[]) {
 	return queryOptions({

@@ -1,4 +1,12 @@
 <script lang="ts">
+	import type {
+		Environment,
+		Provider,
+		ProviderDefinition,
+		ProviderField,
+		ProviderInput,
+		ProviderTestResult
+	} from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -16,14 +24,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { providerPresetsQuery } from '#lib/query/providers.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type {
-		Environment,
-		Provider,
-		ProviderDefinition,
-		ProviderField,
-		ProviderInput,
-		ProviderTestResult
-	} from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

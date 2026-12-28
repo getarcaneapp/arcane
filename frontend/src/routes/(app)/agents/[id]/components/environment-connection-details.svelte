@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { Environment } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Collapsible from '@getarcaneapp/ui/collapsible';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -15,7 +16,6 @@
 		ShieldCheckIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment } from '#lib/types/api.js';
 	import {
 		bytes,
 		formatDateTimeShort,

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitCredential, GitCredentialInput } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -16,7 +17,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
-	import type { GitCredential, GitCredentialInput } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { downloadBlob } from '#lib/utils/browser-download.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';

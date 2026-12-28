@@ -1,6 +1,5 @@
 import { version as currentVersion } from '$app/env';
-
-import type { VersionInfo } from '#lib/types/api.js';
+import type { VersionInfo } from '@getarcaneapp/types';
 
 import { apiClient } from './api-service';
 

@@ -1,4 +1,4 @@
-import type { PaginationResponse } from '../api';
+import type { PaginationResponse } from '@getarcaneapp/types';
 
 export type PaginationRequest = {
 	page: number;

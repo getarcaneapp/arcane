@@ -1,8 +1,8 @@
 <script lang="ts" module>
+	import type { EnvironmentSyncStatus, PluginInfo } from '@getarcaneapp/types';
 	import type { Action, ArcaneButtonTone } from '@getarcaneapp/ui/arcane-button';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentSyncStatus, PluginInfo } from '#lib/types/api.js';
 
 	export function installAction(plugin: PluginInfo): { action: Action; tone: ArcaneButtonTone; customLabel: string } {
 		if (plugin.enabled && plugin.sha256) {

@@ -1,5 +1,6 @@
+import type { ImageBuildRecord } from '@getarcaneapp/types';
+
 import * as m from '#lib/paraglide/messages.js';
-import type { ImageBuildRecord } from '#lib/types/api.js';
 import { formatDateTimeShort, sanitizeLogText } from '#lib/utils/formatting.js';
 
 export type BuildOutputEntry = {

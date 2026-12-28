@@ -1,8 +1,8 @@
 <script lang="ts" module>
+	import type { DashboardWidgetConfig } from '@getarcaneapp/types';
 	import { z } from 'zod/v4';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { DashboardWidgetConfig } from '#lib/types/api.js';
 	import type { CustomDashboardWidgetType } from '#lib/types/ui/user.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 

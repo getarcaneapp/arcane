@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { PluginInfo } from '@getarcaneapp/types';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import { m } from '#lib/paraglide/messages.js';
 	import { pluginPageQuery } from '#lib/query/plugins.js';
-	import type { PluginInfo } from '#lib/types/api.js';
 	import type { PluginEnvironment } from '#lib/types/ui/plugin.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 

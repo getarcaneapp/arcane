@@ -1,4 +1,4 @@
-import type { FeatureDisabledError, Settings } from '#lib/types/api.js';
+import type { FeatureDisabledError, Settings } from '@getarcaneapp/types';
 
 export const featureDefinitions = [
 	{

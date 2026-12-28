@@ -4,7 +4,7 @@ import type {
 	JobScheduleConfigBody,
 	SchedulerRun,
 	SchedulerRunList
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

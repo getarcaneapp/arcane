@@ -6,7 +6,8 @@ import type {
 	PaginatedContainerRegistry,
 	PaginatedContainerRegistryRepository,
 	PaginatedContainerRegistryRepositoryTag
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
 import type {
 	ContainerRegistryRepositoryRow,
 	ContainerRegistryRepositoryTagRow

@@ -1,7 +1,7 @@
+import type { Environment, ProviderDefinition } from '@getarcaneapp/types';
 import { mode } from 'mode-watcher';
 
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { Environment, ProviderDefinition } from '#lib/types/api.js';
 import type { Paginated, SortRequest } from '#lib/types/ui/pagination.js';
 import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import { hasAnyPermission } from '#lib/utils/auth.js';

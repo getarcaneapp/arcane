@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerPort, ServicePortConfig } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { badgeVariants } from '@getarcaneapp/ui/badge';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -10,7 +11,6 @@
 	import { environmentSettingsQuery } from '#lib/query/environments.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { ContainerPort, ServicePortConfig } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { toPortHref } from '#lib/utils/navigation.js';
 

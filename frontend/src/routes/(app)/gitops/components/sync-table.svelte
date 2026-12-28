@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { GitOpsSync, PaginatedWithCountsGitOpsSyncGitOpsSyncCounts } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -36,7 +37,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { GitOpsSync, PaginatedWithCountsGitOpsSyncGitOpsSyncCounts } from '#lib/types/api.js';
 	import type { FilterMap, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

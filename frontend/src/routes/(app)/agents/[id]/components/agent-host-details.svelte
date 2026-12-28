@@ -1,8 +1,8 @@
 <script lang="ts">
+	import type { AgentHostInfo } from '@getarcaneapp/types';
 	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { AgentHostInfo } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	let { host }: { host: AgentHostInfo } = $props();

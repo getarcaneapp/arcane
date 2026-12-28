@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApiKey, PaginatedApiKey } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -16,7 +17,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, PaginatedApiKey } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';

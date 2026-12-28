@@ -6,7 +6,7 @@ import type {
 	ProviderPreset,
 	ProviderTestInput,
 	ProviderTestResult
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
 
 import BaseAPIService from './api-service.js';
 

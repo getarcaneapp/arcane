@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Settings } from '@getarcaneapp/types';
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -7,7 +8,6 @@
 	import type { useEnvironmentSettingsScope } from '#lib/hooks/use-environment-settings-scope.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitSyncLimitKeys } from '#lib/services/settings-service.js';
-	import type { Settings } from '#lib/types/api.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';

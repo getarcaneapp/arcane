@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SettingState } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -10,7 +11,6 @@
 	import { getSettingsReadOnly, hasSettingsReadOnly } from '#lib/hooks/settings-form-context.js';
 	import { AlertIcon, InfoIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SettingState } from '#lib/types/api.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 
 	import MixedValuesPopover from './mixed-values-popover.svelte';

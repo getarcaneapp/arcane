@@ -1,8 +1,8 @@
 <script lang="ts">
+	import type { Activity } from '@getarcaneapp/types';
 	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Activity } from '#lib/types/api.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import ActivityActions from './activity-actions.svelte';

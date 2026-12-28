@@ -45,7 +45,7 @@ services:
       - ${HOST_PROJECT_ROOT:-..}/types:/app/types:cached
       - ${HOST_PROJECT_ROOT:-..}/cli:/app/cli:cached
       - ${HOST_PROJECT_ROOT:-..}/backend:/app/backend:cached
-      - ${HOST_PROJECT_ROOT:-..}/frontend/src/lib/types:/app/frontend/src/lib/types:cached
+      - ${HOST_PROJECT_ROOT:-..}/packages/types/src:/app/packages/types/src:cached
       - ${HOST_PROJECT_ROOT:-..}/backend/.air.toml:/app/backend/.air.toml:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - arcane-dev-data:/app/data

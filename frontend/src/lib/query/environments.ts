@@ -1,9 +1,9 @@
+import type { EnvironmentRef } from '@getarcaneapp/types';
 import { queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 import { emptySettings, settingsService } from '#lib/services/settings-service.js';
-import type { EnvironmentRef } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { readEachEnvironment } from '#lib/utils/environments.js';
 

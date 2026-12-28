@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { CustomTheme, ThemePalette } from '@getarcaneapp/types';
 	import { FileDropZone, type FileDropZoneProps } from '@getarcaneapp/ui/file-drop-zone';
 	import { Label } from '@getarcaneapp/ui/label';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
@@ -7,7 +8,6 @@
 
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { CustomTheme, ThemePalette } from '#lib/types/api.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
 	import { trySync } from '#lib/utils/try-catch.js';
 

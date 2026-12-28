@@ -1,4 +1,5 @@
-import type { AccessSurface, PermissionsManifest, User } from '#lib/types/api.js';
+import type { AccessSurface, PermissionsManifest, User } from '@getarcaneapp/types';
+
 import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/ui/role.js';
 
 type SurfaceIndex = Map<string, AccessSurface>;

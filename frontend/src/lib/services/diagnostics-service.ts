@@ -1,4 +1,4 @@
-import type { GoroutineProfile } from '#lib/types/api.js';
+import type { GoroutineProfile } from '@getarcaneapp/types';
 
 import BaseAPIService from './api-service';
 

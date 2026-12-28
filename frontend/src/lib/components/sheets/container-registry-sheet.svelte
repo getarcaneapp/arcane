@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerRegistry, ContainerRegistryBody } from '@getarcaneapp/types';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
@@ -8,7 +9,6 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerRegistry, ContainerRegistryBody } from '#lib/types/api.js';
 	import { parseLines } from '#lib/utils/form-parsers.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

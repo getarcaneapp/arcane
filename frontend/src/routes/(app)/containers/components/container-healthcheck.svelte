@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerDetails, ContainerHealthLogEntry, ContainerHealthcheck } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
@@ -8,7 +9,6 @@
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { HealthIcon, SettingsIcon, FileTextIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerDetails, ContainerHealthLogEntry, ContainerHealthcheck } from '#lib/types/api.js';
 	import { formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
 
 	interface Props {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImageAttestation, ImageAttestationList, ImageDetailSummary } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import * as Select from '@getarcaneapp/ui/select';
@@ -7,7 +8,6 @@
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageAttestation, ImageAttestationList, ImageDetailSummary } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	const ALL_FILTER = '__all__';

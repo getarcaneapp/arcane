@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PaginatedWebhook, Webhook } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
@@ -17,7 +18,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { webhookService } from '#lib/services/webhook-service.js';
-	import type { PaginatedWebhook, Webhook } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';

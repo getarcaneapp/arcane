@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Environment, Role, User, UserBody, UserRoleAssignmentInput } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
@@ -11,7 +12,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Environment, Role, User, UserBody, UserRoleAssignmentInput } from '#lib/types/api.js';
 	import { isGlobalAdmin } from '#lib/utils/auth.js';
 	import { passwordRequirements } from '#lib/utils/password-policy.js';
 	import { changedFields } from '#lib/utils/payload.js';

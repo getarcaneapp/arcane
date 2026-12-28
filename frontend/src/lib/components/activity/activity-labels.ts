@@ -1,6 +1,7 @@
+import type { Activity } from '@getarcaneapp/types';
+
 import { jobNameLabel, jobStatusLabel } from '#lib/components/job-card/job-status.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { Activity } from '#lib/types/api.js';
 import { parseInstant } from '#lib/utils/formatting.js';
 
 const statusDisplay = new Map(

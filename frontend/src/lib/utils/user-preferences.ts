@@ -1,15 +1,15 @@
-import { toast } from 'svelte-sonner';
-
-import { m } from '#lib/paraglide/messages.js';
-import { userService } from '#lib/services/user-service.js';
-import userStore from '#lib/stores/user-store.svelte.js';
 import type {
 	DeployOptionsPreferences,
 	LogPreferences,
 	TablePreferences,
 	User,
 	UserPreferences
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import { toast } from 'svelte-sonner';
+
+import { m } from '#lib/paraglide/messages.js';
+import { userService } from '#lib/services/user-service.js';
+import userStore from '#lib/stores/user-store.svelte.js';
 import { tryCatch, trySync } from '#lib/utils/try-catch.js';
 
 let saves = Promise.resolve();

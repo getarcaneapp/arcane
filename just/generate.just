@@ -15,4 +15,4 @@ proto:
 # Frontend types from the backend API schemas
 [arg('check', long, value='--check')]
 types check='':
-    CGO_ENABLED=0 go run -tags exclude_frontend ./backend/cmd openapi -f typescript {{ if check != '' { '| diff -u frontend/src/lib/types/api.d.ts -' } else { '-o frontend/src/lib/types/api.d.ts' } }}
+    CGO_ENABLED=0 go run -tags exclude_frontend ./backend/cmd openapi -f typescript {{ if check != '' { '| diff -u packages/types/src/api.d.ts -' } else { '-o packages/types/src/api.d.ts' } }}

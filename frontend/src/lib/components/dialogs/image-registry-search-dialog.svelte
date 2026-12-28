@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImageSearchResult } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as InputGroup from '@getarcaneapp/ui/input-group';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -9,7 +10,6 @@
 	import { SearchIcon, DownloadIcon, VerifiedCheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageSearchResult } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

@@ -1,4 +1,5 @@
-import type { PaginatedUser, User, UserBody } from '#lib/types/api.js';
+import type { PaginatedUser, User, UserBody } from '@getarcaneapp/types';
+
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 

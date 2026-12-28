@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, Provider } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -14,7 +15,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, RefreshIcon, VariableIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, Provider } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission } from '#lib/utils/auth.js';

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { AuthLogin, AuthenticationResponse, MFAChallenge as MFAChallengeData } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Card from '@getarcaneapp/ui/card';
@@ -24,7 +25,6 @@
 	import { authService, MFARequiredError } from '#lib/services/auth-service.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { AuthLogin, AuthenticationResponse, MFAChallenge as MFAChallengeData } from '#lib/types/api.js';
 	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { logoBranding } from '#lib/utils/branding.js';
 	import { getApplicationLogo } from '#lib/utils/docker.js';

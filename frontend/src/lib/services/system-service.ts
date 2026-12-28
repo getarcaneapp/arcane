@@ -1,4 +1,4 @@
-import type { DockerInfo, PruneAllRequest, SystemDiskUsage } from '#lib/types/api.js';
+import type { DockerInfo, PruneAllRequest, SystemDiskUsage } from '@getarcaneapp/types';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

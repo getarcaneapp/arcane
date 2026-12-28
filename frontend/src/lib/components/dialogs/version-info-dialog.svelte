@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Settings, VersionInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
@@ -9,7 +10,6 @@
 	import { ExternalLinkIcon, GithubIcon, BookOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Settings, VersionInfo } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

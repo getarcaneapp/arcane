@@ -1,6 +1,7 @@
+import type { ProjectsDirectoryEntry, SettingState, Settings, SettingsSnapshot } from '@getarcaneapp/types';
+
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { ProjectsDirectoryEntry, SettingState, Settings, SettingsSnapshot } from '#lib/types/api.js';
 import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 

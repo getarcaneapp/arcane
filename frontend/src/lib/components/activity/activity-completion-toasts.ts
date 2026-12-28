@@ -1,7 +1,7 @@
+import type { Activity } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { Activity } from '#lib/types/api.js';
 import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 import { activityTarget, activityTitle } from './activity-labels';

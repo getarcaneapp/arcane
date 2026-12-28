@@ -1,5 +1,6 @@
+import type { ContainerSummary } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { ContainerSummary } from '#lib/types/api.js';
 import { COMPOSE_PROJECT_LABEL } from '#lib/utils/docker.js';
 
 export type ActionStatus =

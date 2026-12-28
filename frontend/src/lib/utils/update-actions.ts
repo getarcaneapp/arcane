@@ -1,3 +1,4 @@
+import type { UpdaterResourceResult, UpdaterResult } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -6,7 +7,6 @@ import BaseAPIService from '#lib/services/api-service.js';
 import { imageService } from '#lib/services/image-service.js';
 import { userService } from '#lib/services/user-service.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
-import type { UpdaterResourceResult, UpdaterResult } from '#lib/types/api.js';
 import { activityToastOptions } from '#lib/utils/activity-toast.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { acrossEnvironmentsNote, actAcrossEnvironments, actionEnvironments } from '#lib/utils/environments.js';

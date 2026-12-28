@@ -1,5 +1,6 @@
 import { invalidate } from '$app/navigation';
 import { page } from '$app/state';
+import type { PermissionsManifest, PodmanStatus, SwarmRuntimeStatus } from '@getarcaneapp/types';
 import { redirect } from '@sveltejs/kit';
 import type { QueryExecuteOptions, QueryKey } from '@tanstack/svelte-query';
 
@@ -23,7 +24,6 @@ import {
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
-import type { PermissionsManifest, PodmanStatus, SwarmRuntimeStatus } from '#lib/types/api.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
 import { SWARM_STATUS_DEPENDENCY } from '#lib/types/ui/swarm.js';
 import { isAuthRejectionError } from '#lib/utils/api.js';

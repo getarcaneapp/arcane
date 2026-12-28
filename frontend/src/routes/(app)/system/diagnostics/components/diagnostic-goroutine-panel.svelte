@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GoroutineGroup } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Table from '@getarcaneapp/ui/table';
@@ -13,7 +14,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { goroutineProfileQuery } from '#lib/query/diagnostics.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { GoroutineGroup } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	const profileQuery = createQuery(() => ({

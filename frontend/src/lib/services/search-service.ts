@@ -1,4 +1,4 @@
-import type { EnvironmentFailure, ResourceSearchResult } from '#lib/types/api.js';
+import type { EnvironmentFailure, ResourceSearchResult } from '@getarcaneapp/types';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

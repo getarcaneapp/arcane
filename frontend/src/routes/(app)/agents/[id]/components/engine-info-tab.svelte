@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PodmanStatus } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -10,7 +11,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanInfoQuery } from '#lib/query/podman.js';
 	import { dockerInfoQuery } from '#lib/query/system.js';
-	import type { PodmanStatus } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 

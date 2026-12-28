@@ -1,8 +1,8 @@
+import type { SystemBackupPolicy } from '@getarcaneapp/types';
 import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { SystemBackupPolicy } from '#lib/types/api.js';
 
 // Arcane generates every recovery key in this format, and the backend rejects anything else.
 const requiredRecoveryKey = z

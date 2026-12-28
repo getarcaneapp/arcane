@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PruneAllRequest, Settings } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { z } from 'zod/v4';
 
@@ -6,7 +7,6 @@
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PruneAllRequest, Settings } from '#lib/types/api.js';
 
 	interface Props {
 		defaults?: Partial<Settings> | null;

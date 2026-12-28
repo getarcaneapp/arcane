@@ -1,15 +1,15 @@
-import { queryOptions } from '@tanstack/svelte-query';
-
-import { queryKeys } from '#lib/query/query-keys.js';
-import { imageService } from '#lib/services/image-service.js';
-import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 import type {
 	EnvironmentFailure,
 	EnvironmentRef,
 	PatchTarget,
 	Vulnerability,
 	VulnerabilityScanResult
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import { queryOptions } from '@tanstack/svelte-query';
+
+import { queryKeys } from '#lib/query/query-keys.js';
+import { imageService } from '#lib/services/image-service.js';
+import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { isVulnerabilityScanInProgress, stabilizeFailedVulnerabilitySummary } from '#lib/utils/docker.js';
 import { fetchAcrossEnvironments, type EnvironmentRow } from '#lib/utils/environments.js';

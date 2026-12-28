@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { BackupFileEntry } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -9,7 +10,6 @@
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { BackupFileEntry } from '#lib/types/api.js';
 	import type { BackupFileProvider, BackupFileRootLoadState } from '#lib/types/ui/backup.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

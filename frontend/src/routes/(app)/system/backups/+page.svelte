@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { goto, afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type {
+		CreateSystemBackupRequest,
+		ProjectBackup,
+		RunSystemVolumeBackupsRequest,
+		SystemBackupPolicy,
+		SystemBackupRun,
+		SystemVolumeBackupHistoryEntry,
+		SystemVolumeBackupOption
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -55,15 +64,6 @@
 		isLocalDockerDisabled,
 		LOCAL_DOCKER_ENVIRONMENT_ID
 	} from '#lib/stores/environment.store.svelte.js';
-	import type {
-		CreateSystemBackupRequest,
-		ProjectBackup,
-		RunSystemVolumeBackupsRequest,
-		SystemBackupPolicy,
-		SystemBackupRun,
-		SystemVolumeBackupHistoryEntry,
-		SystemVolumeBackupOption
-	} from '#lib/types/api.js';
 	import type { BackupFileProvider, BackupFileRootLoadState } from '#lib/types/ui/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';

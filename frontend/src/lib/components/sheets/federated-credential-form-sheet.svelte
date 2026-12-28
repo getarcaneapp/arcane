@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, FederatedCredential, FederatedCredentialBody, Role } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
@@ -12,7 +13,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { InfoIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Environment, FederatedCredential, FederatedCredentialBody, Role } from '#lib/types/api.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';
 	import { GLOBAL_ENVIRONMENT_OPTION_ID } from '#lib/utils/options.js';

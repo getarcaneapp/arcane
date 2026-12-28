@@ -1,11 +1,11 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import type { PermissionsManifest, ResourceGrant, User } from '@getarcaneapp/types';
 
 import { m } from '#lib/paraglide/messages.js';
 import { APIError } from '#lib/services/api-service.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { PermissionsManifest, ResourceGrant, User } from '#lib/types/api.js';
 import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/ui/role.js';
 import {
 	canReachAccessSurface,

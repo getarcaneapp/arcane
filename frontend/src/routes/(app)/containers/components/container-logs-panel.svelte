@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { StatsHistorySample, StatsStreamPayload } from '@getarcaneapp/types';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -9,7 +10,6 @@
 	import { CpuIcon, MemoryStickIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
-	import type { StatsHistorySample, StatsStreamPayload } from '#lib/types/api.js';
 	import { calculateCPUPercent, calculateMemoryUsage } from '#lib/utils/docker.js';
 	import { bytes } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

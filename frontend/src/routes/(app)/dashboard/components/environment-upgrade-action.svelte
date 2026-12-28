@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, VersionInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { createQuery } from '@tanstack/svelte-query';
 
@@ -7,7 +8,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentUpgradeAvailableQuery } from '#lib/query/system.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Environment, VersionInfo } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 
 	import { shouldLoadEnvironment } from '../overview.helpers';

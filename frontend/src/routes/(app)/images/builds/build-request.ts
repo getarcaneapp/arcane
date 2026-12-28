@@ -1,7 +1,7 @@
+import type { BuildRequest, ContainerRegistry } from '@getarcaneapp/types';
 import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { BuildRequest, ContainerRegistry } from '#lib/types/api.js';
 import { parseList } from '#lib/utils/form-parsers.js';
 
 const buildFields = z.object({

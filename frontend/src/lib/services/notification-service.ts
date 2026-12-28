@@ -4,7 +4,7 @@ import type {
 	NotificationSettings,
 	NotificationSettingsBody,
 	NotificationTestResponse
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
 
 import BaseAPIService from './api-service';
 

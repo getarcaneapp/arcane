@@ -1,13 +1,13 @@
-import { toast } from 'svelte-sonner';
-
-import type { CodeLanguage } from '#lib/components/code-editor/analysis/types.js';
-import { m } from '#lib/paraglide/messages.js';
 import type {
 	WorkspaceFileChange,
 	WorkspaceFileChange as WorkspaceFileChangeDto,
 	WorkspaceFileEntry,
 	WorkspaceFileEntry as WorkspaceFileDto
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import { toast } from 'svelte-sonner';
+
+import type { CodeLanguage } from '#lib/components/code-editor/analysis/types.js';
+import { m } from '#lib/paraglide/messages.js';
 import { tryCatch, trySync } from '#lib/utils/try-catch.js';
 
 export interface WorkspaceDisplayEntry extends Omit<

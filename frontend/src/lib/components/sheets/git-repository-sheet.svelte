@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitRepository, GitRepositoryBody } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import * as Select from '@getarcaneapp/ui/select';
@@ -11,7 +12,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
-	import type { GitRepository, GitRepositoryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

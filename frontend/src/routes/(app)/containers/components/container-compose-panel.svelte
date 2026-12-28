@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Project, ProjectIncludeFile } from '@getarcaneapp/types';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -7,7 +8,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-	import type { Project, ProjectIncludeFile } from '#lib/types/api.js';
 	import { environmentHref } from '#lib/utils/environments.js';
 
 	let {

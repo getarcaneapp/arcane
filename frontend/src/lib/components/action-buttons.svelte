@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import type { ContainerDetails, MessageResponse, Project, ProjectDeployOptions } from '@getarcaneapp/types';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -19,7 +20,6 @@
 	import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import { operationWatchStore, type OperationWatch } from '#lib/stores/operation-watch.store.svelte.js';
-	import type { ContainerDetails, MessageResponse, Project, ProjectDeployOptions } from '#lib/types/api.js';
 	import { activityToastOptions, activityIdFromStreamFrame, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

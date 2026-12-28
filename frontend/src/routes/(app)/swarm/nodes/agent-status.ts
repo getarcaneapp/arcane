@@ -1,5 +1,6 @@
+import type { NodeAgentStatus } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { NodeAgentStatus } from '#lib/types/api.js';
 
 const agentStateDisplay = new Map(
 	Object.entries({

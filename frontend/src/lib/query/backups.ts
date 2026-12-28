@@ -1,3 +1,4 @@
+import type { Activity, BackupStorageStats, EnvironmentRef } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
@@ -5,7 +6,6 @@ import { activityService } from '#lib/services/activity-service.js';
 import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
 import { systemBackupService } from '#lib/services/system-backup-service.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { Activity, BackupStorageStats, EnvironmentRef } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { environmentScope, fetchAcrossEnvironments, readEachEnvironment } from '#lib/utils/environments.js';

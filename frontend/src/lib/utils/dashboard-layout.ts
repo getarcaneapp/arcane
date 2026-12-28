@@ -1,5 +1,11 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
+import type {
+	DashboardWidgetConfig,
+	DashboardWidgetLayout,
+	EnvironmentRef,
+	UserPreferences
+} from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import type { ActionButton } from '#lib/components/action-button-group/types.js';
@@ -7,7 +13,6 @@ import { PinOnIcon } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { DashboardWidgetConfig, DashboardWidgetLayout, EnvironmentRef, UserPreferences } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { DashboardWidgetType } from '#lib/types/ui/user.js';
 import { ENVIRONMENT_FILTER, environmentFilterIds } from '#lib/utils/environments.js';

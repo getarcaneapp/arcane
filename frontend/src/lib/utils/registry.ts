@@ -1,5 +1,6 @@
+import type { ContainerRegistry } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { ContainerRegistry } from '#lib/types/api.js';
 
 type RegistryIdentity = Pick<ContainerRegistry, 'url' | 'host' | 'registryType'>;
 

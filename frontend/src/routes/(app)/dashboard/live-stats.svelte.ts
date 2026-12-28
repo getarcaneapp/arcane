@@ -1,6 +1,6 @@
+import type { Environment, SystemStats } from '@getarcaneapp/types';
 import { SvelteMap } from 'svelte/reactivity';
 
-import type { Environment, SystemStats } from '#lib/types/api.js';
 import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { instantEpochMilliseconds } from '#lib/utils/formatting.js';

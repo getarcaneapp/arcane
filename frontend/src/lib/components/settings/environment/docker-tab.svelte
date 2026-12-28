@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Settings } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Switch } from '@getarcaneapp/ui/switch';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -10,7 +11,6 @@
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toolsImageVersionsQuery } from '#lib/query/container-registries.js';
-	import type { Settings } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import {
 		arcaneImageRegistryOptions,

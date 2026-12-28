@@ -1,7 +1,7 @@
+import type { Settings } from '@getarcaneapp/types';
 import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { Settings } from '#lib/types/api.js';
 
 const httpUrl = z.url({ protocol: /^https?$/ });
 const ldapUrl = z.url({ protocol: /^(ldaps?|ldapi|cldap)$/ });

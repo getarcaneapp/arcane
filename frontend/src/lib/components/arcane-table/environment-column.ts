@@ -1,6 +1,7 @@
+import type { EnvironmentRef } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { EnvironmentRef } from '#lib/types/api.js';
 import { ENVIRONMENT_FILTER } from '#lib/utils/environments.js';
 
 import type { ColumnSpec } from './arcane-table.types.svelte';

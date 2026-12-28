@@ -458,6 +458,7 @@ snapshots:
 				},
 			},
 			"devDependencies": {
+				"@getarcaneapp/types": "workspace:*",
 				"@iconify/json": {
 					"specifier": "^2.2.573",
 					"version": "2.2.573",
@@ -554,6 +555,7 @@ snapshots:
 					"specifier": "^4.14.1",
 					"version": "4.14.1",
 				},
+				"@getarcaneapp/types": "workspace:*",
 				"@types/node": {
 					"specifier": "^26.6.12",
 					"version": "26.6.12",
@@ -598,6 +600,10 @@ snapshots:
 					},
 				},
 			},
+		},
+
+		"packages/types": {
+			"name": "@getarcaneapp/types",
 		},
 
 		"packages/ui": {

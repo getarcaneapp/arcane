@@ -1,5 +1,6 @@
+import type { Activity } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { Activity } from '#lib/types/api.js';
 import type { ActivityGroup } from '#lib/types/ui/activity.js';
 import { formatDate, plainDateFromInstant } from '#lib/utils/formatting.js';
 

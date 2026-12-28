@@ -1,4 +1,4 @@
-import type { ContainerRegistryRepository, ContainerRegistryRepositoryTag } from '../api';
+import type { ContainerRegistryRepository, ContainerRegistryRepositoryTag } from '@getarcaneapp/types';
 
 export type ContainerRegistryRepositoryRow = ContainerRegistryRepository & { id: string };
 

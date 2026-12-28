@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitOpsSync, GitOpsSyncBody } from '@getarcaneapp/types';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -7,7 +8,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { mergedSettingsQuery } from '#lib/query/settings.js';
-	import type { GitOpsSync, GitOpsSyncBody } from '#lib/types/api.js';
 
 	import GitOpsSyncForm from './gitops-sync-form.svelte';
 

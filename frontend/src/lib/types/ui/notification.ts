@@ -1,4 +1,4 @@
-import type { EmailConfig, EmailTemplate, NotificationSettings, NotificationSettingsBody } from '../api';
+import type { EmailConfig, EmailTemplate, NotificationSettings, NotificationSettingsBody } from '@getarcaneapp/types';
 
 export const NOTIFICATION_PROVIDER_KEYS = [
 	'email',

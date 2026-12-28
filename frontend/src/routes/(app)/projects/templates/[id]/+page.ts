@@ -1,7 +1,7 @@
+import type { GlobalVariable, Template, TemplateContent } from '@getarcaneapp/types';
 import { error } from '@sveltejs/kit';
 
 import { templateAllQuery, templateContentQuery } from '#lib/query/templates.js';
-import type { GlobalVariable, Template, TemplateContent } from '#lib/types/api.js';
 import { loadGlobalVariablesOrEmpty } from '#lib/utils/template-load.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 

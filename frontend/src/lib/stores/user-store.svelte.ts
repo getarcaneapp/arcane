@@ -1,3 +1,4 @@
+import type { User } from '@getarcaneapp/types';
 import { setMode } from 'mode-watcher';
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -6,7 +7,6 @@ import { isLocale } from '#lib/paraglide/runtime.js';
 import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
-import type { User } from '#lib/types/api.js';
 import type { Session } from '#lib/types/ui/auth.js';
 import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/ui/role.js';
 import { hasPermissionForScope, permissionsForEnv } from '#lib/utils/access-policy.js';

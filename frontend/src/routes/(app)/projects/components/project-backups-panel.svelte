@@ -1,4 +1,14 @@
 <script lang="ts">
+	import type {
+		PaginatedProjectBackup,
+		ProjectBackup,
+		ProjectBackupPolicy,
+		ProjectExportOptions,
+		ProjectVolume,
+		RemoteDestination,
+		SystemBackupRun,
+		UpdateProjectBackupPolicy
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
@@ -60,16 +70,6 @@
 	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type {
-		PaginatedProjectBackup,
-		ProjectBackup,
-		ProjectBackupPolicy,
-		ProjectExportOptions,
-		ProjectVolume,
-		RemoteDestination,
-		SystemBackupRun,
-		UpdateProjectBackupPolicy
-	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { activityToastOptions } from '#lib/utils/activity-toast.js';

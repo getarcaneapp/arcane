@@ -1,8 +1,8 @@
+import type { EnvironmentRef, JobListResponse, JobScheduleConfig } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { jobScheduleService } from '#lib/services/job-schedule-service.js';
-import type { EnvironmentRef, JobListResponse, JobScheduleConfig } from '#lib/types/api.js';
 import { environmentScope, readEachEnvironment } from '#lib/utils/environments.js';
 
 const EMPTY_SCHEDULES: JobScheduleConfig = {

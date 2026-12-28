@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { CustomTheme } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as RadioGroup from '@getarcaneapp/ui/radio-group';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -7,7 +8,6 @@
 	import { AddIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { CustomTheme } from '#lib/types/api.js';
 	import {
 		type ApplicationThemeOption,
 		applyApplicationTheme,

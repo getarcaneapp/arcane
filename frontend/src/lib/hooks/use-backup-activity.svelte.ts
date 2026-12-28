@@ -1,3 +1,4 @@
+import type { Activity, ActivityStreamEvent } from '@getarcaneapp/types';
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { onMount } from 'svelte';
 
@@ -6,7 +7,6 @@ import { STREAM_CHANNEL_ACTIVITIES } from '#lib/services/stream-service.js';
 import { clientStream } from '#lib/stores/client-stream.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { Activity, ActivityStreamEvent } from '#lib/types/api.js';
 import { refreshBackupHistory } from '#lib/utils/backups.js';
 
 export function useBackupActivity(

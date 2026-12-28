@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { ContainerDetails } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import MountTypeIcon, { mountTypeLabel } from '#lib/components/containers/mount-type-icon.svelte';
 	import { DetailCard, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import { VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerDetails } from '#lib/types/api.js';
 
 	interface Props {
 		container: ContainerDetails;

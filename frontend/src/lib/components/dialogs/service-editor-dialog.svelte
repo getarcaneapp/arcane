@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef, SwarmServiceSpec } from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
@@ -14,7 +15,6 @@
 	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
 	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef, SwarmServiceSpec } from '#lib/types/api.js';
 	import { getSwarmServiceModeLabel } from '#lib/utils/docker.js';
 	import { portText } from '#lib/utils/port-schema.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';

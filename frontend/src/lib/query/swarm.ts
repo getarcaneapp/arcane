@@ -1,3 +1,4 @@
+import type { EnvironmentRef, User } from '@getarcaneapp/types';
 import { queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import {
@@ -7,7 +8,6 @@ import {
 } from '#lib/components/swarm/swarm-environments.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { swarmService } from '#lib/services/swarm-service.js';
-import type { EnvironmentRef, User } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { SwarmKvKind } from '#lib/types/ui/swarm.js';
 import {

@@ -1,5 +1,6 @@
+import type { NotificationSettings, NotificationSettingsBody } from '@getarcaneapp/types';
+
 import * as m from '#lib/paraglide/messages.js';
-import type { NotificationSettings, NotificationSettingsBody } from '#lib/types/api.js';
 import {
 	NOTIFICATION_PROVIDER_KEYS,
 	discordFormValuesToSettings,

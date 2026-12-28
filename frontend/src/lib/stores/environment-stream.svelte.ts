@@ -1,6 +1,7 @@
+import type { Environment } from '@getarcaneapp/types';
+
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { Environment } from '#lib/types/api.js';
 import { createAbortLifecycle } from '#lib/utils/abort-lifecycle.js';
 
 export type StreamEnvStateBase = {

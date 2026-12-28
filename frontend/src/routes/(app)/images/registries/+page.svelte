@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerRegistry, ContainerRegistryBody, ContainerRegistryPullUsage } from '@getarcaneapp/types';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -12,7 +13,6 @@
 	import { containerRegistryListQuery, containerRegistryPullUsageQuery } from '#lib/query/container-registries.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerRegistryService } from '#lib/services/container-registry-service.js';
-	import type { ContainerRegistry, ContainerRegistryBody, ContainerRegistryPullUsage } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';

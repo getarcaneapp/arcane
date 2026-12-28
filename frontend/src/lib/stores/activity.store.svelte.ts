@@ -1,3 +1,12 @@
+import type {
+	Activity,
+	ActivityDetail,
+	ActivityMessage,
+	ActivityStreamEvent,
+	Environment,
+	EnvironmentFailure
+} from '@getarcaneapp/types';
+
 import {
 	discardPendingActivityToasts,
 	queueActivityCompletionToast
@@ -12,14 +21,6 @@ import {
 } from '#lib/stores/environment-stream.svelte.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import type {
-	Activity,
-	ActivityDetail,
-	ActivityMessage,
-	ActivityStreamEvent,
-	Environment,
-	EnvironmentFailure
-} from '#lib/types/api.js';
 import type {
 	ActivityBatchGroup,
 	ActivityClearHistorySummary,

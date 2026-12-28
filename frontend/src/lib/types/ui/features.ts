@@ -1,4 +1,4 @@
-import type { FeatureDisabledError } from '../api';
+import type { FeatureDisabledError } from '@getarcaneapp/types';
 
 export type FeatureState = { enabled: boolean; supported: boolean };
 

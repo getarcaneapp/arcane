@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Activity } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 
@@ -6,7 +7,6 @@
 	import JobRunHistory from '#lib/components/job-card/job-run-history.svelte';
 	import { ClockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Activity } from '#lib/types/api.js';
 
 	let { activity }: { activity: Activity } = $props();
 	let historyOpen = $state(false);

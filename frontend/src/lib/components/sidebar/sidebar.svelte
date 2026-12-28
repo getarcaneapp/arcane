@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '@getarcaneapp/types';
 	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 	import { tick, type ComponentProps } from 'svelte';
 
@@ -14,7 +15,6 @@
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '#lib/types/api.js';
 	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
 
 	import SidebarEditor from './sidebar-editor.svelte';

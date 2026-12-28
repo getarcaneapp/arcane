@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PodInspectContainer } from '@getarcaneapp/types';
 	import * as Card from '@getarcaneapp/ui/card';
 	import * as Table from '@getarcaneapp/ui/table';
 	import { onDestroy } from 'svelte';
@@ -7,7 +8,6 @@
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspectContainer } from '#lib/types/api.js';
 	import { rowKey } from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
 

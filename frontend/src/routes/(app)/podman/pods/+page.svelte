@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef, PodCreateRequest } from '@getarcaneapp/types';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -11,7 +12,6 @@
 	import { podmanPodListQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { EnvironmentRef, PodCreateRequest } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { acrossEnvironmentsNote, actAcrossEnvironments } from '#lib/utils/environments.js';

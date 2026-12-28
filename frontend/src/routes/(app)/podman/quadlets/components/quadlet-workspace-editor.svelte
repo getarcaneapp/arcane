@@ -1,6 +1,7 @@
 <script lang="ts" module>
+	import type { QuadletFile, QuadletPreview } from '@getarcaneapp/types';
+
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
-	import type { QuadletFile, QuadletPreview } from '#lib/types/api.js';
 	import { PODMAN_QUADLET_TYPES } from '#lib/types/ui/podman.js';
 	import {
 		planWorkspaceFileCreate,
