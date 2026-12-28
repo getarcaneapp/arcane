@@ -56,6 +56,8 @@ type (
 		autoInjectEnv bool
 	}
 
+	GitCommitKey struct{}
+
 	envFileCacheEntry struct {
 		mtime        time.Time
 		values       EnvMap
@@ -209,7 +211,7 @@ func (l *EnvLoader) mergeComposeEnvFiles(ctx context.Context, envMap, injectionV
 // mergeGlobalEnv adds the global variables of projectsDir and in-memory runtime variables to envMap,
 // and to injectionVars except the arcane:noinject ones.
 func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVars EnvMap) {
-	mergeRuntimeGlobalEnv(envMap, injectionVars)
+	mergeRuntimeGlobalEnv(ctx, envMap, injectionVars)
 	if strings.TrimSpace(projectsDir) == "" {
 		return
 	}
@@ -883,7 +885,7 @@ func ParseComposeEnvOptions(ctx context.Context, workdir string, env EnvMap) (Co
 
 func ComposeFileEnvSelection(ctx context.Context, projectsDir, dir string) ([]string, error) {
 	envMap := make(EnvMap)
-	mergeRuntimeGlobalEnv(envMap, nil)
+	mergeRuntimeGlobalEnv(ctx, envMap, nil)
 	if strings.TrimSpace(projectsDir) != "" {
 		globalEnvPath := filepath.Join(projectsDir, GlobalEnvFileName)
 		key := strings.Join([]string{globalEnvPath, "compose-file-selection", strconv.FormatUint(kit.Fingerprint(envMap), 16)}, "\x00")

@@ -76,6 +76,13 @@ func (env *projectMetadataEnv) composeFile(projectID string, resolve func() (str
 	return path, nil
 }
 
+func (env *projectMetadataEnv) withGitCommit(ctx context.Context, proj *Project) context.Context {
+	if env == nil || ctx.Value(projects.GitCommitKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, projects.GitCommitKey{}, kit.FromPtr(env.gitOpsSyncs[kit.FromPtr(proj.GitOpsManagedBy)].LastSyncCommit))
+}
+
 func (c *composeNameCache) projectID(normalizedName string) kit.Option[string] {
 	if normalizedName == "" {
 		return kit.None[string]()
