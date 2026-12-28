@@ -5528,5 +5528,11 @@
   "google_drive_code_label": "Enter this code on the Google page",
   "google_drive_open_page": "Open Google page",
   "google_drive_finish": "I allowed access",
-  "google_drive_not_allowed": "Google has not confirmed access yet. Enter the code, allow access and try again."
+  "google_drive_not_allowed": "Google has not confirmed access yet. Enter the code, allow access and try again.",
+  "row_actions_style": "Row Actions",
+  "row_actions_style_description": "How the actions look when you point at a table row.",
+  "row_actions_style_floating": "Floating box",
+  "row_actions_style_compact": "Compact button",
+  "row_actions_style_plain": "Icons only",
+  "row_actions_style_edge": "Row end"
 }

@@ -152,6 +152,8 @@
 	--color-row-expanded: color-mix(in oklab, var(--foreground) 4%, transparent);
 	--color-table-head: var(--table-head);
 	--color-table-sticky: var(--table-sticky);
+	--color-row-hover-solid: color-mix(in srgb, var(--primary) 8%, var(--background));
+	--color-row-selected-solid: color-mix(in srgb, var(--primary) 18%, var(--background));
 	--color-foreground: var(--foreground);
 	--color-muted: var(--muted);
 	--color-muted-foreground: var(--muted-foreground);
