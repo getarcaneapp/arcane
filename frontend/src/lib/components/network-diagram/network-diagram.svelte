@@ -377,7 +377,7 @@
 				class: 'arcane-topology-node arcane-topology-node-network',
 				style: [
 					'width: 280px',
-					'border-radius: 20px',
+					'border-radius: calc(var(--radius) + 8px)',
 					'padding: 18px 20px',
 					`border: 1px solid ${palette.border}`,
 					`background: linear-gradient(135deg, ${palette.background}, ${palette.surface})`,
@@ -417,7 +417,7 @@
 				class: 'arcane-topology-node arcane-topology-node-container',
 				style: [
 					'width: 300px',
-					'border-radius: 20px',
+					'border-radius: calc(var(--radius) + 8px)',
 					'padding: 18px 20px',
 					`border: 1px solid ${palette.border}`,
 					`background: linear-gradient(135deg, ${palette.background}, ${palette.surface})`,
@@ -643,7 +643,7 @@
 	}
 
 	:global(.network-diagram-flow .svelte-flow__controls) {
-		border-radius: 18px;
+		border-radius: calc(var(--radius) + 6px);
 		overflow: hidden;
 		border: 1px solid var(--diagram-controls-border);
 		box-shadow: var(--diagram-controls-shadow);
@@ -655,7 +655,7 @@
 	}
 
 	:global(.network-diagram-flow .svelte-flow__minimap) {
-		border-radius: 18px;
+		border-radius: calc(var(--radius) + 6px);
 		overflow: hidden;
 		border: 1px solid var(--diagram-minimap-border);
 		box-shadow: var(--diagram-minimap-shadow);

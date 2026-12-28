@@ -3,6 +3,14 @@
 		box-sizing: border-box;
 		border-color: var(--border);
 	}
+	*,
+	::before,
+	::after {
+		corner-shape: squircle;
+	}
+	.rounded-full {
+		corner-shape: round;
+	}
 	body {
 		margin: 0;
 		padding: 1.25rem;

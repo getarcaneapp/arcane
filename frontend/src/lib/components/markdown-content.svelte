@@ -138,14 +138,14 @@
 		background: var(--muted);
 		color: var(--foreground);
 		padding: 0.2em 0.4em;
-		border-radius: 0.375rem;
+		border-radius: calc(var(--radius) / 2);
 		font-size: 0.85em;
 		font-family: ui-monospace, SFMono-Regular, monospace;
 	}
 	.markdown-content :global(pre) {
 		background: var(--muted);
 		padding: 0.75rem 1rem;
-		border-radius: 0.375rem;
+		border-radius: calc(var(--radius) / 2);
 		overflow-x: auto;
 		margin: 0 0 0.75rem;
 	}

@@ -292,6 +292,7 @@
 		width: 8px;
 		height: 8px;
 		border-radius: 9999px;
+		corner-shape: round;
 		background: var(--packet);
 		box-shadow: 0 0 8px var(--packet);
 		opacity: 0;
