@@ -1164,13 +1164,16 @@ func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, res
 		if inspectErr != nil {
 			return resource.Size, false, false, inspectErr
 		}
-		users, usersErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) ([]string, error) {
-			return docker.GetContainersUsingVolume(ctx, cli, resource.ID)
+		users, usersErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+			return cli.ContainerList(ctx, mobyClient.ContainerListOptions{
+				All:     true,
+				Filters: make(mobyClient.Filters).Add("volume", resource.ID),
+			})
 		})
 		if usersErr != nil {
 			return resource.Size, false, true, usersErr
 		}
-		return resource.Size, len(users) == 0 && !strings.EqualFold(inspected.Volume.Labels[selfcontainer.InternalResourceLabel], "true") &&
+		return resource.Size, len(docker.FilterContainersUsingVolume(users.Items, resource.ID)) == 0 && !strings.EqualFold(inspected.Volume.Labels[selfcontainer.InternalResourceLabel], "true") &&
 			!s.volumeService.BackupVolumeMatcher(ctx)(inspected.Volume.Name), true, nil
 	default:
 		return resource.Size, false, false, nil
