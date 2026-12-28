@@ -429,8 +429,8 @@ func TestContainerServiceStartExecWindowsShell(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		opts ExecOptions
 		want []string
+		opts ExecOptions
 	}{
 		{name: "auto shell", opts: ExecOptions{Shell: AutoShell}, want: []string{"cmd.exe"}},
 		{name: "unix shell falls back", opts: ExecOptions{Shell: "/bin/sh"}, want: []string{"cmd.exe"}},
