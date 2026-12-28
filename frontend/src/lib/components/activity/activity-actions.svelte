@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import type { Activity, ActivityStatus } from '#lib/types/activity.js';
+	import type { Activity } from '#lib/types/api.js';
 
 	import { confirmCancelActivity } from './activity-cancel';
 	import { isActiveActivityStatus } from './activity-groups';
@@ -15,7 +16,7 @@
 		canCancel = true
 	}: {
 		activity: Activity;
-		status: ActivityStatus;
+		status: Activity['status'];
 		/** Batches are cancelled per member, so their summary header omits cancel. */
 		canCancel?: boolean;
 	} = $props();

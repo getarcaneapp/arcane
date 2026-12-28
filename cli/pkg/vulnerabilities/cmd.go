@@ -1,11 +1,12 @@
 package vulnerabilities
 
 import (
-	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,10 +25,13 @@ import (
 var ignoreRef = cmdutil.ResourceRef[types.IgnoredVulnerability, types.IgnoredVulnerability]{
 	EnvironmentScoped: true,
 	Singular:          "ignore", Plural: "ignores",
-	IDHint: "the identifier", ListCmd: "arcane-cli images vulnerabilities ignored",
-	GetPath: nil, ListPath: clitypes.VulnerabilitiesIgnored,
-	Matches: func(item types.IgnoredVulnerability, lower, original string) bool {
-		return strings.EqualFold(item.ID, original)
+	IDHint: "the ignore ID", ListCmd: "arcane-cli images vulnerabilities ignored",
+	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.IgnoredVulnerability, error) {
+		ignored, err := c.GetJSON[[]types.IgnoredVulnerability](ctx, clitypes.VulnerabilitiesIgnored(c.EnvID())+"?limit="+strconv.Itoa(cmdutil.ShowAllLimit))
+		if err != nil {
+			return nil, fmt.Errorf("failed to list ignored vulnerabilities: %w", err)
+		}
+		return slices.DeleteFunc(ignored.Data, func(item types.IgnoredVulnerability) bool { return !strings.EqualFold(item.ID, identifier) }), nil
 	},
 	Label: func(item types.IgnoredVulnerability) string {
 		return item.VulnerabilityID + " (" + item.ID + ")"
@@ -43,7 +47,10 @@ func Command() *cobra.Command {
 		Aliases:     []string{"vulns", "vuln", "cve"},
 		Short:       "Manage image vulnerability scans",
 	}
-	command.AddCommand(newStatusCmd(), newSummaryCmd(), newListCmd(), newScanCmd(), newImageCmd(), newIgnoreCmd(), newIgnoredCmd(), newUnignoreCmd())
+	command.AddCommand(
+		newStatusCmd(), newSummaryCmd(), newListCmd(), newScanCmd(), newImageCmd(), newIgnoreCmd(), newIgnoredCmd(), newUnignoreCmd(),
+		newOverviewCmd(), newGetCmd(), newScansCmd(), newImagesCmd(), newExportCmd(), newBulkCmd(),
+	)
 	return command
 }
 
@@ -67,9 +74,7 @@ func newStatusCmd() *cobra.Command {
 				Render: func(data types.VulnerabilityScannerStatus) error {
 					output.Header("Vulnerability Scanner")
 					output.KeyValue("Available", data.Available)
-					if data.Version != "" {
-						output.KeyValue("Version", data.Version)
-					}
+					output.KeyValue("Version", data.Version)
 					return nil
 				},
 			})
@@ -81,7 +86,7 @@ func newSummaryCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
 		Use:          "summary",
-		Short:        "Show agent-wide vulnerability summary",
+		Short:        "Count vulnerabilities across all scanned images",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -98,7 +103,8 @@ func newSummaryCmd() *cobra.Command {
 					output.Header("Vulnerability Summary")
 					output.KeyValue("Total Images", data.TotalImages)
 					output.KeyValue("Scanned Images", data.ScannedImages)
-					printSeveritySummary(data.Summary)
+					output.KeyValue("Need Attention", fmt.Sprintf("%d critical or high", data.ActionableCount))
+					printSeveritySummary(kit.Ternary(data.ScannedImages == 0, nil, data.Summary))
 					return nil
 				},
 			})
@@ -108,11 +114,13 @@ func newSummaryCmd() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
-		severity string
-		image    string
-		limit    int
-		start    int
-		all      bool
+		sort    string
+		order   string
+		filters findingFilters
+		limit   int
+		start   int
+		all     bool
+		ignored bool
 	}
 	command := &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
@@ -127,38 +135,42 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 
-			query := url.Values{}
-			if opts.severity != "" {
-				query.Set("severity", strings.ToUpper(opts.severity))
+			headers := []string{"CVE ID", "SEVERITY", "IMAGE", "PACKAGE", "VERSION", "FIXED IN"}
+			if opts.ignored {
+				headers = append(headers, "IGNORE ID")
 			}
-			if opts.image != "" {
-				query.Set("imageName", opts.image)
-			}
-
-			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.VulnerabilityWithImage]{
+			found := 0
+			listErr := cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.VulnerabilityWithImage]{
 				Resource: "vulnerabilities",
 				Endpoint: clitypes.VulnerabilitiesAll(c.EnvID()),
 				Params:   cmdutil.ListParams{Resource: "vulnerabilities", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
-				Query:    query,
-				Headers:  []string{"CVE ID", "SEVERITY", "IMAGE", "PACKAGE", "VERSION", "FIXED IN"},
+				Query:    findingsQuery(opts.filters, opts.ignored, opts.sort, opts.order),
+				Headers:  headers,
 				Row: func(item types.VulnerabilityWithImage) []string {
+					found++
 					return []string{
 						item.VulnerabilityID,
 						string(item.Severity),
 						item.ImageName,
 						item.PkgName,
 						item.InstalledVersion,
-						cmp.Or(item.FixedVersion, "-"),
+						item.FixedVersion,
+						item.IgnoreID,
 					}
 				},
 			})
+			if listErr != nil || found > 0 || opts.ignored || cmdutil.JSONOutputEnabled(cmd) {
+				return listErr
+			}
+			return images.WarnUnscanned(cmd, c)
 		},
 	}
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of vulnerabilities to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().StringVar(&opts.severity, "severity", "", "Comma-separated severity filter (critical,high,medium,low,unknown)")
-	command.Flags().StringVar(&opts.image, "image", "", "Filter by image name (substring)")
+	addFindingFilters(command, &opts.filters)
+	command.Flags().BoolVar(&opts.ignored, "ignored", false, "Show the ignored vulnerabilities instead")
+	addSortFlags(command, &opts.sort, &opts.order, "severity", "vulnerabilityId", "pkgName", "installedVersion", "fixedVersion", "imageName")
 	return command
 }
 
@@ -188,18 +200,16 @@ func newScanCmd() *cobra.Command {
 				Body:           nil,
 				FailureMessage: "failed to scan image",
 				Render: func(data types.VulnerabilityScanResult) error {
+					if data.Status == types.VulnerabilityScanStatusPending || data.Status == types.VulnerabilityScanStatusScanning {
+						output.Success("Scanning %s", data.ImageName)
+						output.Info("Follow it with `arcane-cli images vulnerabilities get %s --agent %s`", args[0], c.EnvID())
+						return nil
+					}
 					output.Header("Vulnerability Scan")
 					output.KeyValue("Image", data.ImageName)
 					output.KeyValue("Status", string(data.Status))
-					if data.ScanPhase != "" {
-						output.KeyValue("Phase", string(data.ScanPhase))
-					}
-					if data.Error != "" {
-						output.KeyValue("Error", data.Error)
-					}
-					if data.ScannerVersion != "" {
-						output.KeyValue("Scanner", data.ScannerVersion)
-					}
+					output.KeyValue("Error", data.Error)
+					output.KeyValue("Scanner", data.ScannerVersion)
 					printSeveritySummary(data.Summary)
 					return nil
 				},
@@ -210,7 +220,10 @@ func newScanCmd() *cobra.Command {
 
 func newImageCmd() *cobra.Command {
 	var opts struct {
-		severity string
+		severity severityList
+		search   string
+		sort     string
+		order    string
 		limit    int
 		start    int
 		all      bool
@@ -241,24 +254,37 @@ func newImageCmd() *cobra.Command {
 						output.Header("Image Vulnerability Summary")
 						output.KeyValue("Image ID", data.ImageID)
 						output.KeyValue("Status", string(data.Status))
-						output.KeyValue("Scan Time", data.ScanTime.Format(time.RFC3339))
-						if data.ScanPhase != "" {
-							output.KeyValue("Phase", string(data.ScanPhase))
+						output.KeyValue("Scanned", data.ScanTime)
+						output.KeyValue("Phase", strings.ReplaceAll(string(data.ScanPhase), "_", " "))
+						output.KeyValue("Error", data.Error)
+						if hasResults(data) {
+							printSeveritySummary(data.Summary)
 						}
-						if data.Error != "" {
-							output.KeyValue("Error", data.Error)
-						}
-						printSeveritySummary(data.Summary)
 						return nil
 					},
 				})
 			}
 
-			query := url.Values{}
-			if opts.severity != "" {
-				query.Set("severity", strings.ToUpper(opts.severity))
+			if !cmdutil.JSONOutputEnabled(cmd) {
+				scan, scanErr := c.GetJSON[types.VulnerabilityScanSummary](cmd.Context(), clitypes.ImageVulnerabilitiesSummary(c.EnvID(), imageID))
+				if scanErr != nil {
+					return scanError(args[0], scanErr)
+				}
+				switch {
+				case hasResults(scan.Data):
+				case scan.Data.Status == types.VulnerabilityScanStatusFailed:
+					return fmt.Errorf("the last scan of %s failed: %s", args[0], scan.Data.Error)
+				default:
+					output.Info("The scan of %s is still running, so there are no results yet", args[0])
+					return nil
+				}
 			}
 
+			query := findingsQuery(findingFilters{severity: opts.severity, search: opts.search}, false, opts.sort, opts.order)
+			if !cmdutil.JSONOutputEnabled(cmd) && opts.sort == "" && opts.order == "" {
+				query.Set("sort", "severity")
+				query.Set("order", "desc")
+			}
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Vulnerability]{
 				Resource: "vulnerabilities",
 				Endpoint: clitypes.ImageVulnerabilitiesList(c.EnvID(), imageID),
@@ -271,7 +297,7 @@ func newImageCmd() *cobra.Command {
 						string(item.Severity),
 						item.PkgName,
 						item.InstalledVersion,
-						cmp.Or(item.FixedVersion, "-"),
+						item.FixedVersion,
 					}
 				},
 			})
@@ -281,7 +307,9 @@ func newImageCmd() *cobra.Command {
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of vulnerabilities to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().StringVar(&opts.severity, "severity", "", "Comma-separated severity filter (critical,high,medium,low,unknown)")
+	command.Flags().Var(&opts.severity, "severity", severityUsage)
+	command.Flags().StringVar(&opts.search, "search", "", "Only show vulnerabilities whose ID, package or title contains this text")
+	addSortFlags(command, &opts.sort, &opts.order, "severity", "vulnerabilityId", "pkgName", "installedVersion", "fixedVersion")
 	return command
 }
 
@@ -295,6 +323,7 @@ func newIgnoreCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "ignore <cve-id>",
 		Short:        "Ignore a vulnerability for an image",
+		Example:      `  arcane-cli images vulnerabilities ignore CVE-2026-1234 --image nginx:alpine --package openssl --reason "Not reachable"`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -340,9 +369,12 @@ func newIgnoreCmd() *cobra.Command {
 
 func newIgnoredCmd() *cobra.Command {
 	var opts struct {
-		limit int
-		start int
-		all   bool
+		search string
+		sort   string
+		order  string
+		limit  int
+		start  int
+		all    bool
 	}
 	command := &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
@@ -360,6 +392,7 @@ func newIgnoredCmd() *cobra.Command {
 				Resource: "ignored vulnerabilities",
 				Endpoint: clitypes.VulnerabilitiesIgnored(c.EnvID()),
 				Params:   cmdutil.ListParams{Resource: "vulnerabilities", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
+				Query:    findingsQuery(findingFilters{search: opts.search}, false, opts.sort, opts.order),
 				Headers:  []string{"ID", "CVE ID", "IMAGE ID", "PACKAGE", "REASON", "CREATED"},
 				Row: func(item types.IgnoredVulnerability) []string {
 					imageID := strings.TrimPrefix(item.ImageID, "sha256:")
@@ -369,8 +402,8 @@ func newIgnoredCmd() *cobra.Command {
 						item.VulnerabilityID,
 						imageID,
 						item.PkgName,
-						cmp.Or(kit.FromPtr(item.Reason), "-"),
-						item.CreatedAt.Format(time.RFC3339),
+						kit.FromPtr(item.Reason),
+						output.Time(item.CreatedAt),
 					}
 				},
 			})
@@ -379,6 +412,8 @@ func newIgnoredCmd() *cobra.Command {
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of ignore records to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
+	command.Flags().StringVar(&opts.search, "search", "", "Only show records whose CVE ID, package, version, image ID or reason contains this text")
+	addSortFlags(command, &opts.sort, &opts.order, "createdAt", "vulnerabilityId")
 	return command
 }
 
@@ -413,7 +448,7 @@ func newUnignoreCmd() *cobra.Command {
 
 func printSeveritySummary(s *types.VulnerabilitySeveritySummary) {
 	if s == nil {
-		output.Info("No vulnerability data available")
+		output.Info("No scan results yet. Run `arcane-cli images vulnerabilities scan <image>`")
 		return
 	}
 	output.KeyValue("Critical", s.Critical)
@@ -422,6 +457,17 @@ func printSeveritySummary(s *types.VulnerabilitySeveritySummary) {
 	output.KeyValue("Low", s.Low)
 	output.KeyValue("Unknown", s.Unknown)
 	output.KeyValue("Total", s.Total)
+}
+
+func hasResults(scan types.VulnerabilityScanSummary) bool {
+	return scan.Status == types.VulnerabilityScanStatusCompleted || kit.FromPtr(scan.Summary).Total > 0
+}
+
+func scanError(image string, err error) error {
+	if statusErr, ok := errors.AsType[*client.StatusError](err); ok && statusErr.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%s has not been scanned yet; run `arcane-cli images vulnerabilities scan %s`", image, image)
+	}
+	return err
 }
 
 func resolveImageID(ctx context.Context, c *client.Client, identifier string) (string, error) {

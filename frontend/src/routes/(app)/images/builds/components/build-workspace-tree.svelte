@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { AlertIcon, FolderOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';

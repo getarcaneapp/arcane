@@ -1,18 +1,19 @@
 <script lang="ts">
+	import { Progress } from '@getarcaneapp/ui/progress';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+
 	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { DetailMetaStrip, DetailSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Progress } from '#lib/components/ui/progress/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AlertIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerDetails, ContainerStats as ContainerStatsType } from '#lib/types/container.js';
+	import type { ContainerDetails, StatsStreamPayload } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	interface Props {
 		container: ContainerDetails;
-		stats: ContainerStatsType | null;
+		stats: StatsStreamPayload | null;
 		cpuUsagePercent: number;
 		cpuLimit: number;
 		memoryUsageFormatted: string;
@@ -72,9 +73,9 @@
 			.reduce((acc, item) => acc + item.value, 0);
 	});
 
-	const memoryCacheBytes = $derived(stats?.memory_stats?.stats?.file ?? stats?.memory_stats?.stats?.['cache'] ?? 0);
-	const memoryActiveBytes = $derived(stats?.memory_stats?.stats?.active_anon || 0);
-	const memoryInactiveBytes = $derived(stats?.memory_stats?.stats?.inactive_anon || 0);
+	const memoryCacheBytes = $derived(stats?.memory_stats?.stats?.['file'] ?? stats?.memory_stats?.stats?.['cache'] ?? 0);
+	const memoryActiveBytes = $derived(stats?.memory_stats?.stats?.['active_anon'] || 0);
+	const memoryInactiveBytes = $derived(stats?.memory_stats?.stats?.['inactive_anon'] || 0);
 
 	const hasBlockIo = $derived(!!stats?.blkio_stats?.io_service_bytes_recursive?.length);
 
@@ -219,25 +220,25 @@
 				{@render statRow(m.common_active(), bytes.format(memoryActiveBytes))}
 				{@render statRow(m.inactive(), bytes.format(memoryInactiveBytes))}
 				{#if stats.memory_stats?.stats}
-					{@render statRow(m.containers_stats_memory_rss(), bytes.format(stats.memory_stats.stats.anon || 0))}
+					{@render statRow(m.containers_stats_memory_rss(), bytes.format(stats.memory_stats.stats['anon'] || 0))}
 					{@render statRow(
 						m.containers_stats_memory_active_file(),
-						bytes.format(stats.memory_stats.stats.active_file || 0)
+						bytes.format(stats.memory_stats.stats['active_file'] || 0)
 					)}
 					{@render statRow(
 						m.containers_stats_memory_inactive_file(),
-						bytes.format(stats.memory_stats.stats.inactive_file || 0)
+						bytes.format(stats.memory_stats.stats['inactive_file'] || 0)
 					)}
-					{#if stats.memory_stats.stats.pgfault}
+					{#if stats.memory_stats.stats['pgfault']}
 						{@render statRow(
 							m.containers_stats_memory_page_faults(),
-							stats.memory_stats.stats.pgfault.toLocaleString()
+							stats.memory_stats.stats['pgfault'].toLocaleString()
 						)}
 					{/if}
-					{#if stats.memory_stats.stats.pgmajfault}
+					{#if stats.memory_stats.stats['pgmajfault']}
 						{@render statRow(
 							m.containers_stats_memory_major_faults(),
-							stats.memory_stats.stats.pgmajfault.toLocaleString()
+							stats.memory_stats.stats['pgmajfault'].toLocaleString()
 						)}
 					{/if}
 				{/if}

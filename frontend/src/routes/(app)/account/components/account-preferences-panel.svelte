@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { getLayoutMode, layoutModeStore, type LayoutMode } from '@getarcaneapp/ui/hooks/layout-mode';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import { mode } from 'mode-watcher';
 
 	import AccentColorPicker from '#lib/components/accent-color/accent-color-picker.svelte';
@@ -12,14 +15,10 @@
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import ThemeModeSelector from '#lib/components/theme-mode/theme-mode-selector.svelte';
 	import TimeFormatPicker from '#lib/components/time-format-picker.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { DEFAULT_LANDING_PAGE, getLandingPageNavItems } from '#lib/config/navigation-config.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLayoutMode, layoutModeStore, type LayoutMode } from '#lib/stores/layout-mode.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { EditorTabWidth, ProjectEditorLayout, ToastPosition } from '#lib/types/user.js';
-	import type { ApplicationTheme, IconCatalog } from '#lib/types/user.js';
+	import type { UserPreferences } from '#lib/types/api.js';
 	import {
 		applyAccentColor,
 		applyGlassEffects,
@@ -33,7 +32,7 @@
 
 	const currentUser = $derived(userStore.current);
 	const preferences = $derived(currentUser?.preferences ?? {});
-	const applicationThemeValue = $derived<ApplicationTheme>(preferences.applicationTheme ?? 'default');
+	const applicationThemeValue = $derived<string>(preferences.applicationTheme ?? 'default');
 	const accentColorValue = $derived(
 		preferences.accentColor && preferences.accentColor !== 'default' ? preferences.accentColor : 'theme'
 	);
@@ -43,7 +42,7 @@
 	const animationsEnabled = $derived(preferences.animationsEnabled ?? true);
 	const keyboardShortcutsEnabled = $derived(preferences.keyboardShortcutsEnabled ?? true);
 	const mobileNavigationShowLabels = $derived(preferences.mobileNavigationShowLabels ?? true);
-	const projectEditorLayoutValue = $derived<ProjectEditorLayout>(
+	const projectEditorLayoutValue = $derived<NonNullable<UserPreferences['defaultProjectEditorLayout']>>(
 		preferences.defaultProjectEditorLayout === 'classic' ? 'classic' : 'tree'
 	);
 	const isDarkMode = $derived(mode.current === 'dark');
@@ -72,7 +71,9 @@
 		{ value: 'mobile', label: m.layout_mode_mobile(), description: m.layout_mode_mobile_description() },
 		{ value: 'desktop', label: m.layout_mode_desktop(), description: m.layout_mode_desktop_description() }
 	]);
-	const toastPositionValue = $derived<ToastPosition>(preferences.toastPosition ?? 'auto');
+	const toastPositionValue = $derived<NonNullable<UserPreferences['toastPosition']>>(
+		preferences.toastPosition ?? 'auto'
+	);
 	const toastPositionOptions = $derived([
 		{ value: 'auto', label: m.automatic(), description: m.toast_position_auto_description() },
 		{ value: 'top-left', label: m.toast_position_top_left() },
@@ -179,7 +180,9 @@
 						triggerSize="sm"
 						value={iconCatalogValue}
 						options={iconCatalogOptions}
-						onValueChange={(value) => void saveUserPreferences({ iconCatalog: value as IconCatalog })}
+						onValueChange={(value) =>
+							void saveUserPreferences({ iconCatalog: value as NonNullable<UserPreferences['iconCatalog']> })
+						}
 						aria-describedby={describedBy}
 					/>
 				</div>
@@ -310,7 +313,9 @@
 						triggerSize="sm"
 						value={toastPositionValue}
 						options={toastPositionOptions}
-						onValueChange={(value) => void saveUserPreferences({ toastPosition: value as ToastPosition })}
+						onValueChange={(value) =>
+							void saveUserPreferences({ toastPosition: value as NonNullable<UserPreferences['toastPosition']> })
+						}
 						aria-describedby={describedBy}
 					/>
 				</div>
@@ -355,7 +360,9 @@
 						value={projectEditorLayoutValue}
 						options={projectEditorLayoutOptions}
 						onValueChange={(value) =>
-							void saveUserPreferences({ defaultProjectEditorLayout: value as ProjectEditorLayout })
+							void saveUserPreferences({
+								defaultProjectEditorLayout: value as NonNullable<UserPreferences['defaultProjectEditorLayout']>
+							})
 						}
 						aria-describedby={describedBy}
 					/>
@@ -372,7 +379,11 @@
 						triggerSize="sm"
 						value={String(preferences.editorTabWidth ?? 2)}
 						options={editorTabWidthOptions}
-						onValueChange={(value) => void saveUserPreferences({ editorTabWidth: Number(value) as EditorTabWidth })}
+						onValueChange={(value) =>
+							void saveUserPreferences({
+								editorTabWidth: Number(value) as NonNullable<UserPreferences['editorTabWidth']>
+							})
+						}
 						aria-describedby={describedBy}
 					/>
 				</div>

@@ -1,17 +1,16 @@
 <script lang="ts">
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { badgeVariants } from '@getarcaneapp/ui/badge';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { mergeProps } from 'bits-ui';
 
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import { badgeVariants } from '#lib/components/ui/badge/index.js';
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentSettingsQuery } from '#lib/query/environments.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { ContainerPort } from '#lib/types/container.js';
-	import type { ServicePort } from '#lib/types/project.js';
-	import { cn } from '#lib/utils.js';
+	import type { ContainerPort, ServicePortConfig } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { toPortHref } from '#lib/utils/navigation.js';
 
@@ -40,7 +39,7 @@
 	}));
 	const settings = $derived(isLocal ? settingsStore.resolved : settingsQuery.data);
 	const baseServerUrl = $derived(settings?.values.baseServerUrl ?? 'http://localhost');
-	type PortBadgePort = (ContainerPort | ServicePort) & { service?: string };
+	type PortBadgePort = (ContainerPort | ServicePortConfig) & { service?: string };
 
 	type NormalizedPort = {
 		hostPort: string | null;
@@ -61,7 +60,7 @@
 	}
 
 	function getPrivatePort(p: PortBadgePort): string {
-		return (isContainerPort(p) ? p.privatePort : p.target).toString();
+		return String((isContainerPort(p) ? p.privatePort : p.target) ?? '');
 	}
 
 	function getProto(p: PortBadgePort): string | undefined {
@@ -128,7 +127,7 @@
 						{const triggerProps = $derived(
 							mergeProps(props, {
 								class:
-									'inline-flex h-6.5 shrink-0 items-stretch overflow-hidden rounded-xl border border-border text-xs font-medium transition-colors hover:border-sky/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+									'inline-flex h-6.5 shrink-0 whitespace-nowrap items-stretch overflow-hidden rounded-xl border border-border text-xs font-medium transition-colors hover:border-sky/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
 								href: toPortHref(p.hostPort!, baseServerUrl),
 								target: '_blank',
 								rel: 'noopener noreferrer'
@@ -172,7 +171,7 @@
 			<ArcaneTooltip.Root>
 				<ArcaneTooltip.Trigger>
 					<span
-						class="inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-xl border border-border px-2.5 text-xs font-medium text-muted-foreground tabular-nums"
+						class="inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-xl border border-border px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground tabular-nums"
 					>
 						<span>
 							{p.containerPort}{#if p.proto}<span class="lowercase opacity-70">/{p.proto}</span>{/if}

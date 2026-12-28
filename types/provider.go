@@ -76,7 +76,7 @@ type (
 		LastFetchedAt        *time.Time         `json:"lastFetchedAt,omitempty" readOnly:"true" doc:"Last successful fetch"`
 		ID                   string             `json:"id" readOnly:"true"`
 		Name                 string             `json:"name"`
-		Kind                 string             `json:"kind" readOnly:"true"`
+		Kind                 string             `json:"kind" enum:"http,container" readOnly:"true"`
 		PresetID             string             `json:"presetId,omitempty"`
 		Inputs               map[string]string  `json:"inputs"`
 		CredentialKeys       []string           `json:"credentialKeys" readOnly:"true" doc:"Credential keys that have a stored value"`

@@ -2,18 +2,20 @@
 	import { dev } from '$app/env';
 	import { afterNavigate, beforeNavigate, refreshAll } from '$app/navigation';
 	import { navigating, page } from '$app/state';
+	import { ButtonTooltip } from '@getarcaneapp/ui/arcane-button';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { setUiLabels } from '@getarcaneapp/ui/labels';
+	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import { SvelteQueryDevtools } from '@tanstack/svelte-query-devtools';
 	import { ModeWatcher } from 'mode-watcher';
 
-	import ButtonTooltip from '#lib/components/arcane-button/button-tooltip.svelte';
 	import ConfirmDialog from '#lib/components/confirm-dialog/confirm-dialog.svelte';
 	import Error from '#lib/components/error.svelte';
 	import LoadingIndicator from '#lib/components/loading-indicator.svelte';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { getNavigationTitleForPath } from '#lib/config/navigation-config.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
+	import { uiLabels } from '#lib/config/ui-labels.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
 	import {
 		clearNavigationBypass,
@@ -25,6 +27,7 @@
 	import { isAuthPagePath } from '#lib/services/api-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import { environmentName } from '#lib/utils/environments.js';
 	import { finishNavigation, setTelemetry, startPageView } from '#lib/utils/telemetry.js';
 
@@ -34,12 +37,14 @@
 
 	let { data, children }: LayoutProps = $props();
 
+	setUiLabels(uiLabels);
+
 	$effect(() => {
 		void setTelemetry(
 			{
-				traces: settingsStore.runtime.frontendTracingEnabled ?? false,
-				metrics: settingsStore.runtime.frontendMetricsEnabled ?? false,
-				logs: settingsStore.runtime.frontendLogsEnabled ?? false
+				traces: settingsStore.runtime.frontendTracingEnabled,
+				metrics: settingsStore.runtime.frontendMetricsEnabled,
+				logs: settingsStore.runtime.frontendLogsEnabled
 			},
 			data.versionInformation.currentVersion
 		);
@@ -58,6 +63,7 @@
 
 	afterNavigate((navigation) => {
 		clearNavigationBypass();
+		versionStore.trackLoadedBuild(data.versionInformation);
 		finishNavigation(navigation.to?.route.id, navigation.type);
 	});
 
@@ -79,7 +85,7 @@
 
 	const isAuthPage = $derived(isAuthPagePath(page.url.pathname));
 
-	const showPasswordChangeDialog = $derived(settingsStore.passwordChangePending.current && !isAuthPage);
+	const showPasswordChangeDialog = $derived(data.passwordChangePending && !isAuthPage);
 
 	const resourceName = $derived.by((): string | undefined => {
 		switch (page.route.id) {
@@ -107,6 +113,8 @@
 				return page.data['registry'] && (page.data['registry'].url || 'docker.io');
 			case '/(app)/projects/templates/[id]':
 				return page.data['templateData']?.template.name;
+			case '/(auth)/mobile/passkey':
+				return m.mobile_passkey_page_title();
 			default:
 				return undefined;
 		}
@@ -118,7 +126,13 @@
 
 	// Root layout owns the document title; nested <title> tags are never restored on unmount.
 	const pageTitle = $derived(
-		[m.layout_title(), getNavigationTitleForPath(page.url.pathname), resourceName, titleEnvironmentName]
+		[
+			m.layout_title(),
+			settingsStore.current?.instanceName,
+			getNavigationTitleForPath(page.url.pathname),
+			resourceName,
+			titleEnvironmentName
+		]
 			.filter(Boolean)
 			.join(' | ')
 	);
@@ -133,9 +147,7 @@
 	<link rel="icon" href={`/api/app/images/favicon?v=${faviconHash}`} />
 	<link rel="apple-touch-icon" sizes="152x152" href={`/api/app/images/pwa/icon-152x152.png?v=${pwaIconHash}`} />
 	<link rel="apple-touch-icon" href={`/api/app/images/pwa/icon-192x192.png?v=${pwaIconHash}`} />
-	{#if !isAuthPage}
-		<title>{pageTitle}</title>
-	{/if}
+	<title>{pageTitle}</title>
 </svelte:head>
 
 <QueryClientProvider client={data.queryClient}>

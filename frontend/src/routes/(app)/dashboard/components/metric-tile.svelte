@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { ClassValue } from 'svelte/elements';
 
 	import {
@@ -8,7 +9,6 @@
 		type MetricRingVariant
 	} from '#lib/components/metric-ring.svelte';
 	import type { IconType } from '#lib/icons/index.js';
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		title: string;
@@ -37,7 +37,7 @@
 			<Icon class="size-3.5 text-muted-foreground" />
 			{title}
 		</p>
-		<p class="text-base font-semibold tracking-tight tabular-nums">{value}</p>
+		<p class="text-base font-semibold tabular-nums">{value}</p>
 	</div>
 	<p class={cn('mt-0.5 text-xs text-muted-foreground tabular-nums', labelClass)}>{label}</p>
 

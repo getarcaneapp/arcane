@@ -154,7 +154,7 @@ type (
 	TargetOutcome struct {
 		ResourceType string         `json:"resourceType,omitempty"`
 		ID           string         `json:"id"`
-		Status       RunStatus      `json:"status"`
+		Status       RunStatus      `json:"status" enum:"queued,waiting,running,retrying,succeeded,partial,skipped,failed,needs_attention,canceled"`
 		Message      string         `json:"message,omitempty"`
 		ActivityID   string         `json:"activityId,omitempty"`
 		RecoveryData jsontext.Value `json:"-" msgpack:"recoveryData,omitempty"`
@@ -164,7 +164,7 @@ type (
 		StartedAt  *time.Time `json:"startedAt,omitempty"`
 		FinishedAt *time.Time `json:"finishedAt,omitempty"`
 		Name       string     `json:"name"`
-		Status     RunStatus  `json:"status"`
+		Status     RunStatus  `json:"status" enum:"queued,waiting,running,retrying,succeeded,partial,skipped,failed,needs_attention,canceled"`
 		Message    string     `json:"message,omitempty"`
 		Total      int        `json:"total,omitempty"`
 		Completed  int        `json:"completed,omitempty"`
@@ -173,7 +173,7 @@ type (
 	}
 
 	SchedulerOutcome struct {
-		Status     RunStatus       `json:"status"`
+		Status     RunStatus       `json:"status" enum:"queued,waiting,running,retrying,succeeded,partial,skipped,failed,needs_attention,canceled"`
 		Message    string          `json:"message,omitempty"`
 		ActivityID string          `json:"activityId,omitempty"`
 		Targets    []TargetOutcome `json:"targets,omitempty"`
@@ -212,7 +212,7 @@ type (
 		EnvironmentID           string             `json:"environmentId"`
 		Trigger                 string             `json:"trigger"`
 		RequestedBy             string             `json:"requestedBy,omitempty"`
-		Status                  RunStatus          `json:"status"`
+		Status                  RunStatus          `json:"status" enum:"queued,waiting,running,retrying,succeeded,partial,skipped,failed,needs_attention,canceled"`
 		Owner                   string             `json:"owner,omitempty"`
 		Outcome                 SchedulerOutcome   `json:"outcome"`
 		Attempts                []SchedulerAttempt `json:"attempts,omitempty"`

@@ -89,8 +89,8 @@ func (h *VariableHandler) SyncVariables(ctx context.Context, _ *SyncGlobalVariab
 	return handlerutil.OK(h.variableService.SyncAll(ctx)), nil
 }
 
-func (h *VariableHandler) GetSyncStatus(_ context.Context, _ *GetGlobalVariableSyncStatusInput) (*handlerutil.Out[[]types.EnvironmentSyncStatus], error) {
-	return handlerutil.OK(h.variableService.SyncStatuses()), nil
+func (h *VariableHandler) GetSyncStatus(ctx context.Context, _ *GetGlobalVariableSyncStatusInput) (*handlerutil.Out[[]types.EnvironmentSyncStatus], error) {
+	return handlerutil.OK(h.variableService.SyncStatuses(ctx)), nil
 }
 
 func (h *VariableHandler) GetMaterializedVariables(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[[]types.EnvVariable], error) {

@@ -1,13 +1,13 @@
 <!-- Originally From  https://github.com/pocket-id/pocket-id/blob/main/frontend/src/lib/components/form/form-input.svelte -->
 <script lang="ts">
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { Switch } from '@getarcaneapp/ui/switch';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	import DatePicker from '#lib/components/form/date-picker.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 
 	let {
@@ -19,6 +19,7 @@
 		placeholder,
 		disabled = false,
 		type = 'text',
+		step,
 		rows = 3,
 		children,
 		autocomplete = 'off',
@@ -32,6 +33,7 @@
 		placeholder?: string;
 		disabled?: boolean;
 		type?: 'text' | 'password' | 'email' | 'number' | 'checkbox' | 'date' | 'switch' | 'textarea';
+		step?: HTMLInputElement['step'];
 		rows?: number;
 		children?: Snippet;
 		autocomplete?: HTMLInputElement['autocomplete'];
@@ -58,7 +60,7 @@
 			{:else if type === 'date'}
 				<DatePicker {id} bind:value={input.value as Temporal.PlainDate} {disabled} />
 			{:else}
-				<Input {id} {placeholder} {type} bind:value={input.value} {disabled} {autocomplete} />
+				<Input {id} {placeholder} {type} {step} bind:value={input.value} {disabled} {autocomplete} />
 			{/if}
 		{/if}
 		{#if input?.error}

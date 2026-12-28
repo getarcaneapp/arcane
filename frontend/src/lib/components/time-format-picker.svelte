@@ -1,14 +1,14 @@
 <script lang="ts">
+	import * as Select from '@getarcaneapp/ui/select';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { userService } from '#lib/services/user-service.js';
 	import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { TimeFormat } from '#lib/types/user.js';
+	import type { User } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	let {
@@ -30,7 +30,7 @@
 	const currentLabel = $derived(options.find((option) => option.value === timeFormatStore.current)?.label ?? m.auto());
 
 	const updateTimeFormatMutation = createMutation(() => ({
-		mutationFn: (timeFormat: TimeFormat) => userService.updateMyProfile({ timeFormat }),
+		mutationFn: (timeFormat: NonNullable<User['timeFormat']>) => userService.updateMyProfile({ timeFormat }),
 		onMutate: (timeFormat) => {
 			const previousTimeFormat = timeFormatStore.current;
 			timeFormatStore.set(timeFormat);
@@ -53,7 +53,7 @@
 	<Select.Root
 		type="single"
 		value={timeFormatStore.current}
-		onValueChange={(value) => updateTimeFormatMutation.mutate(value as TimeFormat)}
+		onValueChange={(value) => updateTimeFormatMutation.mutate(value as NonNullable<User['timeFormat']>)}
 	>
 		<Select.Trigger {id} class="h-9 w-32" aria-label={m.time_format_select()} aria-describedby={ariaDescribedby}>
 			<span class="truncate">{currentLabel}</span>

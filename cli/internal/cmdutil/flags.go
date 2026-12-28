@@ -51,6 +51,15 @@ func EnumVarP[T ~string](cmd *cobra.Command, flags *pflag.FlagSet, p *T, name, s
 	}
 }
 
+func AliasFlags(cmd *cobra.Command, aliases map[string]string) {
+	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
+		if canonical, ok := aliases[name]; ok {
+			name = canonical
+		}
+		return pflag.NormalizedName(name)
+	})
+}
+
 func ExclusiveFlags(cmd *cobra.Command, names ...string) error {
 	active := make([]string, 0, len(names))
 	for _, name := range names {

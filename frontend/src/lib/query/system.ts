@@ -5,8 +5,8 @@ import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 import { systemService } from '#lib/services/system-service.js';
 import versionService from '#lib/services/version-service.js';
-import { LOCAL_DOCKER_ENVIRONMENT_ID, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { VersionInfo } from '#lib/types/version.js';
+import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef, VersionInfo } from '#lib/types/api.js';
 import { readEachEnvironment } from '#lib/utils/environments.js';
 
 export function appVersionQuery() {

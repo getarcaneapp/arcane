@@ -1,26 +1,26 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
 	import { templateTypeFilters } from '#lib/components/arcane-table/data.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RegistryManager from '#lib/components/registry-manager.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { DownloadIcon, RegistryIcon, SearchIcon, RefreshIcon, UploadIcon } from '#lib/icons/index.js';
+	import { RegistryIcon, SearchIcon, UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { PluginInfo } from '#lib/types/plugin.js';
+	import type { PluginInfo } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { firstLine } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import PluginInstallDialog from './plugin-install-dialog.svelte';
+	import PluginInstallDialog, { installAction } from './plugin-install-dialog.svelte';
 
 	let {
 		managing,
@@ -62,11 +62,6 @@
 	const current = $derived(Math.min(page, pages));
 	const rows = $derived(filtered.slice((current - 1) * limit, current * limit));
 
-	function reviewLabel(plugin: PluginInfo) {
-		if (!plugin.enabled) return m.review_install();
-		if (plugin.sha256) return m.review_update();
-		return plugin.distributed ? m.sync_to_all_agents() : m.review_install();
-	}
 	async function addRegistry({ url, enabled }: { url: string; enabled: boolean }) {
 		await pluginService.changeRegistry(url, 'add', enabled);
 		const { data } = await catalog.refetch();
@@ -221,14 +216,7 @@
 									{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}
 								</p>
 							{:else}
-								<ArcaneButton
-									action={active ? 'sync' : 'base'}
-									tone={active ? 'outline-info' : 'outline-primary'}
-									icon={active ? RefreshIcon : DownloadIcon}
-									class="min-w-40"
-									customLabel={reviewLabel(plugin)}
-									onclick={() => (reviewing = plugin)}
-								/>
+								<ArcaneButton {...installAction(plugin)} class="min-w-40" onclick={() => (reviewing = plugin)} />
 							{/if}
 						</li>
 					{/each}

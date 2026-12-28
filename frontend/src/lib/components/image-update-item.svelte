@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createMutation } from '@tanstack/svelte-query';
 	import { mergeProps } from 'bits-ui';
 	import type { Component } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import UncheckedRingIcon from '#lib/components/unchecked-ring-icon.svelte';
 	import UpdateStatusBanner from '#lib/components/update-status-banner.svelte';
 	import UpdateStatusPopover from '#lib/components/update-status-popover.svelte';
@@ -26,7 +26,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageUpdateResponse } from '#lib/types/imageupdate.js';
+	import type { ImageUpdateResponse } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

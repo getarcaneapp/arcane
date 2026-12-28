@@ -1,15 +1,15 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { SearchIcon, DownloadIcon, VerifiedCheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageSearchResult } from '#lib/types/image.js';
+	import type { ImageSearchResult } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

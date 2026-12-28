@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 
-import type { ContainerResourceSample, ContainerResourceSampleBatch } from '#lib/types/container.js';
+import type { ContainerResourceSample, ContainerResourceSampleBatch } from '#lib/types/api.js';
 import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 import { parseRowKey } from '#lib/utils/environments.js';
 import { createContainersStatsWebSocket } from '#lib/utils/ws.js';

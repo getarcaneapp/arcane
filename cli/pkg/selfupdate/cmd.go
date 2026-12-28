@@ -136,6 +136,9 @@ func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cobra.Command, chann
 	if channel != cliUpdateChannelNext && channel != cliUpdateChannelStable {
 		return fmt.Errorf("invalid update channel %q (expected stable or next)", channel)
 	}
+	if opts.dryRun {
+		return opts.runCLIUpdate(cmd, channel)
+	}
 	cfg, err := config.Load(cmd.Context())
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -146,7 +149,7 @@ func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cobra.Command, chann
 	}
 
 	if !cmdutil.JSONOutputEnabled(cmd) {
-		output.Success("Set CLI update channel to %s", channel)
+		output.Success("CLI update channel set to %s", channel)
 	}
 	return opts.runCLIUpdate(cmd, channel)
 }
@@ -170,13 +173,11 @@ func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel st
 
 	output.Header("Arcane CLI Update")
 	output.KeyValue("Channel", plan.Channel)
-	output.KeyValue("Version", plan.Version)
-	output.KeyValue("Current SHA", plan.CurrentSHA)
-	if plan.ExpectedSHA != "" {
-		output.KeyValue("Latest SHA", plan.ExpectedSHA)
-	}
-	output.KeyValue("Artifact SHA", plan.ArtifactSHA)
-	output.KeyValue("Signature", "verified")
+	output.KeyValue("Current Version", config.Version)
+	output.KeyValue("Latest Version", plan.Version)
+	output.KeyValue("Signature", "Verified")
+	opts.verboseCLIUpdate("current SHA-256: %s", plan.CurrentSHA)
+	opts.verboseCLIUpdate("artifact SHA-256: %s", plan.ArtifactSHA)
 
 	if !plan.UpdateNeeded {
 		output.Success("arcane-cli is already up to date")
@@ -184,14 +185,14 @@ func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel st
 	}
 
 	if opts.dryRun {
-		output.Info("Update available: %s", plan.ArtifactURL)
+		output.Info("Update available. Run `arcane-cli self-update%s` to install it", kit.Ternary(overrideChannel != "", " channel "+overrideChannel, ""))
 		return nil
 	}
 
 	if installCLIUpdateErr := opts.installCLIUpdate(ctx, plan, jsonMode); installCLIUpdateErr != nil {
 		return installCLIUpdateErr
 	}
-	output.Success("arcane-cli updated successfully")
+	output.Success("arcane-cli updated to %s", plan.Version)
 	return nil
 }
 

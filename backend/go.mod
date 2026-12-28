@@ -9,7 +9,7 @@ replace (
 
 require (
 	getarcane.dev/cli/v3 v3.0.0
-	getarcane.dev/copacetic v0.5.1
+	getarcane.dev/copacetic v0.5.2
 	getarcane.dev/types/v3 v3.0.0
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/aws/aws-sdk-go-v2 v1.51.2
@@ -17,8 +17,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
-	github.com/aws/smithy-go v1.32.1
-	github.com/cenkalti/backoff/v7 v7.1.1
+	github.com/aws/smithy-go v1.33.0
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/coder/websocket v1.8.17
 	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/containerd/errdefs v1.0.0
@@ -41,7 +41,7 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/hashicorp/yamux v0.1.2
 	github.com/italypaleale/francis v0.4.2
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/jwx-go/jwkfetch/v4 v4.0.4
 	github.com/klauspost/compress v1.21.0
 	github.com/labstack/echo-otel/v5 v5.0.0
@@ -58,6 +58,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/orandin/slog-gorm v1.4.0
 	github.com/pires/go-proxyproto v0.16.0
+	github.com/pkg/sftp v1.13.13
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/samber/slog-echo/v2 v2.2.0
@@ -93,12 +94,12 @@ require (
 	gorm.io/plugin/opentelemetry v0.1.16
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/builds v0.7.2
-	kit.getarcane.app/docker v0.4.2
-	kit.getarcane.app/docker/convert v0.5.1
-	kit.getarcane.app/sys/cgroup v0.4.4
+	kit.getarcane.app/builds v0.7.3
+	kit.getarcane.app/docker v0.4.4
+	kit.getarcane.app/docker/convert v0.5.2
+	kit.getarcane.app/sys/cgroup v0.4.5
 	kit.getarcane.app/tripwire v0.2.5
-	kit.getarcane.app/updater v0.15.2
+	kit.getarcane.app/updater v0.15.3
 	modernc.org/sqlite v1.64.0
 )
 
@@ -188,6 +189,7 @@ require (
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/jinzhu/now v1.1.5 // indirect
 	github.com/kevinburke/ssh_config v1.6.0 // indirect
+	github.com/kr/fs v0.1.0 // indirect
 	github.com/labstack/echo/v4 v4.16.5 // indirect
 	github.com/labstack/gommon v0.5.0 // indirect
 	github.com/lestrrat-go/blackmagic v1.0.4 // indirect
@@ -199,7 +201,7 @@ require (
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mattn/go-runewidth v0.0.34 // indirect
-	github.com/mattn/go-shellwords v1.0.17 // indirect
+	github.com/mattn/go-shellwords v1.0.18 // indirect
 	github.com/mattn/go-sqlite3 v1.14.24 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect

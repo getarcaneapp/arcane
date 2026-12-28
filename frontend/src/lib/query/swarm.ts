@@ -7,10 +7,9 @@ import {
 } from '#lib/components/swarm/swarm-environments.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { swarmService } from '#lib/services/swarm-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef, User } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { SwarmKvKind } from '#lib/types/ui/swarm.js';
-import type { User } from '#lib/types/user.js';
 import {
 	fetchAcrossEnvironments,
 	readEachEnvironment,
@@ -168,7 +167,8 @@ export function swarmStatusQuery(environments: EnvironmentRef[]) {
 		queryKey: queryKeys.swarm.status(environments.map((environment) => environment.id).join(',')),
 		queryFn: () =>
 			sumAcrossEnvironments(environments, (scope, config) => swarmService.getSwarmStatus(scope, config), {
-				enabled: false
+				enabled: false,
+				locked: false
 			})
 	});
 }

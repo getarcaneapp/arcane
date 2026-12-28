@@ -1,5 +1,4 @@
-import type { Category } from '#lib/types/category.js';
-import type { SearchResponse } from '#lib/types/search.js';
+import type { Category, SearchResponse } from '#lib/types/api.js';
 
 import { apiClient } from './api-service';
 

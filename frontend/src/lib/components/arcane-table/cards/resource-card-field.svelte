@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
 	import type { IconType } from '#lib/icons/index.js';
-	import { cn } from '#lib/utils.js';
 
 	let {
 		label,
@@ -38,7 +38,7 @@
 	</dt>
 	<dd
 		class={cn(
-			'flex min-h-6 min-w-0 flex-wrap items-center gap-1 overflow-hidden wrap-break-word *:max-w-full *:min-w-0',
+			'flex min-h-6 min-w-0 flex-wrap items-center gap-1 overflow-hidden wrap-anywhere *:max-w-full *:min-w-0',
 			layout === 'stacked' ? 'w-full' : 'flex-1'
 		)}
 	>

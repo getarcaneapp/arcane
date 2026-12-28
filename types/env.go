@@ -35,7 +35,7 @@ type (
 		LastSyncedAt    *time.Time `json:"lastSyncedAt,omitempty"`
 		EnvironmentID   string     `json:"environmentId"`
 		EnvironmentName string     `json:"environmentName,omitempty"`
-		Status          string     `json:"status"` // "synced" | "pending" | "error"
+		Status          string     `json:"status" enum:"error,synced,pending"`
 		Error           string     `json:"error,omitempty"`
 	}
 

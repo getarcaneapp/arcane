@@ -1,12 +1,13 @@
 <script lang="ts">
-	import type { BadgeVariant } from '#lib/components/ui/badge/badge.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import type { BadgeVariant } from '@getarcaneapp/ui/badge';
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitOpsBackupState, GitOpsSync } from '#lib/types/gitops.js';
+	import type { GitOpsSync } from '#lib/types/api.js';
 
 	let { sync }: { sync: GitOpsSync } = $props();
 
-	const state = $derived<GitOpsBackupState>(sync.backupState ?? 'never');
+	const state = $derived<NonNullable<GitOpsSync['backupState']>>(sync.backupState ?? 'never');
 
 	const label = $derived.by(() => {
 		switch (state) {

@@ -1,17 +1,17 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { InfoIcon, RefreshIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { scimConfigQuery } from '#lib/query/scim.js';
 	import { scimService } from '#lib/services/scim-service.js';
-	import type { ApiKeyCreatedDto } from '#lib/types/apikey.js';
+	import type { ApiKeyCreatedDto } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';

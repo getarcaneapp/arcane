@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import type { Snippet } from 'svelte';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -22,7 +23,6 @@
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
 		BackupIcon,
 		RestartIcon,
@@ -39,10 +39,9 @@
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { SystemVolumeBackupHistoryEntry } from '#lib/types/backup.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { PaginatedSystemVolumeBackupHistoryEntry, SystemVolumeBackupHistoryEntry } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import {
 		backupBulkRemoveOptions,
@@ -75,7 +74,7 @@
 		loading,
 		refreshError
 	}: {
-		backups: EnvironmentPage<Paginated<SystemVolumeBackupHistoryEntry>>;
+		backups: EnvironmentPage<PaginatedSystemVolumeBackupHistoryEntry>;
 		localDockerDisabled: boolean;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
@@ -211,7 +210,7 @@
 			{/if}
 			{#if canUploadBackups && item.localSnapshotId && !item.remoteSnapshotId}
 				<DropdownMenu.Item onclick={() => onUpload(item)} disabled={unavailable}>
-					<UploadIcon class="size-4" />{m.backups_upload_s3()}
+					<UploadIcon class="size-4" />{m.backups_upload_remote()}
 				</DropdownMenu.Item>
 			{/if}
 			{#if canDeleteBackups}

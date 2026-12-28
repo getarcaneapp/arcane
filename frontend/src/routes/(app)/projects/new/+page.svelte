@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeCreateMenu from '#lib/components/compose-create-menu.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
@@ -18,7 +19,6 @@
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
@@ -29,15 +29,17 @@
 	import { projectTagsQuery } from '#lib/query/projects.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { ProjectTag } from '#lib/types/project.js';
+	import type { ProjectTag } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
+		composeFilesSchema,
 		composeTreeSplitProps,
 		composeWorkspaceTabs,
 		createComposeEditorSchema,
 		createComposeTemplateDialogFlow,
+		createProjectNameSchema,
 		extractComposeYamlName,
 		resolveProjectEditorLayout,
 		submitComposeResourceForm,
@@ -94,7 +96,8 @@
 		isLoadingTemplateContent: false
 	});
 
-	const formSchema = createComposeEditorSchema(m.compose_project_name_required());
+	const formSchema = composeFilesSchema.extend({ name: createProjectNameSchema() });
+	const templateSchema = createComposeEditorSchema(m.templates_template_name_required());
 
 	function initialProjectName(): string {
 		if (data.selectedTemplate) return templateNameSlug(data.selectedTemplate.name);
@@ -109,7 +112,7 @@
 		envContent: data.envTemplate || ''
 	}));
 
-	const form = createForm<typeof formSchema>(formSchema, formData);
+	const form = createForm(formSchema, formData);
 	let inputs = $derived(form.inputs);
 
 	let composeOpen = $state(true);
@@ -210,6 +213,11 @@
 	// The compose file's top-level `name:` is authoritative; surface it as the
 	// effective name without writing to form state reactively.
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
+	const projectValidation = $derived(formSchema.safeParse({ ...form.data(), name: effectiveName }));
+	const projectNameError = $derived(
+		effectiveName ? projectValidation.error?.issues.find((issue) => issue.path[0] === 'name')?.message : undefined
+	);
+	const templateValidation = $derived(templateSchema.safeParse(form.data()));
 	const createMenuBusy = $derived(ui.saving || ui.converting || ui.isLoadingTemplateContent);
 
 	async function handleSubmit() {
@@ -316,7 +324,7 @@
 			form.setValue(key, value);
 		},
 		closeTemplateDialog: () => (ui.showTemplateDialog = false),
-		validate: form.validate,
+		validate: () => templateValidation.data,
 		setLoading: (value) => (ui.creatingTemplate = value),
 		hasEditorErrors: () => hasEditorErrors
 	});
@@ -412,7 +420,7 @@
 			displayValue={effectiveName}
 			bind:ref={nameInputRef}
 			{variant}
-			error={inputs.name.error ?? undefined}
+			error={projectNameError ?? inputs.name.error ?? undefined}
 			originalValue=""
 			placeholder={m.compose_project_name_placeholder()}
 			canEdit={!ui.saving && !ui.isLoadingTemplateContent && !composeYamlName}
@@ -424,8 +432,10 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
-			<div class="flex items-center gap-4">
+		<div
+			class="mx-auto flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-2 sm:px-6"
+		>
+			<div class="flex min-w-0 items-center gap-4">
 				<ArcaneButton
 					action="base"
 					tone="ghost"
@@ -435,13 +445,13 @@
 					customLabel={m.common_back()}
 				/>
 				<div class="hidden h-4 w-px bg-border sm:block"></div>
-				<div class="hidden items-center gap-3 sm:flex">
+				<div class="hidden min-w-0 flex-wrap items-center gap-x-3 sm:flex">
 					{@render projectNameField('inline')}
 					<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} />
 				</div>
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<div class="mr-2 flex items-center gap-2">
 					<label
 						for="new-project-layout-mode-toggle"
@@ -464,7 +474,7 @@
 					tooltipOpen={!effectiveName && !createMenuBusy ? undefined : false}
 					tooltipVisible={effectiveName === ''}
 					showCreateButton={canCreateProject}
-					createDisabled={!effectiveName || !inputs.composeContent.value || hasEditorErrors || createMenuBusy}
+					createDisabled={!projectValidation.success || hasEditorErrors || createMenuBusy}
 					createLoading={ui.saving}
 					createLabel={m.compose_create_project()}
 					createLoadingLabel={m.common_action_creating()}
@@ -476,11 +486,7 @@
 					bind:converterOpen={ui.showConverterDialog}
 					fromGitHref={resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`)}
 					createTemplateDisabled={
-						!inputs.name.value ||
-						!inputs.composeContent.value ||
-						hasEditorErrors ||
-						createMenuBusy ||
-						ui.creatingTemplate
+						!templateValidation.success || hasEditorErrors || createMenuBusy || ui.creatingTemplate
 					}
 					createTemplateLoading={ui.creatingTemplate}
 					onCreateTemplate={handleCreateTemplate}

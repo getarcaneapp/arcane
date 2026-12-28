@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
@@ -7,13 +9,12 @@
 	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { AlertIcon, ArrowDownIcon, ContainersIcon, ImagesIcon, ProjectsIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { MergedUpdaterOverview } from '#lib/query/images.js';
+	import type { RecentUpdate, UpdatedResource } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { RecentUpdate, UpdatedResource } from '#lib/types/updater.js';
 	import { ENVIRONMENT_FILTER, environmentFilterIds, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { paginateRows } from '#lib/utils/tables.js';

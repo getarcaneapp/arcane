@@ -4,14 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -20,11 +17,11 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-var repoRef = cmdutil.ResourceRef[types.GitRepository, types.GitRepository]{
+var RepoRef = cmdutil.ResourceRef[types.GitRepository, types.GitRepository]{
 	Singular: "repository",
 	Plural:   "repositories",
 	IDHint:   "the repository ID",
-	ListCmd:  "arcane repos list",
+	ListCmd:  "arcane-cli repos list",
 	GetPath:  func(_, identifier string) string { return clitypes.GitRepository(identifier) },
 	ListPath: func(string) string { return clitypes.GitRepositories() },
 	Matches: func(item types.GitRepository, identifierLower, original string) bool {
@@ -60,6 +57,7 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
+		cmdutil.SearchFlags
 		limit int
 		start int
 		all   bool
@@ -77,6 +75,7 @@ func newListCmd() *cobra.Command {
 			}
 
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.GitRepository]{
+				Query:    opts.Query(),
 				Resource: "repositories",
 				Endpoint: clitypes.GitRepositories(),
 				Params:   cmdutil.ListParams{Resource: "repos", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
@@ -87,8 +86,8 @@ func newListCmd() *cobra.Command {
 						repo.Name,
 						repo.URL,
 						repo.AuthType,
-						strconv.FormatBool(repo.Enabled),
-						repo.CreatedAt.Format("2006-01-02 15:04:05"),
+						kit.Ternary(repo.Enabled, "Yes", "No"),
+						output.Time(repo.CreatedAt),
 					}
 				},
 			})
@@ -97,116 +96,7 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of repositories to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	return cmd
-}
-
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		credentialID     string
-		name             string
-		url              string
-		provider         string
-		authType         string
-		token            string
-		username         string
-		sshKey           string
-		sshHostKeyVerify string
-		authorName       string
-		authorEmail      string
-		signingKey       string
-		signingKeyPass   string
-		description      string
-		enabled          bool
-	}
-	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a git repository",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
-			if err != nil {
-				return err
-			}
-
-			var sshKey string
-			if cmd.Flags().Changed("ssh-key") {
-				sshKeyPath, readFileErr := filepath.Abs(opts.sshKey)
-				if readFileErr != nil {
-					return fmt.Errorf("failed to read SSH key file: %w", readFileErr)
-				}
-				sshKeyData, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), sshKeyPath)
-				if readFileErr != nil {
-					return fmt.Errorf("failed to read SSH key file: %w", readFileErr)
-				}
-				sshKey = string(sshKeyData)
-			}
-			var signingKey string
-			if cmd.Flags().Changed("signing-key") {
-				signingKeyPath, readSigningKeyErr := filepath.Abs(opts.signingKey)
-				if readSigningKeyErr != nil {
-					return fmt.Errorf("failed to read signing key file: %w", readSigningKeyErr)
-				}
-				signingKeyData, readSigningKeyErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), signingKeyPath)
-				if readSigningKeyErr != nil {
-					return fmt.Errorf("failed to read signing key file: %w", readSigningKeyErr)
-				}
-				signingKey = string(signingKeyData)
-			}
-
-			req := types.GitRepository{
-				Name:                   opts.name,
-				URL:                    opts.url,
-				Provider:               opts.provider,
-				AuthType:               opts.authType,
-				CredentialID:           kit.Ternary(opts.credentialID != "", &opts.credentialID, nil),
-				Token:                  opts.token,
-				Username:               opts.username,
-				SSHHostKeyVerification: opts.sshHostKeyVerify,
-				CommitAuthorName:       opts.authorName,
-				CommitAuthorEmail:      opts.authorEmail,
-				SigningKeyPassphrase:   opts.signingKeyPass,
-				Description:            kit.Ternary(cmd.Flags().Changed("description"), &opts.description, nil),
-				Enabled:                opts.enabled,
-				SSHKey:                 sshKey,
-				SigningKey:             signingKey,
-			}
-
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitRepository]{
-				Method:         http.MethodPost,
-				Path:           clitypes.GitRepositories(),
-				Body:           req,
-				FailureMessage: "failed to create repository",
-				Render: func(data types.GitRepository) error {
-					output.Success("Repository created successfully")
-					output.KeyValue("ID", data.ID)
-					output.KeyValue("Name", data.Name)
-					output.KeyValue("URL", data.URL)
-					output.KeyValue("Auth Type", data.AuthType)
-					output.KeyValue("Enabled", data.Enabled)
-					return nil
-				},
-			})
-		},
-	}
-	cmd.Flags().StringVar(&opts.name, "name", "", "Repository name")
-	cmd.Flags().StringVar(&opts.url, "url", "", "Repository URL")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.provider, "provider", "", "", "Git provider used for web links; empty detects it from the URL", "", "github", "gitlab", "gitea", "bitbucket")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.authType, "auth-type", "", "", "Authentication type", "none", "http", "ssh")
-	cmd.Flags().StringVar(&opts.token, "token", "", "Token for HTTP authentication")
-	cmd.Flags().StringVar(&opts.username, "username", "", "Username for HTTP authentication")
-	cmd.Flags().StringVar(&opts.sshKey, "ssh-key", "", "Path to SSH key file")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sshHostKeyVerify, "ssh-host-key-verification", "", "", "SSH host key verification", "strict", "accept_new", "skip")
-	cmd.Flags().StringVar(&opts.authorName, "author-name", "", "Author name for commits Arcane pushes")
-	cmd.Flags().StringVar(&opts.authorEmail, "author-email", "", "Author email for commits Arcane pushes")
-	cmd.Flags().StringVar(&opts.signingKey, "signing-key", "", "Path to an armored OpenPGP private key used to sign commits")
-	cmd.Flags().StringVar(&opts.signingKeyPass, "signing-key-passphrase", "", "Passphrase for the signing key")
-	cmd.Flags().StringVar(&opts.description, "description", "", "Repository description")
-	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable the repository")
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("url")
-	cmd.Flags().StringVar(&opts.credentialID, "credential-id", "", "Saved Git credential ID")
-	cmd.MarkFlagsOneRequired("auth-type", "credential-id")
+	opts.Register(cmd, "name, URL or description", "name", "url", "provider", "authType", "enabled", "description")
 	return cmd
 }
 
@@ -222,7 +112,7 @@ func newGetCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := repoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := RepoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -235,153 +125,22 @@ func newGetCmd() *cobra.Command {
 			output.KeyValue("ID", resolved.ID)
 			output.KeyValue("Name", resolved.Name)
 			output.KeyValue("URL", resolved.URL)
-			if resolved.Provider != "" {
-				output.KeyValue("Provider", resolved.Provider)
-			}
+			output.KeyValue("Provider", resolved.Provider)
 			output.KeyValue("Auth Type", resolved.AuthType)
-			if resolved.CredentialID != nil {
-				output.KeyValue("Credential ID", *resolved.CredentialID)
-			}
-			if resolved.Username != "" {
-				output.KeyValue("Username", resolved.Username)
-			}
-			if resolved.SSHHostKeyVerification != "" {
-				output.KeyValue("SSH Host Key Verification", resolved.SSHHostKeyVerification)
-			}
+			output.KeyValue("Credential ID", kit.FromPtr(resolved.CredentialID))
+			output.KeyValue("Username", resolved.Username)
+			output.KeyValue("SSH Host Key Check", resolved.SSHHostKeyVerification)
 			if resolved.CommitAuthorName != "" || resolved.CommitAuthorEmail != "" {
 				output.KeyValue("Commit Author", strings.TrimSpace(resolved.CommitAuthorName+" <"+resolved.CommitAuthorEmail+">"))
 			}
 			output.KeyValue("Signing Key", resolved.HasSigningKey)
-			if resolved.Description != nil {
-				output.KeyValue("Description", *resolved.Description)
-			}
+			output.KeyValue("Description", kit.FromPtr(resolved.Description))
 			output.KeyValue("Enabled", resolved.Enabled)
-			output.KeyValue("Created", resolved.CreatedAt.Format("2006-01-02 15:04:05"))
-			output.KeyValue("Updated", resolved.UpdatedAt.Format("2006-01-02 15:04:05"))
+			output.KeyValue("Created", resolved.CreatedAt)
+			output.KeyValue("Updated", resolved.UpdatedAt)
 			return nil
 		},
 	}
-}
-
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		credentialID     string
-		name             string
-		url              string
-		provider         string
-		authType         string
-		token            string
-		username         string
-		sshKey           string
-		sshHostKeyVerify string
-		authorName       string
-		authorEmail      string
-		signingKey       string
-		signingKeyPass   string
-		description      string
-		enabled          bool
-	}
-	cmd := &cobra.Command{
-		Use:          "update <repository>",
-		Short:        "Update a git repository",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
-			if err != nil {
-				return err
-			}
-
-			resolved, _, err := repoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
-			if err != nil {
-				return err
-			}
-
-			var sshKey string
-			if cmd.Flags().Changed("ssh-key") {
-				sshKeyPath, readFileErr := filepath.Abs(opts.sshKey)
-				if readFileErr != nil {
-					return fmt.Errorf("failed to read SSH key file: %w", readFileErr)
-				}
-				sshKeyData, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), sshKeyPath)
-				if readFileErr != nil {
-					return fmt.Errorf("failed to read SSH key file: %w", readFileErr)
-				}
-				sshKey = string(sshKeyData)
-			}
-			var signingKey string
-			if cmd.Flags().Changed("signing-key") && opts.signingKey != "" {
-				signingKeyPath, readSigningKeyErr := filepath.Abs(opts.signingKey)
-				if readSigningKeyErr != nil {
-					return fmt.Errorf("failed to read signing key file: %w", readSigningKeyErr)
-				}
-				signingKeyData, readSigningKeyErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), signingKeyPath)
-				if readSigningKeyErr != nil {
-					return fmt.Errorf("failed to read signing key file: %w", readSigningKeyErr)
-				}
-				signingKey = string(signingKeyData)
-			}
-
-			req := map[string]any{}
-			for _, field := range []struct {
-				value any
-				flag  string
-				key   string
-			}{
-				{flag: "name", key: "name", value: opts.name},
-				{flag: "url", key: "url", value: opts.url},
-				{flag: "provider", key: "provider", value: opts.provider},
-				{flag: "auth-type", key: "authType", value: opts.authType},
-				{flag: "credential-id", key: "credentialId", value: opts.credentialID},
-				{flag: "token", key: "token", value: opts.token},
-				{flag: "username", key: "username", value: opts.username},
-				{flag: "ssh-key", key: "sshKey", value: sshKey},
-				{flag: "ssh-host-key-verification", key: "sshHostKeyVerification", value: opts.sshHostKeyVerify},
-				{flag: "author-name", key: "commitAuthorName", value: opts.authorName},
-				{flag: "author-email", key: "commitAuthorEmail", value: opts.authorEmail},
-				{flag: "signing-key", key: "signingKey", value: signingKey},
-				{flag: "signing-key-passphrase", key: "signingKeyPassphrase", value: opts.signingKeyPass},
-				{flag: "description", key: "description", value: opts.description},
-				{flag: "enabled", key: "enabled", value: opts.enabled},
-			} {
-				if cmd.Flags().Changed(field.flag) {
-					req[field.key] = field.value
-				}
-			}
-
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitRepository]{
-				Method:         http.MethodPatch,
-				Path:           clitypes.GitRepository(resolved.ID),
-				Body:           req,
-				FailureMessage: "failed to update repository",
-				Render: func(data types.GitRepository) error {
-					output.Success("Repository updated successfully")
-					output.KeyValue("ID", data.ID)
-					output.KeyValue("Name", data.Name)
-					output.KeyValue("URL", data.URL)
-					output.KeyValue("Auth Type", data.AuthType)
-					output.KeyValue("Enabled", data.Enabled)
-					return nil
-				},
-			})
-		},
-	}
-	cmd.Flags().StringVar(&opts.name, "name", "", "Repository name")
-	cmd.Flags().StringVar(&opts.url, "url", "", "Repository URL")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.provider, "provider", "", "", "Git provider used for web links; empty detects it from the URL", "", "github", "gitlab", "gitea", "bitbucket")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.authType, "auth-type", "", "", "Authentication type", "none", "http", "ssh")
-	cmd.Flags().StringVar(&opts.token, "token", "", "Token for HTTP authentication")
-	cmd.Flags().StringVar(&opts.username, "username", "", "Username for HTTP authentication")
-	cmd.Flags().StringVar(&opts.sshKey, "ssh-key", "", "Path to SSH key file")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sshHostKeyVerify, "ssh-host-key-verification", "", "", "SSH host key verification", "strict", "accept_new", "skip")
-	cmd.Flags().StringVar(&opts.authorName, "author-name", "", "Author name for commits Arcane pushes")
-	cmd.Flags().StringVar(&opts.authorEmail, "author-email", "", "Author email for commits Arcane pushes")
-	cmd.Flags().StringVar(&opts.signingKey, "signing-key", "", "Path to an armored OpenPGP private key used to sign commits (empty clears it)")
-	cmd.Flags().StringVar(&opts.signingKeyPass, "signing-key-passphrase", "", "Passphrase for the signing key")
-	cmd.Flags().StringVar(&opts.description, "description", "", "Repository description")
-	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable the repository")
-	cmd.Flags().StringVar(&opts.credentialID, "credential-id", "", "Saved Git credential ID (empty to detach)")
-	return cmd
 }
 
 func newDeleteCmd() *cobra.Command {
@@ -400,27 +159,28 @@ func newDeleteCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := repoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := RepoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete repository %s (%s)?", resolved.Name, resolved.ID),
+				Prompt:         fmt.Sprintf("Delete repository %s from Arcane, with its saved token or keys? The Git repository itself does not change.", resolved.Name),
 				Path:           clitypes.GitRepository(resolved.ID),
 				Body:           nil,
 				FailureMessage: "failed to delete repository",
-				SuccessMessage: "Repository deleted successfully",
+				SuccessMessage: fmt.Sprintf("Repository %s deleted", resolved.Name),
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }
 
 func newTestCmd() *cobra.Command {
-	return &cobra.Command{
+	var branch string
+	cmd := &cobra.Command{
 		Use:          "test <repository>",
 		Short:        "Test git repository connection",
 		Args:         cobra.ExactArgs(1),
@@ -431,22 +191,24 @@ func newTestCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := repoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := RepoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
 				Method:         http.MethodPost,
-				Path:           clitypes.GitRepositoryAction(resolved.ID, "test"),
+				Path:           cmdutil.AppendQuery(clitypes.GitRepositoryAction(resolved.ID, "test"), url.Values{"branch": {branch}}),
 				FailureMessage: "repository connection test failed",
 				Render: func(types.MessageResponse) error {
-					output.Success("%s", "Repository connection test successful")
+					output.Success("Connected to repository %s", resolved.Name)
 					return nil
 				},
 			})
 		},
 	}
+	cmd.Flags().StringVar(&branch, "branch", "", "Branch to test (default: the repository's default branch)")
+	return cmd
 }
 
 func newBranchesCmd() *cobra.Command {
@@ -461,7 +223,7 @@ func newBranchesCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := repoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := RepoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -474,21 +236,9 @@ func newBranchesCmd() *cobra.Command {
 					headers := []string{"BRANCH", "DEFAULT"}
 					rows := make([][]string, len(data.Branches))
 					for i, branch := range data.Branches {
-						isDefault := ""
-						if branch.IsDefault {
-							isDefault = "*"
-						}
-						rows[i] = []string{
-							branch.Name,
-							isDefault,
-						}
+						rows[i] = []string{branch.Name, kit.Ternary(branch.IsDefault, "Yes", "No")}
 					}
-
-					if tableErr := output.Table(headers, rows); tableErr != nil {
-						return tableErr
-					}
-					_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d branches\n", len(data.Branches))
-					return nil
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "branches"})
 				},
 			})
 		},
@@ -511,7 +261,7 @@ func newFilesCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := repoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := RepoRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -539,7 +289,7 @@ func newFilesCmd() *cobra.Command {
 					for i, node := range files {
 						size := ""
 						if node.Type == types.FileTreeNodeTypeFile {
-							size = strconv.FormatInt(node.Size, 10)
+							size = output.Bytes(node.Size)
 						}
 						rows[i] = []string{
 							node.Name,
@@ -549,11 +299,7 @@ func newFilesCmd() *cobra.Command {
 						}
 					}
 
-					if tableErr := output.Table(headers, rows); tableErr != nil {
-						return tableErr
-					}
-					_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d entries\n", len(files))
-					return nil
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "files"})
 				},
 			})
 		},

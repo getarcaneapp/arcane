@@ -1,19 +1,19 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apnsStatusQuery } from '#lib/query/notifications.js';
 	import { apnsService } from '#lib/services/apns-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { ApnsDevice } from '#lib/types/apns.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { ApnsDevice } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';

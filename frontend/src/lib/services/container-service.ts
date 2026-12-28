@@ -1,17 +1,18 @@
-import type { Activity } from '#lib/types/activity.js';
-import type { MessageResponse } from '#lib/types/base.js';
 import type {
-	ContainerPaginatedResponse,
-	ContainerStatusCounts,
-	ContainerCreated,
-	ContainerDetails,
+	Activity,
+	Container,
 	ContainerCommitRequest,
 	ContainerCommitResult,
-	ContainerEditConfig,
+	ContainerCreated,
+	ContainerDetails,
 	ContainerEdit,
-	ContainerProcesses
-} from '#lib/types/container.js';
-import type { ContainerCreate, ContainerListRequestOptions } from '#lib/types/ui/container.js';
+	ContainerEditConfig,
+	ContainerPaginatedResponse,
+	ContainerProcesses,
+	ContainerStatusCounts,
+	MessageResponse
+} from '#lib/types/api.js';
+import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
@@ -78,7 +79,7 @@ class ContainerService extends BaseAPIService {
 		);
 	}
 
-	async createContainer(options: ContainerCreate, environmentId: string): Promise<ContainerCreated> {
+	async createContainer(options: Container, environmentId: string): Promise<ContainerCreated> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/containers`, options));
 	}
 

@@ -75,7 +75,7 @@ type (
 		Registry      string `json:"registry"`
 		DisplayName   string `json:"displayName"`
 		Repository    string `json:"repository,omitempty"`
-		AuthMethod    string `json:"authMethod"`
+		AuthMethod    string `json:"authMethod" enum:"anonymous,credential,unknown"`
 		AuthUsername  string `json:"authUsername,omitempty"`
 		Source        string `json:"source,omitempty"`
 		Error         string `json:"error,omitempty"`

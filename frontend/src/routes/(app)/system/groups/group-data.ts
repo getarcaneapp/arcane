@@ -9,8 +9,7 @@ export function invalidateGroupQueries(queryClient: QueryClient) {
 	return Promise.all([
 		queryClient.invalidateQueries({ queryKey: queryKeys.groups.root }),
 		queryClient.invalidateQueries({ queryKey: queryKeys.users.all }),
-		queryClient.invalidateQueries({ queryKey: queryKeys.roles.root }),
-		queryClient.invalidateQueries({ queryKey: queryKeys.auth.currentUser() })
+		queryClient.invalidateQueries({ queryKey: queryKeys.roles.root })
 	]);
 }
 

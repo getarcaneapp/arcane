@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge, type BadgeVariant } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
 	import { createQuery, keepPreviousData, skipToken, useQueryClient } from '@tanstack/svelte-query';
 
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
-	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { imageListQuery } from '#lib/query/images.js';
@@ -14,15 +14,19 @@
 	import { projectListQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { volumeListQuery } from '#lib/query/volumes.js';
-	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginationResponse } from '#lib/types/base.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type {
+		DashboardWidgetConfig,
+		EnvironmentFailure,
+		EnvironmentRef,
+		PaginationResponse
+	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { DashboardResourceKind } from '#lib/types/user.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { getStatusVariant } from '#lib/utils/docker.js';
-	import type { EnvironmentFailure, EnvironmentRow } from '#lib/utils/environments.js';
+	import type { EnvironmentRow } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
 
 	import {
@@ -35,7 +39,9 @@
 	import FailedEnvironmentsNote from '../failed-environments-note.svelte';
 	import { DEFAULT_RESOURCE_LIMIT, RESOURCE_KINDS } from './resource-kinds';
 
-	type ResourceLink = { [K in DashboardResourceKind]: [`${K}/${string}?env=${string}`] }[DashboardResourceKind];
+	type ResourceLink = {
+		[K in NonNullable<DashboardWidgetConfig['resourceKind']>]: [`${K}/${string}?env=${string}`];
+	}[NonNullable<DashboardWidgetConfig['resourceKind']>];
 	type ResourceRow = {
 		key: string;
 		name: string;
@@ -95,7 +101,7 @@
 	}
 
 	async function loadResources(
-		resourceKind: DashboardResourceKind,
+		resourceKind: NonNullable<DashboardWidgetConfig['resourceKind']>,
 		scope: string,
 		targets: EnvironmentRef[],
 		options: SearchPaginationSortRequest

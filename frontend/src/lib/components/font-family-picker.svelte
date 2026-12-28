@@ -1,14 +1,14 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Input } from '@getarcaneapp/ui/input';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { UserPreferences } from '#lib/types/user.js';
+	import type { UserPreferences } from '#lib/types/api.js';
 	import { toFontFamily, type FontSlot } from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
@@ -163,7 +163,7 @@
 	<p
 		class={[
 			'truncate text-sm text-muted-foreground',
-			previewFamily ? 'font-(family-name:--preview-font)' : PREVIEW_CLASSES[kind]
+			previewFamily ? 'font-(family-name:--preview-font) tracking-normal' : PREVIEW_CLASSES[kind]
 		]}
 		style:--preview-font={previewFamily && `${previewFamily}, ${PREVIEW_FALLBACKS[kind]}`}
 	>

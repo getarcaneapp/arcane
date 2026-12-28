@@ -1,5 +1,4 @@
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { SettingKey, SettingState } from '#lib/types/settings.js';
+import type { EnvironmentRef, SettingState, Settings } from '#lib/types/api.js';
 import type { FormInputs } from '#lib/types/ui/form.js';
 import type { MixedSettingValue, ResolvedSettings } from '#lib/types/ui/settings.js';
 
@@ -9,11 +8,11 @@ export type EnvironmentSettingsFormInputs = FormInputs<EnvironmentSettingsValues
 
 export interface FormTabProps {
 	formInputs: EnvironmentSettingsFormInputs;
-	mixed: (key: SettingKey) => MixedSettingValue[] | undefined;
+	mixed: (key: keyof Settings) => MixedSettingValue[] | undefined;
 }
 
 export interface LockableFormTabProps extends FormTabProps {
-	lock: (key: SettingKey) => SettingState | undefined;
+	lock: (key: keyof Settings) => SettingState | undefined;
 }
 
 export interface BuildsTabProps extends LockableFormTabProps {

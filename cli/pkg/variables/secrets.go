@@ -4,9 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/spf13/cobra"
+
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -40,19 +41,6 @@ func SecretsCommand() *cobra.Command {
 		RunE:         listSecrets,
 	}, newCreateCmd("secret"), newUpdateCmd("secret"), newDeleteCmd("secret"), newProvidersCmd())
 	return command
-}
-
-func requireManualSecret(cmd *cobra.Command, c *client.Client, id string) error {
-	variables, err := c.GetJSON[[]types.GlobalVariable](cmd.Context(), clitypes.Variables())
-	if err != nil {
-		return fmt.Errorf("failed to look up manual secret: %w", err)
-	}
-	for _, v := range variables.Data {
-		if v.ID == id && v.IsSecret {
-			return nil
-		}
-	}
-	return fmt.Errorf("manual secret %q not found; manage external keys through their provider", id)
 }
 
 func listSecrets(cmd *cobra.Command, _ []string) error {
@@ -98,7 +86,7 @@ func listSecrets(cmd *cobra.Command, _ []string) error {
 	}
 	rows := make([][]string, len(secrets))
 	for i, s := range secrets {
-		rows[i] = []string{s.ID, s.Key, s.Provider, scopeLabel(s.AllEnvironments, s.EnvironmentIDs), strconv.FormatBool(s.InjectIntoContainers)}
+		rows[i] = []string{s.ID, s.Key, s.Provider, scopeLabel(s.AllEnvironments, s.EnvironmentIDs), kit.Ternary(s.InjectIntoContainers, "Yes", "No")}
 	}
 	return cmdutil.PrintTable(cmd, []string{"ID", "KEY", "PROVIDER", "SCOPE", "INJECT"}, rows, cmdutil.TableSummary{Resource: "secrets", Total: int64(len(rows))})
 }

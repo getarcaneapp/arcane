@@ -8,33 +8,33 @@ import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelt
 import userStore from '#lib/stores/user-store.svelte.js';
 import type {
 	BackupRepositoryStats,
-	SystemBackupDestination,
-	BackupManagementType,
+	DiscoverVolumeBackupsResponse,
+	ProjectBackupVolume,
+	ProjectVolume,
+	RemoteDestination,
+	SystemBackupRun,
+	SystemVolumeBackupHistoryEntry,
 	UpdateBackupPolicy,
-	BackupStatus,
-	BackupTrigger,
-	S3Destination
-} from '#lib/types/backup.js';
-import type { ProjectBackupVolume, ProjectVolume } from '#lib/types/project.js';
-import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	VolumeBackupEntry
+} from '#lib/types/api.js';
 import type { BackupPolicy, BackupRun } from '#lib/types/ui/backup.js';
-import type { DiscoverVolumeBackupsResponse, VolumeBackupDestination } from '#lib/types/volume.js';
+import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
-export function backupStatusLabel(status: BackupStatus): string {
+export function backupStatusLabel(status: SystemBackupRun['status']): string {
 	if (status === 'succeeded') return m.volume_backup_status_succeeded();
 	if (status === 'failed') return m.common_failed();
 	return m.common_running();
 }
 
-export function backupStatusVariant(status: BackupStatus): 'green' | 'red' | 'blue' {
+export function backupStatusVariant(status: SystemBackupRun['status']): 'green' | 'red' | 'blue' {
 	if (status === 'succeeded') return 'green';
 	if (status === 'failed') return 'red';
 	return 'blue';
 }
 
-export function backupTriggerLabel(trigger: BackupTrigger): string {
+export function backupTriggerLabel(trigger: SystemBackupRun['trigger']): string {
 	if (trigger === 'scheduled') return m.backups_trigger_scheduled();
 	if (trigger === 'safety') return m.backups_trigger_safety();
 	if (trigger === 'discovered') return m.discovered();
@@ -43,7 +43,7 @@ export function backupTriggerLabel(trigger: BackupTrigger): string {
 }
 
 // System is only ever Arcane's own backups; the global project and volume policies' backups are projects' and volumes'.
-export function backupManagementLabel(type?: BackupManagementType): string {
+export function backupManagementLabel(type?: SystemVolumeBackupHistoryEntry['type']): string {
 	if (type === 'system') return m.system();
 	if (type === 'project') return m.project();
 	return m.resource_volume_cap();
@@ -57,13 +57,13 @@ export function backupManagementFilterOptions() {
 	];
 }
 
-export function backupDestinationLabel(destination: SystemBackupDestination): string {
-	if (destination === 'local_s3') return m.backups_destination_local_s3();
-	if (destination === 's3') return m.backups_destination_s3();
+export function backupDestinationLabel(destination: SystemBackupRun['destination']): string {
+	if (destination === 'local_s3') return m.backups_destination_local_remote();
+	if (destination === 's3') return m.backups_destination_remote();
 	return m.local();
 }
 
-export function backupDestinationFromFlags(localEnabled: boolean, s3Enabled: boolean): SystemBackupDestination {
+export function backupDestinationFromFlags(localEnabled: boolean, s3Enabled: boolean): SystemBackupRun['destination'] {
 	if (!s3Enabled) return 'local';
 	return localEnabled ? 'local_s3' : 's3';
 }
@@ -89,33 +89,39 @@ export function backupPolicyDestinationDisplay(policy: {
 	return policy.s3DestinationName ? `${label} · ${policy.s3DestinationName}` : label;
 }
 
-export function backupDestinationOptions(hasS3Destinations: boolean, descriptions = false) {
+export function backupDestinationOptions(hasRemoteDestinations: boolean, descriptions = false) {
 	const local = {
 		label: m.volume_backup_destination_local(),
 		value: 'local',
 		description: descriptions ? m.volume_backup_destination_local_description() : undefined
 	};
-	if (!hasS3Destinations) return [local];
+	if (!hasRemoteDestinations) return [local];
 	return [
 		local,
 		{
-			label: m.volume_backup_destination_s3(),
+			label: m.volume_backup_destination_remote(),
 			value: 's3',
-			description: descriptions ? m.volume_backup_destination_s3_description() : undefined
+			description: descriptions ? m.volume_backup_destination_remote_description() : undefined
 		},
 		{
-			label: m.backups_destination_local_s3(),
+			label: m.backups_destination_local_remote(),
 			value: 'local_s3',
-			description: descriptions ? m.volume_backup_destination_local_s3_description() : undefined
+			description: descriptions ? m.volume_backup_destination_local_remote_description() : undefined
 		}
 	];
 }
 
-export function s3DestinationOptions(destinations: S3Destination[]) {
-	return destinations.map((item) => ({ label: item.name, value: item.id, description: item.bucket }));
+export const remoteDestinationTypeLabels = { s3: m.backups_destination_s3, sftp: m.sftp, google_drive: m.google_drive };
+
+export function remoteDestinationOptions(destinations: RemoteDestination[]) {
+	return destinations.map((item) => ({
+		label: item.name,
+		value: item.id,
+		description: item.bucket || item.endpoint || item.prefix
+	}));
 }
 
-export function backupPolicyDestinationValues(destination: SystemBackupDestination, s3DestinationId: string) {
+export function backupPolicyDestinationValues(destination: SystemBackupRun['destination'], s3DestinationId: string) {
 	return {
 		localEnabled: destination !== 's3',
 		s3Enabled: destination !== 'local',
@@ -183,7 +189,7 @@ export async function runAutomaticBackupDiscovery(
 			}
 			return 0;
 		});
-	const discoverVolumes = (destinationId: string, destination: Exclude<VolumeBackupDestination, 'local_s3'>) =>
+	const discoverVolumes = (destinationId: string, destination: Exclude<VolumeBackupEntry['destination'], 'local_s3'>) =>
 		discover(
 			volumeBackupService
 				.discoverBackups(destinationId, LOCAL_DOCKER_ENVIRONMENT_ID, destination)

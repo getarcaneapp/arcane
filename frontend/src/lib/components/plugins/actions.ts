@@ -3,11 +3,11 @@ import { toast } from 'svelte-sonner';
 import type { PluginResource } from '#lib/hooks/use-plugins.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
 import { pluginService } from '#lib/services/plugin-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
 import { activityToastOptions } from '#lib/utils/activity-toast.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { readEachEnvironment, throwIfAllFailed, type EnvironmentFailure } from '#lib/utils/environments.js';
+import { readEachEnvironment, throwIfAllFailed } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 interface ResourceAction {

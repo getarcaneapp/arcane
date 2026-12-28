@@ -8,7 +8,7 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const { queryClient } = await parent();
-	const envId = await resolveDetailEnvironmentId(url);
+	const envId = resolveDetailEnvironmentId(url);
 	const result = await tryCatch(queryClient.query(podmanPodQuery(envId, params.id)));
 	if (result.error !== null) {
 		throwPageLoadError(result.error, m.common_load_failed({ resource: m.podman_pod() }));

@@ -1,11 +1,13 @@
 import { z } from 'zod/v4';
 
-export const environmentUpdateSchema = z.object({
-	name: z.string().min(1),
-	enabled: z.boolean()
-});
+import { m } from '#lib/paraglide/messages.js';
 
-export const environmentFormSchema = environmentUpdateSchema.extend({
+export const environmentFormSchema = z.object({
+	name: z
+		.string()
+		.trim()
+		.min(1, { error: () => m.environments_name_required() }),
+	enabled: z.boolean(),
 	featureVulnerabilityManagementEnabled: z.boolean(),
 	metricsEnabled: z.boolean(),
 	dockerDiskUsageEnabled: z.boolean(),

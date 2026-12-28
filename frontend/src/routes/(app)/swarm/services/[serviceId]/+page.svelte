@@ -1,8 +1,15 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -12,11 +19,6 @@
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		ContainersIcon,
@@ -38,19 +40,10 @@
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type {
 		SwarmServiceInspect,
-		SwarmServiceModeSpec,
 		SwarmServiceMount,
 		SwarmServiceNetworkDetail,
 		SwarmServicePort
-	} from '#lib/types/swarm.js';
-	import type {
-		RawServiceNetworkAttachment,
-		RawServiceVirtualIP,
-		RawSwarmServiceMount,
-		RawSwarmServicePort,
-		ServiceNetworkAttachment,
-		ServiceVirtualIP
-	} from '#lib/types/ui/swarm.js';
+	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -60,6 +53,7 @@
 		getSwarmServiceModeVariant,
 		isSwarmServiceModeScalable
 	} from '#lib/utils/docker.js';
+	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import ServiceConfiguration from '../components/service-configuration.svelte';
@@ -75,34 +69,11 @@
 	const service = $derived<SwarmServiceInspect>(serviceQuery.data ?? data.service);
 
 	let scaleDialogOpen = $state(false);
-	let userScaleReplicas = $state<number | null>(null);
-	let userScaleReplicasServiceId = $state<string | null>(null);
 	const isLoading = $state({ update: false, rollback: false, forceUpdate: false, remove: false, scale: false });
 
 	let editOpen = $state(false);
 
-	type ServiceContainerSpecShape = {
-		Image?: string;
-		Env?: string[];
-		Mounts?: RawSwarmServiceMount[];
-		Command?: string[];
-		Args?: string[];
-		Dir?: string;
-		User?: string;
-		Hostname?: string;
-	};
-
-	type ServiceSpecShape = {
-		Name?: string;
-		Labels?: Record<string, string>;
-		Mode?: SwarmServiceModeSpec;
-		TaskTemplate?: {
-			ContainerSpec?: ServiceContainerSpecShape;
-			Networks?: RawServiceNetworkAttachment[];
-		};
-	};
-
-	const spec = $derived(service?.spec as ServiceSpecShape | undefined);
+	const spec = $derived(service?.spec);
 	const containerSpec = $derived(spec?.TaskTemplate?.ContainerSpec);
 	const serviceName = $derived(spec?.Name || '');
 	const serviceImage = $derived(containerSpec?.Image || '');
@@ -118,50 +89,26 @@
 		}
 		return spec?.Mode?.Replicated?.Replicas ?? 1;
 	});
-	const scaleReplicas = $derived.by(() => {
-		if (userScaleReplicasServiceId === service?.id && userScaleReplicas !== null) return userScaleReplicas;
-		return desiredReplicas;
+	const nonNegativeInteger = { error: () => m.non_negative_integer() };
+	const scaleSchema = z.object({ replicas: z.int(nonNegativeInteger).min(0, nonNegativeInteger) });
+	// Starts from the current count for each service and each time the dialog opens.
+	const scaleForm = $derived.by(() => {
+		void [data.envId, service?.id, scaleDialogOpen];
+		return createForm(scaleSchema, { replicas: untrack(() => desiredReplicas) });
 	});
 
 	const envVars = $derived(containerSpec?.Env || []);
 	const labels = $derived(spec?.Labels || {});
 
-	function normalizeMount(mount: RawSwarmServiceMount): SwarmServiceMount {
-		return {
-			type: mount.type ?? mount.Type ?? 'volume',
-			source: mount.source ?? mount.Source ?? '',
-			target: mount.target ?? mount.Target ?? '',
-			readOnly: mount.readOnly ?? mount.ReadOnly ?? false,
-			volumeDriver: mount.volumeDriver ?? mount.VolumeDriver,
-			volumeOptions: mount.volumeOptions ?? mount.VolumeOptions,
-			devicePath: mount.devicePath ?? mount.DevicePath
-		};
-	}
-
-	function normalizePort(port: RawSwarmServicePort): SwarmServicePort {
-		return {
-			protocol: port.protocol ?? port.Protocol ?? 'tcp',
-			targetPort: port.targetPort ?? port.TargetPort ?? 0,
-			publishedPort: port.publishedPort ?? port.PublishedPort ?? undefined,
-			publishMode: port.publishMode ?? port.PublishMode ?? undefined
-		};
-	}
-
-	function normalizeNetworkAttachment(network: RawServiceNetworkAttachment): ServiceNetworkAttachment {
-		return {
-			target: network.target ?? network.Target ?? '',
-			aliases: network.aliases ?? network.Aliases ?? []
-		};
-	}
-
-	function normalizeVirtualIP(vip: RawServiceVirtualIP): ServiceVirtualIP {
-		return {
-			networkID: vip.networkID ?? vip.NetworkID ?? '',
-			addr: vip.addr ?? vip.Addr ?? ''
-		};
-	}
-
-	const mounts = $derived<SwarmServiceMount[]>(service?.mounts ?? (containerSpec?.Mounts ?? []).map(normalizeMount));
+	const mounts = $derived<SwarmServiceMount[]>(
+		service?.mounts ??
+			(containerSpec?.Mounts ?? []).map((mount) => ({
+				type: mount.Type ?? 'volume',
+				source: mount.Source ?? '',
+				target: mount.Target ?? '',
+				readOnly: mount.ReadOnly ?? false
+			}))
+	);
 	const command = $derived(containerSpec?.Command || []);
 	const args = $derived(containerSpec?.Args || []);
 	const workingDir = $derived(containerSpec?.Dir || '');
@@ -169,14 +116,15 @@
 	const hostname = $derived(containerSpec?.Hostname || '');
 
 	const endpointPorts = $derived<SwarmServicePort[]>(
-		((service?.endpoint?.['Ports'] as RawSwarmServicePort[] | undefined) ?? []).map(normalizePort)
+		(service?.endpoint?.Ports ?? []).map((port) => ({
+			protocol: port.Protocol ?? 'tcp',
+			targetPort: port.TargetPort ?? 0,
+			publishedPort: port.PublishedPort,
+			publishMode: port.PublishMode
+		}))
 	);
-	const specNetworks = $derived<ServiceNetworkAttachment[]>(
-		(spec?.TaskTemplate?.Networks ?? []).map(normalizeNetworkAttachment)
-	);
-	const virtualIPs = $derived<ServiceVirtualIP[]>(
-		((service?.endpoint?.['VirtualIPs'] as RawServiceVirtualIP[] | undefined) ?? []).map(normalizeVirtualIP)
-	);
+	const specNetworks = $derived(spec?.TaskTemplate?.Networks ?? []);
+	const virtualIPs = $derived(service?.endpoint?.VirtualIPs ?? []);
 	const networkDetails = $derived<Record<string, SwarmServiceNetworkDetail>>(service?.networkDetails ?? {});
 
 	const hasEnvVars = $derived(envVars.length > 0);
@@ -283,17 +231,11 @@
 		urlTab.select(value);
 	}
 
-	function onScaleReplicasInput(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		userScaleReplicasServiceId = service?.id ?? null;
-		userScaleReplicas = Number(input.value);
-	}
-
 	async function refreshData() {
 		await refreshAll();
 	}
 
-	const editVersion = $derived(service?.version?.index ?? service?.version?.Index ?? 0);
+	const editVersion = $derived(service?.version?.Index ?? 0);
 	const editSpec = $derived(JSON.stringify(spec ?? {}, null, 2));
 
 	function openEdit() {
@@ -371,7 +313,9 @@
 
 	async function handleScale() {
 		if (!service?.id || !canScaleService) return;
-		const replicas = Math.max(0, Number(scaleReplicas) || 0);
+		const values = scaleForm.validate();
+		if (!values) return;
+		const { replicas } = values;
 		isLoading.scale = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(swarmService.scaleService(service.id, { replicas }, envId)),
@@ -396,12 +340,9 @@
 	>
 		{#snippet headerInfo()}
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-				<div class="flex min-h-9 min-w-0 items-center">
+				<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-					<h1
-						class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
-						title={serviceName}
-					>
+					<h1 class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={serviceName}>
 						{serviceName}
 					</h1>
 				</div>
@@ -483,23 +424,20 @@
 			title={m.swarm_service_scale()}
 			description={m.swarm_service_scale_description({ name: serviceName })}
 		>
-			<form
-				class="grid gap-2 py-4"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void handleScale();
-				}}
-			>
+			<form class="grid gap-2 py-4" onsubmit={preventDefault(handleScale)}>
 				<Label for="swarm-service-scale-replicas">{m.swarm_replicas()}</Label>
 				<Input
 					id="swarm-service-scale-replicas"
 					type="number"
 					min="0"
 					step="1"
-					value={scaleReplicas}
-					oninput={onScaleReplicasInput}
+					bind:value={scaleForm.inputs.replicas.value}
 					disabled={isLoading.scale}
+					aria-invalid={!!scaleForm.inputs.replicas.error}
 				/>
+				{#if scaleForm.inputs.replicas.error}
+					<p class="text-xs font-medium text-destructive">{scaleForm.inputs.replicas.error}</p>
+				{/if}
 			</form>
 
 			{#snippet footer()}

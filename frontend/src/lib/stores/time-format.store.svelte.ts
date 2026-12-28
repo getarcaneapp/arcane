@@ -1,12 +1,12 @@
-import type { TimeFormat } from '#lib/types/user.js';
+import type { User } from '#lib/types/api.js';
 
-let currentTimeFormat = $state<TimeFormat>('auto');
+let currentTimeFormat = $state<NonNullable<User['timeFormat']>>('auto');
 
 export const timeFormatStore = {
-	get current(): TimeFormat {
+	get current(): NonNullable<User['timeFormat']> {
 		return currentTimeFormat;
 	},
-	set(value: TimeFormat) {
+	set(value: NonNullable<User['timeFormat']>) {
 		currentTimeFormat = value;
 	},
 	reset() {

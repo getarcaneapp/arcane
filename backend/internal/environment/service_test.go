@@ -25,13 +25,13 @@ import (
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -128,7 +128,7 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 		&Environment{},
 		&enrollment.Token{},
 		&registryInternal.ContainerRegistry{},
-		&s3Internal.S3Destination{},
+		&destinationInternal.RemoteDestination{},
 		&settingsInternal.SettingVariable{},
 		&userInternal.User{},
 		&apikeyInternal.ApiKey{},
@@ -607,7 +607,7 @@ func TestEnvironmentService_SyncRegistriesToRemoteEnvironments_ReportsFailuresBu
 
 	err := svc.SyncToRemoteEnvironments(ctx, "registries", svc.SyncRegistriesToEnvironment)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "failed to sync registries to 1 remote environment")
+	require.Contains(t, err.Error(), "failed to sync registries to 1 remote agent")
 	require.EqualValues(t, 1, successCalls.Load())
 }
 
@@ -1157,7 +1157,7 @@ func setupSyncDB(t *testing.T) *database.DB {
 			&Environment{},
 			&registryInternal.ContainerRegistry{},
 			&gitrepoInternal.GitRepository{},
-			&s3Internal.S3Destination{},
+			&destinationInternal.RemoteDestination{},
 		),
 	)
 	sqlDB, err := db.DB()
@@ -1213,12 +1213,12 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 				}).Error)
 				syncResource = service.SyncRepositoriesToEnvironment
 			case "S3 secret":
-				require.NoError(t, db.Create(&s3Internal.S3Destination{
+				require.NoError(t, db.Create(&destinationInternal.RemoteDestination{
 					ID:              "bad-credential",
 					Name:            "Backup",
 					SecretAccessKey: "invalid-ciphertext",
 				}).Error)
-				syncResource = service.SyncS3DestinationsToEnvironment
+				syncResource = service.SyncRemoteDestinationsToEnvironment
 			}
 			err := syncResource(t.Context(), "remote")
 			require.Error(t, err)

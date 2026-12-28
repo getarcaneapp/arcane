@@ -1,14 +1,14 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import RepoTagFields from '#lib/components/form/repo-tag-fields.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
@@ -35,14 +35,14 @@
 	}: Props = $props();
 
 	const schema = z.object({
-		repository: z.string().optional().default(''),
-		tag: z.string().optional().default('latest'),
-		comment: z.string().optional().default(''),
-		author: z.string().optional().default(''),
-		noPause: z.boolean().optional().default(false)
+		repository: z.string().trim(),
+		tag: z.string().trim(),
+		comment: z.string().trim(),
+		author: z.string().trim(),
+		noPause: z.boolean()
 	});
 
-	const form = createForm<typeof schema>(schema, {
+	const form = createForm(schema, {
 		repository: '',
 		tag: 'latest',
 		comment: '',
@@ -68,10 +68,10 @@
 				containerService.commitContainer(
 					containerId,
 					{
-						repository: data.repository.trim() || undefined,
-						tag: data.tag?.trim() || undefined,
-						comment: data.comment.trim() || undefined,
-						author: data.author.trim() || undefined,
+						repository: data.repository || undefined,
+						tag: data.tag || undefined,
+						comment: data.comment || undefined,
+						author: data.author || undefined,
 						noPause: data.noPause
 					},
 					environmentId

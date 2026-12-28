@@ -1,20 +1,44 @@
-<script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { CloseIcon } from '#lib/icons/index.js';
+<script module lang="ts">
+	import { z } from 'zod/v4';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment } from '#lib/types/environment.js';
+
+	export const roleAssignmentsSchema = z.array(
+		z
+			.object({
+				roleId: z.string().min(1, { error: () => m.oidc_mappings_role_required() }),
+				environmentId: z.string().optional(),
+				resourceType: z.enum(['project', 'container', 'volume', 'network', 'image', 'gitops']).optional(),
+				resourceId: z.string().trim().optional()
+			})
+			.superRefine(({ resourceType, resourceId }, ctx) => {
+				if (!resourceType || resourceId) return;
+				ctx.addIssue({
+					code: 'custom',
+					path: ['resourceId'],
+					message: m.common_field_required({ field: m.resource_identifier() })
+				});
+			})
+	);
+
+	type Assignment = z.infer<typeof roleAssignmentsSchema>[number];
+</script>
+
+<script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import * as Select from '@getarcaneapp/ui/select';
+
+	import { CloseIcon } from '#lib/icons/index.js';
+	import type { Environment, Role, RoleAssignment } from '#lib/types/api.js';
 	import {
-		type ResourceScopeType,
-		type Role,
 		BUILT_IN_ROLE_ADMIN,
-		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_VIEWER
-	} from '#lib/types/role.js';
+	} from '#lib/types/ui/role.js';
 	import {
 		buildGlobalEnvironmentOptions,
 		createRoleEnvironmentLabelers,
@@ -22,8 +46,6 @@
 	} from '#lib/utils/options.js';
 
 	import ProjectResourcePicker from './project-resource-picker.svelte';
-
-	type Assignment = { roleId: string; environmentId?: string; resourceType?: ResourceScopeType; resourceId?: string };
 
 	const ALL_RESOURCES_OPTION = '__all__';
 
@@ -256,7 +278,7 @@
 								updateAssignment(index, { resourceType: undefined, resourceId: undefined });
 							} else {
 								updateAssignment(index, {
-									resourceType: v as ResourceScopeType,
+									resourceType: v as NonNullable<RoleAssignment['resourceType']>,
 									resourceId: assignment.resourceId ?? ''
 								});
 							}

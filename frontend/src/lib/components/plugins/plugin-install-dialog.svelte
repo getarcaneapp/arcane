@@ -1,16 +1,30 @@
+<script lang="ts" module>
+	import type { Action, ArcaneButtonTone } from '@getarcaneapp/ui/arcane-button';
+
+	import { m } from '#lib/paraglide/messages.js';
+	import type { EnvironmentSyncStatus, PluginInfo } from '#lib/types/api.js';
+
+	export function installAction(plugin: PluginInfo): { action: Action; tone: ArcaneButtonTone; customLabel: string } {
+		if (plugin.enabled && plugin.sha256) {
+			return { action: 'update', tone: 'outline-success', customLabel: m.common_update() };
+		}
+		if (plugin.enabled && plugin.distributed) {
+			return { action: 'sync', tone: 'outline-info', customLabel: m.sync_to_all_agents() };
+		}
+		return { action: 'pull', tone: 'outline-primary', customLabel: m.install() };
+	}
+</script>
+
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton, type Action } from '#lib/components/arcane-button/index.js';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { CheckIcon } from '#lib/icons/index.js';
-	import { m } from '#lib/paraglide/messages.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { EnvironmentSyncStatus } from '#lib/types/env.js';
-	import type { PluginInfo } from '#lib/types/plugin.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -23,11 +37,6 @@
 	const hooks = $derived(Object.keys(plugin.hooks ?? {}));
 	const backgroundHooks = $derived(hooks.filter((name) => name !== 'auth.signIn' && !name.startsWith('ui.')));
 	const updating = $derived(plugin.enabled && !!plugin.sha256);
-	const submit = $derived.by((): { action: Action; label: string } => {
-		if (updating) return { action: 'update', label: m.update_everywhere() };
-		if (plugin.distributed && plugin.enabled) return { action: 'sync', label: m.sync_to_all_agents() };
-		return { action: 'pull', label: m.install_everywhere() };
-	});
 	const granted = $derived(plugin.sha256 ? plugin.backgroundPermissions : undefined);
 	let allowBackground = $derived(!!granted);
 	let background = $derived((granted ?? []).filter((name) => plugin.backgroundChoices.includes(name)));
@@ -213,9 +222,7 @@
 			<div class="flex flex-wrap justify-end gap-2">
 				<ArcaneButton action="cancel" tone="outline" onclick={onClose} disabled={saving} />
 				<ArcaneButton
-					action={submit.action}
-					tone="outline-primary"
-					customLabel={submit.label}
+					{...installAction(plugin)}
 					loadingLabel={m.common_processing()}
 					onclick={install}
 					disabled={!trustPlugin}

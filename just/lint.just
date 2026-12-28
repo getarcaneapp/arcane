@@ -16,8 +16,10 @@ all: js go proto
 js: frontend tests
     vp lint .
 
-# Type check and lint the frontend
+# Type check and lint the frontend and its UI package
 frontend:
+    vp -C packages/ui run check
+    vp -C packages/ui run lint
     vp -C frontend run check
     vp -C frontend run lint
 

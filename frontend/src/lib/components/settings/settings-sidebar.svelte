@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	export const sidebarItem =
-		'flex min-w-0 flex-col gap-1 border-l-2 border-transparent px-3 py-2 text-left hover:bg-muted/50 aria-[current=location]:border-primary aria-[current=location]:bg-primary/10 xl:px-4 xl:py-3';
+		'flex min-w-0 flex-col gap-1 border-l-2 border-transparent px-3 py-2 text-left wrap-break-word hover:bg-muted/50 aria-[current=location]:border-primary aria-[current=location]:bg-primary/10 xl:px-4 xl:py-3';
 </script>
 
 <script lang="ts">

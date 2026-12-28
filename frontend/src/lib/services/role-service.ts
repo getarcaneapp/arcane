@@ -1,15 +1,20 @@
-import type { Paginated } from '#lib/types/base.js';
-import type { Role, RoleAssignment, SetUserRoleAssignments, PermissionsManifest } from '#lib/types/role.js';
+import type {
+	PaginatedRole,
+	PermissionsManifest,
+	Role,
+	RoleAssignment,
+	RoleBody,
+	SetUserRoleAssignments
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { RoleCreate, RoleUpdate } from '#lib/types/ui/role.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
 
 class RoleAPIService extends BaseAPIService {
-	async getRoles(options?: SearchPaginationSortRequest): Promise<Paginated<Role>> {
+	async getRoles(options?: SearchPaginationSortRequest): Promise<PaginatedRole> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<Role>>('/roles', { params });
+		const res = await this.api.get<PaginatedRole>('/roles', { params });
 		return res.data;
 	}
 
@@ -24,11 +29,11 @@ class RoleAPIService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/roles/${id}`)) as Promise<Role>;
 	}
 
-	async create(role: RoleCreate): Promise<Role> {
+	async create(role: RoleBody): Promise<Role> {
 		return this.handleResponse(this.api.post('/roles', role)) as Promise<Role>;
 	}
 
-	async update(id: string, role: RoleUpdate): Promise<Role> {
+	async update(id: string, role: RoleBody): Promise<Role> {
 		return this.handleResponse(this.api.patch(`/roles/${id}`, role)) as Promise<Role>;
 	}
 

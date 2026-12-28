@@ -47,8 +47,12 @@ func TestSettingsSetRoutesScopeToEndpoint(t *testing.T) {
 		wantPath string
 		args     []string
 	}{
-		{name: "agent", args: []string{"--agent", "3", "settings", "set", "dockerApiTimeout", "60"}, wantPath: "/api/agents/3/settings"},
-		{name: "manager", args: []string{"--agent", "3", "settings", "set", "--scope", "manager", "analyticsEnabled", "false"}, wantPath: "/api/settings"},
+		{
+			name:     "agent",
+			args:     []string{"--agent", "6e26c1f7-eec0-45fb-9dac-7873bfb2ce0d", "settings", "set", "dockerApiTimeout", "60"},
+			wantPath: "/api/agents/6e26c1f7-eec0-45fb-9dac-7873bfb2ce0d/settings",
+		},
+		{name: "manager", args: []string{"--agent", "6e26c1f7-eec0-45fb-9dac-7873bfb2ce0d", "settings", "set", "--scope", "manager", "analyticsEnabled", "false"}, wantPath: "/api/settings"},
 		{name: "authentication", args: []string{"--agent", "0", "settings", "set", "--scope", "authentication", "authSessionTimeout", "60"}, wantPath: "/api/settings/authentication"},
 	}
 	for _, tt := range tests {

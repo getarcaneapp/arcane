@@ -10,7 +10,7 @@ import (
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	"getarcane.dev/types/v3"
 )
 
@@ -50,11 +50,14 @@ func TestVolumeBackupPolicy_UpdateRegistersIndependentJobsAndSettings(t *testing
 	db := &database.DB{DB: gormDB}
 	jobScheduler := &volumeBackupPolicyScheduler{jobs: make(map[string]types.SchedulerJob)}
 	service := NewService(Dependencies{
-		Policies:       backupInternal.NewPolicies(db),
-		S3Destinations: s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
-		LatestRun:      noLatestRun,
-		Ctx:            t.Context(),
-		Scheduler:      jobScheduler,
+		Policies: backupInternal.NewPolicies(db),
+		RemoteDestinations: destinationInternal.NewRemoteDestinationService(destinationInternal.RemoteDestinationServiceParams{
+			DB:                    db,
+			CheckRemoteReferences: func(context.Context, string) error { return nil },
+		}),
+		LatestRun: noLatestRun,
+		Ctx:       t.Context(),
+		Scheduler: jobScheduler,
 	})
 
 	collection, err := service.UpdateBackupPolicies(t.Context(), "app-data", []types.UpdateBackupPolicy{

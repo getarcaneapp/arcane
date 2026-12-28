@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -325,7 +326,7 @@ func (h *Handler) BrowseFiles(ctx context.Context, input *BrowseSystemBackupFile
 	params := handlerutil.PaginationParams(input.Start, input.Limit, "", "", input.Search)
 	items, page, err := h.service.BrowseBackupFiles(ctx, input.ID, input.Body.RecoveryKey, input.Path, params)
 	if err != nil {
-		return nil, huma.Error400BadRequest(err.Error())
+		return nil, huma.NewError(kit.Ternary(errors.Is(err, common.ErrNotFound), http.StatusNotFound, http.StatusBadRequest), err.Error())
 	}
 	return &handlerutil.Page[types.BackupFileEntry]{Body: types.Paginated[types.BackupFileEntry]{
 		Success: true, Data: items, Pagination: handlerutil.PaginationResponse(page),

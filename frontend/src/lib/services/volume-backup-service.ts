@@ -1,15 +1,16 @@
-import type { BackupFileEntry, BackupRestoreSelection, UpdateBackupPolicy } from '#lib/types/backup.js';
-import type { Paginated, MessageResponse } from '#lib/types/base.js';
-import type { BackupFileBrowseRequest } from '#lib/types/ui/backup.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { VolumeBackupListResponse } from '#lib/types/ui/volume.js';
 import type {
-	VolumeBackupEntry,
+	BackupRestoreSelection,
 	CreateVolumeBackupRequest,
 	DiscoverVolumeBackupsResponse,
-	VolumeBackupDestination,
+	MessageResponse,
+	PaginatedBackupFileEntry,
+	PaginatedWithWarningsVolumeBackup,
+	UpdateBackupPolicy,
+	VolumeBackupEntry,
 	VolumeBackupPolicyCollection
-} from '#lib/types/volume.js';
+} from '#lib/types/api.js';
+import type { BackupFileBrowseRequest } from '#lib/types/ui/backup.js';
+import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { downloadFromUrl } from '#lib/utils/browser-download.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
@@ -46,18 +47,21 @@ class VolumeBackupService extends BaseAPIService {
 		volumeName: string,
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string
-	): Promise<VolumeBackupListResponse> {
+	): Promise<PaginatedWithWarningsVolumeBackup> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<VolumeBackupListResponse>(`/agents/${environmentId}/volumes/${volumeName}/backups`, {
-			params
-		});
+		const res = await this.api.get<PaginatedWithWarningsVolumeBackup>(
+			`/agents/${environmentId}/volumes/${volumeName}/backups`,
+			{
+				params
+			}
+		);
 		return res.data;
 	}
 
 	async discoverBackups(
 		s3DestinationId: string,
 		environmentId: string,
-		destination: Exclude<VolumeBackupDestination, 'local_s3'> = 's3'
+		destination: Exclude<VolumeBackupEntry['destination'], 'local_s3'> = 's3'
 	): Promise<DiscoverVolumeBackupsResponse> {
 		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/volumes/backups/discover`, { destination, s3DestinationId })
@@ -91,8 +95,8 @@ class VolumeBackupService extends BaseAPIService {
 		backupId: string,
 		request: BackupFileBrowseRequest,
 		environmentId: string
-	): Promise<Paginated<BackupFileEntry>> {
-		const response = await this.api.get<Paginated<BackupFileEntry>>(
+	): Promise<PaginatedBackupFileEntry> {
+		const response = await this.api.get<PaginatedBackupFileEntry>(
 			`/agents/${environmentId}/volumes/backups/${backupId}/files/browse`,
 			{
 				params: request

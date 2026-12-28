@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import * as Select from '@getarcaneapp/ui/select';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ActionButtonGroup from '#lib/components/action-button-group/action-button-group.svelte';
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { analyzeQuadlet } from '#lib/components/code-editor/analysis/quadlet.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import {
@@ -18,11 +23,6 @@
 		KeyValueGrid
 	} from '#lib/components/resource-detail/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
@@ -40,7 +40,7 @@
 	import { podmanQuadletQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { PodmanQuadletAction } from '#lib/types/ui/podman.js';
+	import type { PodmanQuadletActionAction } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentHref } from '#lib/utils/environments.js';
@@ -93,7 +93,7 @@
 	const dirty = $derived(content !== savedContent || workspace.files.length > 0);
 	const leaveGuard = useUnsavedChangesGuard(() => dirty);
 	let saving = $state(false);
-	let pendingAction = $state<PodmanQuadletAction | null>(null);
+	let pendingAction = $state<PodmanQuadletActionAction | null>(null);
 	let previous = $state.raw<{ name: string; env: string; content: string }>();
 	const savedAnalysis = $derived(analyzeQuadlet(savedContent, quadlet.type));
 	const analysis = $derived(content === savedContent ? savedAnalysis : analyzeQuadlet(content, quadlet.type));
@@ -191,7 +191,7 @@
 		});
 	}
 
-	function lifecycleButton(action: PodmanQuadletAction, placement: 'primary' | 'secondary'): ActionButton[] {
+	function lifecycleButton(action: PodmanQuadletActionAction, placement: 'primary' | 'secondary'): ActionButton[] {
 		if (quadlet.template || !hasPermission(quadletActionPermissions[action], envId)) return [];
 		return [
 			{
@@ -262,12 +262,9 @@
 >
 	{#snippet headerInfo()}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-			<div class="flex min-h-9 min-w-0 items-center">
+			<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-				<h1
-					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
-					title={quadlet.name}
-				>
+				<h1 class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={quadlet.name}>
 					{quadlet.name}
 				</h1>
 			</div>

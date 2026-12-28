@@ -1,16 +1,16 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { onMount, tick } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { FileTextIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { LogEntry } from '#lib/types/system.js';
-	import { cn } from '#lib/utils.js';
+	import type { Entry } from '#lib/types/api.js';
 	import { formatTime } from '#lib/utils/formatting.js';
 	import { createBackendLogsWebSocket } from '#lib/utils/ws.js';
 
@@ -25,7 +25,7 @@
 
 	interface DisplayLogEntry {
 		id: number;
-		entry: LogEntry;
+		entry: Entry;
 	}
 
 	let nextLogId = 0;
@@ -49,7 +49,7 @@
 	// Only filter changes rebuild the view; each frame appends its own matches.
 	let filtered = $derived(matches ? logs.filter(matches) : logs);
 
-	function push(entry: LogEntry) {
+	function push(entry: Entry) {
 		pending.push({ id: nextLogId++, entry });
 		if (pending.length > maxLines * 2) pending = pending.slice(pending.length - maxLines);
 		flushFrame ??= requestAnimationFrame(flush);

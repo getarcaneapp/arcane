@@ -1,15 +1,16 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import { Label } from '@getarcaneapp/ui/label';
 	import { startAuthentication } from '@simplewebauthn/browser';
+	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { AlertIcon, ApiKeyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { StepUpGrant } from '#lib/types/auth.js';
+	import type { StepUpGrant } from '#lib/types/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -26,10 +27,13 @@
 		onCancel?: () => void;
 	} = $props();
 
+	const passwordSchema = z.string().min(1);
+
 	let password = $derived.by(() => {
 		void open;
 		return '';
 	});
+	const validation = $derived(passwordSchema.safeParse(password));
 	let busy = $state(false);
 	let error = $derived.by<string | null>(() => {
 		void open;
@@ -71,12 +75,12 @@
 
 	async function resolveWithPassword(event: SubmitEvent) {
 		event.preventDefault();
-		if (!password.trim()) return;
+		if (!validation.success) return;
 
 		busy = true;
 		error = null;
 		try {
-			const grant = await tryCatch(passkeyService.passwordStepUp(password));
+			const grant = await tryCatch(passkeyService.passwordStepUp(validation.data));
 			if (grant.error !== null) {
 				error = grant.error instanceof Error ? grant.error.message : m.account_passkey_step_up_failed();
 				return;
@@ -156,7 +160,7 @@
 						type="submit"
 						class="w-full"
 						customLabel={m.account_passkey_step_up_password()}
-						disabled={busy || !password.trim()}
+						disabled={busy || !validation.success}
 					/>
 				</form>
 			{/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { cn } from '#lib/utils.js';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { useImageCropperDialog } from './image-cropper-state.svelte.js';
 	import type { ImageCropperDialogProps } from './types';

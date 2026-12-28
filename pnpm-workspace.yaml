@@ -1,5 +1,6 @@
 packages:
   - frontend
+  - packages/*
   - tests
 
 autoDedupe: true

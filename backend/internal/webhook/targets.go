@@ -142,7 +142,7 @@ func (s *WebhookService) authorizeTargets(ctx context.Context, ps *authz.Permiss
 		return err
 	}
 	if cfg.TargetMode == targetSelected && len(targets) != len(cfg.ResourceIDs) {
-		return common.Classify(common.ErrNotFound, errors.New("webhook target not found in this environment"))
+		return common.Classify(common.ErrNotFound, errors.New("webhook target not found on this agent"))
 	}
 	for _, target := range targets {
 		if authErr := wh.authorizeTarget(ps, target); authErr != nil {

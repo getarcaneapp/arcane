@@ -3,7 +3,9 @@ package swarm
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -36,6 +38,7 @@ type (
 		Meta       resourceMeta
 		BaseName   string
 		Hash       string
+		Missing    string
 		Config     composeTypes.FileObjectConfig
 		Labels     map[string]string
 		Data       []byte
@@ -66,6 +69,7 @@ func planManagedFileResources[T composeTypes.ConfigObjConfig | composeTypes.Secr
 	workingDir string,
 	environment composeTypes.Mapping,
 	resourceType string,
+	allowMissing bool,
 ) (map[string]plannedFileResource, error) {
 	result := make(map[string]plannedFileResource, len(resources))
 	for _, key := range slices.Sorted(maps.Keys(resources)) {
@@ -88,6 +92,17 @@ func planManagedFileResources[T composeTypes.ConfigObjConfig | composeTypes.Secr
 		var data []byte
 		if resource.Driver == "" {
 			resolvedData, err := resolveFileObjectContent(ctx, resource, workingDir, environment)
+			if allowMissing && errors.Is(err, fs.ErrNotExist) {
+				result[key] = plannedFileResource{
+					Meta:     resourceMeta{Name: baseName},
+					BaseName: baseName,
+					Config:   resource,
+					Labels:   resource.Labels,
+					Missing: fmt.Sprintf("%s %s: %s is not saved with the stack; a deploy needs it and adds a hash of its content to the name",
+						resourceType, baseName, strings.TrimPrefix(resource.File, workingDir+"/")),
+				}
+				continue
+			}
 			if err != nil {
 				return nil, fmt.Errorf("failed to load %s %s: %w", resourceType, baseName, err)
 			}

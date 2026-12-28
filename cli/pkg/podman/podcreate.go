@@ -88,6 +88,7 @@ func newPodCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a pod",
+		Example:      "  arcane-cli podman pods create --name web --publish 8080:80\n  arcane-cli podman pods create --name api --network backend --memory 512m --cpus 1.5",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -102,12 +103,18 @@ func newPodCreateCmd() *cobra.Command {
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.PodCreateResponse]{
-				Method:         http.MethodPost,
-				Path:           internaltypes.PodmanPods(c.EnvID()),
-				Body:           req,
+				Method: http.MethodPost,
+				Path:   internaltypes.PodmanPods(c.EnvID()),
+				Body: struct {
+					BlkioWeight *uint16 `json:"blkioWeight,omitempty"`
+					types.PodCreateRequest
+				}{
+					BlkioWeight:      kit.NonZeroPtr(req.BlkioWeight),
+					PodCreateRequest: req,
+				},
 				FailureMessage: "failed to create pod",
 				Render: func(data types.PodCreateResponse) error {
-					output.Success("Pod %s created successfully", opts.name)
+					output.Success("Pod %s created", opts.name)
 					output.KeyValue("ID", data.ID)
 					return nil
 				},
@@ -128,9 +135,9 @@ func newPodCreateCmd() *cobra.Command {
 	flags.StringVar(&opts.infraConmonPidFile, "infra-conmon-pidfile", "", "Path that receives the infra container's conmon PID")
 	flags.StringVar(&opts.share, "share", "", "Comma-separated namespaces to share (default ipc,net,uts; prefix + to add to the default)")
 	flags.BoolVar(&opts.shareParent, "share-parent", true, "Use the pod's cgroup as the cgroup parent of its containers")
-	flags.StringVar(&opts.pid, "pid", "", "PID namespace (host, private, ns:PATH, container:ID)")
-	flags.StringVar(&opts.ipc, "ipc", "", "IPC namespace (host, private, shareable, none, ns:PATH, container:ID)")
-	flags.StringVar(&opts.uts, "uts", "", "UTS namespace (host, private, ns:PATH, container:ID)")
+	flags.StringVar(&opts.pid, "pid", "", "Shared PID namespace (host, private, ns:PATH, container:ID)")
+	flags.StringVar(&opts.ipc, "ipc", "", "Shared IPC namespace (host, private, shareable, none, ns:PATH, container:ID)")
+	flags.StringVar(&opts.uts, "uts", "", "Shared UTS namespace (host, private, ns:PATH, container:ID)")
 	flags.StringVar(&opts.userns, "userns", "", "User namespace (auto, keep-id[:OPTS], host, nomap, ns:PATH)")
 	flags.StringSliceVar(&opts.uidMap, "uidmap", nil, "UID mapping CONTAINER:HOST:SIZE")
 	flags.StringSliceVar(&opts.gidMap, "gidmap", nil, "GID mapping CONTAINER:HOST:SIZE")
@@ -140,16 +147,16 @@ func newPodCreateCmd() *cobra.Command {
 	flags.StringVar(&opts.ip6, "ip6", "", "Static IPv6 address on the --network")
 	flags.StringVar(&opts.macAddress, "mac-address", "", "Static MAC address on the --network")
 	flags.StringArrayVarP(&opts.publish, "publish", "p", nil, "Publish a port ([hostIp:][hostPort:]containerPort[/protocol])")
-	flags.StringSliceVar(&opts.dns, "dns", nil, "DNS server, or none to keep the image's resolv.conf")
-	flags.StringSliceVar(&opts.dnsSearch, "dns-search", nil, "DNS search domain")
-	flags.StringSliceVar(&opts.dnsOptions, "dns-option", nil, "DNS resolver option")
+	flags.StringSliceVar(&opts.dns, "dns", nil, "Address of a DNS server, or none to keep the image's resolv.conf")
+	flags.StringSliceVar(&opts.dnsSearch, "dns-search", nil, "Search domain for DNS")
+	flags.StringSliceVar(&opts.dnsOptions, "dns-option", nil, "Option for the DNS resolver")
 	flags.StringSliceVar(&opts.addHosts, "add-host", nil, "Extra /etc/hosts entry (HOST:IP)")
 	flags.BoolVar(&opts.noHosts, "no-hosts", false, "Use the image's /etc/hosts")
 	flags.BoolVar(&opts.noHostname, "no-hostname", false, "Use the image's /etc/hostname")
 	flags.StringVar(&opts.hostsFile, "hosts-file", "", "Base file for /etc/hosts, or image or none")
 	flags.StringVar(&opts.cgroupParent, "cgroup-parent", "", "Parent cgroup of the pod")
 	flags.Float64Var(&opts.cpus, "cpus", 0, "Number of CPUs")
-	flags.Uint64VarP(&opts.cpuShares, "cpu-shares", "c", 0, "CPU shares (relative weight)")
+	flags.Uint64Var(&opts.cpuShares, "cpu-shares", 0, "Relative CPU weight")
 	flags.StringVar(&opts.cpusetCPUs, "cpuset-cpus", "", "CPUs allowed to run the pod (0-3, 0,1)")
 	flags.StringVar(&opts.cpusetMems, "cpuset-mems", "", "Memory nodes allowed to run the pod (0-3, 0,1)")
 	flags.StringVarP(&opts.memory, "memory", "m", "", "Memory limit (512m, 2g)")
@@ -320,7 +327,7 @@ func (o podCreateOptions) allLabels(ctx context.Context) (map[string]string, err
 		}
 		file, err := acfs.Host{Special: true}.OpenFile(ctx, labelPath, acfs.OpenOptions{Read: true})
 		if err != nil {
-			return nil, fmt.Errorf("read --label-file: %w", err)
+			return nil, fmt.Errorf("read --label-file: %w", cmdutil.FileError(path, err))
 		}
 		scanner := bufio.NewScanner(file)
 		for scanner.Scan() {

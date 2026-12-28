@@ -55,7 +55,7 @@
 				placeholder={m.select_a_registry()}
 				options={registryOptions}
 				description={!registryLoadFailed && registryOptions.length === 0 ? m.registries_none_enabled() : undefined}
-				error={registryLoadFailed ? m.registries_no_list_permission() : null}
+				error={registryLoadFailed ? m.registries_no_list_permission() : inputs.registryId.error}
 				bind:value={
 					() => inputs.registryId.value,
 					(value) => {
@@ -75,6 +75,7 @@
 						? m.registries_no_repository_names()
 						: undefined
 				}
+				error={inputs.repositoryName.error}
 				bind:value={inputs.repositoryName.value}
 			/>
 			<FormInput label={m.tag()} type="text" placeholder={m.tag_placeholder()} bind:input={inputs.pushTag} />

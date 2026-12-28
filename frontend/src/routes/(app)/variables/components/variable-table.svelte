@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
@@ -9,14 +12,11 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { VariableIcon, LockIcon, EditIcon, ClockIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GlobalVariable } from '#lib/types/env.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { Environment, GlobalVariable } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';

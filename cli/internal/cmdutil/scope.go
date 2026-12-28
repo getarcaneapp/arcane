@@ -14,8 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/prompt"
 	"getarcane.dev/cli/v3/internal/runtime"
@@ -138,12 +136,17 @@ func RunScoped(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	if len(environments) == 0 {
 		return errors.New("no enabled agents available")
 	}
-	if JSONOutputEnabled(cmd) || !prompt.IsInteractive() {
-		return errors.New("an agent destination is required; pass --agent <id>")
+	if len(environments) == 1 {
+		app.SelectEnvironment(environments[0].ID)
+		defer app.SelectEnvironment("")
+		return run(cmd, args)
 	}
 	options := make([]string, len(environments))
 	for i, env := range environments {
 		options[i] = fmt.Sprintf("%s (%s)", cmp.Or(env.Name, env.ID), env.ID)
+	}
+	if JSONOutputEnabled(cmd) || !prompt.IsInteractive() {
+		return fmt.Errorf("this command works on one agent; pass --agent with one of these:\n%s", strings.Join(options, "\n"))
 	}
 	choice, selectErr := prompt.Select("agent", options)
 	if selectErr != nil {
@@ -165,9 +168,10 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	}
 	if opts.Mutation {
 		force, _ := cmd.Flags().GetBool("force")
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
 		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{
-			Label: fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments)),
-			Force: force,
+			Label: agentsPrompt(cmd, environments),
+			Force: force || dryRun,
 		})
 		if confirmErr != nil || !confirmed {
 			return confirmErr
@@ -177,21 +181,11 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 			app.AllConfirmed = false
 		}()
 	}
-	limit := kit.Ternary(opts.Mutation, len(environments), 64)
-	// The limit is at least 2, so only more environments need it.
-	if !opts.Mutation && len(environments) > 2 {
-		c, clientErr := ClientFromCommand(cmd)
-		if clientErr != nil {
-			return clientErr
-		}
-		publicSettings, settingsErr := c.DoJSON[types.SettingsSnapshot](cmd.Context(), http.MethodGet, clitypes.SettingsPublic("0"), nil)
-		if settingsErr != nil {
-			return fmt.Errorf("failed to read the agent limit: %w", settingsErr)
-		}
-		for _, setting := range publicSettings.Settings {
-			if parsed, parseErr := strconv.Atoi(setting.Value); setting.Key == "allEnvironmentsLimit" && parseErr == nil && parsed > 0 {
-				limit = parsed
-			}
+	limit := len(environments)
+	if !opts.Mutation {
+		var limitErr error
+		if limit, limitErr = AgentLimit(cmd, len(environments)); limitErr != nil {
+			return limitErr
 		}
 	}
 	merged := &mergedScope{
@@ -219,11 +213,36 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	failures := make([]error, len(merged.failures))
 	for i, failure := range merged.failures {
 		failures[i] = fmt.Errorf("%s (%s): %s", cmp.Or(merged.names[failure.Environment.ID], failure.Environment.Name), failure.Environment.ID, failure.Message)
-		if !JSONOutputEnabled(cmd) {
-			_, _ = fmt.Fprintln(output.Stderr(), failures[i])
-		}
 	}
 	return errors.Join(runErr, errors.Join(failures...))
+}
+
+func agentsPrompt(cmd *cobra.Command, environments []types.Environment) string {
+	action := cmp.Or(cmd.Annotations["arcane:prompt"], cmd.Short)
+	if len(environments) == 1 {
+		return fmt.Sprintf("%s on %s?", action, cmp.Or(environments[0].Name, environments[0].ID))
+	}
+	return fmt.Sprintf("%s on all %d agents?", action, len(environments))
+}
+
+func AgentLimit(cmd *cobra.Command, wanted int) (int, error) {
+	if wanted <= 2 {
+		return 2, nil
+	}
+	c, err := ClientFromCommand(cmd)
+	if err != nil {
+		return 0, err
+	}
+	publicSettings, err := c.DoJSON[types.SettingsSnapshot](cmd.Context(), http.MethodGet, clitypes.SettingsPublic("0"), nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read the agent limit: %w", err)
+	}
+	for _, setting := range publicSettings.Settings {
+		if parsed, parseErr := strconv.Atoi(setting.Value); setting.Key == "allEnvironmentsLimit" && parseErr == nil && parsed > 0 {
+			return parsed, nil
+		}
+	}
+	return 64, nil
 }
 
 func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command, []string) error, mutation bool) error {
@@ -240,7 +259,7 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 	}
 	skip, _ := cmd.Flags().GetBool("force")
 	if mutation && !skip {
-		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments))})
+		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: agentsPrompt(cmd, environments)})
 		if confirmErr != nil {
 			return confirmErr
 		}
@@ -294,9 +313,6 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 			entry.Result = nil
 			entry.Error = runErr.Error()
 			failures = append(failures, fmt.Errorf("%s (%s): %w", entry.EnvironmentName, env.ID, runErr))
-			if !jsonMode {
-				_, _ = fmt.Fprintf(stderr, "%s (%s): %v\n", entry.EnvironmentName, env.ID, runErr)
-			}
 		}
 	}
 	result.Success = len(failures) == 0

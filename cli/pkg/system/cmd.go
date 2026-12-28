@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -33,18 +32,49 @@ func Command() *cobra.Command {
 		newSystemContainersCmd(),
 		newConvertCmd(),
 		newUpgradeCmd(),
+		newStatsCmd(),
+		newMetricsCmd(),
+		newDiskUsageCmd(),
+		newTemperaturesCmd(),
 	)
 	return cmd
 }
 
 func newPruneCmd() *cobra.Command {
+	opts := types.PruneAllRequest{
+		Containers: &types.PruneContainersOptions{},
+		Images:     &types.PruneImagesOptions{},
+		Networks:   &types.PruneNetworksOptions{},
+		Volumes:    &types.PruneVolumesOptions{},
+		BuildCache: &types.PruneBuildCacheOptions{},
+	}
 	cmd := &cobra.Command{
 		Use:          "prune",
 		Short:        "Prune all unused resources",
+		Example:      "  arcane-cli system prune\n  arcane-cli system prune --images all --volumes anonymous\n  arcane-cli system prune --images-until 168h",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			for _, name := range []string{"containers", "images", "networks", "cache"} {
+				if err := cmdutil.ExclusiveFlags(cmd, name, name+"-until"); err != nil {
+					return err
+				}
+			}
+			switch opts.Volumes.Mode {
+			case types.PruneVolumeModeAnonymous:
+				cmd.Short = "Prune, deleting unused anonymous volumes and data for good"
+			case types.PruneVolumeModeAll:
+				cmd.Short = "Prune, deleting all unused volumes and their data for good"
+			case types.PruneVolumeModeNone:
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to prune all unused resources?"})
+			label := "Are you sure you want to prune all unused resources?"
+			if opts.Volumes.Mode != types.PruneVolumeModeNone {
+				label = cmd.Short + "?"
+			}
+			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: label})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
 			}
@@ -56,25 +86,58 @@ func newPruneCmd() *cobra.Command {
 				Method:         http.MethodPost,
 				Path:           clitypes.SystemPrune(c.EnvID()),
 				FailureMessage: "failed to prune",
-				Body: types.PruneAllRequest{
-					Containers: &types.PruneContainersOptions{Mode: types.PruneContainerModeStopped},
-					Images:     &types.PruneImagesOptions{Mode: types.PruneImageModeDangling},
-					Networks:   &types.PruneNetworksOptions{Mode: types.PruneNetworkModeUnused},
-				},
+				Body:           pruneRequest(opts),
 				Render: func(data types.PruneAllResult) error {
-					if app, ok := runtime.From(cmd.Context()); ok && app.AllConfirmed {
-						output.Success("System prune started")
-						return nil
+					output.Success("System prune started")
+					if kit.FromPtr(data.ActivityID) != "" {
+						output.Info("Follow it with `arcane-cli activities watch %s --agent %s`", *data.ActivityID, c.EnvID())
 					}
-					output.Header("System Prune Results")
-					output.KeyValue("Space Reclaimed", output.UnsignedBytes(data.SpaceReclaimed))
 					return nil
 				},
 			})
 		},
 	}
+	flags := cmd.Flags()
+	cmdutil.EnumVarP(cmd, flags, &opts.Containers.Mode, "containers", "", types.PruneContainerModeStopped, "Containers to remove", types.PruneContainerModeNone, types.PruneContainerModeStopped)
+	cmdutil.EnumVarP(cmd, flags, &opts.Images.Mode, "images", "", types.PruneImageModeDangling, "Unused images to remove", types.PruneImageModeNone, types.PruneImageModeDangling, types.PruneImageModeAll)
+	cmdutil.EnumVarP(cmd, flags, &opts.Networks.Mode, "networks", "", types.PruneNetworkModeUnused, "Networks to remove", types.PruneNetworkModeNone, types.PruneNetworkModeUnused)
+	cmdutil.EnumVarP(cmd, flags, &opts.Volumes.Mode, "volumes", "", types.PruneVolumeModeNone, "Unused volumes to remove, with their data",
+		types.PruneVolumeModeNone, types.PruneVolumeModeAnonymous, types.PruneVolumeModeAll)
+	cmdutil.EnumVarP(cmd, flags, &opts.BuildCache.Mode, "cache", "", types.PruneBuildCacheModeNone, "Build cache to remove",
+		types.PruneBuildCacheModeNone, types.PruneBuildCacheModeUnused, types.PruneBuildCacheModeAll)
+	flags.StringVar(&opts.Containers.Until, "containers-until", "", "Only remove stopped containers older than this (for example 24h)")
+	flags.StringVar(&opts.Images.Until, "images-until", "", "Only remove unused images older than this (for example 168h)")
+	flags.StringVar(&opts.Networks.Until, "networks-until", "", "Only remove unused networks older than this (for example 24h)")
+	flags.StringVar(&opts.BuildCache.Until, "cache-until", "", "Only remove build cache older than this (for example 24h)")
 	cmdutil.SetScope(cmdutil.ScopeMergedAction, cmd)
 	return cmd
+}
+
+func pruneRequest(opts types.PruneAllRequest) types.PruneAllRequest {
+	request := types.PruneAllRequest{
+		Containers: &types.PruneContainersOptions{
+			Mode:  kit.Ternary(opts.Containers.Until != "", types.PruneContainerModeOlderThan, opts.Containers.Mode),
+			Until: opts.Containers.Until,
+		},
+		Images: &types.PruneImagesOptions{
+			Mode:  kit.Ternary(opts.Images.Until != "", types.PruneImageModeOlderThan, opts.Images.Mode),
+			Until: opts.Images.Until,
+		},
+		Networks: &types.PruneNetworksOptions{
+			Mode:  kit.Ternary(opts.Networks.Until != "", types.PruneNetworkModeOlderThan, opts.Networks.Mode),
+			Until: opts.Networks.Until,
+		},
+	}
+	if opts.Volumes.Mode != types.PruneVolumeModeNone {
+		request.Volumes = opts.Volumes
+	}
+	if opts.BuildCache.Until != "" || opts.BuildCache.Mode != types.PruneBuildCacheModeNone {
+		request.BuildCache = &types.PruneBuildCacheOptions{
+			Mode:  kit.Ternary(opts.BuildCache.Until != "", types.PruneBuildCacheModeOlderThan, opts.BuildCache.Mode),
+			Until: opts.BuildCache.Until,
+		}
+	}
+	return request
 }
 
 func newDockerInfoCmd() *cobra.Command {
@@ -106,9 +169,18 @@ func newDockerInfoCmd() *cobra.Command {
 			}
 
 			output.Header("Docker Info")
+			output.KeyValue("Host", result.Name)
+			output.KeyValue("Docker Version", result.ServerVersion)
 			output.KeyValue("API Version", result.APIVersion)
-			output.KeyValue("OS", result.Os)
+			output.KeyValue("OS", cmp.Or(result.OperatingSystem, result.Os))
 			output.KeyValue("Architecture", result.Arch)
+			output.KeyValue("Kernel", result.KernelVersion)
+			output.KeyValue("CPUs", result.NCPU)
+			output.KeyValue("Memory", output.Bytes(result.MemTotal))
+			output.KeyValue("Containers", fmt.Sprintf("%d running, %d paused, %d stopped", result.ContainersRunning, result.ContainersPaused, result.ContainersStopped))
+			output.KeyValue("Images", result.Images)
+			output.KeyValue("Storage Driver", result.Driver)
+			output.KeyValue("Data Directory", result.DockerRootDir)
 			output.KeyValue("Go Version", result.GoVersion)
 			return nil
 		},
@@ -150,7 +222,7 @@ func newContainersStartCmd() *cobra.Command {
 				FailureMessage: "failed to start containers",
 				Render: func(data types.ContainerActionResult) error {
 					if len(data.Errors) == 0 {
-						output.Success("%s", kit.Ternary(opts.startStoppedOnlyFlag, "Started all stopped containers", "Started all containers"))
+						output.Success("%s", kit.Ternary(opts.startStoppedOnlyFlag, "All stopped containers started", "All containers started"))
 					}
 					return nil
 				},
@@ -181,7 +253,7 @@ func newContainersStopCmd() *cobra.Command {
 				FailureMessage: "failed to stop all containers",
 				Render: func(data types.ContainerActionResult) error {
 					if len(data.Errors) == 0 {
-						output.Success("%s", "Stopped all containers")
+						output.Success("All containers stopped")
 					}
 					return nil
 				},
@@ -229,27 +301,24 @@ func newConvertCmd() *cobra.Command {
 				return fmt.Errorf("failed to convert command: failed to decode response: %w", decodeErr)
 			}
 
-			output.Header("Conversion Result")
-			if result.ServiceName != "" {
-				_, _ = fmt.Fprintf(output.Stdout(), "Service: %s\n\n", result.ServiceName)
-			}
-			if result.DockerCompose != "" {
-				_, _ = fmt.Fprintln(output.Stdout(), "Docker Compose:")
-				_, _ = fmt.Fprintln(output.Stdout(), result.DockerCompose)
+			if printErr := output.PrintText(strings.TrimRight(result.DockerCompose, "\n") + "\n"); printErr != nil {
+				return printErr
 			}
 			if result.EnvVars != "" {
-				_, _ = fmt.Fprintln(output.Stdout(), "Environment Variables:")
-				_, _ = fmt.Fprintln(output.Stdout(), result.EnvVars)
+				output.Warning("Environment variables:\n%s", result.EnvVars)
 			}
 			return nil
 		},
 	}
-	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 
 func newUpgradeCmd() *cobra.Command {
-	var opts struct{ force, all, status, check bool }
+	var opts struct {
+		target                    string
+		force, all, status, check bool
+	}
 	cmd := &cobra.Command{
 		Use:          "upgrade",
 		Short:        "Trigger system upgrade",
@@ -259,6 +328,9 @@ func newUpgradeCmd() *cobra.Command {
 			if opts.status && !opts.all {
 				return errors.New("--status requires --all")
 			}
+			if opts.target != "" && (opts.check || opts.all) {
+				return errors.New("--target cannot be used with --check or --all")
+			}
 			return cmdutil.ExclusiveFlags(cmd, "check", "all")
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -266,6 +338,8 @@ func newUpgradeCmd() *cobra.Command {
 			switch {
 			case opts.check:
 				return cmdutil.RunEnvironments(cmd, args, runUpgradeCheck, false)
+			case app.AllEnvironments() && opts.target != "":
+				return errors.New("--target upgrades one agent; pass --agent <id>")
 			case app.AllEnvironments() || opts.all:
 				return runUpgradeAll(cmd, opts.force, opts.status)
 			default:
@@ -277,20 +351,40 @@ func newUpgradeCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+				var body any
+				if opts.target != "" {
+					body = map[string]string{"targetVersion": opts.target}
+				}
+				return cmdutil.Run(cmd, c, cmdutil.Spec[struct {
+					UpToDate bool `json:"upToDate"`
+				}]{
 					Method:         http.MethodPost,
 					Path:           clitypes.SystemUpgrade(c.EnvID()),
+					Body:           body,
 					FailureMessage: "failed to upgrade system",
-					Render:         func(any) error { output.Success("System upgrade initiated"); return nil },
+					Render: func(data struct {
+						UpToDate bool `json:"upToDate"`
+					},
+					) error {
+						if data.UpToDate {
+							output.Success("Arcane is already up to date")
+							return nil
+						}
+						output.Success("System upgrade started")
+						output.Info("Follow it with `arcane-cli system upgrade progress --agent %s`", c.EnvID())
+						return nil
+					},
 				})
 			}
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
+	cmd.Flags().StringVar(&opts.target, "target", "", "Release version to upgrade to (default: the newest available)")
 	cmd.Flags().BoolVar(&opts.all, "all", false, "Update all agents with available updates")
 	cmd.Flags().BoolVar(&opts.status, "status", false, "Show the status of the latest upgrade job (requires --all)")
 	cmd.Flags().BoolVar(&opts.check, "check", false, "Only check whether an upgrade is available")
 	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+	cmd.AddCommand(newUpgradeProgressCmd())
 	return cmd
 }
 
@@ -312,11 +406,8 @@ func runUpgradeCheck(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("failed to check for upgrades: failed to decode response: %w", decodeErr)
 	}
 	output.Header("Upgrade Check")
-	output.KeyValue("Can Upgrade", strconv.FormatBool(result.CanUpgrade))
+	output.KeyValue("Can Upgrade", kit.Ternary(result.CanUpgrade, "Yes", "No"))
 	output.KeyValue("Message", result.Message)
-	if result.Error {
-		output.KeyValue("Error", "true")
-	}
 	return nil
 }
 

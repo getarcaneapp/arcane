@@ -1,15 +1,15 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import type { Action, ArcaneButtonSize, ArcaneButtonTone } from '@getarcaneapp/ui/arcane-button';
+	import * as Command from '@getarcaneapp/ui/command';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { tick } from 'svelte';
 	import type { FormEventHandler } from 'svelte/elements';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import type { Action, ArcaneButtonSize, ArcaneButtonTone } from '#lib/components/arcane-button/index.js';
-	import * as Command from '#lib/components/ui/command/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CheckIcon, ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	type SearchableSelectItem = {
 		value: string;
@@ -159,7 +159,7 @@
 			</ArcaneButton>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content class="w-(--bits-popover-anchor-width)">
+	<Popover.Content class="w-(--bits-popover-anchor-width) min-w-56">
 		<Command.Root shouldFilter={false}>
 			{#if !disableSearch}
 				<Command.Input placeholder={m.common_search()} bind:value={searchText} {oninput} />

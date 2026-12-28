@@ -37,7 +37,7 @@ func newPreviewCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE:         runPreview,
 	}
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -51,7 +51,51 @@ func newHistoryCmd() *cobra.Command {
 		RunE:         opts.run,
 	}
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of revisions to show (max 200)")
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmdutil.SetResource(SyncRef, cmd)
+	return cmd
+}
+
+func newRevisionCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "revision <sync-id|name> <commit>",
+		Short:        "Show what one Git revision changed in the pushed project files",
+		Example:      "  arcane-cli gitops history shop-backup\n  arcane-cli gitops revision shop-backup 1f2e3d4c5b6a",
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
+			if err != nil {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitOpsBackupRevision]{
+				Method:         http.MethodGet,
+				Path:           clitypes.GitOpsSyncBackupRevision(c.EnvID(), resolved.ID, args[1]),
+				FailureMessage: "failed to get the revision",
+				Render: func(data types.GitOpsBackupRevision) error {
+					subject, body, _ := strings.Cut(strings.TrimSpace(data.Entry.Message), "\n")
+					output.Header("%s", subject)
+					output.KeyValue("Commit", data.Entry.Commit)
+					output.KeyValue("Author", data.Entry.Author)
+					output.KeyValue("Date", output.Time(data.Entry.Date))
+					output.KeyValue("Files", data.Entry.Files)
+					if body = strings.TrimSpace(body); body != "" {
+						output.Info("%s", body)
+					}
+					for _, diff := range data.Diffs {
+						if printErr := output.PrintText("\n" + strings.TrimRight(diff.Patch, "\n") + "\n"); printErr != nil {
+							return printErr
+						}
+					}
+					return nil
+				},
+			})
+		},
+	}
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -79,8 +123,8 @@ func newResolveCmd() *cobra.Command {
 		types.GitOpsBackupConflictUseArcane,
 		types.GitOpsBackupConflictUseRepository,
 	)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Resolve without confirmation")
-	cmdutil.SetResource(gitopsSyncRef, cmd)
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
+	cmdutil.SetResource(SyncRef, cmd)
 	return cmd
 }
 
@@ -90,7 +134,7 @@ func runPreview(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+	resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 	if err != nil {
 		return err
 	}
@@ -102,15 +146,15 @@ func runPreview(cmd *cobra.Command, args []string) error {
 		Render: func(data types.GitOpsBackupPreview) error {
 			output.Header("GitOps Push Preview")
 			output.KeyValue("State", data.State)
-			output.KeyValue("Remote Commit", cmp.Or(data.RemoteCommit, "-"))
+			output.KeyValue("Remote Commit", data.RemoteCommit)
 			rows := make([][]string, 0, len(data.Changes)+len(data.Conflicts))
 			for _, change := range data.Changes {
-				rows = append(rows, []string{change.Path, change.Change, "false"})
+				rows = append(rows, []string{change.Path, change.Change, "No"})
 			}
 			for _, conflict := range data.Conflicts {
-				rows = append(rows, []string{conflict.Path, conflict.Change, "true"})
+				rows = append(rows, []string{conflict.Path, conflict.Change, "Yes"})
 			}
-			return output.Table([]string{"PATH", "CHANGE", "CONFLICT"}, rows)
+			return cmdutil.PrintTable(cmd, []string{"PATH", "CHANGE", "CONFLICT"}, rows, cmdutil.TableSummary{Resource: "changes"})
 		},
 	})
 }
@@ -121,7 +165,7 @@ func (o *historyOptions) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+	resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 	if err != nil {
 		return err
 	}
@@ -135,13 +179,13 @@ func (o *historyOptions) run(cmd *cobra.Command, args []string) error {
 			for i, entry := range data.Entries {
 				rows[i] = []string{
 					entry.Commit[:min(len(entry.Commit), 12)],
-					entry.Date.Format("2006-01-02 15:04:05"),
+					output.Time(entry.Date),
 					entry.Author,
 					entry.Message,
 					strconv.Itoa(len(entry.Files)),
 				}
 			}
-			return output.Table([]string{"COMMIT", "DATE", "AUTHOR", "MESSAGE", "FILES"}, rows)
+			return cmdutil.PrintTable(cmd, []string{"COMMIT", "DATE", "AUTHOR", "MESSAGE", "FILES"}, rows, cmdutil.TableSummary{Resource: "revisions"})
 		},
 	})
 }
@@ -152,7 +196,7 @@ func (o *resolveOptions) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+	resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 	if err != nil {
 		return err
 	}

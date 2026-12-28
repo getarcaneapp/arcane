@@ -366,7 +366,7 @@ func TestEnvironmentMiddleware_RequiresForwardedPermissionsCapability(t *testing
 				return
 			}
 			assert.Zero(t, agentHits.Load())
-			assert.Contains(t, recorder.Body.String(), "Agent must be upgraded to use this environment")
+			assert.Contains(t, recorder.Body.String(), "This agent must be upgraded before you can use it")
 		})
 	}
 }

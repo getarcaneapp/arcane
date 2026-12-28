@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CloseIcon, RedeployIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ImageBuildRecord } from '#lib/types/image.js';
+	import type { ImageBuildRecord } from '#lib/types/api.js';
 
 	import {
 		buildHistoryStatusLabel,

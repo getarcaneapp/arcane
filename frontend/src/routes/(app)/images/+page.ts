@@ -9,7 +9,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const scope = environmentStore.shownKey;
 	const environments = readableEnvironments('images:list');
 	const imageRequestOptions = resolveInitialListPageRequest('arcane-image-table', {

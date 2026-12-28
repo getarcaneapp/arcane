@@ -1,20 +1,21 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import LabelsField from '#lib/components/sheets/labels-field.svelte';
 	import { describeExisting } from '#lib/components/sheets/sheet-description.js';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import type { SwarmKvSummary } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -49,10 +50,27 @@
 	let data = $state(decodeBase64ToText(initial?.Data ?? ''));
 	let labels = $state(recordToKeyValueRows(initial?.Labels));
 	let submitting = $state(false);
+	let submitted = $state(false);
+
+	const dataLabel = $derived(isSecret ? m.value() : m.swarm_configs_content_label());
+
+	const createSchema = z.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, { error: () => resource.nameRequired() }),
+		data: z.string().min(1, { error: () => m.common_field_required({ field: dataLabel }) })
+	});
+	const validation = $derived(createSchema.safeParse({ name, data }));
+	const errors = $derived(submitted && validation.error ? z.flattenError(validation.error).fieldErrors : {});
 
 	const description = $derived(
 		existing
-			? describeExisting([existing.spec.Name, existing.spec.Driver?.Name], existing.createdAt, existing.updatedAt)
+			? describeExisting(
+					[existing.spec.Name, 'Driver' in existing.spec ? existing.spec.Driver?.Name : undefined],
+					existing.createdAt,
+					existing.updatedAt
+				)
 			: resource.subtitle()
 	);
 
@@ -82,11 +100,9 @@
 			return;
 		}
 
-		const trimmedName = name.trim();
-		if (!trimmedName) {
-			toast.error(resource.nameRequired());
-			return;
-		}
+		submitted = true;
+		if (!validation.success) return;
+		const values = validation.data;
 		submitting = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
@@ -94,9 +110,9 @@
 					resource.kind,
 					{
 						spec: {
-							Name: trimmedName,
+							Name: values.name,
 							Labels: keyValueRowsToRecord(labels),
-							Data: encodeTextToBase64(data)
+							Data: encodeTextToBase64(values.data)
 						}
 					},
 					environmentId
@@ -105,7 +121,7 @@
 			message: resource.createFailed(),
 			setLoadingState: (value) => (submitting = value),
 			onSuccess: async () => {
-				toast.success(resource.createSuccess(trimmedName));
+				toast.success(resource.createSuccess(values.name));
 				await onSaved();
 			}
 		});
@@ -119,7 +135,7 @@
 	{description}
 	contentClass="sm:max-w-150"
 >
-	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
+	<form novalidate onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
 		{#if !existing}
 			<EnvironmentDestinationSelect
 				bind:value={environmentId}
@@ -133,6 +149,7 @@
 			label={m.common_name()}
 			placeholder={resource.namePlaceholder()}
 			bind:value={name}
+			error={errors.name?.[0]}
 			helpText={existing ? resource.nameLocked() : undefined}
 			disabled={!!existing || submitting || !canManage}
 			required={!existing}
@@ -147,7 +164,9 @@
 			</Alert.Root>
 		{:else}
 			<div class="space-y-2.5">
-				<Label for="swarm-kv-data">{isSecret ? m.value() : m.swarm_configs_content_label()}</Label>
+				<Label for="swarm-kv-data">
+					{dataLabel}{#if !existing}<span class="ml-0.5 text-destructive">*</span>{/if}
+				</Label>
 				<Textarea
 					id="swarm-kv-data"
 					rows={isSecret ? 6 : 14}
@@ -157,7 +176,11 @@
 					placeholder={isSecret ? m.swarm_secrets_data_placeholder() : m.swarm_configs_data_placeholder()}
 					readonly={!!existing || !canManage}
 					disabled={submitting}
+					aria-invalid={!!errors.data}
 				/>
+				{#if errors.data}
+					<p class="text-xs font-medium text-destructive">{errors.data[0]}</p>
+				{/if}
 				{#if existing}
 					<p class="text-xs text-muted-foreground">{resource.immutableNotice()}</p>
 				{:else if isSecret}

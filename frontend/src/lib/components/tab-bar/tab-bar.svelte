@@ -1,6 +1,6 @@
 <script lang="ts">
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { cn } from '#lib/utils.js';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
+	import { cn } from '@getarcaneapp/ui/utils';
 
 	import type { TabItem } from './types.ts';
 

@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"cmp"
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -169,7 +170,7 @@ func Run[T any](cmd *cobra.Command, c *client.Client, spec Spec[T]) error {
 func handleData[T any](spec Spec[T], raw jsontext.Value, jsonMode bool) error {
 	var data T
 	if len(raw) > 0 {
-		if decodeErr := json.Unmarshal(raw, &data); decodeErr != nil {
+		if decodeErr := json.Unmarshal(raw, &data, jsonv1.FormatDurationAsNano(true)); decodeErr != nil {
 			return fmt.Errorf("%s: failed to decode response: %w", spec.FailureMessage, decodeErr)
 		}
 	}

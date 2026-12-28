@@ -1,10 +1,11 @@
 <script lang="ts">
-	import * as Accordion from '#lib/components/ui/accordion/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Accordion from '@getarcaneapp/ui/accordion';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PermissionsManifest, PermissionResource, PermissionAction, PermissionPreset } from '#lib/types/role.js';
+	import type { PermissionAction, PermissionPreset, PermissionResource, PermissionsManifest } from '#lib/types/api.js';
 	import { normalizePermissionSelection, removePermissionSelection } from '#lib/utils/permissions.js';
 
 	type Props = {
@@ -138,7 +139,7 @@
 						onCheckedChange={(checked) => togglePreset(preset, checked === true)}
 					/>
 					<div class="flex flex-col gap-0.5">
-						<span class="text-sm leading-none font-medium">{presetLabel(preset)}</span>
+						<span class="text-sm leading-tight font-medium">{presetLabel(preset)}</span>
 						{#if preset.description}
 							<span class="text-xs text-muted-foreground">{presetDescription(preset)}</span>
 						{/if}
@@ -204,7 +205,7 @@
 										class="mt-0.5"
 									/>
 									<div class="flex flex-col gap-0.5">
-										<span class="text-sm leading-none font-medium">{action.label}</span>
+										<span class="text-sm leading-tight font-medium">{action.label}</span>
 										<code class="text-xs text-muted-foreground">{action.permission}</code>
 										{#if action.description}
 											<span class="text-xs text-muted-foreground">{action.description}</span>

@@ -48,14 +48,17 @@ type (
 
 func New(p Params) *Module {
 	return &Module{
-		service:             p.Service,
-		docker:              p.DockerService,
-		imageUpdate:         p.ImageUpdate,
-		settings:            p.SettingsService,
-		build:               p.BuildService,
-		activity:            p.ActivityService,
-		upload:              p.UploadService,
-		attestationsHandler: attestations.NewHandler(attestations.NewService(p.Service.dockerService, p.Service.registryService.GetRegistryAuthForImage), p.Service.CheckImageAccess),
+		service:     p.Service,
+		docker:      p.DockerService,
+		imageUpdate: p.ImageUpdate,
+		settings:    p.SettingsService,
+		build:       p.BuildService,
+		activity:    p.ActivityService,
+		upload:      p.UploadService,
+		attestationsHandler: attestations.NewHandler(
+			attestations.NewService(p.Service.dockerService, p.Service.registryService.GetRegistryAuthForImage, p.Service.registryService.AllowPlainHTTPForImage),
+			p.Service.CheckImageAccess,
+		),
 	}
 }
 

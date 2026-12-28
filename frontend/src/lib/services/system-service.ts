@@ -1,5 +1,4 @@
-import type { DockerInfo } from '#lib/types/dockerinfo.js';
-import type { PruneAllRequest, SystemDiskUsage } from '#lib/types/system.js';
+import type { DockerInfo, PruneAllRequest, SystemDiskUsage } from '#lib/types/api.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 

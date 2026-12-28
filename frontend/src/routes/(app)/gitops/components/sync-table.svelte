@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -15,8 +18,6 @@
 	import DriftBadge from '#lib/components/gitops/drift-badge.svelte';
 	import { LifecycleIndicator } from '#lib/components/lifecycle-indicator/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
 		EditIcon,
 		PlayIcon,
@@ -35,10 +36,8 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginatedWithCounts } from '#lib/types/base.js';
-	import type { GitOpsSync, GitOpsSyncCounts } from '#lib/types/gitops.js';
+	import type { GitOpsSync, PaginatedWithCountsGitOpsSyncGitOpsSyncCounts } from '#lib/types/api.js';
 	import type { FilterMap, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -49,7 +48,7 @@
 
 	type FieldVisibility = Record<string, boolean>;
 	type SyncRow = EnvironmentRow<GitOpsSync>;
-	type SyncPage = EnvironmentPage<PaginatedWithCounts<GitOpsSync, GitOpsSyncCounts>>;
+	type SyncPage = EnvironmentPage<PaginatedWithCountsGitOpsSyncGitOpsSyncCounts>;
 
 	let {
 		syncs,

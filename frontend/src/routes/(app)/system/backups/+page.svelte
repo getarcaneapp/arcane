@@ -1,12 +1,18 @@
 <script lang="ts">
 	import { goto, afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import type { ActionButton, ActionButtonMenuItem } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -17,11 +23,6 @@
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useBackupActivity } from '#lib/hooks/use-backup-activity.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
@@ -56,15 +57,15 @@
 	} from '#lib/stores/environment.store.svelte.js';
 	import type {
 		CreateSystemBackupRequest,
+		ProjectBackup,
 		RunSystemVolumeBackupsRequest,
+		SystemBackupPolicy,
+		SystemBackupRun,
 		SystemVolumeBackupHistoryEntry,
-		SystemBackupDestination,
-		SystemVolumeBackupOption,
-		SystemVolumeSelectionMode
-	} from '#lib/types/backup.js';
-	import type { ProjectBackup } from '#lib/types/project.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+		SystemVolumeBackupOption
+	} from '#lib/types/api.js';
 	import type { BackupFileProvider, BackupFileRootLoadState } from '#lib/types/ui/backup.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
@@ -73,12 +74,19 @@
 		backupPolicyDestinationDisplay,
 		refreshBackupHistory,
 		runAutomaticBackupDiscovery,
-		s3DestinationOptions
+		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import {
+		backupActionSchema,
+		recoveryKeySchema,
+		restoreSelectionSchema,
+		selectionIncludesLocal,
+		type BackupActionValues
+	} from './backup-form-schemas';
 	import BackupScopeFields from './components/backup-scope-fields.svelte';
 	import BackupStorageCard from './components/backup-storage-card.svelte';
 	import RecoveryKeyVerifyDialog from './components/recovery-key-verify-dialog.svelte';
@@ -105,7 +113,11 @@
 		placeholderData: (previous) => previous
 	}));
 	const backups = $derived(
-		backupsQuery.data ?? { data: [], pagination: { currentPage: 1, totalPages: 1, totalItems: 0, itemsPerPage: 20 } }
+		backupsQuery.data ?? {
+			data: [],
+			success: true,
+			pagination: { currentPage: 1, totalPages: 1, totalItems: 0, itemsPerPage: 20, hasNextPage: false }
+		}
 	);
 	let policyCollection = $derived(data.policyCollection);
 	// Observed rather than taken from the load: a global run can disable a schedule's S3 destination, and saving sends
@@ -134,7 +146,7 @@
 	let importKeyInput = $state('');
 	let importingKey = $state(false);
 	let actionOpen = $state(false);
-	let action = $state<'create' | 'restore' | 'upload' | 'delete' | 'discover'>('create');
+	let action = $state<BackupActionValues['action']>('create');
 	let selected = $state.raw<EnvironmentRow<SystemVolumeBackupHistoryEntry> | null>(null);
 	let backupType = $state<'system' | 'volume'>('system');
 	let backupConfiguration = $state('custom');
@@ -142,10 +154,10 @@
 		...systemBackupOptionsQuery(),
 		enabled: actionOpen && action === 'create' && backupType === 'system' && backupConfiguration === 'custom'
 	}));
-	let destination = $state<SystemBackupDestination>('local');
+	let destination = $state<SystemBackupRun['destination']>('local');
 	let s3DestinationId = $state('');
 	let stopContainers = $state(false);
-	let selectionMode = $state<SystemVolumeSelectionMode>('all');
+	let selectionMode = $state<SystemBackupPolicy['selectionMode']>('all');
 	let environmentIds = $state.raw<string[]>([]);
 	let volumeNames = $state.raw<string[]>([]);
 	let ignoreAnonymous = $state(true);
@@ -187,7 +199,7 @@
 	// Discovery restores snapshots through the manager's Docker, even for S3 destinations.
 	const canDiscoverBackups = $derived(isGlobalAdmin() && !localDockerDisabled);
 	const destinationOptions = $derived(backupDestinationOptions(data.destinations.length > 0));
-	const s3Options = $derived(s3DestinationOptions(data.destinations));
+	const s3Options = $derived(remoteDestinationOptions(data.destinations));
 	const backupTypeOptions = $derived([
 		{ label: m.system(), value: 'system', description: m.arcane_only_backup_description() },
 		...(localDockerDisabled
@@ -195,12 +207,6 @@
 			: [{ label: m.resource_volume_cap(), value: 'volume', description: m.system_backups_type_volume_description() }])
 	]);
 
-	function selectionIncludesLocal(mode?: SystemVolumeSelectionMode, ids?: string[]): boolean {
-		const list = ids ?? [];
-		if (mode === 'allowlist') return list.includes(LOCAL_DOCKER_ENVIRONMENT_ID);
-		if (mode === 'blocklist') return !list.includes(LOCAL_DOCKER_ENVIRONMENT_ID);
-		return true;
-	}
 	const configurationOptions = $derived([
 		{
 			label: m.system_backups_custom_configuration(),
@@ -222,36 +228,51 @@
 	const restoreFilesRemote = $derived(
 		restoreFilesTarget !== null && restoreFilesTarget.environmentId !== LOCAL_DOCKER_ENVIRONMENT_ID
 	);
-	const restoreFilesKeyInvalid = $derived(
-		!restoreFilesRemote && !policyCollection.recoveryKeyStored && !restoreFilesRecoveryKey.trim()
+	const restoreFilesKey = $derived(
+		recoveryKeySchema({ optional: restoreFilesRemote || policyCollection.recoveryKeyStored }).safeParse(
+			restoreFilesRecoveryKey
+		)
 	);
-	const importKeyInvalid = $derived(!importKeyInput.trim());
-	const actionKeyInvalid = $derived.by(() => {
-		if (action === 'create' && backupType === 'volume') return false;
-		if (selectedRemote) return false;
-		if (actionNeedsTypedKey) return !policyCollection.recoveryKeyStored && !recoveryKey.trim();
-		// Deleting is always allowed; the backend only asks for the key when
-		// the run still has snapshots to forget.
-		if (action === 'delete') return false;
-		return !policyCollection.recoveryKeyStored;
-	});
-	const destinationError = $derived.by(() => {
-		const needsS3 = (action === 'create' && destination !== 'local') || action === 'upload' || action === 'discover';
-		if (backupConfiguration === 'custom' && needsS3 && !s3DestinationId) {
-			return m.volume_backup_s3_destination_required();
-		}
-		return '';
-	});
-	const localDockerScopeBlocked = $derived.by(() => {
-		if (action !== 'create' || !localDockerDisabled) return false;
-		if (backupType === 'volume') return true;
-		if (backupConfiguration === 'custom') {
-			return selectionIncludesLocal(selectionMode, environmentIds);
-		}
-		const selectedPolicy = policyCollection.policies.find((item) => item.id === backupConfiguration);
-		return selectedPolicy ? selectionIncludesLocal(selectedPolicy.selectionMode, selectedPolicy.environmentIds) : false;
-	});
-	const invalid = $derived(Boolean(actionKeyInvalid || destinationError || localDockerScopeBlocked));
+	const restoreFilesSelection = $derived(
+		restoreSelectionSchema.safeParse({
+			paths: restoreFilesSelectedPaths,
+			selectAll: restoreFilesSelectAll,
+			search: restoreFilesSearch
+		})
+	);
+	const importKey = $derived(recoveryKeySchema({ optional: false }).safeParse(importKeyInput));
+	// Deleting is always allowed: the backend only asks for the key when the run still has snapshots to forget.
+	const storedKeyMissing = $derived(
+		!policyCollection.recoveryKeyStored &&
+			!actionNeedsTypedKey &&
+			!selectedRemote &&
+			action !== 'delete' &&
+			!(action === 'create' && backupType === 'volume')
+	);
+	const actionForm = $derived(
+		backupActionSchema({
+			recoveryKeyStored: policyCollection.recoveryKeyStored,
+			remote: selectedRemote,
+			localDockerDisabled,
+			policies: policyCollection.policies
+		}).safeParse({
+			action,
+			backupType,
+			backupConfiguration,
+			destination,
+			s3DestinationId,
+			selectionMode,
+			environmentIds,
+			recoveryKey
+		})
+	);
+	const actionErrors = $derived<Record<string, string[] | undefined>>(
+		actionForm.success ? {} : z.flattenError(actionForm.error).fieldErrors
+	);
+
+	function typedKeyError(value: string, message?: string) {
+		return value.trim() ? message : undefined;
+	}
 
 	function openSchedule(type: ScheduleType = 'system', id?: string) {
 		scheduleSession += 1;
@@ -312,10 +333,10 @@
 	}
 
 	async function importRecoveryKey() {
-		if (importingKey || importKeyInvalid) return;
+		if (importingKey || !importKey.success) return;
 		importingKey = true;
 		try {
-			const stored = await tryCatch(systemBackupService.setRecoveryKey(importKeyInput.trim()));
+			const stored = await tryCatch(systemBackupService.setRecoveryKey(importKey.data));
 			if (stored.error !== null) {
 				toast.error(stored.error.message || m.system_backups_recovery_key_save_failed());
 				return;
@@ -379,11 +400,11 @@
 	}
 
 	function loadRestoreFiles() {
-		if (!restoreFilesTarget || restoreFilesKeyInvalid) return;
+		if (!restoreFilesTarget || !restoreFilesKey.success) return;
 		resetRestoreFilesPicker();
 		const environmentID = restoreFilesTarget.environmentId;
 		const backupID = restoreFilesTarget.id;
-		const recoveryKey = restoreFilesRecoveryKey.trim();
+		const recoveryKey = restoreFilesKey.data;
 		restoreFilesProvider = {
 			browse: (request) => systemBackupService.browseFiles(environmentID, backupID, recoveryKey, request)
 		};
@@ -397,18 +418,20 @@
 		if (
 			!restoreFilesTarget ||
 			!restoreFilesLoaded ||
-			(!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0) ||
+			!restoreFilesKey.success ||
+			!restoreFilesSelection.success ||
 			restoringFiles
 		)
 			return;
+		const { paths, selectAll, search } = restoreFilesSelection.data;
 		restoringFiles = true;
 		try {
 			const environmentId = restoreFilesTarget.environmentId;
 			const restored = await tryCatch(
-				systemBackupService.restoreFiles(environmentId, restoreFilesTarget.id, restoreFilesRecoveryKey.trim(), {
-					paths: restoreFilesSelectedPaths,
-					selectAll: restoreFilesSelectAll,
-					search: restoreFilesSelectAll ? restoreFilesSearch.trim() : undefined
+				systemBackupService.restoreFiles(environmentId, restoreFilesTarget.id, restoreFilesKey.data, {
+					paths,
+					selectAll,
+					search: selectAll ? search : undefined
 				})
 			);
 			if (restored.error !== null) {
@@ -448,7 +471,7 @@
 		if (action === 'restore') return m.system_backups_restore_failed();
 		if (action === 'delete' && selectedProject) return m.common_delete_failed({ resource: m.project_backup() });
 		if (action === 'delete') return m.system_backups_delete_failed();
-		if (action === 'upload') return m.backups_upload_s3_failed();
+		if (action === 'upload') return m.backups_upload_remote_failed();
 		if (action === 'discover') return m.system_backups_discover_failed();
 		return backupType === 'volume' ? m.system_volume_backups_run_failed() : m.system_backups_create_failed();
 	}
@@ -681,26 +704,26 @@
 		);
 	}
 
-	async function performAction() {
-		if (action === 'create') {
+	async function performAction(values: BackupActionValues) {
+		if (values.action === 'create') {
 			await createBackup();
-		} else if (action === 'restore' && selected) {
-			await systemBackupService.restore(selected.environmentId, selected.id, recoveryKey);
+		} else if (values.action === 'restore' && selected) {
+			await systemBackupService.restore(selected.environmentId, selected.id, values.recoveryKey);
 			toast.success(m.system_backups_restore_started());
-		} else if (action === 'upload' && selected) {
-			await systemBackupService.upload(selected.environmentId, selected.id, s3DestinationId, recoveryKey);
-			toast.success(m.backups_upload_s3_success());
+		} else if (values.action === 'upload' && selected) {
+			await systemBackupService.upload(selected.environmentId, selected.id, values.s3DestinationId, recoveryKey);
+			toast.success(m.backups_upload_remote_success());
 			await refresh();
-		} else if (action === 'delete' && selected?.resourceType === 'project') {
+		} else if (values.action === 'delete' && selected?.resourceType === 'project') {
 			await projectService.deleteBackup(selected.resourceId ?? '', selected.id, selected.environmentId);
 			toast.success(m.common_delete_success({ resource: m.project_backup() }));
 			await refresh();
-		} else if (action === 'delete' && selected) {
+		} else if (values.action === 'delete' && selected) {
 			await systemBackupService.delete(selected.environmentId, selected.id, recoveryKey);
 			toast.success(m.system_backups_deleted());
 			await refresh();
-		} else if (action === 'discover') {
-			const count = await systemBackupService.discover(s3DestinationId, recoveryKey);
+		} else if (values.action === 'discover') {
+			const count = await systemBackupService.discover(values.s3DestinationId, values.recoveryKey);
 			toast.success(m.system_backups_discovered({ count }));
 			await refresh();
 		}
@@ -708,10 +731,11 @@
 	}
 
 	async function submitAction() {
-		if (loading || invalid || (action === 'create' && backupActivity.activeIds.length)) return;
+		if (loading || storedKeyMissing || !actionForm.success || (action === 'create' && backupActivity.activeIds.length))
+			return;
 		loading = true;
 		try {
-			const performed = await tryCatch(performAction());
+			const performed = await tryCatch(performAction(actionForm.data));
 			if (performed.error !== null) {
 				toast.error(performed.error.message || actionFailedMessage());
 			}
@@ -746,11 +770,11 @@
 		}
 		if (hasAnyPermission(['s3-destinations:list', 's3-destinations:read'], GLOBAL_SCOPE)) {
 			buttons.push({
-				id: 's3-destinations',
+				id: 'remote-destinations',
 				action: 'edit',
 				icon: CloudStorageIcon,
-				label: m.s3_destinations_title(),
-				href: resolve('/(app)/system/backups/s3')
+				label: m.remote_destinations_title(),
+				href: resolve('/(app)/system/backups/destinations')
 			});
 		}
 		if (canDiscoverBackups && !policyCollection.recoveryKeyStored) {
@@ -839,8 +863,10 @@
 
 {#snippet recoveryKeySummary()}
 	{#if !policyCollection.recoveryKeyStored}
-		<div class="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 px-3 py-2">
-			<div class="flex min-w-0 items-center gap-2">
+		<div
+			class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 px-3 py-2"
+		>
+			<div class="flex min-w-0 flex-1 basis-48 items-center gap-2">
 				<LockIcon class="size-4 shrink-0 text-warning" />
 				<p class="text-sm">{m.system_backups_recovery_key_needed()}</p>
 			</div>
@@ -848,6 +874,7 @@
 				<ArcaneButton
 					action="edit"
 					customLabel={m.system_backups_setup_recovery_key()}
+					class="h-auto min-h-9 max-w-full whitespace-normal"
 					loading={generatingKey}
 					onclick={openRecoveryKey}
 					disabled={isReadOnly}
@@ -893,6 +920,7 @@
 				onChange={(value) => (importKeyInput = value)}
 				label={m.system_backups_recovery_key()}
 				description={m.system_backups_recovery_key_required()}
+				error={typedKeyError(importKeyInput, importKey.error?.issues[0]?.message)}
 				type="password"
 				autocomplete="current-password"
 			/>
@@ -910,7 +938,7 @@
 				customLabel={m.system_backups_import_recovery_key()}
 				onclick={importRecoveryKey}
 				loading={importingKey}
-				disabled={importingKey || importKeyInvalid}
+				disabled={importingKey || !importKey.success}
 			/>
 		{/snippet}
 	</ResponsiveDialog>
@@ -937,6 +965,7 @@
 					onValueChange={changeBackupType}
 					label={m.backups_backup_type()}
 					description={m.backups_backup_type_description()}
+					error={actionErrors['backupType']?.[0]}
 					options={backupTypeOptions}
 				/>
 				<SelectWithLabel
@@ -944,13 +973,14 @@
 					value={backupConfiguration}
 					onValueChange={(value) => (backupConfiguration = value)}
 					label={m.system_backups_backup_configuration()}
+					error={actionErrors['backupConfiguration']?.[0]}
 					options={configurationOptions}
 				/>
 				{#if backupConfiguration === 'custom'}
 					<SelectWithLabel
 						id="manual-backup-destination"
 						value={destination}
-						onValueChange={(value) => (destination = value as SystemBackupDestination)}
+						onValueChange={(value) => (destination = value as SystemBackupRun['destination'])}
 						label={m.backups_destination_label()}
 						options={destinationOptions}
 					/>
@@ -974,8 +1004,8 @@
 					id="manual-system-backup-s3"
 					value={s3DestinationId}
 					onValueChange={(value) => (s3DestinationId = value)}
-					label={m.volume_backup_s3_destination_label()}
-					error={destinationError || null}
+					label={m.volume_backup_remote_destination_label()}
+					error={actionErrors['s3DestinationId']?.[0]}
 					options={s3Options}
 				/>
 			{/if}
@@ -987,6 +1017,7 @@
 					selected={environmentIds}
 					options={systemOptionsQuery.data ?? []}
 					loading={systemOptionsQuery.isFetching}
+					error={actionErrors['selectionMode']?.[0]}
 					onChange={(values) => {
 						selectionMode = values.selectionMode ?? selectionMode;
 						environmentIds = values.selected ?? environmentIds;
@@ -1014,6 +1045,7 @@
 					value={recoveryKey}
 					onChange={(value) => (recoveryKey = value)}
 					label={m.system_backups_recovery_key()}
+					error={typedKeyError(recoveryKey, actionErrors['recoveryKey']?.[0])}
 					description={
 						policyCollection.recoveryKeyStored
 							? m.system_backups_recovery_key_saved_description()
@@ -1022,17 +1054,13 @@
 					type="password"
 					autocomplete="current-password"
 				/>
-			{:else if
-				action !== 'delete' &&
-				!selectedRemote &&
-				!(action === 'create' && backupType === 'volume') &&
-				!policyCollection.recoveryKeyStored
-			}
-				<div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-					<p class="text-sm text-muted-foreground">{m.system_backups_recovery_key_needed()}</p>
+			{:else if storedKeyMissing}
+				<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2">
+					<p class="flex-1 basis-48 text-sm text-muted-foreground">{m.system_backups_recovery_key_needed()}</p>
 					<ArcaneButton
 						action="edit"
 						customLabel={m.system_backups_setup_recovery_key()}
+						class="h-auto min-h-9 max-w-full whitespace-normal"
 						loading={generatingKey}
 						onclick={() => {
 							actionOpen = false;
@@ -1049,7 +1077,12 @@
 				customLabel={dialogTitle()}
 				onclick={submitAction}
 				{loading}
-				disabled={loading || invalid || (action === 'create' && backupActivity.activeIds.length > 0)}
+				disabled={
+					loading ||
+					storedKeyMissing ||
+					!actionForm.success ||
+					(action === 'create' && backupActivity.activeIds.length > 0)
+				}
 			/>
 		{/snippet}
 	</ResponsiveDialog>
@@ -1081,6 +1114,7 @@
 							value={restoreFilesRecoveryKey}
 							onChange={updateRestoreFilesRecoveryKey}
 							label={m.system_backups_recovery_key()}
+							error={typedKeyError(restoreFilesRecoveryKey, restoreFilesKey.error?.issues[0]?.message)}
 							description={
 								policyCollection.recoveryKeyStored
 									? m.system_backups_recovery_key_saved_description()
@@ -1094,7 +1128,7 @@
 						action="inspect"
 						customLabel={m.system_backups_load_files()}
 						onclick={loadRestoreFiles}
-						disabled={restoreFilesKeyInvalid}
+						disabled={!restoreFilesKey.success}
 					/>
 				</div>
 			{/if}
@@ -1126,9 +1160,7 @@
 				customLabel={m.volume_restore_files()}
 				onclick={restoreSelectedFiles}
 				loading={restoringFiles}
-				disabled={
-					restoringFiles || !restoreFilesLoaded || (!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0)
-				}
+				disabled={restoringFiles || !restoreFilesLoaded || !restoreFilesSelection.success}
 			/>
 		{/snippet}
 	</ResponsiveDialog>

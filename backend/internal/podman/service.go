@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/moby/moby/api/types/build"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
 
@@ -145,6 +147,17 @@ func (s *Service) Info(ctx context.Context) (types.PodmanInfo, error) {
 		return *result.info, nil
 	}
 	return result.runtime.Client.Info(ctx)
+}
+
+func (s *Service) PruneBuildCache(ctx context.Context, options types.PruneBuildCacheOptions) (build.CachePruneReport, error) {
+	rt, err := s.detect(ctx)
+	if err != nil {
+		return build.CachePruneReport{}, err
+	}
+	if options.Mode == types.PruneBuildCacheModeAll && !podman.DetectFeatures(rt.Version.Version, false).CacheMountPruneSupported {
+		return build.CachePruneReport{}, common.Classify(common.ErrBadRequest, fmt.Errorf("pruning all build cache requires Podman 5.3 or later; this host runs %s", rt.Version.Version))
+	}
+	return rt.Client.PruneBuildCache(ctx, options)
 }
 
 func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.ContainerProcesses, error) {

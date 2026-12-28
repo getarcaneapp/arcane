@@ -106,7 +106,7 @@ func (c *Config) HasAuth() bool {
 
 func (c *Config) ValidateServerURL() error {
 	if c.ServerURL == "" {
-		return errors.New("server_url is not configured. Run: arcane config set --server-url <url>")
+		return errors.New("server_url is not configured. Run: arcane-cli config set server-url <url>")
 	}
 	return nil
 }
@@ -116,7 +116,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if !c.HasAuth() {
-		return errors.New("authentication is not configured. Run: arcane config set --api-key <key> OR arcane auth login")
+		return errors.New("authentication is not configured. Run: arcane-cli auth login, or arcane-cli config set api-key <key>")
 	}
 	return nil
 }

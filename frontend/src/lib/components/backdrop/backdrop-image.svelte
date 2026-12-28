@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import {
 		BACKDROP_DEFAULT_BLUR,
 		BACKDROP_DEFAULT_DIM,
@@ -6,7 +8,6 @@
 		resolveBackdropSource
 	} from '#lib/config/backdrops.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import { cn } from '#lib/utils.js';
 
 	const src = $derived(resolveBackdropSource(userStore.current));
 	const dim = $derived(userStore.current?.preferences?.backdropDim ?? BACKDROP_DEFAULT_DIM);

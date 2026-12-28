@@ -2,7 +2,7 @@ import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-
 
 import { environmentVersionsQuery } from '#lib/query/system.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { VersionInfo } from '#lib/types/version.js';
+import type { VersionInfo } from '#lib/types/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
 

@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
 	import ActionButtonGroup from '#lib/components/action-button-group/action-button-group.svelte';
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		backUrl?: string;
@@ -67,8 +67,8 @@
 
 <div class={cn('space-y-6 pb-8', className)}>
 	<div class="space-y-3">
-		<div class="flex items-start gap-3">
-			<div class="flex min-w-0 flex-1 items-start gap-2">
+		<div class="flex flex-wrap items-start gap-3">
+			<div class="flex min-w-0 flex-1 basis-56 items-start gap-2">
 				{#if backUrl}
 					<ArcaneButton action="base" tone="ghost" size="icon" href={backUrl} class="size-8 shrink-0" title={backLabel}>
 						<ArrowLeftIcon class="size-4" />
@@ -76,11 +76,11 @@
 				{/if}
 				<div class="min-w-0 flex-1">
 					<div class="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-						<div class="flex min-w-0 items-baseline">
+						<div class="flex min-w-0 items-baseline max-sm:flex-wrap">
 							{#if environmentId}
 								<EnvironmentDestinationSelect value={environmentId} variant="prefix" readonly />
 							{/if}
-							<h1 class="truncate text-lg font-semibold tracking-tight sm:text-xl" {title}>{title}</h1>
+							<h1 class="truncate text-lg font-semibold sm:text-xl" {title}>{title}</h1>
 						</div>
 						{@render badges?.()}
 					</div>
@@ -90,7 +90,7 @@
 				</div>
 			</div>
 
-			<ActionButtonGroup buttons={actions} class="shrink-0" />
+			<ActionButtonGroup buttons={actions} class="ml-auto shrink-0" />
 		</div>
 
 		{@render headerExtra?.()}

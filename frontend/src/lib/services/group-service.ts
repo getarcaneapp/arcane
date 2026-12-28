@@ -1,24 +1,22 @@
-import type { Paginated } from '#lib/types/base.js';
 import type {
 	Group,
-	GroupCreate,
+	GroupBody,
 	GroupIdpMapping,
-	GroupIdpMappingCreate,
 	GroupMember,
 	GroupRoleAssignment,
-	GroupUpdate,
+	PaginatedGroup,
 	SetGroupMembers,
 	SetGroupRoleAssignments
-} from '#lib/types/group.js';
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
 
 class GroupAPIService extends BaseAPIService {
-	async getGroups(options?: SearchPaginationSortRequest): Promise<Paginated<Group>> {
+	async getGroups(options?: SearchPaginationSortRequest): Promise<PaginatedGroup> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<Group>>('/groups', { params });
+		const res = await this.api.get<PaginatedGroup>('/groups', { params });
 		return res.data;
 	}
 
@@ -26,11 +24,11 @@ class GroupAPIService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/groups/${id}`)) as Promise<Group>;
 	}
 
-	async create(group: GroupCreate): Promise<Group> {
+	async create(group: GroupBody): Promise<Group> {
 		return this.handleResponse(this.api.post('/groups', group)) as Promise<Group>;
 	}
 
-	async update(id: string, group: GroupUpdate): Promise<Group> {
+	async update(id: string, group: GroupBody): Promise<Group> {
 		return this.handleResponse(this.api.patch(`/groups/${id}`, group)) as Promise<Group>;
 	}
 
@@ -60,7 +58,7 @@ class GroupAPIService extends BaseAPIService {
 		) as Promise<GroupIdpMapping[]>;
 	}
 
-	async createIdpMapping(payload: GroupIdpMappingCreate): Promise<GroupIdpMapping> {
+	async createIdpMapping(payload: Pick<GroupIdpMapping, 'claimValue' | 'groupId'>): Promise<GroupIdpMapping> {
 		return this.handleResponse(this.api.post('/groups/idp-mappings', payload)) as Promise<GroupIdpMapping>;
 	}
 

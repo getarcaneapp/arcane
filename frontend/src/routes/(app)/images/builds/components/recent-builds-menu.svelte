@@ -1,15 +1,15 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { AlertIcon, ClockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
+	import type { ImageBuildRecord } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -33,7 +33,7 @@
 		running: 'bg-info',
 		success: 'bg-success',
 		failed: 'bg-destructive'
-	} satisfies Record<ImageBuildStatus, string>;
+	} satisfies Record<ImageBuildRecord['status'], string>;
 
 	let open = $state(false);
 	const environments = $derived(readableEnvironments('images:list'));

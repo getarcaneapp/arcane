@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -7,24 +10,20 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { ShieldAlertIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { roleService } from '#lib/services/role-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Role } from '#lib/types/role.js';
+	import type { PaginatedRole, Role } from '#lib/types/api.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import {
 		BUILT_IN_ROLE_ADMIN,
-		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_DEPLOYER,
+		BUILT_IN_ROLE_EDITOR,
 		BUILT_IN_ROLE_VIEWER
-	} from '#lib/types/role.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	} from '#lib/types/ui/role.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
 	import { removeSelectedAction } from '../../remove-selected-action.js';
@@ -35,7 +34,7 @@
 		requestOptions = $bindable(),
 		onRetry
 	}: {
-		roles: Paginated<Role>;
+		roles: PaginatedRole;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;

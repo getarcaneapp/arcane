@@ -1,15 +1,15 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as CodeBlock from '@getarcaneapp/ui/code-block';
+	import type { CodeBlockLineVariant } from '@getarcaneapp/ui/code-block';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { slide } from 'svelte/transition';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
-	import type { CodeBlockLineVariant } from '#lib/components/ui/code-block/index.js';
-	import ResponsiveDialog from '#lib/components/ui/responsive-dialog/responsive-dialog.svelte';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitOpsBackupHistoryQuery, gitOpsBackupRevisionQuery } from '#lib/query/gitops.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/gitops.js';
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { formatDateTimeShort, firstLine } from '#lib/utils/formatting.js';
 
 	let {

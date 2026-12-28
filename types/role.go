@@ -7,7 +7,7 @@ import (
 type (
 	Role struct {
 		CreatedAt         time.Time  `json:"createdAt" readOnly:"true" doc:"Creation timestamp"`
-		Description       *string    `json:"description,omitempty" maxLength:"500" doc:"Optional human description" unorm:"nfc" trim:"true"`
+		Description       *string    `json:"description,omitempty" nullable:"true" maxLength:"500" doc:"Optional human description" unorm:"nfc" trim:"true"`
 		UpdatedAt         *time.Time `json:"updatedAt,omitempty" readOnly:"true" doc:"Last update timestamp"`
 		ID                string     `json:"id" readOnly:"true" doc:"Unique identifier of the role" example:"role_admin"`
 		Name              string     `json:"name" required:"false" minLength:"1" maxLength:"100" doc:"Display name of the role" example:"Admin" unorm:"nfc" trim:"true"`
@@ -40,7 +40,7 @@ type (
 
 	OidcRoleMapping struct {
 		CreatedAt     time.Time  `json:"createdAt" readOnly:"true"`
-		EnvironmentID *string    `json:"environmentId,omitempty" doc:"Environment ID to scope the assignment to; omit for a global assignment"`
+		EnvironmentID *string    `json:"environmentId,omitempty" nullable:"true" doc:"Environment ID to scope the assignment to; omit for a global assignment"`
 		UpdatedAt     *time.Time `json:"updatedAt,omitempty" readOnly:"true"`
 		ID            string     `json:"id" readOnly:"true" doc:"Unique identifier of the mapping"`
 		ClaimValue    string     `json:"claimValue" required:"false" doc:"OIDC claim value that triggers this mapping" example:"docker-admins"`

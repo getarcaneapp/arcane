@@ -1,6 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { ImageUpdateInfo } from '#lib/types/image.js';
-import type { ImageUpdateResponse } from '#lib/types/imageupdate.js';
+import type { ImageUpdateInfo, ImageUpdateResponse } from '#lib/types/api.js';
 import { formatDateTimeShort } from '#lib/utils/formatting.js';
 
 const SOURCE_BUILD_LABEL = 'com.getarcaneapp.arcane.build.id';

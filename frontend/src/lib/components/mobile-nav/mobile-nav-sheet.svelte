@@ -1,20 +1,17 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import * as Drawer from '@getarcaneapp/ui/drawer';
+	import { cn } from '@getarcaneapp/ui/utils';
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
 	import UpdateAllDialog from '#lib/components/dialogs/update-all-dialog.svelte';
 	import EnvironmentFilter from '#lib/components/environment-filter.svelte';
 	import UpdateAvailableBanner from '#lib/components/sidebar/update-available-banner.svelte';
-	import * as Drawer from '#lib/components/ui/drawer/index.js';
 	import type { NavigationItem } from '#lib/config/navigation-config.js';
 	import { useUpgradeCheck } from '#lib/hooks/use-upgrade-check.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { PodmanStatus } from '#lib/types/podman.js';
-	import type { PermissionsManifest } from '#lib/types/role.js';
-	import type { User } from '#lib/types/user.js';
-	import type { VersionInfo } from '#lib/types/version.js';
-	import { cn } from '#lib/utils.js';
+	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '#lib/types/api.js';
 	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
 
 	import MobileUserCard from './mobile-user-card.svelte';

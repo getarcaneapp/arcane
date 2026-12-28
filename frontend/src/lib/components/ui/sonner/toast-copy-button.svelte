@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 
 	let text = $state('');
 </script>

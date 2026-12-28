@@ -10,9 +10,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/config"
+	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
 )
@@ -40,7 +42,9 @@ type (
 
 		unauthClient *client.Client
 		selectedEnv  string
+		agents       []types.Environment
 		environments []types.Environment
+		waiting      []string
 		Options
 		environmentsOnce sync.Once
 
@@ -103,6 +107,9 @@ func (a *AppContext) IsJSON() bool {
 
 func (a *AppContext) Client() (*client.Client, error) {
 	a.clientOnce.Do(func() {
+		if a.clientErr = config.RequireFile(); a.clientErr != nil {
+			return
+		}
 		a.client, a.clientErr = client.New(a.Config())
 		if a.clientErr != nil {
 			return
@@ -140,7 +147,63 @@ func (a *AppContext) SelectEnvironment(id string) {
 	}
 }
 
+func (a *AppContext) LimitEnvironments(ids []string) {
+	a.environments = slices.DeleteFunc(slices.Clone(a.environments), func(env types.Environment) bool { return !slices.Contains(ids, env.ID) })
+}
+
+func (a *AppContext) FindAgent(ctx context.Context, identifier string) (types.Environment, error) {
+	agents, err := a.Agents(ctx)
+	if err != nil {
+		return types.Environment{}, err
+	}
+	if i := slices.IndexFunc(agents, func(agent types.Environment) bool { return agent.ID == identifier }); i >= 0 {
+		return agents[i], nil
+	}
+	named := slices.DeleteFunc(slices.Clone(agents), func(agent types.Environment) bool { return agent.Name != identifier })
+	switch len(named) {
+	case 0:
+		return types.Environment{}, fmt.Errorf("agent %q not found; run `arcane-cli agents list`", identifier)
+	case 1:
+		return named[0], nil
+	}
+	matches := make([]string, len(named))
+	for i, agent := range named {
+		matches[i] = fmt.Sprintf("\n%s (%s)", agent.Name, agent.ID)
+	}
+	return types.Environment{}, fmt.Errorf("%d agents are named %q; use the ID of one of them:%s", len(named), identifier, strings.Join(matches, ""))
+}
+
+func (a *AppContext) AgentID(ctx context.Context, identifier string) (string, error) {
+	if _, err := uuid.Parse(identifier); err == nil || identifier == types.LocalDockerEnvironmentID {
+		return identifier, nil
+	}
+	agent, err := a.FindAgent(ctx, identifier)
+	return agent.ID, err
+}
+
+func (a *AppContext) ResolveOverride(ctx context.Context) error {
+	if a.EnvOverride == "" {
+		return nil
+	}
+	id, err := a.AgentID(ctx, a.EnvOverride)
+	if err != nil {
+		return err
+	}
+	a.EnvOverride = id
+	a.SelectEnvironment(a.selectedEnv)
+	return nil
+}
+
 func (a *AppContext) Environments(ctx context.Context) ([]types.Environment, error) {
+	_, err := a.Agents(ctx)
+	if len(a.waiting) > 0 && a.AllEnvironments() {
+		output.Warning("Skipped agents that have not connected yet: %s", strings.Join(a.waiting, ", "))
+		a.waiting = nil
+	}
+	return a.environments, err
+}
+
+func (a *AppContext) Agents(ctx context.Context) ([]types.Environment, error) {
 	a.environmentsOnce.Do(func() {
 		c, err := a.Client()
 		if err != nil {
@@ -149,17 +212,26 @@ func (a *AppContext) Environments(ctx context.Context) ([]types.Environment, err
 		}
 		response, err := c.GetJSON[[]types.Environment](ctx, clitypes.Environments()+"?limit=-1")
 		if statusErr, ok := errors.AsType[*client.StatusError](err); ok && statusErr.StatusCode == http.StatusForbidden {
-			a.environmentsErr = errors.New("these credentials cannot list agents; pass --agent <id> to choose one")
+			a.environmentsErr = errors.New("these credentials cannot list agents; pass --agent <id> to choose one by its ID")
 			return
 		}
 		if err != nil {
 			a.environmentsErr = fmt.Errorf("failed to discover agents: %w", err)
 			return
 		}
-		a.environments = slices.DeleteFunc(response.Data, func(env types.Environment) bool { return !env.Enabled })
-		slices.SortFunc(a.environments, func(left, right types.Environment) int {
+		a.agents = response.Data
+		slices.SortFunc(a.agents, func(left, right types.Environment) int {
 			return cmp.Or(cmp.Compare(strings.ToLower(cmp.Or(left.Name, left.ID)), strings.ToLower(cmp.Or(right.Name, right.ID))), cmp.Compare(left.ID, right.ID))
 		})
+		for _, agent := range a.agents {
+			switch {
+			case !agent.Enabled:
+			case agent.Status == "pending":
+				a.waiting = append(a.waiting, cmp.Or(agent.Name, agent.ID))
+			default:
+				a.environments = append(a.environments, agent)
+			}
+		}
 	})
-	return a.environments, a.environmentsErr
+	return a.agents, a.environmentsErr
 }

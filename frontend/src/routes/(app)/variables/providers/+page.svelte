@@ -12,8 +12,8 @@
 	import { providerListQuery } from '#lib/query/providers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type { Provider, ProviderInput, ProviderUpdate } from '#lib/types/provider.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { Provider, ProviderInput } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -23,7 +23,7 @@
 
 	type ProviderFormPayload =
 		| { mode: 'create'; provider: ProviderInput }
-		| { mode: 'edit'; id: string; provider: ProviderUpdate };
+		| { mode: 'edit'; id: string; provider: ProviderInput };
 
 	let { data } = $props();
 

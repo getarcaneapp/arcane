@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import CheckedAtCell from '#lib/components/arcane-table/cells/checked-at-cell.svelte';
@@ -19,19 +21,14 @@
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { refetchEnvironmentSettings } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Activity } from '#lib/types/activity.js';
-	import type { PaginatedWithCounts } from '#lib/types/base.js';
-	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
-	import type { ImageUpdateInfo } from '#lib/types/image.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { cn } from '#lib/utils.js';
+	import type { Activity, ContainerPaginatedResponse, ContainerSummary, ImageUpdateInfo } from '#lib/types/api.js';
+	import type { PaginatedWithCounts, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';

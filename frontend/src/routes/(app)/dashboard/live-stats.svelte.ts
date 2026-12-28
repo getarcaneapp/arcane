@@ -1,7 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 
-import type { Environment } from '#lib/types/environment.js';
-import type { SystemStats } from '#lib/types/system.js';
+import type { Environment, SystemStats } from '#lib/types/api.js';
 import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { instantEpochMilliseconds } from '#lib/utils/formatting.js';

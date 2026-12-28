@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -20,8 +22,6 @@
 	} from '#lib/components/events/events-labels.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { TrashIcon, NotificationsIcon, TagIcon, EnvironmentsIcon, UserIcon, EventsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -29,10 +29,9 @@
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Event } from '#lib/types/event.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { Event, PaginatedEvent } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { canReachAccessSurface } from '#lib/utils/access-policy.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -49,7 +48,7 @@
 		selectedIds = $bindable(),
 		requestOptions = $bindable()
 	}: {
-		events: Paginated<Event>;
+		events: PaginatedEvent;
 		loading: boolean;
 		/** Set when the current page could not be loaded at all. */
 		error: Error | null;

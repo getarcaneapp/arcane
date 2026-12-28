@@ -1,11 +1,12 @@
 <script lang="ts" generics="TData extends Record<string, any>">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import * as ButtonGroup from '@getarcaneapp/ui/button-group';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import {
 		ResetIcon,
 		SearchIcon,
@@ -16,7 +17,6 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import { cn } from '#lib/utils.js';
 	import { ENVIRONMENT_FILTER } from '#lib/utils/environments.js';
 	import { debounced } from '#lib/utils/ws.js';
 
@@ -224,9 +224,9 @@
 	</ArcaneTooltip.Root>
 {/snippet}
 
-<div class={cn('flex flex-wrap items-center gap-2 px-4 py-3 md:flex-nowrap', className)}>
-	<div class="order-1 flex min-w-0 flex-1 items-center gap-2 md:flex-wrap">
-		<InputGroup.Root class="min-w-0 flex-1 md:w-64 md:flex-none">
+<div class={cn('flex flex-wrap items-center gap-2 px-4 py-3', className)}>
+	<div class="order-1 flex flex-1 items-center gap-2 md:flex-auto md:flex-wrap">
+		<InputGroup.Root class="min-w-40 flex-1 md:w-64 md:flex-none">
 			<InputGroup.Addon>
 				<SearchIcon aria-hidden="true" />
 			</InputGroup.Addon>
@@ -242,7 +242,7 @@
 		</InputGroup.Root>
 
 		{#if hasFilterColumns}
-			<div class="hidden items-center gap-1.5 md:flex">
+			<div class="hidden md:contents">
 				{@render filterList()}
 			</div>
 
@@ -290,11 +290,11 @@
 		{/if}
 	</div>
 
-	<div class="contents md:order-2 md:ml-auto md:flex md:shrink-0 md:items-center md:gap-2">
+	<div class="contents md:order-2 md:ml-auto md:flex md:flex-wrap md:items-center md:justify-end md:gap-2">
 		<ArcaneTableBulkActions {selectedIds} {selectionDisabled} {bulkActions} />
 
 		{#if customToolbarActions}
-			<div class="order-4 flex w-full items-center justify-end md:order-none md:w-auto md:shrink-0">
+			<div class="order-4 flex w-full items-center justify-end md:order-none md:w-auto">
 				{@render customToolbarActions()}
 			</div>
 		{/if}
@@ -306,7 +306,7 @@
 		{/if}
 
 		{#if pagination}
-			<div class="order-5 flex w-full items-center justify-end md:order-none md:w-auto md:shrink-0">
+			<div class="order-5 flex grow items-center justify-end md:order-none md:grow-0">
 				{@render pagination()}
 			</div>
 		{/if}

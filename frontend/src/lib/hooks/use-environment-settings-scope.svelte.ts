@@ -8,7 +8,7 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { settingsService } from '#lib/services/settings-service.js';
 import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
-import type { SettingKey, Settings } from '#lib/types/settings.js';
+import type { Settings } from '#lib/types/api.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
@@ -62,7 +62,7 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 
 	function environmentScoped(settings: ResolvedSettings, changes: Partial<Settings>): Partial<Settings> {
 		return Object.fromEntries(
-			Object.entries(changes).filter(([key]) => settings.meta[key as SettingKey]?.scope === 'environment')
+			Object.entries(changes).filter(([key]) => settings.meta[key as keyof Settings]?.scope === 'environment')
 		) as Partial<Settings>;
 	}
 
@@ -123,7 +123,7 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		get values() {
 			return first?.values;
 		},
-		lock: (key: SettingKey) => entries.find(({ settings }) => settings.meta[key]?.locked)?.settings.meta[key],
+		lock: (key: keyof Settings) => entries.find(({ settings }) => settings.meta[key]?.locked)?.settings.meta[key],
 		save
 	};
 }

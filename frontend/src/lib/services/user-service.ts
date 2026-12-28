@@ -1,15 +1,13 @@
-import type { Paginated } from '#lib/types/base.js';
+import type { PaginatedUser, User, UserBody } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { ProfileUpdate, UserCreate, UserUpdate } from '#lib/types/ui/user.js';
-import type { User } from '#lib/types/user.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
 
 class UserAPIService extends BaseAPIService {
-	async getUsers(options?: SearchPaginationSortRequest): Promise<Paginated<User>> {
+	async getUsers(options?: SearchPaginationSortRequest): Promise<PaginatedUser> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<User>>('/users', { params });
+		const res = await this.api.get<PaginatedUser>('/users', { params });
 		return res.data;
 	}
 
@@ -21,11 +19,11 @@ class UserAPIService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/auth/me`)) as Promise<User>;
 	}
 
-	async create(user: UserCreate): Promise<User> {
+	async create(user: UserBody): Promise<User> {
 		return this.handleResponse(this.api.post('/users', user)) as Promise<User>;
 	}
 
-	async update(id: string, user: UserUpdate): Promise<User> {
+	async update(id: string, user: UserBody): Promise<User> {
 		return this.handleResponse(this.api.patch(`/users/${id}`, user)) as Promise<User>;
 	}
 
@@ -45,7 +43,7 @@ class UserAPIService extends BaseAPIService {
 		return this.handleResponse(this.api.delete('/auth/sessions')) as Promise<void>;
 	}
 
-	async updateMyProfile(data: ProfileUpdate): Promise<User> {
+	async updateMyProfile(data: UserBody): Promise<User> {
 		return this.handleResponse(this.api.patch('/auth/me/profile', data)) as Promise<User>;
 	}
 

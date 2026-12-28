@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
@@ -6,13 +9,9 @@
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
-	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	import type { GitRepository, GitRepositoryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -23,7 +22,7 @@
 		clearSshKey?: boolean;
 		clearSigningKey?: boolean;
 		repositoryToEdit: GitRepository | null;
-		onSubmit: (detail: { repository: GitRepositoryCreate | GitRepositoryUpdate; isEditMode: boolean }) => void;
+		onSubmit: (detail: { repository: GitRepositoryBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 
@@ -37,9 +36,49 @@
 		isLoading
 	}: GitRepositoryFormProps = $props();
 
-	type GitProvider = '' | 'github' | 'gitlab' | 'gitea' | 'bitbucket';
+	let isEditMode = $derived(!!repositoryToEdit);
 
-	const providerLabels: Record<GitProvider, string> = {
+	// Text before a key makes it unreadable, but its final newline belongs to it.
+	const keyText = z.string().overwrite((key) => key.trimStart());
+
+	const formSchema = z
+		.object({
+			name: z.string().trim().min(1, m.common_name_required()),
+			url: z.string().trim().min(1, m.common_url_required()),
+			provider: z.enum(['', 'github', 'gitlab', 'gitea', 'bitbucket']),
+			authType: z.enum(['none', 'http', 'ssh']),
+			username: z.string().trim(),
+			token: z.string().trim(),
+			sshKey: keyText,
+			sshHostKeyVerification: z.enum(['strict', 'accept_new', 'skip']),
+			commitAuthorName: z.string().trim(),
+			commitAuthorEmail: z
+				.string()
+				.trim()
+				.pipe(z.union([z.literal(''), z.email(m.common_invalid_email())])),
+			signingKey: keyText,
+			signingKeyPassphrase: z.string(),
+			description: z.string().trim(),
+			enabled: z.boolean()
+		})
+		.superRefine((data, ctx) => {
+			// A token stays optional because public repositories need none.
+			if (tokenNeedsAttention) {
+				ctx.addIssue({ code: 'custom', path: ['token'], message: m.git_repository_token_url_change() });
+			}
+			if (sshKeyNeedsAttention) {
+				ctx.addIssue({ code: 'custom', path: ['sshKey'], message: m.git_repository_ssh_key_url_change() });
+			} else if (data.authType === 'ssh' && !credentialId && !data.sshKey && (!hasSshKey || clearSshKey)) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['sshKey'],
+					message: m.common_field_required({ field: m.git_repository_ssh_key_label() })
+				});
+			}
+		});
+	type RepositoryForm = z.infer<typeof formSchema>;
+
+	const providerLabels: Record<RepositoryForm['provider'], string> = {
 		'': m.detect_from_url(),
 		github: m.common_github(),
 		gitlab: m.gitlab(),
@@ -47,37 +86,16 @@
 		bitbucket: m.bitbucket()
 	};
 
-	let isEditMode = $derived(!!repositoryToEdit);
-
-	const formSchema = z.object({
-		name: z.string().min(1, m.common_name_required()),
-		url: z.string().min(1, m.common_url_required()),
-		provider: z.enum(['', 'github', 'gitlab', 'gitea', 'bitbucket']).default(''),
-		authType: z.enum(['none', 'http', 'ssh']),
-		username: z.string().optional(),
-		token: z.string().optional(),
-		sshKey: z.string().optional(),
-		sshHostKeyVerification: z.enum(['strict', 'accept_new', 'skip']).default('accept_new'),
-		commitAuthorName: z.string().optional(),
-		commitAuthorEmail: z.union([z.literal(''), z.email(m.common_invalid_email())]).optional(),
-		signingKey: z.string().optional(),
-		signingKeyPassphrase: z.string().optional(),
-		description: z.string().optional(),
-		enabled: z.boolean().default(true)
-	});
-
-	const formData = untrack(() => ({
+	const formData = untrack<RepositoryForm>(() => ({
 		name: repositoryToEdit?.name ?? '',
 		url: repositoryToEdit?.url ?? '',
-		provider: (repositoryToEdit?.provider ?? '') as GitProvider,
-		authType: (repositoryToEdit?.authType ?? 'http') as 'none' | 'http' | 'ssh',
+		provider: (repositoryToEdit?.provider ?? '') as RepositoryForm['provider'],
+		authType: (repositoryToEdit?.authType ?? 'http') as RepositoryForm['authType'],
 		username: repositoryToEdit?.username || '',
 		token: '',
 		sshKey: '',
-		sshHostKeyVerification: (repositoryToEdit?.sshHostKeyVerification || 'accept_new') as
-			| 'strict'
-			| 'accept_new'
-			| 'skip',
+		sshHostKeyVerification: (repositoryToEdit?.sshHostKeyVerification ||
+			'accept_new') as RepositoryForm['sshHostKeyVerification'],
 		commitAuthorName: repositoryToEdit?.commitAuthorName || '',
 		commitAuthorEmail: repositoryToEdit?.commitAuthorEmail || '',
 		signingKey: '',
@@ -86,7 +104,7 @@
 		enabled: repositoryToEdit?.enabled ?? true
 	}));
 
-	const form = createForm<typeof formSchema>(formSchema, formData);
+	const form = createForm(formSchema, formData);
 	let inputs = $derived(form.inputs);
 
 	const credentials = createQuery(() => ({ ...gitCredentialsQuery, enabled: open }));
@@ -96,8 +114,8 @@
 	let hasSshKey = $derived(!credentialId && !!repositoryToEdit?.hasSshKey);
 	let hasSigningKey = $derived(!!repositoryToEdit?.hasSigningKey);
 	let urlChanged = $derived(isEditMode && inputs.url.value.trim() !== repositoryToEdit?.url);
-	let tokenNeedsAttention = $derived(urlChanged && hasToken && !clearToken && !inputs.token?.value?.trim());
-	let sshKeyNeedsAttention = $derived(urlChanged && hasSshKey && !clearSshKey && !inputs.sshKey?.value?.trim());
+	let tokenNeedsAttention = $derived(urlChanged && hasToken && !clearToken && !inputs.token.value.trim());
+	let sshKeyNeedsAttention = $derived(urlChanged && hasSshKey && !clearSshKey && !inputs.sshKey.value.trim());
 
 	const authLabels = { none: m.none(), http: m.git_repository_auth_http(), ssh: m.git_repository_auth_ssh() };
 	const hostKeyLabels = {
@@ -107,11 +125,11 @@
 	};
 
 	function clearCredentialErrors() {
-		if (inputs.token) inputs.token.error = null;
-		if (inputs.sshKey) inputs.sshKey.error = null;
+		inputs.token.error = null;
+		inputs.sshKey.error = null;
 	}
 
-	function repositoryFields(values: z.infer<typeof formSchema>, id = ''): GitRepositoryCreate {
+	function repositoryFields(values: RepositoryForm, id = ''): GitRepositoryBody {
 		const authType = values.authType;
 		return {
 			name: values.name,
@@ -121,8 +139,8 @@
 			credentialId: id,
 			username: !id && authType === 'http' ? values.username : undefined,
 			sshHostKeyVerification: authType === 'ssh' ? values.sshHostKeyVerification : undefined,
-			commitAuthorName: values.commitAuthorName?.trim() ?? '',
-			commitAuthorEmail: values.commitAuthorEmail?.trim() ?? '',
+			commitAuthorName: values.commitAuthorName,
+			commitAuthorEmail: values.commitAuthorEmail,
 			description: values.description,
 			enabled: values.enabled
 		};
@@ -130,14 +148,12 @@
 
 	function handleSubmit() {
 		const data = form.validate();
-		if (tokenNeedsAttention && inputs.token) inputs.token.error = m.git_repository_token_url_change();
-		if (sshKeyNeedsAttention && inputs.sshKey) inputs.sshKey.error = m.git_repository_ssh_key_url_change();
-		if (!data || tokenNeedsAttention || sshKeyNeedsAttention) return;
+		if (!data) return;
 
 		if (credentialId && !saved) return;
 		const fields = repositoryFields(data, credentialId);
 		const payload = isEditMode
-			? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId), fields)
+			? changedFields(repositoryFields(formData, repositoryToEdit?.credentialId ?? undefined), fields)
 			: fields;
 		if (payload.credentialId === '') payload.authType = fields.authType;
 		if (hasToken && clearToken) payload.token = '';

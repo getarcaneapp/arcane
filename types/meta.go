@@ -46,8 +46,8 @@ type (
 var jobMetadataRegistry = map[string]JobMetadata{
 	"environment-health": {
 		ID:             "environment-health",
-		Name:           "Environment Health",
-		Description:    "Checks the health and connectivity of all enabled environments",
+		Name:           "Agent Health",
+		Description:    "Checks the health and connectivity of all enabled agents",
 		Category:       "monitoring",
 		SettingsKey:    "environmentHealthInterval",
 		ManagerOnly:    true,
@@ -118,7 +118,7 @@ var jobMetadataRegistry = map[string]JobMetadata{
 	"provider-refresh": {
 		ID:             "provider-refresh",
 		Name:           "Secret Provider Refresh",
-		Description:    "Refetches values from enabled secret providers and syncs them to environments",
+		Description:    "Refetches values from enabled secret providers and syncs them to agents",
 		Category:       "sync",
 		SettingsKey:    "providerRefreshInterval",
 		EnabledKey:     "providerRefreshEnabled",
@@ -224,7 +224,7 @@ var jobMetadataRegistry = map[string]JobMetadata{
 	"vulnerability-risk": {
 		ID:             "vulnerability-risk",
 		Name:           "Vulnerability Risk",
-		Description:    "Refreshes CISA KEV and FIRST EPSS threat intelligence and records the daily environment risk snapshot",
+		Description:    "Refreshes CISA KEV and FIRST EPSS threat intelligence and records the daily agent risk snapshot",
 		Category:       "security",
 		SettingsKey:    "",
 		ManagerOnly:    false,

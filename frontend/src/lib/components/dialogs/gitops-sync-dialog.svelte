@@ -1,14 +1,13 @@
 <script lang="ts">
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { mergedSettingsQuery } from '#lib/query/settings.js';
-	import type { GitOpsSync, GitOpsSyncMode } from '#lib/types/gitops.js';
-	import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
+	import type { GitOpsSync, GitOpsSyncBody } from '#lib/types/api.js';
 
 	import GitOpsSyncForm from './gitops-sync-form.svelte';
 
@@ -17,9 +16,9 @@
 		syncToEdit: GitOpsSync | null;
 		environmentId: string;
 		targetType?: string;
-		mode?: GitOpsSyncMode;
+		mode?: NonNullable<GitOpsSync['mode']>;
 		projectId?: string;
-		onSubmit: (detail: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) => void;
+		onSubmit: (detail: { sync: GitOpsSyncBody; isEditMode: boolean }) => void;
 		isLoading: boolean;
 	};
 
@@ -35,7 +34,7 @@
 	}: GitOpsSyncDialogProps = $props();
 
 	const isEditMode = $derived(!!syncToEdit);
-	let selectedMode = $state<GitOpsSyncMode>(untrack(() => syncToEdit?.mode ?? mode ?? 'deploy'));
+	let selectedMode = $state<NonNullable<GitOpsSync['mode']>>(untrack(() => syncToEdit?.mode ?? mode ?? 'deploy'));
 	const isBackupMode = $derived(selectedMode === 'backup');
 	const submitLabel = $derived.by(() => {
 		if (isEditMode) return isBackupMode ? m.common_save() : m.common_save_changes();

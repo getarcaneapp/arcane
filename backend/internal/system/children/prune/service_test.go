@@ -21,14 +21,18 @@ import (
 
 	mobyClient "github.com/moby/moby/client"
 
+	"kit.getarcane.app/docker/compat"
+
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/types/v3"
 )
 
@@ -373,5 +377,93 @@ func newVolumeFallbackService(t *testing.T) (*Service, func() []string) {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(deleted)
+	}
+}
+
+func TestPruneBuildCacheFallsBackToPodman(t *testing.T) {
+	tests := []struct {
+		wantQuery url.Values
+		name      string
+		engine    string
+		version   string
+		wantErr   string
+		options   types.PruneBuildCacheOptions
+	}{
+		{
+			name:      "unused keeps cache mounts",
+			engine:    "podman",
+			version:   "5.2.5",
+			options:   types.PruneBuildCacheOptions{Mode: types.PruneBuildCacheModeUnused},
+			wantQuery: url.Values{"buildcache": {"false"}},
+		},
+		{
+			name:    "older than filters by age and keeps cache mounts",
+			engine:  "podman",
+			version: "5.7.0",
+			options: types.PruneBuildCacheOptions{Mode: types.PruneBuildCacheModeOlderThan, Until: "24h"},
+			wantQuery: url.Values{
+				"buildcache": {"false"},
+				"filters":    {`{"until":["24h"]}`},
+			},
+		},
+		{
+			name:      "all removes cache mounts",
+			engine:    "podman",
+			version:   "5.7.0",
+			options:   types.PruneBuildCacheOptions{Mode: types.PruneBuildCacheModeAll},
+			wantQuery: url.Values{"buildcache": {"true"}},
+		},
+		{
+			name:    "all is rejected before podman 5.3",
+			engine:  "podman",
+			version: "5.2.5",
+			options: types.PruneBuildCacheOptions{Mode: types.PruneBuildCacheModeAll},
+			wantErr: "requires Podman 5.3 or later",
+		},
+		{
+			name:    "docker keeps the original error",
+			engine:  "docker",
+			options: types.PruneBuildCacheOptions{Mode: types.PruneBuildCacheModeUnused},
+			wantErr: "404 page not found",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var query url.Values
+			libpod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch strings.TrimPrefix(r.URL.Path, "/v4.0.0/libpod") {
+				case "/version":
+					_, _ = fmt.Fprintf(w, `{"Version":%q}`, tt.version)
+				case "/images/prune":
+					query = r.URL.Query()
+					_, _ = fmt.Fprint(w, `[]`)
+				default:
+					_, _ = fmt.Fprint(w, `{}`)
+				}
+			}))
+			t.Cleanup(libpod.Close)
+
+			docker := newPruneTestService(t, http.NotFoundHandler())
+			service := NewService(ServiceParams{
+				DockerService: docker.dockerService,
+				PodmanService: podmanInternal.NewService(podmanInternal.Config{
+					ProbeTimeout: func() time.Duration { return time.Minute },
+					NewSystemd:   func(bool) podman.Systemd { return nil },
+					Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
+						return compat.EngineCompatibilityInfo{Name: tt.engine}, nil
+					},
+					Host: func() (string, error) { return libpod.URL, nil },
+				}),
+			})
+
+			_, err := service.pruneBuildCache(t.Context(), tt.options)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantQuery, query)
+		})
 	}
 }

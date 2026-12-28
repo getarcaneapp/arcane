@@ -1,16 +1,16 @@
 <script lang="ts">
+	import { Label } from '@getarcaneapp/ui/label';
 	import { createQuery, keepPreviousData, skipToken, useQueryClient } from '@tanstack/svelte-query';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { projectListQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { DashboardResourceKind } from '#lib/types/user.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { DashboardWidgetConfig, EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 
@@ -18,7 +18,7 @@
 	import { RESOURCE_KINDS } from './resource-kinds';
 	import type { WidgetFormState } from './widget-sheet.svelte';
 
-	type TargetKind = Extract<DashboardResourceKind, 'containers' | 'projects'>;
+	type TargetKind = Extract<NonNullable<DashboardWidgetConfig['resourceKind']>, 'containers' | 'projects'>;
 	type ResourceItem = { value: string; label: string };
 
 	const PICKER_LIMIT = 50;

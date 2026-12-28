@@ -69,7 +69,7 @@ const (
 	apiEnvironmentsPrefix  = "/api/agents/"
 	environmentsPathMarker = "/agents/"
 
-	proxyForbiddenMessage = "You don't have permission to perform this action on this environment"
+	proxyForbiddenMessage = "You don't have permission to perform this action on this agent"
 )
 
 var managementEndpointSet = map[string]struct{}{
@@ -124,7 +124,7 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	// SECURITY: Validate authentication BEFORE proxying to remote environments.
 	perms, user, boundEnvID, authenticated := m.authValidator(ctx, c)
 	if !authenticated {
-		return writeProxyError(c, http.StatusUnauthorized, "Authentication required to access remote environments")
+		return writeProxyError(c, http.StatusUnauthorized, "Authentication required to access remote agents")
 	}
 	// Environment keys are bound to one target even on public routes.
 	if boundEnvID != nil && *boundEnvID != envID {
@@ -146,10 +146,10 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 
 	accessToken, enabled, err := m.resolver(ctx, envID)
 	if err != nil {
-		return writeProxyError(c, http.StatusNotFound, "Environment not found")
+		return writeProxyError(c, http.StatusNotFound, "Agent not found")
 	}
 	if !enabled {
-		return writeProxyError(c, http.StatusBadRequest, "Environment is disabled")
+		return writeProxyError(c, http.StatusBadRequest, "Agent is disabled")
 	}
 
 	allowed, status, message := m.proxyPermitted(c, perms, envID, suffix)
@@ -211,7 +211,7 @@ func (m *EnvironmentMiddleware) forward(c *echo.Context, tunnel *agent.AgentTunn
 	capabilities := tunnel.MetadataSnapshot().Capabilities
 	if !kit.FromPtr(route.perms).Sudo && !slices.Contains(capabilities, agent.TunnelCapabilityForwardedPermissions) {
 		slog.WarnContext(ctx, "Refusing to proxy to agent without forwarded permissions support", "environmentId", route.envID)
-		return false, writeProxyError(c, http.StatusBadGateway, "Agent must be upgraded to use this environment")
+		return false, writeProxyError(c, http.StatusBadGateway, "This agent must be upgraded before you can use it")
 	}
 
 	req.Header.Del(HeaderForwardedPermissions)
@@ -230,9 +230,13 @@ func (m *EnvironmentMiddleware) forward(c *echo.Context, tunnel *agent.AgentTunn
 	slog.DebugContext(ctx, "Routing request through agent tunnel", "environmentId", route.envID, "path", strings.ReplaceAll(strings.ReplaceAll(req.URL.Path, "\n", ""), "\r", ""))
 	target := agent.MuxAgentBaseURL + path.Join(apiEnvironmentsPrefix, m.localID) + route.suffix + kit.Ternary(req.URL.RawQuery != "", "?"+req.URL.RawQuery, "")
 	if httpx.IsWebSocketUpgradeRequest(req) {
+		if isExec, _ := path.Match("/ws/containers/*/exec", route.suffix); isExec && !slices.Contains(capabilities, agent.TunnelCapabilityContainerExec) {
+			slog.WarnContext(ctx, "Refusing to run a container command on an agent that does not support it", "environmentId", route.envID)
+			return false, writeProxyError(c, http.StatusBadGateway, "This agent is too old to run commands in containers. Update the agent.")
+		}
 		if perm := m.matcher.Lookup(req.Method, route.suffix, req.URL.Query()).OrElse(""); !route.perms.Allows(perm, route.envID) && !slices.Contains(capabilities, agent.TunnelCapabilityScopedWebSockets) {
 			slog.WarnContext(ctx, "Refusing to proxy a resource-scoped websocket to an agent that cannot enforce it", "environmentId", route.envID)
-			return false, writeProxyError(c, http.StatusBadGateway, "Agent must be upgraded to use this environment")
+			return false, writeProxyError(c, http.StatusBadGateway, "This agent must be upgraded before you can use it")
 		}
 		wsHeaders := http.Header{HeaderForwardedPermissions: req.Header.Values(HeaderForwardedPermissions)}
 		agent.SetAgentToken(wsHeaders, kit.FromPtr(route.accessToken))
@@ -298,7 +302,7 @@ func (m *EnvironmentMiddleware) forward(c *echo.Context, tunnel *agent.AgentTunn
 	// An upstream 401 means the agent rejected the manager's credentials; a 502 keeps browsers from dropping the session.
 	if resp.StatusCode == http.StatusUnauthorized {
 		slog.WarnContext(ctx, "Remote environment rejected the manager's credentials", "target", resp.Request.URL.Host)
-		return false, writeProxyError(c, http.StatusBadGateway, "Remote environment rejected the manager's credentials")
+		return false, writeProxyError(c, http.StatusBadGateway, "The agent rejected the manager's credentials")
 	}
 	w := c.Response()
 	agent.CopyResponseHeaders(resp.Header, w.Header())
@@ -330,17 +334,18 @@ func (m *EnvironmentMiddleware) proxyPermitted(c *echo.Context, ps *authz.Permis
 
 	// Upload-session routes derive their permission from the {kind} segment; unknown kinds fail closed.
 	if len(segments) >= 2 && segments[0] == "uploads" && segments[1] != "" {
-		if len(segments) == 2 && method == http.MethodPost ||
+		download := method == http.MethodGet && (len(segments) == 4 && segments[3] == "download" || len(segments) == 5 && segments[3] == "chunks")
+		if download || len(segments) == 2 && method == http.MethodPost ||
 			len(segments) == 3 && (method == http.MethodGet || method == http.MethodDelete) ||
 			len(segments) == 5 && method == http.MethodPut && segments[3] == "chunks" {
-			if len(segments) == 3 && method == http.MethodDelete && segments[1] == types.UploadKindProjectArchive && ps.AllowsRoute(authz.PermProjectsExport, envID) {
+			allowed := func(conditions authz.PermissionConditions) bool {
+				perms := conditions.Required("kind", segments[1])
+				return len(perms) > 0 && !slices.ContainsFunc(perms, func(perm string) bool { return !ps.AllowsRoute(perm, envID) })
+			}
+			if (download || method == http.MethodDelete) && allowed(authz.UploadDownloadConditions) {
 				return true, 0, ""
 			}
-			perms := authz.UploadKindConditions.Required("kind", segments[1])
-			denied := len(perms) == 0 || slices.ContainsFunc(perms, func(perm string) bool {
-				return !ps.AllowsRoute(perm, envID)
-			})
-			if denied {
+			if download || !allowed(authz.UploadKindConditions) {
 				slog.DebugContext(ctx, "Denying proxied upload session request: permission denied",
 					"method", method, "path", strings.ReplaceAll(strings.ReplaceAll(suffix, "\n", ""), "\r", ""), "environmentId", envID)
 				return false, http.StatusForbidden, proxyForbiddenMessage

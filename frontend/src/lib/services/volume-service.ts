@@ -1,7 +1,13 @@
-import type { MessageResponse } from '#lib/types/base.js';
+import type {
+	MessageResponse,
+	PaginatedWithCountsVolumeVolumeUsageCountsData,
+	Volume,
+	VolumeBody,
+	VolumeRename,
+	VolumeSizeInfo,
+	VolumeUsageResponse
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { VolumeCreate, VolumesPaginatedResponse } from '#lib/types/ui/volume.js';
-import type { Volume, VolumeUsageResponse, VolumeRename, VolumeSizeInfo } from '#lib/types/volume.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
@@ -11,9 +17,12 @@ class VolumeService extends BaseAPIService {
 		environmentId: string,
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
-	): Promise<VolumesPaginatedResponse> {
+	): Promise<PaginatedWithCountsVolumeVolumeUsageCountsData> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<VolumesPaginatedResponse>(`/agents/${environmentId}/volumes`, { ...config, params });
+		const res = await this.api.get<PaginatedWithCountsVolumeVolumeUsageCountsData>(`/agents/${environmentId}/volumes`, {
+			...config,
+			params
+		});
 		return res.data;
 	}
 
@@ -32,7 +41,7 @@ class VolumeService extends BaseAPIService {
 		return res.data.data;
 	}
 
-	async createVolume(options: VolumeCreate, environmentId: string): Promise<Volume> {
+	async createVolume(options: VolumeBody, environmentId: string): Promise<Volume> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/volumes`, options));
 	}
 

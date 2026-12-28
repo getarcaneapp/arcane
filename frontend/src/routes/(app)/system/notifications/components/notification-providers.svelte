@@ -1,21 +1,21 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { Tabs } from 'bits-ui';
 	import { onMount, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SettingsSidebar, { sidebarItem } from '#lib/components/settings/settings-sidebar.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { getSettingsFormContext } from '#lib/hooks/settings-form-context.js';
 	import { NotificationsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { notificationSettingsQuery } from '#lib/query/notifications.js';
 	import { notificationService } from '#lib/services/notification-service.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import { type NotificationProviderKey, NOTIFICATION_PROVIDER_KEYS } from '#lib/types/ui/notification.js';
+	import { NOTIFICATION_PROVIDER_KEYS, type NotificationProviderKey } from '#lib/types/ui/notification.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
@@ -44,9 +44,7 @@
 	let pendingTestAction: (() => Promise<void>) | null = $state(null);
 	let providerTab = $state('general');
 
-	type ProviderFormRef = { isValid: () => boolean };
-
-	const providerFormRefs = $state<Partial<Record<NotificationProviderKey, ProviderFormRef>>>({});
+	const providerFormRefs = $state<Partial<Record<NotificationProviderKey, BuiltInProviderForm>>>({});
 	let savedSettings = $state.raw<NotificationSettingsByProvider>(createNotificationSettingsByProvider());
 	let providerValues = $state<NotificationProviderFormState>(createNotificationProviderFormState());
 	let providerBaselines = $state.raw<NotificationProviderFormState>(createNotificationProviderFormState());
@@ -101,7 +99,7 @@
 	});
 
 	async function onSubmit() {
-		const invalid = changedProviders.find((provider) => providerFormRefs[provider]?.isValid() === false);
+		const invalid = changedProviders.find((provider) => !providerFormRefs[provider]?.validate());
 		if (invalid) {
 			providerTab = invalid;
 			toast.error(m.common_form_errors());
@@ -111,7 +109,10 @@
 		isLoading = true;
 		const errors: string[] = [];
 		for (const provider of changedProviders) {
-			const settings = notificationProviderFormValuesToSettings(provider, providerValues[provider]);
+			// Read again, so edits made while an earlier provider was saving are sent too.
+			const values = providerFormRefs[provider]?.validate();
+			if (!values) continue;
+			const settings = notificationProviderFormValuesToSettings(provider, values);
 			const result = await tryCatch(notificationService.updateSettings(settings));
 			if (result.error !== null) {
 				errors.push(

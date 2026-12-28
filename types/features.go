@@ -13,7 +13,7 @@ type (
 		Title   string    `json:"title"`
 		Detail  string    `json:"detail"`
 		Code    string    `json:"code"`
-		Feature FeatureID `json:"feature"`
+		Feature FeatureID `json:"feature" enum:"vulnerabilityManagement,swarm,metricsHistory,dockerDiskUsage,containerStats"`
 		Status  int       `json:"status"`
 	}
 )

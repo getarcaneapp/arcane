@@ -1,15 +1,16 @@
 <script lang="ts">
-	import * as Popover from '#lib/components/ui/popover/index.js';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { CheckIcon, FilterIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import type { ActivityStatus, ActivityType } from '#lib/types/activity.js';
-	import { cn } from '#lib/utils.js';
+	import type { Activity } from '#lib/types/api.js';
 
 	import { activityStatusLabel, activityTypeLabel } from './activity-labels';
 
-	const statuses: ActivityStatus[] = ['queued', 'running', 'success', 'failed', 'cancelled'];
-	const types: ActivityType[] = [
+	const statuses: Activity['status'][] = ['queued', 'running', 'success', 'failed', 'cancelled'];
+	const types: Activity['type'][] = [
 		'job_run',
 		'image_pull',
 		'image_build',

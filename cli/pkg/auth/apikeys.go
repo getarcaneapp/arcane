@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"time"
@@ -14,6 +15,14 @@ import (
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
 )
+
+var apiKeyResource = cmdutil.NamedResource[types.ApiKey]{
+	Singular: "API key",
+	Plural:   "API keys",
+	ListPath: clitypes.AuthMeApiKeys(),
+	ListCmd:  "arcane-cli auth api-keys list",
+	Identify: func(key types.ApiKey) (string, string) { return key.ID, key.Name },
+}
 
 func newAPIKeysCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,7 +55,7 @@ func newAPIKeysListCmd() *cobra.Command {
 				FailureMessage: "failed to list API keys",
 				Render: func(data []types.ApiKey) error {
 					if len(data) == 0 {
-						output.Info("No API keys found")
+						output.Info("You have no personal API keys. Create one with `arcane-cli auth api-keys create <name>`")
 						return nil
 					}
 
@@ -58,9 +67,9 @@ func newAPIKeysListCmd() *cobra.Command {
 							key.Name,
 							key.Kind,
 							key.KeyPrefix,
-							kit.Ternary(key.ExpiresAt != nil, kit.FromPtr(key.ExpiresAt).Format("2006-01-02 15:04"), "never"),
-							kit.Ternary(key.LastUsedAt != nil, kit.FromPtr(key.LastUsedAt).Format("2006-01-02 15:04"), "never"),
-							key.CreatedAt.Format("2006-01-02 15:04"),
+							cmp.Or(output.Time(kit.FromPtr(key.ExpiresAt)), "Never"),
+							cmp.Or(output.Time(kit.FromPtr(key.LastUsedAt)), "Never"),
+							output.Time(key.CreatedAt),
 						}
 					}
 					return output.Table(headers, rows)
@@ -95,7 +104,7 @@ func newAPIKeysCreateCmd() *cobra.Command {
 				expiresAt = &parsed
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKeyCreatedDto]{
+			return cmdutil.SessionError(cmd, cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKeyCreatedDto]{
 				Method: http.MethodPost,
 				Path:   clitypes.AuthMeApiKeys(),
 				Body: types.ApiKey{
@@ -105,18 +114,18 @@ func newAPIKeysCreateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to create API key",
 				Render: func(data types.ApiKeyCreatedDto) error {
-					output.Success("API key created")
+					output.Success("API key %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
-					output.Warning("The key secret is shown only once — store it now:")
+					output.Warning("Copy the key now. It will not be shown again.")
 					output.KeyValue("Key", data.Key)
 					return nil
 				},
-			})
+			}))
 		},
 	}
 	cmd.Flags().StringVar(&opts.description, "description", "", "Description of the API key")
-	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
+	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	return cmd
 }
 
@@ -125,7 +134,7 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 		force bool
 	}
 	cmd := &cobra.Command{
-		Use:          "delete <id>",
+		Use:          "delete <id|name>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete one of your API keys",
 		Args:         cobra.ExactArgs(1),
@@ -136,15 +145,19 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
+			key, err := apiKeyResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
+			return cmdutil.SessionError(cmd, cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
-				Path:           clitypes.AuthMeApiKey(args[0]),
+				Prompt:         fmt.Sprintf("Delete API key %s? Anything that uses it stops working.", key.Name),
+				Path:           clitypes.AuthMeApiKey(key.ID),
 				FailureMessage: "failed to delete API key",
-				SuccessMessage: "API key deleted",
-			})
+				SuccessMessage: fmt.Sprintf("API key %s deleted", key.Name),
+			}))
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

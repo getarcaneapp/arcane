@@ -1,4 +1,4 @@
-import type { SwarmTaskSummary } from '#lib/types/swarm.js';
+import type { SwarmTaskSummary } from '#lib/types/api.js';
 import { instantEpochMilliseconds } from '#lib/utils/formatting.js';
 
 const SWARM_TASK_STATE_ORDER: Record<string, number> = {

@@ -15,12 +15,12 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ url, parent }) => {
-	const [{ queryClient, podmanStatuses }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient, podmanStatuses } = await parent();
 	const scope = environmentStore.shownKey;
 
 	const unit = url.searchParams.get('unit');
 	if (unit) {
-		const envId = await resolveDetailEnvironmentId(url);
+		const envId = resolveDetailEnvironmentId(url);
 		const match = await tryCatch(
 			podmanService.getQuadlets(envId, { search: unit, pagination: { page: 1, limit: -1 } })
 		);

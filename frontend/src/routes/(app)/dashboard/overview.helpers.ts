@@ -4,19 +4,22 @@ import { activityTarget, activityTitle } from '#lib/components/activity/activity
 import { jobNameLabel } from '#lib/components/job-card/job-status.js';
 import * as m from '#lib/paraglide/messages.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { Activity, ActivityType } from '#lib/types/activity.js';
-import type { ApiKey } from '#lib/types/apikey.js';
-import type { ContainerStatusCounts } from '#lib/types/container.js';
-import type { Environment } from '#lib/types/environment.js';
-import type { Event } from '#lib/types/event.js';
-import type { ImageUsageCounts } from '#lib/types/image.js';
-import type { JobStatus } from '#lib/types/jobschedule.js';
-import type { RunStatus } from '#lib/types/scheduler.js';
-import type { Settings } from '#lib/types/settings.js';
-import type { SystemDiskUsage, SystemStats } from '#lib/types/system.js';
+import type {
+	Activity,
+	ApiKey,
+	ContainerStatusCounts,
+	Environment,
+	Event,
+	ImageUsageCounts,
+	JobStatus,
+	RiskFinding,
+	SchedulerRun,
+	Settings,
+	SystemDiskUsage,
+	SystemStats,
+	VersionInfo
+} from '#lib/types/api.js';
 import type { DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
-import type { VersionInfo } from '#lib/types/version.js';
-import type { RiskFinding } from '#lib/types/vulnerability.js';
 import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';
 import { bytes, formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
@@ -35,7 +38,14 @@ export function createBaseEnvironmentOverview(environment: Environment): Dashboa
 			unhealthyContainers: 0,
 			updatesAvailable: 0
 		},
-		imageUsageCounts: { imagesInuse: 0, imagesUnused: 0, totalImages: 0, totalImageSize: 0 },
+		imageUsageCounts: {
+			imagesInuse: 0,
+			imagesUnused: 0,
+			totalImages: 0,
+			totalImageSize: 0,
+			hardenedEndingSoon: 0,
+			hardenedEndOfLife: 0
+		},
 		updates: 0,
 		vulnerabilities: 0
 	};
@@ -240,7 +250,7 @@ const DISK_CRITICAL_PERCENT = 95;
 const REPEATED_FAILURE_THRESHOLD = 3;
 const CONTAINER_RECOVERY_QUIET_MINUTES = 10;
 const REPEATED_FAILURE_WINDOW_HOURS = 24;
-const FAILED_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(['failed', 'partial', 'needs_attention']);
+const FAILED_RUN_STATUSES: ReadonlySet<SchedulerRun['status']> = new Set(['failed', 'partial', 'needs_attention']);
 
 function environmentDetailHref(environmentId: string): string {
 	return resolve('/(app)/agents/[id]', { id: environmentId });
@@ -372,7 +382,7 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 				return succeededAt === null || Temporal.Instant.compare(succeededAt, failedAt) < 0;
 			})
 			.map(({ key, activity, ids }): AttentionItem => {
-				const environmentId = activity.sourceEnvironmentId || activity.environmentId;
+				const environmentId = activity.sourceEnvironmentId || activity.environmentId || '';
 				const title = activityTitle(activity);
 				const target = activityTarget(activity);
 				const timestamp = activity.endedAt || activity.startedAt;
@@ -633,7 +643,7 @@ export function sortAttentionItems(items: AttentionItem[], sort: AttentionSort):
 	);
 }
 
-const DEPLOY_ACTIVITY_TYPES: ReadonlySet<ActivityType> = new Set([
+const DEPLOY_ACTIVITY_TYPES: ReadonlySet<Activity['type']> = new Set([
 	'project_deploy',
 	'project_redeploy',
 	'container_redeploy'

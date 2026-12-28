@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ProjectVolume } from '#lib/types/project.js';
+	import type { ProjectVolume } from '#lib/types/api.js';
 
 	// Notes on the volumes whose data the copy leaves out, worded for an export or a backup.
 	type VolumeNotes = {

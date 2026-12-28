@@ -104,6 +104,7 @@ type (
 		Workflows          *flow.Engine
 		ImageUpdateWatcher *scheduler.ImageUpdateWatcher
 		MetricsSampler     *scheduler.MetricsSamplerWatcher
+		FilesystemWatcher  *scheduler.FilesystemWatcherJob
 		Analytics          *scheduler.AnalyticsJob
 		JobSchedule        *jobInternal.JobService
 		Volume             *volumeInternal.VolumeService
@@ -158,6 +159,9 @@ func startJobScheduler(p startJobSchedulerParams) {
 			}
 			p.GitOpsSync.RegisterAutoSyncJobsOnStartup(ctx)
 			p.GitOpsSync.SubscribeProjectFileChanges()
+			if registerBusWatcherErr := p.Scheduler.RegisterBusWatcher(p.FilesystemWatcher, false); registerBusWatcherErr != nil {
+				return registerBusWatcherErr
+			}
 			// Image polling and metrics sampling only cover this instance's own Docker host.
 			if p.Config.LocalDockerEnabled {
 				if registerBusWatcherErr := p.Scheduler.RegisterBusWatcher(p.ImageUpdateWatcher, true); registerBusWatcherErr != nil {

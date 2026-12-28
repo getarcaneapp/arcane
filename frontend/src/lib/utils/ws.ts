@@ -1,14 +1,16 @@
 import { m } from '#lib/paraglide/messages.js';
 import { currentSessionSignal } from '#lib/services/api-service.js';
-import type { ContainerResourceSampleBatch, ContainerStats } from '#lib/types/container.js';
 import type {
-	SystemStats,
 	ActorDiagnostics,
+	ContainerResourceSampleBatch,
+	DatabaseDiagnostics,
 	Diagnostics,
 	DiagnosticsCommand,
 	DiagnosticsMessage,
-	LogEntry
-} from '#lib/types/system.js';
+	StatsStreamPayload,
+	SystemStats
+} from '#lib/types/api.js';
+import type { Entry } from '#lib/types/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export interface ReconnectWSOptions<T> {
@@ -286,7 +288,7 @@ export function createStatsWebSocket(opts: {
 export function createContainerStatsWebSocket(opts: {
 	getEnvId: () => string;
 	containerId: string;
-	onMessage: (data: ContainerStats) => void;
+	onMessage: (data: StatsStreamPayload) => void;
 	onOpen?: () => void;
 	onClose?: () => void;
 	onError?: (err: Event | Error) => void;
@@ -299,9 +301,9 @@ export function createContainerStatsWebSocket(opts: {
 		return `${protocol}://${location.host}/api/agents/${envId}/ws/containers/${opts.containerId}/stats`;
 	};
 
-	return new ReconnectingWebSocket<ContainerStats>({
+	return new ReconnectingWebSocket<StatsStreamPayload>({
 		buildUrl,
-		parseMessage: (evt) => JSON.parse(evt.data as string) as ContainerStats,
+		parseMessage: (evt) => JSON.parse(evt.data as string) as StatsStreamPayload,
 		onMessage: opts.onMessage,
 		onOpen: opts.onOpen,
 		onClose: opts.onClose,
@@ -401,8 +403,18 @@ export function createActorDiagnosticsWebSocket(opts: {
 	return createDiagnosticsStreamWebSocket('/api/diagnostics/actors/stream', opts);
 }
 
+export function createDatabaseDiagnosticsWebSocket(opts: {
+	onMessage: (data: DatabaseDiagnostics) => void;
+	onOpen?: () => void;
+	onClose?: () => void;
+	onError?: (err: Event | Error) => void;
+	maxBackoff?: number;
+}) {
+	return createDiagnosticsStreamWebSocket('/api/diagnostics/database/stream', opts);
+}
+
 export function createBackendLogsWebSocket(opts: {
-	onMessage: (data: LogEntry) => void;
+	onMessage: (data: Entry) => void;
 	onOpen?: () => void;
 	onClose?: () => void;
 	onError?: (err: Event | Error) => void;

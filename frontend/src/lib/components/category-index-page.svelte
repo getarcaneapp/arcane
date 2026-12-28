@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Card } from '@getarcaneapp/ui/card';
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import type { Snippet } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { SettingLock } from '#lib/components/badges/index.js';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Card } from '#lib/components/ui/card/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { SearchIcon, ArrowRightIcon, CloseIcon } from '#lib/icons/index.js';
 
 	import type { CategoryGroup, NormalizedCategory } from './category-index-page.types';
@@ -61,7 +61,7 @@
 	<header class="space-y-4 sm:space-y-6">
 		<div class="flex items-start justify-between gap-4">
 			<div class="min-w-0">
-				<h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
+				<h1 class="text-2xl font-semibold">{title}</h1>
 				{#if subtitle}
 					<p class="mt-1 text-sm text-muted-foreground">{subtitle}</p>
 				{/if}

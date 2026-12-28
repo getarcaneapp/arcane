@@ -1,4 +1,4 @@
-import type { ApnsStatus } from '#lib/types/apns.js';
+import type { ApnsStatus } from '#lib/types/api.js';
 
 import BaseAPIService from './api-service';
 

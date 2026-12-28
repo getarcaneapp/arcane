@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import MobileFloatingFormActions from '#lib/components/form/mobile-floating-form-actions.svelte';
 	import { getNavigationTitleForPath } from '#lib/config/navigation-config.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { setSettingsFormContext } from '#lib/hooks/settings-form-context.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowRightIcon, ArrowLeftIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { SettingsFormContext, SettingsFormState } from '#lib/types/ui/settingsform.js';
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		rootUrl: ResolvedPathname;

@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -25,8 +24,15 @@ import (
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/cli/v3/pkg/backups"
 	"getarcane.dev/types/v3"
 )
+
+type workspaceChange struct {
+	done    string
+	content []byte
+	change  types.VolumeWorkspaceFileChange
+}
 
 func newWorkspaceCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -70,22 +76,22 @@ func newWorkspaceCmd() *cobra.Command {
 				entryType := "file"
 				switch {
 				case entry.IsDirectory:
-					entryType = "dir"
+					entryType = "folder"
 				case entry.IsSymlink:
-					entryType = "symlink"
+					entryType = "link to " + entry.LinkTarget
 				}
 				rows[i] = []string{
 					entry.RelativePath,
 					entryType,
 					kit.Ternary(entry.IsDirectory, "", output.Bytes(entry.Size)),
-					entry.ModTime.Format(time.RFC3339),
+					output.Time(entry.ModTime),
 				}
 			}
-			if tableErr := output.Table(headers, rows); tableErr != nil {
+			if tableErr := cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "files"}); tableErr != nil {
 				return tableErr
 			}
 			if result.Data.FileTreeTruncated {
-				output.Warning("Folder listing was truncated by the server")
+				output.Warning("The folder has more files than shown. Pass a subfolder to narrow the list.")
 			}
 			return nil
 		},
@@ -94,6 +100,11 @@ func newWorkspaceCmd() *cobra.Command {
 		newWorkspaceCatCmd(),
 		newWorkspaceDownloadCmd(),
 		newWorkspacePutCmd(),
+		newWorkspaceMkdirCmd(),
+		newWorkspaceRenameCmd(),
+		newWorkspaceMoveCmd(),
+		newWorkspaceDeleteCmd(),
+		newWorkspaceRestoreCmd(),
 	)
 	return cmd
 }
@@ -102,6 +113,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "cat <volume-name> <path>",
 		Short:        "Print a volume workspace file",
+		Example:      `  arcane-cli volumes workspace cat app-data conf/nginx.conf`,
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -126,10 +138,9 @@ func newWorkspaceCatCmd() *cobra.Command {
 				FailureMessage: "failed to get workspace file",
 				Render: func(data types.WorkspaceFileContent) error {
 					if data.Content == "" && data.ReadOnlyReason != "" {
-						return fmt.Errorf("file %s has no printable content (%s); use `arcane volumes workspace download` instead", args[1], data.ReadOnlyReason)
+						return fmt.Errorf("file %s has no printable content (%s); use `arcane-cli volumes workspace download` instead", args[1], data.ReadOnlyReason)
 					}
-					_, _ = fmt.Fprint(output.Stdout(), data.Content)
-					return nil
+					return output.PrintText(data.Content)
 				},
 			})
 		},
@@ -138,11 +149,18 @@ func newWorkspaceCatCmd() *cobra.Command {
 
 func newWorkspaceDownloadCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "download <volume-name> <path> [output-file]",
-		Short:        "Download a volume workspace file",
+		Use:   "download <volume-name> <path> [output-file]",
+		Short: "Download a volume workspace file",
+		Long:  "Download a file from a volume. Use - as the output file to write it to stdout.",
+		Example: `  arcane-cli volumes workspace download app-data conf/nginx.conf ./nginx.conf
+  arcane-cli volumes workspace download app-data conf/nginx.conf - | grep listen`,
 		Args:         cobra.RangeArgs(2, 3),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			outputFile, defaultName := strings.Join(args[2:], ""), path.Base(args[1])
+			if err := cmdutil.CheckOutputFile(cmd, outputFile, defaultName); err != nil {
+				return err
+			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -154,67 +172,17 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 				return err
 			}
 
-			// Downloading large files can take a long time
-			c.SetTimeout(30 * time.Minute)
-
-			downloadPath := cmdutil.AppendQuery(
-				clitypes.VolumeWorkspaceFileDownload(c.EnvID(), resolved.Name),
-				url.Values{"relativePath": []string{args[1]}},
-			)
-			resp, err := c.Request(cmd.Context(), http.MethodGet, downloadPath, nil)
-			if err != nil {
-				return fmt.Errorf("failed to download workspace file: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if ensureSuccessStatusErr := cmdutil.EnsureSuccessStatus(resp); ensureSuccessStatusErr != nil {
-				return fmt.Errorf("failed to download workspace file: %w", ensureSuccessStatusErr)
-			}
-
-			outputFile := ""
-			if len(args) == 3 {
-				outputFile = args[2]
-			}
-			if outputFile == "" {
-				outputFile = path.Base(args[1])
-				if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil {
-					outputFile = cmp.Or(params["filename"], outputFile)
-				}
-			}
-
-			outputPath, openErr := filepath.Abs(outputFile)
-			if openErr != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
-			}
-			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
-				Mode:     0o600,
-				Write:    true,
-				Create:   true,
-				Truncate: true,
+			return cmdutil.SaveDownload(cmd, c, cmdutil.SaveSpec{
+				Path: cmdutil.AppendQuery(
+					clitypes.VolumeWorkspaceFileDownload(c.EnvID(), resolved.Name),
+					url.Values{"relativePath": []string{args[1]}},
+				),
+				OutputFile:     outputFile,
+				DefaultName:    defaultName,
+				FailureMessage: "failed to download workspace file",
+				Label:          "Downloading workspace file",
+				Timeout:        30 * time.Minute,
 			})
-			if openErr != nil {
-				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
-			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
-				Total:        resp.ContentLength,
-				Label:        "Downloading workspace file",
-				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
-			})
-			if copyErr != nil {
-				_ = file.Close()
-				return fmt.Errorf("failed to write file %s: %w", outputFile, copyErr)
-			}
-			if closeErr := file.Close(); closeErr != nil {
-				return fmt.Errorf("failed to write file %s: %w", outputFile, closeErr)
-			}
-
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(struct {
-					Path  string `json:"path"`
-					Bytes int64  `json:"bytes"`
-				}{outputFile, written})
-			}
-			output.Success("File downloaded to %s", outputFile)
-			return nil
 		},
 	}
 }
@@ -226,6 +194,7 @@ func newWorkspacePutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "put <volume-name> <local-file> <path>",
 		Short:        "Write a local file into a volume workspace",
+		Example:      `  arcane-cli volumes workspace put app-data ./nginx.conf conf/nginx.conf`,
 		Args:         cobra.ExactArgs(3),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -246,17 +215,12 @@ func newWorkspacePutCmd() *cobra.Command {
 			}
 			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), localPath)
 			if err != nil {
-				return fmt.Errorf("failed to read local file: %w", err)
+				return fmt.Errorf("failed to read local file: %w", cmdutil.FileError(args[1], err))
 			}
 
 			relativePath := strings.Trim(filepath.ToSlash(args[2]), "/")
 			if relativePath == "" {
 				return errors.New("destination path is required")
-			}
-
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Write %s to %s in volume %s?", args[1], relativePath, resolved.Name), Force: opts.forceFlag})
-			if confirmationErr != nil || !confirmed {
-				return confirmationErr
 			}
 
 			_, lookupErr := c.GetJSON[types.WorkspaceFileContent](cmd.Context(), cmdutil.AppendQuery(
@@ -267,56 +231,229 @@ func newWorkspacePutCmd() *cobra.Command {
 				return fmt.Errorf("failed to inspect volume workspace file: %w", lookupErr)
 			}
 
-			uploadIndex := 0
-			manifest := types.VolumeWorkspaceUpdateManifest{
-				FileChanges: []types.VolumeWorkspaceFileChange{{
+			if lookupErr == nil {
+				confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+					Label: fmt.Sprintf("Overwrite %s in volume %s?", relativePath, resolved.Name),
+					Force: opts.forceFlag,
+				})
+				if confirmationErr != nil || !confirmed {
+					return confirmationErr
+				}
+			}
+
+			return changeVolumeWorkspace(cmd, c, resolved.Name, workspaceChange{
+				done:    fmt.Sprintf("File %s written to volume %s", relativePath, resolved.Name),
+				content: content,
+				change: types.VolumeWorkspaceFileChange{
 					Operation:    kit.Ternary(lookupErr == nil, types.FileOpUpdateFile, types.FileOpCreateFile),
 					RelativePath: relativePath,
-					UploadIndex:  &uploadIndex,
-				}},
-			}
-			manifestJSON, err := json.Marshal(manifest)
-			if err != nil {
-				return fmt.Errorf("failed to encode workspace manifest: %w", err)
-			}
-
-			var requestBody bytes.Buffer
-			writer := multipart.NewWriter(&requestBody)
-			if writeFieldErr := writer.WriteField("manifest", string(manifestJSON)); writeFieldErr != nil {
-				return fmt.Errorf("failed to write workspace manifest: %w", writeFieldErr)
-			}
-			filePart, err := writer.CreateFormFile("files", path.Base(relativePath))
-			if err != nil {
-				return fmt.Errorf("failed to create workspace upload: %w", err)
-			}
-			if _, writeErr := filePart.Write(content); writeErr != nil {
-				return fmt.Errorf("failed to write workspace upload: %w", writeErr)
-			}
-			if closeErr := writer.Close(); closeErr != nil {
-				return fmt.Errorf("failed to finalize workspace upload: %w", closeErr)
-			}
-
-			resp, err := c.RequestRaw(cmd.Context(), http.MethodPatch, clitypes.VolumeWorkspace(c.EnvID(), resolved.Name), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
-			if err != nil {
-				return fmt.Errorf("failed to update volume workspace: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			responseBody, readErr := cmdutil.ReadJSONBody(resp)
-			if readErr != nil {
-				return fmt.Errorf("failed to update volume workspace: %w", readErr)
-			}
-			var result types.ApiResponse[jsontext.Value]
-			if decodeErr := json.Unmarshal(responseBody, &result); decodeErr != nil {
-				return fmt.Errorf("failed to parse response: %w", decodeErr)
-			}
-			if cmdutil.JSONOutputEnabled(cmd) {
-				return cmdutil.PrintJSON(result.Data)
-			}
-
-			output.Success("File %s written to volume %s", relativePath, resolved.Name)
-			return nil
+					UploadIndex:  new(0),
+				},
+			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Write without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt before overwriting a file")
 	return cmd
+}
+
+func newWorkspaceMkdirCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:          "mkdir <volume-name> <folder>",
+		Short:        "Create a folder in a volume",
+		Example:      `  arcane-cli volumes workspace mkdir app-data conf/sites`,
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, volume, err := resolveVolume(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			return changeVolumeWorkspace(cmd, c, volume.Name, workspaceChange{
+				done: fmt.Sprintf("Created folder %s in volume %s", args[1], volume.Name),
+				change: types.VolumeWorkspaceFileChange{
+					Operation:    types.FileOpCreateFolder,
+					RelativePath: args[1],
+				},
+			})
+		},
+	}
+}
+
+func newWorkspaceRenameCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:          "rename <volume-name> <path> <new-name>",
+		Short:        "Rename a file or folder in a volume",
+		Example:      `  arcane-cli volumes workspace rename app-data conf/nginx.conf default.conf`,
+		Args:         cobra.ExactArgs(3),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, volume, err := resolveVolume(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			return changeVolumeWorkspace(cmd, c, volume.Name, workspaceChange{
+				done: fmt.Sprintf("Renamed %s to %s in volume %s", args[1], args[2], volume.Name),
+				change: types.VolumeWorkspaceFileChange{
+					Operation:    types.FileOpRename,
+					RelativePath: args[1],
+					NewName:      args[2],
+				},
+			})
+		},
+	}
+}
+
+func newWorkspaceMoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "move <volume-name> <path> <folder>",
+		Short: "Move a file or folder to another folder in a volume",
+		Example: `  arcane-cli volumes workspace move app-data nginx.conf conf
+  arcane-cli volumes workspace move app-data conf/nginx.conf /`,
+		Args:         cobra.ExactArgs(3),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, volume, err := resolveVolume(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			folder := strings.Trim(filepath.ToSlash(args[2]), "/")
+			return changeVolumeWorkspace(cmd, c, volume.Name, workspaceChange{
+				done: fmt.Sprintf("Moved %s to %s in volume %s", args[1], cmp.Or(folder, "the top folder"), volume.Name),
+				change: types.VolumeWorkspaceFileChange{
+					Operation:     types.FileOpMove,
+					RelativePath:  args[1],
+					NewParentPath: folder,
+				},
+			})
+		},
+	}
+}
+
+func newWorkspaceDeleteCmd() *cobra.Command {
+	var force, recursive bool
+	cmd := &cobra.Command{
+		Use:     "delete <volume-name> <path>",
+		Aliases: []string{"rm", "remove"},
+		Short:   "Delete a file or folder from a volume",
+		Example: `  arcane-cli volumes workspace delete app-data old.conf
+  arcane-cli volumes workspace delete app-data conf --recursive`,
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, volume, err := resolveVolume(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			confirmed, err := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+				Label: fmt.Sprintf("Delete %s%s from volume %s? This cannot be undone.", args[1], kit.Ternary(recursive, " and everything in it", ""), volume.Name),
+				Force: force,
+			})
+			if err != nil || !confirmed {
+				return err
+			}
+			return changeVolumeWorkspace(cmd, c, volume.Name, workspaceChange{
+				done: fmt.Sprintf("Deleted %s from volume %s", args[1], volume.Name),
+				change: types.VolumeWorkspaceFileChange{
+					Operation:    types.FileOpDelete,
+					RelativePath: args[1],
+					Recursive:    recursive,
+				},
+			})
+		},
+	}
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Delete a folder with everything in it")
+	return cmd
+}
+
+func newWorkspaceRestoreCmd() *cobra.Command {
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "restore <volume-name> <backup-id> <path>",
+		Short: "Bring back one file from a volume backup",
+		Long: `Restore one file from a backup while the containers that use the volume keep running. The current file is
+overwritten and no safety backup is taken; "arcane-cli volumes backups restore --path" takes one.`,
+		Example:      `  arcane-cli volumes workspace restore app-data 1a2b3c4d conf/nginx.conf`,
+		Args:         cobra.ExactArgs(3),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, volume, err := resolveVolume(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			backup, _, err := backupRef.Resolve(cmd.Context(), c, args[1], cmdutil.AllowPrompt(cmd))
+			if err != nil {
+				return err
+			}
+			confirmed, err := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+				Label: fmt.Sprintf("Overwrite %s in volume %s with the copy from %s? No safety backup is taken.", args[2], volume.Name, output.Time(backup.CreatedAt)),
+				Force: force,
+			})
+			if err != nil || !confirmed {
+				return err
+			}
+			return changeVolumeWorkspace(cmd, c, volume.Name, workspaceChange{
+				done: fmt.Sprintf("Restored %s in volume %s from backup %s", args[2], volume.Name, backups.ShortID(backup.ID)),
+				change: types.VolumeWorkspaceFileChange{
+					Operation:    types.FileOpRestoreFile,
+					RelativePath: args[2],
+					BackupID:     backup.ID,
+				},
+			})
+		},
+	}
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip the confirmation prompt")
+	return cmd
+}
+
+func resolveVolume(cmd *cobra.Command, identifier string) (*client.Client, *types.Volume, error) {
+	c, err := cmdutil.ClientFromCommand(cmd)
+	if err != nil {
+		return nil, nil, err
+	}
+	volume, _, err := volumeRef.Resolve(cmd.Context(), c, identifier, cmdutil.AllowPrompt(cmd))
+	return c, volume, err
+}
+
+func changeVolumeWorkspace(cmd *cobra.Command, c *client.Client, volumeName string, change workspaceChange) error {
+	manifest, err := json.Marshal(types.VolumeWorkspaceUpdateManifest{FileChanges: []types.VolumeWorkspaceFileChange{change.change}})
+	if err != nil {
+		return fmt.Errorf("failed to encode workspace manifest: %w", err)
+	}
+	var requestBody bytes.Buffer
+	writer := multipart.NewWriter(&requestBody)
+	if writeFieldErr := writer.WriteField("manifest", string(manifest)); writeFieldErr != nil {
+		return fmt.Errorf("failed to write workspace manifest: %w", writeFieldErr)
+	}
+	if change.change.UploadIndex != nil {
+		filePart, createErr := writer.CreateFormFile("files", path.Base(change.change.RelativePath))
+		if createErr != nil {
+			return fmt.Errorf("failed to create workspace upload: %w", createErr)
+		}
+		if _, writeErr := filePart.Write(change.content); writeErr != nil {
+			return fmt.Errorf("failed to write workspace upload: %w", writeErr)
+		}
+	}
+	if closeErr := writer.Close(); closeErr != nil {
+		return fmt.Errorf("failed to finalize workspace upload: %w", closeErr)
+	}
+
+	resp, err := c.RequestRaw(cmd.Context(), http.MethodPatch, clitypes.VolumeWorkspace(c.EnvID(), volumeName), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
+	if err != nil {
+		return fmt.Errorf("failed to update volume workspace: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	responseBody, err := cmdutil.ReadJSONBody(resp)
+	if err != nil {
+		return fmt.Errorf("failed to update volume workspace: %w", err)
+	}
+	var result types.ApiResponse[jsontext.Value]
+	if decodeErr := json.Unmarshal(responseBody, &result); decodeErr != nil {
+		return fmt.Errorf("failed to parse response: %w", decodeErr)
+	}
+	if cmdutil.JSONOutputEnabled(cmd) {
+		return cmdutil.PrintJSON(result.Data)
+	}
+	output.Success("%s", change.done)
+	return nil
 }

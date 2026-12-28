@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -7,7 +8,6 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RegistryManager from '#lib/components/registry-manager.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { RegistryIcon, TemplateIcon, FolderOpenIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
@@ -15,7 +15,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateListQuery, templateRegistriesQuery } from '#lib/query/templates.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { TemplateRegistryUpdate } from '#lib/types/ui/template.js';
+	import type { TemplateRegistryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -65,7 +65,7 @@
 	}
 
 	const updateRegistryMutation = createMutation(() => ({
-		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryUpdate }) =>
+		mutationFn: ({ id, updates }: { id: string; updates: TemplateRegistryBody }) =>
 			templateService.updateRegistry(id, updates),
 		onMutate: ({ id }) => {
 			isLoading.updating[id] = true;
@@ -116,7 +116,7 @@
 		await invalidateTemplateData();
 	}
 
-	function updateRegistry(id: string, updates: TemplateRegistryUpdate) {
+	function updateRegistry(id: string, updates: TemplateRegistryBody) {
 		if (isLoading.updating[id]) return;
 		if (!registries.some((r) => r.id === id)) {
 			toast.error(m.templates_registry_not_found());

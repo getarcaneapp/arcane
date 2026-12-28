@@ -21,6 +21,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/francis"
@@ -30,6 +31,7 @@ import (
 type (
 	DiagnosticsService struct {
 		startedAt    time.Time
+		db           *database.DB
 		actors       *francis.Runtime
 		coordinator  *runs.Coordinator
 		environments *environmentInternal.EnvironmentService
@@ -47,8 +49,14 @@ const (
 	maxActorDetailRows       = 10
 )
 
-func NewDiagnosticsService(actors *francis.Runtime, coordinator *runs.Coordinator, environments *environmentInternal.EnvironmentService) *DiagnosticsService {
-	return &DiagnosticsService{startedAt: time.Now(), actors: actors, coordinator: coordinator, environments: environments}
+func NewDiagnosticsService(db *database.DB, actors *francis.Runtime, coordinator *runs.Coordinator, environments *environmentInternal.EnvironmentService) *DiagnosticsService {
+	return &DiagnosticsService{
+		startedAt:    time.Now(),
+		db:           db,
+		actors:       actors,
+		coordinator:  coordinator,
+		environments: environments,
+	}
 }
 
 func (s *DiagnosticsService) Collect() (types.RuntimeInfo, types.MemoryInfo, types.GCInfo) {

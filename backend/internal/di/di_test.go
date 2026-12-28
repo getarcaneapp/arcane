@@ -17,6 +17,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
@@ -37,7 +38,6 @@ import (
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -73,7 +73,7 @@ type (
 		Lifecycle         *projectInternal.LifecycleService
 		Volume            *volumeInternal.Module
 		BackupEngine      *backupInternal.Engine
-		S3Destination     *s3Internal.Module
+		RemoteDestination *destinationInternal.Module
 		Network           *networkInternal.NetworkService
 		Port              *portInternal.PortService
 		Swarm             *swarmInternal.SwarmService

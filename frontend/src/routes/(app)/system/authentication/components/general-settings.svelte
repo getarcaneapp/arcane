@@ -1,27 +1,14 @@
-<script lang="ts" module>
-	import type { Settings } from '#lib/types/settings.js';
-
-	export type GeneralSettingsFormValues = Pick<
-		Settings,
-		| 'authLocalEnabled'
-		| 'authSessionTimeout'
-		| 'authPasswordMinLength'
-		| 'authPasswordRequireUppercase'
-		| 'authPasswordRequireLowercase'
-		| 'authPasswordRequireNumber'
-		| 'authPasswordRequireSymbol'
-		| 'hstsEnabled'
-	>;
-</script>
-
 <script lang="ts">
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
+
+	import type { AuthenticationFormValues } from '../authentication-form-schema';
 
 	type PasswordRuleKey =
 		| 'authPasswordRequireUppercase'
@@ -34,7 +21,7 @@
 		showLocalAuth,
 		onLocalAuthChange
 	}: {
-		formInputs: FormInputs<GeneralSettingsFormValues>;
+		formInputs: FormInputs<AuthenticationFormValues>;
 		showLocalAuth: boolean;
 		onLocalAuthChange: (checked: boolean) => void;
 	} = $props();

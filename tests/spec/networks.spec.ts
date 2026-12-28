@@ -237,15 +237,12 @@ test.describe('Networks Page', () => {
 			const dialog = page.getByRole('dialog');
 			await fillIpam(dialog, { subnet: '172.32.0.0/16', ipRange: 'not-a-cidr' });
 
-			let createRequest = waitForCreateNetworkResponse(page);
 			await dialog.getByRole('button', { name: 'Create Network' }).click();
-			expect((await createRequest).ok()).toBe(false);
-			await expect(toast.filter({ hasText: 'not-a-cidr' })).toContainText('Failed to create');
-			await expect(dialog).toBeVisible();
+			await expect(dialog.getByText('Use CIDR notation, such as 172.20.0.0/16 or fd00::/64.')).toBeVisible();
 			await expect(dialog.getByLabel('IP Range')).toHaveValue('not-a-cidr');
 
 			await dialog.getByLabel('IP Range').fill('10.99.0.0/24');
-			createRequest = waitForCreateNetworkResponse(page);
+			const createRequest = waitForCreateNetworkResponse(page);
 			await dialog.getByRole('button', { name: 'Create Network' }).click();
 			expect((await createRequest).ok()).toBe(false);
 			await expect(toast.filter({ hasText: "doesn't contain ip-range" })).toContainText('10.99.0.0/24');

@@ -32,11 +32,11 @@ func NewEnvironmentScopeMiddleware(resolve httpx.EnvironmentResolver, matcher *a
 			maxEnvironments := limit(req.Context())
 			switch {
 			case slices.Contains(ids, ""):
-				return writeProxyError(c, http.StatusBadRequest, "Environment scope contains an empty environment ID")
+				return writeProxyError(c, http.StatusBadRequest, "Agent scope contains an empty agent ID")
 			case req.Method == http.MethodGet && len(unique) > maxEnvironments:
-				return writeProxyError(c, http.StatusBadRequest, "Environment scope is limited to "+strconv.Itoa(maxEnvironments)+" environments")
+				return writeProxyError(c, http.StatusBadRequest, "Agent scope is limited to "+strconv.Itoa(maxEnvironments)+" agents")
 			case matcher == nil || !matcher.SupportsEnvironmentAggregation(req.Method, kit.Ternary(hasSuffix, "/"+suffix, "")):
-				return writeProxyError(c, http.StatusBadRequest, "This operation does not support multiple environments")
+				return writeProxyError(c, http.StatusBadRequest, "This operation does not support multiple agents")
 			}
 
 			body, err := io.ReadAll(http.MaxBytesReader(c.Response(), req.Body, 1<<20))

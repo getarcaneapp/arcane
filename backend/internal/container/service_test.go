@@ -208,7 +208,7 @@ func TestBuildCleanNetworkingConfigPreservesEndpointSettings(t *testing.T) {
 	require.Contains(t, out.EndpointsConfig, "bridge")
 	require.Equal(t, []string{"svc"}, out.EndpointsConfig["bridge"].Aliases)
 	require.Equal(t, netip.MustParseAddr("172.17.0.2"), out.EndpointsConfig["bridge"].IPAddress)
-	require.Nil(t, out.EndpointsConfig["bridge"].IPAMConfig)
+	require.Equal(t, netip.MustParseAddr("172.17.0.5"), out.EndpointsConfig["bridge"].IPAMConfig.IPv4Address)
 }
 
 func newGroupedContainerSummary(name, localProject string) types.ContainerSummary {
@@ -232,7 +232,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 
 	httpClient := server.Client()
 	cli, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
 		mobyClient.WithAPIVersion("1.41"),
 		mobyClient.WithHTTPClient(httpClient),
 	)
@@ -424,13 +424,18 @@ func TestRetainedVolumeMountPoints(t *testing.T) {
 	require.Equal(t, []string{"anon-cache", "image-data"}, []string{winRetained[0].Name, winRetained[1].Name})
 }
 
-func TestContainerServiceCreateExecWindowsShell(t *testing.T) {
+func TestContainerServiceStartExecWindowsShell(t *testing.T) {
 	db := setupProjectTestDB(t)
 
-	for _, tt := range []struct{ name, shell, want string }{
-		{name: "auto shell", shell: AutoShell, want: "cmd.exe"},
-		{name: "unix shell falls back", shell: "/bin/sh", want: "cmd.exe"},
-		{name: "explicit shell kept", shell: "powershell.exe", want: "powershell.exe"},
+	for _, tt := range []struct {
+		name string
+		opts ExecOptions
+		want []string
+	}{
+		{name: "auto shell", opts: ExecOptions{Shell: AutoShell}, want: []string{"cmd.exe"}},
+		{name: "unix shell falls back", opts: ExecOptions{Shell: "/bin/sh"}, want: []string{"cmd.exe"}},
+		{name: "explicit shell kept", opts: ExecOptions{Shell: "powershell.exe"}, want: []string{"powershell.exe"}},
+		{name: "command wins over shell", opts: ExecOptions{Shell: AutoShell, Command: []string{"ipconfig", "/all"}}, want: []string{"ipconfig", "/all"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var decodeErr error
@@ -439,6 +444,12 @@ func TestContainerServiceCreateExecWindowsShell(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				if r.Method == http.MethodGet {
 					_, _ = io.WriteString(w, `{"Id":"c1","Platform":"windows","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/exec/exec-1/start") {
+					w.Header().Set("Connection", "Upgrade")
+					w.Header().Set("Upgrade", "tcp")
+					w.WriteHeader(http.StatusSwitchingProtocols)
 					return
 				}
 				decodeErr = json.UnmarshalRead(r.Body, &got)
@@ -452,10 +463,11 @@ func TestContainerServiceCreateExecWindowsShell(t *testing.T) {
 				DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 			})
 
-			_, err := svc.CreateExec(t.Context(), "c1", ExecOptions{Shell: tt.shell})
+			session, err := svc.StartExec(t.Context(), "c1", tt.opts)
 			require.NoError(t, err)
+			t.Cleanup(session.hijackedResp.Close)
 			require.NoError(t, decodeErr)
-			require.Equal(t, []string{tt.want}, got.Cmd)
+			require.Equal(t, tt.want, got.Cmd)
 		})
 	}
 }

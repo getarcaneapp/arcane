@@ -1,59 +1,258 @@
 package cli
 
 import (
+	"cmp"
+	"fmt"
+	"maps"
 	"os"
+	"path"
+	"reflect"
+	"slices"
+	"strings"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/spf13/cobra"
 
+	"kit.getarcane.app/docker/streams/logs"
+	"kit.getarcane.app/docker/streams/stats"
 	"kit.getarcane.app/fs/atomic"
+	"kit.getarcane.app/normalization"
 
 	"getarcane.dev/arcane/v3/api"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/notifications"
+	"getarcane.dev/types/v3"
 )
 
-var openapiCmd = &cobra.Command{
-	Use:   "openapi",
-	Short: "Export the OpenAPI specification",
-	Long:  "Export the OpenAPI 3.1 specification in YAML or JSON format",
-	Run: func(cmd *cobra.Command, args []string) {
-		format, _ := cmd.Flags().GetString("format")
-		downgrade, _ := cmd.Flags().GetBool("downgrade")
-		outputFile, _ := cmd.Flags().GetString("output")
-
-		humaAPI := api.SetupAPIForSpec()
-
-		var output []byte
-		var err error
-
-		if format == "json" {
-			output, err = humaAPI.OpenAPI().MarshalJSON()
-		} else {
-			if downgrade {
-				output, err = humaAPI.OpenAPI().DowngradeYAML()
-			} else {
-				output, err = humaAPI.OpenAPI().YAML()
-			}
-		}
-
-		if err != nil {
-			cmd.PrintErrf("Error generating OpenAPI spec: %v\n", err)
-			os.Exit(1)
-		}
-
-		if outputFile != "" {
-			if writeFileErr := atomic.WriteFile(outputFile, output, 0o600); writeFileErr != nil {
-				cmd.PrintErrf("Error writing file: %v\n", writeFileErr)
-				os.Exit(1)
-			}
-			cmd.PrintErrf("OpenAPI spec written to %s\n", outputFile)
-		} else {
-			cmd.Println(string(output))
-		}
-	},
+type typescriptPrinter struct {
+	schemas      huma.Registry
+	bodies       map[string]bool
+	declarations map[string]string
 }
 
+var (
+	unroutedSchemas = []reflect.Type{
+		reflect.TypeFor[logs.Entry](),
+		reflect.TypeFor[notifications.EmailConfig](),
+		reflect.TypeFor[stats.StatsStreamPayload](),
+		reflect.TypeFor[types.AutoLoginConfig](),
+		reflect.TypeFor[types.ContainerResourceSampleBatch](),
+		reflect.TypeFor[types.DatabaseDiagnostics](),
+		reflect.TypeFor[types.DiagnosticsCommand](),
+		reflect.TypeFor[types.DiagnosticsMessage](),
+		reflect.TypeFor[types.FeatureDisabledError](),
+		reflect.TypeFor[types.ProjectWorkspaceUpdateManifest](),
+		reflect.TypeFor[types.ProjectsDirectoryEntry](),
+		reflect.TypeFor[types.SystemStats](),
+		reflect.TypeFor[types.VolumeWorkspaceUpdateManifest](),
+		reflect.TypeFor[types.WorkspaceUpdateManifest](),
+	}
+
+	openapiCmd = &cobra.Command{
+		Use:   "openapi",
+		Short: "Export the OpenAPI specification",
+		Long:  "Export the OpenAPI 3.1 specification in YAML or JSON format, or its schemas as TypeScript types",
+		Run: func(cmd *cobra.Command, args []string) {
+			format, _ := cmd.Flags().GetString("format")
+			downgrade, _ := cmd.Flags().GetBool("downgrade")
+			outputFile, _ := cmd.Flags().GetString("output")
+
+			huma.DefaultArrayNullable = format != "typescript"
+			humaAPI := api.SetupAPIForSpec()
+
+			var output []byte
+			var err error
+
+			switch {
+			case format == "typescript":
+				output = typescriptTypes(humaAPI)
+			case format == "json":
+				output, err = humaAPI.OpenAPI().MarshalJSON()
+			case downgrade:
+				output, err = humaAPI.OpenAPI().DowngradeYAML()
+			default:
+				output, err = humaAPI.OpenAPI().YAML()
+			}
+
+			if err != nil {
+				cmd.PrintErrf("Error generating OpenAPI spec: %v\n", err)
+				os.Exit(1)
+			}
+
+			if outputFile != "" {
+				if writeFileErr := atomic.WriteFile(outputFile, output, 0o644); writeFileErr != nil {
+					cmd.PrintErrf("Error writing file: %v\n", writeFileErr)
+					os.Exit(1)
+				}
+				cmd.PrintErrf("OpenAPI spec written to %s\n", outputFile)
+			} else {
+				_, _ = cmd.OutOrStdout().Write(output)
+			}
+		},
+	}
+)
+
 func init() {
-	openapiCmd.Flags().StringP("format", "f", "yaml", "Output format: yaml or json")
+	openapiCmd.Flags().StringP("format", "f", "yaml", "Output format: yaml, json, or typescript")
 	openapiCmd.Flags().BoolP("downgrade", "d", false, "Downgrade to OpenAPI 3.0.3 for compatibility")
 	openapiCmd.Flags().StringP("output", "o", "", "Output file (default: stdout)")
 	rootCmd.AddCommand(openapiCmd)
+}
+
+func typescriptTypes(humaAPI *authz.OperationRecorder) []byte {
+	p := typescriptPrinter{
+		schemas:      humaAPI.OpenAPI().Components.Schemas,
+		bodies:       make(map[string]bool),
+		declarations: make(map[string]string),
+	}
+	for _, schema := range unroutedSchemas {
+		p.schemas.Schema(schema, true, "")
+	}
+	for id, operation := range humaAPI.ByID {
+		if operation.RequestBody != nil {
+			for _, media := range operation.RequestBody.Content {
+				if media.Schema != nil {
+					p.bodies[path.Base(media.Schema.Ref)] = true
+				}
+			}
+		}
+		for _, parameter := range operation.Parameters {
+			if parameter.Schema != nil && len(parameter.Schema.Enum) > 0 {
+				var name strings.Builder
+				for word := range strings.SplitSeq(id+"-"+parameter.Name, "-") {
+					name.WriteString(strings.ToUpper(word[:1]) + word[1:])
+				}
+				p.declarations[name.String()] = p.render(parameter.Schema)
+			}
+		}
+	}
+	for name := range p.schemas.Map() {
+		if !strings.HasPrefix(name, "ApiResponse") && !strings.HasPrefix(name, "EnvironmentData") {
+			p.declare(name)
+		}
+	}
+	p.declareSettings()
+
+	output := []byte("// Generated by `just generate types`. Do not edit.\n\n")
+	for _, name := range slices.Sorted(maps.Keys(p.declarations)) {
+		output = fmt.Appendf(output, "export type %s = %s;\n", name, p.declarations[name])
+	}
+	return output
+}
+
+func (p typescriptPrinter) render(schema *huma.Schema) string {
+	rendered := "unknown"
+	switch {
+	case schema.Ref != "":
+		rendered = path.Base(schema.Ref)
+		p.declare(rendered)
+	case len(schema.Enum) > 0:
+		values := make([]string, len(schema.Enum))
+		for i, value := range schema.Enum {
+			values[i] = strings.ReplaceAll(fmt.Sprintf("%#v", value), `"`, "'")
+		}
+		rendered = strings.Join(values, " | ")
+	case schema.Type == huma.TypeArray:
+		rendered = p.render(schema.Items)
+		if strings.Contains(rendered, " | ") {
+			rendered = "(" + rendered + ")"
+		}
+		rendered += "[]"
+	case len(schema.Properties) > 0:
+		rendered = p.object(schema, schema.Required, func(*huma.Schema) bool { return false })
+	case schema.Type == huma.TypeObject:
+		rendered = "Record<string, unknown>"
+		if values, ok := schema.AdditionalProperties.(*huma.Schema); ok {
+			rendered = "Record<string, " + p.render(values) + ">"
+		}
+	case schema.Type == huma.TypeInteger || schema.Type == huma.TypeNumber:
+		rendered = "number"
+	case schema.Type != "":
+		rendered = schema.Type
+	}
+	if schema.Nullable {
+		return rendered + " | null"
+	}
+	return rendered
+}
+
+func (p typescriptPrinter) object(schema *huma.Schema, required []string, omit func(*huma.Schema) bool) string {
+	var fields strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
+		if name == "$schema" || omit(schema.Properties[name]) {
+			continue
+		}
+		optional := "?"
+		if slices.Contains(required, name) {
+			optional = ""
+		}
+		key := name
+		if strings.Contains(name, "-") {
+			key = "'" + name + "'"
+		}
+		fmt.Fprintf(&fields, "\t%s%s: %s;\n", key, optional, p.render(schema.Properties[name]))
+	}
+	return "{\n" + fields.String() + "}"
+}
+
+func (p typescriptPrinter) declare(name string) {
+	if _, ok := p.declarations[name]; ok {
+		return
+	}
+	p.declarations[name] = ""
+	schema := p.schemas.Map()[name]
+	if len(schema.Properties) == 0 {
+		p.declarations[name] = p.render(schema)
+		return
+	}
+	shared := false
+	for property, propertySchema := range schema.Properties {
+		shared = shared || p.bodies[name] && property != "$schema" && propertySchema.ReadOnly
+	}
+	if shared {
+		p.declarations[name+"Body"] = p.object(schema, schema.Required, func(property *huma.Schema) bool { return property.ReadOnly })
+	}
+	sent := slices.Clone(schema.Required)
+	for _, field := range reflect.VisibleFields(p.schemas.TypeFromRef("#/components/schemas/" + name)) {
+		tag, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		property := cmp.Or(tag, field.Name)
+		if schema.Properties[property] == nil || strings.HasPrefix(options, "omit") {
+			continue
+		}
+		if field.Type.Kind() == reflect.Pointer {
+			schema.Properties[property].Nullable = true
+		}
+		if (shared || !p.bodies[name]) && field.Tag.Get("required") == "false" {
+			sent = append(sent, property)
+		}
+	}
+	for _, property := range sent {
+		schema.Properties[property].Enum = slices.DeleteFunc(schema.Properties[property].Enum, func(value any) bool { return value == "" })
+	}
+	p.declarations[name] = p.object(schema, sent, func(property *huma.Schema) bool { return shared && property.WriteOnly })
+}
+
+func (p typescriptPrinter) declareSettings() {
+	var values strings.Builder
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[settingsInternal.Settings]()) {
+		key, flags, _ := strings.Cut(field.Tag.Get("key"), ",")
+		if key == "" || strings.Contains(flags, "internal") && !strings.Contains(flags, "public") {
+			continue
+		}
+		meta := normalization.ParseMetaTag(field.Tag.Get("meta"))
+		value := "string"
+		switch meta["type"] {
+		case "boolean":
+			value = "boolean"
+		case "integer", "number":
+			value = "number"
+		case "json":
+			value = "ProjectsDirectoryEntry[]"
+		case "select":
+			value = "'" + strings.ReplaceAll(meta["values"], "|", "' | '") + "'"
+		}
+		fmt.Fprintf(&values, "\t%s: %s;\n", key, value)
+	}
+	p.declarations["Settings"] = "{\n" + values.String() + "}"
 }

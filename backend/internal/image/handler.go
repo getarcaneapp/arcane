@@ -439,7 +439,7 @@ func (h *ImageHandler) BuildImage(ctx context.Context, input *BuildImageInput) (
 
 func (h *ImageHandler) ListImageBuilds(ctx context.Context, input *ListImageBuildsInput) (*handlerutil.Page[types.ImageBuildRecord], error) {
 	if input.EnvironmentID == "" {
-		return nil, huma.Error400BadRequest("Environment ID is required")
+		return nil, huma.Error400BadRequest("Agent ID is required")
 	}
 
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
@@ -481,7 +481,7 @@ func (h *ImageHandler) GetImageBuild(ctx context.Context, input *GetImageBuildIn
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesRead)
 	}
 	if input.EnvironmentID == "" {
-		return nil, huma.Error400BadRequest("Environment ID is required")
+		return nil, huma.Error400BadRequest("Agent ID is required")
 	}
 
 	if input.BuildID == "" {

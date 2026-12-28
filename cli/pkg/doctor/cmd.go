@@ -1,7 +1,12 @@
 package doctor
 
 import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
 	"errors"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -9,10 +14,13 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/runtime"
+	clitypes "getarcane.dev/cli/v3/internal/types"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -32,7 +40,7 @@ func Command() *cobra.Command {
 	return &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
 		Use:          "doctor",
-		Short:        "Run CLI diagnostics",
+		Short:        "Check the CLI configuration and server connection",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,14 +65,18 @@ func Command() *cobra.Command {
 				{
 					Name:    "server_url",
 					Status:  kit.Ternary(serverConfigured, "ok", "fail"),
-					Details: kit.Ternary(serverConfigured, cfg.ServerURL, "server_url is not configured (run `arcane config set server-url <url>`)"),
+					Details: kit.Ternary(serverConfigured, cfg.ServerURL, "server_url is not configured (run `arcane-cli config set server-url <url>`)"),
 				},
 				{Name: "agent", Status: "ok", Details: kit.Ternary(app.AllEnvironments(), "all", app.EnvID())},
 				{
 					Name:    "auth",
 					Status:  kit.Ternary(hasAuth, "ok", "fail"),
-					Details: kit.Ternary(hasAuth, "credentials configured", "authentication is not configured (run `arcane config set api-key ...` or `arcane auth login`)"),
+					Details: kit.Ternary(hasAuth, "credentials configured", "authentication is not configured (run `arcane-cli config set api-key ...` or `arcane-cli auth login`)"),
 				},
+			}
+
+			if fileErr := config.RequireFile(); fileErr != nil {
+				checks[0] = checkResult{Name: "config_path", Status: "fail", Details: fileErr.Error()}
 			}
 
 			switch {
@@ -75,13 +87,20 @@ func Command() *cobra.Command {
 			default:
 				c, err := app.Client()
 				if err == nil {
-					err = c.TestConnection(cmd.Context())
+					_, err = c.DoRaw(cmd.Context(), http.MethodGet, clitypes.Health(), nil)
 				}
 				if err != nil {
 					checks = append(checks, checkResult{Name: "api_connection", Status: "fail", Details: err.Error()})
-				} else {
-					checks = append(checks, checkResult{Name: "api_connection", Status: "ok", Details: "connected"})
+					break
 				}
+				checks = append(checks, checkResult{Name: "api_connection", Status: "ok", Details: "connected"})
+				if _, authErr := c.DoRaw(cmd.Context(), http.MethodGet, clitypes.AuthMe(), nil); authErr != nil {
+					checks[len(checks)-2] = checkResult{Name: "auth", Status: "fail", Details: "the server did not accept your credentials: " + authErr.Error()}
+				}
+				if resolveErr := app.ResolveOverride(cmd.Context()); resolveErr != nil {
+					checks[2] = checkResult{Name: "agent", Status: "fail", Details: resolveErr.Error()}
+				}
+				checks = append(checks, serverChecks(cmd.Context(), c)...)
 			}
 			rep := report{
 				Healthy: !slices.ContainsFunc(checks, func(item checkResult) bool { return item.Status == "fail" }),
@@ -94,17 +113,26 @@ func Command() *cobra.Command {
 				}
 			} else {
 				output.Header("Arcane CLI Diagnostics")
+				labels := map[string]string{
+					"config_path":    "Config file",
+					"server_url":     "Server URL",
+					"agent":          "Agent",
+					"auth":           "Credentials",
+					"api_connection": "Server connection",
+					"database":       "Server database",
+					"docker":         "Server Docker",
+				}
 				rows := make([][]string, len(rep.Checks))
 				for i, item := range rep.Checks {
-					rows[i] = []string{item.Name, item.Status, item.Details}
+					rows[i] = []string{cmp.Or(labels[item.Name], item.Name), item.Status, item.Details}
 				}
 				if tableErr := output.Table([]string{"CHECK", "STATUS", "DETAILS"}, rows); tableErr != nil {
 					return tableErr
 				}
 				if rep.Healthy {
-					output.Success("Doctor checks passed")
+					output.Success("Everything looks good")
 				} else {
-					output.Warning("Doctor found issues")
+					output.Warning("Some checks failed")
 				}
 			}
 
@@ -114,4 +142,28 @@ func Command() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func serverChecks(ctx context.Context, c *client.Client) []checkResult {
+	body, err := c.DoRaw(ctx, http.MethodGet, clitypes.HealthReady(), nil)
+	if statusErr, ok := errors.AsType[*client.StatusError](err); ok {
+		body = []byte(statusErr.Body)
+	}
+	var ready types.ReadinessResponse
+	if json.Unmarshal(body, &ready) != nil {
+		return nil
+	}
+	checks := make([]checkResult, 0, len(ready.Checks))
+	for _, name := range slices.Sorted(maps.Keys(ready.Checks)) {
+		result := ready.Checks[name]
+		switch result {
+		case "ok":
+			checks = append(checks, checkResult{Name: name, Status: "ok", Details: "reachable from the server"})
+		case "disabled":
+			checks = append(checks, checkResult{Name: name, Status: "skip", Details: "turned off on the server"})
+		default:
+			checks = append(checks, checkResult{Name: name, Status: "fail", Details: result})
+		}
+	}
+	return checks
 }

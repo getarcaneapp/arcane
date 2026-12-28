@@ -10,7 +10,8 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const serviceId = params.serviceId;
-	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
+	const { queryClient } = await parent();
+	const envId = resolveDetailEnvironmentId(url);
 
 	const service = await tryCatch(
 		queryClient.query({ ...swarmServiceQuery(envId, serviceId), staleTime: 0, retry: false })

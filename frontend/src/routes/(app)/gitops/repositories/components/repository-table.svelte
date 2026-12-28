@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -11,8 +13,6 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
 		EditIcon,
 		TestIcon as TestTubeIcon,
@@ -24,8 +24,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
+	import type { GitRepository, PaginatedGitRepository } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -40,7 +39,7 @@
 		requestOptions = $bindable(),
 		onEditRepository
 	}: {
-		repositories: Paginated<GitRepository>;
+		repositories: PaginatedGitRepository;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onEditRepository: (repository: GitRepository) => void;

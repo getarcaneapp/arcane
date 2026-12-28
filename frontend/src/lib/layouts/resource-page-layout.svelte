@@ -16,11 +16,11 @@
 </script>
 
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
 	import StatCard from '#lib/components/stat-card.svelte';
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		title: string;
@@ -45,8 +45,8 @@
 
 <div class={cn('space-y-3 md:space-y-4', className)}>
 	<header class="flex flex-wrap items-start justify-between gap-x-4">
-		<h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-		<div class="min-w-0 flex-1">
+		<h1 class="text-2xl font-semibold">{title}</h1>
+		<div class="min-w-20 flex-1">
 			<ActionButtonGroup buttons={actionButtons} />
 		</div>
 		{#if subtitle}

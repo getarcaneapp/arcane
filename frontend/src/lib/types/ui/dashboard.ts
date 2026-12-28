@@ -1,7 +1,4 @@
-import type { ContainerStatusCounts } from '../container';
-import type { Environment } from '../environment';
-import type { ImageUsageCounts } from '../image';
-import type { VersionInfo } from '../version';
+import type { ContainerStatusCounts, Environment, ImageUsageCounts, VersionInfo } from '../api';
 
 export interface DashboardEnvironmentOverview {
 	environment: Environment;

@@ -6,10 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"maps"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +27,7 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
 		Use:         "config",
-		Short:       "Manage Arcane CLI's Configuration",
+		Short:       "Manage the CLI configuration",
 	}
 	cmd.AddCommand(newConfigShowCmd(), newConfigSetCmd(), newConfigInitCmd(), newConfigBackupCmd(), newConfigPathCmd(), newConfigTestCmd())
 	return cmd
@@ -53,53 +52,34 @@ func newConfigShowCmd() *cobra.Command {
 				return cmdutil.PrintJSON(cfg)
 			}
 			output.Header("CLI configuration")
-			output.KeyValue("Config file", path)
+			output.KeyValue("Config File", path)
 			authPath, authPathErr := config.AuthPath()
 			if authPathErr != nil {
 				authPath = fmt.Sprintf("(unavailable: %v)", authPathErr)
 			}
-			output.KeyValue("Auth file", authPath)
+			output.KeyValue("Auth File", authPath)
 			output.KeyValue("Server URL", cmp.Or(cfg.ServerURL, "(not set)"))
-			output.KeyValue("API key", maskAPIKey(cfg.APIKey))
-			output.KeyValue("Federated audience", cmp.Or(cfg.FederatedAudience, "(not set)"))
-			output.KeyValue("Log level", cmp.Or(cfg.LogLevel, "info (default)"))
-			output.KeyValue("Update channel", cmp.Or(cfg.CLIUpdateChannel, "(auto)"))
-			output.KeyValue("Pagination limit", kit.Ternary(cfg.Pagination.Default.Limit > 0, strconv.Itoa(cfg.Pagination.Default.Limit), "(not set)"))
+			output.KeyValue("API Key", maskAPIKey(cfg.APIKey))
+			output.KeyValue("Federated Audience", cmp.Or(cfg.FederatedAudience, "(not set)"))
+			output.KeyValue("Log Level", cmp.Or(cfg.LogLevel, "info (default)"))
+			output.KeyValue("Update Channel", cmp.Or(cfg.CLIUpdateChannel, "(auto)"))
+			output.KeyValue("List Limit", kit.Ternary(cfg.Pagination.Default.Limit > 0, strconv.Itoa(cfg.Pagination.Default.Limit), "(not set)"))
 			if cfg.JWTToken != "" || cfg.RefreshToken != "" {
 				output.Header("Session")
-				output.KeyValue("Access token", maskAPIKey(cfg.JWTToken))
-				output.KeyValue("Refresh token", maskAPIKey(cfg.RefreshToken))
+				output.KeyValue("Access Token", maskAPIKey(cfg.JWTToken))
+				output.KeyValue("Refresh Token", maskAPIKey(cfg.RefreshToken))
 			}
-			output.Header("Pagination resources")
-			for _, resource := range types.KnownPaginatedResources {
-				limit := cfg.LimitFor(resource)
-				explicit := cfg.Pagination.Resources != nil && cfg.Pagination.Resources[resource].Limit > 0
-				label := "(inherit)"
-				switch {
-				case explicit:
-					label = strconv.Itoa(limit)
-				case limit > 0:
-					label = fmt.Sprintf("%d (from global)", limit)
-				}
-				output.KeyValue(resource, label)
-			}
-			if cfg.Pagination.Resources != nil {
-				extras := make([]string, 0)
-				for k, v := range cfg.Pagination.Resources {
-					if !slices.Contains(types.KnownPaginatedResources, k) && v.Limit > 0 {
-						extras = append(extras, k)
-					}
-				}
-				sort.Strings(extras)
-				for _, k := range extras {
-					_, _ = fmt.Fprintf(output.Stdout(), "  %-14s %d\n", k+":", cfg.Pagination.Resources[k].Limit)
+			if len(cfg.Pagination.Resources) > 0 {
+				output.Header("Limits per resource")
+				for _, resource := range slices.Sorted(maps.Keys(cfg.Pagination.Resources)) {
+					output.KeyValue(resource, cfg.Pagination.Resources[resource].Limit)
 				}
 			}
 
 			if cfg.IsConfigured() {
-				_, _ = fmt.Fprintln(output.Stdout(), "\n✓ Configuration is complete")
+				output.Success("Configuration is complete")
 			} else {
-				_, _ = fmt.Fprintln(output.Stdout(), "\n✗ Configuration is incomplete. Run: arcane config set --help")
+				output.Info("Configuration is incomplete. Run `arcane-cli config set --help`")
 			}
 
 			return nil
@@ -120,22 +100,17 @@ func newConfigSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set [key value]...",
 		Short: "Set configuration values",
-		Long: `Set configuration values for connecting to an Arcane server.
+		Long: `Set one or more configuration values as key and value pairs.
 
-Preferred syntax (key/value pairs):
-
-Examples:
-	arcane config set server-url http://localhost:3553
-	arcane config set api-key arc_xxxxxxxxxxxxx
-	arcane config set pagination.default.limit 25
-	arcane config set pagination.resources.images.limit 100
-	arcane config set server-url http://localhost:3553 api-key arc_xxxxxxxxxxxxx
-
-Legacy flag syntax (flags shown below) is still supported:
-	arcane config set --server-url http://localhost:3553
-	arcane config set --api-key arc_xxxxxxxxxxxxx
-	arcane auth login
-	arcane config set --jwt-token eyJhbGciOi...`,
+Keys: server-url, api-key, jwt-token, federated-audience, log-level,
+cli-update-channel, default-limit and pagination.resources.<resource>.limit.
+Pass - as the value of api-key or jwt-token to type it at a hidden prompt or read it from stdin.
+The flags below set the same values.`,
+		Example: `  arcane-cli config set server-url http://localhost:3552
+  arcane-cli config set server-url http://localhost:3552 api-key arc_xxxxxxxxxxxxx
+  arcane-cli config set api-key - < key.txt
+  arcane-cli config set default-limit 25
+  arcane-cli config set pagination.resources.images.limit 100`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(cmd.Context())
@@ -177,13 +152,24 @@ Legacy flag syntax (flags shown below) is still supported:
 				updatedKeys = append(updatedKeys, "pagination.resources."+types.NormalizePaginatedResource(resource)+".limit")
 			}
 
+			for i := 1; i < len(args); i += 2 {
+				key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(args[i-1])), " ", "")
+				if args[i] == "-" && slices.Contains([]string{"api-key", "apikey", "api_key", "jwt-token", "jwt", "jwt_token"}, key) {
+					secret, secretErr := cmdutil.ReadSecret(cmd, "-", key, "")
+					if secretErr != nil {
+						return secretErr
+					}
+					args[i] = secret
+				}
+			}
+
 			if setErr := applyConfigSetArgs(cmd.Context(), cfg, args, flagArgs, w); setErr != nil {
 				return setErr
 			}
 
 			if len(args) == 0 && len(opts.resourceLimits) == 0 && !cmd.Flags().Changed("default-limit") &&
 				cmp.Or(opts.serverURL, opts.apiKey, opts.jwtToken, opts.federatedAudience, opts.logLevel) == "" {
-				return errors.New("no configuration values provided. Use `arcane config set <key> <value>` (e.g. `arcane config set server-url " +
+				return errors.New("no configuration values provided. Use `arcane-cli config set <key> <value>` (e.g. `arcane-cli config set server-url " +
 					"http://localhost:3552`) or legacy flags (--server-url, --api-key, --jwt-token, --log-level, " +
 					"--default-limit, --resource-limit)")
 			}
@@ -206,14 +192,14 @@ Legacy flag syntax (flags shown below) is still supported:
 					UpdatedKeys []string `json:"updatedKeys"`
 				}{Path: path, UpdatedKeys: updatedKeys})
 			}
-			_, _ = fmt.Fprintf(output.Stdout(), "\nConfiguration saved to %s\n", path)
+			output.Success("Configuration saved to %s", path)
 
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.serverURL, "server-url", "", "Arcane server URL (e.g., http://localhost:3553)")
-	cmd.Flags().StringVar(&opts.apiKey, "api-key", "", "API key for authentication")
-	cmd.Flags().StringVar(&opts.jwtToken, "jwt-token", "", "JWT access token for authentication (Bearer token)")
+	cmd.Flags().StringVar(&opts.serverURL, "server-url", "", "Arcane server URL (e.g. http://localhost:3552)")
+	cmd.Flags().StringVar(&opts.apiKey, "api-key", "", "Key for authentication, created under API keys in Arcane")
+	cmd.Flags().StringVar(&opts.jwtToken, "jwt-token", "", "Access token (JWT) for authentication (Bearer token)")
 	cmd.Flags().StringVar(&opts.federatedAudience, "federated-audience", "", "Default audience for federated authentication")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.logLevel, "log-level", "", "", "Default log level", "debug", "info", "warn", "error")
 	cmd.Flags().IntVar(&opts.defaultLimit, "default-limit", 0, "Global default list limit for paginated resources (0 clears)")
@@ -245,7 +231,7 @@ func newConfigPathCmd() *cobra.Command {
 func newConfigTestCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "test",
-		Short: "Test the API connection",
+		Short: "Test the API connection and your credentials",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(cmd.Context())
@@ -253,34 +239,24 @@ func newConfigTestCmd() *cobra.Command {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
 
+			if fileErr := config.RequireFile(); fileErr != nil {
+				return fileErr
+			}
 			if validateErr := cfg.Validate(); validateErr != nil {
 				return validateErr
 			}
 
 			if !cmdutil.JSONOutputEnabled(cmd) {
-				_, _ = fmt.Fprintf(output.Stdout(), "Testing connection to %s...\n", cfg.ServerURL)
+				output.Info("Testing connection to %s", cfg.ServerURL)
 			}
 
-			httpClient := &http.Client{Timeout: 10 * time.Second}
-			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, cfg.ServerURL+"/api/version", http.NoBody)
+			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
-				return fmt.Errorf("failed to create request: %w", err)
+				return err
 			}
-			if cfg.JWTToken != "" {
-				req.Header.Set("Authorization", "Bearer "+cfg.JWTToken)
-			} else {
-				req.Header.Set("X-Api-Key", cfg.APIKey)
-			}
-
-			resp, err := httpClient.Do(req)
-			if err != nil {
-				return fmt.Errorf("connection test failed: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-
-			if resp.StatusCode != http.StatusOK {
-				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("connection test failed with status %d: %s", resp.StatusCode, string(body))
+			c.SetTimeout(10 * time.Second)
+			if testErr := c.TestConnection(cmd.Context()); testErr != nil {
+				return fmt.Errorf("connection test failed: %w", testErr)
 			}
 
 			if cmdutil.JSONOutputEnabled(cmd) {
@@ -289,7 +265,7 @@ func newConfigTestCmd() *cobra.Command {
 					Success   bool   `json:"success"`
 				}{ServerURL: cfg.ServerURL, Success: true})
 			}
-			_, _ = fmt.Fprintln(output.Stdout(), "✓ Connection successful!")
+			output.Success("Connected")
 			return nil
 		},
 	}
@@ -321,12 +297,12 @@ If the config file already exists, this command is a no-op and does not overwrit
 				}{Path: path, Created: created})
 			}
 			if !created {
-				_, _ = fmt.Fprintf(output.Stdout(), "Config file already exists at %s (no changes made)\n", path)
+				output.Info("The config file %s already exists, so nothing changed", path)
 				return nil
 			}
 
-			_, _ = fmt.Fprintf(output.Stdout(), "Created default config at %s\n", path)
-			_, _ = fmt.Fprintln(output.Stdout(), "Update values with `arcane config set <key> <value>` or run `arcane auth login`.")
+			output.Success("Config file %s created", path)
+			output.Info("Set the server with `arcane-cli config set server-url <url>`, then run `arcane-cli auth login`")
 			return nil
 		},
 	}
@@ -370,12 +346,16 @@ With --auth, move ~/.arcanecli/auth.json instead, for example when it is damaged
 				}{Path: cmp.Or(backupPath, path), Moved: moved})
 			}
 			if !moved {
-				_, _ = fmt.Fprintf(output.Stdout(), "No file found at %s (no changes made)\n", path)
+				output.Info("There is no file %s, so nothing changed", path)
 				return nil
 			}
 
-			_, _ = fmt.Fprintf(output.Stdout(), "Backed up %s to %s\n", filepath.Base(path), backupPath)
-			_, _ = fmt.Fprintf(output.Stdout(), "Removed original at %s\n", path)
+			output.Success("Moved %s to %s", path, backupPath)
+			if opts.auth {
+				output.Warning("Saved sessions on this computer are gone. Sign in with `arcane-cli auth login`, or rename the backup to restore them.")
+				return nil
+			}
+			output.Warning("Commands have no server or API key now. Run `arcane-cli config init` for a new config, or rename the backup to restore it.")
 			return nil
 		},
 	}
@@ -395,7 +375,7 @@ func maskAPIKey(key string) string {
 
 func applyConfigSetArgs(ctx context.Context, cfg *types.Config, args, flags []string, w io.Writer) error {
 	if len(args)%2 != 0 {
-		return fmt.Errorf("expected key/value pairs, got odd number of arguments (%d). Example: `arcane config set server-url http://localhost:3552`", len(args))
+		return fmt.Errorf("expected key/value pairs, got odd number of arguments (%d). Example: `arcane-cli config set server-url http://localhost:3552`", len(args))
 	}
 	args = append(slices.Clone(args), flags...)
 	// Switch servers before credential keys so tokens attach to the final server regardless of order.
@@ -420,27 +400,27 @@ func applyConfigSetArg(ctx context.Context, cfg *types.Config, key, value string
 		if err := config.SwitchServer(ctx, cfg, value); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(w, "Set server_url = %s\n", value)
+		_, _ = fmt.Fprintf(w, "  Set server_url = %s\n", value)
 		return nil
 	case "api-key", "apikey", "api_key":
 		cfg.APIKey = value
 		cfg.JWTToken = ""
 		cfg.RefreshToken = ""
-		_, _ = fmt.Fprintf(w, "Set api_key = %s\n", maskAPIKey(value))
+		_, _ = fmt.Fprintf(w, "  Set api_key = %s\n", maskAPIKey(value))
 		return nil
 	case "jwt-token", "jwt", "jwt_token":
 		cfg.JWTToken = value
 		cfg.APIKey = ""
 		cfg.RefreshToken = ""
-		_, _ = fmt.Fprintf(w, "Set jwt_token = %s\n", maskAPIKey(value))
+		_, _ = fmt.Fprintf(w, "  Set jwt_token = %s\n", maskAPIKey(value))
 		return nil
 	case "federated-audience", "federated_audience", "audience":
 		cfg.FederatedAudience = value
-		_, _ = fmt.Fprintf(w, "Set federated_audience = %s\n", value)
+		_, _ = fmt.Fprintf(w, "  Set federated_audience = %s\n", value)
 		return nil
 	case "log-level", "loglevel", "log_level":
 		cfg.LogLevel = value
-		_, _ = fmt.Fprintf(w, "Set log_level = %s\n", value)
+		_, _ = fmt.Fprintf(w, "  Set log_level = %s\n", value)
 		return nil
 	case "cli-update-channel", "cli_update_channel", "cli-channel", "channel":
 		channel := strings.ToLower(strings.TrimSpace(value))
@@ -448,7 +428,7 @@ func applyConfigSetArg(ctx context.Context, cfg *types.Config, key, value string
 			return fmt.Errorf("invalid cli update channel %q (expected stable or next)", value)
 		}
 		cfg.CLIUpdateChannel = channel
-		_, _ = fmt.Fprintf(w, "Set cli_update_channel = %s\n", channel)
+		_, _ = fmt.Fprintf(w, "  Set cli_update_channel = %s\n", channel)
 		return nil
 	case "default-limit", "default_limit", "pagination.default.limit":
 		limit, err := strconv.Atoi(strings.TrimSpace(value))
@@ -460,9 +440,9 @@ func applyConfigSetArg(ctx context.Context, cfg *types.Config, key, value string
 		}
 		cfg.SetDefaultLimit(limit)
 		if limit == 0 {
-			_, _ = fmt.Fprintln(w, "Cleared pagination.default.limit")
+			_, _ = fmt.Fprintln(w, "  Cleared pagination.default.limit")
 		} else {
-			_, _ = fmt.Fprintf(w, "Set pagination.default.limit = %d\n", limit)
+			_, _ = fmt.Fprintf(w, "  Set pagination.default.limit = %d\n", limit)
 		}
 		return nil
 	}
@@ -506,9 +486,9 @@ func applyConfigSetArg(ctx context.Context, cfg *types.Config, key, value string
 	}
 	cfg.SetResourceLimit(resource, limit)
 	if limit == 0 {
-		_, _ = fmt.Fprintf(w, "Cleared pagination.resources.%s.limit\n", resource)
+		_, _ = fmt.Fprintf(w, "  Cleared pagination.resources.%s.limit\n", resource)
 	} else {
-		_, _ = fmt.Fprintf(w, "Set pagination.resources.%s.limit = %d\n", resource, limit)
+		_, _ = fmt.Fprintf(w, "  Set pagination.resources.%s.limit = %d\n", resource, limit)
 	}
 	return nil
 }

@@ -198,7 +198,7 @@ func (h *ContainerRegistryHandler) TestRegistry(ctx context.Context, input *Cont
 		return nil, huma.Error500InternalServerError("Failed to decrypt token: " + err.Error())
 	}
 
-	if testRegistryErr := h.registryService.TestRegistry(ctx, reg.URL, reg.Username, decryptedToken); testRegistryErr != nil {
+	if testRegistryErr := h.registryService.TestRegistry(ctx, reg.URL, reg.Username, decryptedToken, reg.Insecure); testRegistryErr != nil {
 		return nil, huma.Error400BadRequest("Registry test failed: " + testRegistryErr.Error())
 	}
 

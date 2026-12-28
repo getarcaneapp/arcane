@@ -5,7 +5,6 @@ import { m } from '#lib/paraglide/messages.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { swarmEnvironmentsQuery, swarmKvListQuery } from '#lib/query/swarm.js';
 import { swarmService } from '#lib/services/swarm-service.js';
-import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SwarmKvKind, SwarmKvSummary } from '#lib/types/ui/swarm.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';
@@ -69,9 +68,9 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 		deleteConfirm: (name) => m.swarm_secrets_delete_confirm({ name }),
 		deleteSuccess: (name) => m.swarm_secrets_delete_success({ name }),
 		deleteFailed: (name) => m.swarm_secrets_delete_failed({ name }),
-		name: (item) => item.spec.Name,
+		name: (item) => item.spec.Name ?? '',
 		labels: (item) => item.spec.Labels,
-		driver: { value: (item) => item.spec.Driver?.Name ?? '', sortable: false },
+		driver: { value: (item) => ('Driver' in item.spec && item.spec.Driver?.Name) || '', sortable: false },
 		mobileFields: ['labels'],
 		remove: (item) => swarmService.removeKvItem('secrets', item.id, item.environmentId),
 		listKey: (scope) => queryKeys.swarm.listPrefix(scope, 'secrets')
@@ -101,7 +100,7 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 		deleteConfirm: (name) => m.swarm_configs_delete_confirm({ name }),
 		deleteSuccess: (name) => m.swarm_configs_delete_success({ name }),
 		deleteFailed: (name) => m.swarm_configs_delete_failed({ name }),
-		name: (item) => item.spec.Name,
+		name: (item) => item.spec.Name ?? '',
 		labels: (item) => item.spec.Labels,
 		mobileFields: ['labels'],
 		remove: (item) => swarmService.removeKvItem('configs', item.id, item.environmentId),
@@ -129,7 +128,7 @@ export function encodeTextToBase64(value: string): string {
 }
 
 export async function loadSwarmKvPage(parent: () => Promise<{ queryClient: QueryClient }>, kind: SwarmKvKind) {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const resource = swarmKvResources[kind];
 	const requestOptions = resolveInitialListPageRequest(resource.persistKey, {
 		column: 'name',

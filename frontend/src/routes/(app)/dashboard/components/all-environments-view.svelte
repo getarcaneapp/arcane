@@ -1,21 +1,22 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQueries, createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { MediaQuery } from 'svelte/reactivity';
 
 	import { type ActionButton } from '#lib/components/action-button-group/index.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { DataTableViewOptions } from '#lib/components/arcane-table/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import {
@@ -49,21 +50,19 @@
 	import { systemService } from '#lib/services/system-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import {
-		environmentStore,
-		isLocalDockerDisabled,
-		type EnvironmentRef
-	} from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { Settings } from '#lib/types/settings.js';
-	import type { PruneAllRequest } from '#lib/types/system.js';
+	import type {
+		Environment,
+		EnvironmentFailure,
+		EnvironmentRef,
+		PruneAllRequest,
+		Settings,
+		VersionInfo
+	} from '#lib/types/api.js';
 	import type { DashboardEnvironmentCardState, DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
-	import type { PruneType } from '#lib/types/ui/system.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
-	import type { VersionInfo } from '#lib/types/version.js';
-	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
@@ -78,7 +77,7 @@
 		showWidget
 	} from '#lib/utils/dashboard-layout.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
-	import { readableEnvironments, readEachEnvironment, type EnvironmentFailure } from '#lib/utils/environments.js';
+	import { readableEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
 	import { parseInstant, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { saveUserPreferences, tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
@@ -156,6 +155,8 @@
 	let pruneDefaultsLoadingId = $state<string | null>(null);
 	let pruningEnvironmentId = $state<string | null>(null);
 	let pruneRunning = $state(false);
+	let pruneRefreshing = $state(false);
+	let pendingPruneIds: string[] = [];
 	const liveStats = new DashboardLiveStats();
 	const upgradeDialogOpenById = $state<Record<string, boolean>>({});
 	const upgradeDialogUpgradingById = $state<Record<string, boolean>>({});
@@ -615,7 +616,7 @@
 	const activityGroups = $derived(
 		collapseActivities(
 			activityStore.activities.filter((activity) =>
-				shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId)
+				shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId || '')
 			)
 		)
 	);
@@ -685,7 +686,9 @@
 					podCount: loadedItem.podCount ?? null,
 					updates: loadedItem.updates,
 					reclaimable: diskUsageEntry ? totalReclaimableBytes(diskUsageEntry) : null,
-					reclaimableLoading: loadableEnvironmentIds.has(environment.id) && (diskUsageQuery.isFetching || pruneRunning),
+					reclaimableLoading:
+						loadableEnvironmentIds.has(environment.id) &&
+						(diskUsageLoading || (diskUsageQuery.isPlaceholderData && !diskUsageEntry)),
 					risk: risk ? { score: risk.riskScore, band: risk.riskBand, status: risk.scoreStatus } : null,
 					versionText: vInfo ? vInfo.displayVersion || vInfo.currentTag || vInfo.currentVersion || 'unknown' : null,
 					updateAvailable: !!vInfo?.updateAvailable,
@@ -714,6 +717,10 @@
 	);
 	const diskUsage = $derived(diskUsageQuery.data?.byEnvironment ?? []);
 	const diskUsageFailures = $derived(diskUsageQuery.data?.failedEnvironments ?? []);
+	const diskUsageLoading = $derived(
+		loadableEnvironmentIds.size > 0 &&
+			(pruneRunning || pruneRefreshing || (diskUsageQuery.isFetching && (isRefreshing || diskUsage.length === 0)))
+	);
 
 	function handleAttentionAction(item: AttentionItem) {
 		if (item.target.kind === 'upgrade') {
@@ -773,24 +780,28 @@
 		}
 	}
 
-	onMount(() => {
-		let finishedPrunes: Set<string> | undefined;
-		return activityStore.subscribeActivities((activities) => {
+	onMount(() =>
+		activityStore.subscribeActivities((activities) => {
 			const prunes = activities.filter(
 				(activity) =>
 					activity.type === 'system_prune' &&
-					shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId)
+					shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId || '')
 			);
-			const finished = new Set(
-				prunes
-					.filter((activity) => activity.status !== 'queued' && activity.status !== 'running')
-					.map((activity) => activity.id)
-			);
-			pruneRunning = finished.size < prunes.length;
-			if (finishedPrunes && [...finished].some((id) => !finishedPrunes?.has(id))) void diskUsageQuery.refetch();
-			finishedPrunes = finished;
-		});
-	});
+			const running = prunes
+				.filter((activity) => activity.status === 'queued' || activity.status === 'running')
+				.map((activity) => activity.id);
+			const finished = prunes
+				.map((activity) => activity.id)
+				.filter((id) => pendingPruneIds.includes(id) && !running.includes(id));
+			pendingPruneIds = [...new Set([...pendingPruneIds, ...running])].filter((id) => !finished.includes(id));
+			pruneRunning = running.length > 0;
+			if (pruneRunning || finished.length === 0) return;
+			pruneRefreshing = true;
+			void diskUsageQuery.refetch().finally(() => {
+				pruneRefreshing = false;
+			});
+		})
+	);
 
 	function closePruneDialog() {
 		if (pruningEnvironmentId) {
@@ -803,14 +814,14 @@
 	}
 
 	async function confirmPrune(pruneRequest: PruneAllRequest) {
-		const selectedTypes = Object.keys(pruneRequest) as PruneType[];
+		const selectedTypes = Object.keys(pruneRequest) as (keyof PruneAllRequest)[];
 		const targetId = pruneTargetId;
 		const targets = prunableEnvironments.filter((item) => targetId === 'all' || item.environment.id === targetId);
 		if (!targetId || pruningEnvironmentId || selectedTypes.length === 0 || targets.length === 0) {
 			return;
 		}
 
-		const typeLabels: Record<PruneType, string> = {
+		const typeLabels: Record<keyof PruneAllRequest, string> = {
 			containers: m.prune_stopped_containers(),
 			images: m.prune_unused_images(),
 			networks: m.unused_networks(),
@@ -838,8 +849,10 @@
 					isPruneDialogOpen = false;
 					pruneTargetId = null;
 					pruneDefaults = null;
+					const activityId = extractActivityId(data);
+					if (activityId) pendingPruneIds.push(activityId);
 					toast.success(successMessage, {
-						...activityToastOptions(extractActivityId(data)),
+						...activityToastOptions(activityId),
 						description: target.environment.name
 					});
 				}
@@ -863,6 +876,7 @@
 		let failures = [extractApiErrorMessage(result.error)];
 		if (result.error === null) {
 			succeeded = result.data.byEnvironment.length;
+			pendingPruneIds.push(...result.data.byEnvironment.flatMap(({ data }) => data.activityId ?? []));
 			failures = result.data.failedEnvironments.map(({ environment, message }) => `${environment.name}: ${message}`);
 		}
 		if (succeeded > 0) {
@@ -898,7 +912,7 @@
 
 <div class="flex flex-col gap-4">
 	<header class="flex flex-wrap items-start justify-between gap-4">
-		<h1 class="min-w-0 text-2xl font-semibold tracking-tight">{heroGreeting}</h1>
+		<h1 class="min-w-0 text-2xl font-semibold">{heroGreeting}</h1>
 
 		<div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
 			{#if editingLayout}
@@ -1081,7 +1095,7 @@
 							? null
 							: diskUsage.reduce((sum, entry) => sum + totalReclaimableBytes(entry.data), 0),
 						environments: diskUsage.length,
-						loading: loadableEnvironmentIds.size > 0 && (diskUsageQuery.isFetching || pruneRunning),
+						loading: diskUsageLoading,
 						failedEnvironments: diskUsageFailures
 					}}
 				/>
@@ -1166,7 +1180,7 @@
 			{:else if item.type === 'reclaimable'}
 				<ReclaimableSpace
 					usage={diskUsage}
-					loading={(diskUsageQuery.isFetching || pruneRunning) && loadableEnvironmentIds.size > 0}
+					loading={diskUsageLoading}
 					failed={diskUsageQuery.isError}
 					failedEnvironments={diskUsageFailures}
 					onPrune={prunableEnvironments.length > 0 ? () => void openPruneDialog('all') : undefined}

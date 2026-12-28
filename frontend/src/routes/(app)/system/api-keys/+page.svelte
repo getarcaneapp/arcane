@@ -1,21 +1,20 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import { Snippet } from '@getarcaneapp/ui/snippet';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ApiKeyFormSheet from '#lib/components/sheets/api-key-form-sheet.svelte';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Snippet } from '#lib/components/ui/snippet/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { apiKeyListQuery } from '#lib/query/api-keys.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, ApiKeyCreatedDto, ApiKeyPermissionGrant } from '#lib/types/apikey.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { ApiKeyUpdate, PersonalApiKeyCreate } from '#lib/types/ui/apikey.js';
+	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto, ApiKeyPermissionGrant } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -60,8 +59,8 @@
 
 	async function handleApiKeySubmit(
 		submission:
-			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate }
-			| { isEditMode: false; apiKey: PersonalApiKeyCreate & { permissions?: ApiKeyPermissionGrant[] } }
+			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyBody }
+			| { isEditMode: false; apiKey: ApiKeyBody & { permissions?: ApiKeyPermissionGrant[] } }
 	) {
 		const loading = submission.isEditMode ? 'editing' : 'creating';
 		isLoading[loading] = true;

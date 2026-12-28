@@ -31,6 +31,8 @@ const (
 	TunnelCapabilityVolumeContainerNames = "volume-container-names-v1"
 	TunnelCapabilityBuiltinVariables     = "builtin-variables-v1"
 	TunnelCapabilityScopedWebSockets     = "scoped-websockets-v1"
+	TunnelCapabilityContainerExec        = "container-exec-v1"
+	TunnelCapabilityDestinationTypes     = "backup-destination-types-v1"
 	tunnelCapabilityMuxWindowPrefix      = "mux-window-mib:"
 	tunnelCapabilityReadinessLease       = "readiness-lease-v1"
 

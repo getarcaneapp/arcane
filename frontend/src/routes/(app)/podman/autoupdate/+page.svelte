@@ -1,19 +1,23 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Table from '@getarcaneapp/ui/table';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { AlertIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { PodmanAutoUpdateMode, PodmanAutoUpdateOptions, PodmanAutoUpdateResult } from '#lib/types/podman.js';
+	import type {
+		EnvironmentRef,
+		PodmanAutoUpdateOptions,
+		PodmanAutoUpdateResult,
+		PodmanStatus
+	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { actionEnvironments, settleAcrossEnvironments } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
@@ -35,11 +39,11 @@
 	let running = $state(false);
 	let results = $state.raw<{ environment: EnvironmentRef; value: PodmanAutoUpdateResult }[]>([]);
 
-	function modeOf(environmentId: string): PodmanAutoUpdateMode {
+	function modeOf(environmentId: string): PodmanStatus['autoUpdateMode'] {
 		return data.podmanStatuses[environmentId]?.autoUpdateMode ?? 'unavailable';
 	}
 
-	function modeLabel(mode: PodmanAutoUpdateMode): string {
+	function modeLabel(mode: PodmanStatus['autoUpdateMode']): string {
 		switch (mode) {
 			case 'rest':
 				return m.podman_autoupdate_mode_rest();

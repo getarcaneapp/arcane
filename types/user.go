@@ -175,18 +175,18 @@ type (
 	UserGroupSummary struct {
 		ID     string `json:"id" doc:"ID of the group"`
 		Name   string `json:"name" doc:"Display name of the group"`
-		Source string `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap"`
+		Source string `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap,scim"`
 	}
 
 	User struct {
 		FontSize               *int                       `json:"fontSize,omitempty" minimum:"12" maximum:"20" doc:"Preferred root UI font size in px" example:"14"`
-		DisplayName            *string                    `json:"displayName,omitempty" maxLength:"255" doc:"Display name of the user" example:"John Doe" unorm:"nfc" trim:"true"`
-		Email                  *string                    `json:"email,omitempty" doc:"Email address of the user" example:"john@example.com"`
+		DisplayName            *string                    `json:"displayName,omitempty" nullable:"true" maxLength:"255" doc:"Display name of the user" example:"John Doe" unorm:"nfc" trim:"true"`
+		Email                  *string                    `json:"email,omitempty" nullable:"true" doc:"Email address of the user" example:"john@example.com"`
 		AvatarURL              *string                    `json:"avatarUrl,omitempty" readOnly:"true" doc:"URL to the user's custom avatar image; omitted when using the default profile picture"`
 		BackdropURL            *string                    `json:"backdropUrl,omitempty" readOnly:"true" doc:"URL to the user's uploaded background image; omitted when none is uploaded"`
 		OidcSubjectId          *string                    `json:"oidcSubjectId,omitempty" readOnly:"true" doc:"OIDC subject identifier for SSO users"`
 		LdapID                 *string                    `json:"ldapId,omitempty" readOnly:"true" doc:"LDAP unique identifier for users synced from a directory"`
-		Locale                 *string                    `json:"locale,omitempty" doc:"Locale preference of the user" example:"en-US"`
+		Locale                 *string                    `json:"locale,omitempty" nullable:"true" doc:"Locale preference of the user" example:"en-US"`
 		LastLogin              *string                    `json:"lastLogin,omitempty" readOnly:"true" doc:"Date and time of the user's most recent sign-in; omitted when the user has never signed in"`
 		PermissionsByEnv       map[string][]string        `json:"permissionsByEnv" readOnly:"true" doc:"Permissions by environment ID; 'global' applies to all environments and organization endpoints"`
 		ResourcePermissions    map[string][]ResourceGrant `json:"resourcePermissionsByEnv,omitempty" readOnly:"true" doc:"Resource-scoped permissions grouped by environment ID"`

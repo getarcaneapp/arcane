@@ -1,21 +1,11 @@
 import { invalidate } from '$app/navigation';
-import type { QueryClient } from '@tanstack/svelte-query';
 
+import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { STREAM_CHANNEL_EVENTS, streamService } from '#lib/services/stream-service.js';
 import { createSSEStream } from '#lib/stores/sse-stream.svelte.js';
-import type { EnvironmentChanges } from '#lib/types/event.js';
+import type { EnvironmentChanges, StreamEvent } from '#lib/types/api.js';
 import { PODMAN_STATUS_DEPENDENCY } from '#lib/types/ui/podman.js';
-
-type StreamEnvelope = {
-	type?: string;
-	channel?: string;
-	activity?: unknown;
-	environment?: unknown;
-	eventLog?: unknown;
-	version?: unknown;
-	upgrade?: unknown;
-};
 
 type ChannelSubscriber = {
 	channel: string;
@@ -83,7 +73,6 @@ function kindDomains(kind: string): readonly string[] {
 }
 
 function createChangeInvalidator() {
-	let queryClient: QueryClient | undefined;
 	const revisions = new Map<string, EnvironmentChanges>();
 	let seeded = false;
 	const pending = new Map<string, number>();
@@ -120,7 +109,7 @@ function createChangeInvalidator() {
 				if (MANAGER_GLOBAL_DOMAINS.has(domain)) dueGlobal.add(domain);
 			}
 		}
-		if (queryClient && due.size > 0) {
+		if (due.size > 0) {
 			const scopes = new Map<string, string[]>();
 			void queryClient.invalidateQueries({
 				refetchType: 'active',
@@ -182,9 +171,6 @@ function createChangeInvalidator() {
 	}
 
 	return {
-		connect(client: QueryClient) {
-			queryClient = client;
-		},
 		apply,
 		reset,
 		invalidateEnvironment(environmentId: string) {
@@ -202,7 +188,7 @@ function createClientStream() {
 		return [...new Set([...subscribers].map((subscriber) => subscriber.channel))].sort();
 	}
 
-	const transport = createSSEStream<StreamEnvelope>({
+	const transport = createSSEStream<StreamEvent>({
 		label: 'Client',
 		openStream: (signal) => streamService.openClientStream(signal, activeChannels(), params),
 		onConnected: () => {
@@ -271,7 +257,6 @@ function createClientStream() {
 			return transport.hasActiveStream;
 		},
 		subscribe,
-		connect: (client: QueryClient) => changes.connect(client),
 		watchChanges(): () => void {
 			const unsubscribe = subscribe(STREAM_CHANNEL_EVENTS, {
 				onEvent: (payload) => {

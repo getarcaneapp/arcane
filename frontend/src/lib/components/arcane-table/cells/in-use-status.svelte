@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import { m } from '#lib/paraglide/messages.js';
 
 	let { inUse }: { inUse: boolean } = $props();

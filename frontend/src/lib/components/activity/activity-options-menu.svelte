@@ -1,9 +1,9 @@
 <script lang="ts">
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { toast } from 'svelte-sonner';
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { EllipsisIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
@@ -52,7 +52,7 @@
 			</ActivityIconButton>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-56">
+	<DropdownMenu.Content align="end" class="min-w-56">
 		<DropdownMenu.Group>
 			<DropdownMenu.Label>{m.activity_layout_label()}</DropdownMenu.Label>
 			<DropdownMenu.RadioGroup

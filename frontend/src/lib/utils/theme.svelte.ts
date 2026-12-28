@@ -1,5 +1,5 @@
+import type { ThemePalette } from '#lib/types/api.js';
 import type { ThemeDefinition } from '#lib/types/ui/theme.js';
-import type { ApplicationTheme, ThemePalette } from '#lib/types/user.js';
 import { trySync } from '#lib/utils/try-catch.js';
 
 type ThemePreview = Pick<ThemePalette, 'background' | 'sidebar' | 'card' | 'border' | 'foreground' | 'primary'>;
@@ -76,7 +76,7 @@ let htmlClassObserver: MutationObserver | null = null;
 const APPEARANCE_CACHE_KEY = 'arcane-appearance';
 
 type AppearanceCache = {
-	appTheme?: ApplicationTheme | null;
+	appTheme?: string | null;
 	themeCss?: string | null;
 	oled?: boolean;
 	accent?: { primary: string; primaryForeground: string; ring: string } | null;
@@ -113,7 +113,7 @@ function updateAppearanceCache(partial: AppearanceCache): void {
 	trySync(() => localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify({ v, attr, cls, css })));
 }
 
-const appearanceState = $state({ theme: 'default' as ApplicationTheme, accent: 'default' });
+const appearanceState = $state({ theme: 'default' as string, accent: 'default' });
 
 export function resolveThemePrimary(isDarkMode: boolean): string {
 	const theme = findApplicationTheme(appearanceState.theme);
@@ -133,7 +133,7 @@ export function resolveLogoColor(isDarkMode: boolean): string {
 	return resolveThemePrimary(isDarkMode);
 }
 
-export function resolveApplicationTheme(value?: string | null): ApplicationTheme {
+export function resolveApplicationTheme(value?: string | null): string {
 	return value && findApplicationTheme(value) ? value : 'default';
 }
 

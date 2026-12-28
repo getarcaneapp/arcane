@@ -5,7 +5,7 @@ type (
 
 	NotificationSettings struct {
 		Config   JsonObject           `json:"config"`
-		Provider NotificationProvider `json:"provider"`
+		Provider NotificationProvider `json:"provider" enum:"discord,email,telegram,signal,slack,ntfy,pushover,gotify,matrix,googlechat,generic"`
 		ID       uint                 `json:"id" readOnly:"true"`
 		Enabled  bool                 `json:"enabled"`
 	}

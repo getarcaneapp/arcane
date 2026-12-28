@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import type { UseLogPreferences } from '#lib/hooks/use-log-preferences.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	import LogControls from './log-controls.svelte';
 	import LogViewer from './log-viewer.svelte';

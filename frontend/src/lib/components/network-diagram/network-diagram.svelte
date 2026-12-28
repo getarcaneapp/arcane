@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import {
 		Background,
 		BackgroundVariant,
@@ -14,14 +18,10 @@
 	} from '@xyflow/svelte';
 	import { mode } from 'mode-watcher';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { NetworkTopologyEdge } from '#lib/types/network.js';
-	import { cn } from '#lib/utils.js';
+	import type { NetworkTopologyEdge } from '#lib/types/api.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import type { EnvironmentTopology } from './topology.js';

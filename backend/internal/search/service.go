@@ -82,6 +82,9 @@ func Search(categories []types.Category, query string) types.SearchResponse {
 	for _, cat := range categories {
 		categoryMatch := matchesAny(query, cat.Title, cat.Description) || matchesAny(query, cat.Keywords...)
 		matchingSettings := findMatchingSettings(cat.Settings, query)
+		if len(matchingSettings) == 0 && matchesAny(query, cat.Title) {
+			matchingSettings = cat.Settings
+		}
 
 		if categoryMatch || len(matchingSettings) > 0 {
 			results = append(results, types.Category{

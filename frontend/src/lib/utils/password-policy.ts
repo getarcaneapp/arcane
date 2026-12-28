@@ -1,3 +1,5 @@
+import { z } from 'zod/v4';
+
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -67,3 +69,20 @@ export function passwordRequirements(policy?: PasswordPolicy): string {
 		rules: new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(rules)
 	});
 }
+
+/** Passwords are never trimmed. Only the length is checked here; the server checks the full policy when saving. */
+export const changePasswordSchema = z
+	.object({
+		currentPassword: z.string().min(1, { error: () => m.common_required() }),
+		newPassword: z
+			.string()
+			.min(1, { error: () => m.common_required() })
+			.refine((password) => password.length >= (settingsStore.current?.authPasswordMinLength ?? 0), {
+				error: () => passwordRequirements()
+			}),
+		confirmPassword: z.string()
+	})
+	.refine((data) => data.newPassword === data.confirmPassword, {
+		path: ['confirmPassword'],
+		error: () => m.account_passwords_dont_match()
+	});

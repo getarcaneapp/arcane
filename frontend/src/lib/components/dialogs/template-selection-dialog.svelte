@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Card } from '@getarcaneapp/ui/card';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { ScrollArea } from '@getarcaneapp/ui/scroll-area';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { createMutation } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 	import { SvelteSet } from 'svelte/reactivity';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
 	import SearchInput from '#lib/components/form/search-input.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Card } from '#lib/components/ui/card/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import {
 		ArrowDownIcon,
 		ArrowRightIcon,
@@ -28,7 +28,7 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { Template } from '#lib/types/template.js';
+	import type { Template } from '#lib/types/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

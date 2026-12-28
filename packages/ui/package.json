@@ -1,0 +1,107 @@
+{
+	"name": "@getarcaneapp/ui",
+	"version": "3.5.1",
+	"description": "The Svelte components and design tokens of Arcane",
+	"license": "BSD-3-Clause",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/getarcaneapp/arcane.git",
+		"directory": "packages/ui"
+	},
+	"files": [
+		"dist"
+	],
+	"type": "module",
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	},
+	"exports": {
+		"./styles.css": "./src/lib/styles.css",
+		"./icons": {
+			"types": "./src/lib/icons.ts",
+			"svelte": "./src/lib/icons.ts"
+		},
+		"./labels": {
+			"types": "./src/lib/labels.ts",
+			"default": "./src/lib/labels.ts"
+		},
+		"./utils": {
+			"types": "./src/lib/utils.ts",
+			"default": "./src/lib/utils.ts"
+		},
+		"./hooks/*": {
+			"types": "./src/lib/hooks/*.svelte.ts",
+			"svelte": "./src/lib/hooks/*.svelte.ts"
+		},
+		"./*": {
+			"types": "./src/lib/components/*/index.ts",
+			"svelte": "./src/lib/components/*/index.ts"
+		}
+	},
+	"publishConfig": {
+		"exports": {
+			"./styles.css": "./dist/src/styles.css",
+			"./icons": {
+				"types": "./dist/types/icons.d.ts",
+				"svelte": "./dist/src/icons.js"
+			},
+			"./labels": {
+				"types": "./dist/types/labels.d.ts",
+				"default": "./dist/src/labels.js"
+			},
+			"./utils": {
+				"types": "./dist/types/utils.d.ts",
+				"default": "./dist/src/utils.js"
+			},
+			"./hooks/*": {
+				"types": "./dist/types/hooks/*.svelte.d.ts",
+				"svelte": "./dist/src/hooks/*.svelte.js"
+			},
+			"./*": {
+				"types": "./dist/types/components/*/index.d.ts",
+				"svelte": "./dist/src/components/*/index.js"
+			}
+		},
+		"access": "public"
+	},
+	"scripts": {
+		"check": "svelte-check --tsgo --incremental --tsconfig ./tsconfig.json",
+		"lint": "vp lint src/ && oxvelte lint src/ && eslint 'src/**/*.svelte'",
+		"prepack": "svelte-package"
+	},
+	"dependencies": {
+		"@internationalized/date": "^3.12.4",
+		"clsx": "^2.1.1",
+		"runed": "^0.38.0",
+		"shadcn-svelte": "^1.8.2",
+		"tailwind-merge": "^3.7.3",
+		"tailwind-variants": "^4.2.1",
+		"tw-animate-css": "^1.5.0",
+		"vaul-svelte": "1.0.0-next.7"
+	},
+	"devDependencies": {
+		"@iconify/json": "^2.2.573",
+		"@shadcn/lint": "^0.2.5",
+		"@sveltejs/package": "^4.0.1",
+		"@sveltejs/ts-content-mapper": "^0.2.2",
+		"bits-ui": "^2.24.3",
+		"eslint": "^10.17.0",
+		"svelte": "^5.63.0",
+		"svelte-check": "^4.8.2",
+		"tailwindcss": "^4.3.5",
+		"tsrs": "^7.1.0",
+		"typescript": "npm:@typescript/typescript6@^6.0.2",
+		"unplugin-icons": "^24.0.1",
+		"vite": "catalog:",
+		"vite-plus": "catalog:"
+	},
+	"peerDependencies": {
+		"@iconify-json/simple-icons": "^1.2.0",
+		"@iconify-json/solar": "^1.2.0",
+		"@iconify-json/svg-spinners": "^1.2.0",
+		"bits-ui": "^2.24.3",
+		"svelte": "^5.62.0",
+		"tailwindcss": "^4.3.5",
+		"unplugin-icons": "^24.0.1"
+	}
+}

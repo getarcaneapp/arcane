@@ -7,7 +7,6 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
 	const { queryClient } = await parent();
-	await environmentStore.ready;
 	const scope = environmentStore.shownKey;
 
 	const topology = await tryCatch(queryClient.query(networkTopologyQuery(scope)));

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -18,8 +19,11 @@ import (
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/pkg/remotestore"
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 )
@@ -43,7 +47,7 @@ func Run(
 	mounts []mobyMount.Mount,
 	networkMode mobyContainer.NetworkMode,
 	extraNetworks ...string,
-) (string, error) {
+) (output string, runErr error) {
 	if _, err := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: CacheVolume, Labels: volumes.Labels()}); err != nil {
 		return "", fmt.Errorf("failed to provision Rustic cache volume: %w", err)
 	}
@@ -56,13 +60,43 @@ func Run(
 	}
 	secrets := map[string][]byte{"password": []byte(password)}
 	var credentials strings.Builder
+	var remote string
 	for _, entry := range environment {
 		switch name, value, _ := strings.Cut(entry, "="); name {
 		case "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY":
 			fmt.Fprintf(&credentials, "%s = %s\n", strings.ToLower(name), value)
+		case remotestore.Environment:
+			remote = value
 		default:
 			env = append(env, entry)
 		}
+	}
+	if remote != "" {
+		var options remotestore.Options
+		if err := json.Unmarshal([]byte(remote), &options); err != nil {
+			return "", fmt.Errorf("failed to read the backup destination: %w", err)
+		}
+		address, mode, networks, err := remoteNetwork(ctx, dockerClient, networkMode, extraNetworks)
+		if err != nil {
+			return "", err
+		}
+		networkMode, extraNetworks = mode, networks
+		store, err := remotestore.Open(ctx, options)
+		if err != nil {
+			return "", fmt.Errorf("failed to connect to the backup destination: %w", err)
+		}
+		defer func() { _ = store.Close() }()
+		location, stop, err := remotestore.Serve(ctx, store, address)
+		if err != nil {
+			return "", err
+		}
+		defer func() {
+			if stopErr := stop(); runErr != nil && stopErr != nil {
+				runErr = fmt.Errorf("%w: %w", runErr, stopErr)
+			}
+		}()
+		env = append(env, "RUSTIC_USE_PROFILE=/"+secretsDir+"/repository")
+		secrets["repository.toml"] = []byte("[repository]\nrepository = \"rest:" + location + "\"\n")
 	}
 	// Config.Cmd is as readable as Config.Env, so a replacement password moves to a file too.
 	command = slices.Clone(command)
@@ -178,4 +212,29 @@ func Run(
 		}
 	}
 	return stdout.String(), nil
+}
+
+func remoteNetwork(
+	ctx context.Context,
+	dockerClient *mobyClient.Client,
+	networkMode mobyContainer.NetworkMode,
+	extraNetworks []string,
+) (string, mobyContainer.NetworkMode, []string, error) {
+	if !selfcontainer.RunningInContainer() {
+		return "127.0.0.1", "host", nil, nil
+	}
+	if networkMode.IsContainer() || networkMode.IsHost() {
+		return "127.0.0.1", networkMode, extraNetworks, nil
+	}
+	arcane, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("failed to find Arcane's network for Rustic: %w", err)
+	}
+	network := cmp.Or(string(networkMode), "bridge")
+	endpoint := kit.FromPtr(kit.FromPtr(arcane.NetworkSettings).Networks[network])
+	address := cmp.Or(endpoint.IPAddress, endpoint.GlobalIPv6Address)
+	if !address.IsValid() {
+		return "", "", nil, fmt.Errorf("no address on the network %q lets Rustic reach Arcane; SFTP and Google Drive backups need Arcane on a bridge network", network)
+	}
+	return address.String(), networkMode, extraNetworks, nil
 }

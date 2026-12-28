@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
 	import type { Snippet } from 'svelte';
 
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { ArrowRightIcon } from '#lib/icons/index.js';

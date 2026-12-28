@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { ExpandIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 
 	import { createLogTailAttachment, parseUpgradeLogLine } from './upgrade-job';

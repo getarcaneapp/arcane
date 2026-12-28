@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Select from '@getarcaneapp/ui/select';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import type { Snippet } from 'svelte';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitBranchInfo, GitRepository } from '#lib/types/gitops.js';
+	import type { GitBranchInfo, GitRepository } from '#lib/types/api.js';
 
 	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState } from './gitops-sync-form.svelte';
 
@@ -37,7 +37,7 @@
 	const inputs = $derived(form.inputs);
 </script>
 
-<div class="grid gap-3 sm:grid-cols-content-aside-48">
+<div class="grid grid-cols-1 gap-3 sm:grid-cols-content-aside-48">
 	<div class="space-y-2">
 		<Label for="repository">{m.git_sync_repository()}</Label>
 		<Select.Root

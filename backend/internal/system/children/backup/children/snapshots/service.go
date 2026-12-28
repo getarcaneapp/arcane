@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -156,6 +157,7 @@ const (
 
 var (
 	errProjectsOutsideData = errors.New("the backup-time projects directory is outside Arcane's system backup data")
+	errSourceChanged       = errors.New("a system backup source changed during capture")
 	errArcaneOnlyBackup    = common.Classify(common.ErrValidation, errors.New(
 		"this system backup covers Arcane only; restore project files from the project's backups",
 	))
@@ -230,10 +232,10 @@ func (s *Service) backupSnapshotLocations(ctx context.Context, dockerClient *mob
 	if run.RemoteSnapshotID != "" {
 		repository, err := s.remoteRepository(ctx, run.S3DestinationID)
 		if err != nil {
-			setupErr = errors.Join(setupErr, fmt.Errorf("open S3 system backup repository: %w", err))
+			setupErr = errors.Join(setupErr, fmt.Errorf("open remote system backup repository: %w", err))
 		} else {
 			locations = append(locations, systemBackupSnapshotLocation{
-				name: "S3", destination: types.SystemBackupDestinationS3, s3DestinationID: run.S3DestinationID,
+				name: "remote", destination: types.SystemBackupDestinationS3, s3DestinationID: run.S3DestinationID,
 				repository: repository, snapshotID: run.RemoteSnapshotID,
 			})
 		}
@@ -1458,6 +1460,9 @@ func (s *Service) Create(
 	if !layout.isPostgres {
 		stopCapture = func(ctx context.Context) (func(context.Context) error, error) {
 			for name, db := range databases {
+				if removeErr := (acfs.Host{}).RemoveAll(ctx, filepath.Join(stage, name)); removeErr != nil {
+					return nil, fmt.Errorf("clear staged database: %w", removeErr)
+				}
 				if stageErr := stageDatabase(ctx, db, filepath.Join(layout.dataDirectory, name), filepath.Join(stage, name)); stageErr != nil {
 					return nil, stageErr
 				}
@@ -1465,6 +1470,7 @@ func (s *Service) Create(
 			return nil, nil
 		}
 	}
+	var forgetErr error
 	capture := backupInternal.CapturePlan{
 		Stop: stopCapture,
 		Watch: func(ctx context.Context) (func(context.Context) error, error) {
@@ -1474,10 +1480,13 @@ func (s *Service) Create(
 			}
 			return func(ctx context.Context) error { return sourceFilesUnchanged(ctx, layout, files) }, nil
 		},
-		Rejected: func(ctx context.Context, _ error) error { return forget(ctx) },
-		Mounts:   snapshotMounts,
+		Rejected: func(ctx context.Context, _ error) error {
+			forgetErr = forget(ctx)
+			return forgetErr
+		},
+		Mounts: snapshotMounts,
 	}
-	if captureErr := backupInternal.Capture(ctx, capture, func(ctx context.Context, mounts []mobyMount.Mount) error {
+	createSnapshot := func(ctx context.Context, mounts []mobyMount.Mount) error {
 		var createErr error
 		snapshot, createErr = s.engine.CreateSnapshot(ctx, dockerClient, repository, recoveryKey, "arcane-system-recovery", backupInternal.CreateSnapshotInput{
 			Mounts:  mounts,
@@ -1485,7 +1494,13 @@ func (s *Service) Create(
 			Globs:   globs,
 		})
 		return createErr
-	}); captureErr != nil {
+	}
+	captureErr := backupInternal.Capture(ctx, capture, createSnapshot)
+	if errors.Is(captureErr, errSourceChanged) && forgetErr == nil {
+		slog.InfoContext(ctx, "Taking the system backup snapshot again because a file changed", "backupId", backupID, "reason", captureErr)
+		captureErr = backupInternal.Capture(ctx, capture, createSnapshot)
+	}
+	if captureErr != nil {
 		return backupInternal.Snapshot{}, captureErr
 	}
 	confirmed, err := s.engine.ConfirmRunSnapshot(ctx, dockerClient, repository, recoveryKey, backupID, snapshot.ID)
@@ -1507,12 +1522,12 @@ func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files 
 			original.Inode != current.Inode ||
 			original.UnixMode != current.UnixMode ||
 			(!original.IsDirectory && (original.Size != current.Size || original.ModTimeUnixNano != current.ModTimeUnixNano)) {
-			return fmt.Errorf("system backup source %q changed during capture; retry when file updates finish", filePath)
+			return common.Classify(errSourceChanged, fmt.Errorf("system backup source %q changed during capture; retry when file updates finish", filePath))
 		}
 	}
 	for filePath := range after {
 		if _, exists := files[filePath]; !exists {
-			return fmt.Errorf("system backup source %q appeared during capture; retry when file updates finish", filePath)
+			return common.Classify(errSourceChanged, fmt.Errorf("system backup source %q appeared during capture; retry when file updates finish", filePath))
 		}
 	}
 	return nil

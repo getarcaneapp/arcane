@@ -1,11 +1,18 @@
 package volumes
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"syscall"
@@ -15,11 +22,13 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
+	"kit.getarcane.app/docker/compat"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -40,7 +49,25 @@ type (
 	}
 
 	projectVolumeCopyRuntime struct {
-		Image string
+		Image  string
+		Podman bool
+	}
+
+	projectVolumeOwners struct {
+		UID     int
+		GID     int
+		Entries int
+		Mixed   bool
+	}
+
+	projectVolumeWalkRecord struct {
+		Entry *struct {
+			UID      *int        `json:"uid"`
+			GID      *int        `json:"gid"`
+			Path     string      `json:"path"`
+			UnixMode fs.FileMode `json:"unixMode"`
+		} `json:"entry"`
+		End bool `json:"end"`
 	}
 
 	MigrationConfig struct {
@@ -392,17 +419,37 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client,
 	}
 	defer cleanupTarget()
 
+	var owners map[string]projectVolumeOwners
+	if copyRuntime.Podman {
+		if _, startErr := dockerClient.ContainerStart(ctx, sourceID, mobyClient.ContainerStartOptions{}); startErr != nil {
+			return fmt.Errorf("start the tools container that reads file owners: %w", startErr)
+		}
+		if owners, err = readProjectVolumeOwners(ctx, dockerClient, sourceID); err != nil {
+			return fmt.Errorf("read source volume owners: %w", err)
+		}
+	}
+
 	copyResult, err := dockerClient.CopyFromContainer(ctx, sourceID, mobyClient.CopyFromContainerOptions{
-		SourcePath: projectVolumeCopyMountPath + "/.",
+		SourcePath: kit.Ternary(copyRuntime.Podman, projectVolumeCopyMountPath+"/.", projectVolumeCopyMountPath),
 	})
 	if err != nil {
 		return fmt.Errorf("read source volume archive: %w", err)
 	}
 	defer func() { _ = copyResult.Content.Close() }()
 
+	content := copyResult.Content
+	if copyRuntime.Podman {
+		pipeReader, pipeWriter := io.Pipe()
+		defer func() { _ = pipeReader.Close() }()
+		go func() {
+			_ = pipeWriter.CloseWithError(restoreProjectVolumeOwners(ctx, dockerClient, sourceID, pipeWriter, copyResult.Content, owners))
+		}()
+		content = pipeReader
+	}
+
 	_, err = dockerClient.CopyToContainer(ctx, targetID, mobyClient.CopyToContainerOptions{
-		DestinationPath: projectVolumeCopyMountPath,
-		Content:         copyResult.Content,
+		DestinationPath: kit.Ternary(copyRuntime.Podman, projectVolumeCopyMountPath, "/"),
+		Content:         content,
 	})
 	if err != nil {
 		if isProjectVolumeCopyNoSpaceError(err) {
@@ -415,6 +462,136 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client,
 		return fmt.Errorf("write target volume archive: %w", err)
 	}
 
+	if copyRuntime.Podman {
+		if rootErr := copyProjectVolumeRoot(ctx, dockerClient, sourceID, targetID); rootErr != nil {
+			return fmt.Errorf("copy volume root owner and mode: %w", rootErr)
+		}
+	}
+	return nil
+}
+
+func readProjectVolumeOwners(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (map[string]projectVolumeOwners, error) {
+	pipeReader, pipeWriter := io.Pipe()
+	defer func() { _ = pipeReader.Close() }()
+	go func() {
+		_ = pipeWriter.CloseWithError(execProjectVolumeHolder(ctx, dockerClient, containerID, pipeWriter, "acfs", "walk", "--root", projectVolumeCopyMountPath, "--path", "/"))
+	}()
+
+	owners := map[string]projectVolumeOwners{}
+	decoder := jsontext.NewDecoder(pipeReader)
+	for {
+		var record projectVolumeWalkRecord
+		if err := json.UnmarshalDecode(decoder, &record); err != nil {
+			return nil, fmt.Errorf("list files: %w", err)
+		}
+		if record.End {
+			return owners, nil
+		}
+		if record.Entry == nil || record.Entry.UID == nil || record.Entry.GID == nil {
+			return nil, errors.New("the tools image does not report file owners; update it and try again")
+		}
+		if record.Entry.UnixMode&fs.ModeSocket == 0 {
+			known := owners[record.Entry.Path]
+			owners[record.Entry.Path] = projectVolumeOwners{
+				UID:     *record.Entry.UID,
+				GID:     *record.Entry.GID,
+				Entries: known.Entries + 1,
+				Mixed:   known.Mixed || known.Entries > 0 && (known.UID != *record.Entry.UID || known.GID != *record.Entry.GID),
+			}
+		}
+	}
+}
+
+func restoreProjectVolumeOwners(ctx context.Context, dockerClient *mobyClient.Client, containerID string, dst io.Writer, src io.Reader, owners map[string]projectVolumeOwners) error {
+	reader := tar.NewReader(src)
+	writer := tar.NewWriter(dst)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read source volume archive: %w", err)
+		}
+		name := path.Clean("/" + header.Name)
+		listed := string([]rune(name))
+		owner, ok := owners[listed]
+		header.Uid = owner.UID
+		header.Gid = owner.GID
+		if !ok || owner.Mixed {
+			if header.Uid, header.Gid, err = statProjectVolumeOwner(ctx, dockerClient, containerID, name); err != nil {
+				return fmt.Errorf("read owner of %q: %w", name, err)
+			}
+		}
+		owner.Entries--
+		if owner.Entries > 0 {
+			owners[listed] = owner
+		} else {
+			delete(owners, listed)
+		}
+		header.Format = tar.FormatPAX
+		if err = writer.WriteHeader(header); err != nil {
+			return fmt.Errorf("write %q: %w", name, err)
+		}
+		if _, err = io.Copy(writer, reader); err != nil {
+			return fmt.Errorf("copy %q: %w", name, err)
+		}
+	}
+	for name := range owners {
+		return fmt.Errorf("%d files are missing from the source volume archive, including %q", len(owners), name)
+	}
+	return writer.Close()
+}
+
+func statProjectVolumeOwner(ctx context.Context, dockerClient *mobyClient.Client, containerID, name string) (int, int, error) {
+	var escaped strings.Builder
+	for _, char := range []byte(projectVolumeCopyMountPath + name) {
+		fmt.Fprintf(&escaped, `\0%03o`, char)
+	}
+	var output bytes.Buffer
+	if err := execProjectVolumeHolder(ctx, dockerClient, containerID, &output, "sh", "-c", `file=$(printf '%b.' "$1") && stat -c '%u %g' "${file%.}"`, "sh", escaped.String()); err != nil {
+		return 0, 0, err
+	}
+	var uid, gid int
+	if _, err := fmt.Sscan(output.String(), &uid, &gid); err != nil {
+		return 0, 0, fmt.Errorf("parse owner: %w", err)
+	}
+	return uid, gid, nil
+}
+
+func copyProjectVolumeRoot(ctx context.Context, dockerClient *mobyClient.Client, sourceID, targetID string) error {
+	var root bytes.Buffer
+	if err := execProjectVolumeHolder(ctx, dockerClient, sourceID, &root, "stat", "-c", "%u:%g %a", projectVolumeCopyMountPath); err != nil {
+		return err
+	}
+	owner, mode, _ := strings.Cut(strings.TrimSpace(root.String()), " ")
+	if _, err := dockerClient.ContainerStart(ctx, targetID, mobyClient.ContainerStartOptions{}); err != nil {
+		return fmt.Errorf("start target volume holder: %w", err)
+	}
+	if err := execProjectVolumeHolder(ctx, dockerClient, targetID, io.Discard, "chown", owner, projectVolumeCopyMountPath); err != nil {
+		return err
+	}
+	return execProjectVolumeHolder(ctx, dockerClient, targetID, io.Discard, "chmod", mode, projectVolumeCopyMountPath)
+}
+
+func execProjectVolumeHolder(ctx context.Context, dockerClient *mobyClient.Client, containerID string, stdout io.Writer, cmd ...string) error {
+	var stderr bytes.Buffer
+	exitCode, err := docker.ExecInContainer(ctx, dockerClient, docker.ExecRequest{
+		Stdout:      stdout,
+		Stderr:      &stderr,
+		ContainerID: containerID,
+		Options: mobyClient.ExecCreateOptions{
+			AttachStdout: true,
+			AttachStderr: true,
+			Cmd:          cmd,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("run %s: %w", cmd[0], err)
+	}
+	if exitCode != 0 {
+		return fmt.Errorf("%s exited with code %d: %s", cmd[0], exitCode, strings.TrimSpace(stderr.String()))
+	}
 	return nil
 }
 
@@ -435,6 +612,7 @@ func createProjectVolumeCopyHolderContainer(ctx context.Context,
 		Config: &mobyContainer.Config{
 			Image:           copyRuntime.Image,
 			Cmd:             []string{"sleep", "infinity"},
+			StopSignal:      "SIGKILL",
 			NetworkDisabled: true,
 			Labels:          Labels(),
 		},
@@ -465,8 +643,14 @@ func getProjectVolumeCopyRuntime(ctx context.Context, dockerClient *mobyClient.C
 		return projectVolumeCopyRuntime{}, err
 	}
 
+	version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
+	if err != nil {
+		return projectVolumeCopyRuntime{}, fmt.Errorf("get engine version: %w", err)
+	}
+
 	return projectVolumeCopyRuntime{
-		Image: image,
+		Image:  image,
+		Podman: compat.DetectEngineCompatibility(version, mobySystem.Info{}).Name == "podman",
 	}, nil
 }
 

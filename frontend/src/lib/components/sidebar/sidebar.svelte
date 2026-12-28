@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 	import { tick, type ComponentProps } from 'svelte';
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
@@ -7,17 +9,12 @@
 	import EnvironmentFilter from '#lib/components/environment-filter.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { PodmanStatus } from '#lib/types/podman.js';
-	import type { PermissionsManifest } from '#lib/types/role.js';
-	import type { User } from '#lib/types/user.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '#lib/types/api.js';
 	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
 
 	import SidebarEditor from './sidebar-editor.svelte';
@@ -47,8 +44,7 @@
 		onOpenSearch: () => void;
 	} = $props();
 
-	const autoLogin = settingsStore.autoLoginEnabled;
-	const autoLoginEnabled = $derived(autoLogin.current);
+	const autoLoginEnabled = $derived(page.data['autoLoginEnabled'] === true);
 
 	const sidebar = useSidebar();
 

@@ -1,14 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { onDestroy } from 'svelte';
 
 	import { getAvailableMobileNavItems } from '#lib/config/navigation-config.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodmanStatus } from '#lib/types/podman.js';
-	import type { PermissionsManifest } from '#lib/types/role.js';
-	import type { User } from '#lib/types/user.js';
-	import type { VersionInfo } from '#lib/types/version.js';
-	import { cn } from '#lib/utils.js';
+	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '#lib/types/api.js';
 	import { getMobileNavigation } from '#lib/utils/navigation.js';
 
 	import { MobileNavGestures } from './gestures.svelte';

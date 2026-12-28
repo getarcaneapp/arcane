@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/cancelreader"
 )
 
@@ -22,6 +23,7 @@ type (
 	confirmModel struct {
 		out                  io.Writer
 		label                string
+		width                int
 		yes, confirmed, done bool
 	}
 )
@@ -30,6 +32,7 @@ func Confirm(ctx context.Context, input io.Reader, out io.Writer, label string) 
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	label = strings.Join(strings.Fields(StripControl(label)), " ")
 	if !IsTerminal(input) {
 		return false, fmt.Errorf("confirmation required: re-run with --yes (%s)", label)
 	}
@@ -217,14 +220,19 @@ func (m confirmModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.done {
 		return m, nil
 	}
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = size.Width
+	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch strings.ToLower(key.String()) {
 		case "left", "right", "up", "down", "tab", "shift+tab":
 			m.yes = !m.yes
 		case "y":
-			m.yes = true
+			m.done, m.confirmed = true, true
+			return m, tea.Quit
 		case "n":
-			m.yes = false
+			m.done = true
+			return m, tea.Quit
 		case "enter":
 			m.done, m.confirmed = true, m.yes
 			return m, tea.Quit
@@ -249,6 +257,7 @@ func (m confirmModel) View() tea.View {
 	} else {
 		no = "[ No ]"
 	}
-	hint := renderFor(m.out, statusMutedStyle, "←/→ or tab: choose · enter: submit · esc: cancel")
-	return tea.NewView("\n  " + renderFor(m.out, headerStyle, m.label) + "\n\n  " + no + "  " + yes + "\n\n  " + hint + "\n")
+	label := strings.ReplaceAll(ansi.Wrap(m.label, max(m.width-4, 20), ""), "\n", "\n  ")
+	hint := renderFor(m.out, statusMutedStyle, "y: yes · n: no · ←/→ or tab: choose · enter: submit · esc: cancel")
+	return tea.NewView("\n  " + renderFor(m.out, headerStyle, label) + "\n\n  " + no + "  " + yes + "\n\n  " + hint + "\n")
 }

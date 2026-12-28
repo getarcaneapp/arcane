@@ -24,7 +24,7 @@ func TestEveryRunnableCommandHasScope(t *testing.T) {
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
 		for _, child := range cmd.Commands() {
-			if child.Runnable() && !slices.Contains(scopes, cmdutil.Scope(child)) {
+			if child.RunE != nil && !slices.Contains(scopes, cmdutil.Scope(child)) {
 				missing = append(missing, child.CommandPath())
 			}
 			walk(child)

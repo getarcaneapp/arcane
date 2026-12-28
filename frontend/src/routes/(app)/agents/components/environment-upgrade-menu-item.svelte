@@ -1,12 +1,11 @@
 <script lang="ts">
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { upgradeVersionInfoQuery } from '#lib/query/system.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { Environment, VersionInfo } from '#lib/types/api.js';
 
 	let {
 		environment,

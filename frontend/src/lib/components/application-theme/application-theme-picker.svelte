@@ -1,13 +1,13 @@
 <script lang="ts">
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as RadioGroup from '@getarcaneapp/ui/radio-group';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { mode } from 'mode-watcher';
 
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import { AddIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { ApplicationTheme, CustomTheme } from '#lib/types/user.js';
-	import { cn } from '#lib/utils.js';
+	import type { CustomTheme } from '#lib/types/api.js';
 	import {
 		type ApplicationThemeOption,
 		applyApplicationTheme,
@@ -27,14 +27,14 @@
 		onSelect,
 		'aria-describedby': ariaDescribedby
 	}: {
-		selectedTheme: ApplicationTheme;
+		selectedTheme: string;
 		accentColor?: string;
 		disabled?: boolean;
-		onSelect?: (theme: ApplicationTheme) => void;
+		onSelect?: (theme: string) => void;
 		'aria-describedby'?: string;
 	} = $props();
 
-	const themeCopy: Partial<Record<ApplicationTheme, { label: string; description: string }>> = {
+	const themeCopy: Partial<Record<string, { label: string; description: string }>> = {
 		default: {
 			label: m.application_theme_default(),
 			description: m.application_theme_default_description()

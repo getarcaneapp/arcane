@@ -8,3 +8,8 @@ export interface SSEStreamConfig<TEvent extends SSEEventBase> {
 	onEvent(event: TEvent): void;
 	onConnected?(): void;
 }
+
+export interface OperationStreamFrame {
+	done?: boolean;
+	error?: string | { message?: string };
+}

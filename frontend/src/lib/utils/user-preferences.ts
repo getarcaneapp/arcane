@@ -4,15 +4,12 @@ import { m } from '#lib/paraglide/messages.js';
 import { userService } from '#lib/services/user-service.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import type {
-	ActivityCenterLayout,
 	DeployOptionsPreferences,
-	DeployPullPolicy,
-	EnvironmentsBoardViewPref,
 	LogPreferences,
 	TablePreferences,
 	User,
 	UserPreferences
-} from '#lib/types/user.js';
+} from '#lib/types/api.js';
 import { tryCatch, trySync } from '#lib/utils/try-catch.js';
 
 let saves = Promise.resolve();
@@ -21,11 +18,6 @@ let confirmed: User | undefined;
 const pending: Partial<UserPreferences>[] = [];
 let migratedUserId: string | null = null;
 let migratingUserId: string | null = null;
-let syncUserCache: ((user: User) => void) | null = null;
-
-export function registerUserCacheSync(fn: (user: User) => void): void {
-	syncUserCache = fn;
-}
 
 export interface PreferenceState<T> {
 	current: T;
@@ -54,7 +46,6 @@ export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<bo
 	pending.push(patch);
 	const optimistic: User = { ...current, preferences: mergePreferences(current.preferences, patch) };
 	void userStore.setUser(optimistic);
-	syncUserCache?.(optimistic);
 	// A save is dropped, store update included, once its user has signed out or another has signed in.
 	const signedIn = () => userStore.current?.id === current.id;
 	const save = saves.then(async (): Promise<boolean> => {
@@ -82,7 +73,6 @@ export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<bo
 			preferences: pending.reduce<UserPreferences>((acc, item) => mergePreferences(acc, item), saved.preferences ?? {})
 		};
 		await userStore.setUser(nextUser);
-		syncUserCache?.(nextUser);
 		return succeeded;
 	});
 	// One failed save must not stop the ones queued after it.
@@ -246,15 +236,17 @@ function isBoolRecord(value: unknown): value is Record<string, boolean> {
 	return Object.values(value).every((entry) => typeof entry === 'boolean');
 }
 
-function isDeployPullPolicy(value: unknown): value is DeployPullPolicy {
+function isDeployPullPolicy(value: unknown): value is NonNullable<DeployOptionsPreferences['pullPolicy']> {
 	return value === 'missing' || value === 'always' || value === 'never';
 }
 
-function isEnvironmentsBoardViewPref(value: unknown): value is EnvironmentsBoardViewPref {
+function isEnvironmentsBoardViewPref(
+	value: unknown
+): value is NonNullable<UserPreferences['dashboardEnvironmentsView']> {
 	return value === 'auto' || value === 'cards' || value === 'table';
 }
 
-function isActivityCenterLayout(value: unknown): value is ActivityCenterLayout {
+function isActivityCenterLayout(value: unknown): value is NonNullable<UserPreferences['activityCenterLayout']> {
 	return value === 'tray' || value === 'inspector';
 }
 

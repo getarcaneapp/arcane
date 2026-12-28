@@ -109,7 +109,7 @@ func TestRunScopedMerged(t *testing.T) {
 				require.NoError(t, runErr)
 			} else {
 				require.ErrorContains(t, runErr, tt.wantErr)
-				require.Contains(t, stderr.String(), tt.wantErr)
+				require.NotContains(t, stderr.String(), tt.wantErr)
 			}
 			require.Equal(t, []string{tt.scope}, requests)
 			for _, want := range tt.wantOut {
@@ -126,7 +126,7 @@ func TestRunScopedRefusals(t *testing.T) {
 	}{
 		{name: "missing scope", wantErr: "list has no agent scope"},
 		{name: "forbidden discovery", scope: ScopeRead, status: "403", wantErr: "pass --agent <id>"},
-		{name: "mutation confirms without names", scope: ScopeAll, status: "200", wantErr: "(List rows in all 2 agents?)"},
+		{name: "mutation confirms without names", scope: ScopeAll, status: "200", wantErr: "(List rows on all 2 agents?)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -23,6 +23,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
@@ -48,6 +49,7 @@ type (
 		podmanService   *podmanInternal.Service
 		runningPrunes   map[string]string
 		pruneMu         sync.Mutex
+		imagePruneMu    sync.Mutex
 	}
 
 	ServiceParams struct {
@@ -378,6 +380,9 @@ func (s *Service) pruneContainers(ctx context.Context, options types.PruneContai
 }
 
 func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOptions) (types.PruneAllResult, error) {
+	s.imagePruneMu.Lock()
+	defer s.imagePruneMu.Unlock()
+
 	cli, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		return types.PruneAllResult{}, fmt.Errorf("failed to prune images: %w", err)
@@ -432,17 +437,28 @@ func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildC
 		All:     options.Mode == types.PruneBuildCacheModeAll,
 		Filters: kit.Ternary(options.Mode == types.PruneBuildCacheModeOlderThan, make(mobyClient.Filters).Add("until", options.Until), nil),
 	})
+	if errdefs.IsNotFound(err) {
+		s.imagePruneMu.Lock()
+		podmanReport, podmanErr := s.podmanService.PruneBuildCache(ctx, options)
+		s.imagePruneMu.Unlock()
+		if !errors.Is(podmanErr, common.ErrPodmanNotDetected) {
+			report.Report, err = podmanReport, podmanErr
+		}
+		if len(podmanReport.CachesDeleted) > 0 {
+			s.imageService.CleanupRemovedImages(ctx, nil, podmanReport.CachesDeleted...)
+		}
+	}
+	result := types.PruneAllResult{
+		SpaceReclaimed:           report.Report.SpaceReclaimed,
+		BuildCacheSpaceReclaimed: report.Report.SpaceReclaimed,
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "Error pruning build cache", "error", err.Error())
-		return types.PruneAllResult{}, fmt.Errorf("failed to prune build cache: %w", err)
+		return result, fmt.Errorf("failed to prune build cache: %w", err)
 	}
 
 	slog.InfoContext(ctx, "build cache pruning completed", "cacheEntriesDeleted", len(report.Report.CachesDeleted), "bytesReclaimed", report.Report.SpaceReclaimed)
-
-	return types.PruneAllResult{
-		SpaceReclaimed:           report.Report.SpaceReclaimed,
-		BuildCacheSpaceReclaimed: report.Report.SpaceReclaimed,
-	}, nil
+	return result, nil
 }
 
 func (s *Service) pruneVolumes(ctx context.Context, options types.PruneVolumesOptions) (types.PruneAllResult, error) {
@@ -1025,6 +1041,24 @@ func (s *Service) executePruneCache(ctx context.Context, plan prunePlan, recover
 	request := plan.Request.BuildCache
 	if request == nil || request.Mode == types.PruneBuildCacheModeNone {
 		return 0, nil
+	}
+	if !slices.ContainsFunc(plan.Resources, func(resource pruneResource) bool {
+		return resource.Kind == "build_cache"
+	}) {
+		if recovery {
+			if _, err := s.podmanService.Info(ctx); errors.Is(err, common.ErrPodmanNotDetected) {
+				return 0, nil
+			}
+			return 0, errors.New("build cache prune outcome is unconfirmed")
+		}
+		report, err := s.podmanService.PruneBuildCache(ctx, *request)
+		if errors.Is(err, common.ErrPodmanNotDetected) {
+			return 0, nil
+		}
+		if len(report.CachesDeleted) > 0 {
+			s.imageService.CleanupRemovedImages(ctx, nil, report.CachesDeleted...)
+		}
+		return report.SpaceReclaimed, err
 	}
 	if recovery {
 		usage, err := s.pruneDiskUsage(ctx, mobyClient.DiskUsageOptions{BuildCache: true, Verbose: true})

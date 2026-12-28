@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -545,8 +546,12 @@ func cloneNotificationConfig(localConfig database.JSON) database.JSON {
 }
 
 func (s *NotificationService) DeleteSettings(ctx context.Context, provider notifications.NotificationProvider) error {
-	if err := s.db.WithContext(ctx).Where("provider = ?", provider).Delete(&NotificationSettings{}).Error; err != nil {
-		return fmt.Errorf("failed to delete notification settings: %w", err)
+	result := s.db.WithContext(ctx).Where("provider = ?", provider).Delete(&NotificationSettings{})
+	if result.Error != nil {
+		return fmt.Errorf("failed to delete notification settings: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return common.Classify(common.ErrNotFound, fmt.Errorf("no notification settings are saved for %s", provider))
 	}
 	return nil
 }
@@ -1123,6 +1128,9 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 	handled, sendErr := s.send(ctx, target, testEventType, setting, content)
 	if !handled {
 		return "", fmt.Errorf("unknown provider: %s", provider)
+	}
+	if sendErr != nil && !errors.Is(sendErr, common.ErrValidation) {
+		return "", common.NewAPIError(sendErr.Error(), common.APIErrorCodeInternalServerError, http.StatusBadGateway)
 	}
 	return warning, sendErr
 }

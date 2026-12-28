@@ -9,8 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { roleService } from '#lib/services/role-service.js';
-	import type { PermissionsManifest, Role } from '#lib/types/role.js';
-	import type { RoleWritable } from '#lib/types/ui/role.js';
+	import type { PermissionsManifest, Role, RoleBody } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -27,12 +26,12 @@
 
 	const queryClient = useQueryClient();
 
-	function saveRole(payload: Pick<Role, RoleWritable>) {
+	function saveRole(payload: Pick<Role, keyof RoleBody>) {
 		if (!role) return roleService.create(payload);
 		return roleService.update(role.id, changedFields({ ...role, description: role.description ?? null }, payload));
 	}
 
-	async function handleSubmit(payload: Pick<Role, RoleWritable>) {
+	async function handleSubmit(payload: Pick<Role, keyof RoleBody>) {
 		isLoading = true;
 		const resource = `${m.resource_role()} "${payload.name.trim() || role?.name || m.common_unknown()}"`;
 		await handleApiResultWithCallbacks({

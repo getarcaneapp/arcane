@@ -1,12 +1,6 @@
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-import type { SwarmRuntimeStatus } from '#lib/types/swarm.js';
+import type { EnvironmentFailure, EnvironmentRef, SwarmRuntimeStatus } from '#lib/types/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import {
-	environmentScope,
-	readableEnvironments,
-	type EnvironmentFailure,
-	type EnvironmentSum
-} from '#lib/utils/environments.js';
+import { environmentScope, readableEnvironments, type EnvironmentSum } from '#lib/utils/environments.js';
 
 export type SwarmEnvironments = {
 	environments: EnvironmentRef[];
