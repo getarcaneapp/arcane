@@ -126,6 +126,12 @@
 	--glass-shadow-color: oklch(0 0 0 / 0.32);
 }
 
+@supports (corner-shape: squircle) {
+	:root {
+		--radius: 1.25rem;
+	}
+}
+
 @theme {
 	--font-code: var(--font-mono);
 }
@@ -220,6 +226,12 @@
 		@apply border-border outline-ring;
 	}
 
+	*,
+	::before,
+	::after {
+		corner-shape: squircle;
+	}
+
 	:where(button, input, select, textarea) {
 		min-height: revert;
 		box-shadow: revert;
@@ -281,6 +293,11 @@
 
 @utility rounded-inherit {
 	border-radius: inherit;
+	corner-shape: inherit;
+}
+
+@utility rounded-full {
+	corner-shape: round;
 }
 
 @utility hover-glow-card {

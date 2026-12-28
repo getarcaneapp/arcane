@@ -359,6 +359,11 @@ html.reduce-effects *::after {
 		letter-spacing: normal;
 	}
 
+	.svelte-easy-crop-round,
+	.svelte-flow__handle {
+		corner-shape: round;
+	}
+
 	* {
 		scrollbar-width: thin;
 		scrollbar-color: transparent transparent;

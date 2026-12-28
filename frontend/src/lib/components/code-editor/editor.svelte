@@ -1152,7 +1152,7 @@
 		font-size: 0.72rem;
 		font-weight: 700;
 		padding: 0.25rem 0.5rem;
-		border-radius: 0.4rem;
+		border-radius: calc(var(--radius) / 2);
 		text-align: center;
 	}
 	.merge-pane-label-new {
@@ -1178,6 +1178,7 @@
 		line-height: 1;
 		padding: 0.22rem 0.45rem;
 		border-radius: 999px;
+		corner-shape: round;
 	}
 	.merge-badge-add {
 		color: var(--success);
@@ -1272,7 +1273,7 @@
 		font-size: 0.75rem;
 		line-height: 1.4;
 		pointer-events: none;
-		border-radius: 0.5rem;
+		border-radius: calc(var(--radius) / 1.5);
 		border: 1px solid var(--border);
 		background: color-mix(in oklab, var(--background) 96%, black 4%);
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
