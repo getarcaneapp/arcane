@@ -127,22 +127,19 @@ func (c *composeCache[T]) Invalidate(projectID string) {
 
 func validComposeCacheEntry(ctx context.Context, stamps map[string]composeCacheStamp) bool {
 	for path, stamp := range stamps {
-		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
+		// A chmod does not bump mtime, so confirm the file is still readable.
+		file, err := acfs.Host{}.OpenFile(ctx, path, acfs.OpenOptions{Read: true})
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) || !stamp.modTime.IsZero() {
 				return false
 			}
 			continue
 		}
-		if stamp.modTime.IsZero() || !time.Unix(0, entry.ModTimeUnixNano).Equal(stamp.modTime) || entry.Size != stamp.size {
+		info, err := file.Stat()
+		if closeErr := file.Close(); err != nil || closeErr != nil {
 			return false
 		}
-		// A chmod does not bump mtime, so confirm the file is still readable.
-		file, _, err := acfs.Host{}.OpenRead(ctx, path, 0)
-		if err != nil {
-			return false
-		}
-		if closeErr := file.Close(); closeErr != nil {
+		if stamp.modTime.IsZero() || !info.ModTime().Equal(stamp.modTime) || info.Size() != stamp.size {
 			return false
 		}
 	}

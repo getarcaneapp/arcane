@@ -1034,11 +1034,8 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *Pr
 			}
 		}
 
-		composeFile, err := projects.DetectComposeFile(ctx, projectsDirectory, proj.Path)
+		composeFile, err := projects.DetectDirectoryComposeFile(ctx, proj.Path)
 		if err != nil {
-			if errors.Is(err, common.ErrProjectEnvUnreadable) {
-				return "", err
-			}
 			return "", common.Classify(common.ErrProjectComposeFileNotFound, fmt.Errorf("Project compose file not found: %w", err))
 		}
 		return composeFile, nil
