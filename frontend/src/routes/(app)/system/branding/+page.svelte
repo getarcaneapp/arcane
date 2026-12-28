@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { Input } from '@getarcaneapp/ui/input';
 	import { Switch } from '@getarcaneapp/ui/switch';
 	import { mode } from 'mode-watcher';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
@@ -11,6 +14,7 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { isDevelopmentBuild, logoBranding } from '#lib/utils/branding.js';
 	import { getApplicationLogo } from '#lib/utils/docker.js';
+	import { createSettingsForm } from '#lib/utils/settings-form.js';
 	import { resolveLogoColor } from '#lib/utils/theme.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -60,6 +64,21 @@
 		}
 	]);
 
+	function readFormValues() {
+		return { instanceName: settingsStore.current?.instanceName ?? '' };
+	}
+
+	const { formInputs } = untrack(() =>
+		createSettingsForm({
+			schema: z.object({ instanceName: z.string().trim() }),
+			currentSettings: readFormValues(),
+			getCurrentSettings: readFormValues,
+			onSuccess: () => {
+				formInputs.instanceName.value = formInputs.instanceName.value.trim();
+			}
+		})
+	);
+
 	let savingDevelopmentBranding = $state(false);
 
 	async function setDevelopmentBranding(enabled: boolean) {
@@ -78,7 +97,6 @@
 <SettingsPageLayout
 	title={m.branding()}
 	description={m.branding_description()}
-	pageType="management"
 	showReadOnlyTag={settingsStore.readOnly}
 >
 	{#snippet mainContent()}
@@ -93,8 +111,25 @@
 				{/each}
 			</div>
 		</SettingsSection>
-		{#if isDevelopmentBuild()}
-			<SettingsSection class="mt-6">
+		<SettingsSection class="mt-6">
+			<SettingsRow
+				for="instanceName"
+				label={m.instance_name()}
+				description={m.instance_name_description()}
+				error={formInputs.instanceName.error}
+				lock={settingsStore.lock('instanceName')}
+			>
+				{#snippet children({ describedBy, errorId })}
+					<Input
+						id="instanceName"
+						bind:value={formInputs.instanceName.value}
+						aria-invalid={!!formInputs.instanceName.error}
+						aria-describedby={describedBy}
+						aria-errormessage={errorId}
+					/>
+				{/snippet}
+			</SettingsRow>
+			{#if isDevelopmentBuild()}
 				<SettingsRow
 					for="developmentBrandingEnabled"
 					label={m.development_branding()}
@@ -112,7 +147,7 @@
 						/>
 					{/snippet}
 				</SettingsRow>
-			</SettingsSection>
-		{/if}
+			{/if}
+		</SettingsSection>
 	{/snippet}
 </SettingsPageLayout>

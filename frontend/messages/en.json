@@ -5507,5 +5507,7 @@
   "swarm_cluster_locked_description": "Enter the unlock key so this manager can rejoin its swarm.",
   "swarm_cluster_locked_leave_description": "Without the key, this node can only leave by force.",
   "swarm_cluster_current_unlock_key": "Current unlock key",
-  "install": "Install"
+  "install": "Install",
+  "instance_name": "Instance name",
+  "instance_name_description": "Shown in the browser title, including on the login page."
 }

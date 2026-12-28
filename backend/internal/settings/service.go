@@ -680,7 +680,7 @@ func (s *SettingsService) persistSettings(ctx context.Context, values []SettingV
 	_, byKey := settingsFields()
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, setting := range values {
-			if setting.Key == "oidcProviderName" {
+			if setting.Key == "oidcProviderName" || setting.Key == "instanceName" {
 				setting.Value = normalization.Text(setting.Value, normalization.TextOptions{Trim: true, NFC: true})
 			}
 			if byKey[setting.Key].isEncrypted && setting.Value != "" {
