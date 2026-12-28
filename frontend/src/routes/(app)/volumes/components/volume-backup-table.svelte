@@ -26,10 +26,10 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
+	import BackupDestinationsAlert from '#lib/components/backup-destinations-alert.svelte';
 	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
-	import BackupS3DestinationsAlert from '#lib/components/backup-s3-destinations-alert.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -51,7 +51,7 @@
 		ArrowDownIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { s3DestinationAllQuery } from '#lib/query/backups.js';
+	import { remoteDestinationAllQuery } from '#lib/query/backups.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { volumeBackupListQuery, volumeBackupPoliciesQuery } from '#lib/query/volumes.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
@@ -60,7 +60,7 @@
 		BackupRestoreSelection,
 		CreateVolumeBackupRequest,
 		PaginatedWithWarningsVolumeBackup,
-		S3Destination,
+		RemoteDestination,
 		VolumeBackupEntry,
 		VolumeBackupPolicy
 	} from '#lib/types/api.js';
@@ -70,7 +70,7 @@
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { s3DestinationOptions as buildS3DestinationOptions } from '#lib/utils/backups.js';
+	import { remoteDestinationOptions as buildRemoteDestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
@@ -94,7 +94,7 @@
 	const canBackupVolume = $derived(hasPermission('volumes:backup', currentEnvId));
 	const canDeleteBackup = $derived(hasPermission('volumes:backup', currentEnvId));
 	// Destinations are a global resource; an environment-scoped backup grant does not cover them.
-	const canListS3Destinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
+	const canListRemoteDestinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
 
 	const policiesQuery = createQuery(() => ({
 		...volumeBackupPoliciesQuery(currentEnvId, volumeName),
@@ -104,29 +104,29 @@
 		refetchOnWindowFocus: false
 	}));
 	const backupPolicies = $derived<VolumeBackupPolicy[]>(policiesQuery.data?.policies ?? []);
-	const s3DestinationsQuery = createQuery(() => ({
-		...s3DestinationAllQuery(),
-		enabled: canBackupVolume && canListS3Destinations,
+	const remoteDestinationsQuery = createQuery(() => ({
+		...remoteDestinationAllQuery(),
+		enabled: canBackupVolume && canListRemoteDestinations,
 		staleTime: 0,
 		retry: false,
 		refetchOnWindowFocus: false
 	}));
-	const s3Destinations = $derived<S3Destination[]>(
-		canBackupVolume && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
+	const remoteDestinations = $derived<RemoteDestination[]>(
+		canBackupVolume && canListRemoteDestinations ? (remoteDestinationsQuery.data ?? []) : []
 	);
-	const s3DestinationsError = $derived(
-		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	const remoteDestinationsError = $derived(
+		remoteDestinationsQuery.error ? extractApiErrorMessage(remoteDestinationsQuery.error) : null
 	);
 	let showBackupPolicy = $state(false);
 	let policySession = $state(0);
 	let editingBackupPolicyId = $state<string | undefined>();
-	let showS3DestinationDialog = $state(false);
+	let showRemoteDestinationDialog = $state(false);
 	let onDemandDestination: 's3' | 'local_s3' = 's3';
 	const s3BackupSchema = z.object({
-		s3DestinationId: z.string().min(1, m.volume_backup_s3_destination_required())
+		s3DestinationId: z.string().min(1, m.volume_backup_remote_destination_required())
 	});
 	const s3BackupForm = createForm(s3BackupSchema, { s3DestinationId: '' });
-	const s3DestinationOptions = $derived(buildS3DestinationOptions(s3Destinations));
+	const remoteDestinationOptions = $derived(buildRemoteDestinationOptions(remoteDestinations));
 
 	let requestOptions = $state.raw<SearchPaginationSortRequest>({
 		pagination: { page: 1, limit: 10 },
@@ -226,7 +226,7 @@
 				return false;
 			}
 			if (!active || environmentId !== currentEnvId || name !== volumeName) return false;
-			showS3DestinationDialog = false;
+			showRemoteDestinationDialog = false;
 			s3BackupForm.reset();
 			creating = false;
 			let activityId: string | undefined = created.data.id;
@@ -244,10 +244,10 @@
 		}
 	}
 
-	function openS3DestinationDialog(destination: 's3' | 'local_s3') {
+	function openRemoteDestinationDialog(destination: 's3' | 'local_s3') {
 		onDemandDestination = destination;
-		s3BackupForm.reset({ s3DestinationId: s3Destinations.length === 1 ? (s3Destinations[0]?.id ?? '') : '' });
-		showS3DestinationDialog = true;
+		s3BackupForm.reset({ s3DestinationId: remoteDestinations.length === 1 ? (remoteDestinations[0]?.id ?? '') : '' });
+		showRemoteDestinationDialog = true;
 	}
 
 	async function createS3Backup() {
@@ -328,8 +328,8 @@
 		try {
 			await runBackupAction(
 				() => volumeBackupService.uploadBackup(backup.id, s3DestinationId, currentEnvId),
-				m.backups_upload_s3_success,
-				m.backups_upload_s3_failed
+				m.backups_upload_remote_success,
+				m.backups_upload_remote_failed
 			);
 		} finally {
 			uploadingBackupId = null;
@@ -497,14 +497,14 @@
 				{m.templates_download()}
 			</DropdownMenu.Item>
 		{/if}
-		{#if canBackupVolume && s3Destinations.length}
-			{#each s3Destinations as destination (destination.id)}
+		{#if canBackupVolume && remoteDestinations.length}
+			{#each remoteDestinations as destination (destination.id)}
 				<DropdownMenu.Item
 					disabled={item.status !== 'succeeded' || Boolean(item.remoteSnapshotId) || uploadingBackupId === item.id}
 					onclick={() => handleUpload(item, destination.id)}
 				>
 					<UploadIcon class="size-4" />
-					{m.backups_upload_s3()} · {destination.name}
+					{m.backups_upload_remote()} · {destination.name}
 				</DropdownMenu.Item>
 			{/each}
 		{/if}
@@ -552,7 +552,7 @@
 					onclick={() => handleCreate()}
 					icon={AddIcon}
 				/>
-				{#if canListS3Destinations}
+				{#if canListRemoteDestinations}
 					<DropdownMenu.Root>
 						<DropdownMenu.Trigger disabled={creating || backupActivity.activeIds.length > 0}>
 							{#snippet child({ props })}
@@ -572,11 +572,11 @@
 							<DropdownMenu.Item onclick={() => handleCreate({ destination: 'local' })}>
 								{m.local()}
 							</DropdownMenu.Item>
-							<DropdownMenu.Item onclick={() => openS3DestinationDialog('s3')}>
-								{m.backups_destination_s3()}
+							<DropdownMenu.Item onclick={() => openRemoteDestinationDialog('s3')}>
+								{m.backups_destination_remote()}
 							</DropdownMenu.Item>
-							<DropdownMenu.Item onclick={() => openS3DestinationDialog('local_s3')}>
-								{m.backups_destination_local_s3()}
+							<DropdownMenu.Item onclick={() => openRemoteDestinationDialog('local_s3')}>
+								{m.backups_destination_local_remote()}
 							</DropdownMenu.Item>
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
@@ -657,7 +657,7 @@
 		</Alert.Root>
 	{/if}
 
-	<BackupS3DestinationsAlert error={s3DestinationsError} />
+	<BackupDestinationsAlert error={remoteDestinationsError} />
 
 	<ArcaneTable
 		persistKey="arcane-volume-backup-table"
@@ -741,8 +741,8 @@
 </ResponsiveDialog>
 
 <ResponsiveDialog
-	bind:open={showS3DestinationDialog}
-	title={m.volume_backup_choose_s3_destination()}
+	bind:open={showRemoteDestinationDialog}
+	title={m.volume_backup_choose_remote_destination()}
 	description={m.volume_backup_choose_s3_destination_description()}
 	contentClass="sm:max-w-130"
 >
@@ -751,16 +751,16 @@
 			id="on-demand-volume-backup-s3-destination"
 			bind:value={s3BackupForm.inputs.s3DestinationId.value}
 			error={s3BackupForm.inputs.s3DestinationId.error}
-			label={m.volume_backup_s3_destination_label()}
+			label={m.volume_backup_remote_destination_label()}
 			description={m.volume_backup_s3_destination_description()}
-			options={s3DestinationOptions}
+			options={remoteDestinationOptions}
 		/>
-		{#if s3Destinations.length === 0}
-			<p class="mt-2 text-xs text-muted-foreground">{m.volume_backup_no_s3_destinations()}</p>
+		{#if remoteDestinations.length === 0}
+			<p class="mt-2 text-xs text-muted-foreground">{m.volume_backup_no_remote_destinations()}</p>
 		{/if}
 	</div>
 	{#snippet footer()}
-		<ArcaneButton action="cancel" onclick={() => (showS3DestinationDialog = false)} disabled={creating} />
+		<ArcaneButton action="cancel" onclick={() => (showRemoteDestinationDialog = false)} disabled={creating} />
 		<ArcaneButton
 			action="create"
 			customLabel={m.volumes_backup_create()}
@@ -785,7 +785,7 @@
 			enabledDescription={m.volume_backup_policy_enabled_description()}
 			defaultSchedule="0 2 * * *"
 			showStopContainers
-			destinations={canListS3Destinations && !s3DestinationsError ? s3Destinations : undefined}
+			destinations={canListRemoteDestinations && !remoteDestinationsError ? remoteDestinations : undefined}
 			updatePolicies={async (policies) =>
 				(await volumeBackupService.updatePolicies(volumeName, policies, currentEnvId)).policies
 			}

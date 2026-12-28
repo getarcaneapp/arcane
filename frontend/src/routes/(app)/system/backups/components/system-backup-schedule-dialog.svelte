@@ -13,7 +13,7 @@
 	import type {
 		GlobalProjectBackupOption,
 		GlobalProjectBackupPolicy,
-		S3Destination,
+		RemoteDestination,
 		SystemBackupPolicy,
 		SystemVolumeBackupOption,
 		SystemVolumeBackupPolicy,
@@ -59,7 +59,7 @@
 		volumePolicies: SystemVolumeBackupPolicy[];
 		recoveryKeyStored: boolean;
 		localDockerDisabled?: boolean;
-		destinations: S3Destination[];
+		destinations: RemoteDestination[];
 		volumeOptions: SystemVolumeBackupOption[];
 		volumeOptionsLoading: boolean;
 		onLoadVolumeOptions: () => Promise<void>;

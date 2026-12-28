@@ -73,7 +73,7 @@ func newRecoveryKeyVerifyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "verify",
 		Short: "Check that a recovery key opens the stored backups",
-		Long: `Try a recovery key on every place that holds backups, locally and in S3. Nothing is changed.
+		Long: `Try a recovery key on every place that holds backups, locally and remotely. Nothing is changed.
 The command fails when the key does not open one of them, or one cannot be reached.`,
 		Example: `  arcane-cli admin backups recovery verify
   arcane-cli admin backups recovery verify --recovery-key-file ./arcane-recovery.key`,

@@ -315,10 +315,10 @@ export const resourceTypes: Record<string, ResourceType> = {
 		accessSurfaces: ['route.environments.detail']
 	},
 	's3-destination': {
-		heading: () => m.s3_destinations_title(),
+		heading: () => m.remote_destinations_title(),
 		icon: BackupIcon,
-		href: () => resolve('/(app)/system/backups/s3'),
-		accessSurfaces: ['settings.category.s3destinations']
+		href: () => resolve('/(app)/system/backups/destinations'),
+		accessSurfaces: ['settings.category.remotedestinations']
 	},
 	user: {
 		heading: () => m.users_title(),

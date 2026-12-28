@@ -9,11 +9,11 @@
 	import { CloudStorageIcon } from '#lib/icons/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { s3DestinationListQuery } from '#lib/query/backups.js';
+	import { remoteDestinationListQuery } from '#lib/query/backups.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
+	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { S3Destination, S3DestinationBody } from '#lib/types/api.js';
+	import type { RemoteDestination, RemoteDestinationBody } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { discoverDestinationBackups } from '#lib/utils/backups.js';
@@ -21,19 +21,19 @@
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import S3DestinationDialog from './components/s3-destination-dialog.svelte';
-	import S3DestinationTable from './components/s3-destination-table.svelte';
+	import RemoteDestinationDialog from './components/remote-destination-dialog.svelte';
+	import RemoteDestinationTable from './components/remote-destination-table.svelte';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState(untrack(() => data.requestOptions));
 	const destinationsQuery = createQuery(() => ({
-		...s3DestinationListQuery(pageState.requestOptions),
+		...remoteDestinationListQuery(pageState.requestOptions),
 		placeholderData: (previous) => previous
 	}));
 	const destinations = $derived(destinationsQuery.data ?? data.destinations);
-	let selected = $state.raw<S3Destination | null>(null);
+	let selected = $state.raw<RemoteDestination | null>(null);
 	let dialogOpen = $state(false);
 	let destinationSession = $state(0);
 	let saving = $state(false);
@@ -46,44 +46,44 @@
 		dialogOpen = true;
 	}
 
-	function openEdit(destination: S3Destination) {
+	function openEdit(destination: RemoteDestination) {
 		selected = destination;
 		destinationSession += 1;
 		dialogOpen = true;
 	}
 
-	async function persistDestination(input: Required<S3DestinationBody>) {
-		let created: S3Destination | null = null;
+	async function persistDestination(input: Required<RemoteDestinationBody>) {
+		let created: RemoteDestination | null = null;
 		if (selected) {
 			const { secretAccessKey, ...fields } = input;
-			await s3DestinationService.update(selected.id, {
+			await remoteDestinationService.update(selected.id, {
 				...changedFields(selected, fields),
 				...(secretAccessKey ? { secretAccessKey } : {})
 			});
 			toast.success(m.s3_destination_updated({ name: input.name }));
 		} else {
-			created = await s3DestinationService.create(input);
+			created = await remoteDestinationService.create(input);
 			toast.success(m.s3_destination_created({ name: input.name }));
 		}
-		await queryClient.invalidateQueries({ queryKey: queryKeys.s3Destinations.all });
+		await queryClient.invalidateQueries({ queryKey: queryKeys.remoteDestinations.all });
 		dialogOpen = false;
 		selected = null;
 		if (created) await discoverDestinationBackups(created.id);
 	}
 
-	async function saveDestination(input: Required<S3DestinationBody>) {
+	async function saveDestination(input: Required<RemoteDestinationBody>) {
 		saving = true;
 		try {
 			const saved = await tryCatch(persistDestination(input));
 			if (saved.error !== null) {
-				toast.error(saved.error.message || m.s3_destination_save_failed());
+				toast.error(saved.error.message || m.remote_destination_save_failed());
 			}
 		} finally {
 			saving = false;
 		}
 	}
 
-	function deleteDestination(destination: S3Destination) {
+	function deleteDestination(destination: RemoteDestination) {
 		openConfirmDialog({
 			title: m.delete_name({ name: destination.name }),
 			message: `${m.s3_destination_delete_message()}\n\n${m.remove_local_records_only_description()}`,
@@ -92,12 +92,12 @@
 				label: m.common_delete(),
 				destructive: true,
 				action: async (checkboxStates) => {
-					const deleted = await tryCatch(s3DestinationService.delete(destination.id, checkboxStates['localOnly']));
+					const deleted = await tryCatch(remoteDestinationService.delete(destination.id, checkboxStates['localOnly']));
 					if (deleted.error !== null) {
-						toast.error(deleted.error.message || m.s3_destination_delete_failed());
+						toast.error(deleted.error.message || m.remote_destination_delete_failed());
 						return;
 					}
-					await queryClient.invalidateQueries({ queryKey: queryKeys.s3Destinations.all });
+					await queryClient.invalidateQueries({ queryKey: queryKeys.remoteDestinations.all });
 					toast.success(m.s3_destination_deleted({ name: destination.name }));
 				}
 			}
@@ -122,22 +122,22 @@
 {#snippet destinationsEmptyState()}
 	<EmptyState
 		icon={CloudStorageIcon}
-		title={m.s3_destinations_empty_title()}
-		description={m.s3_destinations_empty_description()}
+		title={m.remote_destinations_empty_title()}
+		description={m.remote_destinations_empty_description()}
 		actionLabel={isReadOnly || !canCreateDestination ? undefined : m.s3_destination_add()}
 		onAction={openCreate}
 	/>
 {/snippet}
 
 <SettingsPageLayout
-	title={m.s3_destinations_title()}
-	description={m.s3_destinations_description()}
+	title={m.remote_destinations_title()}
+	description={m.remote_destinations_description()}
 	pageType="management"
 	showReadOnlyTag={isReadOnly}
 	{actionButtons}
 >
 	{#snippet mainContent()}
-		<S3DestinationTable
+		<RemoteDestinationTable
 			emptyState={destinationsEmptyState}
 			{destinations}
 			bind:requestOptions={pageState.requestOptions}
@@ -149,7 +149,7 @@
 	{#snippet additionalContent()}
 		{#if destinationSession > 0}
 			{#key destinationSession}
-				<S3DestinationDialog bind:open={dialogOpen} destination={selected} {saving} onSubmit={saveDestination} />
+				<RemoteDestinationDialog bind:open={dialogOpen} destination={selected} {saving} onSubmit={saveDestination} />
 			{/key}
 		{/if}
 	{/snippet}

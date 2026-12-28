@@ -1,6 +1,6 @@
 import {
 	projectBackupConfigQuery,
-	s3DestinationAllQuery,
+	remoteDestinationAllQuery,
 	systemBackupHistoryQuery,
 	systemBackupPoliciesQuery,
 	systemVolumeBackupConfigQuery
@@ -25,7 +25,7 @@ export const load: PageLoad = async ({ parent }) => {
 		canReadBackups
 			? queryClient.query(systemBackupPoliciesQuery())
 			: { policies: [], recoveryKeyStored: false, localDockerEnabled: true },
-		userHasPermission(user, 's3-destinations:list', GLOBAL_SCOPE) ? queryClient.query(s3DestinationAllQuery()) : [],
+		userHasPermission(user, 's3-destinations:list', GLOBAL_SCOPE) ? queryClient.query(remoteDestinationAllQuery()) : [],
 		canReadBackups ? queryClient.query(projectBackupConfigQuery()) : { policies: [] },
 		canReadBackups ? queryClient.query(systemVolumeBackupConfigQuery()) : { policies: [] }
 	]);

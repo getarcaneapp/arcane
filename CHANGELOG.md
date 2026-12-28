@@ -143,6 +143,7 @@
 - publish shared UI components as @getarcaneapp/ui ([\#6018](https://github.com/getarcaneapp/arcane/pull/6018) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.5.0...v3.5.1
+
 ## v3.5.0
 
 ### New features

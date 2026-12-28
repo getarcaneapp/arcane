@@ -30,13 +30,13 @@ type (
 	}
 
 	policyOptions struct {
-		schedule       string
-		s3Destination  string
-		retention      int
-		enabled        bool
-		stopContainers bool
-		local          bool
-		s3             bool
+		schedule          string
+		remoteDestination string
+		retention         int
+		enabled           bool
+		stopContainers    bool
+		local             bool
+		s3                bool
 	}
 
 	policiesUpdateOptions struct {
@@ -53,7 +53,7 @@ func Command() *cobra.Command {
 		Aliases: []string{"backup"},
 		Short:   "Manage Arcane system backups (admin only)",
 		Long: `System backups snapshot Arcane's database and configuration, encrypted with the recovery key.
-Backups are stored in the local repository, a saved S3 destination, or both; policies schedule automatic runs.`,
+Backups are stored in the local repository, a saved remote destination, or both; policies schedule automatic runs.`,
 	}
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newHistoryCmd())
@@ -69,7 +69,7 @@ Backups are stored in the local repository, a saved S3 destination, or both; pol
 	cmd.AddCommand(newDiscoverCmd())
 	cmd.AddCommand(newPoliciesCmd())
 	cmd.AddCommand(newRecoveryKeyCmd())
-	cmd.AddCommand(newS3Cmd())
+	cmd.AddCommand(newDestinationCmd())
 	cmd.AddCommand(newProjectsCmd())
 	return cmd
 }
@@ -132,18 +132,18 @@ func newListCmd() *cobra.Command {
 
 func newCreateCmd() *cobra.Command {
 	var opts struct {
-		key           recoveryKeyOptions
-		destination   types.SystemBackupDestination
-		s3Destination string
-		policyID      string
-		scope         scopeOptions
-		local         bool
+		key               recoveryKeyOptions
+		destination       types.SystemBackupDestination
+		remoteDestination string
+		policyID          string
+		scope             scopeOptions
+		local             bool
 	}
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create an Arcane system backup",
 		Long: `Create a system backup. With no flags the backup is stored locally; --s3-destination
-alone stores it in S3, and --local together with --s3-destination stores it in both.
+alone stores it remotely, and --local together with --s3-destination stores it in both.
 
 The backup holds the data of Arcane itself on the server and on every agent. Use --target to back up only
 some of them, or --policy to use the destination and agents of a saved policy.`,
@@ -158,11 +158,11 @@ some of them, or --policy to use the destination and agents of a saved policy.`,
 				return err
 			}
 
-			s3Destination, err := ResolveS3Destination(cmd, c, opts.s3Destination)
+			remoteDestination, err := ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 			if err != nil {
 				return err
 			}
-			s3DestinationID := s3Destination.ID
+			s3DestinationID := remoteDestination.ID
 
 			destination := opts.destination
 			if cmd.Flags().Changed("destination") && destination == "" {
@@ -226,7 +226,7 @@ some of them, or --policy to use the destination and agents of a saved policy.`,
 			}
 
 			output.Success("Backup %s started", ShortID(run.ID))
-			output.KeyValue("Stored In", StoredIn(run.Destination, cmp.Or(run.S3DestinationName, s3Destination.Name)))
+			output.KeyValue("Stored In", StoredIn(run.Destination, cmp.Or(run.S3DestinationName, remoteDestination.Name)))
 			PrintActivity(run.ActivityID, "0")
 			return nil
 		},
@@ -234,8 +234,8 @@ some of them, or --policy to use the destination and agents of a saved policy.`,
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.destination, "destination", "", "",
 		"Backup destination (inferred from --local/--s3-destination when omitted)",
 		types.SystemBackupDestinationLocal, types.SystemBackupDestinationS3, types.SystemBackupDestinationLocalS3)
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to S3")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID")
+	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to a remote destination")
 	opts.key.addFlags(cmd)
 	opts.scope.addFlags(cmd, "target", "agents", "Agent to include or leave out, by name or ID")
 	cmd.Flags().StringVar(&opts.policyID, "policy", "", "Use the destination and agents of this backup policy")
@@ -366,12 +366,12 @@ Arcane takes a safety backup first in both cases.`,
 
 func newUploadCmd() *cobra.Command {
 	var opts struct {
-		s3Destination string
-		key           recoveryKeyOptions
+		remoteDestination string
+		key               recoveryKeyOptions
 	}
 	cmd := &cobra.Command{
 		Use:          "upload <backup-id>",
-		Short:        "Upload an Arcane system backup to an S3 destination",
+		Short:        "Upload an Arcane system backup to a remote destination",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -379,7 +379,7 @@ func newUploadCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resolved, err := ResolveS3Destination(cmd, c, opts.s3Destination)
+			resolved, err := ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 			if err != nil {
 				return err
 			}
@@ -407,7 +407,7 @@ func newUploadCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID to upload to")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID to upload to")
 	opts.key.addFlags(cmd)
 	_ = cmd.MarkFlagRequired("s3-destination")
 	return cmd
@@ -415,14 +415,14 @@ func newUploadCmd() *cobra.Command {
 
 func newDiscoverCmd() *cobra.Command {
 	var opts struct {
-		s3Destination string
-		key           recoveryKeyOptions
-		local         bool
+		remoteDestination string
+		key               recoveryKeyOptions
+		local             bool
 	}
 	cmd := &cobra.Command{
 		Use:          "discover",
-		Short:        "Discover Arcane system backups in local storage or an S3 destination",
-		Long:         `Discover scans local backup storage or an S3 destination and imports records for backups this Arcane instance does not know, such as after its data volume was lost.`,
+		Short:        "Discover Arcane system backups in local storage or a remote destination",
+		Long:         `Discover scans local backup storage or a remote destination and imports records for backups this Arcane instance does not know, such as after its data volume was lost.`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -431,7 +431,7 @@ func newDiscoverCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, err := ResolveS3Destination(cmd, c, opts.s3Destination)
+			resolved, err := ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 			if err != nil {
 				return err
 			}
@@ -456,8 +456,8 @@ func newDiscoverCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID to search")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Search local backup storage instead of an S3 destination")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID to search")
+	cmd.Flags().BoolVar(&opts.local, "local", false, "Search local backup storage instead of a remote destination")
 	opts.key.addFlags(cmd)
 	cmd.MarkFlagsOneRequired("s3-destination", "local")
 	cmd.MarkFlagsMutuallyExclusive("s3-destination", "local")
@@ -630,8 +630,8 @@ Alternatively, --file replaces all policies with those in a JSON file, such as t
 	cmd.Flags().StringVar(&opts.schedule, "schedule", "", "Cron schedule for automatic backups")
 	cmd.Flags().IntVar(&opts.retention, "retention", 0, "Number of backups to retain (0 keeps all)")
 	cmd.Flags().BoolVar(&opts.local, "local", false, "Store backups in the local repository")
-	cmd.Flags().BoolVar(&opts.s3, "s3", false, "Store backups in the S3 destination")
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID (implies --s3)")
+	cmd.Flags().BoolVar(&opts.s3, "s3", false, "Store backups in the remote destination")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID (implies --s3)")
 	opts.scope.addFlags(cmd, "target", "agents", "Agent to include or leave out, by name or ID")
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		if !cmd.Flags().Changed("file") {
@@ -767,8 +767,8 @@ func (opts *policyOptions) addFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable the policy")
 	cmd.Flags().IntVar(&opts.retention, "retention", 7, "Number of backups to retain (0 keeps all)")
 	cmd.Flags().BoolVar(&opts.local, "local", true, "Store backups in the local repository")
-	cmd.Flags().BoolVar(&opts.s3, "s3", false, "Store backups in the S3 destination")
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID (implies --s3)")
+	cmd.Flags().BoolVar(&opts.s3, "s3", false, "Store backups in the remote destination")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID (implies --s3)")
 }
 
 func (opts *policyOptions) newPolicy() types.UpdateBackupPolicy {
@@ -799,7 +799,7 @@ func (opts *policyOptions) applyFlags(cmd *cobra.Command, c *client.Client, targ
 		target.S3Enabled = opts.s3
 	}
 	if cmd.Flags().Changed("s3-destination") {
-		resolved, err := ResolveS3Destination(cmd, c, opts.s3Destination)
+		resolved, err := ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 		if err != nil {
 			return err
 		}

@@ -27,9 +27,9 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -42,7 +42,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	"getarcane.dev/arcane/v3/pkg/s3"
+	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -69,28 +69,28 @@ type (
 
 	// Dependencies are the persistence, runtime, and helper-container operations volume backups use.
 	Dependencies struct {
-		Store            Store
-		DB               *database.DB
-		Policies         *backupInternal.Policies
-		Docker           *dockerInternal.DockerClientService
-		Events           *eventInternal.EventService
-		Settings         *settingsInternal.SettingsService
-		Engine           *backupInternal.Engine
-		S3Destinations   *s3Internal.S3DestinationService
-		RecoveryKeys     *backupInternal.RecoveryKeyStore
-		Uploads          *uploadInternal.UploadService
-		Repository       *backupInternal.VolumeRepository
-		Containers       *backupInternal.Containers
-		Locks            *concurrency.KeyedMutex
-		AlreadyRunning   error
-		PolicyOverridden error
-		HelperImage      func(ctx context.Context) (string, error)
-		AcquireHelper    func(ctx context.Context, volumeName string) (string, func(), error)
-		StopHelper       func(ctx context.Context, volumeName string) error
-		Exec             func(ctx context.Context, containerID, execUser string, cmd []string) (string, string, error)
-		Ctx              context.Context
-		Scheduler        types.DynamicScheduler
-		Admission        *runs.Admission
+		Store              Store
+		DB                 *database.DB
+		Policies           *backupInternal.Policies
+		Docker             *dockerInternal.DockerClientService
+		Events             *eventInternal.EventService
+		Settings           *settingsInternal.SettingsService
+		Engine             *backupInternal.Engine
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		RecoveryKeys       *backupInternal.RecoveryKeyStore
+		Uploads            *uploadInternal.UploadService
+		Repository         *backupInternal.VolumeRepository
+		Containers         *backupInternal.Containers
+		Locks              *concurrency.KeyedMutex
+		AlreadyRunning     error
+		PolicyOverridden   error
+		HelperImage        func(ctx context.Context) (string, error)
+		AcquireHelper      func(ctx context.Context, volumeName string) (string, func(), error)
+		StopHelper         func(ctx context.Context, volumeName string) error
+		Exec               func(ctx context.Context, containerID, execUser string, cmd []string) (string, string, error)
+		Ctx                context.Context
+		Scheduler          types.DynamicScheduler
+		Admission          *runs.Admission
 	}
 
 	Service struct {
@@ -139,13 +139,13 @@ type (
 func NewService(deps Dependencies) *Service {
 	s := &Service{deps: deps}
 	s.policies = policies.NewService(policies.Dependencies{
-		Policies:       deps.Policies,
-		Docker:         deps.Docker,
-		S3Destinations: deps.S3Destinations,
-		Settings:       deps.Settings,
-		Ctx:            deps.Ctx,
-		Scheduler:      deps.Scheduler,
-		Admission:      deps.Admission,
+		Policies:           deps.Policies,
+		Docker:             deps.Docker,
+		RemoteDestinations: deps.RemoteDestinations,
+		Settings:           deps.Settings,
+		Ctx:                deps.Ctx,
+		Scheduler:          deps.Scheduler,
+		Admission:          deps.Admission,
 		LatestRun: func(ctx context.Context, policyID string) (*types.VolumeBackupEntry, error) {
 			entry, err := s.deps.Store.Latest(ctx, policyID)
 			if err != nil || entry == nil {
@@ -267,12 +267,12 @@ func (s *Service) resolveBackupPlan(ctx context.Context, volumeName, trigger str
 	}
 	destination := kit.Ternary(trigger == types.VolumeBackupTriggerSafety, types.VolumeBackupDestinationLocal, request.Destination)
 	selected, s3DestinationID, err := backupInternal.ResolveDestination(ctx, backupInternal.DestinationRequest{
-		Class:           common.ErrBadRequest,
-		S3Destinations:  s.deps.S3Destinations,
-		Domain:          "volume",
-		Destination:     string(destination),
-		S3DestinationID: s3DestinationID,
-		Default:         defaults,
+		Class:              common.ErrBadRequest,
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Domain:             "volume",
+		Destination:        string(destination),
+		S3DestinationID:    s3DestinationID,
+		Default:            defaults,
 	})
 	if err != nil {
 		return backupPlan{}, err
@@ -543,7 +543,7 @@ func (s *Service) captureSnapshot(
 		}
 		created, snapshotErr := s.deps.Engine.CreateSnapshot(ctx, dockerClient, repository, password, entry.VolumeName, backupInternal.RootSnapshotInput(mounts[0], ownerTag))
 		if snapshotErr != nil {
-			return fmt.Errorf("failed to create %s Rustic snapshot: %w", kit.Ternary(plan.LocalEnabled, "local", "S3"), snapshotErr)
+			return fmt.Errorf("failed to create %s Rustic snapshot: %w", kit.Ternary(plan.LocalEnabled, "local", "remote"), snapshotErr)
 		}
 		snapshot = created
 		return nil
@@ -581,15 +581,15 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 		return nil, common.ErrVolumeBackupAlreadyUploaded
 	}
 	if strings.TrimSpace(s3DestinationID) == "" {
-		return nil, common.Classify(common.ErrValidation, errors.New("select an S3 destination for the upload"))
+		return nil, common.Classify(common.ErrValidation, errors.New("select a remote destination for the upload"))
 	}
 	// The destination cannot be removed until the uploaded snapshot's reference is saved.
-	defer s.deps.S3Destinations.HoldForUpload(s3DestinationID)()
+	defer s.deps.RemoteDestinations.HoldForUpload(s3DestinationID)()
 	remoteRepository, err := s.deps.Repository.Remote(ctx, s3DestinationID, "")
 	if err != nil {
 		return nil, err
 	}
-	if reachErr := backupInternal.CheckRemoteReachable(ctx, s.deps.S3Destinations, s3DestinationID); reachErr != nil {
+	if reachErr := backupInternal.CheckRemoteReachable(ctx, s.deps.RemoteDestinations, s3DestinationID); reachErr != nil {
 		return nil, reachErr
 	}
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
@@ -610,7 +610,7 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 	}
 	snapshot, err := s.deps.Engine.Replicate(ctx, dockerClient, localRepository, entry.LocalSnapshotID, remoteRepository, password, entry.VolumeName, source.Tags...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to upload Rustic snapshot to S3: %w", err)
+		return nil, fmt.Errorf("failed to upload Rustic snapshot to the remote destination: %w", err)
 	}
 	entry.RemoteSnapshotID, entry.S3DestinationID, entry.Destination = snapshot.ID, s3DestinationID, types.VolumeBackupDestinationLocalS3
 	if saveUploadedBackupErr := s.deps.Store.Save(ctx, entry); saveUploadedBackupErr != nil {
@@ -1092,11 +1092,11 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	if err != nil {
 		return 0, nil, err
 	}
-	configuration, err := s.deps.S3Destinations.Configuration(ctx, destinationID)
+	configuration, err := s.deps.RemoteDestinations.Configuration(ctx, destinationID)
 	if err != nil {
-		return 0, nil, fmt.Errorf("the selected S3 backup destination is not configured: %w", err)
+		return 0, nil, fmt.Errorf("the selected remote backup destination is not configured: %w", err)
 	}
-	roots, err := s3.ListRepositoryRoots(ctx, configuration, backupInternal.VolumeRoot)
+	roots, err := remotestore.ListRepositoryRoots(ctx, configuration, backupInternal.VolumeRoot)
 	if err != nil {
 		return 0, nil, fmt.Errorf("failed to list volume backup repositories: %w", err)
 	}

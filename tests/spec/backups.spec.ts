@@ -883,11 +883,11 @@ test.describe('S3 storage', () => {
 				let destinationId: string | undefined;
 
 				try {
-					await page.goto('/system/backups/s3');
+					await page.goto('/system/backups/destinations');
 					await page.getByRole('button', { name: 'Add destination', exact: true }).first().click();
 
 					let dialog = page.getByRole('dialog');
-					await expect(dialog.getByRole('heading', { name: 'Add S3 destination' })).toBeVisible();
+					await expect(dialog.getByRole('heading', { name: 'Add remote destination' })).toBeVisible();
 					await dialog.getByLabel('Name', { exact: true }).fill(name);
 					await dialog.getByLabel('Endpoint', { exact: true }).fill(S3_ENDPOINT);
 					await dialog.getByLabel('Bucket', { exact: true }).fill(S3_BUCKET);
@@ -901,7 +901,7 @@ test.describe('S3 storage', () => {
 					await dialog.getByRole('button', { name: 'Test Connection', exact: true }).click();
 					await expect(page.getByText(`Connection to ${name} succeeded`, { exact: true })).toBeVisible();
 					await expect(page.getByText('Connection verified. You can now save this destination.')).toBeVisible();
-					await dialog.getByRole('button', { name: 'Add S3 destination', exact: true }).click();
+					await dialog.getByRole('button', { name: 'Add remote destination', exact: true }).click();
 
 					await expect(page.getByText(`Created ${name}`, { exact: true })).toBeVisible();
 					let destinationRow = page.getByRole('row').filter({ hasText: name });
@@ -920,7 +920,7 @@ test.describe('S3 storage', () => {
 					menu = await openRowActionsMenu(page, destinationRow);
 					await menu.getByRole('menuitem', { name: 'Edit', exact: true }).click();
 					dialog = page.getByRole('dialog');
-					await expect(dialog.getByRole('heading', { name: 'Edit S3 destination' })).toBeVisible();
+					await expect(dialog.getByRole('heading', { name: 'Edit remote destination' })).toBeVisible();
 					await dialog.getByLabel('Name', { exact: true }).fill(updatedName);
 					await dialog.getByLabel('Path prefix', { exact: true }).fill(`e2e/ui/${suffix}/updated`);
 					await dialog.getByRole('button', { name: 'Test Connection', exact: true }).click();

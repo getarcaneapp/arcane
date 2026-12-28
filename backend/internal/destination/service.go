@@ -1,4 +1,4 @@
-package s3
+package destination
 
 import (
 	"cmp"
@@ -18,13 +18,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	"getarcane.dev/arcane/v3/pkg/s3"
+	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/arcane/v3/pkg/update"
 	"getarcane.dev/types/v3"
 )
 
 type (
-	S3DestinationService struct {
+	RemoteDestinationService struct {
 		db                     *database.DB
 		checkRemoteReferences  func(ctx context.Context, destinationID string) error
 		forgetRemoteReferences func(ctx context.Context, destinationID string) error
@@ -34,7 +34,7 @@ type (
 		uploads sync.Map
 	}
 
-	S3DestinationServiceParams struct {
+	RemoteDestinationServiceParams struct {
 		DB *database.DB
 		// CheckRemoteReferences fails when a remote environment still uses the destination.
 		CheckRemoteReferences func(ctx context.Context, destinationID string) error
@@ -43,15 +43,17 @@ type (
 	}
 )
 
+const retainedOrRunning = "(remote_snapshot_id <> '' OR status = ?)"
+
 var (
-	ErrS3DestinationNotFound = common.Classify(common.ErrNotFound, errors.New("S3 destination not found"))
-	ErrS3DestinationInUse    = errors.New("S3 destination is in use")
-	errUploadRunning         = fmt.Errorf("%w: wait for the running backup upload to finish", ErrS3DestinationInUse)
-	errS3SecretRequired      = errors.New("re-enter the secret access key when changing the endpoint, bucket, region, access key ID, SSL mode, or path style")
+	ErrRemoteDestinationNotFound = common.Classify(common.ErrNotFound, errors.New("remote destination not found"))
+	ErrRemoteDestinationInUse    = errors.New("remote destination is in use")
+	errUploadRunning             = fmt.Errorf("%w: wait for the running backup upload to finish", ErrRemoteDestinationInUse)
+	errS3SecretRequired          = errors.New("re-enter the secret access key, password or sign-in when changing the connection or folder of the destination")
 )
 
-func NewS3DestinationService(p S3DestinationServiceParams) *S3DestinationService {
-	return &S3DestinationService{
+func NewRemoteDestinationService(p RemoteDestinationServiceParams) *RemoteDestinationService {
+	return &RemoteDestinationService{
 		db:                     p.DB,
 		checkRemoteReferences:  p.CheckRemoteReferences,
 		forgetRemoteReferences: p.ForgetRemoteReferences,
@@ -59,88 +61,90 @@ func NewS3DestinationService(p S3DestinationServiceParams) *S3DestinationService
 }
 
 // HoldForUpload keeps the destination from being removed until release; take it before resolving the destination.
-func (s *S3DestinationService) HoldForUpload(id string) (release func()) {
+func (s *RemoteDestinationService) HoldForUpload(id string) (release func()) {
 	lock := s.uploadLock(id)
 	lock.RLock()
 	return lock.RUnlock
 }
 
-func (s *S3DestinationService) uploadLock(id string) *sync.RWMutex {
+func (s *RemoteDestinationService) uploadLock(id string) *sync.RWMutex {
 	lock, _ := s.uploads.LoadOrStore(strings.TrimSpace(id), &sync.RWMutex{})
 	return lock.(*sync.RWMutex)
 }
 
-func destinationConfiguration(id string, input types.S3Destination) s3.Configuration {
-	return s3.Configuration{
+func destinationConfiguration(id string, input types.RemoteDestination) remotestore.Configuration {
+	return remotestore.Configuration{
 		ID:              id,
 		Name:            input.Name,
+		Type:            input.Type,
 		Endpoint:        input.Endpoint,
 		Bucket:          input.Bucket,
 		Region:          input.Region,
 		AccessKeyID:     input.AccessKeyID,
 		SecretAccessKey: input.SecretAccessKey,
+		HostKey:         input.HostKey,
 		Prefix:          input.Prefix,
 		UseSSL:          input.UseSSL,
 		ForcePathStyle:  input.ForcePathStyle,
 	}.Normalized()
 }
 
-func (s *S3DestinationService) ListS3Destinations(ctx context.Context, params pagination.QueryParams) ([]types.S3Destination, pagination.Response, error) {
-	var destinations []S3Destination
-	query := s.db.WithContext(ctx).Model(&S3Destination{})
+func (s *RemoteDestinationService) ListRemoteDestinations(ctx context.Context, params pagination.QueryParams) ([]types.RemoteDestination, pagination.Response, error) {
+	var destinations []RemoteDestination
+	query := s.db.WithContext(ctx).Model(&RemoteDestination{})
 	if term := strings.TrimSpace(params.Search); term != "" {
 		pattern := "%" + term + "%"
 		query = query.Where("name LIKE ? OR endpoint LIKE ? OR bucket LIKE ? OR region LIKE ? OR prefix LIKE ?", pattern, pattern, pattern, pattern, pattern)
 	}
 	response, err := pagination.PaginateAndSortDB(params, query, &destinations)
 	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to list S3 destinations: %w", err)
+		return nil, pagination.Response{}, fmt.Errorf("failed to list remote destinations: %w", err)
 	}
-	result := make([]types.S3Destination, len(destinations))
+	result := make([]types.RemoteDestination, len(destinations))
 	for i := range destinations {
 		result[i] = destinations[i].ToDTO()
 	}
 	return result, response, nil
 }
 
-func (s *S3DestinationService) ListAllS3Destinations(ctx context.Context) ([]types.S3Destination, error) {
-	var destinations []S3Destination
+func (s *RemoteDestinationService) ListAllRemoteDestinations(ctx context.Context) ([]types.RemoteDestination, error) {
+	var destinations []RemoteDestination
 	if err := s.db.WithContext(ctx).Order("name ASC").Find(&destinations).Error; err != nil {
-		return nil, fmt.Errorf("failed to list S3 destinations: %w", err)
+		return nil, fmt.Errorf("failed to list remote destinations: %w", err)
 	}
-	result := make([]types.S3Destination, len(destinations))
+	result := make([]types.RemoteDestination, len(destinations))
 	for i := range destinations {
 		result[i] = destinations[i].ToDTO()
 	}
 	return result, nil
 }
 
-func (s *S3DestinationService) DestinationsByID(ctx context.Context) map[string]types.S3Destination {
-	destinations, err := s.ListAllS3Destinations(ctx)
+func (s *RemoteDestinationService) DestinationsByID(ctx context.Context) map[string]types.RemoteDestination {
+	destinations, err := s.ListAllRemoteDestinations(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "could not list S3 destinations", "error", err)
+		slog.WarnContext(ctx, "could not list remote destinations", "error", err)
 		return nil
 	}
-	indexed := make(map[string]types.S3Destination, len(destinations))
+	indexed := make(map[string]types.RemoteDestination, len(destinations))
 	for _, destination := range destinations {
 		indexed[destination.ID] = destination
 	}
 	return indexed
 }
 
-func (s *S3DestinationService) getS3DestinationModel(ctx context.Context, id string) (*S3Destination, error) {
-	var destination S3Destination
+func (s *RemoteDestinationService) getRemoteDestinationModel(ctx context.Context, id string) (*RemoteDestination, error) {
+	var destination RemoteDestination
 	if err := s.db.WithContext(ctx).Where("id = ?", strings.TrimSpace(id)).First(&destination).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrS3DestinationNotFound
+			return nil, ErrRemoteDestinationNotFound
 		}
-		return nil, fmt.Errorf("failed to load S3 destination: %w", err)
+		return nil, fmt.Errorf("failed to load remote destination: %w", err)
 	}
 	return &destination, nil
 }
 
-func (s *S3DestinationService) GetS3Destination(ctx context.Context, id string) (*types.S3Destination, error) {
-	destination, err := s.getS3DestinationModel(ctx, id)
+func (s *RemoteDestinationService) GetRemoteDestination(ctx context.Context, id string) (*types.RemoteDestination, error) {
+	destination, err := s.getRemoteDestinationModel(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +152,7 @@ func (s *S3DestinationService) GetS3Destination(ctx context.Context, id string) 
 	return &dto, nil
 }
 
-func (s *S3DestinationService) CreateS3Destination(ctx context.Context, input types.S3Destination) (*types.S3Destination, error) {
+func (s *RemoteDestinationService) CreateRemoteDestination(ctx context.Context, input types.RemoteDestination) (*types.RemoteDestination, error) {
 	if err := normalization.Normalize(&input); err != nil {
 		return nil, err
 	}
@@ -158,45 +162,49 @@ func (s *S3DestinationService) CreateS3Destination(ctx context.Context, input ty
 	}
 	encryptedSecret, err := crypto.Encrypt(configuration.SecretAccessKey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt S3 secret access key: %w", err)
+		return nil, fmt.Errorf("failed to encrypt destination secret: %w", err)
 	}
-	destination := &S3Destination{
+	destination := &RemoteDestination{
 		Name:            configuration.Name,
+		Type:            configuration.Type,
 		Endpoint:        configuration.Endpoint,
 		Bucket:          configuration.Bucket,
 		Region:          configuration.Region,
 		AccessKeyID:     configuration.AccessKeyID,
 		SecretAccessKey: encryptedSecret,
+		HostKey:         configuration.HostKey,
 		Prefix:          configuration.Prefix,
 		UseSSL:          configuration.UseSSL,
 		ForcePathStyle:  configuration.ForcePathStyle,
 	}
 	if createDestinationErr := s.db.WithContext(ctx).Create(destination).Error; createDestinationErr != nil {
-		return nil, fmt.Errorf("failed to create S3 destination: %w", createDestinationErr)
+		return nil, fmt.Errorf("failed to create remote destination: %w", createDestinationErr)
 	}
 	dto := destination.ToDTO()
 	return &dto, nil
 }
 
-func (s *S3DestinationService) MergeS3Destination(ctx context.Context, id string, patch types.S3Destination, submitted map[string]bool) (types.S3Destination, error) {
-	destination, err := s.getS3DestinationModel(ctx, id)
+func (s *RemoteDestinationService) MergeRemoteDestination(ctx context.Context, id string, patch types.RemoteDestination, submitted map[string]bool) (types.RemoteDestination, error) {
+	destination, err := s.getRemoteDestinationModel(ctx, id)
 	if err != nil {
-		return types.S3Destination{}, err
+		return types.RemoteDestination{}, err
 	}
-	return types.S3Destination{
+	return types.RemoteDestination{
 		Name:            kit.Ternary(submitted["name"], patch.Name, destination.Name),
+		Type:            kit.Ternary(submitted["type"], patch.Type, destination.Type),
 		Endpoint:        kit.Ternary(submitted["endpoint"], patch.Endpoint, destination.Endpoint),
 		Bucket:          kit.Ternary(submitted["bucket"], patch.Bucket, destination.Bucket),
 		Region:          kit.Ternary(submitted["region"], patch.Region, destination.Region),
 		AccessKeyID:     kit.Ternary(submitted["accessKeyId"], patch.AccessKeyID, destination.AccessKeyID),
 		SecretAccessKey: kit.Ternary(submitted["secretAccessKey"], patch.SecretAccessKey, ""),
+		HostKey:         kit.Ternary(submitted["hostKey"], patch.HostKey, destination.HostKey),
 		Prefix:          kit.Ternary(submitted["prefix"], patch.Prefix, destination.Prefix),
 		UseSSL:          kit.Ternary(submitted["useSsl"], patch.UseSSL, destination.UseSSL),
 		ForcePathStyle:  kit.Ternary(submitted["forcePathStyle"], patch.ForcePathStyle, destination.ForcePathStyle),
 	}, nil
 }
 
-func (s *S3DestinationService) UpdateS3Destination(ctx context.Context, id string, input types.S3Destination) (*types.S3Destination, error) {
+func (s *RemoteDestinationService) UpdateRemoteDestination(ctx context.Context, id string, input types.RemoteDestination) (*types.RemoteDestination, error) {
 	if err := normalization.Normalize(&input); err != nil {
 		return nil, err
 	}
@@ -204,28 +212,26 @@ func (s *S3DestinationService) UpdateS3Destination(ctx context.Context, id strin
 	if err := configuration.Validate(false); err != nil {
 		return nil, err
 	}
-	destination, err := s.getS3DestinationModel(ctx, id)
+	destination, err := s.getRemoteDestinationModel(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	stored := s3.Configuration{
-		ID:             destination.ID,
-		Name:           destination.Name,
-		Endpoint:       destination.Endpoint,
-		Bucket:         destination.Bucket,
-		Region:         destination.Region,
-		AccessKeyID:    destination.AccessKeyID,
-		Prefix:         destination.Prefix,
-		UseSSL:         destination.UseSSL,
-		ForcePathStyle: destination.ForcePathStyle,
-	}.Normalized()
-	if configuration.SecretAccessKey == "" && !s3.ConnectionFieldsEqual(stored, configuration) {
+	stored, err := s.Configuration(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if configuration.SecretAccessKey == "" && !remotestore.ConnectionFieldsEqual(stored, configuration) {
 		return nil, errS3SecretRequired
 	}
-	locationChanged := stored.Endpoint != configuration.Endpoint || stored.Bucket != configuration.Bucket || stored.Region != configuration.Region || stored.Prefix != configuration.Prefix
+	locationChanged := !remotestore.SameLocation(stored, configuration)
 	if locationChanged {
+		uploads := s.uploadLock(id)
+		if !uploads.TryLock() {
+			return nil, errUploadRunning
+		}
+		defer uploads.Unlock()
 		if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
-			return nil, fmt.Errorf("the bucket, prefix, endpoint or region cannot change while backups use the destination: %w", ensureUnusedErr)
+			return nil, fmt.Errorf("where the destination stores backups cannot change while backups use it: %w", ensureUnusedErr)
 		}
 	}
 	encryptedSecret, err := func() (string, error) {
@@ -235,23 +241,25 @@ func (s *S3DestinationService) UpdateS3Destination(ctx context.Context, id strin
 		return crypto.Encrypt(configuration.SecretAccessKey)
 	}()
 	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt S3 secret access key: %w", err)
+		return nil, fmt.Errorf("failed to encrypt destination secret: %w", err)
 	}
-	*destination = S3Destination{ //exhaustruct:enforce
+	*destination = RemoteDestination{ //exhaustruct:enforce
 		BaseModel:       destination.BaseModel,
 		Name:            configuration.Name,
+		Type:            configuration.Type,
 		Endpoint:        configuration.Endpoint,
 		Bucket:          configuration.Bucket,
 		Region:          configuration.Region,
 		AccessKeyID:     configuration.AccessKeyID,
 		SecretAccessKey: encryptedSecret,
+		HostKey:         configuration.HostKey,
 		Prefix:          configuration.Prefix,
 		UseSSL:          configuration.UseSSL,
 		ForcePathStyle:  configuration.ForcePathStyle,
 	}
 	if updateDestinationErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if saveErr := tx.Save(destination).Error; saveErr != nil {
-			return fmt.Errorf("failed to update S3 destination: %w", saveErr)
+			return fmt.Errorf("failed to update remote destination: %w", saveErr)
 		}
 		if locationChanged {
 			return clearRepositoryStats(tx, destination.ID)
@@ -264,8 +272,8 @@ func (s *S3DestinationService) UpdateS3Destination(ctx context.Context, id strin
 	return &dto, nil
 }
 
-func (s *S3DestinationService) DeleteS3Destination(ctx context.Context, id string) error {
-	destination, err := s.getS3DestinationModel(ctx, id)
+func (s *RemoteDestinationService) DeleteRemoteDestination(ctx context.Context, id string) error {
+	destination, err := s.getRemoteDestinationModel(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -282,16 +290,16 @@ func (s *S3DestinationService) DeleteS3Destination(ctx context.Context, id strin
 			return clearErr
 		}
 		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
-			return fmt.Errorf("failed to delete S3 destination: %w", deleteDestinationErr)
+			return fmt.Errorf("failed to delete remote destination: %w", deleteDestinationErr)
 		}
 		return nil
 	})
 }
 
-// ForgetS3Destination deletes a destination whose bucket is unreachable: remote copies are never contacted, and
+// ForgetRemoteDestination deletes a destination whose bucket is unreachable: remote copies are never contacted, and
 // backup records here and on remote environments lose their reference to it (records with no local copy are removed).
-func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id string) error {
-	destination, err := s.getS3DestinationModel(ctx, id)
+func (s *RemoteDestinationService) ForgetRemoteDestination(ctx context.Context, id string) error {
+	destination, err := s.getRemoteDestinationModel(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -304,7 +312,7 @@ func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id strin
 		return ensureIdleErr
 	}
 	if forgetRemoteReferencesErr := s.forgetRemoteReferences(ctx, id); forgetRemoteReferencesErr != nil {
-		return fmt.Errorf("%w: %s", ErrS3DestinationInUse, forgetRemoteReferencesErr.Error())
+		return fmt.Errorf("%w: %s", ErrRemoteDestinationInUse, forgetRemoteReferencesErr.Error())
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Checked again with the cleanup, so a backup started meanwhile is not cleared mid-run.
@@ -313,18 +321,18 @@ func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id strin
 		}
 		for _, table := range []string{"system_backup_runs", "volume_backups", "project_backups"} {
 			if deleteErr := tx.Exec("DELETE FROM "+table+" WHERE s3_destination_id = ? AND remote_snapshot_id <> '' AND COALESCE(local_snapshot_id, '') = ''", id).Error; deleteErr != nil {
-				return fmt.Errorf("failed to remove S3-only backup records: %w", deleteErr)
+				return fmt.Errorf("failed to remove remote-only backup records: %w", deleteErr)
 			}
 			clearReferences := "UPDATE " + table + " SET remote_snapshot_id = '', s3_destination_id = '', destination = ? WHERE s3_destination_id = ?"
 			if updateErr := tx.Exec(clearReferences, types.SystemBackupDestinationLocal, id).Error; updateErr != nil {
-				return fmt.Errorf("failed to clear S3 backup references: %w", updateErr)
+				return fmt.Errorf("failed to clear remote backup references: %w", updateErr)
 			}
 		}
 		if clearErr := clearRepositoryStats(tx, destination.ID); clearErr != nil {
 			return clearErr
 		}
 		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
-			return fmt.Errorf("failed to delete S3 destination: %w", deleteDestinationErr)
+			return fmt.Errorf("failed to delete remote destination: %w", deleteDestinationErr)
 		}
 		return nil
 	})
@@ -343,33 +351,38 @@ func clearRepositoryStats(db *gorm.DB, id string) error {
 }
 
 // ensureIdle fails while a backup policy or a running backup uses the destination.
-func (s *S3DestinationService) ensureIdle(db *gorm.DB, id string) error {
+func (s *RemoteDestinationService) ensureIdle(db *gorm.DB, id string) error {
 	blocked, err := referenced(db, id, "status = ?")
 	if err != nil {
 		return err
 	}
 	if blocked {
-		return fmt.Errorf("%w: remove it from backup configurations and wait for running backups first", ErrS3DestinationInUse)
+		return fmt.Errorf("%w: remove it from backup configurations and wait for running backups first", ErrRemoteDestinationInUse)
 	}
 	return nil
 }
 
-func (s *S3DestinationService) ensureUnused(ctx context.Context, id string) error {
-	inUse, err := s.DestinationInUse(ctx, id)
+func (s *RemoteDestinationService) ensureUnused(ctx context.Context, id string) error {
+	inUse, err := referenced(s.db.WithContext(ctx), id, retainedOrRunning)
 	if err != nil {
 		return err
 	}
 	if inUse {
-		return fmt.Errorf("%w: remove it from backup configurations and retained backups first", ErrS3DestinationInUse)
+		return fmt.Errorf("%w: remove it from backup configurations and retained backups first", ErrRemoteDestinationInUse)
 	}
 	if checkRemoteReferencesErr := s.checkRemoteReferences(ctx, id); checkRemoteReferencesErr != nil {
-		return fmt.Errorf("%w: %s", ErrS3DestinationInUse, checkRemoteReferencesErr.Error())
+		return fmt.Errorf("%w: %s", ErrRemoteDestinationInUse, checkRemoteReferencesErr.Error())
 	}
 	return nil
 }
 
-func (s *S3DestinationService) DestinationInUse(ctx context.Context, id string) (bool, error) {
-	return referenced(s.db.WithContext(ctx), id, "(remote_snapshot_id <> '' OR status = ?)")
+func (s *RemoteDestinationService) DestinationInUse(ctx context.Context, id string) (bool, error) {
+	uploads := s.uploadLock(id)
+	if !uploads.TryLock() {
+		return true, nil
+	}
+	uploads.Unlock()
+	return referenced(s.db.WithContext(ctx), id, retainedOrRunning)
 }
 
 // referenced reports whether a backup policy, or a backup record matching backupCondition, uses the destination.
@@ -383,7 +396,7 @@ func referenced(db *gorm.DB, id, backupCondition string) (bool, error) {
 	for _, query := range counts {
 		var count int64
 		if err := query.Count(&count).Error; err != nil {
-			return false, fmt.Errorf("failed to check S3 destination references: %w", err)
+			return false, fmt.Errorf("failed to check remote destination references: %w", err)
 		}
 		if count > 0 {
 			return true, nil
@@ -392,23 +405,23 @@ func referenced(db *gorm.DB, id, backupCondition string) (bool, error) {
 	return false, nil
 }
 
-func (s *S3DestinationService) S3DestinationExists(ctx context.Context, id string) bool {
+func (s *RemoteDestinationService) RemoteDestinationExists(ctx context.Context, id string) bool {
 	if strings.TrimSpace(id) == "" {
 		return false
 	}
 	var count int64
-	return s.db.WithContext(ctx).Model(&S3Destination{}).Where("id = ?", id).Count(&count).Error == nil && count == 1
+	return s.db.WithContext(ctx).Model(&RemoteDestination{}).Where("id = ?", id).Count(&count).Error == nil && count == 1
 }
 
-func (s *S3DestinationService) SyncS3Destinations(ctx context.Context, destinations []types.S3Destination) error {
+func (s *RemoteDestinationService) SyncRemoteDestinations(ctx context.Context, destinations []types.RemoteDestination) error {
 	if err := normalization.Normalize(&destinations); err != nil {
 		return err
 	}
-	var existing []S3Destination
+	var existing []RemoteDestination
 	if err := s.db.WithContext(ctx).Find(&existing).Error; err != nil {
-		return fmt.Errorf("failed to load existing S3 destinations: %w", err)
+		return fmt.Errorf("failed to load existing remote destinations: %w", err)
 	}
-	existingByID := make(map[string]S3Destination, len(existing))
+	existingByID := make(map[string]RemoteDestination, len(existing))
 	for _, destination := range existing {
 		existingByID[destination.ID] = destination
 	}
@@ -417,10 +430,10 @@ func (s *S3DestinationService) SyncS3Destinations(ctx context.Context, destinati
 	for _, item := range destinations {
 		configuration := destinationConfiguration(item.ID, item)
 		if configuration.ID == "" {
-			return errors.New("S3 destination ID is required")
+			return errors.New("remote destination ID is required")
 		}
 		if err := configuration.Validate(true); err != nil {
-			return fmt.Errorf("invalid S3 destination %s: %w", configuration.ID, err)
+			return fmt.Errorf("invalid remote destination %s: %w", configuration.ID, err)
 		}
 		current, exists := existingByID[configuration.ID]
 		// The manager resends the full set every health tick; unchanged rows
@@ -428,38 +441,42 @@ func (s *S3DestinationService) SyncS3Destinations(ctx context.Context, destinati
 		encryptedSecret := current.SecretAccessKey
 		secretChanged, err := update.ApplyEncrypted(&encryptedSecret, configuration.SecretAccessKey)
 		if err != nil {
-			return fmt.Errorf("failed to apply S3 secret access key for %s: %w", configuration.ID, err)
+			return fmt.Errorf("failed to apply destination secret for %s: %w", configuration.ID, err)
 		}
-		locationChanged := exists && (current.Endpoint != configuration.Endpoint ||
+		locationChanged := exists && (current.Type != configuration.Type ||
+			current.Endpoint != configuration.Endpoint ||
 			current.Bucket != configuration.Bucket ||
 			current.Region != configuration.Region ||
 			current.Prefix != configuration.Prefix)
 		changed := !exists || secretChanged || locationChanged ||
 			current.Name != configuration.Name ||
 			current.AccessKeyID != configuration.AccessKeyID ||
+			current.HostKey != configuration.HostKey ||
 			current.UseSSL != configuration.UseSSL ||
 			current.ForcePathStyle != configuration.ForcePathStyle ||
 			(!item.CreatedAt.IsZero() && !current.CreatedAt.Equal(item.CreatedAt)) ||
 			(item.UpdatedAt != nil && !kit.FromPtr(current.UpdatedAt).Equal(*item.UpdatedAt))
 		if changed {
 			if syncDestinationErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				if saveErr := tx.Save(&S3Destination{ //exhaustruct:enforce
+				if saveErr := tx.Save(&RemoteDestination{ //exhaustruct:enforce
 					BaseModel: database.BaseModel{
 						ID:        configuration.ID,
 						CreatedAt: kit.Ternary(item.CreatedAt.IsZero(), current.CreatedAt, item.CreatedAt),
 						UpdatedAt: kit.Ternary(item.UpdatedAt != nil, item.UpdatedAt, current.UpdatedAt),
 					},
 					Name:            configuration.Name,
+					Type:            configuration.Type,
 					Endpoint:        configuration.Endpoint,
 					Bucket:          configuration.Bucket,
 					Region:          configuration.Region,
 					AccessKeyID:     configuration.AccessKeyID,
 					SecretAccessKey: encryptedSecret,
+					HostKey:         configuration.HostKey,
 					Prefix:          configuration.Prefix,
 					UseSSL:          configuration.UseSSL,
 					ForcePathStyle:  configuration.ForcePathStyle,
 				}).Error; saveErr != nil {
-					return fmt.Errorf("failed to sync S3 destination %s: %w", configuration.ID, saveErr)
+					return fmt.Errorf("failed to sync remote destination %s: %w", configuration.ID, saveErr)
 				}
 				if locationChanged {
 					return clearRepositoryStats(tx, configuration.ID)
@@ -479,43 +496,45 @@ func (s *S3DestinationService) SyncS3Destinations(ctx context.Context, destinati
 		if _, ok := syncedIDs[existing[i].ID]; ok {
 			continue
 		}
-		if err := s.DeleteS3Destination(ctx, existing[i].ID); err != nil {
-			removeErr = errors.Join(removeErr, fmt.Errorf("failed to remove unsynced S3 destination %s: %w", existing[i].ID, err))
+		if err := s.DeleteRemoteDestination(ctx, existing[i].ID); err != nil {
+			removeErr = errors.Join(removeErr, fmt.Errorf("failed to remove unsynced remote destination %s: %w", existing[i].ID, err))
 		}
 	}
 	return removeErr
 }
 
-func (s *S3DestinationService) Configuration(ctx context.Context, id string) (s3.Configuration, error) {
-	destination, err := s.getS3DestinationModel(ctx, id)
+func (s *RemoteDestinationService) Configuration(ctx context.Context, id string) (remotestore.Configuration, error) {
+	destination, err := s.getRemoteDestinationModel(ctx, id)
 	if err != nil {
-		return s3.Configuration{}, err
+		return remotestore.Configuration{}, err
 	}
 	secret, err := crypto.Decrypt(destination.SecretAccessKey)
 	if err != nil {
-		return s3.Configuration{}, fmt.Errorf("failed to decrypt S3 secret access key: %w", err)
+		return remotestore.Configuration{}, fmt.Errorf("failed to decrypt destination secret: %w", err)
 	}
-	return s3.Configuration{
+	return remotestore.Configuration{
 		ID:              destination.ID,
 		Name:            destination.Name,
+		Type:            destination.Type,
 		Endpoint:        destination.Endpoint,
 		Bucket:          destination.Bucket,
 		Region:          destination.Region,
 		AccessKeyID:     destination.AccessKeyID,
 		SecretAccessKey: secret,
+		HostKey:         destination.HostKey,
 		Prefix:          destination.Prefix,
 		UseSSL:          destination.UseSSL,
 		ForcePathStyle:  destination.ForcePathStyle,
 	}.Normalized(), nil
 }
 
-func (s *S3DestinationService) TestS3Destination(ctx context.Context, id string, input *types.S3Destination) error {
+func (s *RemoteDestinationService) TestRemoteDestination(ctx context.Context, id string, input *types.RemoteDestination) error {
 	configuration, err := s.Configuration(ctx, id)
 	if err != nil {
 		return err
 	}
 	if input == nil {
-		return s3.TestConnection(ctx, configuration)
+		return remotestore.TestConnection(ctx, &configuration)
 	}
 	if normalizeErr := normalization.Normalize(input); normalizeErr != nil {
 		return normalizeErr
@@ -523,26 +542,34 @@ func (s *S3DestinationService) TestS3Destination(ctx context.Context, id string,
 	updated := destinationConfiguration(configuration.ID, *input)
 	// The stored secret may only sign requests against the stored
 	// connection settings; any change requires a fresh secret.
-	if updated.SecretAccessKey == "" && !s3.ConnectionFieldsEqual(configuration, updated) {
+	if updated.SecretAccessKey == "" && !remotestore.ConnectionFieldsEqual(configuration, updated) {
 		return errS3SecretRequired
 	}
-	return s3.TestConnection(ctx, s3.Configuration{
+	tested := remotestore.Configuration{
 		ID:              updated.ID,
 		Name:            updated.Name,
+		Type:            updated.Type,
 		Endpoint:        updated.Endpoint,
 		Bucket:          updated.Bucket,
 		Region:          updated.Region,
 		AccessKeyID:     updated.AccessKeyID,
 		SecretAccessKey: cmp.Or(updated.SecretAccessKey, configuration.SecretAccessKey),
+		HostKey:         updated.HostKey,
 		Prefix:          updated.Prefix,
 		UseSSL:          updated.UseSSL,
 		ForcePathStyle:  updated.ForcePathStyle,
-	})
+	}
+	err = remotestore.TestConnection(ctx, &tested)
+	input.HostKey = tested.HostKey
+	return err
 }
 
-func (s *S3DestinationService) TestS3DestinationConfiguration(ctx context.Context, input types.S3Destination) error {
-	if err := normalization.Normalize(&input); err != nil {
+func (s *RemoteDestinationService) TestRemoteDestinationConfiguration(ctx context.Context, input *types.RemoteDestination) error {
+	if err := normalization.Normalize(input); err != nil {
 		return err
 	}
-	return s3.TestConnection(ctx, destinationConfiguration("", input))
+	tested := destinationConfiguration("", *input)
+	err := remotestore.TestConnection(ctx, &tested)
+	input.HostKey = tested.HostKey
+	return err
 }

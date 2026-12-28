@@ -812,21 +812,23 @@ func BackupAction(envID, id, action string) string {
 	return Backup(envID, id) + "?" + url.Values{"action": {action}}.Encode()
 }
 
-func BackupsS3() string { return "/api/backups/s3" }
+func BackupsDestinations() string { return "/api/backups/s3" }
 
-func BackupsS3Options() string { return "/api/backups/s3/options" }
+func BackupsDestinationOptions() string { return "/api/backups/s3/options" }
 
-func BackupsS3Destination(id string) string {
+func BackupsDestination(id string) string {
 	return pathf("/api/backups/s3/%s", id)
 }
 
-func BackupsS3Test() string { return "/api/backups/s3/test" }
+func BackupsDestinationTest() string { return "/api/backups/s3/test" }
 
-func BackupsS3DestinationAction(id, action string) string {
-	return BackupsS3Destination(id) + "?" + url.Values{"action": {action}}.Encode()
+func BackupsDestinationAuthorize() string { return "/api/backups/s3/authorize" }
+
+func BackupsDestinationAction(id, action string) string {
+	return BackupsDestination(id) + "?" + url.Values{"action": {action}}.Encode()
 }
 
-func BackupsS3DestinationInUse(id string) string {
+func BackupsDestinationInUse(id string) string {
 	return pathf("/api/backups/s3/%s/usage", id)
 }
 

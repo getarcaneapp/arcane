@@ -315,12 +315,12 @@ func newProjectsRunCmd() *cobra.Command {
 
 func newProjectsDiscoverCmd() *cobra.Command {
 	var (
-		s3Destination string
-		local         bool
+		remoteDestination string
+		local             bool
 	)
 	cmd := &cobra.Command{
 		Use:          "discover",
-		Short:        "Find project backups in local storage or an S3 destination",
+		Short:        "Find project backups in local storage or a remote destination",
 		Example:      `  arcane-cli admin backups projects discover --s3-destination offsite`,
 		Long:         "Scan a destination for project backups this Arcane instance stored but no longer lists, such as after a system restore. Nothing is deleted.",
 		Args:         cobra.NoArgs,
@@ -331,7 +331,7 @@ func newProjectsDiscoverCmd() *cobra.Command {
 				return err
 			}
 
-			destination, err := ResolveS3Destination(cmd, c, s3Destination)
+			destination, err := ResolveRemoteDestination(cmd, c, remoteDestination)
 			if err != nil {
 				return err
 			}
@@ -351,8 +351,8 @@ func newProjectsDiscoverCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&s3Destination, "s3-destination", "", "S3 destination name or ID to search")
-	cmd.Flags().BoolVar(&local, "local", false, "Search local backup storage instead of an S3 destination")
+	cmd.Flags().StringVar(&remoteDestination, "s3-destination", "", "Remote destination name or ID to search")
+	cmd.Flags().BoolVar(&local, "local", false, "Search local backup storage instead of a remote destination")
 	cmd.MarkFlagsOneRequired("s3-destination", "local")
 	cmd.MarkFlagsMutuallyExclusive("s3-destination", "local")
 	return cmd

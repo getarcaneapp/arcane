@@ -23,7 +23,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
@@ -38,31 +38,31 @@ import (
 type (
 	// Dependencies are the services and system admission volume backups run on.
 	Dependencies struct {
-		DB             *database.DB
-		Engine         *backupInternal.Engine
-		Volumes        *volumeInternal.VolumeService
-		S3Destinations *s3Internal.S3DestinationService
-		Activity       *activityInternal.ActivityService
-		Settings       *settingsInternal.SettingsService
-		Policies       *backupInternal.Policies
-		Jobs           *entityjobs.Registry
-		Config         *config.Config
-		AlreadyRunning error
+		DB                 *database.DB
+		Engine             *backupInternal.Engine
+		Volumes            *volumeInternal.VolumeService
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Activity           *activityInternal.ActivityService
+		Settings           *settingsInternal.SettingsService
+		Policies           *backupInternal.Policies
+		Jobs               *entityjobs.Registry
+		Config             *config.Config
+		AlreadyRunning     error
 	}
 
 	// Service owns system-managed volume backup policies and their runs.
 	Service struct {
-		db             *database.DB
-		engine         *backupInternal.Engine
-		volumes        *volumeInternal.VolumeService
-		s3Destinations *s3Internal.S3DestinationService
-		activity       *activityInternal.ActivityService
-		settings       *settingsInternal.SettingsService
-		policies       *backupInternal.Policies
-		jobs           *entityjobs.Registry
-		config         *config.Config
-		alreadyRunning error
-		flow           *flow.Engine
+		db                 *database.DB
+		engine             *backupInternal.Engine
+		volumes            *volumeInternal.VolumeService
+		remoteDestinations *destinationInternal.RemoteDestinationService
+		activity           *activityInternal.ActivityService
+		settings           *settingsInternal.SettingsService
+		policies           *backupInternal.Policies
+		jobs               *entityjobs.Registry
+		config             *config.Config
+		alreadyRunning     error
+		flow               *flow.Engine
 		// backupWorkflow runs the selections Start accepted; policyWorkflow runs scheduled policies.
 		backupWorkflow *flow.Workflow
 		policyWorkflow *flow.Workflow
@@ -88,16 +88,16 @@ const (
 
 func NewService(deps Dependencies) *Service {
 	return &Service{
-		db:             deps.DB,
-		engine:         deps.Engine,
-		volumes:        deps.Volumes,
-		s3Destinations: deps.S3Destinations,
-		activity:       deps.Activity,
-		settings:       deps.Settings,
-		policies:       deps.Policies,
-		jobs:           deps.Jobs,
-		config:         deps.Config,
-		alreadyRunning: deps.AlreadyRunning,
+		db:                 deps.DB,
+		engine:             deps.Engine,
+		volumes:            deps.Volumes,
+		remoteDestinations: deps.RemoteDestinations,
+		activity:           deps.Activity,
+		settings:           deps.Settings,
+		policies:           deps.Policies,
+		jobs:               deps.Jobs,
+		config:             deps.Config,
+		alreadyRunning:     deps.AlreadyRunning,
 	}
 }
 
@@ -189,7 +189,7 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 	if err != nil {
 		return nil, err
 	}
-	destinations := s.s3Destinations.DestinationsByID(ctx)
+	destinations := s.remoteDestinations.DestinationsByID(ctx)
 	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
 	if s.db.Name() == "sqlite" {
 		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
@@ -232,7 +232,7 @@ func (s *Service) normalizeSystemVolumePolicyUpdate(ctx context.Context, input t
 	if !input.SelectionMode.Valid() {
 		return types.SystemVolumeBackupPolicy{}, errors.New("selectionMode must be all, allowlist, or blocklist")
 	}
-	update, err := backupInternal.ValidatePolicyUpdate(ctx, "system-managed volume", input.UpdateBackupPolicy, s.s3Destinations)
+	update, err := backupInternal.ValidatePolicyUpdate(ctx, "system-managed volume", input.UpdateBackupPolicy, s.remoteDestinations)
 	if err != nil {
 		return types.SystemVolumeBackupPolicy{}, err
 	}
@@ -525,9 +525,9 @@ func (s *Service) runScheduledSystemVolumeBackup(ctx context.Context, policyID, 
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
 	}
 	remoteDisabled, err := s.policies.CheckRemote(ctx, policy, backupInternal.RemoteCheck{
-		S3Destinations: s.s3Destinations,
-		Settings:       s.settings,
-		Reschedule:     s.rescheduleSystemVolumeBackup,
+		RemoteDestinations: s.remoteDestinations,
+		Settings:           s.settings,
+		Reschedule:         s.rescheduleSystemVolumeBackup,
 	})
 	if errors.Is(err, backupInternal.ErrRemoteOnlyDisabled) {
 		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backupInternal.RemoteDisabledMessage}, nil

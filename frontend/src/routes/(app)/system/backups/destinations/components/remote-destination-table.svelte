@@ -12,9 +12,10 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EditIcon, AgentIcon, ClockIcon, GlobeIcon, TestIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
-	import type { PaginatedS3Destination, S3Destination } from '#lib/types/api.js';
+	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
+	import type { PaginatedRemoteDestination, RemoteDestination } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { remoteDestinationTypeLabels } from '#lib/utils/backups.js';
 	import { formatOptionalDateTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -26,11 +27,11 @@
 		onDelete,
 		emptyState
 	}: {
-		destinations: PaginatedS3Destination;
+		destinations: PaginatedRemoteDestination;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
-		onEdit: (destination: S3Destination) => void;
-		onDelete: (destination: S3Destination) => void;
+		onEdit: (destination: RemoteDestination) => void;
+		onDelete: (destination: RemoteDestination) => void;
 		emptyState?: Snippet;
 	} = $props();
 
@@ -42,9 +43,16 @@
 			cell: NameCell
 		},
 		{
+			accessorKey: 'type',
+			title: m.common_type(),
+			sortable: true,
+			cell: TypeCell
+		},
+		{
 			accessorKey: 'bucket',
 			title: m.backups_s3_bucket_label(),
-			sortable: true
+			sortable: true,
+			cell: BucketCell
 		},
 		{
 			accessorKey: 'endpoint',
@@ -55,7 +63,8 @@
 		{
 			accessorKey: 'region',
 			title: m.backups_s3_region_label(),
-			sortable: true
+			sortable: true,
+			cell: RegionCell
 		},
 		{
 			accessorKey: 'prefix',
@@ -69,9 +78,14 @@
 			sortable: true,
 			cell: UpdatedCell
 		}
-	] satisfies ColumnSpec<S3Destination>[];
+	] satisfies ColumnSpec<RemoteDestination>[];
 
 	const mobileFields = [
+		{
+			id: 'type',
+			label: m.common_type(),
+			defaultVisible: true
+		},
 		{
 			id: 'bucket',
 			label: m.backups_s3_bucket_label(),
@@ -96,10 +110,15 @@
 	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 	let testingId = $state<string | null>(null);
 
-	async function testDestination(destination: S3Destination) {
+	function endpointLabel(destination: RemoteDestination) {
+		if (destination.endpoint) return destination.endpoint;
+		return destination.type === 's3' ? m.s3_destination_aws_default() : '-';
+	}
+
+	async function testDestination(destination: RemoteDestination) {
 		testingId = destination.id;
 		try {
-			const tested = await tryCatch(s3DestinationService.test(destination.id));
+			const tested = await tryCatch(remoteDestinationService.test(destination.id));
 			if (tested.error !== null) {
 				toast.error(tested.error.message || m.s3_destination_test_failed({ name: destination.name }));
 				return;
@@ -111,23 +130,35 @@
 	}
 </script>
 
-{#snippet NameCell({ item }: { item: S3Destination })}
+{#snippet NameCell({ item }: { item: RemoteDestination })}
 	<span class="font-medium">{item.name}</span>
 {/snippet}
 
-{#snippet EndpointCell({ item }: { item: S3Destination })}
-	<span class="text-muted-foreground">{item.endpoint || m.s3_destination_aws_default()}</span>
+{#snippet TypeCell({ item }: { item: RemoteDestination })}
+	{remoteDestinationTypeLabels[item.type ?? 's3']()}
 {/snippet}
 
-{#snippet PrefixCell({ item }: { item: S3Destination })}
+{#snippet BucketCell({ item }: { item: RemoteDestination })}
+	{item.bucket || '-'}
+{/snippet}
+
+{#snippet EndpointCell({ item }: { item: RemoteDestination })}
+	<span class="text-muted-foreground">{endpointLabel(item)}</span>
+{/snippet}
+
+{#snippet RegionCell({ item }: { item: RemoteDestination })}
+	{item.region || '-'}
+{/snippet}
+
+{#snippet PrefixCell({ item }: { item: RemoteDestination })}
 	<code class="text-xs">{item.prefix || '-'}</code>
 {/snippet}
 
-{#snippet UpdatedCell({ item }: { item: S3Destination })}
+{#snippet UpdatedCell({ item }: { item: RemoteDestination })}
 	{formatOptionalDateTime(item.updatedAt ?? item.createdAt)}
 {/snippet}
 
-{#snippet RowActions({ item }: { item: S3Destination })}
+{#snippet RowActions({ item }: { item: RemoteDestination })}
 	<RowActionsMenu name={item.name}>
 		<IfPermitted perm="s3-destinations:test">
 			<ActionMenuItem
@@ -153,7 +184,7 @@
 	item,
 	mobileFieldVisibility
 }: {
-	item: S3Destination;
+	item: RemoteDestination;
 	mobileFieldVisibility: MobileFieldVisibility;
 })}
 	<UniversalMobileCard
@@ -162,22 +193,29 @@
 		title={(item) => item.name}
 		fields={[
 			{
+				label: m.common_type(),
+				getValue: (item) => remoteDestinationTypeLabels[item.type ?? 's3'](),
+				icon: AgentIcon,
+				iconVariant: 'gray',
+				show: mobileFieldVisibility['type'] ?? true
+			},
+			{
 				label: m.backups_s3_bucket_label(),
-				getValue: (item) => item.bucket,
+				getValue: (item) => item.bucket || '-',
 				icon: AgentIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['bucket'] ?? true
 			},
 			{
 				label: m.backups_s3_endpoint_label(),
-				getValue: (item) => item.endpoint || m.s3_destination_aws_default(),
+				getValue: endpointLabel,
 				icon: GlobeIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['endpoint'] ?? true
 			},
 			{
 				label: m.backups_s3_region_label(),
-				getValue: (item) => item.region,
+				getValue: (item) => item.region || '-',
 				icon: GlobeIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['region'] ?? true

@@ -1,4 +1,4 @@
-package s3
+package destination
 
 import (
 	"context"
@@ -20,11 +20,11 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	"getarcane.dev/arcane/v3/pkg/s3"
+	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/types/v3"
 )
 
-func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.DB) {
+func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService, *gorm.DB) {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
@@ -33,7 +33,7 @@ func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.D
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&S3Destination{}))
+	require.NoError(t, gormDB.AutoMigrate(&RemoteDestination{}))
 	require.NoError(t, gormDB.Exec("CREATE TABLE system_backup_runs (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
 	require.NoError(t, gormDB.Exec("CREATE TABLE volume_backups (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
 	require.NoError(t, gormDB.Exec("CREATE TABLE backup_policies (s3_destination_id text, s3_enabled numeric)").Error)
@@ -44,14 +44,14 @@ func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.D
 		Environment:   "test",
 	})
 	noReferences := func(context.Context, string) error { return nil }
-	return NewS3DestinationService(S3DestinationServiceParams{DB: &database.DB{DB: gormDB}, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), gormDB
+	return NewRemoteDestinationService(RemoteDestinationServiceParams{DB: &database.DB{DB: gormDB}, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), gormDB
 }
 
-func TestS3DestinationService_CRUD(t *testing.T) {
-	service, gormDB := setupS3DestinationServiceTest(t)
+func TestRemoteDestinationService_CRUD(t *testing.T) {
+	service, gormDB := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 
-	created, err := service.CreateS3Destination(ctx, types.S3Destination{
+	created, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "  Cafe\u0301 offsite  ",
 		Endpoint:        "https://s3.example.com",
 		Bucket:          "arcane-backups",
@@ -68,11 +68,11 @@ func TestS3DestinationService_CRUD(t *testing.T) {
 	require.True(t, created.SecretConfigured)
 	require.Equal(t, "production", created.Prefix)
 
-	var stored S3Destination
+	var stored RemoteDestination
 	require.NoError(t, gormDB.First(&stored, "id = ?", created.ID).Error)
 	require.NotEqual(t, "secret-key", stored.SecretAccessKey)
 
-	listed, page, err := service.ListS3Destinations(ctx, pagination.QueryParams{
+	listed, page, err := service.ListRemoteDestinations(ctx, pagination.QueryParams{
 		Search: "arcane-backups",
 		Limit:  20,
 	})
@@ -80,7 +80,7 @@ func TestS3DestinationService_CRUD(t *testing.T) {
 	require.EqualValues(t, 1, page.TotalItems)
 	require.Len(t, listed, 1)
 
-	updated, err := service.UpdateS3Destination(ctx, created.ID, types.S3Destination{
+	updated, err := service.UpdateRemoteDestination(ctx, created.ID, types.RemoteDestination{
 		Name:           "  Primary cafe\u0301 offsite  ",
 		Endpoint:       created.Endpoint,
 		Bucket:         created.Bucket,
@@ -93,19 +93,19 @@ func TestS3DestinationService_CRUD(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Primary café offsite", updated.Name)
 
-	var updatedStored S3Destination
+	var updatedStored RemoteDestination
 	require.NoError(t, gormDB.First(&updatedStored, "id = ?", created.ID).Error)
 	require.Equal(t, stored.SecretAccessKey, updatedStored.SecretAccessKey)
 
-	require.NoError(t, service.DeleteS3Destination(ctx, created.ID))
-	_, err = service.GetS3Destination(ctx, created.ID)
-	require.ErrorIs(t, err, ErrS3DestinationNotFound)
+	require.NoError(t, service.DeleteRemoteDestination(ctx, created.ID))
+	_, err = service.GetRemoteDestination(ctx, created.ID)
+	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 }
 
-func TestS3DestinationService_ForgetDropsBackupReferences(t *testing.T) {
-	service, gormDB := setupS3DestinationServiceTest(t)
+func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
+	service, gormDB := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
-	destination, err := service.CreateS3Destination(ctx, types.S3Destination{
+	destination, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "Dead bucket",
 		Bucket:          "arcane-backups",
 		Region:          "us-east-1",
@@ -118,12 +118,12 @@ func TestS3DestinationService_ForgetDropsBackupReferences(t *testing.T) {
 	require.NoError(t, gormDB.Exec(insert, destination.ID, "remote-1", nil, "s3").Error)
 	require.NoError(t, gormDB.Exec(insert, destination.ID, "remote-2", "local-2", "local_s3").Error)
 	require.NoError(t, gormDB.Exec(insert, "other", "remote-3", "", "s3").Error)
-	require.ErrorIs(t, service.DeleteS3Destination(ctx, destination.ID), ErrS3DestinationInUse)
+	require.ErrorIs(t, service.DeleteRemoteDestination(ctx, destination.ID), ErrRemoteDestinationInUse)
 
-	require.NoError(t, service.ForgetS3Destination(ctx, destination.ID))
+	require.NoError(t, service.ForgetRemoteDestination(ctx, destination.ID))
 
-	_, err = service.GetS3Destination(ctx, destination.ID)
-	require.ErrorIs(t, err, ErrS3DestinationNotFound)
+	_, err = service.GetRemoteDestination(ctx, destination.ID)
+	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 	var rows []struct{ S3DestinationID, RemoteSnapshotID, LocalSnapshotID, Destination string }
 	require.NoError(t, gormDB.Table("volume_backups").Order("remote_snapshot_id").Find(&rows).Error)
 	require.Len(t, rows, 2)
@@ -133,10 +133,10 @@ func TestS3DestinationService_ForgetDropsBackupReferences(t *testing.T) {
 	require.Equal(t, "other", rows[1].S3DestinationID)
 }
 
-func TestS3DestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T) {
-	service, gormDB := setupS3DestinationServiceTest(t)
+func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T) {
+	service, gormDB := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
-	destination, err := service.CreateS3Destination(ctx, types.S3Destination{
+	destination, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "In use",
 		Bucket:          "arcane-backups",
 		Region:          "us-east-1",
@@ -147,7 +147,7 @@ func TestS3DestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T
 	require.NoError(t, err)
 	require.NoError(t, gormDB.Exec("INSERT INTO volume_backups (s3_destination_id, remote_snapshot_id) VALUES (?, ?)", destination.ID, "snapshot-1").Error)
 
-	_, err = service.UpdateS3Destination(ctx, destination.ID, types.S3Destination{
+	_, err = service.UpdateRemoteDestination(ctx, destination.ID, types.RemoteDestination{
 		Name:            destination.Name,
 		Bucket:          "other-bucket",
 		Region:          destination.Region,
@@ -155,9 +155,9 @@ func TestS3DestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T
 		SecretAccessKey: "secret-key",
 		UseSSL:          destination.UseSSL,
 	})
-	require.ErrorIs(t, err, ErrS3DestinationInUse)
+	require.ErrorIs(t, err, ErrRemoteDestinationInUse)
 
-	updated, err := service.UpdateS3Destination(ctx, destination.ID, types.S3Destination{
+	updated, err := service.UpdateRemoteDestination(ctx, destination.ID, types.RemoteDestination{
 		Name:        "Renamed",
 		Bucket:      destination.Bucket,
 		Region:      destination.Region,
@@ -168,11 +168,11 @@ func TestS3DestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T
 	require.Equal(t, "Renamed", updated.Name)
 }
 
-func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
-	service, gormDB := setupS3DestinationServiceTest(t)
+func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
+	service, gormDB := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 
-	legacy, err := service.CreateS3Destination(ctx, types.S3Destination{
+	legacy, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "Legacy",
 		Bucket:          "legacy-bucket",
 		Region:          "us-east-1",
@@ -183,7 +183,7 @@ func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
 	require.NoError(t, err)
 
 	createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	require.NoError(t, service.SyncS3Destinations(ctx, []types.S3Destination{
+	require.NoError(t, service.SyncRemoteDestinations(ctx, []types.RemoteDestination{
 		{
 			ID:              "destination-1",
 			Name:            "Remote primary",
@@ -199,7 +199,7 @@ func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
 		},
 	}))
 
-	var synced S3Destination
+	var synced RemoteDestination
 	require.NoError(t, gormDB.First(&synced, "id = ?", "destination-1").Error)
 	require.Equal(t, "Remote primary", synced.Name)
 	require.Equal(t, "agents", synced.Prefix)
@@ -208,13 +208,13 @@ func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "remote-secret", secret)
 
-	_, err = service.GetS3Destination(ctx, legacy.ID)
-	require.ErrorIs(t, err, ErrS3DestinationNotFound)
+	_, err = service.GetRemoteDestination(ctx, legacy.ID)
+	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 
 	for _, id := range []string{"system:s3:destination-1", "volumes:s3:destination-1:inst-1", "system:local", "volumes:s3:other:inst-1"} {
 		require.NoError(t, gormDB.Exec("INSERT INTO backup_repository_stats (id) VALUES (?)", id).Error)
 	}
-	require.NoError(t, service.SyncS3Destinations(ctx, []types.S3Destination{
+	require.NoError(t, service.SyncRemoteDestinations(ctx, []types.RemoteDestination{
 		{
 			ID:              "destination-1",
 			Name:            "Remote primary updated",
@@ -238,7 +238,7 @@ func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
 	require.Equal(t, "updated-secret", secret)
 }
 
-func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
+func TestRemoteDestinationService_TestRemoteDestinationRoundTrip(t *testing.T) {
 	var object []byte
 	var requestMethods []string
 	expectedPathPrefix := "/arcane-backups/production/.arcane-connection-test-"
@@ -272,8 +272,8 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service, _ := setupS3DestinationServiceTest(t)
-	require.NoError(t, service.TestS3DestinationConfiguration(t.Context(), types.S3Destination{
+	service, _ := setupRemoteDestinationServiceTest(t)
+	require.NoError(t, service.TestRemoteDestinationConfiguration(t.Context(), &types.RemoteDestination{
 		Name:            "Unsaved destination",
 		Endpoint:        server.URL,
 		Bucket:          "arcane-backups",
@@ -284,7 +284,7 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 		UseSSL:          false,
 		ForcePathStyle:  true,
 	}))
-	destination, err := service.CreateS3Destination(t.Context(), types.S3Destination{
+	destination, err := service.CreateRemoteDestination(t.Context(), types.RemoteDestination{
 		Name:            "Test destination",
 		Endpoint:        server.URL,
 		Bucket:          "arcane-backups",
@@ -297,10 +297,10 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.NoError(t, service.TestS3Destination(t.Context(), destination.ID, nil))
+	require.NoError(t, service.TestRemoteDestination(t.Context(), destination.ID, nil))
 
 	requestsBeforeRejection := len(requestMethods)
-	err = service.TestS3Destination(t.Context(), destination.ID, &types.S3Destination{
+	err = service.TestRemoteDestination(t.Context(), destination.ID, &types.RemoteDestination{
 		Name:           destination.Name,
 		Endpoint:       server.URL,
 		Bucket:         "edited-bucket",
@@ -314,7 +314,7 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 	require.Len(t, requestMethods, requestsBeforeRejection)
 
 	expectedPathPrefix = "/edited-bucket/edited/.arcane-connection-test-"
-	require.NoError(t, service.TestS3Destination(t.Context(), destination.ID, &types.S3Destination{
+	require.NoError(t, service.TestRemoteDestination(t.Context(), destination.ID, &types.RemoteDestination{
 		Name:            destination.Name,
 		Endpoint:        server.URL,
 		Bucket:          "edited-bucket",
@@ -332,7 +332,7 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 		http.MethodPut, http.MethodGet, http.MethodDelete,
 	}, requestMethods)
 	require.Empty(t, object)
-	persisted, err := service.GetS3Destination(t.Context(), destination.ID)
+	persisted, err := service.GetRemoteDestination(t.Context(), destination.ID)
 	require.NoError(t, err)
 	require.Equal(t, "arcane-backups", persisted.Bucket)
 	require.Equal(t, "production", persisted.Prefix)
@@ -380,12 +380,12 @@ func TestS3DestinationService_TestS3DestinationRoundTrip(t *testing.T) {
 				_, _ = io.WriteString(w, "x")
 			}))
 			defer metadataServer.Close()
-			configuration := s3.Configuration{
+			configuration := remotestore.Configuration{
 				Name: "Metadata destination", Endpoint: metadataServer.URL, Bucket: "arcane-backups",
 				AccessKeyID: "test-access", SecretAccessKey: "test-secret", Prefix: "production", ForcePathStyle: true,
 			}
 			requestedID := kit.Ternary(scenario.configOnly, "", snapshotID)
-			observation, checkErr := s3.CheckRepository(t.Context(), configuration, "repository", requestedID)
+			observation, checkErr := remotestore.CheckRepository(t.Context(), configuration, "repository", requestedID)
 			if scenario.wantError {
 				require.Error(t, checkErr)
 				require.Empty(t, observation.Reason)

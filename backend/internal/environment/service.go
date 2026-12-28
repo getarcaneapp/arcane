@@ -103,7 +103,7 @@ type (
 		ProxyRequest(ctx context.Context, envID, method, path string, body []byte) ([]byte, int, error)
 		ProxyJSONRequestForEnvironment(ctx context.Context, env Environment, method, path string, body []byte, out any) error
 		SyncRegistriesToEnvironment(ctx context.Context, envID string) error
-		SyncS3DestinationsToEnvironment(ctx context.Context, envID string) error
+		SyncRemoteDestinationsToEnvironment(ctx context.Context, envID string) error
 		SyncRepositoriesToEnvironment(ctx context.Context, envID string) error
 		ForgetSyncState(envID string)
 	}
@@ -844,7 +844,7 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 		ResourceName:   environmentID,
 		User:           user,
 		Step:           "Syncing agent",
-		Message:        "Syncing container registries, S3 destinations, and git repositories",
+		Message:        "Syncing container registries, remote destinations, and git repositories",
 		SuccessMessage: "Agent synced successfully",
 		Metadata:       database.JSON{"action": "sync_environment"},
 	}, func(ctx context.Context) error {
@@ -881,7 +881,7 @@ func (s *EnvironmentService) RegisterResourceSync(kind string, syncEnvironment f
 func (s *EnvironmentService) resourceSyncs() []resourceSync {
 	return append([]resourceSync{
 		{kind: "container registries", sync: s.SyncRegistriesToEnvironment},
-		{kind: "S3 destinations", sync: s.SyncS3DestinationsToEnvironment},
+		{kind: "remote destinations", sync: s.SyncRemoteDestinationsToEnvironment},
 		{kind: "git repositories", sync: s.SyncRepositoriesToEnvironment},
 	}, s.extraSyncs...)
 }
@@ -1454,10 +1454,10 @@ func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource
 	return cmp.Or(errs...)
 }
 
-func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
+func (s *EnvironmentService) CheckRemoteDestinationReferences(ctx context.Context, destinationID string) error {
 	path := "/api/backups/s3/" + url.PathEscape(destinationID) + "/usage"
-	return s.checkRemoteReferences(ctx, "S3 destination", func(env Environment) (bool, error) {
-		var result types.S3DestinationUsage
+	return s.checkRemoteReferences(ctx, "remote destination", func(env Environment) (bool, error) {
+		var result types.RemoteDestinationUsage
 		if err := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, path, nil, &result); err != nil {
 			return false, err
 		}
@@ -1476,10 +1476,10 @@ func (s *EnvironmentService) CheckGitRepositoryReferences(ctx context.Context, r
 	})
 }
 
-func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, destinationID string) error {
+func (s *EnvironmentService) ForgetRemoteDestinationReferences(ctx context.Context, destinationID string) error {
 	envs, err := s.ListRemoteEnvironments(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to list remote environments for S3 destination removal: %w", err)
+		return fmt.Errorf("failed to list remote environments for remote destination removal: %w", err)
 	}
 	errs := make([]error, len(envs))
 	var group errgroup.Group
@@ -1490,14 +1490,14 @@ func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, 
 			continue
 		}
 		group.Go(func() error {
-			defer concurrency.RecoverToError(&errs[i], "S3 destination removal worker", "environmentId", env.ID)
+			defer concurrency.RecoverToError(&errs[i], "remote destination removal worker", "environmentId", env.ID)
 			proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
 			// An environment that never received the destination has nothing to forget.
 			if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
 				return nil
 			}
 			if proxyErr != nil {
-				errs[i] = fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
+				errs[i] = fmt.Errorf("cannot remove remote destination records on environment %s: %w", env.Name, proxyErr)
 			}
 			return nil
 		})

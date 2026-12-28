@@ -210,7 +210,7 @@
 			{/if}
 			{#if canUploadBackups && item.localSnapshotId && !item.remoteSnapshotId}
 				<DropdownMenu.Item onclick={() => onUpload(item)} disabled={unavailable}>
-					<UploadIcon class="size-4" />{m.backups_upload_s3()}
+					<UploadIcon class="size-4" />{m.backups_upload_remote()}
 				</DropdownMenu.Item>
 			{/if}
 			{#if canDeleteBackups}
