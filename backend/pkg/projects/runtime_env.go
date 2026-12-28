@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"context"
 	"fmt"
 	"hash/maphash"
 	"maps"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
@@ -110,7 +113,11 @@ func (state *runtimeGlobalEnvState) retire(value string) {
 	state.retiredOrder = append(state.retiredOrder, prefix)
 }
 
-func mergeRuntimeGlobalEnv(envMap, injectionVars EnvMap) {
+func mergeRuntimeGlobalEnv(ctx context.Context, envMap, injectionVars EnvMap) {
+	if commit := kit.As(ctx.Value(GitCommitKey{}), ""); commit != "" {
+		envMap["ARCANE_GIT_COMMIT"] = commit
+	}
+
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
 

@@ -998,7 +998,7 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *Pr
 			}
 			return dir, nil
 		}()
-		if files, selErr := projects.ComposeFileEnvSelection(ctx, projectsDirectory, proj.Path); selErr != nil {
+		if files, selErr := projects.ComposeFileEnvSelection(env.withGitCommit(ctx, proj), projectsDirectory, proj.Path); selErr != nil {
 			return "", selErr
 		} else if len(files) > 0 {
 			return files[0], nil
@@ -1066,10 +1066,7 @@ func (s *ProjectService) loadComposeProjectForProject(ctx context.Context, proj 
 		return nil, err
 	}
 
-	if ctx.Value(projects.GitCommitKey{}) == nil {
-		ctx = context.WithValue(ctx, projects.GitCommitKey{}, kit.FromPtr(env.gitOpsSyncs[kit.FromPtr(proj.GitOpsManagedBy)].LastSyncCommit))
-	}
-	composeProject, loadErr := projects.LoadComposeProject(ctx, projects.LoadOptions{
+	composeProject, loadErr := projects.LoadComposeProject(env.withGitCommit(ctx, proj), projects.LoadOptions{
 		ComposeFile:       composeFileFullPath,
 		ProjectName:       projects.NormalizeProjectName(proj.Name),
 		ProjectsDirectory: env.projectsDirectory,
@@ -1095,11 +1092,8 @@ func (s *ProjectService) getCachedComposeProject(ctx context.Context, proj *Proj
 	if err != nil {
 		return nil, err
 	}
-	if ctx.Value(projects.GitCommitKey{}) == nil {
-		ctx = context.WithValue(ctx, projects.GitCommitKey{}, kit.FromPtr(env.gitOpsSyncs[kit.FromPtr(proj.GitOpsManagedBy)].LastSyncCommit))
-	}
 	return projects.LoadCachedComposeProject(
-		ctx,
+		env.withGitCommit(ctx, proj),
 		s.parsedCompose,
 		proj.ID,
 		proj.Path,
@@ -1115,6 +1109,7 @@ func (s *ProjectService) refreshComposeProjectName(ctx context.Context, proj *Pr
 	if env == nil {
 		env = s.newProjectMetadataEnv(ctx, nil)
 	}
+	ctx = env.withGitCommit(ctx, proj)
 	meta, err := func() (types.ComposeIdentity, error) {
 		if env.projectsDirectoryErr != nil {
 			return types.ComposeIdentity{}, env.projectsDirectoryErr
@@ -2804,6 +2799,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		return types.Project{}, err
 	}
 	env := s.newProjectMetadataEnv(ctx, []Project{*proj})
+	ctx = env.withGitCommit(ctx, proj)
 	projectsDir := env.projectsDirectory
 	projectRoot := listing.ProjectRoot(env.projectsRoots(), proj.Path).OrEmpty().ContainerPath
 	projectTags, err := s.GetProjectTags(ctx, projectID)
@@ -3655,7 +3651,8 @@ func (s *ProjectService) ProjectMetadata(ctx context.Context, p Project, env *pr
 		return empty
 	}
 
-	fingerprint := fmt.Sprintf("%q|%q|%t", composeFile, env.projectsDirectory, env.autoInjectEnv)
+	ctx = env.withGitCommit(ctx, &p)
+	fingerprint := fmt.Sprintf("%q|%q|%t|%v", composeFile, env.projectsDirectory, env.autoInjectEnv, ctx.Value(projects.GitCommitKey{}))
 	if cached, ok := s.metaCache.Get(ctx, p.ID, fingerprint); ok && p.ID != "" {
 		return cached
 	}
@@ -3971,6 +3968,8 @@ func (s *ProjectService) upsertProjectForDir(ctx context.Context, dirName, dirPa
 	if env == nil {
 		env = s.newProjectMetadataEnv(ctx, nil)
 	}
+	s.preloadGitOpsSyncs(ctx, env, []Project{existing})
+	ctx = env.withGitCommit(ctx, &existing)
 	composeMetadata, serviceCountErr := func() (types.ComposeIdentity, error) {
 		if env.projectsDirectoryErr != nil {
 			return types.ComposeIdentity{ResolvedProjectName: projects.NormalizeProjectName(dirName)}, env.projectsDirectoryErr
@@ -4120,7 +4119,7 @@ func (s *ProjectService) reconcileComposeTagsForProject(ctx context.Context, pro
 		return nil
 	}
 	if env == nil {
-		env = s.newProjectMetadataEnv(ctx, nil)
+		env = s.newProjectMetadataEnv(ctx, []Project{*projectModel})
 	}
 	composeFile, err := s.resolveProjectComposeFile(ctx, projectModel, env)
 	if err != nil {
@@ -4135,7 +4134,7 @@ func (s *ProjectService) reconcileComposeTagsForProject(ctx context.Context, pro
 	if env.projectsDirectoryErr != nil {
 		return env.projectsDirectoryErr
 	}
-	meta, err := projects.ParseArcaneComposeMetadata(ctx, composeFile, env.projectsDirectory, env.autoInjectEnv)
+	meta, err := projects.ParseArcaneComposeMetadata(env.withGitCommit(ctx, projectModel), composeFile, env.projectsDirectory, env.autoInjectEnv)
 	if err != nil {
 		return err
 	}
@@ -4161,6 +4160,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 	if err != nil {
 		return nil, err
 	}
+	ctx = s.newProjectMetadataEnv(ctx, []Project{*proj}).withGitCommit(ctx, proj)
 	projectsDirectory, err := s.GetProjectsDirectory(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects directory: %w", err)
@@ -4817,6 +4817,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 	if gitOwnedSync != nil {
 		return nil, errors.New("tag updates cannot edit a GitOps-managed project; update image tags in the source repository")
 	}
+	ctx = s.newProjectMetadataEnv(ctx, []Project{*proj}).withGitCommit(ctx, proj)
 	// Selecting the changed services keeps profile-gated ones active.
 	options := kit.FromPtr(deploy)
 	selected := options.servicesAfterTagSave(slices.Collect(maps.Keys(changes)))

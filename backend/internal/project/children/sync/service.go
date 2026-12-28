@@ -366,7 +366,7 @@ func LoadComposeMetadata(
 	if err != nil {
 		return types.ComposeIdentity{ResolvedProjectName: normName}, err
 	}
-	fingerprint := fmt.Sprintf("%q|%q|%q|%t|%#v", composeFile, normName, projectsDirectory, autoInjectEnv, pathMapper)
+	fingerprint := fmt.Sprintf("%q|%q|%q|%t|%#v|%v", composeFile, normName, projectsDirectory, autoInjectEnv, pathMapper, ctx.Value(projects.GitCommitKey{}))
 	if cached, ok := cache.Get(ctx, dirPath, fingerprint); ok {
 		return cached, nil
 	}

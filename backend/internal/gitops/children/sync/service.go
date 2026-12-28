@@ -290,6 +290,8 @@ func (s *Service) deliver(
 	if markErr := s.MarkPendingRedeploy(ctx, sync); markErr != nil {
 		return result, false, false, s.failSync(ctx, result, sync, actor, "Failed to record pending redeploy", markErr)
 	}
+	commit := kit.Ternary(sync.TargetType == "swarm_stack", "", source.commitHash)
+	ctx, stageCtx = context.WithValue(ctx, projects.GitCommitKey{}, commit), context.WithValue(stageCtx, projects.GitCommitKey{}, commit)
 	project, syncedFiles, changed, err := s.syncTarget(ctx, stageCtx, sync, actor, result, source, syncFiles)
 	// Direct syncs (button and webhook) can refresh a mutable image tag without a Git change.
 	run, hasRun := jobcontext.Run(ctx)
@@ -315,6 +317,11 @@ func (s *Service) deliver(
 	filesOnly := policy == types.GitOpsRedeployPolicyNever && !sync.PullImageAfterSync && !pendingBefore
 	needsDeploy := project != nil && !filesOnly && deployRequested
 	if needsDeploy && !kit.FromPtr(source.pull).DeferDeploy {
+		if sync.LastSyncCommit == nil {
+			if commitErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", sync.ID).Update("last_sync_commit", commit).Error; commitErr != nil {
+				slog.WarnContext(ctx, "Failed to record first Git sync commit", "error", commitErr, "syncId", sync.ID)
+			}
+		}
 		if err = s.deployOnce(ctx, sync, project, actor, source); err != nil {
 			// The files reached disk, so the row keeps their revision and list.
 			errMsg := err.Error()
