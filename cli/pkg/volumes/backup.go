@@ -36,16 +36,16 @@ type (
 	}
 
 	backupPolicyOptions struct {
-		policySchedule       string
-		policyS3Destination  string
-		policyID             string
-		policyFile           string
-		policyRetention      int
-		policyEnabled        bool
-		policyStopContainers bool
-		policyLocal          bool
-		policyS3             bool
-		create               bool
+		policySchedule          string
+		policyRemoteDestination string
+		policyID                string
+		policyFile              string
+		policyRetention         int
+		policyEnabled           bool
+		policyStopContainers    bool
+		policyLocal             bool
+		policyS3                bool
+		create                  bool
 	}
 
 	backupHasPath struct {
@@ -285,8 +285,8 @@ func (opts *backupPolicyOptions) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&opts.policySchedule, "schedule", "", "Backup schedule (cron expression)")
 	cmd.Flags().IntVar(&opts.policyRetention, "retention", 7, "Number of backups to retain (0 keeps all)")
 	cmd.Flags().BoolVar(&opts.policyStopContainers, "stop-containers", false, "Stop containers using the volume during backup")
-	cmd.Flags().BoolVar(&opts.policyS3, "s3", false, "Store backups in S3")
-	cmd.Flags().StringVar(&opts.policyS3Destination, "s3-destination", "", "S3 destination name or ID (implies --s3)")
+	cmd.Flags().BoolVar(&opts.policyS3, "s3", false, "Store backups in the remote destination")
+	cmd.Flags().StringVar(&opts.policyRemoteDestination, "s3-destination", "", "Remote destination name or ID (implies --s3)")
 }
 
 func (opts *backupListOptions) addFlags(cmd *cobra.Command) {
@@ -343,15 +343,15 @@ func newBackupsListCmd() *cobra.Command {
 
 func newBackupsCreateCmd() *cobra.Command {
 	var opts struct {
-		backupCreateDestination   types.VolumeBackupDestination
-		backupCreateS3Destination string
-		backupCreatePolicyID      string
-		backupCreateLocal         bool
+		backupCreateDestination       types.VolumeBackupDestination
+		backupCreateRemoteDestination string
+		backupCreatePolicyID          string
+		backupCreateLocal             bool
 	}
 	cmd := &cobra.Command{
 		Use:   "create <volume-name>",
 		Short: "Create a volume backup",
-		Long: `Back up a volume. With no flags the backup is stored locally; --s3-destination alone stores it in S3, and
+		Long: `Back up a volume. With no flags the backup is stored locally; --s3-destination alone stores it remotely, and
 --local together with --s3-destination stores it in both. --policy-id uses the settings of a saved policy.`,
 		Example: `  arcane-cli volumes backups create app-data
   arcane-cli volumes backups create app-data --s3-destination offsite --local`,
@@ -368,12 +368,12 @@ func newBackupsCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			s3Destination, err := backups.ResolveS3Destination(cmd, c, opts.backupCreateS3Destination)
+			remoteDestination, err := backups.ResolveRemoteDestination(cmd, c, opts.backupCreateRemoteDestination)
 			if err != nil {
 				return err
 			}
 			destination := opts.backupCreateDestination
-			if destination == "" && s3Destination.ID != "" {
+			if destination == "" && remoteDestination.ID != "" {
 				destination = kit.Ternary(opts.backupCreateLocal, types.VolumeBackupDestinationLocalS3, types.VolumeBackupDestinationS3)
 			}
 			policyID := opts.backupCreatePolicyID
@@ -395,12 +395,12 @@ func newBackupsCreateCmd() *cobra.Command {
 				Body: types.CreateVolumeBackupRequest{
 					Destination:     destination,
 					PolicyID:        policyID,
-					S3DestinationID: s3Destination.ID,
+					S3DestinationID: remoteDestination.ID,
 				},
 				FailureMessage: "failed to create backup",
 				Render: func(data types.VolumeBackupEntry) error {
 					output.Success("Backup %s of volume %s started", backups.ShortID(data.ID), resolved.Name)
-					output.KeyValue("Stored In", backups.StoredIn(data.Destination, cmp.Or(data.S3DestinationName, s3Destination.Name)))
+					output.KeyValue("Stored In", backups.StoredIn(data.Destination, cmp.Or(data.S3DestinationName, remoteDestination.Name)))
 					backups.PrintActivity(kit.FromPtr(data.ActivityID), c.EnvID())
 					return nil
 				},
@@ -410,8 +410,8 @@ func newBackupsCreateCmd() *cobra.Command {
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.backupCreateDestination, "destination", "", "",
 		"Backup destination (inferred from --local/--s3-destination when omitted)",
 		types.VolumeBackupDestinationLocal, types.VolumeBackupDestinationS3, types.VolumeBackupDestinationLocalS3)
-	cmd.Flags().StringVar(&opts.backupCreateS3Destination, "s3-destination", "", "S3 destination name or ID")
-	cmd.Flags().BoolVar(&opts.backupCreateLocal, "local", false, "Also keep a local copy when backing up to S3")
+	cmd.Flags().StringVar(&opts.backupCreateRemoteDestination, "s3-destination", "", "Remote destination name or ID")
+	cmd.Flags().BoolVar(&opts.backupCreateLocal, "local", false, "Also keep a local copy when backing up to a remote destination")
 	cmd.Flags().StringVar(&opts.backupCreatePolicyID, "policy", "", "Backup policy whose settings should be used, by ID")
 	cmdutil.AliasFlags(cmd, map[string]string{"policy-id": "policy"})
 	return cmd
@@ -570,11 +570,11 @@ func newBackupsDeleteCmd() *cobra.Command {
 
 func newBackupsUploadCmd() *cobra.Command {
 	var opts struct {
-		backupUploadS3Destination string
+		backupUploadRemoteDestination string
 	}
 	cmd := &cobra.Command{
 		Use:          "upload <backup-id>",
-		Short:        "Upload an existing local backup to an S3 destination",
+		Short:        "Upload an existing local backup to a remote destination",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -586,24 +586,24 @@ func newBackupsUploadCmd() *cobra.Command {
 			// Uploading large backups can take a long time
 			c.SetTimeout(30 * time.Minute)
 
-			s3Destination, err := backups.ResolveS3Destination(cmd, c, opts.backupUploadS3Destination)
+			remoteDestination, err := backups.ResolveRemoteDestination(cmd, c, opts.backupUploadRemoteDestination)
 			if err != nil {
 				return err
 			}
-			req := types.UploadVolumeBackupRequest{S3DestinationID: s3Destination.ID}
+			req := types.UploadVolumeBackupRequest{S3DestinationID: remoteDestination.ID}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VolumeBackupEntry]{
 				Method:         http.MethodPost,
 				Path:           clitypes.VolumeBackupUpload(c.EnvID(), backup.ID),
 				Body:           req,
 				FailureMessage: "failed to upload backup",
 				Render: func(types.VolumeBackupEntry) error {
-					output.Success("Backup %s of volume %s uploaded to %s", backups.ShortID(backup.ID), backup.ResourceName, s3Destination.Name)
+					output.Success("Backup %s of volume %s uploaded to %s", backups.ShortID(backup.ID), backup.ResourceName, remoteDestination.Name)
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.backupUploadS3Destination, "s3-destination", "", "S3 destination name or ID to upload to")
+	cmd.Flags().StringVar(&opts.backupUploadRemoteDestination, "s3-destination", "", "Remote destination name or ID to upload to")
 	_ = cmd.MarkFlagRequired("s3-destination")
 	return cmd
 }
@@ -752,14 +752,14 @@ func newBackupsContainsCmd() *cobra.Command {
 
 func newBackupsDiscoverCmd() *cobra.Command {
 	var opts struct {
-		s3Destination string
-		local         bool
+		remoteDestination string
+		local             bool
 	}
 	cmd := &cobra.Command{
 		Use:   "discover",
-		Short: "Find volume backups in local storage or an S3 destination",
+		Short: "Find volume backups in local storage or a remote destination",
 		Long: `Scan a storage location for volume backups that Arcane does not list, such as after a reinstall, and add them.
-S3 destinations are also searched for the backups of other Arcane instances. Nothing is deleted.`,
+Remote destinations are also searched for the backups of other Arcane instances. Nothing is deleted.`,
 		Example:      `  arcane-cli volumes backups discover --s3-destination offsite --agent 0`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -768,7 +768,7 @@ S3 destinations are also searched for the backups of other Arcane instances. Not
 			if err != nil {
 				return err
 			}
-			s3Destination, err := backups.ResolveS3Destination(cmd, c, opts.s3Destination)
+			remoteDestination, err := backups.ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 			if err != nil {
 				return err
 			}
@@ -777,7 +777,7 @@ S3 destinations are also searched for the backups of other Arcane instances. Not
 				Path:   clitypes.VolumeBackupsDiscover(c.EnvID()),
 				Body: types.DiscoverBackupsRequest{
 					Destination:     kit.Ternary(opts.local, types.VolumeBackupDestinationLocal, types.VolumeBackupDestinationS3),
-					S3DestinationID: s3Destination.ID,
+					S3DestinationID: remoteDestination.ID,
 				},
 				FailureMessage: "failed to discover volume backups",
 				Render: func(data types.DiscoverVolumeBackupsResponse) error {
@@ -787,8 +787,8 @@ S3 destinations are also searched for the backups of other Arcane instances. Not
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID to search")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Search local backup storage instead of an S3 destination")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID to search")
+	cmd.Flags().BoolVar(&opts.local, "local", false, "Search local backup storage instead of a remote destination")
 	cmd.MarkFlagsOneRequired("s3-destination", "local")
 	cmd.MarkFlagsMutuallyExclusive("s3-destination", "local")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
@@ -1015,11 +1015,11 @@ func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opt
 		target.S3Enabled = opts.policyS3
 	}
 	if cmd.Flags().Changed("s3-destination") {
-		s3Destination, resolveErr := backups.ResolveS3Destination(cmd, c, opts.policyS3Destination)
+		remoteDestination, resolveErr := backups.ResolveRemoteDestination(cmd, c, opts.policyRemoteDestination)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
-		target.S3DestinationID = s3Destination.ID
+		target.S3DestinationID = remoteDestination.ID
 		if !cmd.Flags().Changed("s3") {
 			target.S3Enabled = true
 		}

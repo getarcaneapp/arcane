@@ -3157,14 +3157,14 @@ export type PaginatedQuadletDetail = {
 	pagination: PaginationResponse;
 	success: boolean;
 };
-export type PaginatedRole = {
-	data: Role[];
+export type PaginatedRemoteDestination = {
+	data: RemoteDestination[];
 	failedEnvironments?: EnvironmentFailure[];
 	pagination: PaginationResponse;
 	success: boolean;
 };
-export type PaginatedS3Destination = {
-	data: S3Destination[];
+export type PaginatedRole = {
+	data: Role[];
 	failedEnvironments?: EnvironmentFailure[];
 	pagination: PaginationResponse;
 	success: boolean;
@@ -4557,6 +4557,56 @@ export type RegistryChange = {
 	enabled?: boolean;
 	url: string;
 };
+export type RemoteDestination = {
+	accessKeyId: string;
+	bucket: string;
+	createdAt: string;
+	endpoint?: string;
+	forcePathStyle: boolean;
+	hostKey?: string;
+	id: string;
+	name: string;
+	prefix?: string;
+	region: string;
+	secretConfigured: boolean;
+	type?: 's3' | 'sftp' | 'google_drive';
+	updatedAt?: string;
+	useSsl: boolean;
+};
+export type RemoteDestinationAuthorization = {
+	deviceCode?: string;
+	secretAccessKey?: string;
+	userCode?: string;
+	verificationUrl?: string;
+};
+export type RemoteDestinationAuthorizationRequest = {
+	accessKeyId: string;
+	deviceCode?: string;
+	secretAccessKey: string;
+};
+export type RemoteDestinationBody = {
+	accessKeyId?: string;
+	bucket?: string;
+	endpoint?: string;
+	forcePathStyle?: boolean;
+	hostKey?: string;
+	name?: string;
+	prefix?: string;
+	region?: string;
+	secretAccessKey?: string;
+	type?: 's3' | 'sftp' | 'google_drive';
+	useSsl?: boolean;
+};
+export type RemoteDestinationSyncRequest = {
+	destinations: RemoteDestination[];
+};
+export type RemoteDestinationTest = {
+	hostKey?: string;
+	message: string;
+};
+export type RemoteDestinationUsage = {
+	inUse: boolean;
+};
 export type RemoteTemplate = {
 	author: string;
 	compose_url: string;
@@ -4811,38 +4861,7 @@ export type RuntimeWithStatus = {
 	runtimeType?: string;
 	status?: Record<string, string>;
 };
-export type S3Destination = {
-	accessKeyId: string;
-	bucket: string;
-	createdAt: string;
-	endpoint?: string;
-	forcePathStyle: boolean;
-	id: string;
-	name: string;
-	prefix?: string;
-	region: string;
-	secretConfigured: boolean;
-	updatedAt?: string;
-	useSsl: boolean;
-};
 export type S3DestinationActionAction = 'test';
-export type S3DestinationBody = {
-	accessKeyId?: string;
-	bucket?: string;
-	endpoint?: string;
-	forcePathStyle?: boolean;
-	name?: string;
-	prefix?: string;
-	region?: string;
-	secretAccessKey?: string;
-	useSsl?: boolean;
-};
-export type S3DestinationSyncRequest = {
-	destinations: S3Destination[];
-};
-export type S3DestinationUsage = {
-	inUse: boolean;
-};
 export type SELinuxContext = {
 	Disable: boolean;
 	Level: string;

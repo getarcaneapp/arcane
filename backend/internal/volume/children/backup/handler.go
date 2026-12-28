@@ -267,7 +267,7 @@ func (h *Handler) UploadBackup(ctx context.Context, input *UploadBackupInput) (*
 		ResourceName:   input.BackupID,
 		User:           user,
 		Step:           "Uploading backup",
-		Message:        "Uploading volume backup to S3",
+		Message:        "Uploading volume backup to the remote destination",
 		SuccessMessage: "Volume backup uploaded successfully",
 		Metadata: database.JSON{
 			"action":          "upload_volume_backup",

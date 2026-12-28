@@ -25,6 +25,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -36,7 +37,6 @@ import (
 	networkInternal "getarcane.dev/arcane/v3/internal/network"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -69,12 +69,12 @@ type (
 	volumeRepositoryParams struct {
 		fx.In
 
-		Config         *config.Config
-		Docker         *dockerInternal.DockerClientService
-		Engine         *backupInternal.Engine
-		Settings       *settingsInternal.SettingsService
-		S3Destinations *s3Internal.S3DestinationService
-		RecoveryKeys   *backupInternal.RecoveryKeyStore
+		Config             *config.Config
+		Docker             *dockerInternal.DockerClientService
+		Engine             *backupInternal.Engine
+		Settings           *settingsInternal.SettingsService
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		RecoveryKeys       *backupInternal.RecoveryKeyStore
 	}
 
 	actorRuntimeParams struct {
@@ -136,10 +136,10 @@ type (
 		Volumes      *volumeInternal.VolumeService
 		Networks     *networkInternal.NetworkService
 
-		Repository     *backupInternal.VolumeRepository
-		Policies       *backupInternal.Policies
-		Containers     *backupInternal.Containers
-		S3Destinations *s3Internal.S3DestinationService
+		Repository         *backupInternal.VolumeRepository
+		Policies           *backupInternal.Policies
+		Containers         *backupInternal.Containers
+		RemoteDestinations *destinationInternal.RemoteDestinationService
 	}
 
 	filesystemWatcherJobParams struct {
@@ -226,13 +226,13 @@ func projectGrantsVolume(ctx context.Context, p backupEngineParams, permissions 
 
 func provideVolumeRepository(p volumeRepositoryParams) *backupInternal.VolumeRepository {
 	return backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{
-		Docker:           p.Docker,
-		Engine:           p.Engine,
-		Settings:         p.Settings,
-		S3Destinations:   p.S3Destinations,
-		RecoveryKeys:     p.RecoveryKeys,
-		BackupVolumeName: cmp.Or(strings.TrimSpace(p.Config.BackupVolumeName), "arcane-backups"),
-		EncryptionKey:    p.Config.EncryptionKey,
+		Docker:             p.Docker,
+		Engine:             p.Engine,
+		Settings:           p.Settings,
+		RemoteDestinations: p.RemoteDestinations,
+		RecoveryKeys:       p.RecoveryKeys,
+		BackupVolumeName:   cmp.Or(strings.TrimSpace(p.Config.BackupVolumeName), "arcane-backups"),
+		EncryptionKey:      p.Config.EncryptionKey,
 	})
 }
 
@@ -271,16 +271,16 @@ func provideProjectModule(p projectModuleParams) (*projectInternal.Module, error
 			CreateNetwork:    p.Networks.CreateNetwork,
 		},
 		Backups: projectInternal.BackupDependencies{
-			Ctx:            p.Ctx,
-			Scheduler:      p.Scheduler,
-			Admission:      p.Admission,
-			Environments:   p.Environments,
-			Engine:         p.Backups,
-			Repository:     p.Repository,
-			Policies:       p.Policies,
-			Containers:     p.Containers,
-			S3Destinations: p.S3Destinations,
-			LockVolumes:    p.Volumes.LockVolumes,
+			Ctx:                p.Ctx,
+			Scheduler:          p.Scheduler,
+			Admission:          p.Admission,
+			Environments:       p.Environments,
+			Engine:             p.Backups,
+			Repository:         p.Repository,
+			Policies:           p.Policies,
+			Containers:         p.Containers,
+			RemoteDestinations: p.RemoteDestinations,
+			LockVolumes:        p.Volumes.LockVolumes,
 		},
 		StopVolumeHelper: p.Volumes.StopHelper,
 	})

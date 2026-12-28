@@ -12,13 +12,13 @@ import (
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectbackup "getarcane.dev/arcane/v3/internal/project/children/backup"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
 	"getarcane.dev/arcane/v3/internal/project/children/listing"
 	"getarcane.dev/arcane/v3/internal/project/children/transfer"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -46,16 +46,16 @@ type (
 	}
 
 	BackupDependencies struct {
-		Ctx            context.Context
-		Scheduler      types.DynamicScheduler
-		Admission      *runs.Admission
-		Environments   *environmentInternal.EnvironmentService
-		Engine         *backupInternal.Engine
-		Repository     *backupInternal.VolumeRepository
-		Policies       *backupInternal.Policies
-		Containers     *backupInternal.Containers
-		S3Destinations *s3Internal.S3DestinationService
-		LockVolumes    func(ctx context.Context, names []string) (func(), error)
+		Ctx                context.Context
+		Scheduler          types.DynamicScheduler
+		Admission          *runs.Admission
+		Environments       *environmentInternal.EnvironmentService
+		Engine             *backupInternal.Engine
+		Repository         *backupInternal.VolumeRepository
+		Policies           *backupInternal.Policies
+		Containers         *backupInternal.Containers
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		LockVolumes        func(ctx context.Context, names []string) (func(), error)
 	}
 )
 
@@ -65,22 +65,22 @@ func New(p ModuleParams) *Module {
 		deps:     p.Transfer,
 	}
 	backups := projectbackup.NewService(projectbackup.Dependencies{
-		DB:             p.Service.db,
-		Docker:         p.Service.dockerService,
-		Engine:         p.Backups.Engine,
-		Repository:     p.Backups.Repository,
-		Policies:       p.Backups.Policies,
-		S3Destinations: p.Backups.S3Destinations,
-		Settings:       p.Service.settingsService,
-		PullImage:      p.Service.imageService.PullImage,
-		LockVolumes:    p.Backups.LockVolumes,
-		Project:        p.Service.GetProjectDetails,
-		StopProject:    p.Service.stopProject,
-		Containers:     p.Backups.Containers,
-		Volume:         base.Volume,
-		BackupStore:    p.Backups.Repository.StorageVolume,
-		LockProject:    p.Service.LockProject,
-		SoleDirectory:  p.Service.soleDirectory,
+		DB:                 p.Service.db,
+		Docker:             p.Service.dockerService,
+		Engine:             p.Backups.Engine,
+		Repository:         p.Backups.Repository,
+		Policies:           p.Backups.Policies,
+		RemoteDestinations: p.Backups.RemoteDestinations,
+		Settings:           p.Service.settingsService,
+		PullImage:          p.Service.imageService.PullImage,
+		LockVolumes:        p.Backups.LockVolumes,
+		Project:            p.Service.GetProjectDetails,
+		StopProject:        p.Service.stopProject,
+		Containers:         p.Backups.Containers,
+		Volume:             base.Volume,
+		BackupStore:        p.Backups.Repository.StorageVolume,
+		LockProject:        p.Service.LockProject,
+		SoleDirectory:      p.Service.soleDirectory,
 		RunsArcane: func(ctx context.Context, projectID string) (bool, error) {
 			proj, err := p.Service.GetProjectFromDatabaseByID(ctx, projectID)
 			if err != nil {

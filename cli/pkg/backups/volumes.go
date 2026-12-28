@@ -240,11 +240,11 @@ func newVolumesOptionsCmd() *cobra.Command {
 
 func newVolumesRunCmd() *cobra.Command {
 	var opts struct {
-		s3Destination   string
-		scope           scopeOptions
-		local           bool
-		stopContainers  bool
-		ignoreAnonymous bool
+		remoteDestination string
+		scope             scopeOptions
+		local             bool
+		stopContainers    bool
+		ignoreAnonymous   bool
 	}
 	cmd := &cobra.Command{
 		Use:   "run [policy-id]",
@@ -252,7 +252,7 @@ func newVolumesRunCmd() *cobra.Command {
 		Long: `Back up the volumes a policy selects, or choose them with flags.
 
 Without a policy ID or flags, every volume that has a name is backed up to local storage. --s3-destination
-alone stores the backups in S3, and --local together with --s3-destination stores them in both.`,
+alone stores the backups remotely, and --local together with --s3-destination stores them in both.`,
 		Example: `  arcane-cli admin backups volumes run
   arcane-cli admin backups volumes run 1a2b3c4d
   arcane-cli admin backups volumes run --volume app-data --volume db-data --s3-destination offsite`,
@@ -279,7 +279,7 @@ alone stores the backups in S3, and --local together with --s3-destination store
 				}
 				request.PolicyID = policies[index].ID
 			} else {
-				destination, resolveErr := ResolveS3Destination(cmd, c, opts.s3Destination)
+				destination, resolveErr := ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -314,8 +314,8 @@ alone stores the backups in S3, and --local together with --s3-destination store
 		},
 	}
 	opts.scope.addFlags(cmd, "volume", "volumes", "Volume to include or leave out")
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to S3")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID")
+	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to a remote destination")
 	cmd.Flags().BoolVar(&opts.stopContainers, "stop-containers", false, "Stop the containers that use a volume while it is backed up")
 	cmd.Flags().BoolVar(&opts.ignoreAnonymous, "ignore-anonymous", true, "Skip volumes without a name of their own")
 	return cmd

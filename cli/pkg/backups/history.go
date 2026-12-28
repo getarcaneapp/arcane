@@ -129,7 +129,7 @@ func PrintBackup(cmd *cobra.Command, backup *types.SystemVolumeBackupHistoryEntr
 	output.KeyValue("Trigger", backup.Trigger)
 	output.KeyValue("Stored In", StoredIn(backup.Destination, backup.S3DestinationName))
 	if backup.RemoteAvailable != nil {
-		output.KeyValue("S3 Copy", kit.Ternary(*backup.RemoteAvailable, "Available", "Missing from the bucket"))
+		output.KeyValue("Remote Copy", kit.Ternary(*backup.RemoteAvailable, "Available", "Missing"))
 	}
 	if backup.Size > 0 {
 		output.KeyValue("Size", output.Bytes(backup.Size))
@@ -144,7 +144,7 @@ func newStatsCmd() *cobra.Command {
 		Use:   "stats",
 		Short: "Show how much space backups take",
 		Long: `Show the saved size and number of backups in each storage location. The figures are updated after each
-backup; --refresh reads the storage again, which can take a while for S3.`,
+backup; --refresh reads the storage again, which can take a while for remote destinations.`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

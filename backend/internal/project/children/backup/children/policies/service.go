@@ -25,9 +25,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
@@ -41,24 +41,24 @@ import (
 
 type (
 	Dependencies struct {
-		DB             *database.DB
-		Engine         *backupInternal.Engine
-		Policies       *backupInternal.Policies
-		S3Destinations *s3Internal.S3DestinationService
-		Settings       *settingsInternal.SettingsService
-		Config         *config.Config
-		Environments   *environmentInternal.EnvironmentService
-		ProjectName    func(ctx context.Context, projectID string) (string, error)
-		ListProjects   func(ctx context.Context) ([]types.ProjectReference, error)
-		ProjectVolumes func(ctx context.Context, projectID string, keys []string) ([]types.ProjectVolume, error)
-		Authorize      func(ctx context.Context, requester types.BackupRequester, permissions ...string) error
-		LatestRun      func(ctx context.Context, query, series string) (*types.ProjectBackup, error)
-		Resume         func(ctx context.Context, previous types.SchedulerRun, requester *types.BackupRequester, recoveryData []byte) error
-		BackUp         func(ctx context.Context, run ScheduledBackup) error
-		Expire         func(ctx context.Context, seriesID string, keep int, includeRemote bool) error
-		Ctx            context.Context
-		Scheduler      types.DynamicScheduler
-		Admission      *runs.Admission
+		DB                 *database.DB
+		Engine             *backupInternal.Engine
+		Policies           *backupInternal.Policies
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Settings           *settingsInternal.SettingsService
+		Config             *config.Config
+		Environments       *environmentInternal.EnvironmentService
+		ProjectName        func(ctx context.Context, projectID string) (string, error)
+		ListProjects       func(ctx context.Context) ([]types.ProjectReference, error)
+		ProjectVolumes     func(ctx context.Context, projectID string, keys []string) ([]types.ProjectVolume, error)
+		Authorize          func(ctx context.Context, requester types.BackupRequester, permissions ...string) error
+		LatestRun          func(ctx context.Context, query, series string) (*types.ProjectBackup, error)
+		Resume             func(ctx context.Context, previous types.SchedulerRun, requester *types.BackupRequester, recoveryData []byte) error
+		BackUp             func(ctx context.Context, run ScheduledBackup) error
+		Expire             func(ctx context.Context, seriesID string, keep int, includeRemote bool) error
+		Ctx                context.Context
+		Scheduler          types.DynamicScheduler
+		Admission          *runs.Admission
 	}
 
 	ScheduledBackup struct {
@@ -155,7 +155,7 @@ func (s *Service) Policies(ctx context.Context, projectID string) (types.Project
 	if err != nil {
 		return types.ProjectBackupPolicyCollection{}, err
 	}
-	destinations := s.deps.S3Destinations.DestinationsByID(ctx)
+	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
 	dtos := make([]types.ProjectBackupPolicy, 0, len(policies))
 	for i := range policies {
 		lastRun, latestErr := s.deps.LatestRun(ctx, "policy_id = ?", policies[i].ID)
@@ -190,7 +190,7 @@ func (s *Service) UpdatePolicies(ctx context.Context, requester types.BackupRequ
 		Domain:    "project",
 		UpdateID:  func(update types.UpdateProjectBackupPolicy) string { return update.ID },
 		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateProjectBackupPolicy) error {
-			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.S3Destinations)
+			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.RemoteDestinations)
 			if validateErr != nil {
 				return common.Classify(common.ErrValidation, validateErr)
 			}
@@ -436,9 +436,9 @@ func (s *Service) scheduledPolicy(ctx context.Context, policyID string) (types.C
 
 func (s *Service) checkRemote(ctx context.Context, policy *backupInternal.Policy) (bool, error) {
 	return s.deps.Policies.CheckRemote(ctx, policy, backupInternal.RemoteCheck{
-		S3Destinations: s.deps.S3Destinations,
-		Settings:       s.deps.Settings,
-		Reschedule:     s.reschedule,
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Settings:           s.deps.Settings,
+		Reschedule:         s.reschedule,
 	})
 }
 
@@ -517,7 +517,7 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 	if err != nil {
 		return types.GlobalProjectBackupPolicyCollection{}, err
 	}
-	destinations := s.deps.S3Destinations.DestinationsByID(ctx)
+	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
 	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
 	if s.deps.DB.Name() == "sqlite" {
 		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
@@ -562,7 +562,7 @@ func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.Back
 			if !volumeSelection.Valid() {
 				return common.Classify(common.ErrValidation, errors.New("volumeSelectionMode must be all, allowlist, or blocklist"))
 			}
-			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.S3Destinations)
+			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.RemoteDestinations)
 			if validateErr != nil {
 				return common.Classify(common.ErrValidation, validateErr)
 			}
@@ -1329,8 +1329,8 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 	var disabled bool
 	if forwarded || sharedPolicy {
 		disabled, err = s.deps.Policies.ObserveRemote(ctx, policy, backupInternal.RemoteCheck{
-			S3Destinations: s.deps.S3Destinations,
-			Settings:       s.deps.Settings,
+			RemoteDestinations: s.deps.RemoteDestinations,
+			Settings:           s.deps.Settings,
 		})
 	} else {
 		disabled, err = s.checkRemote(ctx, policy)

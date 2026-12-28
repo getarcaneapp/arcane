@@ -74,7 +74,7 @@
 		backupPolicyDestinationDisplay,
 		refreshBackupHistory,
 		runAutomaticBackupDiscovery,
-		s3DestinationOptions
+		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -199,7 +199,7 @@
 	// Discovery restores snapshots through the manager's Docker, even for S3 destinations.
 	const canDiscoverBackups = $derived(isGlobalAdmin() && !localDockerDisabled);
 	const destinationOptions = $derived(backupDestinationOptions(data.destinations.length > 0));
-	const s3Options = $derived(s3DestinationOptions(data.destinations));
+	const s3Options = $derived(remoteDestinationOptions(data.destinations));
 	const backupTypeOptions = $derived([
 		{ label: m.system(), value: 'system', description: m.arcane_only_backup_description() },
 		...(localDockerDisabled
@@ -471,7 +471,7 @@
 		if (action === 'restore') return m.system_backups_restore_failed();
 		if (action === 'delete' && selectedProject) return m.common_delete_failed({ resource: m.project_backup() });
 		if (action === 'delete') return m.system_backups_delete_failed();
-		if (action === 'upload') return m.backups_upload_s3_failed();
+		if (action === 'upload') return m.backups_upload_remote_failed();
 		if (action === 'discover') return m.system_backups_discover_failed();
 		return backupType === 'volume' ? m.system_volume_backups_run_failed() : m.system_backups_create_failed();
 	}
@@ -712,7 +712,7 @@
 			toast.success(m.system_backups_restore_started());
 		} else if (values.action === 'upload' && selected) {
 			await systemBackupService.upload(selected.environmentId, selected.id, values.s3DestinationId, recoveryKey);
-			toast.success(m.backups_upload_s3_success());
+			toast.success(m.backups_upload_remote_success());
 			await refresh();
 		} else if (values.action === 'delete' && selected?.resourceType === 'project') {
 			await projectService.deleteBackup(selected.resourceId ?? '', selected.id, selected.environmentId);
@@ -770,11 +770,11 @@
 		}
 		if (hasAnyPermission(['s3-destinations:list', 's3-destinations:read'], GLOBAL_SCOPE)) {
 			buttons.push({
-				id: 's3-destinations',
+				id: 'remote-destinations',
 				action: 'edit',
 				icon: CloudStorageIcon,
-				label: m.s3_destinations_title(),
-				href: resolve('/(app)/system/backups/s3')
+				label: m.remote_destinations_title(),
+				href: resolve('/(app)/system/backups/destinations')
 			});
 		}
 		if (canDiscoverBackups && !policyCollection.recoveryKeyStored) {
@@ -1004,7 +1004,7 @@
 					id="manual-system-backup-s3"
 					value={s3DestinationId}
 					onValueChange={(value) => (s3DestinationId = value)}
-					label={m.volume_backup_s3_destination_label()}
+					label={m.volume_backup_remote_destination_label()}
 					error={actionErrors['s3DestinationId']?.[0]}
 					options={s3Options}
 				/>

@@ -32,11 +32,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -78,22 +78,22 @@ type (
 	VolumeServiceParams struct {
 		fx.In
 
-		DB              *database.DB
-		DockerService   *dockerInternal.DockerClientService
-		EventService    *eventInternal.EventService
-		SettingsService *settingsInternal.SettingsService
-		ImageService    *imageInternal.ImageService
-		Engine          *backupInternal.Engine
-		Repository      *backupInternal.VolumeRepository
-		Containers      *backupInternal.Containers
-		S3Destinations  *s3Internal.S3DestinationService
-		Config          *config.Config
-		RecoveryKeys    *backupInternal.RecoveryKeyStore
-		Policies        *backupInternal.Policies
-		Uploads         *uploadInternal.UploadService
-		Ctx             context.Context
-		Scheduler       types.DynamicScheduler
-		Admission       *runs.Admission
+		DB                 *database.DB
+		DockerService      *dockerInternal.DockerClientService
+		EventService       *eventInternal.EventService
+		SettingsService    *settingsInternal.SettingsService
+		ImageService       *imageInternal.ImageService
+		Engine             *backupInternal.Engine
+		Repository         *backupInternal.VolumeRepository
+		Containers         *backupInternal.Containers
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Config             *config.Config
+		RecoveryKeys       *backupInternal.RecoveryKeyStore
+		Policies           *backupInternal.Policies
+		Uploads            *uploadInternal.UploadService
+		Ctx                context.Context
+		Scheduler          types.DynamicScheduler
+		Admission          *runs.Admission
 	}
 
 	// VolumeSizeData holds size information for a volume.
@@ -129,28 +129,28 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		return service.getVolumeHelperImage(ctx, p.SettingsService.GetSettingsConfig().ToolsImage())
 	}
 	backupDeps := volumebackup.Dependencies{
-		Store:            service.backupStore(),
-		DB:               p.DB,
-		Policies:         p.Policies,
-		Docker:           p.DockerService,
-		Events:           p.EventService,
-		Settings:         p.SettingsService,
-		Engine:           p.Engine,
-		Repository:       p.Repository,
-		Containers:       p.Containers,
-		S3Destinations:   p.S3Destinations,
-		RecoveryKeys:     p.RecoveryKeys,
-		Uploads:          p.Uploads,
-		Locks:            &service.workspaceLocks,
-		AlreadyRunning:   ErrVolumeBackupAlreadyRunning,
-		PolicyOverridden: ErrVolumeBackupPolicyOverridden,
-		HelperImage:      helperImage,
-		AcquireHelper:    service.acquireVolumeHelper,
-		StopHelper:       service.StopHelper,
-		Exec:             service.execInContainer,
-		Ctx:              p.Ctx,
-		Scheduler:        p.Scheduler,
-		Admission:        p.Admission,
+		Store:              service.backupStore(),
+		DB:                 p.DB,
+		Policies:           p.Policies,
+		Docker:             p.DockerService,
+		Events:             p.EventService,
+		Settings:           p.SettingsService,
+		Engine:             p.Engine,
+		Repository:         p.Repository,
+		Containers:         p.Containers,
+		RemoteDestinations: p.RemoteDestinations,
+		RecoveryKeys:       p.RecoveryKeys,
+		Uploads:            p.Uploads,
+		Locks:              &service.workspaceLocks,
+		AlreadyRunning:     ErrVolumeBackupAlreadyRunning,
+		PolicyOverridden:   ErrVolumeBackupPolicyOverridden,
+		HelperImage:        helperImage,
+		AcquireHelper:      service.acquireVolumeHelper,
+		StopHelper:         service.StopHelper,
+		Exec:               service.execInContainer,
+		Ctx:                p.Ctx,
+		Scheduler:          p.Scheduler,
+		Admission:          p.Admission,
 	}
 	service.backup = volumebackup.NewService(backupDeps)
 	service.workspace = workspace.NewService(workspace.Dependencies{

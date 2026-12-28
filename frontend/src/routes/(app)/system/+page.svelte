@@ -33,7 +33,7 @@
 		{
 			id: 'backups',
 			title: m.backups(),
-			urls: [resolve('/(app)/system/backups'), resolve('/(app)/system/backups/s3')]
+			urls: [resolve('/(app)/system/backups'), resolve('/(app)/system/backups/destinations')]
 		},
 		{ id: 'branding', title: m.branding(), urls: [resolve('/(app)/system/branding')] },
 		{ id: 'connectivity', title: m.connectivity(), urls: [resolve('/(app)/system/connectivity')] },

@@ -152,9 +152,9 @@
 			title: m.security,
 			description: m.settings_category_security_description
 		},
-		s3destinations: {
-			title: m.s3_destinations_title,
-			description: m.s3_destinations_description
+		remotedestinations: {
+			title: m.remote_destinations_title,
+			description: m.remote_destinations_description
 		},
 		systembackups: {
 			title: m.system_backups_title,

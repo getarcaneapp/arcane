@@ -8,8 +8,8 @@
 
 	import BackupPolicyFields from '#lib/components/backup-policy-fields.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { s3DestinationAllQuery } from '#lib/query/backups.js';
-	import type { S3Destination, UpdateBackupPolicy } from '#lib/types/api.js';
+	import { remoteDestinationAllQuery } from '#lib/query/backups.js';
+	import type { RemoteDestination, UpdateBackupPolicy } from '#lib/types/api.js';
 	import type { BackupPolicy, BackupPolicyForm } from '#lib/types/ui/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
@@ -60,7 +60,7 @@
 		stopContainersDescription?: string;
 		retentionDescription?: string;
 		defaultStopContainers?: boolean;
-		destinations?: S3Destination[];
+		destinations?: RemoteDestination[];
 		beforeFields?: Snippet;
 		afterFields?: Snippet;
 		policyPayload?: (policy: TPolicy) => TUpdate;
@@ -76,7 +76,7 @@
 	const canListDestinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
 	const destinationsAccessible = $derived(destinations !== undefined || canListDestinations);
 	const destinationsQuery = createQuery(() => ({
-		...s3DestinationAllQuery(),
+		...remoteDestinationAllQuery(),
 		enabled: !destinations && canListDestinations
 	}));
 	const loadedDestinations = $derived(destinationsQuery.data ?? []);
@@ -120,7 +120,7 @@
 			const addDestinationIssue = (message: string) =>
 				ctx.addIssue({ code: 'custom', path: ['s3DestinationId'], message });
 			if (!data.s3DestinationId) {
-				addDestinationIssue(m.volume_backup_s3_destination_required());
+				addDestinationIssue(m.volume_backup_remote_destination_required());
 				return;
 			}
 			// A destination that could not be enumerated is retained as configured.

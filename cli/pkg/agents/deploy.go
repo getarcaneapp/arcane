@@ -105,7 +105,7 @@ func printSnippets(run, compose string) {
 func newSyncCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "sync <agent-id|name>",
-		Short:        "Send registries, S3 destinations and Git repositories to an agent",
+		Short:        "Send registries, remote destinations and Git repositories to an agent",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

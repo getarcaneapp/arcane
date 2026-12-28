@@ -26,6 +26,7 @@ type (
 
 	BackupRepositoryObservation struct {
 		Reason            string
+		Snapshots         []string
 		Available         bool
 		SnapshotAvailable bool
 	}
@@ -39,28 +40,48 @@ type (
 		ResourceID    string `json:"resourceId,omitempty"`
 	}
 
-	S3DestinationUsage struct {
+	RemoteDestinationUsage struct {
 		InUse bool `json:"inUse"`
 	}
 
-	S3Destination struct {
+	RemoteDestination struct {
 		CreatedAt        time.Time  `json:"createdAt" readOnly:"true"`
 		UpdatedAt        *time.Time `json:"updatedAt,omitempty" readOnly:"true"`
 		ID               string     `json:"id" readOnly:"true"`
 		Name             string     `json:"name" required:"false" minLength:"1" unorm:"nfc" trim:"true" doc:"Display name of the destination; must not be empty"`
-		Endpoint         string     `json:"endpoint,omitempty" doc:"S3-compatible host and optional port, empty for AWS S3; an http:// or https:// prefix is replaced per useSsl"`
-		Bucket           string     `json:"bucket" required:"false" doc:"Bucket that stores the backups; must not be empty"`
+		Type             string     `json:"type,omitempty" enum:"s3,sftp,google_drive" doc:"Storage that keeps the backups; s3 when omitted"`
+		Endpoint         string     `json:"endpoint,omitempty" doc:"S3-compatible host and optional port, empty for AWS S3; useSsl replaces an http:// or https:// prefix. SFTP server and optional port"`
+		Bucket           string     `json:"bucket" required:"false" doc:"Bucket that stores the backups; must not be empty for S3"`
 		Region           string     `json:"region" required:"false" doc:"Bucket region; required when endpoint is empty, otherwise empty signs requests for us-east-1"`
-		AccessKeyID      string     `json:"accessKeyId" required:"false" doc:"Access key ID; must not be empty"`
-		SecretAccessKey  string     `json:"secretAccessKey,omitempty" writeOnly:"true" doc:"Stored encrypted; required on create, empty on update keeps it if no connection field changes"`
-		Prefix           string     `json:"prefix,omitempty" doc:"Key prefix for Arcane's backups in the bucket; leading and trailing slashes are dropped"`
+		AccessKeyID      string     `json:"accessKeyId" required:"false" doc:"Access key ID, SFTP username or Google OAuth client ID; must not be empty"`
+		SecretAccessKey  string     `json:"secretAccessKey,omitempty" writeOnly:"true" doc:"S3 secret, SFTP password or key, or Google sign-in secret; empty keeps it if the connection is unchanged"`
+		HostKey          string     `json:"hostKey,omitempty" doc:"SFTP server host key, such as ssh-ed25519 AAAA...; when empty, the key the server presents during the connection test is saved"`
+		Prefix           string     `json:"prefix,omitempty" doc:"Key prefix or folder for Arcane's backups; surrounding slashes are dropped, except the leading one of an absolute SFTP path"`
 		UseSSL           bool       `json:"useSsl" required:"false" doc:"https or http for a custom endpoint; AWS S3 (no endpoint) always uses https"`
 		ForcePathStyle   bool       `json:"forcePathStyle" required:"false" doc:"Put the bucket in the path, as most self-hosted stores need; false uses virtual-hosted style"`
 		SecretConfigured bool       `json:"secretConfigured" readOnly:"true"`
 	}
 
-	S3DestinationSyncRequest struct {
-		Destinations []S3Destination `json:"destinations"`
+	RemoteDestinationAuthorizationRequest struct {
+		AccessKeyID     string `json:"accessKeyId" minLength:"1" doc:"Google OAuth client ID of the type TVs and Limited Input devices"`
+		SecretAccessKey string `json:"secretAccessKey" minLength:"1" doc:"Google OAuth client secret"`
+		DeviceCode      string `json:"deviceCode,omitempty" doc:"Device code from the first call, sent after access is allowed on the Google page"`
+	}
+
+	RemoteDestinationAuthorization struct {
+		DeviceCode      string `json:"deviceCode,omitempty"`
+		UserCode        string `json:"userCode,omitempty" doc:"Code to enter on the Google page"`
+		VerificationURL string `json:"verificationUrl,omitempty" doc:"Google page that takes the user code"`
+		SecretAccessKey string `json:"secretAccessKey,omitempty" doc:"Secret to save with the destination; empty until access is allowed on the Google page"`
+	}
+
+	RemoteDestinationTest struct {
+		Message string `json:"message"`
+		HostKey string `json:"hostKey,omitempty" doc:"SFTP server host key seen by the test; save it with the destination"`
+	}
+
+	RemoteDestinationSyncRequest struct {
+		Destinations []RemoteDestination `json:"destinations"`
 	}
 
 	SystemBackupDestination string
@@ -321,6 +342,10 @@ const (
 	SystemBackupDestinationLocal   SystemBackupDestination = "local"
 	SystemBackupDestinationS3      SystemBackupDestination = "s3"
 	SystemBackupDestinationLocalS3 SystemBackupDestination = "local_s3"
+
+	RemoteDestinationTypeS3          = "s3"
+	RemoteDestinationTypeSFTP        = "sftp"
+	RemoteDestinationTypeGoogleDrive = "google_drive"
 
 	RecoveryKeyCheckValid   RecoveryKeyCheckStatus = "valid"
 	RecoveryKeyCheckInvalid RecoveryKeyCheckStatus = "invalid"

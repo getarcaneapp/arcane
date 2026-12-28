@@ -35,11 +35,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project/children/backup/children/policies"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -48,7 +48,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
-	"getarcane.dev/arcane/v3/pkg/s3"
+	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -60,7 +60,7 @@ type (
 		Engine             *backupInternal.Engine
 		Repository         *backupInternal.VolumeRepository
 		Policies           *backupInternal.Policies
-		S3Destinations     *s3Internal.S3DestinationService
+		RemoteDestinations *destinationInternal.RemoteDestinationService
 		Settings           *settingsInternal.SettingsService
 		PullImage          volumes.PullImage
 		LockVolumes        func(ctx context.Context, names []string) (func(), error)
@@ -208,24 +208,24 @@ func NewService(deps Dependencies) *Service {
 	*s = Service{
 		deps: deps,
 		policies: policies.NewService(policies.Dependencies{
-			DB:             deps.DB,
-			Engine:         deps.Engine,
-			Policies:       deps.Policies,
-			S3Destinations: deps.S3Destinations,
-			Settings:       deps.Settings,
-			Config:         deps.Config,
-			Environments:   deps.Environments,
-			ProjectName:    deps.ProjectName,
-			ListProjects:   deps.ListProjects,
-			ProjectVolumes: s.projectVolumes,
-			Authorize:      s.authorize,
-			LatestRun:      s.latestRun,
-			Resume:         s.resumeScheduled,
-			BackUp:         s.backUpScheduled,
-			Expire:         s.expire,
-			Ctx:            deps.Ctx,
-			Scheduler:      deps.Scheduler,
-			Admission:      deps.Admission,
+			DB:                 deps.DB,
+			Engine:             deps.Engine,
+			Policies:           deps.Policies,
+			RemoteDestinations: deps.RemoteDestinations,
+			Settings:           deps.Settings,
+			Config:             deps.Config,
+			Environments:       deps.Environments,
+			ProjectName:        deps.ProjectName,
+			ListProjects:       deps.ListProjects,
+			ProjectVolumes:     s.projectVolumes,
+			Authorize:          s.authorize,
+			LatestRun:          s.latestRun,
+			Resume:             s.resumeScheduled,
+			BackUp:             s.backUpScheduled,
+			Expire:             s.expire,
+			Ctx:                deps.Ctx,
+			Scheduler:          deps.Scheduler,
+			Admission:          deps.Admission,
 		}),
 	}
 	return s
@@ -339,12 +339,12 @@ func (s *Service) StartBackup(ctx context.Context, opts StartOptions) (types.Pro
 
 func (s *Service) resolvePlan(ctx context.Context, project types.Project, request types.CreateProjectBackupRequest, user types.Actor, scheduled bool) (plan, error) {
 	selected, s3DestinationID, err := backupInternal.ResolveDestination(ctx, backupInternal.DestinationRequest{
-		Class:           common.ErrBadRequest,
-		S3Destinations:  s.deps.S3Destinations,
-		Domain:          "project",
-		Destination:     string(request.Destination),
-		S3DestinationID: request.S3DestinationID,
-		Default:         backupInternal.DestinationOptions{Local: true, Remote: false},
+		Class:              common.ErrBadRequest,
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Domain:             "project",
+		Destination:        string(request.Destination),
+		S3DestinationID:    request.S3DestinationID,
+		Default:            backupInternal.DestinationOptions{Local: true, Remote: false},
 	})
 	if err != nil {
 		return plan{}, err
@@ -1259,20 +1259,20 @@ func (s *Service) DiscoverBackups(ctx context.Context, opts DiscoverOptions) (in
 	}
 	ownInstance := s.deps.Settings.GetSettingsConfig().InstanceID.Value
 	for _, destinationID := range opts.S3DestinationIDs {
-		configuration, configErr := s.deps.S3Destinations.Configuration(ctx, destinationID)
+		configuration, configErr := s.deps.RemoteDestinations.Configuration(ctx, destinationID)
 		if configErr != nil {
-			warnings = append(warnings, fmt.Sprintf("open S3 destination %s: %v", destinationID, configErr))
+			warnings = append(warnings, fmt.Sprintf("open remote destination %s: %v", destinationID, configErr))
 			continue
 		}
-		roots, rootsErr := s3.ListRepositoryRoots(ctx, configuration, backupInternal.VolumeRoot)
+		roots, rootsErr := remotestore.ListRepositoryRoots(ctx, configuration, backupInternal.VolumeRoot)
 		if rootsErr != nil {
-			warnings = append(warnings, fmt.Sprintf("list repositories in S3 destination %s: %v", destinationID, rootsErr))
+			warnings = append(warnings, fmt.Sprintf("list repositories in remote destination %s: %v", destinationID, rootsErr))
 			continue
 		}
 		for _, root := range roots {
 			remote, remoteErr := s.deps.Repository.Remote(ctx, destinationID, root)
 			if remoteErr != nil {
-				warnings = append(warnings, fmt.Sprintf("open S3 destination %s instance %s: %v", destinationID, root, remoteErr))
+				warnings = append(warnings, fmt.Sprintf("open remote destination %s instance %s: %v", destinationID, root, remoteErr))
 				continue
 			}
 			repositories, destinationIDs, instanceIDs = append(repositories, remote), append(destinationIDs, destinationID), append(instanceIDs, kit.Ternary(root == ownInstance, "", root))
@@ -1325,7 +1325,7 @@ func (s *Service) DiscoverAfterRestore(ctx context.Context) error {
 	if err := s.deps.SyncProjects(ctx); err != nil {
 		return fmt.Errorf("sync projects before discovering their backups: %w", err)
 	}
-	destinations, err := s.deps.S3Destinations.ListAllS3Destinations(ctx)
+	destinations, err := s.deps.RemoteDestinations.ListAllRemoteDestinations(ctx)
 	if err != nil {
 		return err
 	}

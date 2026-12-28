@@ -232,10 +232,10 @@ func (s *Service) backupSnapshotLocations(ctx context.Context, dockerClient *mob
 	if run.RemoteSnapshotID != "" {
 		repository, err := s.remoteRepository(ctx, run.S3DestinationID)
 		if err != nil {
-			setupErr = errors.Join(setupErr, fmt.Errorf("open S3 system backup repository: %w", err))
+			setupErr = errors.Join(setupErr, fmt.Errorf("open remote system backup repository: %w", err))
 		} else {
 			locations = append(locations, systemBackupSnapshotLocation{
-				name: "S3", destination: types.SystemBackupDestinationS3, s3DestinationID: run.S3DestinationID,
+				name: "remote", destination: types.SystemBackupDestinationS3, s3DestinationID: run.S3DestinationID,
 				repository: repository, snapshotID: run.RemoteSnapshotID,
 			})
 		}

@@ -28,9 +28,9 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
+	import BackupDestinationsAlert from '#lib/components/backup-destinations-alert.svelte';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
-	import BackupS3DestinationsAlert from '#lib/components/backup-s3-destinations-alert.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ProjectOptionsGate from '#lib/components/dialogs/project-options-gate.svelte';
 	import ProjectRestoreAsNewDialog from '#lib/components/dialogs/project-restore-as-new-dialog.svelte';
@@ -52,7 +52,7 @@
 		VolumesIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { s3DestinationAllQuery } from '#lib/query/backups.js';
+	import { remoteDestinationAllQuery } from '#lib/query/backups.js';
 	import {
 		projectBackupListQuery,
 		projectBackupOptionsQuery,
@@ -66,7 +66,7 @@
 		ProjectBackupPolicy,
 		ProjectExportOptions,
 		ProjectVolume,
-		S3Destination,
+		RemoteDestination,
 		SystemBackupRun,
 		UpdateProjectBackupPolicy
 	} from '#lib/types/api.js';
@@ -81,7 +81,7 @@
 		backupPolicyUpdateFromPolicy,
 		backupStatusLabel,
 		restorableVolumes,
-		s3DestinationOptions
+		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
@@ -109,7 +109,7 @@
 	const canTrackActivities = $derived(hasPermission('activities:list', environmentId));
 	const canReadActivities = $derived(hasPermission('activities:read', environmentId));
 	// Destinations are a global resource; an environment-scoped grant does not cover them.
-	const canListS3Destinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
+	const canListRemoteDestinations = $derived(hasPermission('s3-destinations:list', GLOBAL_SCOPE));
 
 	let requestOptions = $state.raw<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 10 } });
 	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
@@ -161,14 +161,14 @@
 			(volume) => backupSelectable(volume) && (checkedOverrides[volume.key] ?? volume.included)
 		)
 	);
-	const needsS3Destination = $derived(destination !== 'local');
+	const needsRemoteDestination = $derived(destination !== 'local');
 	const backupFields = { volumes: z.array(z.string()), stopContainers: z.boolean() };
 	const createSchema = z.discriminatedUnion('destination', [
 		z.object({ ...backupFields, destination: z.literal('local') }),
 		z.object({
 			...backupFields,
 			destination: z.enum(['s3', 'local_s3']),
-			s3DestinationId: z.string().min(1, { error: () => m.volume_backup_s3_destination_required() })
+			s3DestinationId: z.string().min(1, { error: () => m.volume_backup_remote_destination_required() })
 		})
 	]);
 	const createValidation = $derived(
@@ -245,17 +245,17 @@
 		() => 'global-project-backups'
 	);
 
-	const s3DestinationsQuery = createQuery(() => ({
-		...s3DestinationAllQuery(),
-		enabled: canBackup && canListS3Destinations,
+	const remoteDestinationsQuery = createQuery(() => ({
+		...remoteDestinationAllQuery(),
+		enabled: canBackup && canListRemoteDestinations,
 		retry: false,
 		refetchOnWindowFocus: false
 	}));
-	const s3Destinations = $derived<S3Destination[]>(
-		canBackup && canListS3Destinations ? (s3DestinationsQuery.data ?? []) : []
+	const remoteDestinations = $derived<RemoteDestination[]>(
+		canBackup && canListRemoteDestinations ? (remoteDestinationsQuery.data ?? []) : []
 	);
-	const s3DestinationsError = $derived(
-		s3DestinationsQuery.error ? extractApiErrorMessage(s3DestinationsQuery.error) : null
+	const remoteDestinationsError = $derived(
+		remoteDestinationsQuery.error ? extractApiErrorMessage(remoteDestinationsQuery.error) : null
 	);
 
 	async function openDialog() {
@@ -265,7 +265,7 @@
 		checkedOverrides = {};
 		stopContainers = true;
 		destination = 'local';
-		s3DestinationId = s3Destinations.length === 1 ? (s3Destinations[0]?.id ?? '') : '';
+		s3DestinationId = remoteDestinations.length === 1 ? (remoteDestinations[0]?.id ?? '') : '';
 		const result = await tryCatch(projectService.getBackupOptions(projectId, environmentId));
 		if (result.error !== null) {
 			optionsError = extractApiErrorMessage(result.error);
@@ -622,23 +622,23 @@
 					disabled={creating}
 					onCheckedChange={(next) => (stopContainers = next)}
 				/>
-				<BackupS3DestinationsAlert error={s3DestinationsError} />
+				<BackupDestinationsAlert error={remoteDestinationsError} />
 				<SelectWithLabel
 					id="project-backup-destination"
 					value={destination}
 					onValueChange={(value) => (destination = value as SystemBackupRun['destination'])}
 					label={m.backups_destination_label()}
-					options={backupDestinationOptions(s3Destinations.length > 0)}
+					options={backupDestinationOptions(remoteDestinations.length > 0)}
 					disabled={creating}
 				/>
-				{#if needsS3Destination}
+				{#if needsRemoteDestination}
 					<SelectWithLabel
 						id="project-backup-s3-destination"
 						value={s3DestinationId}
 						onValueChange={(value) => (s3DestinationId = value)}
-						label={m.volume_backup_s3_destination_label()}
+						label={m.volume_backup_remote_destination_label()}
 						error={createValidation.error?.issues.find((issue) => issue.path[0] === 's3DestinationId')?.message}
-						options={s3DestinationOptions(s3Destinations)}
+						options={remoteDestinationOptions(remoteDestinations)}
 						disabled={creating}
 					/>
 				{/if}
@@ -718,7 +718,7 @@
 			stopContainersDescription={m.stop_containers_during_snapshot()}
 			retentionDescription={m.keep_newest_successful_schedule_backups()}
 			defaultStopContainers
-			destinations={canListS3Destinations && !s3DestinationsError ? s3Destinations : undefined}
+			destinations={canListRemoteDestinations && !remoteDestinationsError ? remoteDestinations : undefined}
 			afterFields={ScheduleVolumes}
 			policyPayload={(policy): UpdateProjectBackupPolicy => ({
 				...backupPolicyUpdateFromPolicy(policy, true),

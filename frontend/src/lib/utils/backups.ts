@@ -11,7 +11,7 @@ import type {
 	DiscoverVolumeBackupsResponse,
 	ProjectBackupVolume,
 	ProjectVolume,
-	S3Destination,
+	RemoteDestination,
 	SystemBackupRun,
 	SystemVolumeBackupHistoryEntry,
 	UpdateBackupPolicy,
@@ -58,8 +58,8 @@ export function backupManagementFilterOptions() {
 }
 
 export function backupDestinationLabel(destination: SystemBackupRun['destination']): string {
-	if (destination === 'local_s3') return m.backups_destination_local_s3();
-	if (destination === 's3') return m.backups_destination_s3();
+	if (destination === 'local_s3') return m.backups_destination_local_remote();
+	if (destination === 's3') return m.backups_destination_remote();
 	return m.local();
 }
 
@@ -89,30 +89,36 @@ export function backupPolicyDestinationDisplay(policy: {
 	return policy.s3DestinationName ? `${label} · ${policy.s3DestinationName}` : label;
 }
 
-export function backupDestinationOptions(hasS3Destinations: boolean, descriptions = false) {
+export function backupDestinationOptions(hasRemoteDestinations: boolean, descriptions = false) {
 	const local = {
 		label: m.volume_backup_destination_local(),
 		value: 'local',
 		description: descriptions ? m.volume_backup_destination_local_description() : undefined
 	};
-	if (!hasS3Destinations) return [local];
+	if (!hasRemoteDestinations) return [local];
 	return [
 		local,
 		{
-			label: m.volume_backup_destination_s3(),
+			label: m.volume_backup_destination_remote(),
 			value: 's3',
-			description: descriptions ? m.volume_backup_destination_s3_description() : undefined
+			description: descriptions ? m.volume_backup_destination_remote_description() : undefined
 		},
 		{
-			label: m.backups_destination_local_s3(),
+			label: m.backups_destination_local_remote(),
 			value: 'local_s3',
-			description: descriptions ? m.volume_backup_destination_local_s3_description() : undefined
+			description: descriptions ? m.volume_backup_destination_local_remote_description() : undefined
 		}
 	];
 }
 
-export function s3DestinationOptions(destinations: S3Destination[]) {
-	return destinations.map((item) => ({ label: item.name, value: item.id, description: item.bucket }));
+export const remoteDestinationTypeLabels = { s3: m.backups_destination_s3, sftp: m.sftp, google_drive: m.google_drive };
+
+export function remoteDestinationOptions(destinations: RemoteDestination[]) {
+	return destinations.map((item) => ({
+		label: item.name,
+		value: item.id,
+		description: item.bucket || item.endpoint || item.prefix
+	}));
 }
 
 export function backupPolicyDestinationValues(destination: SystemBackupRun['destination'], s3DestinationId: string) {

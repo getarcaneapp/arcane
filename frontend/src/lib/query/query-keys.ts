@@ -196,10 +196,10 @@ export const queryKeys = {
 		projectConfig: () => ['system-backups', 'project-config'] as const,
 		projectOptions: () => ['system-backups', 'project-options'] as const
 	},
-	s3Destinations: {
-		all: ['s3-destinations'] as const,
-		list: (options: SearchPaginationSortRequest) => ['s3-destinations', stableSerialize(options)] as const,
-		listAll: () => ['s3-destinations', 'all'] as const
+	remoteDestinations: {
+		all: ['remote-destinations'] as const,
+		list: (options: SearchPaginationSortRequest) => ['remote-destinations', stableSerialize(options)] as const,
+		listAll: () => ['remote-destinations', 'all'] as const
 	},
 	variables: {
 		all: ['variables'] as const,

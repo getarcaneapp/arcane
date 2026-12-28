@@ -133,7 +133,7 @@ func newBackupsGetCmd() *cobra.Command {
 					output.KeyValue("Size", output.Bytes(data.Size))
 					output.KeyValue("Destination", backups.StoredIn(data.Destination, data.S3DestinationName))
 					if data.RemoteAvailable != nil {
-						output.KeyValue("In S3", kit.Ternary(*data.RemoteAvailable, "Yes", "No"))
+						output.KeyValue("Remote Copy", kit.Ternary(*data.RemoteAvailable, "Yes", "No"))
 					}
 					if data.PolicyID != "" {
 						output.KeyValue("Policy", data.PolicyID)
@@ -164,11 +164,11 @@ func newBackupsGetCmd() *cobra.Command {
 
 func newBackupsCreateCmd() *cobra.Command {
 	var opts struct {
-		s3Destination  string
-		volumes        []string
-		noVolumes      bool
-		local          bool
-		stopContainers bool
+		remoteDestination string
+		volumes           []string
+		noVolumes         bool
+		local             bool
+		stopContainers    bool
 	}
 	cmd := &cobra.Command{
 		Use:   "create <project-id|name>",
@@ -176,7 +176,7 @@ func newBackupsCreateCmd() *cobra.Command {
 		Example: `  arcane-cli projects backups create demo
   arcane-cli projects backups create demo --volume data --s3-destination offsite --local`,
 		Long: `Back up a project's files and the data of its volumes. With no flags the backup is stored locally;
---s3-destination alone stores it in S3, and --local together with --s3-destination stores it in both.
+--s3-destination alone stores it remotely, and --local together with --s3-destination stores it in both.
 
 Every volume that keeps its data in Docker is included unless --volume or --no-volumes narrows the selection.
 Bind mounts are only included when --volume names their path; "backups options" lists them.`,
@@ -187,7 +187,7 @@ Bind mounts are only included when --volume names their path; "backups options" 
 			if err != nil {
 				return err
 			}
-			destination, err := backups.ResolveS3Destination(cmd, c, opts.s3Destination)
+			destination, err := backups.ResolveRemoteDestination(cmd, c, opts.remoteDestination)
 			if err != nil {
 				return err
 			}
@@ -216,8 +216,8 @@ Bind mounts are only included when --volume names their path; "backups options" 
 	}
 	cmd.Flags().StringArrayVar(&opts.volumes, "volume", nil, "Compose key of a volume, or path of a bind mount, to include (repeatable)")
 	cmd.Flags().BoolVar(&opts.noVolumes, "no-volumes", false, "Back up only the project files")
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to S3")
+	cmd.Flags().StringVar(&opts.remoteDestination, "s3-destination", "", "Remote destination name or ID")
+	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to a remote destination")
 	cmd.Flags().BoolVar(&opts.stopContainers, "stop-containers", true, "Stop the project's running containers during the backup")
 	cmd.MarkFlagsMutuallyExclusive("volume", "no-volumes")
 	return cmd

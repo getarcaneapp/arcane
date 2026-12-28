@@ -10,6 +10,6 @@
 {#if error}
 	<Alert.Root variant="destructive" size="sm">
 		<AlertIcon class="size-4" />
-		<Alert.Description>{m.s3_destinations_load_failed()}: {error}</Alert.Description>
+		<Alert.Description>{m.remote_destinations_load_failed()}: {error}</Alert.Description>
 	</Alert.Root>
 {/if}

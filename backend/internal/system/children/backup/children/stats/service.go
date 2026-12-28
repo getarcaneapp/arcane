@@ -17,8 +17,8 @@ import (
 	kit "kit.getarcane.app"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -31,7 +31,7 @@ type (
 		Engine             *backupInternal.Engine
 		Docker             *dockerInternal.DockerClientService
 		Repository         *backupInternal.VolumeRepository
-		S3Destinations     *s3Internal.S3DestinationService
+		RemoteDestinations *destinationInternal.RemoteDestinationService
 		Settings           *settingsInternal.SettingsService
 		RecoveryKeys       *backupInternal.RecoveryKeyStore
 		SystemRepositories func(ctx context.Context, dockerClient *mobyClient.Client) ([]backupInternal.Repository, error)
@@ -65,7 +65,7 @@ func (s *Service) Get(ctx context.Context) (types.BackupStorageStats, error) {
 	if err != nil {
 		return types.BackupStorageStats{}, err
 	}
-	destinations := s.deps.S3Destinations.DestinationsByID(ctx)
+	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
 	instanceID := strings.TrimSpace(s.deps.Settings.GetSettingsConfig().InstanceID.Value)
 	repositories := make([]types.BackupRepositoryStats, 0, len(stored))
 	for _, entry := range stored {

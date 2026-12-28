@@ -22,18 +22,18 @@ import (
 )
 
 var (
-	s3DestinationRef = cmdutil.ResourceRef[types.S3Destination, types.S3Destination]{
-		Singular: "S3 destination",
-		Plural:   "S3 destinations",
+	remoteDestinationRef = cmdutil.ResourceRef[types.RemoteDestination, types.RemoteDestination]{
+		Singular: "remote destination",
+		Plural:   "remote destinations",
 		IDHint:   "the destination ID",
-		ListCmd:  "arcane-cli admin backups s3 list",
-		GetPath:  func(_, identifier string) string { return clitypes.BackupsS3Destination(identifier) },
-		SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.S3Destination, error) {
-			destinations, err := c.DoJSON[[]types.S3Destination](ctx, http.MethodGet, clitypes.BackupsS3Options(), nil)
+		ListCmd:  "arcane-cli admin backups destinations list",
+		GetPath:  func(_, identifier string) string { return clitypes.BackupsDestination(identifier) },
+		SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.RemoteDestination, error) {
+			destinations, err := c.DoJSON[[]types.RemoteDestination](ctx, http.MethodGet, clitypes.BackupsDestinationOptions(), nil)
 			if err != nil {
-				return nil, fmt.Errorf("failed to list S3 destinations: %w", err)
+				return nil, fmt.Errorf("failed to list remote destinations: %w", err)
 			}
-			matches := make([]types.S3Destination, 0)
+			matches := make([]types.RemoteDestination, 0)
 			for _, dest := range destinations {
 				if strings.EqualFold(dest.Name, identifier) {
 					matches = append(matches, dest)
@@ -49,10 +49,10 @@ var (
 			}
 			return matches, nil
 		},
-		Label: func(dest types.S3Destination) string {
-			return fmt.Sprintf("%s (%s, bucket %s)", dest.Name, dest.ID, dest.Bucket)
+		Label: func(dest types.RemoteDestination) string {
+			return fmt.Sprintf("%s (%s, %s)", dest.Name, dest.ID, cmp.Or(dest.Bucket, dest.Endpoint, dest.Type))
 		},
-		Promote: func(dest types.S3Destination) *types.S3Destination { return &dest },
+		Promote: func(dest types.RemoteDestination) *types.RemoteDestination { return &dest },
 	}
 
 	systemBackupRef = HistoryRef(
@@ -63,11 +63,11 @@ var (
 	)
 )
 
-func ResolveS3Destination(cmd *cobra.Command, c *client.Client, identifier string) (*types.S3Destination, error) {
+func ResolveRemoteDestination(cmd *cobra.Command, c *client.Client, identifier string) (*types.RemoteDestination, error) {
 	if identifier == "" {
-		return &types.S3Destination{}, nil
+		return &types.RemoteDestination{}, nil
 	}
-	destination, _, err := s3DestinationRef.Resolve(cmd.Context(), c, identifier, cmdutil.AllowPrompt(cmd))
+	destination, _, err := remoteDestinationRef.Resolve(cmd.Context(), c, identifier, cmdutil.AllowPrompt(cmd))
 	return destination, err
 }
 
@@ -140,9 +140,9 @@ func FlagsChanged(cmd *cobra.Command) bool {
 func StoredIn[D ~string](destination D, s3Name string) string {
 	switch types.SystemBackupDestination(destination) {
 	case types.SystemBackupDestinationLocalS3:
-		return "local, " + cmp.Or(s3Name, "S3")
+		return "local, " + cmp.Or(s3Name, "remote")
 	case types.SystemBackupDestinationS3:
-		return cmp.Or(s3Name, "S3")
+		return cmp.Or(s3Name, "remote")
 	}
 	return "local"
 }
