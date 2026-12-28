@@ -9,6 +9,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
@@ -84,6 +85,14 @@ func Agent(p AgentParams) (string, string) {
 			"volumes:",
 			"  arcane-data:",
 		), "\n")
+}
+
+func Install(p AgentParams) string {
+	command := "curl -fsSL '" + httpx.ManagerBaseURL(p.ManagerURL) + "/api/agents/install.sh' | sudo bash -s -- --token " + p.Token
+	if types.EnrollmentTokenManagerURL(p.Token) == "" {
+		command += " --manager-url '" + p.ManagerURL + "'"
+	}
+	return command
 }
 
 func (s *Service) GenerateMTLS(ctx context.Context, mtls *agent.MTLS, envID, envName, managerURL, apiKey string) (*agent.GeneratedMTLSAssets, string, string) {

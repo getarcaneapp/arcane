@@ -207,6 +207,7 @@ func (h *Handler) GetNodeAgentDeployment(ctx context.Context, input *GetSwarmNod
 				DeploymentSnippet: types.DeploymentSnippet{
 					DockerRun:       snippets.DockerRun,
 					DockerCompose:   snippets.DockerCompose,
+					InstallCommand:  snippets.InstallCommand,
 					EnrollmentToken: snippets.EnrollmentToken,
 				},
 				EnvironmentID: env.ID,

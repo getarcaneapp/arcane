@@ -3,6 +3,7 @@ package enrollment
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -35,7 +36,19 @@ type (
 	EnrollMTLSOutput struct {
 		Body agent.EnrollMTLSResponse
 	}
+
+	GetInstallScriptOutput struct {
+		ContentType string `header:"Content-Type"`
+		Body        []byte
+	}
 )
+
+//go:embed install.sh
+var installScript []byte
+
+func (h *EnrollmentHandler) GetInstallScript(context.Context, *struct{}) (*GetInstallScriptOutput, error) {
+	return &GetInstallScriptOutput{ContentType: "text/x-shellscript", Body: installScript}, nil
+}
 
 func (h *EnrollmentHandler) EnrollAgent(ctx context.Context, input *EnrollAgentInput) (*handlerutil.Out[types.AgentEnrollResponse], error) {
 	enrolled, err := h.service.Enroll(ctx, EnrollParams{

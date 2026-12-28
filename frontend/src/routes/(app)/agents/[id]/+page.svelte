@@ -601,6 +601,7 @@
 		</div>
 	{/if}
 	{#if generatedEnrollment}
+		{const commands = $derived((showMTLSDownloads && generatedEnrollment.mtls) || generatedEnrollment)}
 		<div class="rounded-lg border border-success/30 bg-success/10 p-4 text-success">
 			<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div class="min-w-0 flex-1 space-y-2">
@@ -614,9 +615,11 @@
 					<p class="text-sm">{m.enrollment_token_single_use_description()}</p>
 					<AgentCommandBlock
 						dockerRunLabel={m.docker_run_command()}
-						dockerRun={generatedEnrollment.dockerRun}
+						dockerRun={commands.dockerRun}
 						dockerComposeLabel={m.common_docker_compose()}
-						dockerCompose={generatedEnrollment.dockerCompose}
+						dockerCompose={commands.dockerCompose}
+						installCommandLabel={m.interactive_installer()}
+						installCommand={commands.installCommand}
 					/>
 				</div>
 

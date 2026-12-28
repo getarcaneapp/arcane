@@ -163,6 +163,7 @@ type (
 		MTLS            *types.DeploymentSnippetMTLS
 		DockerRun       string
 		DockerCompose   string
+		InstallCommand  string
 		EnrollmentToken string
 	}
 
@@ -1508,10 +1509,12 @@ func (s *EnvironmentService) ForgetRemoteDestinationReferences(ctx context.Conte
 
 func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context, p AgentDeploymentSnippetsParams) (*DeploymentSnippets, error) {
 	managerURL := strings.TrimRight(p.ManagerURL, "/")
-	dockerRun, dockerCompose := snippets.Agent(snippets.AgentParams{
+	params := snippets.AgentParams{
 		ManagerURL: managerURL,
 		Token:      p.Token,
-	})
+	}
+	dockerRun, dockerCompose := snippets.Agent(params)
+	installCommand := snippets.Install(params)
 	generatedAssets, mtlsDockerRun, mtlsDockerCompose := s.snippets.GenerateMTLS(ctx,
 		p.MTLS,
 		p.EnvironmentID,
@@ -1527,8 +1530,9 @@ func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context
 	)
 	if generatedAssets == nil {
 		return &DeploymentSnippets{
-			DockerRun:     dockerRun,
-			DockerCompose: dockerCompose,
+			DockerRun:      dockerRun,
+			DockerCompose:  dockerCompose,
+			InstallCommand: installCommand,
 		}, nil
 	}
 
@@ -1542,13 +1546,15 @@ func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context
 		})
 	}
 	return &DeploymentSnippets{
-		DockerRun:     dockerRun,
-		DockerCompose: dockerCompose,
+		DockerRun:      dockerRun,
+		DockerCompose:  dockerCompose,
+		InstallCommand: installCommand,
 		MTLS: &types.DeploymentSnippetMTLS{
-			DockerRun:     mtlsDockerRun,
-			DockerCompose: mtlsDockerCompose,
-			Files:         files,
-			HostDirHint:   strings.TrimSpace(generatedAssets.HostDirHint),
+			DockerRun:      mtlsDockerRun,
+			DockerCompose:  mtlsDockerCompose,
+			InstallCommand: installCommand + " --mtls",
+			Files:          files,
+			HostDirHint:    strings.TrimSpace(generatedAssets.HostDirHint),
 		},
 	}, nil
 }
@@ -1959,6 +1965,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 		MTLS:            generated.MTLS,
 		DockerRun:       generated.DockerRun,
 		DockerCompose:   generated.DockerCompose,
+		InstallCommand:  generated.InstallCommand,
 		EnrollmentToken: created.Token,
 	}, nil
 }
