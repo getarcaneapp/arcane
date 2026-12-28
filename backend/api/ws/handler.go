@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -196,6 +198,14 @@ func requireWSParam(c *echo.Context, param, label string) (string, bool, error) 
 		return "", false, c.JSON(http.StatusBadRequest, map[string]any{"success": false, "error": label + " is required"})
 	}
 	return value, true, nil
+}
+
+func writeAccessError(c *echo.Context, err error) error {
+	status := http.StatusInternalServerError
+	if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
+		status = statusErr.GetStatus()
+	}
+	return c.JSON(status, map[string]any{"success": false, "error": err.Error()})
 }
 
 func writeWSJSON(ctx context.Context, conn *websocket.Conn, v any) error {
