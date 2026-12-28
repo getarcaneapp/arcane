@@ -155,6 +155,8 @@
 	let pruneDefaultsLoadingId = $state<string | null>(null);
 	let pruningEnvironmentId = $state<string | null>(null);
 	let pruneRunning = $state(false);
+	let pruneRefreshing = $state(false);
+	let pendingPruneIds: string[] = [];
 	const liveStats = new DashboardLiveStats();
 	const upgradeDialogOpenById = $state<Record<string, boolean>>({});
 	const upgradeDialogUpgradingById = $state<Record<string, boolean>>({});
@@ -684,7 +686,9 @@
 					podCount: loadedItem.podCount ?? null,
 					updates: loadedItem.updates,
 					reclaimable: diskUsageEntry ? totalReclaimableBytes(diskUsageEntry) : null,
-					reclaimableLoading: loadableEnvironmentIds.has(environment.id) && (diskUsageQuery.isFetching || pruneRunning),
+					reclaimableLoading:
+						loadableEnvironmentIds.has(environment.id) &&
+						(diskUsageLoading || (diskUsageQuery.isPlaceholderData && !diskUsageEntry)),
 					risk: risk ? { score: risk.riskScore, band: risk.riskBand, status: risk.scoreStatus } : null,
 					versionText: vInfo ? vInfo.displayVersion || vInfo.currentTag || vInfo.currentVersion || 'unknown' : null,
 					updateAvailable: !!vInfo?.updateAvailable,
@@ -713,6 +717,10 @@
 	);
 	const diskUsage = $derived(diskUsageQuery.data?.byEnvironment ?? []);
 	const diskUsageFailures = $derived(diskUsageQuery.data?.failedEnvironments ?? []);
+	const diskUsageLoading = $derived(
+		loadableEnvironmentIds.size > 0 &&
+			(pruneRunning || pruneRefreshing || (diskUsageQuery.isFetching && (isRefreshing || diskUsage.length === 0)))
+	);
 
 	function handleAttentionAction(item: AttentionItem) {
 		if (item.target.kind === 'upgrade') {
@@ -772,24 +780,28 @@
 		}
 	}
 
-	onMount(() => {
-		let finishedPrunes: Set<string> | undefined;
-		return activityStore.subscribeActivities((activities) => {
+	onMount(() =>
+		activityStore.subscribeActivities((activities) => {
 			const prunes = activities.filter(
 				(activity) =>
 					activity.type === 'system_prune' &&
 					shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId || '')
 			);
-			const finished = new Set(
-				prunes
-					.filter((activity) => activity.status !== 'queued' && activity.status !== 'running')
-					.map((activity) => activity.id)
-			);
-			pruneRunning = finished.size < prunes.length;
-			if (finishedPrunes && [...finished].some((id) => !finishedPrunes?.has(id))) void diskUsageQuery.refetch();
-			finishedPrunes = finished;
-		});
-	});
+			const running = prunes
+				.filter((activity) => activity.status === 'queued' || activity.status === 'running')
+				.map((activity) => activity.id);
+			const finished = prunes
+				.map((activity) => activity.id)
+				.filter((id) => pendingPruneIds.includes(id) && !running.includes(id));
+			pendingPruneIds = [...new Set([...pendingPruneIds, ...running])].filter((id) => !finished.includes(id));
+			pruneRunning = running.length > 0;
+			if (pruneRunning || finished.length === 0) return;
+			pruneRefreshing = true;
+			void diskUsageQuery.refetch().finally(() => {
+				pruneRefreshing = false;
+			});
+		})
+	);
 
 	function closePruneDialog() {
 		if (pruningEnvironmentId) {
@@ -837,8 +849,10 @@
 					isPruneDialogOpen = false;
 					pruneTargetId = null;
 					pruneDefaults = null;
+					const activityId = extractActivityId(data);
+					if (activityId) pendingPruneIds.push(activityId);
 					toast.success(successMessage, {
-						...activityToastOptions(extractActivityId(data)),
+						...activityToastOptions(activityId),
 						description: target.environment.name
 					});
 				}
@@ -862,6 +876,7 @@
 		let failures = [extractApiErrorMessage(result.error)];
 		if (result.error === null) {
 			succeeded = result.data.byEnvironment.length;
+			pendingPruneIds.push(...result.data.byEnvironment.flatMap(({ data }) => data.activityId ?? []));
 			failures = result.data.failedEnvironments.map(({ environment, message }) => `${environment.name}: ${message}`);
 		}
 		if (succeeded > 0) {
@@ -1080,7 +1095,7 @@
 							? null
 							: diskUsage.reduce((sum, entry) => sum + totalReclaimableBytes(entry.data), 0),
 						environments: diskUsage.length,
-						loading: loadableEnvironmentIds.size > 0 && (diskUsageQuery.isFetching || pruneRunning),
+						loading: diskUsageLoading,
 						failedEnvironments: diskUsageFailures
 					}}
 				/>
@@ -1165,7 +1180,7 @@
 			{:else if item.type === 'reclaimable'}
 				<ReclaimableSpace
 					usage={diskUsage}
-					loading={(diskUsageQuery.isFetching || pruneRunning) && loadableEnvironmentIds.size > 0}
+					loading={diskUsageLoading}
 					failed={diskUsageQuery.isError}
 					failedEnvironments={diskUsageFailures}
 					onPrune={prunableEnvironments.length > 0 ? () => void openPruneDialog('all') : undefined}
