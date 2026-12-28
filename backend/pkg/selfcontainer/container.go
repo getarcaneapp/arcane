@@ -80,30 +80,13 @@ func HelperSecurityOpt(
 }
 
 func RunningInContainer() bool {
-	return runningInContainer(os.Getenv, func(path string) bool {
-		_, err := os.Stat(path)
-		return err == nil
-	}, cgroup.CurrentContainerID)
-}
-
-func runningInContainer(getenv func(string) string, pathExists func(string) bool, detectID func() (string, error)) bool {
-	if inContainer, ok := kit.ParseBool(getenv("ARCANE_IN_CONTAINER")); ok && inContainer {
+	if inContainer, ok := kit.ParseBool(os.Getenv("ARCANE_IN_CONTAINER")); ok && inContainer {
 		return true
 	}
-	if strings.TrimSpace(getenv("container")) != "" {
+	if !slices.Contains([]string{"", "lxc", "lxc-libvirt", "systemd-nspawn"}, strings.TrimSpace(os.Getenv("container"))) {
 		return true
 	}
-	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
-		if pathExists(marker) {
-			return true
-		}
-	}
-	if detectID != nil {
-		if id, err := detectID(); err == nil && strings.TrimSpace(id) != "" {
-			return true
-		}
-	}
-	return false
+	return cgroup.IsDockerContainer()
 }
 
 func FindArcaneContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.Client) string {

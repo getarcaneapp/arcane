@@ -2,6 +2,6 @@
 
 package workspace
 
-func checkDirectoryWritable(string) error {
+func CheckWritable(string) error {
 	return nil
 }

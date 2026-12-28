@@ -676,7 +676,7 @@ func deletePath(ctx context.Context, root acfs.Root, protected map[string]bool, 
 
 	if entry.IsDirectory {
 		if _, walkErr := root.Walk(ctx, "/"+rel, acfs.WalkOptions{}, func(child acfs.Entry) error {
-			return checkDirectoryWritable(filepath.Join(root.Path, path.Dir(child.Path)))
+			return CheckWritable(filepath.Join(root.Path, path.Dir(child.Path)))
 		}); walkErr != nil {
 			return fmt.Errorf("delete workspace folder: %w", walkErr)
 		}

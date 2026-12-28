@@ -53,6 +53,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -87,12 +88,14 @@ type (
 			isRunningInDocker func() bool,
 			selectReachableNetwork func(context.Context, *mobyContainer.InspectResponse, string) string,
 		) ([]string, []mobyMount.Mount, mobyContainer.NetworkMode, error)
+		cancelApp    context.CancelCauseFunc
 		resultMu     sync.Mutex
 		agentSlotsMu sync.Mutex
 		activeAgents int
 		upgrading    atomic.Bool
 		startingJob  atomic.Bool
 		keepUpgrader bool
+		agentEnabled bool
 	}
 
 	remoteAgent struct {
@@ -109,6 +112,8 @@ type (
 		current       mobyContainer.InspectResponse
 		dockerClient  *mobyClient.Client
 		saveCompose   func(context.Context)
+		metadata      database.JSON
+		executable    string
 		containerName string
 		binaryPath    string
 		// targetImage is what the recreated container runs; pullImage is the immutable reference pulled (same unless frozen).
@@ -141,7 +146,9 @@ type (
 			isRunningInDocker func() bool,
 			selectReachableNetwork func(context.Context, *mobyContainer.InspectResponse, string) string,
 		) ([]string, []mobyMount.Mount, mobyContainer.NetworkMode, error)
+		CancelApp    context.CancelCauseFunc
 		KeepUpgrader bool
+		AgentEnabled bool
 	}
 
 	progressSink struct {
@@ -171,7 +178,7 @@ const (
 	upgradeJobErrorMaxLen                        = 500
 	upgradeJobMaxParallelAgents                  = 16
 	upgradeJobWorkflowName                       = "update-all"
-	upgraderUnchangedMessage                     = "Image unchanged after pull; already up to date, skipping recreate"
+	upgraderUnchangedMessage                     = "already up to date"
 	upgradeJobManagerWatchTimeout                = 15 * time.Minute
 	upgradeJobManagerNoRestartGrace              = 15 * time.Second
 )
@@ -193,7 +200,9 @@ func NewService(p ServiceParams) *Service {
 		projectService:        p.ProjectService,
 		registryService:       p.RegistryService,
 		resolveRuntimeOptions: p.ResolveRuntimeOptions,
+		cancelApp:             p.CancelApp,
 		keepUpgrader:          p.KeepUpgrader,
+		agentEnabled:          p.AgentEnabled,
 		progress:              &progressFeed{subscribers: map[chan types.UpgradeProgressEvent]struct{}{}},
 		jobHub:                &agg.Hub[types.UpgradeJob]{},
 		jobChanged:            make(chan struct{}, 1),
@@ -239,6 +248,10 @@ func (s *Service) AggregateUpgradeChecks(ctx context.Context) (types.UpgradeChec
 }
 
 func (s *Service) CanUpgrade(ctx context.Context) (bool, error) {
+	if !selfcontainer.RunningInContainer() {
+		_, err := standaloneExecutable()
+		return err == nil, err
+	}
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if errors.Is(err, common.ErrLocalDockerDisabled) {
 		return false, err
@@ -283,7 +296,7 @@ func (s *Service) TriggerUpgradeAsync(ctx context.Context, user types.Actor, tar
 		if runPreparedUpgradeErr == nil {
 			return
 		}
-		slog.ErrorContext(ctx, "Background self-upgrade failed", "error", runPreparedUpgradeErr, "targetImage", prepared.targetImage)
+		slog.ErrorContext(ctx, "Background self-upgrade failed", "error", runPreparedUpgradeErr, "toVersion", prepared.toVersion)
 		eventCtx, eventCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer eventCancel()
 		if _, createEventErr := s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
@@ -293,12 +306,7 @@ func (s *Service) TriggerUpgradeAsync(ctx context.Context, user types.Actor, tar
 			Description: runPreparedUpgradeErr.Error(),
 			UserID:      new(user.ID),
 			Username:    new(user.Username),
-			Metadata: database.JSON{
-				"action":        "system_upgrade_cli",
-				"containerName": prepared.containerName,
-				"targetImage":   prepared.targetImage,
-				"pullImage":     prepared.pullImage,
-			},
+			Metadata:    prepared.metadata,
 		}); createEventErr != nil {
 			slog.WarnContext(eventCtx, "Failed to log self-upgrade failure event", "error", createEventErr)
 		}
@@ -315,6 +323,10 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 			s.upgrading.Store(false)
 		}
 	}()
+
+	if strings.TrimSpace(target.ContainerID) == "" && !selfcontainer.RunningInContainer() {
+		return s.prepareStandaloneUpgrade(ctx, user, targetVersion)
+	}
 
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
@@ -412,6 +424,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	return &preparedUpgrade{
 		dockerClient:  dockerClient,
 		current:       current,
+		metadata:      metadata,
 		containerName: containerName,
 		binaryPath:    binaryPath,
 		targetImage:   targetImage,
@@ -430,6 +443,9 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		}
 	}()
 	s.progress.emit(types.UpgradeProgressEventStage, 0, string(UpgradeStagePulling))
+	if prepared.executable != "" {
+		return s.replaceExecutable(ctx, prepared)
+	}
 
 	// The upgrader runs from the target image, so the upgrade CLI is the new version.
 	dockerClient := prepared.dockerClient
@@ -734,7 +750,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 		agents[i] = remoteAgent{ID: remote.ID, Name: remote.Name}
 		agentIDs[i] = remote.ID
 	}
-	if !s.dockerService.LocalDockerEnabled() {
+	if !s.dockerService.LocalDockerEnabled() && selfcontainer.RunningInContainer() {
 		// The manager cannot replace its own container without Docker: "update all" means every agent, and explicit targets drop the manager.
 		if len(environmentIDs) == 0 {
 			environmentIDs = agentIDs
@@ -955,14 +971,14 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			return nil, nil
 		}
 		// The manager's newest release outranks the agent's own check, so the recorded target tracks what was sent.
-		var triggerBody []byte
-		if newest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx, false).NewestVersion); newest != "" {
-			body, marshalErr := json.Marshal(TriggerUpgradeBody{TargetVersion: newest})
-			if marshalErr != nil {
-				slog.WarnContext(ctx, "upgrade job: failed to marshal trigger body", "environmentId", remote.ID, "error", marshalErr)
-			} else {
-				info.NewestVersion, triggerBody = newest, body // keep: versiontypes.Info is decoded by ProxyJSONRequest and has ~20 fields
-			}
+		newest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx, false).NewestVersion)
+		if info.CurrentTag == "" && info.CurrentDigest == "" && (!semver.IsStable(newest) || semver.Compare(newest, info.NewestVersion) < 0) {
+			newest = info.NewestVersion
+		}
+		info.NewestVersion = cmp.Or(newest, info.NewestVersion) // keep: versiontypes.Info is decoded by ProxyJSONRequest and has ~20 fields
+		triggerBody, marshalErr := json.Marshal(TriggerUpgradeBody{TargetVersion: newest})
+		if marshalErr != nil {
+			slog.WarnContext(ctx, "upgrade job: failed to marshal trigger body", "environmentId", remote.ID, "error", marshalErr)
 		}
 		if info.AlreadyOnNewest() {
 			*result = UpgradeJobResult{ //exhaustruct:enforce
@@ -1005,7 +1021,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			triggerErr = resp.RequireSuccess()
 		}
 		if triggerErr != nil {
-			settle(UpgradeResultStatusFailed, triggerErr.Error())
+			settle(UpgradeResultStatusFailed, handlerutil.TranslateRemoteProxyError(triggerErr).Error())
 			return nil, nil
 		}
 	}
@@ -1205,7 +1221,12 @@ func (s *Service) triggerManagerUpgrade(ctx context.Context, job *UpgradeJob, ma
 		return
 	}
 	slog.InfoContext(ctx, "Upgrade job: agents done, manager self-upgrade triggered", "jobId", job.ID, "upgraderId", upgraderID)
-	s.watchManagerUpgrader(ctx, sink, events, upgraderID)
+	switch {
+	case upgraderID == "":
+		s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, job.ManagerVersionAtStart)
+	case selfcontainer.RunningInContainer():
+		s.watchManagerUpgrader(ctx, sink, events, upgraderID)
+	}
 }
 
 func (s *Service) watchManagerUpgrader(
@@ -1484,7 +1505,7 @@ func (p *progressSink) apply(ctx context.Context, update types.UpgradeProgressEv
 	row := &p.job.Results[p.index]
 	stageChanged := update.Type == types.UpgradeProgressEventStage && !p.keepStage && UpgradeStage(update.Message) != row.Stage
 	logs := row.Logs
-	if update.Replay && !p.replaying {
+	if update.Replay && !p.replaying && update.Type == types.UpgradeProgressEventLog {
 		if !p.baseSet {
 			p.baseLogs, p.baseSet = row.Logs, true
 		}
