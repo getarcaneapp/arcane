@@ -166,10 +166,6 @@
 	const showDivider = $derived(showProviderRow && showLocalLoginForm);
 </script>
 
-<svelte:head>
-	<title>{m.layout_title()}</title>
-</svelte:head>
-
 <AuthAmbient />
 
 <div class="relative z-(--arcane-z-raised) flex min-h-dvh items-center justify-center p-6">

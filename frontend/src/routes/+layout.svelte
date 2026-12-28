@@ -113,6 +113,8 @@
 				return page.data['registry'] && (page.data['registry'].url || 'docker.io');
 			case '/(app)/projects/templates/[id]':
 				return page.data['templateData']?.template.name;
+			case '/(auth)/mobile/passkey':
+				return m.mobile_passkey_page_title();
 			default:
 				return undefined;
 		}
@@ -124,7 +126,13 @@
 
 	// Root layout owns the document title; nested <title> tags are never restored on unmount.
 	const pageTitle = $derived(
-		[m.layout_title(), getNavigationTitleForPath(page.url.pathname), resourceName, titleEnvironmentName]
+		[
+			m.layout_title(),
+			settingsStore.current?.instanceName,
+			getNavigationTitleForPath(page.url.pathname),
+			resourceName,
+			titleEnvironmentName
+		]
 			.filter(Boolean)
 			.join(' | ')
 	);
@@ -139,9 +147,7 @@
 	<link rel="icon" href={`/api/app/images/favicon?v=${faviconHash}`} />
 	<link rel="apple-touch-icon" sizes="152x152" href={`/api/app/images/pwa/icon-152x152.png?v=${pwaIconHash}`} />
 	<link rel="apple-touch-icon" href={`/api/app/images/pwa/icon-192x192.png?v=${pwaIconHash}`} />
-	{#if !isAuthPage}
-		<title>{pageTitle}</title>
-	{/if}
+	<title>{pageTitle}</title>
 </svelte:head>
 
 <QueryClientProvider client={data.queryClient}>

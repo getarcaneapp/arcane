@@ -127,7 +127,6 @@
 </script>
 
 <svelte:head>
-	<title>{m.mobile_passkey_page_title()} | {m.layout_title()}</title>
 	<meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 

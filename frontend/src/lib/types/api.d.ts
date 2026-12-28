@@ -5190,6 +5190,7 @@ export type Settings = {
 	defaultShell: string;
 	experimentalFeaturesEnabled: boolean;
 	developmentBrandingEnabled: boolean;
+	instanceName: string;
 	allEnvironmentsLimit: number;
 	frontendCacheMinutes: number;
 	environmentHealthInterval: string;
