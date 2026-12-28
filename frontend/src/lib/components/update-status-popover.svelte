@@ -48,15 +48,18 @@
 	<ArcaneTooltip.Content
 		side={isNarrow.current ? 'bottom' : side}
 		variant="panel"
+		arrowClasses="invisible"
 		class={cn(
-			'max-h-(--bits-floating-available-height) overflow-y-auto',
+			'flex max-h-(--bits-floating-available-height) flex-col',
 			contentWidth === 'sm' && 'max-w-55',
 			contentWidth === 'md' && 'max-w-60',
 			contentWidth === 'lg' && 'max-w-70',
-			contentWidth === 'xl' && 'max-w-80'
+			contentWidth === 'xl' && 'w-80'
 		)}
 		data-open={open ? 'true' : 'false'}
 	>
-		{@render content()}
+		<div class="max-h-112 overflow-y-auto">
+			{@render content()}
+		</div>
 	</ArcaneTooltip.Content>
 </ArcaneTooltip.Root>
