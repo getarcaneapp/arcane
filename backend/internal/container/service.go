@@ -62,6 +62,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/providers"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -2036,18 +2037,21 @@ func (s *ContainerService) SampleResources(ctx context.Context, ids []string, op
 
 func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm, containerID string) error {
 	ps, _ := middleware.PermissionsFromContext(ctx)
-	if ps.Allows(perm, envID) {
+	if ps.IsGlobalAdmin() {
 		return nil
 	}
 	inspected, err := s.GetContainerByReference(ctx, containerID)
 	if err != nil {
+		if ps.Allows(perm, envID) {
+			return handlerutil.APIError(common.ClassifyDockerError(err))
+		}
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
 	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, envID, perm)
 	if err != nil {
 		return err
 	}
-	if !inspectedContainerPermitted(ps, envID, perm, inspected, allowedCompose) {
+	if kit.FromPtr(inspected.Config).Labels[providers.ContainerLabel] == "true" || !inspectedContainerPermitted(ps, envID, perm, inspected, allowedCompose) {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
 	return nil
@@ -2087,12 +2091,11 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	dockerContainers = FilterExcludedContainers(dockerContainers, includeInternal, includeHidden)
-	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
+	if allowedCompose, _, permErr := middleware.AllowedComposeProjects(ctx, s.db, s.dockerService.ListContainers, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
 		return ContainerListResult{}, permErr
-	} else if !unrestricted {
-		ps, _ := middleware.PermissionsFromContext(ctx)
+	} else if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.IsGlobalAdmin() {
 		dockerContainers = slices.DeleteFunc(slices.Clone(dockerContainers), func(dc mobyContainer.Summary) bool {
-			return !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
+			return dc.Labels[providers.ContainerLabel] == "true" || !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
 				EnvID:          types.LocalDockerEnvironmentID,
 				Permission:     authz.PermContainersList,
 				ContainerID:    dc.ID,

@@ -356,7 +356,7 @@ func (h *WebSocketHandler) ContainerLogs(c *echo.Context) error {
 		return err
 	}
 	if accessErr := h.containerService.CheckContainerAccess(c.Request().Context(), c.Param("id"), authz.PermContainersLogs, containerID); accessErr != nil {
-		return c.JSON(http.StatusForbidden, map[string]any{"success": false, "error": "permission denied: " + authz.PermContainersLogs})
+		return writeAccessError(c, accessErr)
 	}
 
 	streamLogs := h.containerLogStreamer
