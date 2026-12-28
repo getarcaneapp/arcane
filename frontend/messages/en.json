@@ -5541,5 +5541,6 @@
   "interactive_installer": "Interactive Installer",
   "oidc_picture_claim_label": "Picture Claim",
   "oidc_picture_claim_placeholder": "picture",
-  "oidc_picture_claim_help": "JSON path to the claim that contains the user's profile picture URL. Default: picture."
+  "oidc_picture_claim_help": "JSON path to the claim that contains the user's profile picture URL. Default: picture.",
+  "images_untag_message": "Remove the tag \"{tag}\"? The image and its other tags are kept."
 }

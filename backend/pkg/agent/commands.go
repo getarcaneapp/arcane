@@ -67,6 +67,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/{imageId}/attestations", CommandName: "image.attestations"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/{imageId}/export", CommandName: "image.export"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/images/{imageId}/tag", CommandName: "image.tag"},
+		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/images/{imageId}/tag", CommandName: "image.untag"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/images/{imageId}/patch", CommandName: "image.patch"},
 
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/uploads/{kind}", CommandName: "upload.session.create"},

@@ -63,6 +63,7 @@ var (
 	ErrGlobalVariableScopeRequired       = Classify(ErrValidation, errors.New("At least one agent is required when a variable is not scoped to all agents"))
 	ErrGlobalVariableSecretValueRequired = Classify(ErrValidation, errors.New("A new value is required when making a secret variable readable"))
 	ErrImageUntagged                     = Classify(ErrBadRequest, errors.New("image has no tag; only tagged images can be patched"))
+	ErrImageLastTag                      = Classify(ErrConflict, errors.New("cannot remove the last tag of an image because that deletes the image; remove the image instead"))
 	ErrImageLocalOnly                    = Classify(ErrBadRequest, errors.New("locally built image has no registry source to patch from; rebuild it to update its packages"))
 	ErrPatchRequiresContainerdImageStore = Classify(
 		ErrBadRequest,

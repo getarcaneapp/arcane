@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { VulnerabilityScanResult } from '@getarcaneapp/types';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
@@ -22,6 +23,7 @@
 	import {
 		VolumesIcon,
 		ClockIcon,
+		CloseIcon,
 		TagIcon,
 		CpuIcon,
 		ImagesIcon,
@@ -40,9 +42,10 @@
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, userHasPermission } from '#lib/utils/auth.js';
 	import { isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
 	import { parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort, nowInstantString } from '#lib/utils/formatting.js';
@@ -61,7 +64,7 @@
 	const queryClient = useQueryClient();
 	const detailQuery = createQuery(() => imageDetailQuery(data.envId, data.imageId));
 	const image = $derived(
-		detailQuery.error instanceof APIError && detailQuery.error.status === 404
+		detailQuery.error instanceof APIError && [403, 404].includes(detailQuery.error.status ?? 0)
 			? undefined
 			: (detailQuery.data ?? data.image)
 	);
@@ -89,7 +92,11 @@
 	const canDeleteImage = $derived(hasPermission('images:delete', currentEnvId));
 	const canScanImage = $derived(vulnerabilityManagementEnabled && hasPermission('vulnerabilities:scan', currentEnvId));
 	const canPatchImage = $derived(hasPermission('images:patch', currentEnvId));
-	const canTagImage = $derived(hasPermission('images:tag', currentEnvId));
+	const canTagImage = $derived(
+		[image?.id ?? '', ...(image?.repoTags ?? []), ...(image?.repoDigests ?? [])].some((id) =>
+			userHasPermission(userStore.current, 'images:tag', currentEnvId, { type: 'image', id })
+		)
+	);
 	const canPullImage = $derived(hasPermission('images:pull', currentEnvId));
 	const canReadImage = $derived(hasPermission('images:read', currentEnvId));
 	const canReadReleaseNotes = $derived(hasPermission('image-updates:read', currentEnvId));
@@ -240,6 +247,30 @@
 						onSuccess: async (data) => {
 							toast.success(m.image_removed_successfully(), activityToastOptions(extractActivityId(data)));
 							goto(resolve('/(app)/images'));
+						}
+					});
+				}
+			}
+		});
+	}
+
+	function handleTagRemove(id: string, tag: string) {
+		const environmentId = currentEnvId;
+		const routeImageId = data.imageId;
+		const resource = `${m.tag()} "${tag}"`;
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: m.tag() }),
+			message: m.images_untag_message({ tag }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: async () => {
+					await handleApiResultWithCallbacks({
+						result: await tryCatch(imageService.untagImage(id, tag, environmentId)),
+						message: m.common_remove_failed({ resource }),
+						onSuccess: async () => {
+							toast.success(m.common_remove_success({ resource }));
+							await queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(environmentId, routeImageId) });
 						}
 					});
 				}
@@ -402,17 +433,19 @@
 							]}
 						>
 							{#if hasTags}
-								<ImageUpdateItem
-									updateInfo={image.updateInfo}
-									imageId={image.id}
-									environmentId={currentEnvId}
-									repo={image.repo}
-									tag={image.tag}
-									isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
-									onUpdated={() =>
-										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })
-									}
-								/>
+								{#key repoTags.join()}
+									<ImageUpdateItem
+										updateInfo={image.updateInfo}
+										imageId={image.id}
+										environmentId={currentEnvId}
+										repo={image.repo}
+										tag={image.tag}
+										isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
+										onUpdated={() =>
+											queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })
+										}
+									/>
+								{/key}
 							{/if}
 						</DetailMetaStrip>
 
@@ -451,8 +484,23 @@
 									{m.common_tags()}
 								</span>
 								{#each repoTags as tag (tag)}
-									<Badge variant="secondary" class="cursor-pointer select-all" title={m.common_click_to_select()}>
+									<Badge
+										variant="secondary"
+										class="max-w-full cursor-pointer wrap-anywhere whitespace-normal select-all"
+										title={m.common_click_to_select()}
+									>
 										{tag}
+										{#if canTagImage && repoTags.length > 1}
+											<ArcaneButton
+												action="remove"
+												tone="ghost"
+												size="icon"
+												class="size-4"
+												icon={CloseIcon}
+												customLabel={m.common_remove_title({ resource: tag })}
+												onclick={() => handleTagRemove(image.id, tag)}
+											/>
+										{/if}
 									</Badge>
 								{/each}
 							</div>

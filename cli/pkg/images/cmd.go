@@ -84,7 +84,7 @@ func Command() *cobra.Command {
 	command.AddCommand(
 		newListCmd(), newGetCmd(), newRemoveCmd(), newPullCmd(), newPruneCmd(),
 		newCountsCmd(), newUploadCmd(), newSearchCmd(), newHistoryCmd(), newTagCmd(),
-		newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(),
+		newUntagCmd(), newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(),
 		newPatchCmd(), newPatchesCmd(), updateCommand,
 	)
 	return command

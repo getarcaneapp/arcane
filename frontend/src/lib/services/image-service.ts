@@ -98,6 +98,12 @@ class ImageService extends BaseAPIService {
 		);
 	}
 
+	async untagImage(imageId: string, reference: string, environmentId: string): Promise<MessageResponse> {
+		return this.handleResponse(
+			this.api.delete(`/agents/${environmentId}/images/${encodeURIComponent(imageId)}/tag`, { params: { reference } })
+		);
+	}
+
 	async getImageHistory(imageId: string, environmentId: string): Promise<ImageHistoryItem[]> {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/images/${encodeURIComponent(imageId)}/history`));
 	}
