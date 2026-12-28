@@ -512,6 +512,7 @@ func (s *OidcService) buildUserInfo(
 		PreferredUsername: arcaneoidc.GetStringClaim(claims, "preferred_username"),
 		GivenName:         arcaneoidc.GetStringClaim(claims, "given_name"),
 		FamilyName:        arcaneoidc.GetStringClaim(claims, "family_name"),
+		Picture:           arcaneoidc.GetStringClaim(claims, "picture"),
 		Admin:             arcaneoidc.GetBoolClaim(claims, "admin"),
 		Roles:             arcaneoidc.GetStringSliceClaim(claims, "roles"),
 		Groups:            arcaneoidc.GetStringSliceClaim(claims, "groups"),
