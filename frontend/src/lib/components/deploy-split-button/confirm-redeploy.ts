@@ -1,8 +1,8 @@
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import { deployOptionsStore, type DeployPullPolicy } from '#lib/stores/deploy-options.store.svelte.js';
+import { deployOptionsStore, type DeployOptionsState } from '#lib/stores/deploy-options.store.svelte.js';
 
-export function confirmProjectRedeploy(run: (policy: DeployPullPolicy) => Promise<void>) {
+export function confirmProjectRedeploy(run: (policy: DeployOptionsState['pullPolicy']) => Promise<void>) {
 	const pullPolicy = deployOptionsStore.pullPolicy;
 	const policyLabels = {
 		missing: m.deploy_pull_policy_missing(),

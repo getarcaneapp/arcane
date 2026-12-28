@@ -1,16 +1,16 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmStatusQuery } from '#lib/query/swarm.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { readableEnvironments } from '#lib/utils/environments.js';
 
@@ -104,6 +104,8 @@
 										<Badge variant="purple">{m.manager()}</Badge>
 									{:else if row.status?.enabled}
 										<Badge variant="blue">{m.worker()}</Badge>
+									{:else if row.status?.locked}
+										<Badge variant="amber">{m.swarm_cluster_locked()}</Badge>
 									{:else}
 										<Badge variant="gray">{m.swarm_cluster_not_initialized()}</Badge>
 									{/if}
@@ -138,11 +140,15 @@
 				variant="sheet"
 				title={environment.name}
 				description={m.swarm_cluster_subtitle()}
-				contentClass="sm:max-w-5xl"
+				contentClass="sm:max-w-180"
 			>
 				{#key environment.id}
-					<div class="px-6 py-6">
-						<ClusterPanel environmentId={environment.id} onChanged={refresh} />
+					<div class="py-6">
+						<ClusterPanel
+							environmentId={environment.id}
+							locked={rows.some((row) => row.environment.id === environment.id && row.status?.locked)}
+							onChanged={refresh}
+						/>
 					</div>
 				{/key}
 			</ResponsiveDialog>

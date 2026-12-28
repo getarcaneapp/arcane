@@ -26,7 +26,7 @@ func New(apiKeys *apikeyInternal.ApiKeyService) *Service {
 
 func (s *Service) AgentIdentity(parentEnvironmentID, nodeID, hostname string) (string, string, error) {
 	if strings.TrimSpace(parentEnvironmentID) == "" {
-		return "", "", errors.New("parent environment ID is required")
+		return "", "", errors.New("parent agent ID is required")
 	}
 	if strings.TrimSpace(nodeID) == "" {
 		return "", "", errors.New("swarm node ID is required")
@@ -41,15 +41,15 @@ func (s *Service) AuthorizeBinding(
 	countVisibleBindings func() (int64, error),
 ) error {
 	if candidate.Hidden {
-		return errors.New("dedicated agent environments cannot be attached as visible environments")
+		return errors.New("dedicated agents cannot be attached as visible agents")
 	}
 	if !candidate.Enabled {
-		return errors.New("disabled environments cannot be attached to swarm nodes")
+		return errors.New("disabled agents cannot be attached to swarm nodes")
 	}
 
 	if candidate.ParentEnvironmentID != nil && candidate.SwarmNodeID != nil && !rebind &&
 		(strings.TrimSpace(*candidate.ParentEnvironmentID) != parentEnvironmentID || strings.TrimSpace(*candidate.SwarmNodeID) != nodeID) {
-		return errors.New("environment is already bound to another swarm node; explicit rebinding is required")
+		return errors.New("agent is already bound to another swarm node; explicit rebinding is required")
 	}
 
 	existingVisibleBindings, err := countVisibleBindings()
@@ -57,7 +57,7 @@ func (s *Service) AuthorizeBinding(
 		return fmt.Errorf("failed to inspect existing swarm node binding: %w", err)
 	}
 	if existingVisibleBindings > 0 && !rebind {
-		return errors.New("swarm node already has a visible environment binding; explicit rebinding is required")
+		return errors.New("swarm node already has a visible agent binding; explicit rebinding is required")
 	}
 	return nil
 }

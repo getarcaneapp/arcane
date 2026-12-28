@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { tick, type Snippet } from 'svelte';
 
 	import { EyeOffIcon, SettingsIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { DashboardWidgetType } from '#lib/types/ui/user.js';
-	import { cn } from '#lib/utils.js';
 	import {
 		DASHBOARD_WIDGET_TYPES,
 		type DashboardWidget,

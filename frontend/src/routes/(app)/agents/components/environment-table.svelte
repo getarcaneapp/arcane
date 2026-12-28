@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -12,8 +14,6 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
 	import { formatTemperature } from '#lib/components/metric-ring.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
 	import {
 		EyeOnIcon,
@@ -30,11 +30,9 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { Environment, PaginatedEnvironment, VersionInfo } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
@@ -62,7 +60,7 @@
 		onDeleteSelected,
 		bulkDeleteLoading = false
 	}: {
-		environments: Paginated<Environment>;
+		environments: PaginatedEnvironment;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
@@ -141,9 +139,7 @@
 						setLoadingState: () => {},
 						onSuccess: async () => {
 							toast.success(m.common_delete_success({ resource: `${m.resource_environment()} "${hostname}"` }));
-							await environmentStore.initialize(
-								environmentStore.available.filter((environment) => environment.id !== id)
-							);
+							environmentStore.setAvailable(environmentStore.available.filter((environment) => environment.id !== id));
 							await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 						}
 					});
@@ -192,7 +188,7 @@
 						resource: `${m.resource_environment()} "${environment.name}"`
 					})
 				);
-				await environmentStore.initialize(
+				environmentStore.setAvailable(
 					environmentStore.available.map((available) => (available.id === updated.id ? updated : available))
 				);
 				await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
@@ -317,7 +313,7 @@
 				]}
 			></div>
 		</div>
-		<div class="flex flex-col gap-0.5 leading-tight">
+		<div class="flex min-w-0 flex-col gap-0.5 leading-tight">
 			<a
 				class="text-sm leading-tight font-medium text-foreground hover:underline"
 				href={resolve('/(app)/agents/[id]', { id: item.id })}
@@ -325,7 +321,7 @@
 				{item.name}
 			</a>
 			<!-- Long manager URLs truncate so they do not widen every row. -->
-			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
+			<span class="max-w-64 min-w-0 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
 				{item.apiUrl}
 			</span>
 		</div>

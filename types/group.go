@@ -5,7 +5,7 @@ import "time"
 type (
 	Group struct {
 		CreatedAt           time.Time                 `json:"createdAt" readOnly:"true" doc:"Creation timestamp"`
-		Description         *string                   `json:"description,omitempty" maxLength:"500" doc:"Optional human description" unorm:"nfc" trim:"true"`
+		Description         *string                   `json:"description,omitempty" nullable:"true" maxLength:"500" doc:"Optional human description" unorm:"nfc" trim:"true"`
 		UpdatedAt           *time.Time                `json:"updatedAt,omitempty" readOnly:"true" doc:"Last update timestamp"`
 		ID                  string                    `json:"id" readOnly:"true" doc:"Unique identifier of the group"`
 		Name                string                    `json:"name" required:"false" minLength:"1" maxLength:"100" doc:"Display name of the group" example:"Platform Team" unorm:"nfc" trim:"true"`
@@ -23,7 +23,7 @@ type (
 		GroupID     string    `json:"groupId" doc:"ID of the group"`
 		UserID      string    `json:"userId" doc:"ID of the member user"`
 		Username    string    `json:"username" doc:"Username of the member user"`
-		Source      string    `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap"`
+		Source      string    `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap,scim"`
 	}
 
 	GroupRoleAssignment struct {

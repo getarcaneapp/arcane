@@ -3,16 +3,16 @@
 </script>
 
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import * as Table from '@getarcaneapp/ui/table';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { FlexRender as FlexRenderBase } from '@tanstack/svelte-table';
 	import { flushSync, onDestroy, untrack, type Component, type Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 
-	import Skeleton from '#lib/components/ui/skeleton/skeleton.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { ArrowRightIcon, ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { TableDisplayEntry } from '#lib/types/ui/tabledisplay.js';
-	import { cn } from '#lib/utils.js';
 	import { rowKey } from '#lib/utils/environments.js';
 
 	import { createVirtualizer } from '../ui/virtualizer.svelte';
@@ -404,7 +404,12 @@
 {#snippet emptyState()}
 	<Table.Row variant="static">
 		<Table.Cell colspan={columnsCount} class="h-48">
-			{@render empty()}
+			<div
+				class="sticky left-0 -mx-6 w-(--visible-width)"
+				style:--visible-width={layoutWidth ? `${layoutWidth}px` : undefined}
+			>
+				{@render empty()}
+			</div>
 		</Table.Cell>
 	</Table.Row>
 {/snippet}

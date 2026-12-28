@@ -1,6 +1,6 @@
 <script module lang="ts">
-	import type { NetworkSummary } from '#lib/types/network.js';
-	import type { NetworksPaginatedResponse } from '#lib/types/ui/network.js';
+	import type { NetworkSummary, PaginatedWithCountsNetworkSummaryNetworkUsageCounts } from '#lib/types/api.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 	function ipamValues(item: NetworkSummary, key: 'subnet' | 'gateway'): string[] {
 		return (item.ipam?.config ?? []).map((c) => c[key]).filter((v): v is string => !!v);
@@ -9,6 +9,8 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -20,15 +22,12 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { DEFAULT_NETWORK_NAMES } from '#lib/constants.js';
 	import { NetworksIcon, GlobeIcon, InspectIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { networkService } from '#lib/services/network-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -39,7 +38,7 @@
 
 	type FieldVisibility = Record<string, boolean>;
 	type NetworkRow = EnvironmentRow<NetworkSummary>;
-	type NetworkPage = EnvironmentPage<NetworksPaginatedResponse>;
+	type NetworkPage = EnvironmentPage<PaginatedWithCountsNetworkSummaryNetworkUsageCounts>;
 
 	let {
 		networks,

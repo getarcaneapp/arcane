@@ -1,15 +1,13 @@
-import type { ApiKey, ApiKeyCreatedDto } from '#lib/types/apikey.js';
-import type { Paginated } from '#lib/types/base.js';
-import type { ApiKeyCreate, ApiKeyUpdate, PersonalApiKeyCreate } from '#lib/types/ui/apikey.js';
+import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto, PaginatedApiKey } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
 
 class ApiKeyAPIService extends BaseAPIService {
-	async getApiKeys(options?: SearchPaginationSortRequest): Promise<Paginated<ApiKey>> {
+	async getApiKeys(options?: SearchPaginationSortRequest): Promise<PaginatedApiKey> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<ApiKey>>('/apikeys', { params });
+		const res = await this.api.get<PaginatedApiKey>('/apikeys', { params });
 		return res.data;
 	}
 
@@ -17,11 +15,11 @@ class ApiKeyAPIService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/apikeys/${id}`)) as Promise<ApiKey>;
 	}
 
-	async create(apiKey: ApiKeyCreate): Promise<ApiKeyCreatedDto> {
+	async create(apiKey: ApiKeyBody): Promise<ApiKeyCreatedDto> {
 		return this.handleResponse(this.api.post('/apikeys', apiKey)) as Promise<ApiKeyCreatedDto>;
 	}
 
-	async update(id: string, apiKey: ApiKeyUpdate): Promise<ApiKey> {
+	async update(id: string, apiKey: ApiKeyBody): Promise<ApiKey> {
 		return this.handleResponse(this.api.patch(`/apikeys/${id}`, apiKey)) as Promise<ApiKey>;
 	}
 
@@ -33,7 +31,7 @@ class ApiKeyAPIService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/auth/me/apikeys')) as Promise<ApiKey[]>;
 	}
 
-	async createMine(apiKey: PersonalApiKeyCreate): Promise<ApiKeyCreatedDto> {
+	async createMine(apiKey: ApiKeyBody): Promise<ApiKeyCreatedDto> {
 		return this.handleResponse(this.api.post('/auth/me/apikeys', apiKey)) as Promise<ApiKeyCreatedDto>;
 	}
 

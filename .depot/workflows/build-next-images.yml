@@ -1,9 +1,8 @@
 name: Build Next Versions of Arcane and CLI
 
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -36,6 +35,7 @@ jobs:
 
   build-next-images:
     needs: next-version
+    if: needs.next-version.outputs.version != ''
     outputs:
       manager-digest: ${{ steps.digests.outputs.manager }}
       agent-digest: ${{ steps.digests.outputs.agent }}
@@ -59,7 +59,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
+        uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
           node-version: 26
           cache: false

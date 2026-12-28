@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup git-cliff
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: git-cliff@2.14.2
 
@@ -89,8 +89,10 @@ jobs:
           jq --arg version "$VERSION" --arg revision "$(git rev-parse HEAD)" --arg build_time "$build_time" \
             '.version = $version | .revision = $revision | .buildTime = $build_time' .arcane.json > "$RUNNER_TEMP/arcane.json"
           mv "$RUNNER_TEMP/arcane.json" .arcane.json
-          jq --tab --arg version "$VERSION" '.version = $version' frontend/package.json > "$RUNNER_TEMP/package.json"
-          mv "$RUNNER_TEMP/package.json" frontend/package.json
+          for package in frontend packages/ui; do
+            jq --tab --arg version "$VERSION" '.version = $version' "$package/package.json" > "$RUNNER_TEMP/package.json"
+            mv "$RUNNER_TEMP/package.json" "$package/package.json"
+          done
           git cliff --prepend CHANGELOG.md --tag "$RELEASE_TAG" --unreleased
 
       - name: Request App Token
@@ -120,7 +122,7 @@ jobs:
           git config user.email "$bot_id+$bot_name@users.noreply.github.com"
           gh auth setup-git
 
-          git add .arcane.json frontend/package.json CHANGELOG.md
+          git add .arcane.json frontend/package.json packages/ui/package.json CHANGELOG.md
           git commit -m "release: $VERSION"
           for tag in "$RELEASE_TAG" "cli/$RELEASE_TAG" "types/$RELEASE_TAG" "backend/$RELEASE_TAG"; do
             git tag -a "$tag" -m "$VERSION"
@@ -163,7 +165,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Just
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: just
 
@@ -174,7 +176,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
+        uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
           node-version: 26
           cache: false
@@ -371,6 +373,35 @@ jobs:
         run: |
           gh release edit "$RELEASE_TAG" --draft=false
           echo "Published [$RELEASE_TAG](https://github.com/$GH_REPO/releases/tag/$RELEASE_TAG)." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-ui:
+    name: Publish UI package
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
+        with:
+          node-version: 26
+          cache: false
+          run-install: false
+
+      - name: Install dependencies
+        run: vp -C packages/ui install --frozen-lockfile
+
+      - name: Publish
+        working-directory: packages/ui
+        run: vp pm publish --provenance --no-git-checks
 
   update-website-release-assets:
     needs: publish

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import type { Snippet } from 'svelte';
+	import type { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
@@ -10,6 +11,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
+	import type { namedTemplateSchema } from '#lib/utils/template-editor.js';
 
 	import EditableName from '../../components/editable-name.svelte';
 
@@ -19,13 +21,6 @@
 		composeValidationReady: boolean;
 		envValidationReady: boolean;
 	}
-
-	type NamedTemplateValues = {
-		name: string;
-		description: string;
-		composeContent: string;
-		envContent: string;
-	};
 
 	let {
 		inputs = $bindable(),
@@ -40,7 +35,7 @@
 		onSubmit,
 		toolbarActions
 	}: {
-		inputs: FormInputs<NamedTemplateValues>;
+		inputs: FormInputs<z.infer<typeof namedTemplateSchema>>;
 		validation: ValidationState;
 		originalName?: string;
 		originalCompose?: string;
@@ -60,8 +55,10 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
-			<div class="flex min-w-0 items-center gap-4">
+		<div
+			class="mx-auto flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-2 sm:px-6"
+		>
+			<div class="flex min-w-0 items-center gap-4 sm:flex-1 sm:basis-64">
 				<ArcaneButton
 					action="base"
 					tone="ghost"
@@ -86,7 +83,7 @@
 				</div>
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				{@render toolbarActions()}
 			</div>
 		</div>

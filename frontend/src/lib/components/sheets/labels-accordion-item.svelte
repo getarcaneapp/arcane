@@ -1,6 +1,7 @@
 <script lang="ts">
+	import * as Accordion from '@getarcaneapp/ui/accordion';
+
 	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
-	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {

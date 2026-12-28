@@ -1,7 +1,12 @@
-import type { Paginated } from '#lib/types/base.js';
 import type {
 	NodeAgentBindingRequest,
 	NodeAgentReconcileResponse,
+	PaginatedSwarmNode,
+	PaginatedSwarmServiceSummary,
+	PaginatedSwarmStackSummary,
+	PaginatedSwarmTaskSummary,
+	SwarmConfigBody,
+	SwarmConfigUpdateRequest,
 	SwarmInfo,
 	SwarmInitRequest,
 	SwarmInitResponse,
@@ -13,8 +18,11 @@ import type {
 	SwarmLeaveRequest,
 	SwarmNode,
 	SwarmNodeAgentDeployment,
+	SwarmNodeBody,
 	SwarmRotateJoinTokensRequest,
 	SwarmRuntimeStatus,
+	SwarmSecretBody,
+	SwarmSecretUpdateRequest,
 	SwarmServiceCreateRequest,
 	SwarmServiceCreateResponse,
 	SwarmServiceInspect,
@@ -25,23 +33,13 @@ import type {
 	SwarmStackDeployResponse,
 	SwarmStackInspect,
 	SwarmStackSource,
+	SwarmStackSourceBody,
 	SwarmUnlockKeyResponse,
 	SwarmUnlockRequest,
 	SwarmUpdateRequest
-} from '#lib/types/swarm.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type {
-	SwarmKvCreateRequest,
-	SwarmKvKind,
-	SwarmKvSummary,
-	SwarmKvUpdateRequest,
-	SwarmNodeUpdate,
-	SwarmNodesPaginatedResponse,
-	SwarmServicesPaginatedResponse,
-	SwarmStackSourceUpdate,
-	SwarmStacksPaginatedResponse,
-	SwarmTasksPaginatedResponse
-} from '#lib/types/ui/swarm.js';
+} from '#lib/types/api.js';
+import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { SwarmKvKind, SwarmKvSummary } from '#lib/types/ui/swarm.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
@@ -51,9 +49,9 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmServicesPaginatedResponse> {
+	): Promise<PaginatedSwarmServiceSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmServicesPaginatedResponse>(`/agents/${environmentId}/swarm/services`, {
+		const res = await this.api.get<PaginatedSwarmServiceSummary>(`/agents/${environmentId}/swarm/services`, {
 			...config,
 			params
 		});
@@ -80,9 +78,9 @@ class SwarmService extends BaseAPIService {
 		serviceId: string,
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string
-	): Promise<SwarmTasksPaginatedResponse> {
+	): Promise<PaginatedSwarmTaskSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(
+		const res = await this.api.get<PaginatedSwarmTaskSummary>(
 			`/agents/${environmentId}/swarm/services/${serviceId}/tasks`,
 			{
 				params
@@ -123,9 +121,9 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmNodesPaginatedResponse> {
+	): Promise<PaginatedSwarmNode> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmNodesPaginatedResponse>(`/agents/${environmentId}/swarm/nodes`, {
+		const res = await this.api.get<PaginatedSwarmNode>(`/agents/${environmentId}/swarm/nodes`, {
 			...config,
 			params
 		});
@@ -152,7 +150,7 @@ class SwarmService extends BaseAPIService {
 		await this.handleResponse(this.api.delete(`/agents/${environmentId}/swarm/nodes/${nodeId}/agent/deployment`));
 	}
 
-	async updateNode(nodeId: string, request: SwarmNodeUpdate, environmentId: string): Promise<void> {
+	async updateNode(nodeId: string, request: SwarmNodeBody, environmentId: string): Promise<void> {
 		await this.handleResponse(this.api.patch(`/agents/${environmentId}/swarm/nodes/${nodeId}`, request));
 	}
 
@@ -177,15 +175,12 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmTasksPaginatedResponse> {
+	): Promise<PaginatedSwarmTaskSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(
-			`/agents/${environmentId}/swarm/nodes/${nodeId}/tasks`,
-			{
-				...config,
-				params
-			}
-		);
+		const res = await this.api.get<PaginatedSwarmTaskSummary>(`/agents/${environmentId}/swarm/nodes/${nodeId}/tasks`, {
+			...config,
+			params
+		});
 		return res.data;
 	}
 
@@ -193,9 +188,9 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmTasksPaginatedResponse> {
+	): Promise<PaginatedSwarmTaskSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(`/agents/${environmentId}/swarm/tasks`, {
+		const res = await this.api.get<PaginatedSwarmTaskSummary>(`/agents/${environmentId}/swarm/tasks`, {
 			...config,
 			params
 		});
@@ -206,9 +201,9 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmStacksPaginatedResponse> {
+	): Promise<PaginatedSwarmStackSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmStacksPaginatedResponse>(`/agents/${environmentId}/swarm/stacks`, {
+		const res = await this.api.get<PaginatedSwarmStackSummary>(`/agents/${environmentId}/swarm/stacks`, {
 			...config,
 			params
 		});
@@ -229,7 +224,7 @@ class SwarmService extends BaseAPIService {
 
 	async updateStackSource(
 		name: string,
-		request: SwarmStackSourceUpdate,
+		request: SwarmStackSourceBody,
 		environmentId: string
 	): Promise<SwarmStackSource> {
 		return this.handleResponse(this.api.patch(`/agents/${environmentId}/swarm/stacks/${name}/source`, request));
@@ -256,9 +251,9 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmServicesPaginatedResponse> {
+	): Promise<PaginatedSwarmServiceSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmServicesPaginatedResponse>(
+		const res = await this.api.get<PaginatedSwarmServiceSummary>(
 			`/agents/${environmentId}/swarm/stacks/${name}/services`,
 			{
 				...config,
@@ -273,9 +268,9 @@ class SwarmService extends BaseAPIService {
 		options: SearchPaginationSortRequest | undefined,
 		environmentId: string,
 		config?: APIRequestConfig
-	): Promise<SwarmTasksPaginatedResponse> {
+	): Promise<PaginatedSwarmTaskSummary> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<SwarmTasksPaginatedResponse>(`/agents/${environmentId}/swarm/stacks/${name}/tasks`, {
+		const res = await this.api.get<PaginatedSwarmTaskSummary>(`/agents/${environmentId}/swarm/stacks/${name}/tasks`, {
 			...config,
 			params
 		});
@@ -352,14 +347,18 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/${kind}/${encodeURIComponent(id)}`));
 	}
 
-	async createKvItem(kind: SwarmKvKind, request: SwarmKvCreateRequest, environmentId: string): Promise<SwarmKvSummary> {
+	async createKvItem(
+		kind: SwarmKvKind,
+		request: SwarmConfigBody | SwarmSecretBody,
+		environmentId: string
+	): Promise<SwarmKvSummary> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/${kind}`, request));
 	}
 
 	async updateKvItem(
 		kind: SwarmKvKind,
 		id: string,
-		request: SwarmKvUpdateRequest,
+		request: SwarmConfigUpdateRequest | SwarmSecretUpdateRequest,
 		environmentId: string
 	): Promise<SwarmKvSummary> {
 		return this.handleResponse(

@@ -1,13 +1,13 @@
 <script lang="ts">
+	import * as Accordion from '@getarcaneapp/ui/accordion';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Accordion from '#lib/components/ui/accordion/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VolumeCreate } from '#lib/types/ui/volume.js';
+	import type { VolumeBody } from '#lib/types/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { parseKeyValuePairs } from '#lib/utils/form-parsers.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -16,7 +16,7 @@
 
 	type CreateVolumeFormProps = {
 		open: boolean;
-		onSubmit: (data: VolumeCreate, environmentId: string) => void;
+		onSubmit: (data: VolumeBody, environmentId: string) => void;
 		isLoading: boolean;
 	};
 
@@ -37,15 +37,15 @@
 	];
 
 	const formSchema = z.object({
-		volumeName: z.string().min(1, m.volume_name_required()),
+		volumeName: z.string().trim().min(1, m.volume_name_required()),
 		volumeDriver: z.string().min(1, m.common_driver_required()),
-		volumeOptText: z.string().optional().default(''),
-		volumeLabels: z.string().optional().default('')
+		volumeOptText: z.string(),
+		volumeLabels: z.string()
 	});
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, {
+		return createForm(formSchema, {
 			volumeName: '',
 			volumeDriver: 'local',
 			volumeOptText: '',
@@ -57,11 +57,11 @@
 		const data = form.validate();
 		if (!data) return;
 
-		const options = parseKeyValuePairs(data.volumeOptText || '');
-		const labels = parseKeyValuePairs(data.volumeLabels || '');
+		const options = parseKeyValuePairs(data.volumeOptText);
+		const labels = parseKeyValuePairs(data.volumeLabels);
 
-		const volumeOptions: VolumeCreate = {
-			name: data.volumeName.trim(),
+		const volumeOptions: VolumeBody = {
+			name: data.volumeName,
 			driver: data.volumeDriver,
 			options: Object.keys(options).length ? options : undefined,
 			labels: Object.keys(labels).length ? labels : undefined
@@ -101,6 +101,7 @@
 			description={m.volume_driver_description()}
 			options={drivers}
 			placeholder={m.select_a_driver_placeholder()}
+			error={form.inputs.volumeDriver.error}
 		/>
 
 		<Accordion.Root type="single" class="w-full">

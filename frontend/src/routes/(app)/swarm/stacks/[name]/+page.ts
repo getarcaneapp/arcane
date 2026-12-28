@@ -12,7 +12,8 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const stackName = decodeURIComponent(params.name);
-	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
+	const { queryClient } = await parent();
+	const envId = resolveDetailEnvironmentId(url);
 	const environment = { id: envId, name: environmentName(envId) };
 	const servicesRequestOptions = resolveInitialTableRequest('arcane-swarm-stack-services-table', {
 		pagination: {

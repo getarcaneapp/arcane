@@ -1,6 +1,6 @@
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { Environment } from '#lib/types/environment.js';
+import type { Environment } from '#lib/types/api.js';
 import { createAbortLifecycle } from '#lib/utils/abort-lifecycle.js';
 
 export type StreamEnvStateBase = {
@@ -212,7 +212,7 @@ export function createEnvironmentStreamStore<TState extends StreamEnvStateBase, 
 
 			lifecycle.start((signal) => {
 				lifecycleSignal = signal;
-				void environmentStore.ready.then(() => {
+				queueMicrotask(() => {
 					if (signal.aborted) {
 						return;
 					}

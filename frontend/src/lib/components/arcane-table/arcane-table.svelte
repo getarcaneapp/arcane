@@ -1,4 +1,8 @@
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createTable, createTableState, renderComponent, renderSnippet } from '@tanstack/svelte-table';
 	import type {
 		ColumnFiltersState,
@@ -11,19 +15,15 @@
 	import type { Component } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { TABLE_PAGE_SIZE_ALL } from '#lib/constants/table-pagination.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { cn } from '#lib/utils.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
+	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { ENVIRONMENT_FILTER, rowKey, type EnvironmentFailure } from '#lib/utils/environments.js';
+	import { ENVIRONMENT_FILTER, rowKey } from '#lib/utils/environments.js';
 	import { trackOverflow, type ScrollOverflow } from '#lib/utils/overflow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';

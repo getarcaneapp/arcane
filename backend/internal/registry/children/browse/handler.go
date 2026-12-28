@@ -31,7 +31,7 @@ type (
 		Sort       string `query:"sort" doc:"Column to sort by"`
 		Order      string `query:"order" default:"asc" doc:"Sort direction"`
 		Start      int    `query:"start" default:"0" doc:"Start index"`
-		Limit      int    `query:"limit" default:"20" doc:"Items per page"`
+		Limit      int    `query:"limit" default:"20" doc:"Items per page, up to 100. The pagination says whether there are more tags."`
 	}
 
 	DeleteRegistryTagInput struct {

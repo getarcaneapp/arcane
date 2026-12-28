@@ -3,6 +3,7 @@ import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { composeFilesSchema } from '#lib/utils/compose-flow.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export type TemplateEditorValidationState = {
@@ -28,21 +29,13 @@ type RunTemplateEditorSaveOptions<TValidated, TResult> = {
 	onSuccess: (validated: TValidated, result: TResult) => void | Promise<void>;
 };
 
-export function createNamedTemplateSchema() {
-	return z.object({
-		name: z.string().min(1, m.templates_template_name_required()),
-		description: z.string().optional().default(''),
-		composeContent: z.string().min(1, m.compose_content_is_required()),
-		envContent: z.string().optional().default('')
-	});
-}
-
-export function createTemplateContentSchema() {
-	return z.object({
-		composeContent: z.string().min(1, m.compose_content_is_required()),
-		envContent: z.string().optional().default('')
-	});
-}
+export const namedTemplateSchema = composeFilesSchema.extend({
+	name: z
+		.string()
+		.trim()
+		.min(1, { error: () => m.templates_template_name_required() }),
+	description: z.string().trim()
+});
 
 export function getTemplateEditorValidationState(
 	composeValidationReady: boolean,

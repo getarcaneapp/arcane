@@ -16,7 +16,7 @@ type (
 	}
 
 	ContainerRestartPolicyCreate struct {
-		Name              string `json:"name,omitempty"`
+		Name              string `json:"name,omitempty" enum:",no,always,on-failure,unless-stopped"`
 		MaximumRetryCount int    `json:"maximumRetryCount,omitempty"`
 	}
 
@@ -442,6 +442,27 @@ type (
 		Running        bool                          `json:"running"`
 	}
 
+	ContainerExecRequest struct {
+		User    string   `json:"user,omitempty"`
+		Shell   string   `json:"shell,omitempty"`
+		Command []string `json:"command,omitempty"`
+		Cols    uint     `json:"cols,omitempty"`
+		Rows    uint     `json:"rows,omitempty"`
+		TTY     bool     `json:"tty,omitempty"`
+	}
+
+	ContainerExecControl struct {
+		Type string `json:"type"`
+		Cols uint   `json:"cols,omitempty"`
+		Rows uint   `json:"rows,omitempty"`
+	}
+
+	ContainerExecResult struct {
+		Type     string `json:"type"`
+		Error    string `json:"error,omitempty"`
+		ExitCode int    `json:"exitCode"`
+	}
+
 	ContainerProcesses struct {
 		Titles    []string   `json:"titles"`
 		Processes [][]string `json:"processes"`
@@ -456,6 +477,16 @@ const (
 	ContainerSortCPUUsage    = "cpuUsage"
 	ContainerSortMemoryUsage = "memoryUsage"
 	ContainerSortNetworkRate = "networkRate"
+
+	ContainerExecTypeAck    = "ack"
+	ContainerExecTypeEOF    = "eof"
+	ContainerExecTypeResize = "resize"
+	ContainerExecTypeExit   = "exit"
+
+	ContainerExecStdout byte = 1
+	ContainerExecStderr byte = 2
+
+	ContainerExecWindow = 64
 )
 
 func IsContainerResourceSort(sort string) bool {

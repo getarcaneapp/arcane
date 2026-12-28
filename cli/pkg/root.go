@@ -3,11 +3,13 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,9 +17,11 @@ import (
 	"charm.land/lipgloss/v2"
 	charmLog "charm.land/log/v2"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/logger"
@@ -39,11 +43,14 @@ import (
 	"getarcane.dev/cli/v3/pkg/networks"
 	"getarcane.dev/cli/v3/pkg/plugin"
 	"getarcane.dev/cli/v3/pkg/podman"
+	"getarcane.dev/cli/v3/pkg/ports"
 	"getarcane.dev/cli/v3/pkg/projects"
 	"getarcane.dev/cli/v3/pkg/registries"
 	"getarcane.dev/cli/v3/pkg/repos"
+	"getarcane.dev/cli/v3/pkg/search"
 	"getarcane.dev/cli/v3/pkg/selfupdate"
 	"getarcane.dev/cli/v3/pkg/settings"
+	"getarcane.dev/cli/v3/pkg/swarm"
 	"getarcane.dev/cli/v3/pkg/system"
 	"getarcane.dev/cli/v3/pkg/templates"
 	"getarcane.dev/cli/v3/pkg/updater"
@@ -119,10 +126,10 @@ func NewRootCommand() *cobra.Command {
 	cmdutil.EnumVarP(root, flags, &opts.logLevel, "log-level", "", "info", "Log level", "debug", "info", "warn", "error", "fatal")
 	flags.StringVarP(&opts.configPath, "config", "c", "", "Path to config file (default ~/.config/arcanecli.yml)")
 	cmdutil.EnumVarP(root, flags, &opts.outputMode, "output", "", "text", "Output mode", "text", "json")
-	flags.StringVar(&opts.envOverride, "agent", "", "Limit this invocation to one agent ID (default: all agents)")
-	flags.BoolVarP(&opts.assumeYes, "yes", "y", false, "Automatic yes to prompts")
+	flags.StringVar(&opts.envOverride, "agent", "", "Limit this invocation to one agent, by name or ID (default: all agents)")
+	flags.BoolVarP(&opts.assumeYes, "yes", "y", false, "Answer yes to every prompt")
 	flags.BoolVar(&opts.noColor, "no-color", false, "Disable colored output")
-	flags.DurationVar(&opts.requestTimeout, "request-timeout", 0, "HTTP request timeout override (e.g. 30s, 2m)")
+	flags.DurationVar(&opts.requestTimeout, "request-timeout", 0, "Timeout for each HTTP request (e.g. 30s, 2m)")
 	flags.BoolVar(&opts.json, "json", false, "Alias for --output json")
 	flags.BoolVar(&opts.logJSON, "log-json", false, "Log in JSON format")
 	root.Flags().BoolVarP(&opts.showVersion, "version", "v", false, "Print version information")
@@ -132,12 +139,18 @@ func NewRootCommand() *cobra.Command {
 	generateCmd := generate.Command()
 	cmdutil.SetScope(cmdutil.ScopeGlobal, generateCmd)
 	root.AddCommand(
+		swarm.Command(),
 		configClient.Command(), completion.NewCommand(root), doctor.Command(), generateCmd, version.Command(), auth.Command(),
 		containers.Command(), imagesCmd, volumes.Command(), networks.Command(), projects.Command(), agents.Command(),
 		registries.Command(), repos.Command(), templates.Command(), settings.Command(), jobs.Command(), system.Command(),
 		updater.Command(), selfupdate.Command(), admin.Command(), gitops.Command(), variables.Command(), variables.SecretsCommand(), activities.Command(),
 		webhooks.Command(), podman.Command(), plugin.Command(),
+		search.Command(),
+		ports.Command(),
 	)
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return fmt.Errorf("%w\n\nRun `%s --help` to see the available flags", err, cmd.CommandPath())
+	})
 	instrumentCommandTree(root)
 	return root
 }
@@ -172,11 +185,25 @@ func Execute() {
 				ErrorDetails:   defaults.ErrorDetails,
 			}
 		}),
-		fang.WithErrorHandler(func(w io.Writer, _ fang.Styles, err error) { output.WriteError(w, err) }),
+		fang.WithErrorHandler(func(w io.Writer, _ fang.Styles, err error) {
+			if exitErr, ok := errors.AsType[*cmdutil.ExitError](err); ok && exitErr.Err == nil {
+				return
+			}
+			if statusErr, ok := errors.AsType[*client.StatusError](err); ok && strings.Contains(statusErr.Error(), "Unauthorized") {
+				err = fmt.Errorf("%w\n\nSign in with `arcane-cli auth login`, or set a key with `arcane-cli config set api-key <key>`", err)
+			}
+			if errors.Is(err, context.Canceled) {
+				err = errors.New("cancelled")
+			}
+			output.WriteError(w, err)
+		}),
 		fang.WithVersion(config.Version),
 		fang.WithCommit(config.Revision),
 	); err != nil {
 		cancel()
+		if exitErr, ok := errors.AsType[*cmdutil.ExitError](err); ok {
+			os.Exit(exitErr.Code)
+		}
 		os.Exit(1)
 	}
 	cancel()
@@ -188,6 +215,18 @@ func instrumentCommandTree(cmd *cobra.Command) {
 	}
 
 	if cmd.RunE == nil && cmd.Run == nil {
+		cmd.Run = func(*cobra.Command, []string) {}
+		cmd.Args = func(group *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return pflag.ErrHelp
+			}
+			group.SuggestionsMinimumDistance = 2
+			message := fmt.Sprintf("unknown command %q for %q", args[0], group.CommandPath())
+			if suggestions := group.SuggestionsFor(args[0]); len(suggestions) > 0 {
+				message += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+			}
+			return errors.New(message)
+		}
 		return
 	}
 
@@ -198,6 +237,26 @@ func instrumentCommandTree(cmd *cobra.Command) {
 		return
 	}
 	cmd.Annotations["arcane:logging-wrapped"] = "true"
+
+	preRun := cmd.PreRunE
+	cmd.PreRunE = func(command *cobra.Command, args []string) error {
+		if err := cmp.Or(command.ValidateRequiredFlags(), command.ValidateFlagGroups()); err != nil {
+			return flagError(command, err)
+		}
+		if preRun == nil {
+			return nil
+		}
+		return preRun(command, args)
+	}
+	if cmd.Args != nil {
+		validateArgs := cmd.Args
+		cmd.Args = func(command *cobra.Command, args []string) error {
+			if err := validateArgs(command, args); err != nil {
+				return argumentError(command, args, err)
+			}
+			return nil
+		}
+	}
 
 	action := cmp.Or(strings.TrimSpace(cmd.Short), "Running command")
 
@@ -219,4 +278,44 @@ func instrumentCommandTree(cmd *cobra.Command) {
 			originalRun(command, args)
 		}
 	}
+}
+
+func flagError(cmd *cobra.Command, err error) error {
+	message := err.Error()
+	list := message[strings.LastIndexAny(message, "[(")+1:]
+	list, _, _ = strings.Cut(list, "]")
+	var names []string
+	for name := range strings.FieldsSeq(strings.NewReplacer(`s) "`, "", `", "`, " ", `" not set`, "").Replace(list)) {
+		names = append(names, "--"+name)
+	}
+	switch {
+	case strings.HasPrefix(message, "required flag"), strings.Contains(message, "must all be set"):
+		message = "missing " + strings.Join(names, ", ")
+	case strings.HasPrefix(message, "at least one of the flags"):
+		message = "pass at least one of " + strings.Join(names, ", ")
+		if len(names) > 5 {
+			message = "pass at least one option, such as " + strings.Join(names[:2], " or ")
+		}
+		if cmd.Name() == "update" {
+			message = "nothing to change; " + message
+		}
+	case strings.Contains(message, "none of the others can be"):
+		message = "flags " + strings.Join(names, " and ") + " cannot be used together"
+	}
+	return fmt.Errorf("%s\n\nUsage: %s\nRun `%s --help` to see the available flags", message, cmd.UseLine(), cmd.CommandPath())
+}
+
+func argumentError(cmd *cobra.Command, args []string, err error) error {
+	names := strings.Fields(cmd.Use)[1:]
+	required := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !strings.HasPrefix(name, "<") })
+	unknownCommand := strings.HasPrefix(err.Error(), "unknown command ")
+	switch {
+	case !unknownCommand && !strings.Contains(err.Error(), "arg(s)"):
+	case len(args) < len(required):
+		err = fmt.Errorf("missing %s", strings.Join(required[len(args):], " "))
+	case unknownCommand && cmd.HasSubCommands():
+	case len(args) > len(names):
+		err = fmt.Errorf("unexpected argument %q", args[len(names)])
+	}
+	return fmt.Errorf("%w\n\nUsage: %s", err, cmd.UseLine())
 }

@@ -1,15 +1,15 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { toast } from 'svelte-sonner';
 
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ClockIcon, JobsIcon, PlayIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { operationWatchStore } from '#lib/stores/operation-watch.store.svelte.js';
-	import type { ProjectJob } from '#lib/types/project.js';
-	import { cn } from '#lib/utils.js';
+	import type { ProjectJob } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

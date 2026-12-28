@@ -41,10 +41,10 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -52,6 +52,7 @@ import (
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/s3"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -213,11 +214,11 @@ type (
 	}
 
 	RemoteCheck struct {
-		S3Destinations *s3Internal.S3DestinationService
-		Settings       *settingsInternal.SettingsService
-		Reschedule     func(ctx context.Context, policy *Policy)
-		Root           string
-		Tables         []string
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Settings           *settingsInternal.SettingsService
+		Reschedule         func(ctx context.Context, policy *Policy)
+		Root               string
+		Tables             []string
 	}
 
 	VolumeRepository struct {
@@ -227,13 +228,13 @@ type (
 	}
 
 	VolumeRepositoryDependencies struct {
-		Docker           *dockerInternal.DockerClientService
-		Engine           *Engine
-		Settings         *settingsInternal.SettingsService
-		S3Destinations   *s3Internal.S3DestinationService
-		RecoveryKeys     *RecoveryKeyStore
-		BackupVolumeName string
-		EncryptionKey    string
+		Docker             *dockerInternal.DockerClientService
+		Engine             *Engine
+		Settings           *settingsInternal.SettingsService
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		RecoveryKeys       *RecoveryKeyStore
+		BackupVolumeName   string
+		EncryptionKey      string
 	}
 
 	Containers struct {
@@ -248,12 +249,12 @@ type (
 	}
 
 	DestinationRequest struct {
-		Class           error
-		S3Destinations  *s3Internal.S3DestinationService
-		Domain          string
-		Destination     string
-		S3DestinationID string
-		Default         DestinationOptions
+		Class              error
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Domain             string
+		Destination        string
+		S3DestinationID    string
+		Default            DestinationOptions
 	}
 
 	RunSnapshots struct {
@@ -304,10 +305,12 @@ const (
 	EnvironmentSystemRoot          = "arcane-environment-recovery"
 	rusticRepositoryMissingMessage = "No repository config file found"
 	rusticWrongPasswordMessage     = "No suitable key found"
+	rusticPathMissingMessage       = "not found in tree"
+	rusticNotFolderMessage         = "` is not a directory."
 	DeletionBatchSize              = 500
 	dataDirectory                  = "data"
 
-	RemoteDisabledMessage = "S3 backup storage is missing. Remote backups were disabled; edit the policy to resume."
+	RemoteDisabledMessage = "Remote backup storage is missing. Remote backups were disabled; edit the policy to resume."
 
 	admissionWait = 6 * time.Hour
 
@@ -325,8 +328,8 @@ var (
 	ErrBackupSettled            = errors.New("the checkpointed backup already failed")
 	RecoveryKeyFormat           = regexp.MustCompile(`^[A-Z2-7]{6}(-[A-Z2-7]{6}){7}$`)
 
-	ErrRemoteRepositoryMissing = errors.New("S3 backup storage is missing")
-	ErrRemoteOnlyDisabled      = errors.New("the policy's only destination is missing its S3 repository, so the policy was disabled")
+	ErrRemoteRepositoryMissing = errors.New("remote backup storage is missing")
+	ErrRemoteOnlyDisabled      = errors.New("the policy's only destination is missing its remote repository, so the policy was disabled")
 	ErrRepositoryMissing       = errors.New("the backup repository does not exist")
 	ErrWrongRepositoryPassword = errors.New("the key does not open the backup repository")
 
@@ -487,6 +490,14 @@ func (e *Engine) RestoreSnapshot(ctx context.Context, dockerClient *mobyClient.C
 	command := RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options)
 	mounts := append([]mobyMount.Mount{target}, options.ExtraMounts...)
 	_, err := e.run(ctx, dockerClient, repository, password, command, mounts...)
+	return snapshotPathError(err, options.SourcePath)
+}
+
+func snapshotPathError(err error, filePath string) error {
+	exitErr, exited := errors.AsType[*rustic.ExitError](err)
+	if exited && (strings.Contains(exitErr.Message, rusticPathMissingMessage) || strings.Contains(exitErr.Message, rusticNotFolderMessage)) {
+		return common.Classify(common.ErrNotFound, fmt.Errorf("%s does not exist in this backup", filePath))
+	}
 	return err
 }
 
@@ -528,7 +539,7 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 	group.Go(func() error {
 		var runErr error
 		if output, runErr = e.runContainer(ctx, dockerClient, repository, password, command); runErr != nil {
-			return fmt.Errorf("failed to list Rustic snapshot: %w", runErr)
+			return fmt.Errorf("failed to list Rustic snapshot: %w", snapshotPathError(runErr, cleanedPath))
 		}
 		return nil
 	})
@@ -539,7 +550,7 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 		group.Go(func() error {
 			var runErr error
 			if longOutput, runErr = e.runContainer(ctx, dockerClient, repository, password, longCommand); runErr != nil {
-				return fmt.Errorf("failed to list Rustic snapshot metadata: %w", runErr)
+				return fmt.Errorf("failed to list Rustic snapshot metadata: %w", snapshotPathError(runErr, cleanedPath))
 			}
 			return nil
 		})
@@ -550,6 +561,15 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 	var files []string
 	if unmarshalErr := json.Unmarshal([]byte(output), &files); unmarshalErr != nil {
 		return nil, fmt.Errorf("failed to decode Rustic file list: %w", unmarshalErr)
+	}
+	if name := path.Base(cleanedPath); len(files) == 1 && path.Base(files[0]) == name {
+		_, probeErr := e.runContainer(ctx, dockerClient, repository, password, []string{"ls", "--json", "--", source + name + "/"})
+		if probeErr = snapshotPathError(probeErr, cleanedPath); errors.Is(probeErr, common.ErrNotFound) {
+			return nil, common.Classify(common.ErrNotFound, fmt.Errorf("%s is a file, not a folder, in this backup", cleanedPath))
+		}
+		if probeErr != nil {
+			return nil, fmt.Errorf("failed to list Rustic snapshot: %w", probeErr)
+		}
 	}
 	if !recursive {
 		if files, err = markSnapshotDirectories(files, longOutput); err != nil {
@@ -1180,7 +1200,7 @@ func (e *Engine) TryHoldRepository(ctx context.Context, id string) (context.Cont
 	return e.lockRepository(ctx, id, false)
 }
 
-func ValidatePolicyUpdate(ctx context.Context, domain string, update types.UpdateBackupPolicy, s3Service *s3Internal.S3DestinationService) (types.UpdateBackupPolicy, error) {
+func ValidatePolicyUpdate(ctx context.Context, domain string, update types.UpdateBackupPolicy, s3Service *destinationInternal.RemoteDestinationService) (types.UpdateBackupPolicy, error) {
 	normalized, err := schedule.Normalize(update.Schedule, domain+" backup")
 	if err != nil {
 		return update, common.Classify(common.ErrValidation, &types.FieldError{Field: "schedule", Err: err})
@@ -1192,11 +1212,11 @@ func ValidatePolicyUpdate(ctx context.Context, domain string, update types.Updat
 		return update, fmt.Errorf("select at least one %s backup destination", domain)
 	}
 	if update.S3Enabled && strings.TrimSpace(update.S3DestinationID) == "" {
-		return update, fmt.Errorf("select an S3 destination for %s backups", domain)
+		return update, fmt.Errorf("select a remote destination for %s backups", domain)
 	}
 	if update.S3Enabled {
 		if _, configurationErr := s3Service.Configuration(ctx, update.S3DestinationID); configurationErr != nil {
-			return update, fmt.Errorf("select a valid S3 destination for %s backups", domain)
+			return update, fmt.Errorf("select a valid remote destination for %s backups", domain)
 		}
 	}
 	return types.UpdateBackupPolicy{
@@ -1211,14 +1231,18 @@ func ValidatePolicyUpdate(ctx context.Context, domain string, update types.Updat
 	}, nil
 }
 
-func RemoteSnapshotChecker(ctx context.Context, destinations *s3Internal.S3DestinationService) func(destinationID, root, snapshotID string) *bool {
+func RemoteSnapshotChecker(ctx context.Context, destinations *destinationInternal.RemoteDestinationService) func(destinationID, root, snapshotID string) *bool {
 	checked := make(map[string]*types.BackupRepositoryObservation)
 	deadline := time.Now().Add(10 * time.Second)
 	return func(destinationID, root, snapshotID string) *bool {
 		if root == "" || destinationID == "" || snapshotID == "" {
 			return nil
 		}
-		key := destinationID + ":" + root + ":" + snapshotID
+		repositoryKey := destinationID + ":" + root
+		if listed := checked[repositoryKey]; listed != nil {
+			return new(slices.Contains(listed.Snapshots, snapshotID))
+		}
+		key := repositoryKey + ":" + snapshotID
 		observation, seen := checked[key]
 		if !seen {
 			checked[key] = nil
@@ -1228,12 +1252,15 @@ func RemoteSnapshotChecker(ctx context.Context, destinations *s3Internal.S3Desti
 			if err != nil {
 				return nil
 			}
-			result, err := s3.CheckRepository(checkCtx, configuration, root, snapshotID)
+			result, err := remotestore.CheckRepository(checkCtx, configuration, root, snapshotID)
 			if err != nil {
 				return nil
 			}
 			observation = &result
 			checked[key] = observation
+			if result.Snapshots != nil {
+				checked[repositoryKey] = observation
+			}
 		}
 		if observation == nil {
 			return nil
@@ -1242,14 +1269,22 @@ func RemoteSnapshotChecker(ctx context.Context, destinations *s3Internal.S3Desti
 	}
 }
 
-func CheckRemoteRepository(ctx context.Context, destinations *s3Internal.S3DestinationService, destinationID, root string) (types.BackupRepositoryObservation, error) {
+func CheckRemoteReachable(ctx context.Context, destinations *destinationInternal.RemoteDestinationService, destinationID string) error {
+	configuration, err := destinations.Configuration(ctx, destinationID)
+	if err != nil {
+		return err
+	}
+	return remotestore.CheckReachable(ctx, configuration)
+}
+
+func CheckRemoteRepository(ctx context.Context, destinations *destinationInternal.RemoteDestinationService, destinationID, root string) (types.BackupRepositoryObservation, error) {
 	configuration, err := destinations.Configuration(ctx, destinationID)
 	if err != nil {
 		return types.BackupRepositoryObservation{}, err
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s3.CheckRepository(checkCtx, configuration, root, "")
+	return remotestore.CheckRepository(checkCtx, configuration, root, "")
 }
 
 func DisableMissingRemote(remoteErr error, localEnabled bool, s3Enabled, enabled *bool, save func(field string) (bool, error)) (bool, error) {
@@ -1432,7 +1467,7 @@ func (p *Policies) ObserveRemote(ctx context.Context, policy *Policy, check Remo
 			Tables:        VolumeRepositoryTables,
 		}
 	}
-	err := CheckScheduledRemote(ctx, p.db, check.S3Destinations, remote)
+	err := CheckScheduledRemote(ctx, p.db, check.RemoteDestinations, remote)
 	if !errors.Is(err, ErrRemoteRepositoryMissing) {
 		return false, err
 	}
@@ -1458,7 +1493,7 @@ func (p *Policies) CheckRemote(ctx context.Context, policy *Policy, check Remote
 				Tables:        VolumeRepositoryTables,
 			}
 		}
-		remoteErr = CheckScheduledRemote(ctx, p.db, check.S3Destinations, remote)
+		remoteErr = CheckScheduledRemote(ctx, p.db, check.RemoteDestinations, remote)
 	}
 	disabled, err := DisableMissingRemote(remoteErr, policy.LocalEnabled, &policy.S3Enabled, &policy.Enabled, func(field string) (bool, error) {
 		return p.DisableRemote(ctx, policy, field)
@@ -1493,7 +1528,7 @@ func (p *Policies) Schedule(policyID, fallback string) func(context.Context) str
 	}
 }
 
-func CheckScheduledRemote(ctx context.Context, db *database.DB, destinations *s3Internal.S3DestinationService, req ScheduledRemoteRequest) error {
+func CheckScheduledRemote(ctx context.Context, db *database.DB, destinations *destinationInternal.RemoteDestinationService, req ScheduledRemoteRequest) error {
 	result, err := CheckRemoteRepository(ctx, destinations, req.DestinationID, req.Root)
 	if err != nil || result.Available {
 		return err
@@ -1623,10 +1658,10 @@ func ResolveDestination(ctx context.Context, req DestinationRequest) (Destinatio
 	}
 	s3DestinationID := strings.TrimSpace(req.S3DestinationID)
 	if s3DestinationID == "" {
-		return DestinationOptions{}, "", common.Classify(req.Class, fmt.Errorf("select an S3 destination for the %s backup", req.Domain))
+		return DestinationOptions{}, "", common.Classify(req.Class, fmt.Errorf("select a remote destination for the %s backup", req.Domain))
 	}
-	if _, err := req.S3Destinations.Configuration(ctx, s3DestinationID); err != nil {
-		return DestinationOptions{}, "", fmt.Errorf("load S3 destination: %w", err)
+	if _, err := req.RemoteDestinations.Configuration(ctx, s3DestinationID); err != nil {
+		return DestinationOptions{}, "", fmt.Errorf("load remote destination: %w", err)
 	}
 	return selected, s3DestinationID, nil
 }
@@ -1765,25 +1800,29 @@ func (r *VolumeRepository) Remote(ctx context.Context, destinationID, instanceID
 	if instanceID == "" {
 		return Repository{}, errors.New("arcane instance ID is unavailable")
 	}
-	configuration, err := r.deps.S3Destinations.Configuration(ctx, destinationID)
+	configuration, err := r.deps.RemoteDestinations.Configuration(ctx, destinationID)
 	if err != nil {
-		return Repository{}, fmt.Errorf("the selected S3 backup destination is not configured: %w", err)
+		return Repository{}, fmt.Errorf("the selected remote backup destination is not configured: %w", err)
+	}
+	environment, err := configuration.RusticEnvironment(VolumeRoot, instanceID)
+	if err != nil {
+		return Repository{}, err
 	}
 	return Repository{
 		ID:          "volumes:s3:" + destinationID + ":" + instanceID,
-		Environment: configuration.RusticEnvironment(VolumeRoot, instanceID),
+		Environment: environment,
 	}, nil
 }
 
 func AllRepositories(
 	ctx context.Context,
-	destinations *s3Internal.S3DestinationService,
+	destinations *destinationInternal.RemoteDestinationService,
 	local Repository,
 	remote func(ctx context.Context, destinationID string) (Repository, error),
 ) ([]Repository, error) {
-	list, err := destinations.ListAllS3Destinations(ctx)
+	list, err := destinations.ListAllRemoteDestinations(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list S3 destinations: %w", err)
+		return nil, fmt.Errorf("failed to list remote destinations: %w", err)
 	}
 	repositories := make([]Repository, 1, 1+len(list))
 	repositories[0] = local
@@ -1802,7 +1841,7 @@ func (r *VolumeRepository) Repositories(ctx context.Context, dockerClient *mobyC
 	if err != nil {
 		return nil, err
 	}
-	return AllRepositories(ctx, r.deps.S3Destinations, local, func(ctx context.Context, destinationID string) (Repository, error) {
+	return AllRepositories(ctx, r.deps.RemoteDestinations, local, func(ctx context.Context, destinationID string) (Repository, error) {
 		return r.Remote(ctx, destinationID, "")
 	})
 }
@@ -1899,6 +1938,9 @@ func (r *VolumeRepository) WriteRunSnapshots(ctx context.Context, dockerClient *
 	if err != nil {
 		return err
 	}
+	if reachErr := CheckRemoteReachable(ctx, r.deps.RemoteDestinations, *run.Snapshots.S3DestinationID); reachErr != nil {
+		return reachErr
+	}
 	if !run.Local {
 		return r.writeRunSnapshot(ctx, dockerClient, run, write, remote)
 	}
@@ -1914,7 +1956,7 @@ func (r *VolumeRepository) WriteRunSnapshots(ctx context.Context, dockerClient *
 			}
 			snapshot, replicateErr := r.deps.Engine.Replicate(ctx, dockerClient, local, *run.Snapshots.LocalID, repository, password, run.Label, source.Tags...)
 			if replicateErr != nil {
-				return Snapshot{}, fmt.Errorf("failed to create S3 Rustic snapshot: %w", replicateErr)
+				return Snapshot{}, fmt.Errorf("failed to create remote Rustic snapshot: %w", replicateErr)
 			}
 			return snapshot, nil
 		},
@@ -2035,15 +2077,15 @@ func (r *VolumeRepository) ForgetRunSnapshots(ctx context.Context, dockerClient 
 		repository, err := r.Remote(ctx, key.destinationID, key.instanceID)
 		var observation types.BackupRepositoryObservation
 		if err == nil {
-			observation, err = CheckRemoteRepository(ctx, r.deps.S3Destinations, key.destinationID, path.Join(VolumeRoot, key.instanceID))
+			observation, err = CheckRemoteRepository(ctx, r.deps.RemoteDestinations, key.destinationID, path.Join(VolumeRoot, key.instanceID))
 		}
 		if err == nil && observation.Available {
 			err = r.Forget(ctx, dockerClient, repository, snapshotIDs)
 		} else if err == nil {
-			slog.WarnContext(ctx, "S3 repository is missing; dropping remote snapshot references", "destinationId", key.destinationID, "snapshots", len(snapshotIDs))
+			slog.WarnContext(ctx, "remote repository is missing; dropping remote snapshot references", "destinationId", key.destinationID, "snapshots", len(snapshotIDs))
 		}
 		if err != nil {
-			forgetErr = errors.Join(forgetErr, fmt.Errorf("failed to delete S3 Rustic snapshots: %w", err))
+			forgetErr = errors.Join(forgetErr, fmt.Errorf("failed to delete remote Rustic snapshots: %w", err))
 			continue
 		}
 		for _, run := range group {
@@ -2062,16 +2104,16 @@ func (r *VolumeRepository) Forget(ctx context.Context, dockerClient *mobyClient.
 }
 
 func (r *VolumeRepository) DescribeRemote(ctx context.Context) func(destinationID, instanceID, snapshotID string) (string, *bool) {
-	var destinations map[string]types.S3Destination
+	var destinations map[string]types.RemoteDestination
 	loaded := false
-	available := RemoteSnapshotChecker(ctx, r.deps.S3Destinations)
+	available := RemoteSnapshotChecker(ctx, r.deps.RemoteDestinations)
 	ownInstance := strings.TrimSpace(r.deps.Settings.GetSettingsConfig().InstanceID.Value)
 	return func(destinationID, instanceID, snapshotID string) (string, *bool) {
 		if strings.TrimSpace(destinationID) == "" {
 			return "", nil
 		}
 		if !loaded {
-			destinations, loaded = r.deps.S3Destinations.DestinationsByID(ctx), true
+			destinations, loaded = r.deps.RemoteDestinations.DestinationsByID(ctx), true
 		}
 		root := path.Join(VolumeRoot, cmp.Or(strings.TrimSpace(instanceID), ownInstance))
 		return destinations[destinationID].Name, available(destinationID, root, snapshotID)

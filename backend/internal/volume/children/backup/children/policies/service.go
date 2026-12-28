@@ -13,8 +13,8 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
@@ -26,16 +26,16 @@ import (
 
 type (
 	Dependencies struct {
-		Policies       *backupInternal.Policies
-		S3Destinations *s3Internal.S3DestinationService
-		Settings       *settingsInternal.SettingsService
-		LatestRun      func(ctx context.Context, policyID string) (*types.VolumeBackupEntry, error)
-		CreateBackup   func(ctx context.Context, volumeName, policyID string, admitted func(context.Context) error) (*types.VolumeBackup, error)
-		Reconcile      func(ctx context.Context, previous types.SchedulerRun, volumeName string) (types.SchedulerOutcome, error)
-		Docker         *dockerInternal.DockerClientService
-		Ctx            context.Context
-		Scheduler      types.DynamicScheduler
-		Admission      *runs.Admission
+		Policies           *backupInternal.Policies
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Settings           *settingsInternal.SettingsService
+		LatestRun          func(ctx context.Context, policyID string) (*types.VolumeBackupEntry, error)
+		CreateBackup       func(ctx context.Context, volumeName, policyID string, admitted func(context.Context) error) (*types.VolumeBackup, error)
+		Reconcile          func(ctx context.Context, previous types.SchedulerRun, volumeName string) (types.SchedulerOutcome, error)
+		Docker             *dockerInternal.DockerClientService
+		Ctx                context.Context
+		Scheduler          types.DynamicScheduler
+		Admission          *runs.Admission
 	}
 
 	Service struct {
@@ -87,7 +87,7 @@ func (s *Service) GetBackupPolicies(ctx context.Context, volumeName string) (*ty
 	if err != nil {
 		return nil, err
 	}
-	destinations := s.deps.S3Destinations.DestinationsByID(ctx)
+	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
 	result := &types.VolumeBackupPolicyCollection{
 		Policies:    make([]types.VolumeBackupPolicy, 0, len(policies)),
 		S3Available: len(destinations) > 0,
@@ -129,7 +129,7 @@ func (s *Service) UpdateBackupPolicies(ctx context.Context, volumeName string, u
 		Domain:    "volume",
 		UpdateID:  func(update types.UpdateBackupPolicy) string { return update.ID },
 		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateBackupPolicy) error {
-			normalized, validatePolicyUpdateErr := backupInternal.ValidatePolicyUpdate(ctx, "volume", update, s.deps.S3Destinations)
+			normalized, validatePolicyUpdateErr := backupInternal.ValidatePolicyUpdate(ctx, "volume", update, s.deps.RemoteDestinations)
 			if validatePolicyUpdateErr != nil {
 				return validatePolicyUpdateErr
 			}
@@ -203,9 +203,9 @@ func (s *Service) runScheduledBackup(ctx context.Context, t flow.Task) (any, err
 		}
 		var checkErr error
 		remoteDisabled, checkErr = s.deps.Policies.CheckRemote(ctx, current, backupInternal.RemoteCheck{
-			S3Destinations: s.deps.S3Destinations,
-			Settings:       s.deps.Settings,
-			Reschedule:     s.reschedule,
+			RemoteDestinations: s.deps.RemoteDestinations,
+			Settings:           s.deps.Settings,
+			Reschedule:         s.reschedule,
 		})
 		return checkErr
 	})

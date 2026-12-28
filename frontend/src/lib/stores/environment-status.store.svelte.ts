@@ -2,7 +2,7 @@ import { STREAM_CHANNEL_ENVIRONMENTS } from '#lib/services/stream-service.js';
 import { clientStream } from '#lib/stores/client-stream.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
-import type { EnvironmentStreamEvent } from '#lib/types/environment.js';
+import type { EnvironmentStreamEvent } from '#lib/types/api.js';
 import { createAbortLifecycle } from '#lib/utils/abort-lifecycle.js';
 
 /**
@@ -28,7 +28,7 @@ function createEnvironmentStatusStore() {
 				return;
 			}
 			lifecycle.start((signal) => {
-				void environmentStore.ready.then(() => {
+				queueMicrotask(() => {
 					if (signal.aborted) {
 						return;
 					}

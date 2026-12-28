@@ -171,6 +171,7 @@ const (
 	upgradeJobErrorMaxLen                        = 500
 	upgradeJobMaxParallelAgents                  = 16
 	upgradeJobWorkflowName                       = "update-all"
+	upgraderUnchangedMessage                     = "Image unchanged after pull; already up to date, skipping recreate"
 	upgradeJobManagerWatchTimeout                = 15 * time.Minute
 	upgradeJobManagerNoRestartGrace              = 15 * time.Second
 
@@ -616,7 +617,14 @@ func (s *Service) followUpgrader(ctx context.Context, upgraderID string) {
 	case <-ctx.Done():
 	case <-time.After(upgradeJobManagerNoRestartGrace):
 	}
-	s.progress.finish(kit.Ternary(exit == upgraderExitFailed, fmt.Sprintf("Upgrader exited with code %d", exitCode), "Upgrader exited without restarting Arcane"))
+	switch exit {
+	case upgraderExitSucceeded:
+		s.progress.finish("")
+	case upgraderExitFailed:
+		s.progress.finish(fmt.Sprintf("Upgrader exited with code %d", exitCode))
+	default:
+		s.progress.finish("Upgrader exited without restarting Arcane")
+	}
 }
 
 // A tag change also returns the Compose edit to save before the upgrader starts.
@@ -745,7 +753,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 			})
 		}
 		if len(environmentIDs) == 0 {
-			return nil, common.Classify(common.ErrValidation, errors.New("no environments to upgrade"))
+			return nil, common.Classify(common.ErrValidation, errors.New("no agents to upgrade"))
 		}
 	}
 	info := s.versionService.GetAppVersionInfo(ctx, false)
@@ -917,10 +925,10 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			Status:          status,
 			FromVersion:     result.FromVersion,
 			FromDigest:      result.FromDigest,
-			ToVersion:       result.ToVersion,
+			ToVersion:       kit.Ternary(status == UpgradeResultStatusUpToDate, result.FromVersion, result.ToVersion),
 			Stage:           result.Stage,
 			StageStartedAt:  result.StageStartedAt,
-			Percent:         kit.Ternary(status == UpgradeResultStatusUpdated, 100, result.Percent),
+			Percent:         kit.Ternary(slices.Contains([]UpgradeResultStatus{UpgradeResultStatusUpdated, UpgradeResultStatusUpToDate}, status), 100, result.Percent),
 			Logs:            result.Logs,
 			Error:           message[:min(len(message), upgradeJobErrorMaxLen)],
 		}
@@ -1046,7 +1054,11 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 				settle(UpgradeResultStatusUpdated, result.Error)
 				return nil, nil
 			case done:
-				settle(UpgradeResultStatusFailed, cmp.Or(doneMessage, "Agent finished the upgrade without changing version"))
+				unchanged := slices.ContainsFunc(result.Logs, func(line string) bool { return strings.Contains(line, upgraderUnchangedMessage) })
+				settle(
+					kit.Ternary(unchanged, UpgradeResultStatusUpToDate, UpgradeResultStatusFailed),
+					kit.Ternary(unchanged, "", cmp.Or(doneMessage, "Agent finished the upgrade without changing version")),
+				)
 				return nil, nil
 			}
 		}
@@ -1694,7 +1706,7 @@ func (s *Service) finalizeUpgradeJob(ctx context.Context, job *UpgradeJob, manag
 		Type:        eventInternal.EventTypeSystemUpgrade,
 		Severity:    eventInternal.EventSeverityWarning,
 		Title:       "Upgrade job completed with errors",
-		Description: fmt.Sprintf("%d of %d environments failed to update", failed, len(job.Results)),
+		Description: fmt.Sprintf("%d of %d agents failed to update", failed, len(job.Results)),
 		UserID:      new(job.UserID),
 		Username:    new(job.Username),
 		Metadata:    metadata,

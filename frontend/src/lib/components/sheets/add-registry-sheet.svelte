@@ -1,13 +1,14 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { createMutation } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -25,12 +26,16 @@
 		onSubmit: (input: { url: string; enabled: boolean }) => Promise<void>;
 	} = $props();
 
+	const urlFormat = untrack(() => plugins)
+		? z.url({ protocol: /^https$/, error: m.https_url_invalid() })
+		: z.url({ protocol: /^https?$/, error: m.http_url_invalid() });
+
 	const formSchema = z.object({
-		url: z.url().min(1, m.registry_url_is_required()),
-		enabled: z.boolean().default(true)
+		url: z.string().trim().min(1, m.registry_url_is_required()).pipe(urlFormat),
+		enabled: z.boolean()
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
+	const form = createForm(formSchema, {
 		url: '',
 		enabled: true
 	});
@@ -45,7 +50,7 @@
 	function handleSubmit() {
 		if (save.isPending) return;
 		const data = form.validate();
-		if (data) save.mutate({ url: data.url.trim(), enabled: data.enabled });
+		if (data) save.mutate(data);
 	}
 </script>
 

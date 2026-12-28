@@ -1,5 +1,7 @@
 import type { ResolvedPathname } from '$app/types';
 import { createContext } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
+import { on } from 'svelte/events';
 
 import {
 	DEFAULT_LANDING_PAGE,
@@ -227,4 +229,15 @@ export function toGitRouteUrl(
 	} catch {
 		return null;
 	}
+}
+
+// The shortcut clicks the button, so disabled and loading block it and hidden buttons (inactive tabs) ignore it.
+export function clickOnShortcut(keys: ShortcutKey[]): Attachment<HTMLElement> {
+	return (node) =>
+		on(window, 'keydown', (event) => {
+			if (event.defaultPrevented || userStore.current?.preferences?.keyboardShortcutsEnabled === false) return;
+			if (!matchesShortcutEvent(keys, event) || !node.checkVisibility()) return;
+			event.preventDefault();
+			node.click();
+		});
 }

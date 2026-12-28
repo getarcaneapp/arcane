@@ -1,5 +1,5 @@
+import type { UploadSession } from '#lib/types/api.js';
 import type { UploadProgressCallback } from '#lib/types/ui/upload.js';
-import type { UploadKind, UploadSession } from '#lib/types/upload.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 import BaseAPIService from './api-service';
@@ -8,13 +8,19 @@ const chunkRetryAttempts = 3;
 const chunkRetryDelayMs = 1000;
 
 class UploadService extends BaseAPIService {
-	async createSession(envId: string, kind: UploadKind, file: File): Promise<UploadSession> {
+	async createSession(envId: string, kind: UploadSession['kind'], file: File): Promise<UploadSession> {
 		return this.handleResponse(
 			this.api.post(`/agents/${envId}/uploads/${kind}`, { filename: file.name, size: file.size })
 		);
 	}
 
-	async sendChunk(envId: string, kind: UploadKind, uploadId: string, index: number, chunk: Blob): Promise<Set<number>> {
+	async sendChunk(
+		envId: string,
+		kind: UploadSession['kind'],
+		uploadId: string,
+		index: number,
+		chunk: Blob
+	): Promise<Set<number>> {
 		const session = await this.handleResponse<UploadSession>(
 			this.api.put(`/agents/${envId}/uploads/${kind}/${uploadId}/chunks/${index}`, chunk, {
 				headers: { 'Content-Type': 'application/octet-stream' }
@@ -23,21 +29,26 @@ class UploadService extends BaseAPIService {
 		return new Set(session.receivedChunks);
 	}
 
-	async receivedChunks(envId: string, kind: UploadKind, uploadId: string): Promise<Set<number>> {
+	async receivedChunks(envId: string, kind: UploadSession['kind'], uploadId: string): Promise<Set<number>> {
 		const session = await this.handleResponse<UploadSession>(
 			this.api.get(`/agents/${envId}/uploads/${kind}/${uploadId}`)
 		);
 		return new Set(session.receivedChunks);
 	}
 
-	async deleteSession(envId: string, kind: UploadKind, uploadId: string): Promise<void> {
+	async deleteSession(envId: string, kind: UploadSession['kind'], uploadId: string): Promise<void> {
 		await this.api.delete(`/agents/${envId}/uploads/${kind}/${uploadId}`);
 	}
 
 	// Uploads a file as sequential chunks with per-chunk retry, so it passes
 	// reverse proxies that reject large request bodies. Returns the uploadId of
 	// the complete session for the caller to pass to the consuming endpoint.
-	async uploadFile(envId: string, kind: UploadKind, file: File, onProgress?: UploadProgressCallback): Promise<string> {
+	async uploadFile(
+		envId: string,
+		kind: UploadSession['kind'],
+		file: File,
+		onProgress?: UploadProgressCallback
+	): Promise<string> {
 		const session = await this.createSession(envId, kind, file);
 		let received = new Set(session.receivedChunks);
 

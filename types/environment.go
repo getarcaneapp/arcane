@@ -51,12 +51,11 @@ type (
 	Environment struct {
 		LastSeen *time.Time `json:"lastSeen,omitempty" readOnly:"true"`
 
-		AgentTransport *string `json:"agentTransport,omitempty" readOnly:"true"`
+		AgentTransport *string `json:"agentTransport,omitempty" readOnly:"true" enum:"grpc,websocket"`
 
-		LastAgentTransport *string `json:"lastAgentTransport,omitempty" readOnly:"true"`
+		LastAgentTransport *string `json:"lastAgentTransport,omitempty" readOnly:"true" enum:"grpc,websocket"`
 
-		// Values include "token" and "mtls".
-		AgentSecurityMode *string `json:"agentSecurityMode,omitempty" readOnly:"true"`
+		AgentSecurityMode *string `json:"agentSecurityMode,omitempty" readOnly:"true" enum:"token,mtls"`
 		AgentSessionID    *string `json:"agentSessionId,omitempty" readOnly:"true"`
 		AgentInstance     *string `json:"agentInstance,omitempty" readOnly:"true"`
 
@@ -74,9 +73,9 @@ type (
 
 		AgentTunnelStats  *AgentTunnelStats `json:"agentTunnelStats,omitempty" readOnly:"true"`
 		ID                string            `json:"id" readOnly:"true"`
-		Name              string            `json:"name,omitempty" unorm:"nfc" trim:"true"`
+		Name              string            `json:"name" required:"false" unorm:"nfc" trim:"true"`
 		ApiUrl            string            `json:"apiUrl" readOnly:"true"`
-		Status            string            `json:"status" readOnly:"true"`
+		Status            string            `json:"status" readOnly:"true" enum:",online,offline,error,pending"`
 		AgentCapabilities []string          `json:"agentCapabilities,omitempty" readOnly:"true"`
 		Enabled           bool              `json:"enabled" required:"false"`
 	}

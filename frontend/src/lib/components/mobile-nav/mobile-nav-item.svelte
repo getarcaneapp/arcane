@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import type { NavigationItem } from '#lib/config/navigation-config.js';
-	import { cn } from '#lib/utils.js';
 
 	let {
 		item,
@@ -27,7 +28,7 @@
 		'focus-visible:scale-102 focus-visible:ring-1 focus-visible:ring-muted-foreground/50 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent',
 		'active:scale-98',
 		showLabels
-			? 'h-11 flex-col gap-0.5 overflow-hidden rounded-2xl px-1 py-1 sm:h-12 sm:min-w-15 sm:px-3 sm:py-1.5'
+			? 'h-11 flex-col gap-0.5 overflow-hidden rounded-2xl py-1 sm:h-12 sm:min-w-15 sm:px-3 sm:py-1.5'
 			: 'size-11 gap-2 rounded-2xl',
 		active && 'bg-muted shadow-sm hover:bg-muted/70',
 		className
@@ -36,7 +37,7 @@
 >
 	<IconComponent size={showLabels ? 20 : 24} aria-hidden="true" />
 	{#if showLabels}
-		<span class="w-full text-center text-xs leading-none font-normal text-muted-foreground">{item.title}</span>
+		<span class="w-full truncate text-center text-xs leading-4 font-normal text-muted-foreground">{item.title}</span>
 	{:else}
 		<span class="sr-only">{item.title}</span>
 	{/if}

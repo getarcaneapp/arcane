@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import * as Select from '@getarcaneapp/ui/select';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { PersistedState } from 'runed';
 	import { onMount, tick } from 'svelte';
@@ -9,7 +17,6 @@
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import InUseStatus from '#lib/components/arcane-table/cells/in-use-status.svelte';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog//index.js';
@@ -17,13 +24,6 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { DetailMetaStrip, DetailSection, KeyValueSection } from '#lib/components/resource-detail/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
@@ -46,8 +46,8 @@
 	import { volumeBackupHasPathQuery, volumeBackupListQuery, volumeWorkspaceFolderQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { volumeWorkspaceService } from '#lib/services/volume-workspace-service.js';
+	import type { Volume, VolumeBackupEntry, VolumeWorkspaceFileChange } from '#lib/types/api.js';
 	import type { VolumeWorkspaceFileContent } from '#lib/types/ui/volume.js';
-	import type { VolumeBackupEntry, VolumeWorkspaceFileChange, Volume } from '#lib/types/volume.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -1162,12 +1162,9 @@
 	<TabbedPageLayout backUrl="/volumes" backLabel={m.common_back()} {tabItems} {selectedTab} {onTabChange}>
 		{#snippet headerInfo()}
 			<div class="flex flex-col gap-1">
-				<div class="flex min-h-9 min-w-0 items-center">
+				<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={currentEnvId} variant="prefix" readonly />
-					<h1
-						class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
-						title={volume.name}
-					>
+					<h1 class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={volume.name}>
 						{volume.name}
 					</h1>
 				</div>

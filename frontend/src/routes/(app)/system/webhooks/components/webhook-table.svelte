@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -10,16 +13,12 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { EditIcon, EyeOffIcon, EyeOnIcon, TrashIcon, GlobeIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { webhookService } from '#lib/services/webhook-service.js';
-	import type { Paginated } from '#lib/types/base.js';
+	import type { PaginatedWebhook, Webhook } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { Webhook } from '#lib/types/webhook.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
@@ -33,7 +32,7 @@
 		onRetry,
 		onEdit
 	}: {
-		webhooks: EnvironmentPage<Paginated<Webhook>>;
+		webhooks: EnvironmentPage<PaginatedWebhook>;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 		onEdit: (item: WebhookRow) => void;

@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { ClassValue } from 'svelte/elements';
 
 	import { type IconType } from '#lib/icons/index.js';
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		title: string;
@@ -75,7 +75,7 @@
 				<p class="text-sm font-medium tracking-wide text-muted-foreground">
 					{title}
 				</p>
-				<h3 class="text-2xl font-semibold tracking-tight tabular-nums">
+				<h3 class="text-2xl font-semibold tabular-nums">
 					{value}
 				</h3>
 				{#if subtitle}

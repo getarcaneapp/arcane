@@ -197,7 +197,7 @@ just deps install all
 
 Both services include development-time linting and formatting:
 
-- **Frontend / TypeScript**: `just lint frontend` runs Svelte type checks, Vite+ lint (`vite.config.ts` and `frontend/vite.config.ts`), Oxvelte's recommended rules, and ESLint only for shadcn checks in Svelte components. Run `vp -C frontend run lint:fix` to apply available fixes. Workspace checks and formatting use [Vite+](https://viteplus.dev) (`vite.config.ts`).
+- **Frontend / TypeScript**: `just lint frontend` runs Svelte type checks, Vite+ lint (`vite.config.ts`, `frontend/vite.config.ts` and `packages/ui/vite.config.ts`), Oxvelte's recommended rules, and ESLint only for shadcn checks in Svelte components. Run `vp -C frontend run lint:fix` to apply available fixes. Workspace checks and formatting use [Vite+](https://viteplus.dev) (`vite.config.ts`).
 - **Backend**: Go fmt + Go vet (built into Air hot reload)
 
 ### Pre-commit Hooks

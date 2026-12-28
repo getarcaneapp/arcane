@@ -1,11 +1,11 @@
 <script lang="ts">
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
@@ -19,13 +19,16 @@
 	let { open = $bindable(false), onPullFinished = () => {} }: ImagePullFormProps = $props();
 
 	const formSchema = z.object({
-		imageRef: z.string().min(1, m.images_image_required()),
-		tag: z.string().optional().default('latest')
+		imageRef: z.string().trim().min(1, m.images_image_required()),
+		tag: z
+			.string()
+			.trim()
+			.transform((tag) => tag || 'latest')
 	});
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, {
+		return createForm(formSchema, {
 			imageRef: '',
 			tag: 'latest'
 		});
@@ -41,8 +44,8 @@
 		const data = form.validate();
 		if (!data) return;
 
-		let imageName = data.imageRef.trim();
-		let imageTag = data.tag?.trim() || 'latest';
+		let imageName = data.imageRef;
+		let imageTag = data.tag;
 
 		if (imageName.includes(':')) {
 			const lastColonIndex = imageName.lastIndexOf(':');

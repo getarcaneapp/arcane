@@ -8,7 +8,7 @@ import { environmentName } from '#lib/utils/environments.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const { queryClient } = await parent();
 	const environments = environmentStore.filter.length ? environmentStore.shown : environmentStore.enabled;
 	const inventory = await queryClient
 		.query(pluginListQuery(environments.filter(({ id }) => hasPermission('plugins:list', id))))

@@ -9,13 +9,15 @@ import (
 
 	shoutrrrFormat "github.com/nicholas-fedor/shoutrrr/pkg/format"
 	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
+
+	"getarcane.dev/arcane/v3/internal/common"
 )
 
 const matrixFormattedSizeLimit = 45_000
 
 func BuildMatrixURL(config MatrixConfig) (string, error) {
 	if config.Host == "" {
-		return "", errors.New("matrix host is required")
+		return "", common.Classify(common.ErrValidation, errors.New("matrix host is required"))
 	}
 
 	var user *url.Userinfo

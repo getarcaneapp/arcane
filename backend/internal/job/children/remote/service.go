@@ -42,7 +42,7 @@ func (s *Service) Deliver(ctx context.Context, run types.SchedulerRun) (types.Sc
 		return types.SchedulerOutcome{Status: types.RunStatusFailed}, err
 	}
 	if !env.Enabled {
-		return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: "Environment is disabled"}, nil
+		return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: "Agent is disabled"}, nil
 	}
 	basePath := "/api/agents/0/jobs/" + url.PathEscape(run.JobID)
 	runPath := basePath + "/runs/" + url.PathEscape(run.ID)
@@ -489,7 +489,7 @@ func (s *Service) MutateAgentRun(ctx context.Context, environmentID, jobID, runI
 		return types.SchedulerRun{}, err
 	}
 	if !targetEnvironment.Enabled {
-		return types.SchedulerRun{}, errors.New("environment is disabled")
+		return types.SchedulerRun{}, errors.New("agent is disabled")
 	}
 	path := "/api/agents/0/jobs/" + url.PathEscape(jobID) + "/runs/" + url.PathEscape(runID) + "?action=" + action
 	var run types.SchedulerRun
@@ -551,5 +551,5 @@ func remoteFailure(err error) (types.SchedulerOutcome, error) {
 	if rejected {
 		return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: "Remote agent rejected the request; check configuration and permissions"}, err
 	}
-	return types.SchedulerOutcome{Status: types.RunStatusWaiting, Message: "Waiting for environment"}, err
+	return types.SchedulerOutcome{Status: types.RunStatusWaiting, Message: "Waiting for agent"}, err
 }

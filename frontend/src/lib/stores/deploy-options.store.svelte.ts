@@ -1,13 +1,11 @@
-import type { DeployOptionsPreferences, DeployPullPolicy } from '#lib/types/user.js';
+import type { DeployOptionsPreferences } from '#lib/types/api.js';
 import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 import settingsStore from './config-store.svelte.js';
 import userStore from './user-store.svelte.js';
 
-export type { DeployPullPolicy };
-
 export type DeployOptionsState = {
-	pullPolicy: DeployPullPolicy;
+	pullPolicy: NonNullable<DeployOptionsPreferences['pullPolicy']>;
 	forceRecreate: boolean;
 	removeOrphans: boolean;
 	recreateVolumes: boolean;
@@ -20,7 +18,7 @@ const defaultDeployOptions: DeployOptionsState = {
 	recreateVolumes: false
 };
 
-function isDeployPullPolicy(value: unknown): value is DeployPullPolicy {
+function isDeployPullPolicy(value: unknown): value is DeployOptionsState['pullPolicy'] {
 	return value === 'missing' || value === 'always' || value === 'never';
 }
 
@@ -30,14 +28,14 @@ function isDeployPullPolicy(value: unknown): value is DeployPullPolicy {
 let recreateVolumes = $state(false);
 
 const persisted = $derived<DeployOptionsPreferences>(userStore.current?.preferences?.deployOptions ?? {});
-const storedPullPolicy = $derived<DeployPullPolicy>(
+const storedPullPolicy = $derived<DeployOptionsState['pullPolicy']>(
 	isDeployPullPolicy(persisted.pullPolicy) ? persisted.pullPolicy : defaultDeployOptions.pullPolicy
 );
 const forceRecreate = $derived(persisted.forceRecreate === true);
 const removeOrphans = $derived(persisted.removeOrphans === true);
 const userOverrodePullPolicy = $derived(persisted.userOverrodePullPolicy === true);
 
-const pullPolicy = $derived.by((): DeployPullPolicy => {
+const pullPolicy = $derived.by((): DeployOptionsState['pullPolicy'] => {
 	const settingsDefault = settingsStore.current?.defaultDeployPullPolicy;
 	if (userOverrodePullPolicy || !isDeployPullPolicy(settingsDefault)) {
 		return storedPullPolicy;
@@ -66,7 +64,7 @@ export const deployOptionsStore = {
 			recreateVolumes
 		};
 	},
-	get pullPolicy(): DeployPullPolicy {
+	get pullPolicy(): DeployOptionsState['pullPolicy'] {
 		return pullPolicy;
 	},
 	get forceRecreate(): boolean {
@@ -78,7 +76,7 @@ export const deployOptionsStore = {
 	get recreateVolumes(): boolean {
 		return recreateVolumes;
 	},
-	setPullPolicy(value: DeployPullPolicy) {
+	setPullPolicy(value: DeployOptionsState['pullPolicy']) {
 		if (!isDeployPullPolicy(value)) {
 			return;
 		}

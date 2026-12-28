@@ -1,19 +1,15 @@
 package containers
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"fmt"
+	"cmp"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -28,6 +24,7 @@ func newKillCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "kill <container-id|name>",
 		Short:        "Kill a container (send a signal to its main process)",
+		Long:         "Send a signal to a container's main process. The default, SIGKILL, stops the container at once, so it loses whatever it has not written to disk. Use stop for a clean shutdown.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -49,7 +46,7 @@ func newKillCmd() *cobra.Command {
 				Path:           path,
 				FailureMessage: "failed to kill container",
 				Render: func(types.MessageResponse) error {
-					output.Success("Container %s killed successfully", containerDisplayName(resolved))
+					output.Success("Sent %s to container %s", cmp.Or(strings.TrimSpace(opts.signal), "SIGKILL"), containerDisplayName(resolved))
 					return nil
 				},
 			})
@@ -79,7 +76,7 @@ func newPauseCmd() *cobra.Command {
 				Path:           clitypes.ContainerAction(c.EnvID(), resolved.ID, "pause"),
 				FailureMessage: "failed to pause container",
 				Render: func(types.MessageResponse) error {
-					output.Success("Container %s paused successfully", containerDisplayName(resolved))
+					output.Success("Container %s paused", containerDisplayName(resolved))
 					return nil
 				},
 			})
@@ -107,7 +104,7 @@ func newUnpauseCmd() *cobra.Command {
 				Path:           clitypes.ContainerAction(c.EnvID(), resolved.ID, "unpause"),
 				FailureMessage: "failed to unpause container",
 				Render: func(types.MessageResponse) error {
-					output.Success("Container %s unpaused successfully", containerDisplayName(resolved))
+					output.Success("Container %s unpaused", containerDisplayName(resolved))
 					return nil
 				},
 			})
@@ -157,7 +154,7 @@ func newCommitCmd() *cobra.Command {
 				Body:           body,
 				FailureMessage: "failed to commit container",
 				Render: func(data types.ContainerCommitResult) error {
-					output.Success("Container %s committed successfully", containerDisplayName(resolved))
+					output.Success("Container %s committed", containerDisplayName(resolved))
 					output.KeyValue("Image ID", data.ID)
 					return nil
 				},
@@ -170,68 +167,6 @@ func newCommitCmd() *cobra.Command {
 	command.Flags().StringVar(&opts.author, "author", "", "Commit author")
 	command.Flags().StringArrayVar(&opts.changes, "change", nil, "Dockerfile instruction to apply during commit (repeatable)")
 	command.Flags().BoolVar(&opts.noPause, "no-pause", false, "Do not pause the container during commit")
-	return command
-}
-
-func newEditCmd() *cobra.Command {
-	var opts struct {
-		file string
-	}
-	command := &cobra.Command{
-		Use:          "edit <container-id|name>",
-		Short:        "Edit a container's configuration",
-		Long:         "Without --file, prints the container's editable configuration as JSON (pipe it to a file, edit it, then re-apply). With --file, applies the edit payload and recreates the container.",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := cmdutil.ClientFromCommand(cmd)
-			if err != nil {
-				return err
-			}
-
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
-			if err != nil {
-				return err
-			}
-
-			if opts.file == "" {
-				return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
-					Method:         http.MethodGet,
-					Path:           clitypes.ContainerConfig(c.EnvID(), resolved.ID),
-					FailureMessage: "failed to get container edit config",
-					Render:         func(data jsontext.Value) error { return cmdutil.PrintRawJSON(data) },
-				})
-			}
-
-			filePath, err := filepath.Abs(opts.file)
-			if err != nil {
-				return fmt.Errorf("failed to read file %s: %w", opts.file, err)
-			}
-			data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
-			if err != nil {
-				return fmt.Errorf("failed to read file %s: %w", opts.file, err)
-			}
-			var body types.ContainerEdit
-			if unmarshalErr := json.Unmarshal(data, &body); unmarshalErr != nil {
-				return fmt.Errorf("failed to parse edit payload: %w", unmarshalErr)
-			}
-
-			c.SetTimeout(30 * time.Minute)
-
-			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ContainerDetails]{
-				Method:         http.MethodPut,
-				Path:           clitypes.ContainerConfig(c.EnvID(), resolved.ID),
-				Body:           body,
-				FailureMessage: "failed to edit container",
-				Render: func(data types.ContainerDetails) error {
-					output.Success("Container %s edited successfully", containerDisplayName(resolved))
-					output.KeyValue("New ID", data.ID)
-					return nil
-				},
-			})
-		},
-	}
-	command.Flags().StringVarP(&opts.file, "file", "f", "", "JSON edit payload to apply (omit to print the current editable configuration)")
 	return command
 }
 

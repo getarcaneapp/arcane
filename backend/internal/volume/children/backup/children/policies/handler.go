@@ -115,12 +115,12 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 				return policy.S3Enabled
 			})
 			h.environmentService.RemoteTransport.ForgetSyncState(input.EnvironmentID)
-			if syncErr := h.environmentService.SyncS3DestinationsToEnvironment(activityCtx, input.EnvironmentID); syncErr != nil {
+			if syncErr := h.environmentService.SyncRemoteDestinationsToEnvironment(activityCtx, input.EnvironmentID); syncErr != nil {
 				if hasS3 {
 					errorStatus = http.StatusBadGateway
-					return fmt.Errorf("failed to synchronize S3 destinations to environment: %w", syncErr)
+					return fmt.Errorf("failed to synchronize remote destinations to environment: %w", syncErr)
 				}
-				slog.WarnContext(activityCtx, "S3 destination sync failed before local-only volume backup policy write", "environmentId", input.EnvironmentID, "error", syncErr)
+				slog.WarnContext(activityCtx, "remote destination sync failed before local-only volume backup policy write", "environmentId", input.EnvironmentID, "error", syncErr)
 			}
 			remotePath := fmt.Sprintf("/api/agents/0/volumes/%s/backups/policy", url.PathEscape(input.VolumeName))
 			remoteResponse, proxyErr = handlerutil.RemoteJSONProxy(

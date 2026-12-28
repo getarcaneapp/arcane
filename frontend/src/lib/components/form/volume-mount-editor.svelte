@@ -12,12 +12,13 @@
 </script>
 
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Label } from '@getarcaneapp/ui/label';
+
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { AddIcon, CloseIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -108,7 +109,7 @@
 			</div>
 		</div>
 	{/each}
-	<div class="flex gap-2">
+	<div class="flex flex-wrap gap-2">
 		<ArcaneButton
 			action="base"
 			tone="outline"

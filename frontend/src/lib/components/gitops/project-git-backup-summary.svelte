@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import MetricRing from '#lib/components/metric-ring.svelte';
 	import StatCard from '#lib/components/stat-card.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import {
 		ClockIcon,
 		FileTextIcon,
@@ -28,8 +29,7 @@
 	import { gitOpsBackupHistoryQuery, gitOpsProjectBackupQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsBackupState } from '#lib/types/gitops.js';
-	import { cn } from '#lib/utils.js';
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -97,7 +97,7 @@
 	const canEdit = $derived(canBackup && hasPermission('gitops:update', environmentId));
 	const canDisconnect = $derived(canBackup && hasPermission('gitops:delete', environmentId));
 	const canResolve = $derived(canBackup && (!isBidirectional || hasPermission('gitops:sync', environmentId)));
-	const backupState = $derived<GitOpsBackupState>(sync?.backupState ?? 'never');
+	const backupState = $derived<NonNullable<GitOpsSync['backupState']>>(sync?.backupState ?? 'never');
 	const needsAttention = $derived(backupState === 'needs_attention');
 	const showError = $derived(!!sync?.lastSyncError && (backupState === 'failed' || needsAttention));
 	const createHref = $derived(
@@ -282,7 +282,7 @@
 					<p class="text-sm font-medium tracking-wide text-muted-foreground">
 						{isBidirectional ? m.files_in_last_sync() : m.files_in_last_backup()}
 					</p>
-					<h3 class="text-2xl font-semibold tracking-tight tabular-nums">{snapshotFiles}</h3>
+					<h3 class="text-2xl font-semibold tabular-nums">{snapshotFiles}</h3>
 					{#if fileLimit > 0}
 						<p class="text-xs text-muted-foreground">{m.file_limit({ limit: fileLimit })}</p>
 					{/if}

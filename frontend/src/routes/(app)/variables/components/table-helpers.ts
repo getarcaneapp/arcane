@@ -1,11 +1,9 @@
 import { mode } from 'mode-watcher';
 
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { Paginated } from '#lib/types/base.js';
-import type { Environment } from '#lib/types/environment.js';
-import type { ProviderDefinition } from '#lib/types/provider.js';
-import { GLOBAL_SCOPE } from '#lib/types/role.js';
-import type { SortRequest } from '#lib/types/ui/pagination.js';
+import type { Environment, ProviderDefinition } from '#lib/types/api.js';
+import type { Paginated, SortRequest } from '#lib/types/ui/pagination.js';
+import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import { hasAnyPermission } from '#lib/utils/auth.js';
 import { instantEpochMilliseconds } from '#lib/utils/formatting.js';
 import { resolveIconPreviewUrl } from '#lib/utils/well-known-labels.js';
@@ -56,7 +54,8 @@ export function singlePageTableData<T>(items: T[]): Paginated<T> {
 			totalPages: 1,
 			totalItems: items.length,
 			currentPage: 1,
-			itemsPerPage: Math.max(items.length, 1)
+			itemsPerPage: Math.max(items.length, 1),
+			hasNextPage: false
 		}
 	};
 }

@@ -1,13 +1,13 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Popover from '@getarcaneapp/ui/popover';
 	import { toast } from 'svelte-sonner';
 
 	import AccentColorPicker from '#lib/components/accent-color/accent-color-picker.svelte';
 	import CustomColorDialog from '#lib/components/accent-color/custom-color.svelte';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
@@ -17,7 +17,7 @@
 	} from '#lib/stores/environment-colors.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { EnvironmentLabelStyle } from '#lib/types/user.js';
+	import type { UserPreferences } from '#lib/types/api.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 	const environments = $derived(environmentStore.available.filter((env) => env.enabled));
@@ -54,7 +54,11 @@
 					triggerSize="sm"
 					value={labelStyle}
 					options={labelStyleOptions}
-					onValueChange={(value) => void saveUserPreferences({ environmentLabelStyle: value as EnvironmentLabelStyle })}
+					onValueChange={(value) =>
+						void saveUserPreferences({
+							environmentLabelStyle: value as NonNullable<UserPreferences['environmentLabelStyle']>
+						})
+					}
 					aria-describedby={describedBy}
 				/>
 			</div>

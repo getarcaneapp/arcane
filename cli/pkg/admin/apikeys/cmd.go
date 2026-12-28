@@ -1,6 +1,7 @@
 package apikeys
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,15 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+var keyResource = cmdutil.NamedResource[types.ApiKey]{
+	Singular: "API key",
+	Plural:   "API keys",
+	ListPath: clitypes.ApiKeys(),
+	GetPath:  clitypes.ApiKey,
+	ListCmd:  "arcane-cli admin api-keys list",
+	Identify: func(key types.ApiKey) (string, string) { return key.ID, key.Name },
+}
+
 func Command() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "api-keys",
@@ -37,9 +47,11 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
-		limit int
-		start int
-		all   bool
+		search        cmdutil.SearchFlags
+		limit         int
+		start         int
+		all           bool
+		expiresWithin int
 	}
 	command := &cobra.Command{
 		Use:          "list",
@@ -53,28 +65,34 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 
+			query := opts.search.Query()
+			if opts.expiresWithin > 0 {
+				query.Set("expiresWithinDays", strconv.Itoa(opts.expiresWithin))
+			}
+
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.ApiKey]{
 				Resource: "API keys",
 				Endpoint: clitypes.ApiKeys(),
+				Query:    query,
 				Params:   cmdutil.ListParams{Resource: "apikeys", Limit: opts.limit, FallbackDefault: 20, Start: opts.start, All: opts.all},
-				Headers:  []string{"ID", "NAME", "DESCRIPTION", "PERMISSIONS", "CREATED", "LAST USED"},
+				Headers:  []string{"ID", "NAME", "DESCRIPTION", "TYPE", "PERMISSIONS", "EXPIRES", "LAST USED"},
 				Row: func(key types.ApiKey) []string {
-					lastUsed := "Never"
-					if key.LastUsedAt != nil {
-						lastUsed = key.LastUsedAt.Format("2006-01-02 15:04")
-					}
+					lastUsed := cmp.Or(output.Time(kit.FromPtr(key.LastUsedAt)), "Never")
 					return []string{
 						key.ID,
 						key.Name,
 						kit.FromPtr(key.Description),
-						strconv.Itoa(len(key.Permissions)),
-						key.CreatedAt.Format("2006-01-02 15:04"),
+						kit.Ternary(key.Kind == "personal", "Personal", "Scoped"),
+						kit.Ternary(key.Kind == "personal", "Same as owner", strconv.Itoa(len(key.Permissions))),
+						cmp.Or(output.Time(kit.FromPtr(key.ExpiresAt)), "Never"),
 						lastUsed,
 					}
 				},
 			})
 		},
 	}
+	opts.search.Register(command, "name or description", "name", "expiresAt", "lastUsedAt")
+	command.Flags().IntVar(&opts.expiresWithin, "expires-within", 0, "Only show keys that have expired or expire within this many days")
 	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of API keys to show")
 	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
@@ -90,6 +108,7 @@ func newCreateCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:          "create <name>",
 		Short:        "Create a new API key",
+		Example:      `  arcane-cli admin api-keys create ci --permission projects:deploy --expires-at 2027-01-31T00:00:00Z`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -125,20 +144,19 @@ func newCreateCmd() *cobra.Command {
 					ExpiresAt:   expiresAt,
 				},
 				Render: func(data types.ApiKeyCreatedDto) error {
-					output.Success("API key created successfully")
-					output.Header("API Key Details")
+					output.Success("API key %s created", data.Name)
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("Key", data.Key)
-					output.KeyValue("Created", data.CreatedAt.Format("2006-01-02 15:04"))
-					output.Warning("Store the token securely - it will not be shown again!")
+					output.KeyValue("Created", data.CreatedAt)
+					output.Warning("Copy the key now. It will not be shown again.")
 					return nil
 				},
 			})
 		},
 	}
 	command.Flags().StringVarP(&opts.description, "description", "d", "", "Description for the API key")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
+	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
 		"Permission to grant as `permission[@envId]`, e.g. projects:deploy@<envId> (repeatable, required). "+
 			"Omit @envId for a global grant. The legacy resource:action:envId form still works. Cannot exceed your own permissions.")
@@ -151,7 +169,7 @@ func newDeleteCmd() *cobra.Command {
 		force bool
 	}
 	command := &cobra.Command{
-		Use:          "delete <id>",
+		Use:          "delete <id|name>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete API key",
 		Args:         cobra.ExactArgs(1),
@@ -161,22 +179,26 @@ func newDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			key, err := keyResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
-				Path:           clitypes.ApiKey(args[0]),
+				Prompt:         fmt.Sprintf("Delete API key %s? Anything that uses it stops working.", key.Name),
+				Path:           clitypes.ApiKey(key.ID),
 				FailureMessage: "failed to delete API key",
-				SuccessMessage: "API key deleted successfully",
+				SuccessMessage: fmt.Sprintf("API key %s deleted", key.Name),
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
 func newGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:          "get <id>",
+		Use:          "get <id|name>",
 		Short:        "Get API key details",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -185,41 +207,33 @@ func newGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			key, err := keyResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKey]{
 				Method:         http.MethodGet,
-				Path:           clitypes.ApiKey(args[0]),
+				Path:           clitypes.ApiKey(key.ID),
 				FailureMessage: "failed to get API key",
 				Render: func(data types.ApiKey) error {
 					output.Header("API Key Details")
 					output.KeyValue("ID", data.ID)
 					output.KeyValue("Name", data.Name)
-					if data.Description != nil {
-						output.KeyValue("Description", *data.Description)
-					}
+					output.KeyValue("Description", kit.FromPtr(data.Description))
 					output.KeyValue("Key Prefix", data.KeyPrefix)
-					output.KeyValue("Created", data.CreatedAt.Format("2006-01-02 15:04"))
-					if data.LastUsedAt != nil {
-						output.KeyValue("Last Used", data.LastUsedAt.Format("2006-01-02 15:04"))
+					output.KeyValue("Created", data.CreatedAt)
+					output.KeyValue("Last Used", cmp.Or(output.Time(kit.FromPtr(data.LastUsedAt)), "Never"))
+					output.KeyValue("Expires", cmp.Or(output.Time(kit.FromPtr(data.ExpiresAt)), "Never"))
+					if data.Kind == "personal" {
+						output.KeyValue("Permissions", "Same as the owner's")
+						return nil
 					}
-					if data.ExpiresAt != nil {
-						output.KeyValue("Expires", data.ExpiresAt.Format("2006-01-02 15:04"))
+					rows := make([][]string, len(data.Permissions))
+					for i, g := range data.Permissions {
+						rows[i] = []string{g.Permission, cmp.Or(kit.FromPtr(g.EnvironmentID), "All agents")}
 					}
-					output.KeyValue("Permissions", strconv.Itoa(len(data.Permissions)))
-					if len(data.Permissions) > 0 {
-						rows := make([][]string, len(data.Permissions))
-						for i, g := range data.Permissions {
-							scope := "global"
-							if g.EnvironmentID != nil {
-								scope = *g.EnvironmentID
-							}
-							rows[i] = []string{g.Permission, scope}
-						}
-						if tableErr := output.Table([]string{"PERMISSION", "SCOPE"}, rows); tableErr != nil {
-							return tableErr
-						}
-					}
-					return nil
+					return cmdutil.PrintTable(cmd, []string{"PERMISSION", "AGENT"}, rows, cmdutil.TableSummary{Resource: "permissions"})
 				},
 			})
 		},
@@ -234,7 +248,7 @@ func newUpdateCmd() *cobra.Command {
 		permissions []string
 	}
 	command := &cobra.Command{
-		Use:          "update <id>",
+		Use:          "update <id|name>",
 		Short:        "Update API key",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -243,12 +257,16 @@ func newUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			key, err := keyResource.Find(cmd, c, args[0])
+			if err != nil {
+				return err
+			}
 
 			var expiresAt *time.Time
 			if opts.expiresAt != "" {
 				parsedTime, parseErr := time.Parse(time.RFC3339, opts.expiresAt)
 				if parseErr != nil {
-					return fmt.Errorf("invalid expires-at format (use RFC3339): %w", parseErr)
+					return fmt.Errorf("invalid --expires-at format (use RFC3339): %w", parseErr)
 				}
 				expiresAt = &parsedTime
 			}
@@ -273,21 +291,25 @@ func newUpdateCmd() *cobra.Command {
 				}
 			}
 
+			if len(body) == 0 {
+				return errors.New("nothing to change; pass at least one of --name, --description, --expires-at or --permission")
+			}
+
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKey]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.ApiKey(args[0]),
+				Path:           clitypes.ApiKey(key.ID),
 				FailureMessage: "failed to update API key",
 				Body:           body,
-				Render: func(types.ApiKey) error {
-					output.Success("API key updated successfully")
+				Render: func(data types.ApiKey) error {
+					output.Success("API key %s updated", data.Name)
 					return nil
 				},
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "API key name")
-	command.Flags().StringVarP(&opts.description, "description", "d", "", "API key description")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
+	command.Flags().StringVar(&opts.name, "name", "", "Name of the API key")
+	command.Flags().StringVarP(&opts.description, "description", "d", "", "Description of the API key")
+	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339, e.g. 2027-01-31T00:00:00Z)")
 	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
 		"Replace the key's permission grants. Use `permission[@envId]`, e.g. projects:jobs:run@<envId> (repeatable). "+
 			"The legacy resource:action:envId form still works. Pass --permission \"\" once to clear all grants.")

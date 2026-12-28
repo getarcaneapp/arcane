@@ -1872,6 +1872,27 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	return strings.Join(steps, "\n")
 }
 
+func TestMigration00153_BackupDestinationTypesUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB := migratedSQLiteDB(t, 152)
+	rawDB.SetMaxOpenConns(1)
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO s3_destinations (id, name, bucket, region, access_key_id, secret_access_key, use_ssl, force_path_style, created_at)
+		VALUES ('d', 'offsite', 'arcane', 'eu', 'key', 'secret', true, false, CURRENT_TIMESTAMP)`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 153))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM s3_destinations WHERE id = 'd' AND type = 's3' AND host_key = ''`).Scan(&count))
+	require.Equal(t, 1, count)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO s3_destinations (id, name, type, bucket, region, access_key_id, secret_access_key, use_ssl, force_path_style, created_at)
+		VALUES ('n', 'nas', 'sftp', '', '', 'backup', 'secret', false, false, CURRENT_TIMESTAMP)`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 152))
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM s3_destinations`).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('s3_destinations') WHERE name IN ('type', 'host_key')`).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00152_DropUnusedIndexesUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB := migratedSQLiteDB(t, 151)

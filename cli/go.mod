@@ -14,12 +14,15 @@ require (
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/charmbracelet/x/term v0.2.2
+	github.com/coder/websocket v1.8.17
 	github.com/creack/pty v1.1.24
 	github.com/docker/go-connections v0.8.2
 	github.com/docker/go-units v0.5.0
 	github.com/go-openapi/testify/v2 v2.9.1
 	github.com/gofrs/flock v0.13.2
 	github.com/mattn/go-runewidth v0.0.34
+	github.com/mattn/go-shellwords v1.0.18
+	github.com/moby/moby/api v1.57.1
 	github.com/muesli/cancelreader v0.2.2
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.2
@@ -31,7 +34,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/docker v0.4.2
+	kit.getarcane.app/docker v0.4.3
 )
 
 require (
@@ -45,7 +48,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.34.3 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3 // indirect
-	github.com/aws/smithy-go v1.32.1 // indirect
+	github.com/aws/smithy-go v1.33.0 // indirect
 	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -98,10 +101,8 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/jedisct1/go-minisign v0.0.0-20230811132847-661be99b8267 // indirect
 	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
-	github.com/mattn/go-shellwords v1.0.17 // indirect
 	github.com/mitchellh/mapstructure v1.5.1-0.20231216201459-8508981c8b6c // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
-	github.com/moby/moby/api v1.57.1 // indirect
 	github.com/moby/moby/client v0.6.4 // indirect
 	github.com/moby/term v0.5.2 // indirect
 	github.com/muesli/mango v0.2.0 // indirect

@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createSubscriber } from 'svelte/reactivity';
 
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import {
 		ArrowDownIcon,
 		EnvironmentsIcon,
@@ -14,8 +15,7 @@
 		ShieldCheckIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
-	import { cn } from '#lib/utils.js';
+	import type { Environment } from '#lib/types/api.js';
 	import {
 		bytes,
 		formatDateTimeShort,
@@ -29,7 +29,7 @@
 		currentStatus
 	}: {
 		environment: Environment;
-		currentStatus: EnvironmentStatus;
+		currentStatus: Environment['status'];
 	} = $props();
 
 	// Relative times keep ticking between data refreshes; 10s keeps second-level labels close without a per-second render.

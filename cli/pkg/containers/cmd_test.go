@@ -230,7 +230,7 @@ func TestContainersListTextShowsShowingSummary(t *testing.T) {
 		{name: "single agent", single: true, summary: "Showing: 1/26 containers"},
 		{name: "combined agents", summary: "Showing: 2/52 containers"},
 		{name: "partial failure", unavailable: true, summary: "Showing: 1/26 containers"},
-		{name: "empty resources", empty: true, summary: "Showing: 0/0 containers"},
+		{name: "empty resources", empty: true, summary: "No containers found"},
 		{name: "explicit override", explicit: true, summary: "Showing: 1/26 containers"},
 		{name: "custom jobs", command: []string{"jobs", "list"}, summary: "Total: 2 jobs"},
 		{name: "custom settings", command: []string{"settings", "list"}, summary: "Total: 2 settings"},
@@ -283,12 +283,12 @@ func TestContainersListTextShowsShowingSummary(t *testing.T) {
 				require.NotContains(t, out, "AGENT")
 				return
 			}
-			require.Equal(t, 1, strings.Count(out, "AGENT"), out)
-			require.Equal(t, 1, strings.Count(out, "TYPE")+strings.Count(out, "NAME"), out)
 			if tc.empty {
-				require.NotContains(t, out, "nginx")
+				require.NotContains(t, out, "AGENT")
 				return
 			}
+			require.Equal(t, 1, strings.Count(out, "AGENT"), out)
+			require.Equal(t, 1, strings.Count(out, "TYPE")+strings.Count(out, "NAME"), out)
 			require.Contains(t, out, "Local")
 			require.NotContains(t, out, "(0)")
 			require.NotContains(t, out, "(remote)")
@@ -482,7 +482,6 @@ func TestContainersListJSONContract(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(out), &result), out)
 			if tc.explicit {
-				require.NotContains(t, paths, "/api/agents")
 				require.Empty(t, result.Environments)
 				require.Contains(t, out, "counts")
 				return

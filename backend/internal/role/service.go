@@ -92,7 +92,7 @@ func (s *RoleService) EnsureBuiltInRoles(ctx context.Context) error {
 		authz.BuiltInRoleNoShellEditor: {name: "No-Shell Editor", desc: "Editor without interactive container shell access", perm: authz.BuiltInNoShellEditorPermissions()},
 		authz.BuiltInRoleDeployer:      {name: "Deployer", desc: "Deploy and lifecycle containers and projects", perm: authz.BuiltInDeployerPermissions()},
 		authz.BuiltInRoleMonitor:       {name: "Monitor", desc: "Observability-only access: logs, dashboards, events", perm: authz.BuiltInMonitorPermissions()},
-		authz.BuiltInRolePluginUser:    {name: "Plugin User", desc: "List, open and run environment plugins", perm: []string{authz.PermPluginsList, authz.PermPluginsRead, authz.PermPluginsExecute}},
+		authz.BuiltInRolePluginUser:    {name: "Plugin User", desc: "List, open and run agent plugins", perm: []string{authz.PermPluginsList, authz.PermPluginsRead, authz.PermPluginsExecute}},
 		authz.BuiltInRoleViewer:        {name: "Viewer", desc: "Read-only access to all resources", perm: authz.BuiltInViewerPermissions()},
 	}
 
@@ -796,7 +796,7 @@ func (s *RoleService) ResolveExecutionPermissions(ctx context.Context, userID, k
 		return permissions, nil
 	}
 	if *key.EnvironmentID == "" {
-		return nil, errors.New("requesting API key environment scope is invalid")
+		return nil, errors.New("requesting API key agent scope is invalid")
 	}
 	restricted := authz.NewPermissionSet()
 	for permission := range permissions.Global {
@@ -900,7 +900,7 @@ func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *gorm.DB,
 	if len(grants) > 0 {
 		if err := tx.WithContext(ctx).Create(&grants).Error; err != nil {
 			if database.IsForeignKeyError(tx, err) {
-				return common.Classify(common.ErrValidation, errors.New("a permission grant references an environment that does not exist"))
+				return common.Classify(common.ErrValidation, errors.New("a permission grant references an agent that does not exist"))
 			}
 			return fmt.Errorf("failed to insert api key permissions: %w", err)
 		}

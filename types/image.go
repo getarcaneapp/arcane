@@ -34,7 +34,7 @@ type (
 		LatestCreated *time.Time `json:"latestCreated,omitempty"`
 		Error         string     `json:"error"`
 		BlockedReason string     `json:"blockedReason,omitempty"`
-		AuthMethod    string     `json:"authMethod,omitempty"`
+		AuthMethod    string     `json:"authMethod,omitempty" enum:"anonymous,credential,unknown,none"`
 		AuthUsername  string     `json:"authUsername,omitempty"`
 		AuthRegistry  string     `json:"authRegistry,omitempty"`
 
@@ -45,7 +45,7 @@ type (
 	}
 
 	ImageUsedBy struct {
-		Type string `json:"type"`
+		Type string `json:"type" enum:"project,container"`
 		Name string `json:"name"`
 		ID   string `json:"id,omitempty"`
 	}
@@ -99,14 +99,14 @@ type (
 		ImageRef      string             `json:"imageRef"`
 		SubjectDigest string             `json:"subjectDigest"`
 		Platform      string             `json:"platform,omitempty"`
-		Source        string             `json:"source,omitempty"`
+		Source        string             `json:"source,omitempty" enum:"daemon,registry"`
 		Attestations  []ImageAttestation `json:"attestations"`
 	}
 
 	ImageReleaseNotes struct {
 		ImageRef    string `json:"imageRef"`
 		Version     string `json:"version,omitempty"`
-		Status      string `json:"status"`
+		Status      string `json:"status" enum:"found,not_found,unavailable,link,no_source"`
 		SourceURL   string `json:"sourceUrl,omitempty"`
 		ReleaseURL  string `json:"releaseUrl,omitempty"`
 		ReleaseName string `json:"releaseName,omitempty"`
@@ -265,7 +265,7 @@ type (
 		ID              string            `json:"id" sortable:"true"`
 		EnvironmentID   string            `json:"environmentId"`
 		EnvironmentName string            `json:"environmentName,omitempty"`
-		Status          string            `json:"status" sortable:"true"`
+		Status          string            `json:"status" enum:"running,success,failed" sortable:"true"`
 		Provider        string            `json:"provider,omitempty"`
 		ContextDir      string            `json:"contextDir"`
 		Dockerfile      string            `json:"dockerfile,omitempty"`

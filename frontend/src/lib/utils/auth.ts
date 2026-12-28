@@ -5,9 +5,8 @@ import { m } from '#lib/paraglide/messages.js';
 import { APIError } from '#lib/services/api-service.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/role.js';
-import type { PermissionsManifest } from '#lib/types/role.js';
-import type { ResourcePermissionGrant, User } from '#lib/types/user.js';
+import type { PermissionsManifest, ResourceGrant, User } from '#lib/types/api.js';
+import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/ui/role.js';
 import {
 	canReachAccessSurface,
 	getFallbackAccessSurfaces,
@@ -103,7 +102,7 @@ export function userHasPermission(
 	user: User | null | undefined,
 	permission: string,
 	envId?: string,
-	resource?: Pick<ResourcePermissionGrant, 'type' | 'id'>
+	resource?: Pick<ResourceGrant, 'type' | 'id'>
 ): boolean {
 	if (!user?.permissionsByEnv) return false;
 	const global = user.permissionsByEnv[GLOBAL_SCOPE] ?? [];

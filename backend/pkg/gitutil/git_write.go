@@ -243,6 +243,15 @@ func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth 
 			_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 			return nil, fmt.Errorf("failed to resolve checkout head: %w", headErr)
 		}
+		worktree, resetErr := repo.Worktree()
+		if resetErr == nil {
+			resetErr = worktree.Reset(&git.ResetOptions{Mode: git.MixedReset})
+		}
+		if resetErr != nil {
+			_ = repo.Close()
+			_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
+			return nil, fmt.Errorf("failed to restore committed file modes: %w", resetErr)
+		}
 		return &WriteCheckout{RepoPath: repoPath, Branch: branch, HeadCommit: head.Hash().String(), BranchExists: true, url: normalized, repo: repo}, nil
 	}
 
@@ -354,6 +363,11 @@ func (c *Client) checkoutNewBranch(ctx context.Context, url, branch string, auth
 		_ = repo.Close()
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 		return nil, fmt.Errorf("failed to create branch %s: %w", branch, checkoutErr)
+	}
+	if resetErr := worktree.Reset(&git.ResetOptions{Mode: git.MixedReset}); resetErr != nil {
+		_ = repo.Close()
+		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
+		return nil, fmt.Errorf("failed to restore committed file modes: %w", resetErr)
 	}
 	head, err := repo.Head()
 	if err != nil {

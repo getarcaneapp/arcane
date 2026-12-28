@@ -2,11 +2,14 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeCreateMenu from '#lib/components/compose-create-menu.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
@@ -15,9 +18,6 @@
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
@@ -26,8 +26,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmSyncFile } from '#lib/types/swarm.js';
-	import type { SwarmStackSourceUpdate, SwarmStackSourceWritable } from '#lib/types/ui/swarm.js';
+	import type { SwarmSyncFile } from '#lib/types/api.js';
 	import {
 		composeWorkspaceTabs,
 		createComposeEditorSchema,
@@ -94,7 +93,7 @@
 	const submitLoadingLabel = $derived(isEditMode ? m.common_saving() : m.common_action_creating());
 
 	const initialFormData = untrack(getInitialFormData);
-	const form = createForm<typeof formSchema>(formSchema, initialFormData);
+	const form = createForm(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
 
 	let composeOpen = $state(true);
@@ -316,7 +315,7 @@
 			submit: ({ name, composeContent, envContent }) =>
 				swarmService.updateStackSource(
 					name,
-					changedFields<SwarmStackSourceUpdate, SwarmStackSourceWritable>(
+					changedFields(
 						{
 							composeContent: data.defaultTemplate,
 							overrideContent: data.overrideTemplate,
@@ -375,7 +374,7 @@
 	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	const canSubmit = $derived(
-		!!inputs.name.value && !!inputs.composeContent.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
+		formSchema.safeParse(form.data()).success && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
 	);
 </script>
 
@@ -401,8 +400,10 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
-			<div class="flex items-center gap-4">
+		<div
+			class="mx-auto flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-2 sm:px-6"
+		>
+			<div class="flex min-w-0 items-center gap-4">
 				<ArcaneButton
 					action="base"
 					tone="ghost"
@@ -412,12 +413,12 @@
 					customLabel={m.common_back()}
 				/>
 				<div class="hidden h-4 w-px bg-border sm:block"></div>
-				<div class="hidden items-center sm:flex">
+				<div class="hidden min-w-0 items-center sm:flex">
 					{@render stackNameControl('inline', 'hidden sm:block')}
 				</div>
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<ComposeCreateMenu
 					tooltipOpen={
 						!inputs.name.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent ? undefined : false

@@ -1,8 +1,7 @@
 <script lang="ts">
+	import * as Card from '@getarcaneapp/ui/card';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
-
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { cn } from '#lib/utils.js';
 
 	let {
 		selected = false,
@@ -59,7 +58,7 @@
 						{@render icon()}
 					</div>
 				{/if}
-				<div class="min-w-0 flex-1 text-sm font-medium">
+				<div class="min-w-0 flex-1 text-sm font-medium wrap-anywhere *:max-w-full *:min-w-0">
 					{@render title()}
 				</div>
 				{#if actions}

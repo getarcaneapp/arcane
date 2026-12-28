@@ -1,26 +1,4 @@
-import type {
-	ContainerRegistry,
-	ContainerRegistryRepository,
-	ContainerRegistryRepositoryTag
-} from '../containerregistry';
-import type { CreateRequest, UpdateRequest } from './pagination';
-
-export type ContainerRegistryWritable =
-	| 'url'
-	| 'username'
-	| 'description'
-	| 'insecure'
-	| 'enabled'
-	| 'registryType'
-	| 'repositoryNames'
-	| 'awsAccessKeyId'
-	| 'awsRegion'
-	| 'token'
-	| 'awsSecretAccessKey';
-
-export type ContainerRegistryCreate = CreateRequest<ContainerRegistry, ContainerRegistryWritable, 'url'>;
-
-export type ContainerRegistryUpdate = UpdateRequest<ContainerRegistry, ContainerRegistryWritable>;
+import type { ContainerRegistryRepository, ContainerRegistryRepositoryTag } from '../api';
 
 export type ContainerRegistryRepositoryRow = ContainerRegistryRepository & { id: string };
 

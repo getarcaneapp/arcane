@@ -1,15 +1,15 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { ScrollArea } from '@getarcaneapp/ui/scroll-area';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { FolderOpenIcon, FileTextIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryFilesQuery } from '#lib/query/git-repositories.js';
-	import type { FileTreeNode } from '#lib/types/gitops.js';
+	import type { FileTreeNode } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	type FileBrowserDialogProps = {

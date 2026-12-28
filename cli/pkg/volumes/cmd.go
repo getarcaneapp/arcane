@@ -1,9 +1,12 @@
 package volumes
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,12 +20,27 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+type (
+	volumeSize struct {
+		types.EnvironmentTag
+
+		Name     string `json:"name"`
+		Size     int64  `json:"size"`
+		RefCount int64  `json:"refCount"`
+	}
+
+	volumeUsage struct {
+		Containers []string `json:"containers"`
+		InUse      bool     `json:"inUse"`
+	}
+)
+
 var volumeRef = cmdutil.ResourceRef[types.Volume, types.Volume]{
 	EnvironmentScoped: true,
 	Singular:          "volume",
 	Plural:            "volumes",
 	IDHint:            "the volume name",
-	ListCmd:           "arcane volumes list",
+	ListCmd:           "arcane-cli volumes list",
 	GetPath:           clitypes.Volume,
 	IdentifierOf:      func(data types.Volume) string { return data.Name },
 	ListPath:          clitypes.Volumes,
@@ -49,6 +67,7 @@ func Command() *cobra.Command {
 	cmd.AddCommand(
 		newWorkspaceCmd(),
 		newRenameCmd(),
+		newExportCmd(),
 		newBackupsCmd(),
 		newListCmd(),
 		newGetCmd(),
@@ -65,6 +84,10 @@ func Command() *cobra.Command {
 
 func newListCmd() *cobra.Command {
 	var opts struct {
+		searchFlag     string
+		labelFlag      string
+		sortFlag       string
+		orderFlag      string
 		limitFlag      int
 		startFlag      int
 		allFlag        bool
@@ -92,7 +115,17 @@ func newListCmd() *cobra.Command {
 				query.Set("inUse", "false")
 			}
 			if opts.includeFlag {
-				query.Set("include", "true")
+				query.Set("includeInternal", "true")
+			}
+			for name, value := range map[string]string{
+				"search": opts.searchFlag,
+				"label":  opts.labelFlag,
+				"sort":   opts.sortFlag,
+				"order":  opts.orderFlag,
+			} {
+				if value != "" {
+					query.Set(name, value)
+				}
 			}
 
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.Volume]{
@@ -125,6 +158,10 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.inUseOnlyFlag, "inuse", false, "Only show volumes currently in use")
 	cmd.Flags().BoolVar(&opts.unusedOnlyFlag, "unused", false, "Only show volumes not in use")
 	cmd.Flags().BoolVar(&opts.includeFlag, "include-internal", false, "Include Arcane-internal volumes")
+	cmd.Flags().StringVar(&opts.searchFlag, "search", "", "Only show volumes that match this text")
+	cmd.Flags().StringVar(&opts.labelFlag, "label", "", "Only show volumes with this label (KEY or KEY=VALUE)")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.sortFlag, "sort", "", "", "Field to sort by", "name", "driver", "createdAt", "inUse", "size")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.orderFlag, "order", "", "", "Sort order", "asc", "desc")
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
 	return cmd
@@ -162,6 +199,22 @@ func newGetCmd() *cobra.Command {
 			if resolved.Size > 0 {
 				output.KeyValue("Size", output.Bytes(resolved.Size))
 			}
+			output.KeyValue("Used By", slices.Sorted(maps.Values(resolved.ContainerNames)))
+			for _, group := range []struct {
+				values map[string]string
+				title  string
+			}{
+				{title: "Labels", values: resolved.Labels},
+				{title: "Driver Options", values: resolved.Options},
+			} {
+				if len(group.values) == 0 {
+					continue
+				}
+				output.Header("%s", group.title)
+				for _, name := range slices.Sorted(maps.Keys(group.values)) {
+					output.KeyValue(name, group.values[name])
+				}
+			}
 			return nil
 		},
 	}
@@ -191,21 +244,22 @@ func newDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.forceFlag,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete volume %s?", resolved.Name),
+				Prompt:         fmt.Sprintf("Delete volume %s and all the data in it? This cannot be undone.", resolved.Name),
 				Path:           cmdutil.AppendQuery(clitypes.Volume(c.EnvID(), resolved.Name), url.Values{"force": []string{strconv.FormatBool(opts.forceFlag)}}),
 				FailureMessage: "failed to delete volume",
-				SuccessMessage: fmt.Sprintf("Volume %s deleted successfully", resolved.Name),
+				SuccessMessage: fmt.Sprintf("Volume %s deleted", resolved.Name),
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force removal of a volume that is in use and skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt and delete the volume even if it is in use")
 	return cmd
 }
 
 func newCountsCmd() *cobra.Command {
+	var includeInternal bool
 	cmd := &cobra.Command{
 		Use:          "counts",
-		Short:        "Get volume usage counts",
+		Short:        "Show how many volumes are in use",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -213,17 +267,21 @@ func newCountsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VolumeUsageCounts]{
 				Method:         http.MethodGet,
-				Path:           clitypes.VolumesCounts(c.EnvID()),
+				Path:           cmdutil.AppendQuery(clitypes.VolumesCounts(c.EnvID()), url.Values{"includeInternal": {strconv.FormatBool(includeInternal)}}),
 				FailureMessage: "failed to get volume counts",
-				Render: func(data any) error {
+				Render: func(data types.VolumeUsageCounts) error {
 					output.Header("Volume Usage Counts")
-					return cmdutil.PrintJSON(data)
+					output.KeyValue("Total Volumes", data.Total)
+					output.KeyValue("In Use", data.Inuse)
+					output.KeyValue("Unused", data.Unused)
+					return nil
 				},
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&includeInternal, "include-internal", false, "Include Arcane-internal volumes")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
 }
@@ -235,10 +293,14 @@ func newPruneCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "prune",
 		Short:        "Remove unused volumes",
+		Long:         "Delete the anonymous volumes that no container uses, with the data in them. Volumes with a name are kept; delete those with `arcane-cli volumes delete`.",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to prune unused volumes?", Force: opts.forceFlag})
+			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+				Label: "Delete every unnamed volume that no container uses, with the data in it? This cannot be undone.",
+				Force: opts.forceFlag,
+			})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
 			}
@@ -248,15 +310,19 @@ func newPruneCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VolumePruneReport]{
 				Method:         http.MethodPost,
 				Path:           clitypes.VolumesPrune(c.EnvID()),
 				FailureMessage: "failed to prune volumes",
-				Render:         func(any) error { output.Success("%s", "Volumes pruned successfully"); return nil },
+				Render: func(data types.VolumePruneReport) error {
+					output.Success("%s pruned, %s reclaimed", output.Count(len(data.VolumesDeleted), "volumes"), output.UnsignedBytes(data.SpaceReclaimed))
+					output.KeyValue("Deleted", data.VolumesDeleted)
+					return nil
+				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force prune without confirmation")
+	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
@@ -264,7 +330,7 @@ func newPruneCmd() *cobra.Command {
 func newSizesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "sizes",
-		Short:        "Get volume sizes",
+		Short:        "Show how much space each volume takes",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -272,13 +338,25 @@ func newSizesCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[[]volumeSize]{
 				Method:         http.MethodGet,
 				Path:           clitypes.VolumesSizes(c.EnvID()),
 				FailureMessage: "failed to get volume sizes",
-				Render: func(data any) error {
-					output.Header("Volume Sizes")
-					return cmdutil.PrintJSON(data)
+				Render: func(data []volumeSize) error {
+					slices.SortFunc(data, func(a, b volumeSize) int { return cmp.Or(cmp.Compare(b.Size, a.Size), cmp.Compare(a.Name, b.Name)) })
+					merged := slices.ContainsFunc(data, func(item volumeSize) bool { return item.EnvironmentName != "" })
+					headers := []string{"NAME", "SIZE", "CONTAINERS"}
+					if merged {
+						headers = slices.Concat([]string{"AGENT"}, headers)
+					}
+					rows := make([][]string, len(data))
+					for i, item := range data {
+						rows[i] = []string{item.Name, output.Bytes(item.Size), strconv.FormatInt(item.RefCount, 10)}
+						if merged {
+							rows[i] = slices.Concat([]string{item.EnvironmentName}, rows[i])
+						}
+					}
+					return cmdutil.PrintTable(cmd, headers, rows, cmdutil.TableSummary{Resource: "volumes"})
 				},
 			})
 		},
@@ -290,7 +368,7 @@ func newSizesCmd() *cobra.Command {
 func newUsageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "usage <volume-name>",
-		Short:        "Get specific volume usage",
+		Short:        "Show which containers use a volume",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -305,13 +383,18 @@ func newUsageCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[any]{
+			return cmdutil.Run(cmd, c, cmdutil.Spec[volumeUsage]{
 				Method:         http.MethodGet,
 				Path:           clitypes.VolumeUsage(c.EnvID(), resolved.Name),
 				FailureMessage: "failed to get volume usage",
-				Render: func(data any) error {
+				Render: func(data volumeUsage) error {
 					output.Header("Volume Usage: %s", resolved.Name)
-					return cmdutil.PrintJSON(data)
+					output.KeyValue("In Use", data.InUse)
+					for i, id := range data.Containers {
+						data.Containers[i] = id[:min(len(id), 12)]
+					}
+					output.KeyValue("Containers", data.Containers)
+					return nil
 				},
 			})
 		},
@@ -328,6 +411,7 @@ func newCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a volume",
+		Example:      `  arcane-cli volumes create --name app-data --label team=web`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -336,26 +420,13 @@ func newCreateCmd() *cobra.Command {
 				return err
 			}
 
-			var driverOpts, labels map[string]string
-
-			if len(opts.volumeCreateOpts) > 0 {
-				driverOpts = make(map[string]string)
-				for _, opt := range opts.volumeCreateOpts {
-					parts := strings.SplitN(opt, "=", 2)
-					if len(parts) == 2 {
-						driverOpts[parts[0]] = parts[1]
-					}
-				}
+			driverOpts, err := parsePairs("opt", opts.volumeCreateOpts)
+			if err != nil {
+				return err
 			}
-
-			if len(opts.volumeCreateLabels) > 0 {
-				labels = make(map[string]string)
-				for _, lbl := range opts.volumeCreateLabels {
-					parts := strings.SplitN(lbl, "=", 2)
-					if len(parts) == 2 {
-						labels[parts[0]] = parts[1]
-					}
-				}
+			labels, err := parsePairs("label", opts.volumeCreateLabels)
+			if err != nil {
+				return err
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Volume]{
@@ -369,7 +440,7 @@ func newCreateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to create volume",
 				Render: func(data types.Volume) error {
-					output.Success("Volume %s created successfully", data.Name)
+					output.Success("Volume %s created", data.Name)
 					output.KeyValue("Name", data.Name)
 					output.KeyValue("Driver", data.Driver)
 					output.KeyValue("Mountpoint", data.Mountpoint)
@@ -385,4 +456,16 @@ func newCreateCmd() *cobra.Command {
 	_ = cmd.MarkFlagRequired("name")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
+}
+
+func parsePairs(flag string, values []string) (map[string]string, error) {
+	pairs := make(map[string]string, len(values))
+	for _, value := range values {
+		key, pair, found := strings.Cut(value, "=")
+		if !found || key == "" {
+			return nil, fmt.Errorf("invalid --%s %q: expected KEY=VALUE", flag, value)
+		}
+		pairs[key] = pair
+	}
+	return pairs, nil
 }

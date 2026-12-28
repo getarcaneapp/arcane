@@ -41,8 +41,9 @@ import (
 
 type (
 	Service struct {
-		dockerService *dockerInternal.DockerClientService
-		registryAuth  func(ctx context.Context, imageRef string) (string, error)
+		dockerService  *dockerInternal.DockerClientService
+		registryAuth   func(ctx context.Context, imageRef string) (string, error)
+		allowPlainHTTP func(ctx context.Context, imageRef string) context.Context
 	}
 
 	Query struct {
@@ -99,7 +100,7 @@ var (
 		if err != nil {
 			return nil, err
 		}
-		return safeClient.Transport, nil
+		return registry.GuardedTransport{Inner: safeClient.Transport}, nil
 	})
 
 	errAttestationLayerTooLarge = common.Classify(common.ErrBadRequest, fmt.Errorf("attestation layer exceeds the %d MiB limit", maxAttestationLayerBytes>>20))
@@ -108,8 +109,14 @@ var (
 func NewService(
 	dockerService *dockerInternal.DockerClientService,
 	registryAuth func(ctx context.Context, imageRef string) (string, error),
+	allowPlainHTTP func(ctx context.Context, imageRef string) context.Context,
 ) *Service {
-	return &Service{dockerService: dockerService, registryAuth: registryAuth}
+	registry.GuardDefaultTransport()
+	return &Service{
+		dockerService:  dockerService,
+		registryAuth:   registryAuth,
+		allowPlainHTTP: allowPlainHTTP,
+	}
 }
 
 func (s *Service) GetImageAttestations(ctx context.Context, imageName string, query Query) (*types.ImageAttestationList, error) {
@@ -168,6 +175,7 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("parse image reference %q: %w", resolution.ImageRef, err))
 	}
 
+	ctx = s.allowPlainHTTP(ctx, resolution.ImageRef)
 	source, err := s.getRemoteDescriptor(ctx, ref, resolution)
 	if err != nil {
 		return nil, classifyRegistryError(ctx, fmt.Errorf("get image manifest %q: %w", resolution.ImageRef, err))
@@ -396,14 +404,14 @@ func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, r
 					continue
 				}
 				// Reserve budget for subsequent mirrors, upstream fallback, and follow-up reads.
-				mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, len(endpoints)-i+1))
+				mirrorCtx, cancel := context.WithTimeout(registry.AllowPlainHTTP(ctx, true), mirrorAttemptTimeout(ctx, len(endpoints)-i+1))
 				desc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx), remote.Reuse(mirrorPuller))
 				cancel()
 				if getErr == nil {
 					return remoteSource{ //exhaustruct:enforce
 						descriptor:   desc,
 						repo:         mirrorRef.Context(),
-						options:      []remote.Option{remote.WithContext(ctx), remote.Reuse(mirrorPuller)},
+						options:      []remote.Option{remote.WithContext(registry.AllowPlainHTTP(ctx, true)), remote.Reuse(mirrorPuller)},
 						usedMirror:   true,
 						upstreamRepo: ref.Context(),
 					}, nil
@@ -442,7 +450,7 @@ func (s *Service) readReferrerAttestationsWithFallback(
 		return s.readReferrerAttestations(ctx, source.repo, target, source.options, query)
 	}
 
-	mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, remainingReads+1))
+	mirrorCtx, cancel := context.WithTimeout(registry.AllowPlainHTTP(ctx, true), mirrorAttemptTimeout(ctx, remainingReads+1))
 	mirrorItems, mirrorErr := s.readReferrerAttestations(mirrorCtx, source.repo, target, append(slices.Clone(source.options), remote.WithContext(mirrorCtx)), query)
 	cancel()
 	if errors.Is(mirrorErr, errAttestationLayerTooLarge) {
@@ -522,7 +530,7 @@ func (s *Service) readInlineAttestations(
 			continue
 		}
 
-		mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, 2))
+		mirrorCtx, cancel := context.WithTimeout(registry.AllowPlainHTTP(ctx, true), mirrorAttemptTimeout(ctx, 2))
 		items, readErr := readDescriptor(mirrorCtx, source.repo, append(slices.Clone(source.options), remote.WithContext(mirrorCtx)), descriptor, targetPlatform)
 		cancel()
 		if errors.Is(readErr, errAttestationLayerTooLarge) {
@@ -587,6 +595,8 @@ func classifyRegistryError(ctx context.Context, err error) error {
 	slog.WarnContext(ctx, "attestation registry request failed", "error", err)
 	transportErr, isTransport := errors.AsType[*transport.Error](err)
 	switch {
+	case errors.Is(err, registry.ErrPlainHTTPPassword):
+		return common.Classify(common.ErrBadRequest, registry.ErrPlainHTTPPassword)
 	case errors.Is(err, common.ErrUnsafeRemoteURL):
 		return common.Classify(common.ErrBadRequest, errors.New("registry address is not allowed"))
 	case errors.Is(err, context.DeadlineExceeded):

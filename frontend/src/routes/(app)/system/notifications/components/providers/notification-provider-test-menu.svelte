@@ -23,8 +23,9 @@
 </script>
 
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
+
 	import { ArrowDownIcon, SendEmailIcon, type IconType } from '#lib/icons/index.js';
 
 	interface Props {

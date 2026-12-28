@@ -53,6 +53,46 @@ type (
 		Line     int    `json:"line"`
 	}
 
+	DatabaseDiagnostics struct {
+		Provider             string         `json:"provider" enum:"sqlite,postgres"`
+		Version              string         `json:"version"`
+		Error                string         `json:"error,omitempty"`
+		Databases            []DatabaseInfo `json:"databases"`
+		Pools                []DatabasePool `json:"pools"`
+		SchemaVersion        int64          `json:"schemaVersion"`
+		CacheHitRatio        float64        `json:"cacheHitRatio"`
+		ServerConnections    int            `json:"serverConnections"`
+		MaxServerConnections int            `json:"maxServerConnections"`
+	}
+
+	DatabaseInfo struct {
+		Name        string          `json:"name"`
+		JournalMode string          `json:"journalMode,omitempty"`
+		Tables      []DatabaseTable `json:"tables"`
+		SizeBytes   int64           `json:"sizeBytes"`
+		FreeBytes   int64           `json:"freeBytes"`
+		WALBytes    int64           `json:"walBytes"`
+	}
+
+	DatabaseTable struct {
+		Name       string `json:"name"`
+		Rows       int64  `json:"rows"`
+		DataBytes  int64  `json:"dataBytes"`
+		IndexBytes int64  `json:"indexBytes"`
+		Indexes    int    `json:"indexes"`
+		DeadRows   int64  `json:"deadRows"`
+	}
+
+	DatabasePool struct {
+		Name           string `json:"name" enum:"read,write,shared"`
+		MaxOpen        int    `json:"maxOpen"`
+		Open           int    `json:"open"`
+		InUse          int    `json:"inUse"`
+		Idle           int    `json:"idle"`
+		WaitCount      int64  `json:"waitCount"`
+		WaitDurationNs int64  `json:"waitDurationNs"`
+	}
+
 	MemoryInfo struct {
 		Alloc         uint64  `json:"alloc"`
 		TotalAlloc    uint64  `json:"totalAlloc"`
@@ -136,13 +176,13 @@ type (
 
 	DiagnosticsCommand struct {
 		ID   string `json:"id"`
-		Type string `json:"type"`
+		Type string `json:"type" enum:"refresh,leakScan"`
 	}
 
 	DiagnosticsMessage struct {
 		Snapshot   *Diagnostics         `json:"snapshot,omitempty"`
 		LeakReport *GoroutineLeakReport `json:"leakReport,omitempty"`
-		Type       string               `json:"type"`
+		Type       string               `json:"type" enum:"snapshot,result"`
 		ID         string               `json:"id,omitempty"`
 		Error      string               `json:"error,omitempty"`
 	}
@@ -327,11 +367,11 @@ type (
 		StageStartedAt  *time.Time `json:"stageStartedAt,omitempty"`
 		EnvironmentID   string     `json:"environmentId"`
 		EnvironmentName string     `json:"environmentName"`
-		Status          string     `json:"status"`
+		Status          string     `json:"status" enum:"failed,pending,up_to_date,updating,updated,triggered,skipped_offline"`
 		FromVersion     string     `json:"fromVersion,omitempty"`
 		FromDigest      string     `json:"fromDigest,omitempty"`
 		ToVersion       string     `json:"toVersion,omitempty"`
-		Stage           string     `json:"stage,omitempty"`
+		Stage           string     `json:"stage,omitempty" enum:"checking,starting,pulling,upgrading,reconnecting,verifying"`
 		Error           string     `json:"error,omitempty"`
 		Logs            []string   `json:"logs,omitempty"`
 		Percent         int        `json:"percent"`
@@ -343,7 +383,7 @@ type (
 		Error                 *string            `json:"error,omitempty"`
 		CompletedAt           *time.Time         `json:"completedAt,omitempty"`
 		ID                    string             `json:"id"`
-		Status                string             `json:"status"`
+		Status                string             `json:"status" enum:"running,failed,completed,pending_restart"`
 		UserID                string             `json:"userId"`
 		Username              string             `json:"username"`
 		ManagerVersionAtStart string             `json:"managerVersionAtStart"`

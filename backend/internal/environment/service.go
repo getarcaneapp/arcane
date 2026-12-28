@@ -103,7 +103,7 @@ type (
 		ProxyRequest(ctx context.Context, envID, method, path string, body []byte) ([]byte, int, error)
 		ProxyJSONRequestForEnvironment(ctx context.Context, env Environment, method, path string, body []byte, out any) error
 		SyncRegistriesToEnvironment(ctx context.Context, envID string) error
-		SyncS3DestinationsToEnvironment(ctx context.Context, envID string) error
+		SyncRemoteDestinationsToEnvironment(ctx context.Context, envID string) error
 		SyncRepositoriesToEnvironment(ctx context.Context, envID string) error
 		ForgetSyncState(envID string)
 	}
@@ -206,12 +206,12 @@ const (
 )
 
 var (
-	ErrEnvironmentAccessTokenRequired = errors.New("environment access token required")
-	ErrInvalidEnvironmentAccessToken  = errors.New("invalid environment access token")
-	ErrEnvironmentNotFound            = common.Classify(common.ErrNotFound, errors.New("environment not found"))
-	ErrLocalEnvironmentTunnel         = common.Classify(common.ErrValidation, errors.New("local environment has no agent tunnel"))
+	ErrEnvironmentAccessTokenRequired = errors.New("agent access token required")
+	ErrInvalidEnvironmentAccessToken  = errors.New("invalid agent access token")
+	ErrEnvironmentNotFound            = common.Classify(common.ErrNotFound, errors.New("agent not found"))
+	ErrLocalEnvironmentTunnel         = common.Classify(common.ErrValidation, errors.New("the local agent has no tunnel"))
 	ErrAgentTunnelNotConnected        = common.Classify(common.ErrConflict, errors.New("agent tunnel is not connected"))
-	ErrEnrollmentTokenRevealForbidden = common.Classify(common.ErrForbidden, errors.New("revealing an environment's enrollment token requires the environments:pair permission for that environment"))
+	ErrEnrollmentTokenRevealForbidden = common.Classify(common.ErrForbidden, errors.New("revealing an agent's enrollment token requires the environments:pair permission for that agent"))
 	agentSlugPattern                  = regexp.MustCompile(`[^a-z0-9]+`)
 )
 
@@ -468,7 +468,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 	}
 
 	s.createEnvironmentEvent(ctx, env.ID, env.Name, eventInternal.EventTypeEnvironmentCreate,
-		"Environment Created", fmt.Sprintf("Environment '%s' was created", env.Name), eventInternal.EventSeveritySuccess, userID, username)
+		"Agent Created", fmt.Sprintf("Agent '%s' was created", env.Name), eventInternal.EventSeveritySuccess, userID, username)
 
 	if env.Enabled {
 		s.registerHealthJob(ctx, env.ID)
@@ -547,7 +547,7 @@ func (s *EnvironmentService) afterEnvironmentUpdate(ctx context.Context, id stri
 
 	if id != LocalEnvironmentID {
 		s.createEnvironmentEvent(ctx, id, updated.Name, eventInternal.EventTypeEnvironmentUpdate,
-			"Environment Updated", fmt.Sprintf("Environment '%s' was updated", updated.Name), eventInternal.EventSeverityInfo, userID, username)
+			"Agent Updated", fmt.Sprintf("Agent '%s' was updated", updated.Name), eventInternal.EventSeverityInfo, userID, username)
 	}
 
 	return updated, nil
@@ -649,7 +649,7 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 	s.NotifyRuntimeStateChanged()
 
 	s.createEnvironmentEvent(ctx, id, env.Name, eventInternal.EventTypeEnvironmentDelete,
-		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), eventInternal.EventSeverityWarning, userID, username)
+		"Agent Deleted", fmt.Sprintf("Agent '%s' was deleted", env.Name), eventInternal.EventSeverityWarning, userID, username)
 
 	return nil
 }
@@ -762,7 +762,7 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 	s.tunnels.Unregister(envID)
 
 	s.createEnvironmentEvent(ctx, envID, envName, eventInternal.EventTypeEnvironmentApiKeyRegenerated,
-		"API Key Regenerated", "Environment API key was regenerated and status set to pending", eventInternal.EventSeverityInfo, new(p.UserID), new(p.Username))
+		"API Key Regenerated", "Agent API key was regenerated and status set to pending", eventInternal.EventSeverityInfo, new(p.UserID), new(p.Username))
 
 	return nil
 }
@@ -843,9 +843,9 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 		ResourceID:     environmentID,
 		ResourceName:   environmentID,
 		User:           user,
-		Step:           "Syncing environment",
-		Message:        "Syncing container registries, S3 destinations, and git repositories",
-		SuccessMessage: "Environment synced successfully",
+		Step:           "Syncing agent",
+		Message:        "Syncing container registries, remote destinations, and git repositories",
+		SuccessMessage: "Agent synced successfully",
 		Metadata:       database.JSON{"action": "sync_environment"},
 	}, func(ctx context.Context) error {
 		var failedGroups []string
@@ -881,7 +881,7 @@ func (s *EnvironmentService) RegisterResourceSync(kind string, syncEnvironment f
 func (s *EnvironmentService) resourceSyncs() []resourceSync {
 	return append([]resourceSync{
 		{kind: "container registries", sync: s.SyncRegistriesToEnvironment},
-		{kind: "S3 destinations", sync: s.SyncS3DestinationsToEnvironment},
+		{kind: "remote destinations", sync: s.SyncRemoteDestinationsToEnvironment},
 		{kind: "git repositories", sync: s.SyncRepositoriesToEnvironment},
 	}, s.extraSyncs...)
 }
@@ -1069,7 +1069,7 @@ func (s *EnvironmentService) RescheduleHealthJobs(ctx context.Context) {
 // Child runs retain the parent identity so authorization is checked at execution.
 func (s *EnvironmentService) RunHealthChecksNow(ctx context.Context) error {
 	if s.config.AgentEnabled {
-		return errors.New("environment health scheduler unavailable")
+		return errors.New("agent health scheduler unavailable")
 	}
 	ids, err := s.ListEnabledEnvironmentIDs(ctx)
 	if err != nil {
@@ -1101,7 +1101,7 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 		return types.SchedulerOutcome{}, err
 	}
 	if !localEnvironment.Enabled {
-		return types.SchedulerOutcome{Status: types.RunStatusCanceled, Message: "Environment disabled"}, nil
+		return types.SchedulerOutcome{Status: types.RunStatusCanceled, Message: "Agent disabled"}, nil
 	}
 	wasOnline := localEnvironment.Status == string(EnvironmentStatusOnline)
 	status, err := s.TestConnection(ctx, envID)
@@ -1110,7 +1110,7 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 		slog.WarnContext(ctx, "environment health check failed", "environmentId", envID, "status", status, "error", err)
 		return types.SchedulerOutcome{Status: types.RunStatusRetrying}, err
 	case status != "online":
-		return types.SchedulerOutcome{Status: types.RunStatusRetrying, Message: "Environment is offline"}, errors.New("environment is offline")
+		return types.SchedulerOutcome{Status: types.RunStatusRetrying, Message: "Agent is offline"}, errors.New("agent is offline")
 	}
 
 	if retireErr := s.retireDepartedSwarmAgents(ctx, localEnvironment); retireErr != nil {
@@ -1183,7 +1183,7 @@ func (s *EnvironmentService) RestartTunnel(ctx context.Context, id string, userI
 	}
 
 	s.createEnvironmentEvent(ctx, id, envRecord.Name, eventInternal.EventTypeEnvironmentTunnelRestarted,
-		"Agent Tunnel Restarted", fmt.Sprintf("Agent tunnel for environment '%s' was restarted", envRecord.Name), eventInternal.EventSeverityInfo, userID, username)
+		"Agent Tunnel Restarted", fmt.Sprintf("Tunnel of agent '%s' was restarted", envRecord.Name), eventInternal.EventSeverityInfo, userID, username)
 
 	replacement, reconnected := s.tunnels.WaitForActive(ctx, id, agent.WaitForActiveOptions{Timeout: tunnelReconnectTimeout}).Get()
 	return types.EnvironmentTunnelRestart{
@@ -1421,7 +1421,7 @@ func (s *EnvironmentService) SyncToRemoteEnvironments(ctx context.Context, kind 
 	wg.Wait()
 
 	if failed := failedCount.Load(); failed > 0 {
-		return fmt.Errorf("failed to sync %s to %d remote environment(s)", kind, failed)
+		return fmt.Errorf("failed to sync %s to %d remote agent(s)", kind, failed)
 	}
 	return nil
 }
@@ -1443,7 +1443,7 @@ func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource
 			defer concurrency.RecoverToError(&errs[i], "environment reference check worker", "environmentId", env.ID)
 			used, checkErr := inUse(env)
 			if checkErr != nil {
-				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on environment %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
+				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on agent %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
 			} else if used {
 				errs[i] = common.Classify(common.ErrConflict, fmt.Errorf("still referenced by environment %s", env.Name))
 			}
@@ -1454,10 +1454,10 @@ func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource
 	return cmp.Or(errs...)
 }
 
-func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
+func (s *EnvironmentService) CheckRemoteDestinationReferences(ctx context.Context, destinationID string) error {
 	path := "/api/backups/s3/" + url.PathEscape(destinationID) + "/usage"
-	return s.checkRemoteReferences(ctx, "S3 destination", func(env Environment) (bool, error) {
-		var result types.S3DestinationUsage
+	return s.checkRemoteReferences(ctx, "remote destination", func(env Environment) (bool, error) {
+		var result types.RemoteDestinationUsage
 		if err := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, path, nil, &result); err != nil {
 			return false, err
 		}
@@ -1476,10 +1476,10 @@ func (s *EnvironmentService) CheckGitRepositoryReferences(ctx context.Context, r
 	})
 }
 
-func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, destinationID string) error {
+func (s *EnvironmentService) ForgetRemoteDestinationReferences(ctx context.Context, destinationID string) error {
 	envs, err := s.ListRemoteEnvironments(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to list remote environments for S3 destination removal: %w", err)
+		return fmt.Errorf("failed to list remote environments for remote destination removal: %w", err)
 	}
 	errs := make([]error, len(envs))
 	var group errgroup.Group
@@ -1490,14 +1490,14 @@ func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, 
 			continue
 		}
 		group.Go(func() error {
-			defer concurrency.RecoverToError(&errs[i], "S3 destination removal worker", "environmentId", env.ID)
+			defer concurrency.RecoverToError(&errs[i], "remote destination removal worker", "environmentId", env.ID)
 			proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
 			// An environment that never received the destination has nothing to forget.
 			if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
 				return nil
 			}
 			if proxyErr != nil {
-				errs[i] = fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
+				errs[i] = fmt.Errorf("cannot remove remote destination records on environment %s: %w", env.Name, proxyErr)
 			}
 			return nil
 		})

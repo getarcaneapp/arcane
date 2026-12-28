@@ -4,7 +4,7 @@
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 
 	let {
 		selectedId,

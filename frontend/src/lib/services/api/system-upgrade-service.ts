@@ -1,5 +1,4 @@
-import type { UpgradeCheckResult, UpgradeJob } from '#lib/types/system.js';
-import type { VersionInfo } from '#lib/types/version.js';
+import type { UpgradeCheckResult, UpgradeJob, VersionInfo } from '#lib/types/api.js';
 
 import { apiClient, type APIRequestConfig } from '../api-service';
 

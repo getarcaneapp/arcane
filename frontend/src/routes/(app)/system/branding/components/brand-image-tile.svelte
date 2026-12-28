@@ -3,18 +3,18 @@
 </script>
 
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { settingsService } from '#lib/services/settings-service.js';
+	import type { BrandImageSlot } from '#lib/services/settings-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { BrandImageSlot } from '#lib/types/settings.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -36,8 +36,10 @@
 	let pending = $state<'upload' | 'remove' | null>(null);
 
 	async function refresh() {
-		await settingsStore.reload();
-		await queryClient.invalidateQueries({ queryKey: queryKeys.settings.public(LOCAL_DOCKER_ENVIRONMENT_ID) });
+		await queryClient.invalidateQueries(
+			{ queryKey: queryKeys.settings.byEnvironment(LOCAL_DOCKER_ENVIRONMENT_ID), refetchType: 'all' },
+			{ throwOnError: true }
+		);
 	}
 
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {

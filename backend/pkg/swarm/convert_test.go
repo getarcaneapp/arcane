@@ -89,7 +89,7 @@ configs:
 	})
 	require.NoError(t, err)
 
-	plans, err := planManagedFileResources(t.Context(), project.Configs, namespace{name: "stack"}, project.WorkingDir, project.Environment, "config")
+	plans, err := planManagedFileResources(t.Context(), project.Configs, namespace{name: "stack"}, project.WorkingDir, project.Environment, "config", false)
 	require.NoError(t, err)
 	require.Empty(t, plans["app_config"].Data)
 	require.Equal(t, managedResourceName("stack_app_config", kit.SHA256Hex[[]byte](nil)), plans["app_config"].Meta.Name)
@@ -248,9 +248,9 @@ secrets:
 	ns := namespace{name: "stack"}
 	networkNames := planResourceNames(project.Networks, ns, func(c composeTypes.NetworkConfig) string { return c.Name })
 	volumeNames := planResourceNames(project.Volumes, ns, func(c composeTypes.VolumeConfig) string { return c.Name })
-	configPlans, err := planManagedFileResources(t.Context(), project.Configs, ns, project.WorkingDir, project.Environment, "config")
+	configPlans, err := planManagedFileResources(t.Context(), project.Configs, ns, project.WorkingDir, project.Environment, "config", false)
 	require.NoError(t, err)
-	secretPlans, err := planManagedFileResources(t.Context(), project.Secrets, ns, project.WorkingDir, project.Environment, "secret")
+	secretPlans, err := planManagedFileResources(t.Context(), project.Secrets, ns, project.WorkingDir, project.Environment, "secret", false)
 	require.NoError(t, err)
 	configMeta := make(map[string]resourceMeta, len(configPlans))
 	for key, plan := range configPlans {

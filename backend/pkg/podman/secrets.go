@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
 )
 
@@ -60,6 +61,9 @@ func (c *Client) SecretCreate(ctx context.Context, req types.PodmanSecretCreateR
 		body:        strings.NewReader(req.Data),
 		contentType: "application/octet-stream",
 	})
+	if err != nil && strings.Contains(err.Error(), "secret name in use") {
+		return "", common.Classify(common.ErrConflict, fmt.Errorf("a secret named %q already exists", req.Name))
+	}
 	return out.ID, err
 }
 

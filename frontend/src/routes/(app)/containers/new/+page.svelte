@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import {
 		emptyContainerFormRows,
 		emptyContainerFormValues,
@@ -46,7 +46,7 @@
 	}));
 
 	function handleSubmit() {
-		const values = form.validate();
+		const values = containerForm.validate();
 		if (!values) return;
 		createContainerMutation.mutate({
 			request: toCreateRequest(values, containerForm.rows),
@@ -81,6 +81,7 @@
 			{form}
 			{environmentId}
 			bind:rows={containerForm.rows}
+			rowErrors={containerForm.rowErrors}
 			submitting={createContainerMutation.isPending}
 			onSubmit={handleSubmit}
 		/>

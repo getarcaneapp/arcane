@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,7 +99,7 @@ const (
 )
 
 var (
-	ErrClusterManagerUnreachable = common.Classify(common.ErrUnavailable, errors.New("a swarm manager environment is unreachable; retry enrollment"))
+	ErrClusterManagerUnreachable = common.Classify(common.ErrUnavailable, errors.New("a swarm manager agent is unreachable; retry enrollment"))
 
 	taskPagination = pagination.Config[types.SwarmTaskSummary]{
 		SearchAccessors: []pagination.SearchAccessor[types.SwarmTaskSummary]{
@@ -264,6 +265,20 @@ func (s *SwarmService) StreamServiceLogs(ctx context.Context, serviceID string, 
 	return s.services.StreamServiceLogs(ctx, serviceID, logsChan, opts)
 }
 
+func (s *SwarmService) ServiceTaskNames(ctx context.Context, serviceID string) (map[string]string, error) {
+	filters := make(mobyClient.Filters).Add("service", serviceID)
+	tasks, _, err := s.listTasksPaginatedWithFilters(ctx, filters, pagination.QueryParams{Params: pagination.Params{Limit: -1}})
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(tasks))
+	for _, task := range tasks {
+		slot := kit.Ternary(task.Slot == 0, "", "."+strconv.Itoa(task.Slot))
+		names[task.ID] = task.ServiceName + slot + "@" + task.NodeName
+	}
+	return names, nil
+}
+
 func (s *SwarmService) IsEnabled(ctx context.Context) (bool, error) {
 	enabled, err := s.kvService.GetBool(ctx, KVKeySwarmEnabled, false)
 	if err != nil {
@@ -287,6 +302,7 @@ func (s *SwarmService) GetStatus(ctx context.Context) (types.SwarmRuntimeStatus,
 		Enabled:       info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive && strings.TrimSpace(info.Swarm.NodeID) != "",
 		ClusterID:     kit.FromPtr(info.Swarm.Cluster).ID,
 		ManagerNodeID: kit.Ternary(info.Swarm.ControlAvailable, info.Swarm.NodeID, ""),
+		Locked:        info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateLocked,
 	}, nil
 }
 
@@ -295,6 +311,9 @@ func (s *SwarmService) AggregateStatus(ctx context.Context) (types.ApiResponse[t
 		return types.SwarmRuntimeStatus{
 			Enabled: slices.ContainsFunc(environments, func(environment types.EnvironmentData[types.SwarmRuntimeStatus]) bool {
 				return environment.Data.Enabled
+			}),
+			Locked: slices.ContainsFunc(environments, func(environment types.EnvironmentData[types.SwarmRuntimeStatus]) bool {
+				return environment.Data.Locked
 			}),
 		}
 	})
@@ -347,6 +366,8 @@ func (s *SwarmService) InitSwarm(ctx context.Context, environmentID string, req 
 		return nil, err
 	}
 
+	spec.EncryptionConfig.AutoLockManagers = spec.EncryptionConfig.AutoLockManagers || req.AutoLockManagers
+
 	defaultAddrPool := make([]netip.Prefix, 0, len(req.DefaultAddrPool))
 	for _, raw := range req.DefaultAddrPool {
 		prefix, parsePrefixErr := netip.ParsePrefix(raw)
@@ -358,16 +379,15 @@ func (s *SwarmService) InitSwarm(ctx context.Context, environmentID string, req 
 
 	initResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInitResult, error) {
 		return dockerClient.SwarmInit(ctx, mobyClient.SwarmInitOptions{
-			ListenAddr:       cmp.Or(strings.TrimSpace(req.ListenAddr), defaultSwarmListenAddr),
-			AdvertiseAddr:    req.AdvertiseAddr,
-			DataPathAddr:     req.DataPathAddr,
-			DataPathPort:     req.DataPathPort,
-			ForceNewCluster:  req.ForceNewCluster,
-			Spec:             spec,
-			AutoLockManagers: req.AutoLockManagers,
-			Availability:     req.Availability,
-			DefaultAddrPool:  defaultAddrPool,
-			SubnetSize:       req.SubnetSize,
+			ListenAddr:      cmp.Or(strings.TrimSpace(req.ListenAddr), defaultSwarmListenAddr),
+			AdvertiseAddr:   req.AdvertiseAddr,
+			DataPathAddr:    req.DataPathAddr,
+			DataPathPort:    req.DataPathPort,
+			ForceNewCluster: req.ForceNewCluster,
+			Spec:            spec,
+			Availability:    req.Availability,
+			DefaultAddrPool: defaultAddrPool,
+			SubnetSize:      req.SubnetSize,
 		})
 	})
 	if err != nil {
@@ -417,7 +437,7 @@ func (s *SwarmService) LeaveSwarm(ctx context.Context, environmentID string, req
 		}
 		return s.environmentService.RecordSwarmRole(ctx, env, "")
 	}
-	if _, err := s.ensureSwarmActive(ctx); err != nil {
+	if _, err := s.ensureSwarmActive(ctx); err != nil && (!req.Force || !errors.Is(err, common.ErrSwarmLocked)) {
 		return err
 	}
 
@@ -447,6 +467,8 @@ func (s *SwarmService) UnlockSwarm(ctx context.Context, req types.SwarmUnlockReq
 	}); swarmUnlockErr != nil {
 		return fmt.Errorf("failed to unlock swarm: %w", swarmUnlockErr)
 	}
+
+	s.persistSwarmEnabledState(ctx, true)
 
 	return nil
 }
@@ -661,6 +683,9 @@ func (s *SwarmService) ensureSwarmActive(ctx context.Context) (mobyClient.SwarmS
 			NodeState:        info.Swarm.LocalNodeState,
 			ControlAvailable: info.Swarm.ControlAvailable,
 		}
+	}
+	if status.NodeState == mobySwarm.LocalNodeStateLocked {
+		return mobyClient.SwarmStatus{}, common.ErrSwarmLocked
 	}
 	if status.NodeState != mobySwarm.LocalNodeStateActive {
 		return mobyClient.SwarmStatus{}, common.Classify(common.ErrSwarmNotEnabled, errors.New("Swarm mode is not enabled")) //nolint:staticcheck // Preserve the existing error message.

@@ -9,7 +9,7 @@ list:
 [script('bash')]
 clean:
     set -euo pipefail
-    rm -rf frontend/.svelte-kit frontend/build backend/.bin
+    rm -rf frontend/.svelte-kit frontend/build packages/ui/dist backend/.bin
     find . -type d -name node_modules -prune -exec rm -rf {} \;
     go clean -cache -testcache
 

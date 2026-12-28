@@ -764,10 +764,10 @@ func (s *ApiKeyService) CreateEnvironmentApiKey(ctx context.Context, environment
 	if len(environmentID) > 8 {
 		envIDShort = environmentID[:8]
 	}
-	name := "Environment Bootstrap Key - " + envIDShort
+	name := "Agent Bootstrap Key - " + envIDShort
 	created, err := s.createAPIKeyWithRawKey(ctx, s.db.DB, nil, rawKey, types.ApiKey{
 		Name:        name,
-		Description: new("Auto-generated key for environment pairing"),
+		Description: new("Auto-generated key for agent pairing"),
 	}, nil, &environmentID, ApiKeyKindScoped)
 	if err != nil {
 		return nil, err

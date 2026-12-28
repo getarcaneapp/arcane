@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -8,8 +10,6 @@
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { ShieldCheckIcon, ImagesIcon, ClockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -55,16 +55,19 @@
 		await queryClient.invalidateQueries({ queryKey: queryKeys.images.patchTargetsPrefix(environmentStore.shownKey) });
 	}
 
-	function lastPatchState(item: PatchTargetRow): { label: string; variant: 'green' | 'red' | 'blue' | 'amber' } | null {
+	function lastPatchState(
+		item: PatchTargetRow
+	): { label: string; variant: 'green' | 'red' | 'blue' | 'amber' | 'gray' } | null {
 		const patch = item.lastPatch;
 		if (!patch) return null;
 		if (patch.status === 'failed') return { label: m.common_failed(), variant: 'red' };
 		if (patch.status !== 'completed') return { label: m.common_running(), variant: 'blue' };
+		if (item.patchRemoved) return { label: m.removed(), variant: 'gray' };
 		const scan = item.lastPatchScan;
-		if (!scan || scan.status === 'pending' || scan.status === 'scanning') {
+		if (scan?.status === 'pending' || scan?.status === 'scanning') {
 			return { label: m.security_verify_scan_pending(), variant: 'blue' };
 		}
-		if (scan.status === 'failed') return { label: m.security_verify_failed(), variant: 'amber' };
+		if (scan?.status === 'failed') return { label: m.security_verify_failed(), variant: 'amber' };
 		return { label: m.common_success(), variant: 'green' };
 	}
 
@@ -99,7 +102,7 @@
 </script>
 
 {#snippet PatchedRefCell({ item }: { item: PatchTargetRow })}
-	{#if item.lastPatch?.status === 'completed'}
+	{#if item.lastPatch?.status === 'completed' && !item.patchRemoved}
 		<MonoCell value={item.lastPatch.patchedRef} />
 	{:else}
 		<span class="text-xs text-muted-foreground">-</span>
@@ -174,7 +177,7 @@
 			},
 			{
 				label: m.security_last_patch(),
-				getValue: (item) => item.lastPatch?.patchedRef ?? m.security_not_patched(),
+				getValue: (item) => (item.patchRemoved ? '-' : (item.lastPatch?.patchedRef ?? m.security_not_patched())),
 				type: 'mono',
 				icon: ImagesIcon,
 				iconVariant: 'gray',

@@ -10,6 +10,7 @@ import (
 
 	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
@@ -86,7 +87,7 @@ func deliverDiscord(ctx context.Context, config database.JSON, c Content) error 
 		return err
 	}
 	if discordConfig.WebhookID == "" || discordConfig.Token == "" {
-		return errors.New("discord webhook ID or token not configured")
+		return common.Classify(common.ErrValidation, errors.New("discord webhook ID or token not configured"))
 	}
 	if decryptStringCredentialErr := DecryptStringCredential(&discordConfig.Token); decryptStringCredentialErr != nil {
 		return decryptStringCredentialErr
@@ -115,10 +116,10 @@ func deliverEmail(ctx context.Context, config database.JSON, c Content) error {
 		return err
 	}
 	if emailConfig.SMTPHost == "" || emailConfig.SMTPPort == 0 {
-		return errors.New("SMTP host or port not configured")
+		return common.Classify(common.ErrValidation, errors.New("SMTP host or port not configured"))
 	}
 	if len(emailConfig.ToAddresses) == 0 {
-		return errors.New("no recipient email addresses configured")
+		return common.Classify(common.ErrValidation, errors.New("no recipient email addresses configured"))
 	}
 	if validateErr := ValidateEmailAddresses(emailConfig); validateErr != nil {
 		return validateErr
@@ -145,10 +146,10 @@ func deliverTelegram(ctx context.Context, config database.JSON, c Content) error
 		return err
 	}
 	if telegramConfig.BotToken == "" {
-		return errors.New("telegram bot token not configured")
+		return common.Classify(common.ErrValidation, errors.New("telegram bot token not configured"))
 	}
 	if len(telegramConfig.ChatIDs) == 0 {
-		return errors.New("no telegram chat IDs configured")
+		return common.Classify(common.ErrValidation, errors.New("no telegram chat IDs configured"))
 	}
 	if decryptStringCredentialErr := DecryptStringCredential(&telegramConfig.BotToken); decryptStringCredentialErr != nil {
 		return decryptStringCredentialErr
@@ -166,15 +167,15 @@ func deliverSignal(ctx context.Context, config database.JSON, c Content) error {
 		return err
 	}
 	if signalConfig.Host == "" || signalConfig.Port == 0 || signalConfig.Source == "" || len(signalConfig.Recipients) == 0 {
-		return errors.New("signal not fully configured")
+		return common.Classify(common.ErrValidation, errors.New("signal not fully configured"))
 	}
 	hasBasicAuth := signalConfig.User != "" && signalConfig.Password != ""
 	hasTokenAuth := signalConfig.Token != ""
 	if !hasBasicAuth && !hasTokenAuth {
-		return errors.New("signal requires either basic auth (user/password) or token authentication")
+		return common.Classify(common.ErrValidation, errors.New("signal requires either basic auth (user/password) or token authentication"))
 	}
 	if hasBasicAuth && hasTokenAuth {
-		return errors.New("signal cannot use both basic auth and token authentication simultaneously")
+		return common.Classify(common.ErrValidation, errors.New("signal cannot use both basic auth and token authentication simultaneously"))
 	}
 	if decryptStringCredentialErr := DecryptStringCredential(&signalConfig.Password); decryptStringCredentialErr != nil {
 		return decryptStringCredentialErr
@@ -205,7 +206,7 @@ func deliverNtfy(ctx context.Context, config database.JSON, c Content) error {
 		return err
 	}
 	if c.RequireNtfyTopic && ntfyConfig.Topic == "" {
-		return errors.New("ntfy topic is required")
+		return common.Classify(common.ErrValidation, errors.New("ntfy topic is required"))
 	}
 	ntfyConfig.Title = cmp.Or(ntfyConfig.Title, c.NtfyTitle)
 	ntfyConfig.AppURL = c.AppURL
@@ -222,10 +223,10 @@ func deliverPushover(ctx context.Context, config database.JSON, c Content) error
 	}
 	if c.ValidatePushoverUser {
 		if pushoverConfig.Token == "" {
-			return errors.New("pushover API token not configured")
+			return common.Classify(common.ErrValidation, errors.New("pushover API token not configured"))
 		}
 		if pushoverConfig.User == "" {
-			return errors.New("pushover user key not configured")
+			return common.Classify(common.ErrValidation, errors.New("pushover user key not configured"))
 		}
 	}
 	pushoverConfig.Title = cmp.Or(pushoverConfig.Title, c.DefaultTitle)
@@ -264,7 +265,7 @@ func deliverGoogleChat(ctx context.Context, config database.JSON, c Content) err
 		return err
 	}
 	if googleChatConfig.WebhookURL == "" {
-		return errors.New("google chat webhook URL not configured")
+		return common.Classify(common.ErrValidation, errors.New("google chat webhook URL not configured"))
 	}
 	if decryptStringCredentialErr := DecryptStringCredential(&googleChatConfig.WebhookURL); decryptStringCredentialErr != nil {
 		return decryptStringCredentialErr
@@ -281,7 +282,7 @@ func deliverGeneric(ctx context.Context, config database.JSON, c Content) error 
 		return err
 	}
 	if genericConfig.WebhookURL == "" {
-		return errors.New("webhook URL not configured")
+		return common.Classify(common.ErrValidation, errors.New("webhook URL not configured"))
 	}
 	if sendGenericWithTitleErr := SendGenericWithTitle(ctx, genericConfig, c.Title, c.Text[MessageFormatPlain], c.Vars); sendGenericWithTitleErr != nil {
 		return fmt.Errorf("failed to send Generic webhook notification: %w", sendGenericWithTitleErr)

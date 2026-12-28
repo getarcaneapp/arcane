@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 
-	import type { ContainerStats as ContainerStatsType, ContainerStatsHistorySample } from '#lib/types/container.js';
+	import type { StatsHistorySample, StatsStreamPayload } from '#lib/types/api.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { createContainerStatsWebSocket } from '#lib/utils/ws.js';
 
@@ -10,14 +9,14 @@
 		containerId,
 		environmentId,
 		enabled,
-		stats = $bindable<ContainerStatsType | null>(null),
+		stats = $bindable<StatsStreamPayload | null>(null),
 		hasInitialStatsLoaded = $bindable(false),
 		statsError = $bindable(false)
 	}: {
 		containerId: string;
 		environmentId: string;
 		enabled: boolean;
-		stats?: ContainerStatsType | null;
+		stats?: StatsStreamPayload | null;
 		hasInitialStatsLoaded?: boolean;
 		statsError?: boolean;
 	} = $props();
@@ -26,7 +25,7 @@
 	hasInitialStatsLoaded = false;
 	statsError = false;
 
-	let history: ContainerStatsHistorySample[] = [];
+	let history: StatsHistorySample[] = [];
 	let lastStatsRead: string | null = null;
 	const streaming = $derived(enabled && !scopedStreamNeedsAgentUpgrade(environmentId, 'containers:read'));
 
@@ -39,11 +38,6 @@
 			containerId,
 			onMessage: (statsData) => {
 				if (signal.aborted) return;
-				if (statsData.removed) {
-					void refreshAll();
-					return;
-				}
-
 				if (statsData.statsHistory?.length) {
 					history = statsData.statsHistory;
 				} else if (statsData.read && statsData.read !== lastStatsRead && statsData.currentHistorySample) {

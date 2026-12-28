@@ -26,7 +26,7 @@ type (
 		UpdatedAt     *time.Time     `json:"updatedAt,omitempty"`
 		ID            string         `json:"id"`
 		Type          string         `json:"type"`
-		Severity      string         `json:"severity"`
+		Severity      string         `json:"severity" enum:"success,info,warning,error"`
 		Title         string         `json:"title"`
 		Description   string         `json:"description,omitempty"`
 	}

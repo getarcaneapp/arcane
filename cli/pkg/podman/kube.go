@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -42,16 +40,14 @@ func newKubePlayCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "play <file>",
 		Short:        "Create pods from Kubernetes YAML",
+		Long:         "Create pods from a Kubernetes YAML file, or from stdin when the file is -.",
+		Example:      `  arcane-cli podman kube play app.yaml --replace`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			kubePath, err := filepath.Abs(args[0])
+			content, err := cmdutil.ReadInput(cmd, args[0], "kube YAML")
 			if err != nil {
-				return fmt.Errorf("failed to read kube YAML: %w", err)
-			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), kubePath)
-			if err != nil {
-				return fmt.Errorf("failed to read kube YAML: %w", err)
+				return err
 			}
 
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -74,7 +70,7 @@ func newKubePlayCmd() *cobra.Command {
 						return len(pod.ContainerErrors) > 0
 					})
 					if !failed {
-						output.Success("Kube YAML played successfully")
+						output.Success("Created the pods in %s", args[0])
 					}
 					for _, volume := range data.Volumes {
 						output.KeyValue("Volume", volume.Name)
@@ -116,19 +112,19 @@ func newKubeDownCmd() *cobra.Command {
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
 		Use:          "down <file>",
 		Short:        "Remove pods created from Kubernetes YAML",
+		Long:         "Stop and delete the pods that a Kubernetes YAML file created, or read the YAML from stdin when the file is -. Volumes are kept unless you pass --force.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			kubePath, err := filepath.Abs(args[0])
+			content, err := cmdutil.ReadInput(cmd, args[0], "kube YAML")
 			if err != nil {
-				return fmt.Errorf("failed to read kube YAML: %w", err)
-			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), kubePath)
-			if err != nil {
-				return fmt.Errorf("failed to read kube YAML: %w", err)
+				return err
 			}
 
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to tear down the pods in %s?", args[0]), Force: opts.force})
+			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+				Label: fmt.Sprintf("Stop and delete the pods in %s and their containers? Volumes are kept.", args[0]),
+				Force: opts.force,
+			})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
 			}
@@ -147,15 +143,15 @@ func newKubeDownCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to tear down kube YAML",
 				Render: func(data types.KubeDownReport) error {
-					output.Success("Kube YAML torn down successfully")
-					output.KeyValue("Stopped pods", len(data.StopReport))
-					output.KeyValue("Removed pods", len(data.RmReport))
+					output.Success("Removed the pods in %s", args[0])
+					output.KeyValue("Stopped Pods", len(data.StopReport))
+					output.KeyValue("Removed Pods", len(data.RmReport))
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Also remove volumes created by the YAML and skip the confirmation prompt")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt and also delete the volumes the YAML created, with their data")
 	return cmd
 }
 
@@ -167,6 +163,7 @@ func newKubeGenerateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "generate <name>...",
 		Short:        "Generate Kubernetes YAML from pods, containers, or volumes",
+		Example:      `  arcane-cli podman kube generate web --service > web.yaml`,
 		Args:         cobra.MinimumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -185,8 +182,7 @@ func newKubeGenerateCmd() *cobra.Command {
 				},
 				FailureMessage: "failed to generate kube YAML",
 				Render: func(data types.KubeGenerateResponse) error {
-					_, writeErr := fmt.Fprint(output.Stdout(), data.YAML)
-					return writeErr
+					return output.PrintText(data.YAML)
 				},
 			})
 		},
@@ -198,6 +194,6 @@ func newKubeGenerateCmd() *cobra.Command {
 		types.KubeGenerateTypeJob,
 	)
 	cmd.Flags().BoolVar(&opts.service, "service", false, "Also generate a Kubernetes service")
-	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
+	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }

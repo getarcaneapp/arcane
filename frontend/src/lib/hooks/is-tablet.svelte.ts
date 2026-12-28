@@ -1,6 +1,5 @@
+import { getLayoutMode } from '@getarcaneapp/ui/hooks/layout-mode';
 import { MediaQuery } from 'svelte/reactivity';
-
-import { getLayoutMode } from '#lib/stores/layout-mode.store.svelte.js';
 
 const TABLET_BREAKPOINT = 1024;
 

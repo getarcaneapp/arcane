@@ -18,7 +18,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -141,7 +141,7 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRun{}, &volumeInternal.VolumeBackup{}, &s3Internal.S3Destination{}, &settingsInternal.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRun{}, &volumeInternal.VolumeBackup{}, &destinationInternal.RemoteDestination{}, &settingsInternal.SettingVariable{}))
 	now := time.Now().UTC()
 	require.NoError(t, gormDB.Create(&SystemBackupRun{
 		CreatedAt: now.Add(-2 * time.Minute), Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual,
@@ -177,8 +177,11 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 	service := NewSystemService(SystemServiceParams{
 		DB:              db,
 		SettingsService: settingsService,
-		S3Destinations:  s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
-		Config:          &config.Config{},
+		RemoteDestinations: destinationInternal.NewRemoteDestinationService(destinationInternal.RemoteDestinationServiceParams{
+			DB:                    db,
+			CheckRemoteReferences: func(context.Context, string) error { return nil },
+		}),
+		Config: &config.Config{},
 	})
 
 	systemRows, page, err := service.backup.ListBackupHistory(t.Context(), pagination.QueryParams{

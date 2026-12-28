@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import { DetailSection } from '#lib/components/resource-detail/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import {
 		DockerBrandIcon,
 		ExternalLinkIcon,

@@ -8,11 +8,16 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	kit "kit.getarcane.app"
+
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/runtime"
@@ -25,7 +30,7 @@ func Command() *cobra.Command {
 		Use:   "updates",
 		Short: "Check for image updates",
 	}
-	command.AddCommand(newCheckCmd(), newCheckAllCmd(), newCheckImageCmd(), newSummaryCmd())
+	command.AddCommand(newCheckCmd(), newGetCmd(), newCheckAllCmd(), newCheckImageCmd(), newSummaryCmd())
 	return command
 }
 
@@ -40,9 +45,19 @@ func newCheckCmd() *cobra.Command {
 		},
 		Use:   "check [image-ref...]",
 		Short: "Check image references for updates",
+		Example: `  arcane-cli images updates check nginx:alpine redis:7
+  arcane-cli images updates check --all`,
 		Long: "Check image references for updates.\n\nWith a single reference the update status is checked directly; with " +
 			"multiple references a batch check is performed. With --all every image is checked.",
-		Args:         cobra.ArbitraryArgs,
+		Args: func(_ *cobra.Command, args []string) error {
+			if opts.all && len(args) > 0 {
+				return errors.New("--all cannot be combined with image references")
+			}
+			if !opts.all && len(args) == 0 {
+				return errors.New("pass at least one image reference, or --all")
+			}
+			return nil
+		},
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -51,10 +66,6 @@ func newCheckCmd() *cobra.Command {
 			}
 
 			if opts.all {
-				if len(args) > 0 {
-					return errors.New("--all cannot be combined with image references")
-				}
-
 				return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
 					Method:         http.MethodPost,
 					Path:           clitypes.ImageUpdatesCheckAction(c.EnvID(), "all"),
@@ -64,10 +75,6 @@ func newCheckCmd() *cobra.Command {
 						return printBatchResults(cmd, data)
 					},
 				})
-			}
-
-			if len(args) == 0 {
-				return errors.New("at least one image reference is required (or use --all)")
 			}
 
 			if len(args) > 1 {
@@ -98,6 +105,73 @@ func newCheckCmd() *cobra.Command {
 	}
 	command.Flags().BoolVar(&opts.all, "all", false, "Check every image for updates")
 	return command
+}
+
+func newGetCmd() *cobra.Command {
+	known := map[string]bool{}
+	return &cobra.Command{
+		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
+		Use:          "get <image-ref>...",
+		Short:        "Show the result of the last update check",
+		Long:         "Show what the last update check found, without contacting the registry. Run `arcane-cli images updates check` for a new check.",
+		Example:      `  arcane-cli images updates get nginx:alpine redis:7`,
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[map[string]*types.ImageUpdateInfo]{
+				Method:         http.MethodGet,
+				Path:           cmdutil.AppendQuery(clitypes.ImageUpdatesRefs(c.EnvID()), url.Values{"imageRefs": {strings.Join(args, ",")}}),
+				FailureMessage: "failed to get update status",
+				Render: func(data map[string]*types.ImageUpdateInfo) error {
+					rows := make([][]string, len(args))
+					for i, ref := range args {
+						info := kit.FromPtr(data[ref])
+						state := kit.Ternary(info.HasUpdate, "Yes", "No")
+						switch {
+						case data[ref] == nil:
+							state = "Not checked yet"
+							_, lookupErr := c.GetJSON[jsontext.Value](cmd.Context(), clitypes.Image(c.EnvID(), ref))
+							statusErr, ok := errors.AsType[*client.StatusError](lookupErr)
+							switch {
+							case ok && statusErr.StatusCode == http.StatusNotFound:
+								state = "No such image"
+							case lookupErr != nil:
+								return fmt.Errorf("failed to look up image %s: %w", ref, lookupErr)
+							default:
+								known[ref] = true
+							}
+						case info.Error != "":
+							state = "Check failed"
+						}
+						known[ref] = known[ref] || data[ref] != nil
+						rows[i] = []string{
+							ref,
+							state,
+							info.CurrentVersion,
+							kit.Ternary(info.HasUpdate, cmp.Or(info.LatestVersion, info.LatestDigest[:min(len(info.LatestDigest), 19)]), ""),
+							output.Time(info.CheckTime),
+							cmp.Or(info.Error, info.BlockedReason),
+						}
+					}
+					return cmdutil.PrintTable(cmd, []string{"IMAGE", "UPDATE", "CURRENT", "LATEST", "CHECKED", "NOTE"}, rows, cmdutil.TableSummary{Resource: "images"})
+				},
+			})
+		},
+		PostRunE: func(cmd *cobra.Command, args []string) error {
+			if cmdutil.JSONOutputEnabled(cmd) {
+				return nil
+			}
+			missing := slices.DeleteFunc(slices.Clone(args), func(ref string) bool { return known[ref] })
+			if len(missing) > 0 {
+				return fmt.Errorf("image not found: %s; see `arcane-cli images list`", strings.Join(missing, ", "))
+			}
+			return nil
+		},
+	}
 }
 
 func newCheckAllCmd() *cobra.Command {
@@ -155,7 +229,7 @@ func newSummaryCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
 		Use:          "summary",
-		Short:        "Get image updates summary",
+		Short:        "Show how many images have updates",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -219,11 +293,11 @@ func printBatchResults(cmd *cobra.Command, raw jsontext.Value) error {
 	for _, imageRef := range refs {
 		update := result[imageRef]
 		if update == nil {
-			rows = append(rows, []string{imageRef, "unknown", "", "", ""})
+			rows = append(rows, []string{imageRef, "Unknown", "", "", ""})
 			continue
 		}
 		if update.Error != "" {
-			rows = append(rows, []string{imageRef, "error", update.CurrentVersion, "", update.Error})
+			rows = append(rows, []string{imageRef, "Error", update.CurrentVersion, "", update.Error})
 			continue
 		}
 		if update.HasUpdate {
@@ -243,22 +317,20 @@ func printBatchResults(cmd *cobra.Command, raw jsontext.Value) error {
 	if tableErr := cmdutil.PrintTable(cmd, headers, rows); tableErr != nil {
 		return tableErr
 	}
-	_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d images checked, %d updates available\n", len(result), updatesAvailable)
+	_, _ = fmt.Fprintf(output.Stdout(), "\n  Total: %s checked, %d with updates\n", output.Count(len(result), "images"), updatesAvailable)
 	return nil
 }
 
 func printUpdateStatus(data types.ImageUpdateResponse, imageRef string) error {
 	output.Header("Image Update Status")
-	if imageRef != "" {
-		output.KeyValue("Image", imageRef)
-	}
-	output.KeyValue("Has Update", strconv.FormatBool(data.HasUpdate))
+	output.KeyValue("Image", imageRef)
+	output.KeyValue("Has Update", data.HasUpdate)
 	if data.HasUpdate {
 		output.KeyValue("Update Type", data.UpdateType)
 		output.KeyValue("Current Version", data.CurrentVersion)
 		output.KeyValue("Latest Version", cmp.Or(data.LatestVersion, data.LatestDigest[:min(len(data.LatestDigest), 19)]))
 	}
-	output.KeyValue("Check Time", data.CheckTime.String())
-	output.KeyValue("Response Time", fmt.Sprintf("%dms", data.ResponseTimeMs))
+	output.KeyValue("Checked", data.CheckTime)
+	output.KeyValue("Error", data.Error)
 	return nil
 }

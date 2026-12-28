@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerSummary } from '#lib/types/container.js';
+	import type { ContainerSummary } from '#lib/types/api.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
 

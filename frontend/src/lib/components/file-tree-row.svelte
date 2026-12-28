@@ -1,11 +1,11 @@
 <script lang="ts">
+	import * as Checkbox from '@getarcaneapp/ui/checkbox';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
-	import * as Checkbox from '#lib/components/ui/checkbox/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { ArrowDownIcon, ArrowRightIcon, FileTextIcon, FolderOpenIcon, LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cn } from '#lib/utils.js';
 
 	let {
 		name,

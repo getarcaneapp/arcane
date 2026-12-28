@@ -1,18 +1,18 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ProjectOptionsGate from '#lib/components/dialogs/project-options-gate.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import ProjectVolumeChecklist from '#lib/components/project-volume-checklist.svelte';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { DownloadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectExportOptionsQuery } from '#lib/query/projects.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { Project, ProjectExportOptions, ProjectVolume } from '#lib/types/project.js';
+	import type { Project, ProjectExportOptions, ProjectVolume } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

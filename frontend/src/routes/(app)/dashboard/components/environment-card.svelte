@@ -1,16 +1,16 @@
 <script lang="ts">
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Badge, badgeVariants } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { formatTemperature, getTemperatureTone, temperaturePercent } from '#lib/components/metric-ring.svelte';
-	import { Badge, badgeVariants } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { CpuIcon, GpuIcon, MemoryStickIcon, ThermometerIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SystemStats } from '#lib/types/system.js';
+	import type { SystemStats, VersionInfo } from '#lib/types/api.js';
 	import type { DashboardEnvironmentOverview, DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
-	import type { VersionInfo } from '#lib/types/version.js';
-	import { cn } from '#lib/utils.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 
 	import {
@@ -81,7 +81,7 @@
 			<div class="flex flex-col gap-3 border-b border-border/60 pb-4 sm:flex-row sm:items-start sm:justify-between">
 				<div class="min-w-0 space-y-2">
 					<div class="flex min-w-0 flex-wrap items-center gap-2">
-						<div class="max-w-full min-w-0 text-base font-semibold tracking-tight break-words">{environment.name}</div>
+						<div class="max-w-full min-w-0 text-base font-semibold break-words">{environment.name}</div>
 						<Badge variant={roleBadge.variant} size="sm">{roleBadge.text}</Badge>
 						{#if overview.podCount !== undefined}
 							<Badge variant="purple" size="sm">{m.podman()}</Badge>

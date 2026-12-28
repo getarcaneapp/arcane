@@ -2,15 +2,22 @@ import { browser } from '$app/env';
 import { goto, refreshAll } from '$app/navigation';
 import type { QueryClient } from '@tanstack/svelte-query';
 
+import { queryKeys } from '#lib/query/query-keys.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import { environmentStatusStore } from '#lib/stores/environment-status.store.svelte.js';
+import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
-import type { MFAChallenge, AuthenticationResponse, SessionBootstrap } from '#lib/types/auth.js';
-import type { AuthLogin, AutoLoginConfig } from '#lib/types/auth.js';
-import type { OidcStatusInfo } from '#lib/types/auth.js';
-import type { User } from '#lib/types/user.js';
+import type {
+	AuthLogin,
+	AuthenticationResponse,
+	AutoLoginConfig,
+	MFAChallenge,
+	OidcStatusInfo,
+	SessionBootstrap,
+	User
+} from '#lib/types/api.js';
 import { parseInstant } from '#lib/utils/formatting.js';
 import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -244,21 +251,6 @@ class AuthService extends BaseAPIService {
 		return data.user;
 	}
 
-	async getCurrentUser(): Promise<User | null> {
-		const response = await tryCatch(this.api.get<{ user?: User; data?: User }>('/auth/me'));
-		if (response.error !== null) {
-			userStore.clearUser();
-			return null;
-		}
-		const user = (response.data.data.user || response.data.data.data) as User;
-		const stored = await tryCatch(userStore.setUser(user));
-		if (stored.error !== null) {
-			userStore.clearUser();
-			return null;
-		}
-		return user;
-	}
-
 	async getAuthUrl(redirectUri: string): Promise<string> {
 		const response = (await this.handleResponse(this.api.post('/oidc/url', { redirectUri }))) as {
 			authUrl: string;
@@ -288,18 +280,22 @@ class AuthService extends BaseAPIService {
 	}
 
 	resetAuthenticatedState(queryClient: QueryClient, options?: { restartMountedStores?: boolean }): void {
-		queryClient.clear();
+		// The session query may be the one running this, so it stays.
+		queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[1] !== queryKeys.auth.sessionBootstrap()[1] });
+		queryClient.getMutationCache().clear();
 		featureStore.clear();
 		const restartActivityStore = activityStore.stop({ resetState: true });
 		const restartEnvironmentStatusStore = environmentStatusStore.stop();
 		const restartVersionStore = versionStore.stop();
 		userStore.clearUser();
 
-		if (options?.restartMountedStores) {
-			if (restartActivityStore) activityStore.start();
-			if (restartEnvironmentStatusStore) environmentStatusStore.start();
-			if (restartVersionStore) versionStore.start();
+		if (!options?.restartMountedStores) {
+			environmentStore.clear();
+			return;
 		}
+		if (restartActivityStore) activityStore.start();
+		if (restartEnvironmentStatusStore) environmentStatusStore.start();
+		if (restartVersionStore) versionStore.start();
 	}
 
 	/** Ends the local session, then revokes the server session. Resolves false when revocation is unconfirmed. */
@@ -313,6 +309,7 @@ class AuthService extends BaseAPIService {
 		this.refreshSubscribers = [];
 		this.isRefreshing = false;
 		this.refreshGeneration++;
+		queryClient.clear();
 		this.resetAuthenticatedState(queryClient);
 
 		const request: Promise<boolean> = tryCatch(this.api.post('/auth/logout', undefined, { timeout: 10_000 })).then(

@@ -1,9 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
@@ -11,17 +16,14 @@
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon, CloseIcon, LayersIcon, TerminalIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanKubeGenerateSourcesQuery, podmanKubeNetworksQuery } from '#lib/query/podman.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import { type KubeGenerateType, PODMAN_KUBE_GENERATE_TYPES } from '#lib/types/podman.js';
+	import type { KubeGenerateRequest } from '#lib/types/api.js';
+	import { PODMAN_KUBE_GENERATE_TYPES } from '#lib/types/ui/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { templateBtnClass } from '#lib/utils/compose-flow.js';
@@ -44,7 +46,7 @@
 	let start = $state(true);
 	let replace = $state(false);
 	let generateOpen = $state(false);
-	let generateType = $state<KubeGenerateType>('pod');
+	let generateType = $state<NonNullable<KubeGenerateRequest['type']>>('pod');
 	let generateService = $state(false);
 	const loading = $state({ play: false, down: false, generate: false });
 
@@ -98,11 +100,24 @@
 		]);
 	}
 
+	const yamlSchema = z.string().refine((value) => value.trim() !== '', {
+		error: () => m.common_field_required({ field: m.podman_kube_yaml() })
+	});
+	const hasYaml = $derived(yamlSchema.safeParse(yaml).success);
+
+	const generateSchema = z.object({
+		names: z.array(z.string()).min(1, {
+			error: () => m.common_field_required({ field: m.podman_kube_generate_names() })
+		}),
+		type: z.enum(PODMAN_KUBE_GENERATE_TYPES),
+		service: z.boolean()
+	});
+	const generateValidation = $derived(
+		generateSchema.safeParse({ names: selection.generateNames, type: generateType, service: generateService })
+	);
+
 	async function handlePlay() {
-		if (!yaml.trim()) {
-			toast.error(m.common_field_required({ field: m.podman_kube_yaml() }));
-			return;
-		}
+		if (!hasYaml) return;
 		const targetId = environmentId;
 		const playYaml = yaml;
 		loading.play = true;
@@ -138,10 +153,7 @@
 	}
 
 	function handleDown() {
-		if (!yaml.trim()) {
-			toast.error(m.common_field_required({ field: m.podman_kube_yaml() }));
-			return;
-		}
+		if (!hasYaml) return;
 		const targetId = environmentId;
 		const downYaml = yaml;
 		openConfirmDialog({
@@ -177,30 +189,23 @@
 	}
 
 	function handleGenerate() {
-		if (selection.generateNames.length === 0) {
-			toast.error(m.common_field_required({ field: m.podman_kube_generate_names() }));
-			return;
-		}
-		if (!yaml.trim()) {
-			return generate();
+		if (!generateValidation.success) return;
+		const values = generateValidation.data;
+		if (!hasYaml) {
+			return generate(values);
 		}
 		openConfirmDialog({
 			title: m.replace_yaml_title(),
 			message: m.replace_yaml_description(),
-			confirm: { label: m.replace(), destructive: true, button: 'confirm', action: generate }
+			confirm: { label: m.replace(), destructive: true, button: 'confirm', action: () => generate(values) }
 		});
 	}
 
-	async function generate() {
+	async function generate(values: z.infer<typeof generateSchema>) {
 		const targetId = environmentId;
 		loading.generate = true;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(
-				podmanService.kubeGenerate(
-					{ names: selection.generateNames, type: generateType, service: generateService || undefined },
-					targetId
-				)
-			),
+			result: await tryCatch(podmanService.kubeGenerate({ ...values, service: values.service || undefined }, targetId)),
 			message: m.podman_kube_generate_failed(),
 			setLoadingState: (value) => (loading.generate = value),
 			onSuccess: (response) => {
@@ -246,7 +251,9 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
+		<div
+			class="mx-auto flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-2 sm:px-6"
+		>
 			<div class="flex items-center gap-4">
 				<ArcaneButton
 					action="base"
@@ -264,13 +271,13 @@
 			</div>
 
 			{#if podmanEnvs.length > 0}
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2">
 					<EnvironmentDestinationSelect
 						bind:value={() => environmentId, (value) => (picked = value)}
 						permission="podman-kube:create"
 						environments={podmanEnvs}
 					/>
-					{#if hasPermission('podman-kube:delete', environmentId) && yaml.trim()}
+					{#if hasPermission('podman-kube:delete', environmentId) && hasYaml}
 						<ArcaneButton
 							action="base"
 							tone="ghost"
@@ -288,7 +295,7 @@
 						customLabel={m.podman_kube_play()}
 						onclick={handlePlay}
 						loading={loading.play}
-						disabled={loading.play || loading.down || !yaml.trim()}
+						disabled={loading.play || loading.down || !hasYaml}
 					/>
 				</div>
 			{/if}
@@ -370,7 +377,7 @@
 		<SelectWithLabel
 			id="kube-generate-type"
 			label={m.common_type()}
-			bind:value={() => generateType, (value) => (generateType = value as KubeGenerateType)}
+			bind:value={() => generateType, (value) => (generateType = value as NonNullable<KubeGenerateRequest['type']>)}
 			options={PODMAN_KUBE_GENERATE_TYPES.map((type) => ({ label: type, value: type }))}
 		/>
 		<LabeledSwitch id="kube-generate-service" label={m.podman_kube_generate_service()} bind:checked={generateService} />
@@ -381,7 +388,7 @@
 			customLabel={m.podman_kube_generate()}
 			onclick={handleGenerate}
 			loading={loading.generate}
-			disabled={loading.generate || selection.generateNames.length === 0}
+			disabled={loading.generate || !generateValidation.success}
 		/>
 	{/snippet}
 </ResponsiveDialog>

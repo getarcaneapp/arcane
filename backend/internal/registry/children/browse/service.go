@@ -52,7 +52,7 @@ type (
 
 const (
 	tagDetailsConcurrency = 4
-	maxBrowsePageSize     = 100
+	maxTagsPageSize       = 100
 	browseListCacheTTL    = 30 * time.Second
 )
 
@@ -110,7 +110,7 @@ func (s *Service) ListRepositories(ctx context.Context, id string, params pagina
 	}
 	page, response := paginateNames(slices.DeleteFunc(names, func(repositoryName string) bool {
 		return target.prefix != "" && !strings.HasPrefix(repositoryName, target.prefix+"/")
-	}), params)
+	}), params, params.Limit)
 	items := make([]types.ContainerRegistryRepository, 0, len(page))
 	for _, repositoryName := range page {
 		items = append(items, types.ContainerRegistryRepository{Name: repositoryName})
@@ -152,7 +152,7 @@ func (s *Service) ListRepositoryTags(
 		return nil, pagination.Response{}, classifyBrowseError(err, "failed to list tags")
 	}
 
-	page, response := paginateNames(names, params)
+	page, response := paginateNames(names, params, kit.Ternary(params.Limit <= 0 || params.Limit > maxTagsPageSize, maxTagsPageSize, params.Limit))
 	items := make([]types.ContainerRegistryRepositoryTag, len(page))
 	group := errgroup.Group{}
 	group.SetLimit(tagDetailsConcurrency)
@@ -219,7 +219,7 @@ func (s *Service) target(ctx context.Context, id string) (*target, error) {
 	}
 
 	options := append([]remote.Option{
-		remote.WithContext(ctx),
+		remote.WithContext(registry.AllowPlainHTTP(ctx, credential == nil || reg.Insecure)),
 		remote.WithAuth(kit.Ternary(credential == nil,
 			authn.Anonymous,
 			authn.FromConfig(authn.AuthConfig{Username: kit.FromPtr(credential).Username, Password: kit.FromPtr(credential).Token}),
@@ -259,6 +259,9 @@ func classifyBrowseError(err error, message string) error {
 		return nil
 	}
 
+	if errors.Is(err, registry.ErrPlainHTTPPassword) {
+		return common.Classify(common.ErrBadRequest, registry.ErrPlainHTTPPassword)
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return common.Classify(common.ErrTimeout, fmt.Errorf("%s: %w", message, err))
 	}
@@ -414,13 +417,13 @@ func tagDetails(repo name.Repository, options []remote.Option, tagName string) t
 	return tag(platforms, nil, nil)
 }
 
-func paginateNames(names []string, requested pagination.QueryParams) ([]string, pagination.Response) {
+func paginateNames(names []string, requested pagination.QueryParams, limit int) ([]string, pagination.Response) {
 	params := pagination.QueryParams{
 		SearchQuery: requested.SearchQuery,
 		SortParams:  requested.SortParams,
 		Params: pagination.Params{
 			Start:     requested.Start,
-			Limit:     kit.Ternary(requested.Limit <= 0 || requested.Limit > maxBrowsePageSize, maxBrowsePageSize, requested.Limit),
+			Limit:     limit,
 			SkipCount: requested.SkipCount,
 		},
 		Filters: requested.Filters,

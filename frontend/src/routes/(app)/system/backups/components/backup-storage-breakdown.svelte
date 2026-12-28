@@ -1,14 +1,13 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { CloudStorageIcon, EnvironmentsIcon, LocalFolderComputerIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { BackupStorageStats } from '#lib/types/backup.js';
-	import { cn } from '#lib/utils.js';
+	import type { BackupStorageStats, EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
 	import { backupDestinationName, backupStorageMetrics, backupStorageTotals } from '#lib/utils/backups.js';
-	import type { EnvironmentFailure } from '#lib/utils/environments.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 
 	import BackupStorageBar from './backup-storage-bar.svelte';

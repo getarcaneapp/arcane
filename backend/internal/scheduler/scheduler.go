@@ -248,7 +248,10 @@ func (js *jobScheduler) RestartWatcher(ctx context.Context, id string) error {
 		return errJobSchedulerStopped
 	}
 	if !ok {
-		return errors.New("watcher not found")
+		if _, known := types.GetJobMetadata(id); !known && !js.HasJob(id) {
+			return runs.ErrJobNotFound
+		}
+		return fmt.Errorf("%s has no running worker to restart", id)
 	}
 	registration.supervisor.Restart()
 	return nil

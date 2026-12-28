@@ -9,29 +9,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
+	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/output"
-)
-
-type (
-	HTTPStatusError struct {
-		Body       string
-		StatusCode int
-	}
 )
 
 const (
 	maxErrorBodyBytes = 4096
 )
-
-func (e *HTTPStatusError) Error() string {
-	body := strings.TrimSpace(e.Body)
-	if body == "" {
-		return fmt.Sprintf("request failed with status %d", e.StatusCode)
-	}
-	return fmt.Sprintf("request failed with status %d: %s", e.StatusCode, body)
-}
 
 func EnsureSuccessStatus(resp *http.Response) error {
 	if resp == nil {
@@ -41,7 +26,7 @@ func EnsureSuccessStatus(resp *http.Response) error {
 		return nil
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-	return &HTTPStatusError{
+	return &client.StatusError{
 		StatusCode: resp.StatusCode,
 		Body:       string(body),
 	}
@@ -83,6 +68,15 @@ func PrintRawJSON(body []byte) error {
 	}
 	// Not valid JSON: echo the server's bytes verbatim rather than swallow them.
 	_, err := fmt.Fprintln(output.Stdout(), string(body))
+	return err
+}
+
+func PrintJSONLine(v any) error {
+	b, err := json.Marshal(v, jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		return fmt.Errorf("failed to marshal JSON: %w", err)
+	}
+	_, err = fmt.Fprintln(output.Stdout(), string(b))
 	return err
 }
 

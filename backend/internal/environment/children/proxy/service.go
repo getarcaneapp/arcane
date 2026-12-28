@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,10 +19,10 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -86,7 +87,7 @@ func (s *Service) TargetByID(ctx context.Context, envID string) (*Target, error)
 		Where("id = ?", envID).
 		Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("failed to get environment: %w", common.Classify(common.ErrNotFound, errors.New("environment not found")))
+			return nil, fmt.Errorf("failed to get agent: %w", common.Classify(common.ErrNotFound, errors.New("agent not found")))
 		}
 		return nil, fmt.Errorf("failed to get environment: %w", err)
 	}
@@ -294,21 +295,33 @@ func (s *Service) SyncRegistriesToEnvironment(ctx context.Context, envID string)
 	)
 }
 
-func (s *Service) SyncS3DestinationsToEnvironment(ctx context.Context, envID string) error {
+func (s *Service) SyncRemoteDestinationsToEnvironment(ctx context.Context, envID string) error {
 	target, targetErr := s.TargetByID(ctx, envID)
 	if targetErr != nil {
 		return targetErr
 	}
-	return s.fanOutSyncToEnvironment(ctx, target, "S3 destinations", "/api/backups/s3/sync",
-		func(destination s3Internal.S3Destination) (types.S3Destination, bool, error) {
+	return s.fanOutSyncToEnvironment(ctx, target, "remote destinations", "/api/backups/s3/sync",
+		func(destination destinationInternal.RemoteDestination) (types.RemoteDestination, bool, error) {
+			if destination.Type != types.RemoteDestinationTypeS3 {
+				acquireCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				tunnel, err := s.tunnels.Acquire(acquireCtx, target.id, agent.AcquireOptions{})
+				if err != nil {
+					return types.RemoteDestination{}, false, fmt.Errorf("failed to reach environment %s for sync: %w", target.name, err)
+				}
+				if !slices.Contains(tunnel.Capabilities, agent.TunnelCapabilityDestinationTypes) {
+					slog.WarnContext(ctx, "Skipping a backup destination the agent does not support; update the agent", "environmentId", target.id, "destinationId", destination.ID, "type", destination.Type)
+					return types.RemoteDestination{}, false, nil
+				}
+			}
 			secret, err := crypto.Decrypt(destination.SecretAccessKey)
 			if err != nil {
-				return types.S3Destination{}, false, fmt.Errorf("failed to decrypt S3 destination %s for sync: %w", destination.ID, err)
+				return types.RemoteDestination{}, false, fmt.Errorf("failed to decrypt remote destination %s for sync: %w", destination.ID, err)
 			}
 			return destination.ToSync(secret), true, nil
 		},
-		func(items []types.S3Destination) types.S3DestinationSyncRequest {
-			return types.S3DestinationSyncRequest{Destinations: items}
+		func(items []types.RemoteDestination) types.RemoteDestinationSyncRequest {
+			return types.RemoteDestinationSyncRequest{Destinations: items}
 		},
 	)
 }

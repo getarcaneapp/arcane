@@ -1,7 +1,6 @@
 package podman
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -14,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -28,7 +26,7 @@ var quadletRef = cmdutil.ResourceRef[types.QuadletDetail, types.QuadletDetail]{
 	Singular:          "quadlet",
 	Plural:            "quadlets",
 	IDHint:            "the quadlet file name",
-	ListCmd:           "arcane podman quadlets list",
+	ListCmd:           "arcane-cli podman quadlets list",
 	SearchCandidates: func(ctx context.Context, c *client.Client, identifier string) ([]types.QuadletDetail, error) {
 		return searchPodman(ctx, c, internaltypes.PodmanQuadlets(c.EnvID()), func(quadlet types.QuadletDetail) bool {
 			return strings.EqualFold(quadlet.Name, identifier) || strings.EqualFold(quadlet.UnitName, identifier)
@@ -59,11 +57,15 @@ func newQuadletsCmd() *cobra.Command {
 		newQuadletGetCmd(),
 		newQuadletInstallCmd(),
 		newQuadletDeleteCmd(),
+		newQuadletUpdateCmd(),
+		newQuadletFileCmd(),
+		newQuadletPreviewCmd(),
+		newQuadletJournalCmd(),
 	)
-	for _, action := range []struct{ name, verb string }{
-		{name: "start", verb: "Start"},
-		{name: "stop", verb: "Stop"},
-		{name: "restart", verb: "Restart"},
+	for _, action := range []struct{ name, verb, done string }{
+		{name: "start", verb: "Start", done: "started"},
+		{name: "stop", verb: "Stop", done: "stopped"},
+		{name: "restart", verb: "Restart", done: "restarted"},
 	} {
 		actionCmd := &cobra.Command{
 			Use:          action.name + " <name>",
@@ -81,9 +83,9 @@ func newQuadletsCmd() *cobra.Command {
 					Path:           internaltypes.PodmanQuadletAction(c.EnvID(), args[0], action.name),
 					FailureMessage: "failed to " + action.name + " quadlet",
 					Render: func(data types.PodmanUnitStatus) error {
-						output.Success("Quadlet %s: %s completed", args[0], action.name)
+						output.Success("Quadlet %s %s", args[0], action.done)
 						output.KeyValue("Unit", data.Name)
-						output.KeyValue("State", output.TintStatus(data.ActiveState)+" ("+data.SubState+")")
+						output.KeyValue("State", data.ActiveState+" ("+data.SubState+")")
 						return nil
 					},
 				})
@@ -97,6 +99,7 @@ func newQuadletsCmd() *cobra.Command {
 
 func newQuadletListCmd() *cobra.Command {
 	var opts struct {
+		cmdutil.SearchFlags
 		names    []string
 		statuses []string
 		limit    int
@@ -122,6 +125,7 @@ func newQuadletListCmd() *cobra.Command {
 			return cmdutil.RunList(cmd, c, cmdutil.ListSpec[types.QuadletDetail]{
 				Resource: "quadlets",
 				Endpoint: internaltypes.PodmanQuadlets(c.EnvID()) + kit.Ternary(query != "", "?"+query, ""),
+				Query:    opts.Query(),
 				Params: cmdutil.ListParams{
 					Resource:        "quadlets",
 					Limit:           opts.limit,
@@ -135,18 +139,19 @@ func newQuadletListCmd() *cobra.Command {
 						quadlet.Name,
 						quadlet.UnitName,
 						string(quadlet.Type),
-						output.TintStatus(quadlet.Status),
-						cmp.Or(quadlet.App, "-"),
+						quadlet.Status,
+						quadlet.App,
 					}
 				},
 			})
 		},
 	}
-	cmd.Flags().StringArrayVar(&opts.names, "name", nil, "Filter by quadlet name")
+	cmd.Flags().StringArrayVar(&opts.names, "name", nil, "Only show the quadlet with this name (repeatable)")
 	cmd.Flags().StringArrayVar(&opts.statuses, "status", nil, "Filter by status")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of quadlets to show")
 	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
 	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
+	opts.Register(cmd, "name, unit, type, status or app", "name", "type", "status", "unitName", "app")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
 }
@@ -174,13 +179,14 @@ func newQuadletGetCmd() *cobra.Command {
 					output.KeyValue("Unit", data.UnitName)
 					output.KeyValue("Type", data.Type)
 					output.KeyValue("Path", data.Path)
-					output.KeyValue("Status", output.TintStatus(data.Status))
-					output.KeyValue("App", cmp.Or(data.App, "-"))
+					output.KeyValue("Status", data.Status)
+					output.KeyValue("App", data.App)
 					output.KeyValue("Template", kit.Ternary(data.Template, "Yes", "No"))
 					if data.UnitStatus != nil {
-						output.KeyValue("Load state", data.UnitStatus.LoadState)
-						output.KeyValue("Active state", output.TintStatus(data.UnitStatus.ActiveState)+" ("+data.UnitStatus.SubState+")")
+						output.KeyValue("Load State", data.UnitStatus.LoadState)
+						output.KeyValue("Active State", data.UnitStatus.ActiveState+" ("+data.UnitStatus.SubState+")")
 					}
+					output.KeyValue("Journal", kit.Ternary(data.JournalAvailable, "Available", "Not available"))
 					if len(data.Containers) == 0 {
 						return nil
 					}
@@ -190,7 +196,7 @@ func newQuadletGetCmd() *cobra.Command {
 							container.ID[:min(len(container.ID), 12)],
 							strings.Join(container.Names, ", "),
 							container.Image,
-							output.TintStatus(container.State),
+							container.State,
 						}
 					}
 					return cmdutil.PrintTable(cmd, []string{"ID", "NAME", "IMAGE", "STATE"}, rows)
@@ -208,34 +214,17 @@ func newQuadletInstallCmd() *cobra.Command {
 		extraFiles []string
 	}
 	cmd := &cobra.Command{
-		Use:          "install <file>",
-		Short:        "Install a quadlet file",
-		Long:         "Install a quadlet file. The file name, including its extension (.container, .pod, .kube, .network, .volume, .image, .build), becomes the quadlet name.",
+		Use:     "install <file>",
+		Short:   "Install a quadlet file",
+		Example: "  arcane-cli podman quadlets install web.container\n  arcane-cli podman quadlets install app.kube --extra-file app.yaml",
+		Long: "Install a quadlet file. Installing does not start it.\n\n" +
+			"The file name, including its extension (.container, .pod, .kube, .network, .volume, .image, .build, .artifact), becomes the quadlet name.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			quadletPath, err := filepath.Abs(args[0])
+			files, err := readQuadletFiles(cmd, append([]string{args[0]}, opts.extraFiles...))
 			if err != nil {
-				return fmt.Errorf("failed to read quadlet file: %w", err)
-			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), quadletPath)
-			if err != nil {
-				return fmt.Errorf("failed to read quadlet file: %w", err)
-			}
-			extraFiles := make([]types.QuadletFile, len(opts.extraFiles))
-			for i, extraPath := range opts.extraFiles {
-				extraHostPath, readErr := filepath.Abs(extraPath)
-				if readErr != nil {
-					return fmt.Errorf("failed to read extra file: %w", readErr)
-				}
-				extraContent, readErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), extraHostPath)
-				if readErr != nil {
-					return fmt.Errorf("failed to read extra file: %w", readErr)
-				}
-				extraFiles[i] = types.QuadletFile{
-					Name:    filepath.Base(extraPath),
-					Content: string(extraContent),
-				}
+				return err
 			}
 
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -247,24 +236,19 @@ func newQuadletInstallCmd() *cobra.Command {
 				Method: http.MethodPost,
 				Path:   internaltypes.PodmanQuadlets(c.EnvID()),
 				Body: types.QuadletInstallRequest{
-					Name:       filepath.Base(args[0]),
-					Content:    string(content),
-					ExtraFiles: extraFiles,
+					Name:       files[0].Name,
+					Content:    files[0].Content,
+					ExtraFiles: files[1:],
 					App:        opts.app,
 				},
 				FailureMessage: "failed to install quadlet",
 				Render: func(data types.QuadletInstallReport) error {
 					for _, name := range slices.Sorted(maps.Keys(data.InstalledQuadlets)) {
-						output.Success("Installed %s at %s", name, data.InstalledQuadlets[name])
-					}
-					for _, name := range slices.Sorted(maps.Keys(data.QuadletErrors)) {
-						output.Warning("%s: %s", name, data.QuadletErrors[name])
-					}
-					if len(data.QuadletErrors) > 0 {
-						return fmt.Errorf("%d quadlet file(s) failed to install", len(data.QuadletErrors))
+						output.Success("Installed %s at %s", filepath.Base(name), data.InstalledQuadlets[name])
 					}
 					return nil
 				},
+				Check: checkQuadletInstall,
 			})
 		},
 	}
@@ -292,14 +276,14 @@ func newQuadletDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete quadlet %s?", args[0]),
+				Prompt:         fmt.Sprintf("Delete quadlet %s? Arcane stops its unit and deletes the file from the agent.", args[0]),
 				Path:           internaltypes.PodmanQuadlet(c.EnvID(), args[0]),
 				FailureMessage: "failed to delete quadlet",
-				SuccessMessage: fmt.Sprintf("Quadlet %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Quadlet %s deleted", args[0]),
 			})
 		},
 	}
 	cmdutil.SetResource(quadletRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
+	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return cmd
 }

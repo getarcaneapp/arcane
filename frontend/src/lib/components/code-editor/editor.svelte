@@ -74,14 +74,14 @@
 	} from '@codemirror/lint';
 	import { EditorState, Prec } from '@codemirror/state';
 	import { keymap, hoverTooltip, EditorView, ViewPlugin, closeHoverTooltips, hasHoverTooltips } from '@codemirror/view';
+	import * as Command from '@getarcaneapp/ui/command';
+	import * as ContextMenu from '@getarcaneapp/ui/context-menu';
+	import { isTouchDevice } from '@getarcaneapp/ui/hooks/is-touch-device';
 	import { mode } from 'mode-watcher';
 	import { onMount, untrack } from 'svelte';
 	import CodeMirror from 'svelte-codemirror-editor';
 	import { toast } from 'svelte-sonner';
 
-	import * as Command from '#lib/components/ui/command/index.js';
-	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
-	import { isTouchDevice } from '#lib/hooks/is-touch-device.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 

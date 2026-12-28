@@ -1,16 +1,16 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { AlertIcon, ArrowDownIcon, InfoIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { backupStorageStatsQuery } from '#lib/query/backups.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import { cn } from '#lib/utils.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import {
 		backupDestinationDisplay,
@@ -100,8 +100,8 @@
 	data-testid="backup-storage-card"
 >
 	<div class="p-4 @lg:px-5 @lg:pt-5">
-		<div class="flex items-center justify-between gap-3">
-			<h2 class="truncate text-sm font-semibold">{m.backup_storage()}</h2>
+		<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+			<h2 class="text-sm font-semibold">{m.backup_storage()}</h2>
 			<div class="flex shrink-0 items-center gap-2">
 				{#if updatedAt}
 					<span class="hidden text-xs text-muted-foreground @lg:inline">
@@ -154,7 +154,7 @@
 			</p>
 		{:else}
 			<div class="mt-4 mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
-				<span class="text-2xl leading-none font-semibold tracking-tight tabular-nums @lg:text-3xl">
+				<span class="text-2xl leading-none font-semibold tabular-nums @lg:text-3xl">
 					{bytes.format(metrics.storedBytes)}
 				</span>
 				<span class="text-sm text-muted-foreground">

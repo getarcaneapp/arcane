@@ -1,0 +1,12 @@
+# Used instead of the root .dockerignore for this image, because that one leaves out tests and docs.
+**/node_modules
+**/.pnpm-store
+**/.svelte-kit
+**/.env
+**/.env.*
+!**/.env.example
+!tests/setup/projects/test-project-static/.env
+/backend/.bin
+/backend/data
+/backend/frontend/dist
+/data

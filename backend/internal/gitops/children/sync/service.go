@@ -86,9 +86,11 @@ type (
 		Actor       types.Actor
 		Result      *types.GitOpsSyncResult
 		Expected    map[string]string
+		Env         *string
 		Commit      string
 		Files       []projects.SyncFile
 		Removed     []string
+		EnvChanged  bool
 		DeferDeploy bool
 	}
 
@@ -186,7 +188,7 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 }
 
 func (s *Service) Pull(ctx, stageCtx context.Context, req PullRequest) (PullResult, error) {
-	if len(req.Files) == 0 && len(req.Removed) == 0 && !req.Sync.PendingRedeploy && req.Sync.EnvContent == nil {
+	if len(req.Files) == 0 && len(req.Removed) == 0 && !req.EnvChanged && !req.Sync.PendingRedeploy && req.Sync.EnvContent == nil {
 		req.Result.Success = true
 		req.Result.Message = "No repository changes to pull"
 		return PullResult{Result: req.Result}, nil
@@ -288,6 +290,8 @@ func (s *Service) deliver(
 	if markErr := s.MarkPendingRedeploy(ctx, sync); markErr != nil {
 		return result, false, false, s.failSync(ctx, result, sync, actor, "Failed to record pending redeploy", markErr)
 	}
+	commit := kit.Ternary(sync.TargetType == "swarm_stack", "", source.commitHash)
+	ctx, stageCtx = context.WithValue(ctx, projects.GitCommitKey{}, commit), context.WithValue(stageCtx, projects.GitCommitKey{}, commit)
 	project, syncedFiles, changed, err := s.syncTarget(ctx, stageCtx, sync, actor, result, source, syncFiles)
 	// Direct syncs (button and webhook) can refresh a mutable image tag without a Git change.
 	run, hasRun := jobcontext.Run(ctx)
@@ -313,6 +317,11 @@ func (s *Service) deliver(
 	filesOnly := policy == types.GitOpsRedeployPolicyNever && !sync.PullImageAfterSync && !pendingBefore
 	needsDeploy := project != nil && !filesOnly && deployRequested
 	if needsDeploy && !kit.FromPtr(source.pull).DeferDeploy {
+		if sync.LastSyncCommit == nil {
+			if commitErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", sync.ID).Update("last_sync_commit", commit).Error; commitErr != nil {
+				slog.WarnContext(ctx, "Failed to record first Git sync commit", "error", commitErr, "syncId", sync.ID)
+			}
+		}
 		if err = s.deployOnce(ctx, sync, project, actor, source); err != nil {
 			// The files reached disk, so the row keeps their revision and list.
 			errMsg := err.Error()
@@ -436,7 +445,7 @@ func (s *Service) syncTarget(
 			message := kit.Ternary(errors.Is(err, common.ErrGitOpsSyncProjectBindingBroken), "GitOps project binding broken", "Failed to pull repository changes into the project")
 			return nil, nil, false, s.failSync(ctx, result, sync, actor, message, err)
 		}
-		result.Message = fmt.Sprintf("Pulled %d changed file(s) into project %s", len(source.pull.Files)+len(source.pull.Removed), project.Name)
+		result.Message = fmt.Sprintf("Pulled %d changed file(s) into project %s", max(len(source.pull.Files)+len(source.pull.Removed), kit.Ternary(changed, 1, 0)), project.Name)
 	case sync.SyncDirectory:
 		if project, syncedFiles, _, changed, err = s.syncProjectDirectory(stageCtx, sync, syncFiles, nil, actor); err != nil {
 			message := kit.Ternary(errors.Is(err, common.ErrGitOpsSyncProjectBindingBroken), "GitOps project binding broken", "Failed to sync project directory")
@@ -477,7 +486,7 @@ func (s *Service) deployOnce(ctx context.Context, sync *projectInternal.GitOpsSy
 	if progressErr := jobcontext.Progress(ctx, target); progressErr != nil {
 		return progressErr
 	}
-	deployErr := s.redeployIfRunningAfterSync(ctx, sync, project, actor, source)
+	deployErr := s.redeployIfRunningAfterSync(context.WithValue(ctx, projects.GitCommitKey{}, source.commitHash), sync, project, actor, source)
 	// Interrupted mid-deploy, its effects are unknown, so the deploy stays running for the replay to refuse.
 	if ctx.Err() != nil {
 		return cmp.Or(deployErr, ctx.Err())
@@ -864,6 +873,7 @@ func (s *Service) syncProjectDirectory(
 			func(path string) bool { return slices.Contains(projects.ReservedRootEnvFiles, path) },
 		),
 		expected:        kit.FromPtr(pull).Expected,
+		gitEnvContent:   kit.FromPtr(pull).Env,
 		contentsChanged: pull == nil || len(pull.Files) > 0 || len(pull.Removed) > 0,
 		partial:         pull != nil,
 	}
@@ -1212,7 +1222,7 @@ func (s *Service) applyDirectorySync(ctx context.Context, targetPath string, sta
 		return "", "", fmt.Errorf("failed to write staged sync files: %w", err)
 	}
 
-	return s.projectService.ApplyGitSyncEnvToDirectory(ctx, targetPath, projectRoot, stage.gitEnvContent)
+	return s.projectService.ApplyGitSyncEnvToDirectory(ctx, targetPath, projectRoot, stage.gitEnvContent, stage.partial)
 }
 
 func (s *Service) createDirectorySyncProject(ctx context.Context, sync *projectInternal.GitOpsSync, stage *stagedDirectorySync, actor types.Actor) (*projectInternal.Project, error) {

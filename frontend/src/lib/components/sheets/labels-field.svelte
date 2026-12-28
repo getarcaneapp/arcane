@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { Label } from '@getarcaneapp/ui/label';
+
 	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {

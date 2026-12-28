@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Snippet } from '@getarcaneapp/ui/snippet';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
 	import AddRegistrySheet from '#lib/components/sheets/add-registry-sheet.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Snippet } from '#lib/components/ui/snippet/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { RegistryIcon, CommunityIcon, ExternalLinkIcon, AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

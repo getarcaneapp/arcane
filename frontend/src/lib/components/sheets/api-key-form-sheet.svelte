@@ -1,16 +1,13 @@
 <script lang="ts">
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import PermissionPicker from '#lib/components/role-editor/permission-picker.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { ApiKey } from '#lib/types/apikey.js';
-	import type { ApiKeyPermissionGrant } from '#lib/types/apikey.js';
-	import type { PermissionsManifest } from '#lib/types/role.js';
-	import type { ApiKeyUpdate, PersonalApiKeyCreate } from '#lib/types/ui/apikey.js';
+	import type { ApiKey, ApiKeyBody, ApiKeyPermissionGrant, PermissionsManifest } from '#lib/types/api.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { normalizePermissionSelection } from '#lib/utils/permissions.js';
@@ -24,8 +21,8 @@
 		availablePermissions?: ApiKeyPermissionGrant[];
 		onSubmit: (
 			data:
-				| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate }
-				| { isEditMode: false; apiKey: PersonalApiKeyCreate & { permissions?: ApiKeyPermissionGrant[] } }
+				| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyBody }
+				| { isEditMode: false; apiKey: ApiKeyBody & { permissions?: ApiKeyPermissionGrant[] } }
 		) => void;
 		isLoading: boolean;
 	};
@@ -59,16 +56,16 @@
 	// Personal keys carry no grants; they inherit the owner's role permissions.
 	const hidePermissions = $derived(mode === 'personal' || apiKeyToEdit?.kind === 'personal');
 
-	function permissionsSchema() {
-		if (untrack(() => hidePermissions)) return z.array(z.string()).default([]);
-		return z.array(z.string()).min(1, m.pick_at_least_one_permission());
-	}
-
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
-		description: z.string().optional(),
+		name: z
+			.string()
+			.trim()
+			.min(1, m.common_field_required({ field: m.common_name() })),
+		description: z.string().trim(),
 		expiresAt: z.instanceof(Temporal.PlainDate).optional(),
-		permissions: permissionsSchema()
+		permissions: z
+			.array(z.string())
+			.refine((permissions) => hidePermissions || permissions.length > 0, m.pick_at_least_one_permission())
 	});
 
 	function formValues() {
@@ -89,7 +86,7 @@
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+		return createForm(formSchema, untrack(formValues));
 	});
 
 	function handleSubmit() {

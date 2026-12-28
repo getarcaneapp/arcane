@@ -34,6 +34,7 @@ type (
 		Volumes         []string
 		Configs         []string
 		Secrets         []string
+		Warnings        []string
 	}
 )
 
@@ -58,11 +59,11 @@ func RenderStackConfig(ctx context.Context, opts StackRenderOptions) (*StackRend
 	}
 	project.Name = cmp.Or(project.Name, stackName)
 
-	configMetaByKey, err := planManagedFileResources(ctx, project.Configs, ns, project.WorkingDir, project.Environment, "config")
+	configMetaByKey, err := planManagedFileResources(ctx, project.Configs, ns, project.WorkingDir, project.Environment, "config", true)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}
-	secretMetaByKey, err := planManagedFileResources(ctx, project.Secrets, ns, project.WorkingDir, project.Environment, "secret")
+	secretMetaByKey, err := planManagedFileResources(ctx, project.Secrets, ns, project.WorkingDir, project.Environment, "secret", true)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}
@@ -79,6 +80,15 @@ func RenderStackConfig(ctx context.Context, opts StackRenderOptions) (*StackRend
 		serviceNames = append(serviceNames, ns.Scope(name))
 	}
 
+	var warnings []string
+	for _, plans := range []map[string]plannedFileResource{configMetaByKey, secretMetaByKey} {
+		for _, key := range slices.Sorted(maps.Keys(plans)) {
+			if missing := plans[key].Missing; missing != "" {
+				warnings = append(warnings, missing)
+			}
+		}
+	}
+
 	return &StackRenderResult{
 		Name:            stackName,
 		RenderedCompose: string(rendered),
@@ -87,6 +97,7 @@ func RenderStackConfig(ctx context.Context, opts StackRenderOptions) (*StackRend
 		Volumes:         slices.Sorted(maps.Values(planResourceNames(project.Volumes, ns, func(c composeTypes.VolumeConfig) string { return c.Name }))),
 		Configs:         sortedPlannedResourceNames(configMetaByKey),
 		Secrets:         sortedPlannedResourceNames(secretMetaByKey),
+		Warnings:        warnings,
 	}, nil
 }
 

@@ -34,6 +34,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
+	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -43,7 +44,6 @@ import (
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -79,30 +79,30 @@ type (
 	SystemServiceParams struct {
 		fx.In
 
-		DB               *database.DB
-		DockerService    *dockerInternal.DockerClientService
-		ContainerService *containerInternal.ContainerService
-		ImageService     *imageInternal.ImageService
-		VolumeService    *volumeInternal.VolumeService
-		NetworkService   *networkInternal.NetworkService
-		PodmanService    *podmanInternal.Service
-		SettingsService  *settingsInternal.SettingsService
-		ActivityService  *activityInternal.ActivityService
-		VersionService   *versionInternal.VersionService
-		EventService     *eventInternal.EventService
-		ProjectService   *projectInternal.ProjectService
-		RegistryService  *registryInternal.ContainerRegistryService
-		BackupEngine     *backupInternal.Engine
-		BackupRepository *backupInternal.VolumeRepository
-		S3Destinations   *s3Internal.S3DestinationService
-		RecoveryKeys     *backupInternal.RecoveryKeyStore
-		Policies         *backupInternal.Policies
-		Actors           *francis.Runtime
-		Config           *config.Config
-		SettingsEnv      settingsInternal.Env
-		Ctx              context.Context
-		Scheduler        types.DynamicScheduler
-		Admission        *runs.Admission
+		DB                 *database.DB
+		DockerService      *dockerInternal.DockerClientService
+		ContainerService   *containerInternal.ContainerService
+		ImageService       *imageInternal.ImageService
+		VolumeService      *volumeInternal.VolumeService
+		NetworkService     *networkInternal.NetworkService
+		PodmanService      *podmanInternal.Service
+		SettingsService    *settingsInternal.SettingsService
+		ActivityService    *activityInternal.ActivityService
+		VersionService     *versionInternal.VersionService
+		EventService       *eventInternal.EventService
+		ProjectService     *projectInternal.ProjectService
+		RegistryService    *registryInternal.ContainerRegistryService
+		BackupEngine       *backupInternal.Engine
+		BackupRepository   *backupInternal.VolumeRepository
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		RecoveryKeys       *backupInternal.RecoveryKeyStore
+		Policies           *backupInternal.Policies
+		Actors             *francis.Runtime
+		Config             *config.Config
+		SettingsEnv        settingsInternal.Env
+		Ctx                context.Context
+		Scheduler          types.DynamicScheduler
+		Admission          *runs.Admission
 	}
 
 	startMatchingContainersOptions struct {
@@ -183,7 +183,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 		Volumes:               p.VolumeService,
 		Engine:                p.BackupEngine,
 		Repository:            p.BackupRepository,
-		S3Destinations:        p.S3Destinations,
+		RemoteDestinations:    p.RemoteDestinations,
 		Activity:              p.ActivityService,
 		Settings:              p.SettingsService,
 		Config:                p.Config,

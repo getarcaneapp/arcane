@@ -1,16 +1,17 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as CodeBlock from '@getarcaneapp/ui/code-block';
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import * as Table from '@getarcaneapp/ui/table';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { onMount } from 'svelte';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		ActivityIcon,
@@ -19,6 +20,7 @@
 		MemoryStickIcon,
 		ClockIcon,
 		ConnectionIcon,
+		DatabaseIcon,
 		DownloadIcon,
 		EnvironmentsIcon,
 		ArrowDownIcon,
@@ -29,9 +31,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { diagnosticsService } from '#lib/services/diagnostics-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { Diagnostics, GoroutineLeakReport, PprofProfile } from '#lib/types/system.js';
-	import { cn } from '#lib/utils.js';
+	import type { Diagnostics, GoroutineLeakReport } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { downloadBlob } from '#lib/utils/browser-download.js';
@@ -41,11 +42,12 @@
 	import { createDiagnosticsWebSocket, type DiagnosticsWebSocket } from '#lib/utils/ws.js';
 
 	import DiagnosticActorPanel from './components/diagnostic-actor-panel.svelte';
+	import DiagnosticDatabasePanel from './components/diagnostic-database-panel.svelte';
 	import DiagnosticGoroutinePanel from './components/diagnostic-goroutine-panel.svelte';
 	import DiagnosticLeakPanel from './components/diagnostic-leak-panel.svelte';
 	import DiagnosticLogPanel from './components/diagnostic-log-panel.svelte';
 
-	type DiagnosticsTab = 'overview' | 'connections' | 'actors' | 'goroutines' | 'logs' | 'profiling';
+	type DiagnosticsTab = 'overview' | 'connections' | 'actors' | 'database' | 'goroutines' | 'logs' | 'profiling';
 
 	let diag = $state.raw<Diagnostics | null>(null);
 	let paused = $state(false);
@@ -127,6 +129,7 @@
 					badge: totalConnections || undefined
 				},
 				{ value: 'actors', label: m.diagnostics_tab_actors(), icon: EnvironmentsIcon },
+				{ value: 'database', label: m.diagnostics_tab_database(), icon: DatabaseIcon },
 				{ value: 'goroutines', label: m.goroutines(), icon: LayersIcon },
 				{ value: 'logs', label: m.common_logs(), icon: ActivityIcon },
 				{
@@ -303,7 +306,7 @@
 		{ id: 'heap' as const, label: m.diagnostics_dump_heap() }
 	];
 
-	const profiles: { id: PprofProfile; label: string }[] = [
+	const profiles: { id: string; label: string }[] = [
 		{ id: 'heap', label: m.diagnostics_profile_heap() },
 		{ id: 'goroutine', label: m.diagnostics_profile_goroutine() },
 		{ id: 'goroutineleak', label: m.diagnostics_profile_goroutineleak() },
@@ -327,7 +330,7 @@
 	let downloadController: AbortController | null = null;
 	const canProfile = $derived(hasPermission('diagnostics:profile', GLOBAL_SCOPE));
 
-	async function download(p: PprofProfile) {
+	async function download(p: string) {
 		if (!selectedProfileEnvSupportsProfiling) return;
 		const controller = new AbortController();
 		downloadController = controller;
@@ -568,6 +571,12 @@
 
 				<Tabs.Content value="actors" class="mt-6">
 					<DiagnosticActorPanel />
+				</Tabs.Content>
+
+				<Tabs.Content value="database" class="mt-6">
+					{#if activeTab === 'database'}
+						<DiagnosticDatabasePanel {statusList} />
+					{/if}
 				</Tabs.Content>
 
 				<Tabs.Content value="goroutines" class="mt-6">

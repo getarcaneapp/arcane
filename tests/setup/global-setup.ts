@@ -64,7 +64,15 @@ async function globalSetup() {
 			try {
 				execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' });
 			} catch {
-				execFileSync('docker', ['pull', image], { stdio: 'inherit' });
+				for (let attempt = 1; ; attempt++) {
+					try {
+						execFileSync('docker', ['pull', image], { stdio: 'inherit' });
+						break;
+					} catch (error) {
+						if (attempt === 5) throw error;
+						await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+					}
+				}
 			}
 		}
 		console.log('Building and starting Docker containers...');

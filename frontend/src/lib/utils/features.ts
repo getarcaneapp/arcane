@@ -1,6 +1,5 @@
 import { featureDefinitions } from '#lib/config/features.js';
-import type { FeatureID } from '#lib/types/features.js';
-import type { Settings } from '#lib/types/settings.js';
+import type { FeatureDisabledError, Settings } from '#lib/types/api.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 
 export function resolveFeatures(settings: Partial<Settings>): EnvironmentFeatures {
@@ -15,7 +14,7 @@ export function resolveFeatures(settings: Partial<Settings>): EnvironmentFeature
 	return { status: 'ready', features };
 }
 
-export function isFeatureEnabled(state: EnvironmentFeatures | undefined, id: FeatureID): boolean {
+export function isFeatureEnabled(state: EnvironmentFeatures | undefined, id: FeatureDisabledError['feature']): boolean {
 	return state?.status === 'ready' && state.features[id]?.enabled === true;
 }
 

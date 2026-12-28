@@ -1,16 +1,15 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ApiKeyFormSheet from '#lib/components/sheets/api-key-form-sheet.svelte';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AddIcon, ApiKeyIcon, CopyIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeysMineQuery } from '#lib/query/api-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, ApiKeyCreatedDto } from '#lib/types/apikey.js';
-	import type { ApiKeyUpdate, PersonalApiKeyCreate } from '#lib/types/ui/apikey.js';
+	import type { ApiKey, ApiKeyBody, ApiKeyCreatedDto } from '#lib/types/api.js';
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
@@ -34,9 +33,7 @@
 	}
 
 	async function createApiKey(
-		submission:
-			| { isEditMode: true; apiKeyId: string; apiKey: ApiKeyUpdate }
-			| { isEditMode: false; apiKey: PersonalApiKeyCreate }
+		submission: { isEditMode: true; apiKeyId: string; apiKey: ApiKeyBody } | { isEditMode: false; apiKey: ApiKeyBody }
 	) {
 		if (submission.isEditMode) return;
 		const apiKey = submission.apiKey;
@@ -50,7 +47,7 @@
 				})
 			);
 			if (created.error !== null) {
-				toast.error(created.error.message || m.api_key_create_failed({ name: apiKey.name }));
+				toast.error(created.error.message || m.api_key_create_failed({ name: apiKey.name ?? '' }));
 				return;
 			}
 			createdKey = created.data;
@@ -80,7 +77,7 @@
 <section class="space-y-5">
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
-			<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.account_api_keys_title()}</h2>
+			<h2 class="text-base font-semibold sm:text-lg">{m.account_api_keys_title()}</h2>
 			<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.account_api_keys_description()}</p>
 		</div>
 		{#if !showCreateKeyForm && !createdKey}

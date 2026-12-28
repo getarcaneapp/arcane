@@ -1,9 +1,7 @@
 <script lang="ts" module>
 	import type { ActionButton } from '#lib/components/action-button-group/index.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { SystemStats } from '#lib/types/system.js';
+	import type { Environment, RiskOverview, SystemStats } from '#lib/types/api.js';
 	import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
-	import type { RiskBand, VulnerabilityScoreStatus } from '#lib/types/vulnerability.js';
 
 	export interface EnvironmentTableRow {
 		environment: Environment;
@@ -16,7 +14,7 @@
 		updates: number;
 		reclaimable: number | null;
 		reclaimableLoading: boolean;
-		risk: { score: number; band: RiskBand; status: VulnerabilityScoreStatus } | null;
+		risk: { score: number; band: RiskOverview['riskBand']; status: RiskOverview['scoreStatus'] } | null;
 		versionText: string | null;
 		updateAvailable: boolean;
 		menuButtons: ActionButton[];
@@ -25,14 +23,14 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Skeleton } from '@getarcaneapp/ui/skeleton';
+	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import { cn } from '#lib/utils.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 

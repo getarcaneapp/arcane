@@ -237,7 +237,7 @@ func (s *Service) Start(ctx context.Context, opts Options) (types.ProjectTransfe
 		ResourceName:  new(plan.ProjectName),
 		StartedBy:     &opts.User,
 		Step:          "Transferring project",
-		LatestMessage: fmt.Sprintf("Transfer of %s to environment %s requested", plan.ProjectName, opts.Request.TargetEnvironmentID),
+		LatestMessage: fmt.Sprintf("Transfer of %s to agent %s requested", plan.ProjectName, opts.Request.TargetEnvironmentID),
 		Metadata: database.JSON{
 			"action":              "transfer_project",
 			"mode":                string(opts.Request.Mode),
@@ -294,14 +294,14 @@ func createVolume(ctx context.Context, project types.Project, source, target Env
 		return fmt.Errorf("inspect source volume %s: %w", name, err)
 	}
 	if !exists {
-		return common.Classify(common.ErrNotFound, fmt.Errorf("external volume %s does not exist on the source environment either", name))
+		return common.Classify(common.ErrNotFound, fmt.Errorf("external volume %s does not exist on the source agent either", name))
 	}
 	_, exists, err = target.Volume(ctx, name)
 	if err != nil {
 		return fmt.Errorf("inspect target volume %s: %w", name, err)
 	}
 	if exists {
-		return common.Classify(common.ErrConflict, fmt.Errorf("volume %s already exists on the target environment", name))
+		return common.Classify(common.ErrConflict, fmt.Errorf("volume %s already exists on the target agent", name))
 	}
 	return target.CreateVolume(ctx, types.Volume{
 		Name:    found.Name,
@@ -322,10 +322,10 @@ func createNetwork(ctx context.Context, project types.Project, source, target En
 		return fmt.Errorf("inspect source network %s: %w", name, err)
 	}
 	if !exists {
-		return common.Classify(common.ErrNotFound, fmt.Errorf("external network %s does not exist on the source environment either", name))
+		return common.Classify(common.ErrNotFound, fmt.Errorf("external network %s does not exist on the source agent either", name))
 	}
 	if found.ConfigFrom.Network != "" {
-		return common.Classify(common.ErrBadRequest, fmt.Errorf("network %s takes its configuration from network %s; create both on the target environment manually", name, found.ConfigFrom.Network))
+		return common.Classify(common.ErrBadRequest, fmt.Errorf("network %s takes its configuration from network %s; create both on the target agent manually", name, found.ConfigFrom.Network))
 	}
 	return target.CreateNetwork(ctx, types.Network{
 		Name: found.Name,
@@ -349,7 +349,7 @@ func createNetwork(ctx context.Context, project types.Project, source, target En
 func (s *Service) authorize(ctx context.Context, required []types.BackupRequester) error {
 	for _, requester := range required {
 		if err := s.deps.Backups.Authorize(ctx, requester); err != nil {
-			return common.Classify(common.ErrForbidden, fmt.Errorf("permission denied: %s on environment %s: %w", requester.Permission, requester.EnvironmentID, err))
+			return common.Classify(common.ErrForbidden, fmt.Errorf("permission denied: %s on agent %s: %w", requester.Permission, requester.EnvironmentID, err))
 		}
 	}
 	return nil
@@ -431,7 +431,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferComposeInvalid,
 			Severity: types.ProjectTransferSeverityError,
-			Message:  fmt.Sprintf("The compose files of project %s cannot be loaded on the source environment; fix them before transferring the project.", project.Name),
+			Message:  fmt.Sprintf("The compose files of project %s cannot be loaded on the source agent; fix them before transferring the project.", project.Name),
 		})
 		return nil
 	}
@@ -439,7 +439,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferSameProject,
 			Severity: types.ProjectTransferSeverityError,
-			Message:  fmt.Sprintf("The target environment and name %s point at project %s itself; choose another environment or name.", request.Name, project.Name),
+			Message:  fmt.Sprintf("The target agent and name %s point at project %s itself; choose another agent or name.", request.Name, project.Name),
 		})
 	}
 	gitOps := strings.TrimSpace(kit.FromPtr(project.GitOpsManagedBy)) != ""
@@ -454,7 +454,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferGitOpsCopy,
 			Severity: types.ProjectTransferSeverityWarning,
-			Message:  fmt.Sprintf("Project %s is managed by a GitOps sync, but its copy %s on the target environment is not.", project.Name, request.Name),
+			Message:  fmt.Sprintf("Project %s is managed by a GitOps sync, but its copy %s on the target agent is not.", project.Name, request.Name),
 		})
 	}
 	resolved, inspected := projects.ClassifyProjectVolumes(project), map[string]types.Volume{}
@@ -512,7 +512,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 				Code:     types.ProjectTransferVolumeShared,
 				Severity: types.ProjectTransferSeverityError,
 				Message: fmt.Sprintf(
-					"Volume %s of project %s is used under several Compose keys that resolve to different volume names on the target environment; "+
+					"Volume %s of project %s is used under several Compose keys that resolve to different volume names on the target agent; "+
 						"give those keys the same explicit name before transferring the project.",
 					volume.SourceName, project.Name,
 				),
@@ -528,7 +528,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 				Code:     types.ProjectTransferVolumeShared,
 				Severity: types.ProjectTransferSeverityError,
 				Message: fmt.Sprintf(
-					"Volumes %s and %s of project %s would both be named %s on the target environment; give them distinct explicit names before transferring the project.",
+					"Volumes %s and %s of project %s would both be named %s on the target agent; give them distinct explicit names before transferring the project.",
 					volume.SourceName, plan.Volumes[index].SourceName, project.Name, volume.TargetName,
 				),
 			})
@@ -539,7 +539,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferVolumesNotCopied,
 			Severity: types.ProjectTransferSeverityWarning,
-			Message:  fmt.Sprintf("Volume data is not included, so these volumes of project %s start empty on the target environment: %s.", project.Name, strings.Join(sourceVolumes, ", ")),
+			Message:  fmt.Sprintf("Volume data is not included, so these volumes of project %s start empty on the target agent: %s.", project.Name, strings.Join(sourceVolumes, ", ")),
 		})
 	}
 	if len(missingVolumes) > 0 {
@@ -547,7 +547,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 			Code:     types.ProjectTransferVolumeMissing,
 			Severity: types.ProjectTransferSeverityWarning,
 			Message: fmt.Sprintf(
-				"These volumes of project %s do not exist on the source environment, so they are skipped and start empty on the target environment: %s.",
+				"These volumes of project %s do not exist on the source agent, so they are skipped and start empty on the target agent: %s.",
 				project.Name, strings.Join(missingVolumes, ", "),
 			),
 		})
@@ -558,7 +558,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 			Severity: types.ProjectTransferSeverityWarning,
 			Message: fmt.Sprintf(
 				"These volumes of project %s keep their data outside Docker through another driver or driver options, "+
-					"so their data is not copied and they are created from the same configuration on the target environment: %s.",
+					"so their data is not copied and they are created from the same configuration on the target agent: %s.",
 				project.Name, strings.Join(hostVolumes, ", "),
 			),
 		})
@@ -573,7 +573,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 			Code:     types.ProjectTransferBuildRequired,
 			Severity: types.ProjectTransferSeverityWarning,
 			Message: fmt.Sprintf(
-				"These services of project %s are built from source, so their images must be rebuilt on the target environment: %s.",
+				"These services of project %s are built from source, so their images must be rebuilt on the target agent: %s.",
 				project.Name, strings.Join(slices.Sorted(slices.Values(built)), ", "),
 			),
 		})
@@ -607,7 +607,7 @@ func (s *Service) requiredSpace(
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferTargetSpace,
 			Severity: types.ProjectTransferSeverityWarning,
-			Message:  fmt.Sprintf("The size of some volumes of project %s could not be measured on the source environment, so free space on the target environment was not verified.", projectName),
+			Message:  fmt.Sprintf("The size of some volumes of project %s could not be measured on the source agent, so free space on the target agent was not verified.", projectName),
 		})
 	}
 	var bundleSize, largest int64
@@ -642,7 +642,7 @@ func targetChecks(
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferNameConflict,
 			Severity: types.ProjectTransferSeverityError,
-			Message:  fmt.Sprintf("A project or Compose stack named %s already exists on the target environment.", request.Name),
+			Message:  fmt.Sprintf("A project or Compose stack named %s already exists on the target agent.", request.Name),
 		})
 	}
 	existsByName := map[string]bool{}
@@ -666,7 +666,7 @@ func targetChecks(
 			plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 				Code:     types.ProjectTransferVolumeExists,
 				Severity: types.ProjectTransferSeverityError,
-				Message:  fmt.Sprintf("Volume %s already exists on the target environment.", name),
+				Message:  fmt.Sprintf("Volume %s already exists on the target agent.", name),
 			})
 		}
 	}
@@ -679,7 +679,7 @@ func targetChecks(
 			plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 				Code:     types.ProjectTransferExternalMissing,
 				Severity: types.ProjectTransferSeverityError,
-				Message:  fmt.Sprintf("External volume %s does not exist on the target environment.", name),
+				Message:  fmt.Sprintf("External volume %s does not exist on the target agent.", name),
 				Resource: name,
 			})
 		}
@@ -695,12 +695,12 @@ func targetChecks(
 				Code:     types.ProjectTransferTargetSpace,
 				Severity: types.ProjectTransferSeverityError,
 				Message: fmt.Sprintf(
-					"The target environment cannot provide the %s of free space that importing the volume data of project %s needs: %v",
+					"The target agent cannot provide the %s of free space that importing the volume data of project %s needs: %v",
 					units.BytesSize(float64(required)), project.Name, probeErr,
 				),
 			})
 		} else if deleteErr := target.DeleteUpload(context.WithoutCancel(ctx), types.UploadKindProjectArchive, probe.ID); deleteErr != nil {
-			return fmt.Errorf("remove the free space check upload on the target environment: %w", deleteErr)
+			return fmt.Errorf("remove the free space check upload on the target agent: %w", deleteErr)
 		}
 	}
 	networkExists := map[string]bool{}
@@ -721,7 +721,7 @@ func targetChecks(
 			plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 				Code:     types.ProjectTransferNetworkMissing,
 				Severity: types.ProjectTransferSeverityError,
-				Message:  fmt.Sprintf("External network %s does not exist on the target environment.", config.Name),
+				Message:  fmt.Sprintf("External network %s does not exist on the target agent.", config.Name),
 				Resource: config.Name,
 			})
 		}
@@ -735,14 +735,14 @@ func availabilityCheck(plan *types.ProjectTransferPreflight, availability Availa
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     offlineCode,
 			Severity: types.ProjectTransferSeverityError,
-			Message:  fmt.Sprintf("The %s environment is offline.", side),
+			Message:  fmt.Sprintf("The %s agent is offline.", side),
 		})
 		return false
 	case AvailabilityOutdated:
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     outdatedCode,
 			Severity: types.ProjectTransferSeverityError,
-			Message:  fmt.Sprintf("The agent of the %s environment does not support project transfers; upgrade it first.", side),
+			Message:  fmt.Sprintf("The %s agent does not support project transfers; upgrade it first.", side),
 		})
 		return false
 	}
@@ -872,11 +872,11 @@ func (s *Service) copyProject(ctx context.Context, r *run) error {
 		return nil
 	}
 	if r.state.Importing {
-		return errors.New("the transfer was interrupted while the target environment imported the project; start it again")
+		return errors.New("the transfer was interrupted while the target agent imported the project; start it again")
 	}
 	withVolumes := r.input.Request.IncludeVolumes && len(r.state.Volumes) > 0
 	if withVolumes && (r.source.Availability(ctx) != AvailabilityReady || r.target.Availability(ctx) != AvailabilityReady) {
-		return errors.New("the source or target environment no longer supports copying volume data; start the transfer again")
+		return errors.New("the source or target agent no longer supports copying volume data; start the transfer again")
 	}
 	artifact := kit.Ternary(withVolumes, artifactBundle, artifactFiles)
 	source, err := s.resumedSource(ctx, r, types.UploadKindProjectArchive, artifact)
@@ -919,7 +919,7 @@ func (s *Service) copyProject(ctx context.Context, r *run) error {
 	}
 	budget := r.timeout * time.Duration(1+len(request.Volumes))
 	if source.ID == "" {
-		s.report(ctx, r, types.ActivityMessageLevelInfo, "Exporting the "+artifact+" on the source environment")
+		s.report(ctx, r, types.ActivityMessageLevelInfo, "Exporting the "+artifact+" on the source agent")
 		exportCtx, cancel := context.WithTimeout(ctx, budget)
 		source, err = r.source.ExportProject(exportCtx, r.input.ProjectID, request, r.input.User)
 		cancel()
@@ -956,7 +956,7 @@ func (s *Service) copyProject(ctx context.Context, r *run) error {
 	}, r.input.User)
 	if err != nil {
 		r.state.TargetProjectID = ""
-		return fmt.Errorf("import project on the target environment: %w", err)
+		return fmt.Errorf("import project on the target agent: %w", err)
 	}
 	if withVolumes {
 		targetProject, projectErr := r.targetProject(ctx)
@@ -968,7 +968,7 @@ func (s *Service) copyProject(ctx context.Context, r *run) error {
 		}
 		r.state.CopiedVolumes = request.Volumes
 	}
-	s.report(ctx, r, types.ActivityMessageLevelInfo, fmt.Sprintf("Project %s created on the target environment (stopped)", r.input.Request.Name))
+	s.report(ctx, r, types.ActivityMessageLevelInfo, fmt.Sprintf("Project %s created on the target agent (stopped)", r.input.Request.Name))
 	return s.finishRelay(ctx, r)
 }
 
@@ -1011,11 +1011,11 @@ func (s *Service) deployTarget(ctx context.Context, r *run) error {
 	if saveErr := s.save(ctx, r); saveErr != nil {
 		return saveErr
 	}
-	s.report(ctx, r, types.ActivityMessageLevelInfo, "Deploying the project on the target environment")
+	s.report(ctx, r, types.ActivityMessageLevelInfo, "Deploying the project on the target agent")
 	deployCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	if deployErr := r.target.DeployProject(deployCtx, r.state.TargetProjectID, r.input.User); deployErr != nil {
-		return fmt.Errorf("deploy the project on the target environment: %w", deployErr)
+		return fmt.Errorf("deploy the project on the target agent: %w", deployErr)
 	}
 	r.state.Deployed = true
 	return s.save(ctx, r)
@@ -1096,7 +1096,7 @@ func (s *Service) relay(ctx context.Context, r *run, kind, artifact string, sour
 				Artifact:       artifact,
 				SourceUploadID: source.ID,
 			}
-			return "", errors.Join(fmt.Errorf("create the %s upload on the target environment: %w", artifact, err), s.save(ctx, r))
+			return "", errors.Join(fmt.Errorf("create the %s upload on the target agent: %w", artifact, err), s.save(ctx, r))
 		}
 		r.state.Relay = relay{
 			Kind:           kind,
@@ -1166,7 +1166,7 @@ func (s *Service) removeUpload(ctx context.Context, r *run, env Environment, sid
 	if err == nil {
 		return
 	}
-	leftover := fmt.Sprintf("%s upload %s on the %s environment (%v)", kind, uploadID, side, err)
+	leftover := fmt.Sprintf("%s upload %s on the %s agent (%v)", kind, uploadID, side, err)
 	r.state.Leftovers = append(r.state.Leftovers, leftover)
 	s.report(ctx, r, types.ActivityMessageLevelWarning, "Could not remove the temporary "+leftover)
 }
@@ -1229,7 +1229,7 @@ func (s *Service) cleanup(ctx context.Context, r *run) []string {
 			keep = true
 			notes = append(notes, fmt.Sprintf(
 				"Webhooks could not be pointed back at the source project (%v), "+
-					"so project %s and its volumes were kept on the target environment, where those webhooks point.",
+					"so project %s and its volumes were kept on the target agent, where those webhooks point.",
 				err, name,
 			))
 		} else {
@@ -1271,11 +1271,11 @@ func (s *Service) cleanup(ctx context.Context, r *run) []string {
 		notes = append(notes, "Could not clean up: "+strings.Join(leftover, ", ")+".")
 	case keep:
 	case created:
-		notes = append(notes, "Everything this transfer created on the target environment was removed.")
+		notes = append(notes, "Everything this transfer created on the target agent was removed.")
 	case r.state.Importing:
-		notes = append(notes, fmt.Sprintf("Project %s was not found on the target environment; if its interrupted import still finishes there, remove it.", name))
+		notes = append(notes, fmt.Sprintf("Project %s was not found on the target agent; if its interrupted import still finishes there, remove it.", name))
 	default:
-		notes = append(notes, "Nothing was created on the target environment.")
+		notes = append(notes, "Nothing was created on the target agent.")
 	}
 	return notes
 }
@@ -1294,10 +1294,10 @@ func untilUnlocked(ctx context.Context, op func(ctx context.Context) error) erro
 func (r *run) targetProject(ctx context.Context) (types.Project, error) {
 	project, err := r.target.Project(ctx, r.state.TargetProjectID)
 	if err != nil {
-		return types.Project{}, fmt.Errorf("load the imported project on the target environment: %w", err)
+		return types.Project{}, fmt.Errorf("load the imported project on the target agent: %w", err)
 	}
 	if project.ComposeName == "" {
-		return types.Project{}, fmt.Errorf("the compose files of project %s cannot be loaded on the target environment", r.input.Request.Name)
+		return types.Project{}, fmt.Errorf("the compose files of project %s cannot be loaded on the target agent", r.input.Request.Name)
 	}
 	r.state.TargetCompose = project.ComposeName
 	return project, nil
@@ -1308,7 +1308,7 @@ func summary(r *run) string {
 	if r.input.Request.Mode == types.ProjectTransferModeMove {
 		verb = "moved"
 	}
-	parts := []string{fmt.Sprintf("Project %s to environment %s as %s", verb, r.input.Request.TargetEnvironmentID, r.input.Request.Name)}
+	parts := []string{fmt.Sprintf("Project %s to agent %s as %s", verb, r.input.Request.TargetEnvironmentID, r.input.Request.Name)}
 	if r.input.Request.IncludeVolumes {
 		parts = append(parts, fmt.Sprintf("%d volume(s) copied", len(r.state.CopiedVolumes)))
 	}

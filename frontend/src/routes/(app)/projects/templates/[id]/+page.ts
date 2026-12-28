@@ -1,8 +1,7 @@
 import { error } from '@sveltejs/kit';
 
 import { templateAllQuery, templateContentQuery } from '#lib/query/templates.js';
-import type { GlobalVariable } from '#lib/types/env.js';
-import type { Template, TemplateContent } from '#lib/types/template.js';
+import type { GlobalVariable, Template, TemplateContent } from '#lib/types/api.js';
 import { loadGlobalVariablesOrEmpty } from '#lib/utils/template-load.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 

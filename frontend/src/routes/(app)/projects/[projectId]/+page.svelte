@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Switch } from '@getarcaneapp/ui/switch';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createMutation, createQuery, matchQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
 	import { PersistedState } from 'runed';
@@ -11,8 +18,6 @@
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import ActionButtons from '#lib/components/action-buttons.svelte';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -30,10 +35,6 @@
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useBackupActivity } from '#lib/hooks/use-backup-activity.svelte.js';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
@@ -78,17 +79,24 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-	import type { Project, ProjectIncludeFile, ProjectRevisionDetail, ProjectTagColor } from '#lib/types/project.js';
-	import type { ProjectUpdate, ProjectWritable } from '#lib/types/ui/project.js';
-	import type { ProjectEditorLayout } from '#lib/types/user.js';
-	import type { WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/workspace.js';
-	import { cn } from '#lib/utils.js';
+	import type {
+		Project,
+		ProjectEdit,
+		ProjectIncludeFile,
+		ProjectRevisionDetail,
+		ProjectTag,
+		UserPreferences,
+		WorkspaceFileChange,
+		WorkspaceFileContent
+	} from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
+		composeFilesSchema,
 		composeMayRenameManagedVolumes,
 		composeTreeSplitProps,
+		createProjectNameSchema,
 		extractComposeYamlName,
 		projectEditorLayoutPreference,
 		resolveProjectEditorLayout,
@@ -99,7 +107,7 @@
 	import { environmentName, listScopes } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { gitOpsComposeEditUrl, gitOpsFileEditUrl, gitOpsProjectUrl } from '#lib/utils/gitops.js';
-	import { toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
+	import { clickOnShortcut, toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
@@ -183,7 +191,7 @@
 	const tagsQuery = createQuery(() => projectTagsQuery(envId, [{ id: envId, name: environmentName(envId) }]));
 	const availableProjectTags = $derived(tagsQuery.data?.tags ?? []);
 
-	async function handleProjectTagToggle(name: string, attached: boolean, color: ProjectTagColor) {
+	async function handleProjectTagToggle(name: string, attached: boolean, color: ProjectTag['color']) {
 		const response = await projectService.updateProjectTag(projectId, name, attached, color, envId);
 		queryClient.setQueryData<Project>(queryKeys.projects.detail(envId, projectId), (current) =>
 			current ? { ...current, tags: response.tags } : current
@@ -225,11 +233,9 @@
 		!!(lifecycleSync?.preDeployScriptPath && lifecycleSync.preDeployScriptPath.trim().length > 0)
 	);
 
-	const formSchema = z.object({
-		name: z.string().min(1, m.compose_project_name_required()),
-		composeContent: z.string().min(1, m.compose_content_is_required()),
-		envContent: z.string().optional().default(''),
-		overrideContent: z.string().optional().default('')
+	const formSchema = composeFilesSchema.extend({
+		name: createProjectNameSchema(() => serverName),
+		overrideContent: z.string()
 	});
 
 	const initialProjectDetail =
@@ -246,7 +252,7 @@
 		overrideContent: initialProjectDetail.overrideContent ?? ''
 	};
 
-	const form = createForm<typeof formSchema>(formSchema, initialFormData);
+	const form = createForm(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
 
 	function withLoadedProjectIncludeContent(details: Project | null | undefined): Project | null {
@@ -630,7 +636,7 @@
 		envOpen: boolean;
 		autoScroll: boolean;
 		layoutMode: ProjectEditorLayoutMode;
-		layoutPreference?: ProjectEditorLayout;
+		layoutPreference?: NonNullable<UserPreferences['defaultProjectEditorLayout']>;
 		selectedFile?: 'compose' | 'env' | 'override' | string;
 		openTabs?: string[];
 	};
@@ -925,7 +931,7 @@
 		});
 	}
 
-	async function saveProjectConfiguration(projectUpdate: ProjectUpdate) {
+	async function saveProjectConfiguration(projectUpdate: ProjectEdit) {
 		const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
 		rebaseEditorDraft(updatedProject, {
 			preserveProjectWorkspaceContents: true
@@ -950,23 +956,24 @@
 			return false;
 		}
 
-		if (!gitOwnsFiles && !form.validate()) return false;
-
-		// The form trims strings, so file contents are read from the editors verbatim.
-		// Trimmed contents never match the server copy and resubmit unchanged files.
+		// File contents are sent exactly as edited, so an unchanged file still matches the server copy.
 		const composeContent = inputs.composeContent.value;
 		const envContent = inputs.envContent.value;
 		const overrideContent = inputs.overrideContent.value;
-		let editedFields: Pick<ProjectUpdate, ProjectWritable> = {
-			name: effectiveName,
-			composeContent,
-			envContent,
-			overrideContent
-		};
-		if (gitOwnsFiles) {
-			editedFields = { envContent };
+		let editedFields: ProjectEdit = { envContent };
+		if (!gitOwnsFiles) {
+			// The compose file's name replaces an unsaved rename, which is locked by now and could block the save.
+			if (composeYamlName) form.setValue('name', serverName);
+			const validated = form.validate();
+			if (!validated) return false;
+			editedFields = {
+				name: composeYamlName ?? (nameHasChanges ? validated.name : serverName),
+				composeContent,
+				envContent,
+				overrideContent
+			};
 		}
-		const projectUpdate: ProjectUpdate = changedFields<ProjectUpdate, ProjectWritable>(
+		const projectUpdate: ProjectEdit = changedFields<ProjectEdit, keyof ProjectEdit>(
 			{
 				name: serverName,
 				composeContent: serverComposeContent,
@@ -1058,9 +1065,11 @@
 
 	function saveNameIfChanged() {
 		if (project?.isArchived) return;
-		if (!nameHasChanges) return;
-		const validated = form.validate();
-		if (!validated) return;
+		if (!nameHasChanges) {
+			inputs.name.error = null;
+			return;
+		}
+		if (!form.validate()) return;
 		handleSaveChanges();
 	}
 
@@ -1997,7 +2006,7 @@
 								disabled={!canSave}
 								loading={isLoading.saving}
 								loadingLabel={m.common_saving()}
-								shortcut={['mod', 's']}
+								{@attach clickOnShortcut(['mod', 's'])}
 								onclick={handleSaveChanges}
 							/>
 						</div>
@@ -2705,7 +2714,7 @@
 		/>
 		<div class="min-w-0 flex-1">
 			<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-				<div class="flex min-w-0 items-center">
+				<div class="flex min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
 					<ProjectDirectorySelect value={project.projectsRoot} environmentId={envId} readonly />
 					<EditableName
@@ -2718,7 +2727,7 @@
 						canEdit={canEditName}
 						disabledMessage={nameDisabledMessage}
 						onCommit={saveNameIfChanged}
-						class="max-w-40 min-w-0 sm:max-w-56 md:max-w-72 lg:max-w-88"
+						class="min-w-0 sm:max-w-56 md:max-w-72 lg:max-w-88"
 					/>
 				</div>
 				{@render projectStatus(project)}

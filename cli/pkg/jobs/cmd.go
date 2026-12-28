@@ -3,15 +3,14 @@ package jobs
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
+
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -44,13 +43,16 @@ func Command() *cobra.Command {
 	cmd.AddCommand(newSchedulesCmd())
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newRunCmd())
+	cmd.AddCommand(newJobGetCmd())
+	cmd.AddCommand(newRestartCmd())
+	cmd.AddCommand(newRunsCmd())
 	return cmd
 }
 
 func newSchedulesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "schedules",
-		Short: "Manage job schedule intervals",
+		Short: "Manage job schedules",
 	}
 	cmd.AddCommand(newGetCmd())
 	cmd.AddCommand(newUpdateCmd())
@@ -60,7 +62,7 @@ func newSchedulesCmd() *cobra.Command {
 func newGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "get",
-		Short:        "Get configured job schedule intervals",
+		Short:        "Show when background jobs run",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,10 +80,7 @@ func newGetCmd() *cobra.Command {
 				return cmdutil.PrintJSON(cfg)
 			}
 
-			output.Header("Job Schedules")
-			output.KeyValue("Agent health interval", cfg.EnvironmentHealthInterval)
-			output.KeyValue("Event cleanup interval", cfg.EventCleanupInterval)
-			output.KeyValue("Expired sessions cleanup interval", cfg.ExpiredSessionsCleanupInterval)
+			printSchedules(cfg)
 			return nil
 		},
 	}
@@ -104,7 +103,8 @@ func newUpdateCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:          "update",
-		Short:        "Update job schedule intervals",
+		Short:        "Change when background jobs run",
+		Example:      `  arcane-cli jobs schedules update --auto-update-interval "0 4 * * *"`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -129,9 +129,6 @@ func newUpdateCmd() *cobra.Command {
 					req[field.key] = field.value
 				}
 			}
-			if len(req) == 0 {
-				return errors.New("no updates provided (set at least one interval flag)")
-			}
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -144,16 +141,7 @@ func newUpdateCmd() *cobra.Command {
 				FailureMessage: "failed to update job schedules",
 				Render: func(data types.JobScheduleConfig) error {
 					output.Success("Job schedules updated")
-					output.KeyValue("Agent health interval", data.EnvironmentHealthInterval)
-					output.KeyValue("Event cleanup interval", data.EventCleanupInterval)
-					output.KeyValue("Expired sessions cleanup interval", data.ExpiredSessionsCleanupInterval)
-					output.KeyValue("Auto update interval", data.AutoUpdateInterval)
-					output.KeyValue("Docker client refresh interval", data.DockerClientRefreshInterval)
-					output.KeyValue("Polling interval", data.PollingInterval)
-					output.KeyValue("Scheduled prune interval", data.ScheduledPruneInterval)
-					output.KeyValue("Vulnerability scan interval", data.VulnerabilityScanInterval)
-					output.KeyValue("Image auto patch interval", data.ImageAutoPatchInterval)
-					output.KeyValue("Auto heal interval", data.AutoHealInterval)
+					printSchedules(data)
 					return nil
 				},
 			})
@@ -170,6 +158,8 @@ func newUpdateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.vulnerabilityScanInterval, "vulnerability-scan-interval", "", "Vulnerability scan job interval (cron expression)")
 	cmd.Flags().StringVar(&opts.imageAutoPatchInterval, "image-auto-patch-interval", "", "Image auto patch job interval (cron expression)")
 	cmd.Flags().StringVar(&opts.autoHealInterval, "auto-heal-interval", "", "Auto heal job interval (cron expression)")
+	cmd.MarkFlagsOneRequired("agent-health-interval", "event-cleanup-interval", "expired-sessions-cleanup-interval", "auto-update-interval", "docker-client-refresh-interval",
+		"polling-interval", "scheduled-prune-interval", "vulnerability-scan-interval", "image-auto-patch-interval", "auto-heal-interval")
 	return cmd
 }
 
@@ -195,20 +185,17 @@ func newListCmd() *cobra.Command {
 				return cmdutil.PrintJSON(result)
 			}
 
-			headers := []string{"ID", "NAME", "CATEGORY", "SCHEDULE", "NEXT RUN", "ENABLED"}
+			headers := []string{"ID", "NAME", "CATEGORY", "SCHEDULE", "NEXT RUN", "LAST STATUS", "ENABLED"}
 			rows := make([][]string, len(result.Jobs))
 			for i, job := range result.Jobs {
-				nextRun := "-"
-				if job.NextRun != nil {
-					nextRun = job.NextRun.Format(time.RFC3339)
-				}
 				rows[i] = []string{
 					job.ID,
 					job.Name,
 					job.Category,
 					job.Schedule,
-					nextRun,
-					strconv.FormatBool(job.Enabled),
+					output.Time(kit.FromPtr(job.NextRun)),
+					statusLabel(kit.FromPtr(job.LastRun).Status),
+					kit.Ternary(job.Enabled, "Yes", "No"),
 				}
 			}
 
@@ -254,12 +241,28 @@ func newRunCmd() *cobra.Command {
 				return cmdutil.PrintJSON(result)
 			}
 			output.Success("%s", result.Message)
+			output.KeyValue("Job", args[0])
 			output.KeyValue("Run ID", result.RunID)
-			output.KeyValue("Status", string(result.Status))
+			output.KeyValue("Status", statusLabel(result.Status))
+			output.Info("Follow it with `arcane-cli jobs runs get %s %s --agent %s`", args[0], result.RunID, c.EnvID())
 			return nil
 		},
 	}
 	cmdutil.SetResource(jobRef, cmd)
 	cmd.Flags().StringVar(&opts.requestID, "request-id", "", "Stable request ID to reuse when retrying an uncertain submission")
 	return cmd
+}
+
+func printSchedules(schedules types.JobScheduleConfig) {
+	output.Header("Job Schedules")
+	output.KeyValue("Agent Health", schedules.EnvironmentHealthInterval)
+	output.KeyValue("Event Cleanup", schedules.EventCleanupInterval)
+	output.KeyValue("Expired Session Cleanup", schedules.ExpiredSessionsCleanupInterval)
+	output.KeyValue("Auto Update", schedules.AutoUpdateInterval)
+	output.KeyValue("Docker Client Refresh", schedules.DockerClientRefreshInterval)
+	output.KeyValue("Image Update Polling", schedules.PollingInterval)
+	output.KeyValue("Scheduled Prune", schedules.ScheduledPruneInterval)
+	output.KeyValue("Vulnerability Scan", schedules.VulnerabilityScanInterval)
+	output.KeyValue("Image Auto Patch", schedules.ImageAutoPatchInterval)
+	output.KeyValue("Auto Heal", schedules.AutoHealInterval)
 }

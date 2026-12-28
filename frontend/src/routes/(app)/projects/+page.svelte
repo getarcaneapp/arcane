@@ -17,7 +17,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { ProjectStatusCounts } from '#lib/types/project.js';
+	import type { ProjectStatusCounts } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';

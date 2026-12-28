@@ -24,7 +24,35 @@ func pathf(format string, args ...any) string {
 
 func AuthLogout() string { return "/api/auth/logout" }
 
+func AuthLogin() string { return "/api/auth/login" }
+
+func AuthMFARecovery() string { return "/api/auth/mfa/recovery" }
+
+func AuthSessions() string { return "/api/auth/sessions" }
+
 func AuthMe() string { return "/api/auth/me" }
+
+func AuthMeProfile() string { return "/api/auth/me/profile" }
+
+func AuthMeAvatar() string { return "/api/auth/me/avatar" }
+
+func AuthMeBackdrop() string { return "/api/auth/me/backdrop" }
+
+func AuthMeMFA() string { return "/api/auth/me/mfa" }
+
+func AuthMeMFAEnable() string { return "/api/auth/me/mfa/enable" }
+
+func AuthMeMFADisable() string { return "/api/auth/me/mfa/disable" }
+
+func AuthMeMFARecovery() string { return "/api/auth/me/mfa/recovery?action=regenerate" }
+
+func AuthMePasskeys() string { return "/api/auth/me/passkeys" }
+
+func AuthMePasskey(id string) string { return pathf("/api/auth/me/passkeys/%s", id) }
+
+func AuthMePasskeyCapabilities() string { return "/api/auth/me/passkeys/capabilities" }
+
+func AuthMePasswordStepUp() string { return "/api/auth/me/passkeys/reauth/password" }
 
 func AuthPassword() string { return "/api/auth/password" }
 
@@ -38,6 +66,8 @@ func OIDCDeviceToken() string { return "/api/oidc/device/token" }
 
 func OIDCStatus() string { return "/api/oidc/status" }
 
+func OIDCConfig() string { return "/api/oidc/config" }
+
 func ApiKeys() string { return "/api/apikeys" }
 
 func ApiKey(id string) string { return pathf("/api/apikeys/%s", id) }
@@ -50,6 +80,8 @@ func Users() string { return "/api/users" }
 
 func User(id string) string { return pathf("/api/users/%s", id) }
 
+func UserAvatar(id string) string { return pathf("/api/users/%s/avatar", id) }
+
 func UserRoleAssignments(userID string) string {
 	return pathf("/api/users/%s/roles", userID)
 }
@@ -60,6 +92,18 @@ func Role(id string) string { return pathf("/api/roles/%s", id) }
 
 func RolesAvailablePermissions() string { return "/api/roles/permissions" }
 
+func Groups() string { return "/api/groups" }
+
+func Group(id string) string { return pathf("/api/groups/%s", id) }
+
+func GroupMembers(id string) string { return pathf("/api/groups/%s/members", id) }
+
+func GroupRoles(id string) string { return pathf("/api/groups/%s/roles", id) }
+
+func GroupIdpMappings() string { return "/api/groups/idp-mappings" }
+
+func GroupIdpMapping(id string) string { return pathf("/api/groups/idp-mappings/%s", id) }
+
 func OidcRoleMappings() string { return "/api/oidc/mappings" }
 
 func OidcRoleMapping(id string) string { return pathf("/api/oidc/mappings/%s", id) }
@@ -67,6 +111,12 @@ func OidcRoleMapping(id string) string { return pathf("/api/oidc/mappings/%s", i
 func FederatedCredentials() string { return "/api/federated/credentials" }
 
 func FederatedCredential(id string) string { return pathf("/api/federated/credentials/%s", id) }
+
+func ScimConfig() string { return "/api/scim/config" }
+
+func ScimToken() string { return "/api/scim/token" }
+
+func LdapSync() string { return "/api/ldap/sync" }
 
 func Environments() string { return "/api/agents" }
 
@@ -81,6 +131,24 @@ func EnvironmentTunnelRestart(envID string) string {
 func EnvironmentDeployment(envID string) string {
 	return pathf("/api/agents/%s/deployment", envID)
 }
+
+func EnvironmentMTLSBundle(envID string) string {
+	return pathf("/api/agents/%s/deployment/mtls/bundle", envID)
+}
+
+func EnvironmentMTLSFile(envID, name string) string {
+	return pathf("/api/agents/%s/deployment/mtls/%s", envID, name)
+}
+
+func AgentMTLSCA() string { return "/api/agent/mtls/ca" }
+
+func EnvironmentSync(envID string) string { return pathf("/api/agents/%s/sync", envID) }
+
+func EnrollmentTokens() string { return "/api/enrollment-tokens" }
+
+func EnrollmentToken(id string) string { return pathf("/api/enrollment-tokens/%s", id) }
+
+func EnrollmentTokenSecret(id string) string { return pathf("/api/enrollment-tokens/%s/token", id) }
 
 func EnvironmentVersion(envID string) string {
 	return pathf("/api/agents/%s/version", envID)
@@ -116,8 +184,44 @@ func ContainerAutoUpdate(envID, containerID string) string {
 	return pathf("/api/agents/%s/containers/%s/autoupdate", envID, containerID)
 }
 
+func ContainerProcesses(envID, containerID string) string {
+	return pathf("/api/agents/%s/containers/%s/processes", envID, containerID)
+}
+
+func ContainerMetrics(envID, containerID string) string {
+	return pathf("/api/agents/%s/containers/%s/metrics", envID, containerID)
+}
+
+func ContainerLogsDownload(envID, containerID string) string {
+	return pathf("/api/agents/%s/containers/%s/logs/download", envID, containerID)
+}
+
+func ContainerLogsStream(envID, containerID string) string {
+	return pathf("/api/agents/%s/ws/containers/%s/logs", envID, containerID)
+}
+
+func ContainerExecStream(envID, containerID string) string {
+	return pathf("/api/agents/%s/ws/containers/%s/exec", envID, containerID)
+}
+
+func ContainerAttachStream(envID, containerID string) string {
+	return pathf("/api/agents/%s/ws/containers/%s/attach", envID, containerID)
+}
+
+func ContainersStatsStream(envID string) string {
+	return pathf("/api/agents/%s/ws/containers/stats", envID)
+}
+
 func ContainersCounts(envID string) string {
 	return pathf("/api/agents/%s/containers/counts", envID)
+}
+
+func ContainersCompose(envID string) string {
+	return pathf("/api/agents/%s/containers/compose", envID)
+}
+
+func ContainersSwarmHostnames(envID string) string {
+	return pathf("/api/agents/%s/containers/swarm-tasks/hostnames", envID)
 }
 
 func Images(envID string) string { return pathf("/api/agents/%s/images", envID) }
@@ -160,6 +264,30 @@ func ImageBuild(envID, buildID string) string {
 	return pathf("/api/agents/%s/images/builds/%s", envID, buildID)
 }
 
+func ImagePatch(envID, imageID string) string {
+	return pathf("/api/agents/%s/images/%s/patch", envID, imageID)
+}
+
+func ImagePatches(envID string) string { return pathf("/api/agents/%s/images/patches", envID) }
+
+func ImagePatchTargets(envID string) string {
+	return pathf("/api/agents/%s/images/patches/targets", envID)
+}
+
+func BuildWorkspace(envID string) string { return pathf("/api/agents/%s/builds/workspace", envID) }
+
+func BuildWorkspaceFile(envID string) string {
+	return pathf("/api/agents/%s/builds/workspace/file", envID)
+}
+
+func BuildWorkspaceFileDownload(envID string) string {
+	return pathf("/api/agents/%s/builds/workspace/file/download", envID)
+}
+
+func BuildWorkspaceUpload(envID string) string {
+	return pathf("/api/agents/%s/builds/workspace/upload", envID)
+}
+
 func UploadSessions(envID, kind string) string {
 	return pathf("/api/agents/%s/uploads/%s", envID, kind)
 }
@@ -190,6 +318,14 @@ func ImageUpdatesCheckById(envID, imageID string) string {
 
 func ImageUpdatesSummary(envID string) string {
 	return pathf("/api/agents/%s/images/updates/summary", envID)
+}
+
+func ImageUpdatesRefs(envID string) string {
+	return pathf("/api/agents/%s/images/updates/refs", envID)
+}
+
+func ImageUpdatesReleaseNotes(envID string) string {
+	return pathf("/api/agents/%s/images/updates/releasenotes", envID)
 }
 
 func Networks(envID string) string { return pathf("/api/agents/%s/networks", envID) }
@@ -228,6 +364,10 @@ func VolumeUsage(envID, volumeName string) string {
 	return pathf("/api/agents/%s/volumes/%s/usage", envID, volumeName)
 }
 
+func VolumeExport(envID, volumeName string) string {
+	return pathf("/api/agents/%s/volumes/%s/export", envID, volumeName)
+}
+
 func VolumeRename(envID, volumeName string) string {
 	return pathf("/api/agents/%s/volumes/%s/rename", envID, volumeName)
 }
@@ -260,6 +400,18 @@ func VolumeBackupFiles(envID, backupID string) string {
 	return pathf("/api/agents/%s/volumes/backups/%s/files", envID, backupID)
 }
 
+func VolumeBackupFilesBrowse(envID, backupID string) string {
+	return pathf("/api/agents/%s/volumes/backups/%s/files/browse", envID, backupID)
+}
+
+func VolumeBackupFilesExists(envID, backupID string) string {
+	return pathf("/api/agents/%s/volumes/backups/%s/files/exists", envID, backupID)
+}
+
+func VolumeBackupsDiscover(envID string) string {
+	return pathf("/api/agents/%s/volumes/backups/discover", envID)
+}
+
 func VolumeBackupUploadRestore(envID, volumeName string) string {
 	return pathf("/api/agents/%s/volumes/%s/backups/upload", envID, volumeName)
 }
@@ -286,6 +438,14 @@ func ProjectsCounts(envID string) string {
 	return pathf("/api/agents/%s/projects/counts", envID)
 }
 
+func ProjectsDirectories(envID string) string {
+	return pathf("/api/agents/%s/projects/directories", envID) + "?view=projects"
+}
+
+func ProjectsReferences(envID string) string {
+	return pathf("/api/agents/%s/projects/references", envID)
+}
+
 func ProjectsTags(envID string) string { return pathf("/api/agents/%s/projects/tags", envID) }
 
 func ProjectTags(envID, projectID string) string {
@@ -304,6 +464,30 @@ func ProjectRuntime(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/runtime", envID, projectID)
 }
 
+func ProjectMetrics(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/metrics", envID, projectID)
+}
+
+func ProjectLogsStream(envID, projectID string) string {
+	return pathf("/api/agents/%s/ws/projects/%s/logs", envID, projectID)
+}
+
+func ProjectCompose(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/compose", envID, projectID)
+}
+
+func ProjectUpdates(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/updates", envID, projectID)
+}
+
+func ProjectRevisions(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/revisions", envID, projectID)
+}
+
+func ProjectRevision(envID, projectID, revisionID string) string {
+	return pathf("/api/agents/%s/projects/%s/revisions/%s", envID, projectID, revisionID)
+}
+
 func ProjectBuild(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/build", envID, projectID)
 }
@@ -318,6 +502,34 @@ func ProjectTransfer(envID, projectID string) string {
 
 func ProjectTransferPreflight(envID, projectID string) string {
 	return pathf("/api/agents/%s/projects/%s/transfer/preflight", envID, projectID)
+}
+
+func ProjectTransferResources(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/transfer/resources", envID, projectID)
+}
+
+func ProjectBackupOptions(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/backup-options", envID, projectID)
+}
+
+func ProjectBackups(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups", envID, projectID)
+}
+
+func ProjectBackupPolicies(envID, projectID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/policies", envID, projectID)
+}
+
+func ProjectBackup(envID, projectID, backupID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/%s", envID, projectID, backupID)
+}
+
+func ProjectBackupRestore(envID, projectID, backupID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/%s/restore", envID, projectID, backupID)
+}
+
+func ProjectBackupRestoreAsNew(envID, projectID, backupID string) string {
+	return pathf("/api/agents/%s/projects/%s/backups/%s/restore-as-new", envID, projectID, backupID)
 }
 
 func ProjectExport(envID, projectID string) string {
@@ -346,6 +558,22 @@ func SystemDockerInfo(envID string) string {
 	return pathf("/api/agents/%s/system/docker/info", envID)
 }
 
+func SystemDiskUsage(envID string) string {
+	return pathf("/api/agents/%s/system/df", envID)
+}
+
+func SystemTemperatures(envID string) string {
+	return pathf("/api/agents/%s/system/temperatures", envID)
+}
+
+func SystemMetrics(envID string) string {
+	return pathf("/api/agents/%s/metrics/host", envID)
+}
+
+func SystemStatsStream(envID string) string {
+	return pathf("/api/agents/%s/ws/system/stats", envID)
+}
+
 func SystemContainersAction(envID, action string) string {
 	return pathf("/api/agents/%s/system/containers", envID) + "?" + url.Values{"action": {action}}.Encode()
 }
@@ -356,6 +584,10 @@ func SystemUpgrade(envID string) string { return pathf("/api/agents/%s/system/up
 
 func SystemUpgradeCheck(envID string) string {
 	return pathf("/api/agents/%s/system/upgrade/check", envID)
+}
+
+func SystemUpgradeProgress(envID string) string {
+	return pathf("/api/agents/%s/system/upgrade/progress", envID)
 }
 
 func SystemUpgradeJobs(envID string) string {
@@ -378,12 +610,34 @@ func UpdaterHistory(envID string) string {
 	return pathf("/api/agents/%s/updater/history", envID)
 }
 
+func UpdaterOverview(envID string) string {
+	return pathf("/api/agents/%s/updater/overview", envID)
+}
+
+func UpdaterPatches(envID string) string { return pathf("/api/agents/%s/updater/patches", envID) }
+
+func UpdaterPatchAction(envID, deploymentID, action string) string {
+	return pathf("/api/agents/%s/updater/patches/%s", envID, deploymentID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
 func JobSchedules(envID string) string { return pathf("/api/agents/%s/jobs/schedules", envID) }
 
 func Jobs(envID string) string { return pathf("/api/agents/%s/jobs", envID) }
 
 func JobAction(envID, jobID, action string) string {
 	return pathf("/api/agents/%s/jobs/%s", envID, jobID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func JobRuns(envID, jobID string) string {
+	return pathf("/api/agents/%s/jobs/%s/runs", envID, jobID)
+}
+
+func JobRun(envID, jobID, runID string) string {
+	return pathf("/api/agents/%s/jobs/%s/runs/%s", envID, jobID, runID)
+}
+
+func JobRunAction(envID, jobID, runID, action string) string {
+	return JobRun(envID, jobID, runID) + "?" + url.Values{"action": {action}}.Encode()
 }
 
 func Settings(envID string) string { return pathf("/api/agents/%s/settings", envID) }
@@ -395,6 +649,10 @@ func AuthenticationSettings() string { return "/api/settings/authentication" }
 func SettingsPublic(envID string) string {
 	return pathf("/api/agents/%s/settings/public", envID)
 }
+
+func SettingsCategories() string { return "/api/settings/categories" }
+
+func SettingsSearch() string { return "/api/settings/search" }
 
 func NotificationsSettings() string {
 	return "/api/notifications/settings"
@@ -408,6 +666,18 @@ func NotificationSettingsProviderAction(provider, action string) string {
 	return NotificationSettingsProvider(provider) + "?" + url.Values{"action": {action}}.Encode()
 }
 
+func NotificationsEmailTemplateDefault() string { return "/api/notifications/email/template/default" }
+
+func NotificationsEmailTemplatePreview() string { return "/api/notifications/email/template/preview" }
+
+func ApnsStatus() string { return "/api/apns/status" }
+
+func ApnsDevice(id string) string { return pathf("/api/apns/devices/%s", id) }
+
+func ApnsDeviceAction(id, action string) string {
+	return ApnsDevice(id) + "?" + url.Values{"action": {action}}.Encode()
+}
+
 func ContainerRegistries() string { return "/api/registries" }
 
 func ContainerRegistry(id string) string { return pathf("/api/registries/%s", id) }
@@ -418,6 +688,16 @@ func ContainerRegistryAction(id, action string) string {
 
 func ContainerRegistriesPullUsage() string { return "/api/registries/usage" }
 
+func ContainerRegistryRepositories(id string) string {
+	return pathf("/api/registries/%s/repositories", id)
+}
+
+func ContainerRegistryTags(id string) string { return pathf("/api/registries/%s/tags", id) }
+
+func ToolsImageVersions(envID string) string {
+	return pathf("/api/agents/%s/registries/tools/versions", envID)
+}
+
 func Events() string { return "/api/events" }
 
 func Event(id string) string { return pathf("/api/events/%s", id) }
@@ -427,6 +707,10 @@ func EventsEnvironment(envID string) string {
 }
 
 func EventsStats() string { return "/api/events/stats" }
+
+func EventsRecent(envID string) string { return pathf("/api/agents/%s/events", envID) }
+
+func Stream() string { return "/api/stream" }
 
 func Templates() string { return "/api/templates" }
 
@@ -466,13 +750,41 @@ func VariableProviderRefresh(id string) string {
 
 func VariableProvidersTest() string { return "/api/variables/providers/test" }
 
+func VariableProvidersValidate() string { return "/api/variables/providers/validate" }
+
 func VariableProviderPresets() string { return "/api/variables/providers/presets" }
 
 func Backups() string { return "/api/backups" }
 
-func Backup(id string) string {
-	return pathf("/api/agents/0/backups/%s", id)
+func Backup(envID, id string) string {
+	return pathf("/api/agents/%s/backups/%s", envID, id)
 }
+
+func BackupFilesBrowse(envID, id string) string {
+	return pathf("/api/agents/%s/backups/%s/files/browse", envID, id)
+}
+
+func BackupsHistory() string { return "/api/backups/history" }
+
+func AgentBackupsHistory(envID string) string {
+	return pathf("/api/agents/%s/backups/history", envID)
+}
+
+func AgentBackupsStats(envID string) string {
+	return pathf("/api/agents/%s/backups/stats", envID)
+}
+
+func AgentBackupsStatsRefresh(envID string) string {
+	return pathf("/api/agents/%s/backups/stats/refresh", envID)
+}
+
+func BackupsOptions() string { return "/api/backups/options" }
+
+func BackupsVolumesConfig() string { return "/api/backups/volumes/config" }
+
+func BackupsVolumesOptions() string { return "/api/backups/volumes/options" }
+
+func BackupsVolumesRun() string { return "/api/backups/volumes/run" }
 
 func BackupsPolicies() string { return "/api/backups/policies" }
 
@@ -480,31 +792,43 @@ func BackupsRecoveryKey() string { return "/api/backups/recovery/key" }
 
 func BackupsRecoveryKeyGenerate() string { return "/api/backups/recovery/key?action=generate" }
 
+func BackupsRecoveryKeyVerify() string { return "/api/backups/recovery/key/verify" }
+
 func BackupsDiscover() string { return "/api/backups/discover" }
 
-func BackupUpload(id string) string {
-	return pathf("/api/agents/0/backups/%s/upload", id)
+func BackupsProjectsConfig() string { return "/api/backups/projects/config" }
+
+func BackupsProjectsOptions() string { return "/api/backups/projects/options" }
+
+func BackupsProjectsDiscover() string { return "/api/backups/projects/discover" }
+
+func BackupsProjectsRun() string { return "/api/backups/projects/run" }
+
+func BackupUpload(envID, id string) string {
+	return pathf("/api/agents/%s/backups/%s/upload", envID, id)
 }
 
-func BackupAction(id, action string) string {
-	return Backup(id) + "?" + url.Values{"action": {action}}.Encode()
+func BackupAction(envID, id, action string) string {
+	return Backup(envID, id) + "?" + url.Values{"action": {action}}.Encode()
 }
 
-func BackupsS3() string { return "/api/backups/s3" }
+func BackupsDestinations() string { return "/api/backups/s3" }
 
-func BackupsS3Options() string { return "/api/backups/s3/options" }
+func BackupsDestinationOptions() string { return "/api/backups/s3/options" }
 
-func BackupsS3Destination(id string) string {
+func BackupsDestination(id string) string {
 	return pathf("/api/backups/s3/%s", id)
 }
 
-func BackupsS3Test() string { return "/api/backups/s3/test" }
+func BackupsDestinationTest() string { return "/api/backups/s3/test" }
 
-func BackupsS3DestinationAction(id, action string) string {
-	return BackupsS3Destination(id) + "?" + url.Values{"action": {action}}.Encode()
+func BackupsDestinationAuthorize() string { return "/api/backups/s3/authorize" }
+
+func BackupsDestinationAction(id, action string) string {
+	return BackupsDestination(id) + "?" + url.Values{"action": {action}}.Encode()
 }
 
-func BackupsS3DestinationInUse(id string) string {
+func BackupsDestinationInUse(id string) string {
 	return pathf("/api/backups/s3/%s/usage", id)
 }
 
@@ -518,6 +842,14 @@ func ImageVulnerabilitiesSummary(envID, imageID string) string {
 
 func ImageVulnerabilitiesList(envID, imageID string) string {
 	return pathf("/api/agents/%s/images/%s/vulnerabilities/list", envID, imageID)
+}
+
+func ImageVulnerabilities(envID, imageID string) string {
+	return pathf("/api/agents/%s/images/%s/vulnerabilities", envID, imageID)
+}
+
+func ImagesVulnerabilitySummaries(envID string) string {
+	return pathf("/api/agents/%s/images/vulnerabilities/summaries", envID)
 }
 
 func VulnerabilitiesScannerStatus(envID string) string {
@@ -540,6 +872,22 @@ func VulnerabilityIgnored(envID, ignoreID string) string {
 	return pathf("/api/agents/%s/vulnerabilities/ignored/%s", envID, ignoreID)
 }
 
+func VulnerabilitiesIgnoredBulk(envID, action string) string {
+	return pathf("/api/agents/%s/vulnerabilities/ignored/bulk", envID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func VulnerabilitiesExport(envID string) string {
+	return pathf("/api/agents/%s/vulnerabilities/export", envID)
+}
+
+func VulnerabilitiesImages(envID string) string {
+	return pathf("/api/agents/%s/vulnerabilities/images", envID)
+}
+
+func VulnerabilitiesOverview(envID string) string {
+	return pathf("/api/agents/%s/vulnerabilities/overview", envID)
+}
+
 func Activities(envID string) string { return pathf("/api/agents/%s/activities", envID) }
 
 func Activity(envID, activityID string) string {
@@ -554,6 +902,68 @@ func ActivitiesHistory(envID string) string {
 	return pathf("/api/agents/%s/activities/history", envID)
 }
 
+func Search() string { return "/api/search" }
+
+func Ports(envID string) string { return pathf("/api/agents/%s/ports", envID) }
+
+func Health() string { return "/api/health" }
+
+func HealthReady() string { return "/api/health/ready" }
+
+func DiagnosticsActors(envID string) string {
+	return pathf("/api/agents/%s/diagnostics/actors", envID)
+}
+
+func DiagnosticsGoroutines(envID string) string {
+	return pathf("/api/agents/%s/diagnostics/goroutines", envID)
+}
+
+func DiagnosticsRuntimeStream() string { return "/api/diagnostics/stream" }
+
+func DiagnosticsStream(kind string) string { return pathf("/api/diagnostics/%s/stream", kind) }
+
+func DiagnosticsCommandLine(envID string) string {
+	return pathf("/api/agents/%s/debug/pprof/cmdline", envID)
+}
+
+func DiagnosticsProfile(envID, name string) string {
+	return pathf("/api/agents/%s/debug/pprof/%s", envID, name)
+}
+
+func Plugins(envID string) string { return pathf("/api/agents/%s/plugins", envID) }
+
+func PluginPage(envID, pluginID string) string {
+	return pathf("/api/agents/%s/plugins/%s/page", envID, pluginID)
+}
+
+func PluginCall(envID, pluginID, method string) string {
+	return pathf("/api/agents/%s/plugins/%s/api/%s", envID, pluginID, method)
+}
+
+func PluginsStore() string { return "/api/plugins/store" }
+
+func PluginsStoreItem(pluginID string) string { return pathf("/api/plugins/store/%s", pluginID) }
+
+func PluginsStoreInstall(pluginID string) string {
+	return pathf("/api/plugins/store/%s/install", pluginID)
+}
+
+func PluginsRegistries() string { return "/api/plugins/store/registries" }
+
+func PluginsSignIn() string { return "/api/plugins/signin" }
+
+func AppLogo() string { return "/api/app/images/logo" }
+
+func AppLogoVariant(variant string) string { return pathf("/api/app/images/logo/%s", variant) }
+
+func AppFavicon() string { return "/api/app/images/favicon" }
+
+func AppProfileImage() string { return "/api/app/images/profile" }
+
+func AppPWA() string { return "/api/app/images/pwa" }
+
+func AppPWAIcon(filename string) string { return pathf("/api/app/images/pwa/%s", filename) }
+
 func Webhooks(envID string) string { return pathf("/api/agents/%s/webhooks", envID) }
 
 func Webhook(envID, webhookID string) string {
@@ -564,6 +974,8 @@ func WebhookTrigger(token string) string { return pathf("/api/webhooks/trigger/%
 
 func PodmanStatus(envID string) string { return pathf("/api/agents/%s/podman/status", envID) }
 
+func PodmanInfo(envID string) string { return pathf("/api/agents/%s/podman/info", envID) }
+
 func PodmanAutoUpdate(envID string) string {
 	return pathf("/api/agents/%s/podman/autoupdate", envID)
 }
@@ -572,6 +984,18 @@ func PodmanPods(envID string) string { return pathf("/api/agents/%s/podman/pods"
 
 func PodmanPod(envID, podID string) string {
 	return pathf("/api/agents/%s/podman/pods/%s", envID, podID)
+}
+
+func PodmanPodTop(envID, podID string) string {
+	return pathf("/api/agents/%s/podman/pods/%s/top", envID, podID)
+}
+
+func PodmanPodsPrune(envID string) string {
+	return pathf("/api/agents/%s/podman/pods/prune", envID)
+}
+
+func PodmanPodsStats(envID string) string {
+	return pathf("/api/agents/%s/podman/pods/stats", envID)
 }
 
 func PodmanPodAction(envID, podID, action string) string {
@@ -586,6 +1010,18 @@ func PodmanQuadlet(envID, name string) string {
 	return pathf("/api/agents/%s/podman/quadlets/%s", envID, name)
 }
 
+func PodmanQuadletFile(envID, name string) string {
+	return pathf("/api/agents/%s/podman/quadlets/%s/file", envID, name)
+}
+
+func PodmanQuadletJournal(envID, name string) string {
+	return pathf("/api/agents/%s/podman/quadlets/%s/journal", envID, name)
+}
+
+func PodmanQuadletPreview(envID string) string {
+	return pathf("/api/agents/%s/podman/quadlets/tools/preview", envID)
+}
+
 func PodmanQuadletAction(envID, name, action string) string {
 	return PodmanQuadlet(envID, name) + "?" + url.Values{"action": {action}}.Encode()
 }
@@ -598,6 +1034,150 @@ func PodmanSecrets(envID string) string { return pathf("/api/agents/%s/podman/se
 
 func PodmanSecret(envID, secretID string) string {
 	return pathf("/api/agents/%s/podman/secrets/%s", envID, secretID)
+}
+
+func SwarmStatus(envID string) string {
+	return pathf("/api/agents/%s/swarm/status", envID)
+}
+
+func SwarmInfo(envID string) string {
+	return pathf("/api/agents/%s/swarm/info", envID)
+}
+
+func SwarmInit(envID string) string { return pathf("/api/agents/%s/swarm/init", envID) }
+
+func SwarmJoin(envID string) string { return pathf("/api/agents/%s/swarm/join", envID) }
+
+func SwarmLeave(envID string) string { return pathf("/api/agents/%s/swarm/leave", envID) }
+
+func SwarmUnlock(envID string) string { return pathf("/api/agents/%s/swarm/unlock", envID) }
+
+func SwarmSpec(envID string) string {
+	return pathf("/api/agents/%s/swarm/spec", envID)
+}
+
+func SwarmUnlockKey(envID string) string {
+	return pathf("/api/agents/%s/swarm/unlock/key", envID)
+}
+
+func SwarmJoinTokens(envID string) string {
+	return pathf("/api/agents/%s/swarm/join/tokens", envID)
+}
+
+func SwarmJoinTokensAction(envID, action string) string {
+	return SwarmJoinTokens(envID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func SwarmJoinCandidates(envID string) string {
+	return pathf("/api/agents/%s/swarm/join/candidates", envID)
+}
+
+func SwarmJoinAgents(envID string) string {
+	return pathf("/api/agents/%s/swarm/join/agents", envID)
+}
+
+func SwarmNodes(envID string) string {
+	return pathf("/api/agents/%s/swarm/nodes", envID)
+}
+
+func SwarmNode(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s", envID, nodeID)
+}
+
+func SwarmNodeAction(envID, nodeID, action string) string {
+	return SwarmNode(envID, nodeID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func SwarmNodeTasks(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s/tasks", envID, nodeID)
+}
+
+func SwarmNodeAgentBinding(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s/agent/binding", envID, nodeID)
+}
+
+func SwarmNodeAgentDeployment(envID, nodeID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/%s/agent/deployment", envID, nodeID)
+}
+
+func SwarmNodeAgentsReconcile(envID string) string {
+	return pathf("/api/agents/%s/swarm/nodes/agents/reconcile", envID)
+}
+
+func SwarmServices(envID string) string {
+	return pathf("/api/agents/%s/swarm/services", envID)
+}
+
+func SwarmService(envID, serviceID string) string {
+	return pathf("/api/agents/%s/swarm/services/%s", envID, serviceID)
+}
+
+func SwarmServiceAction(envID, serviceID, action string) string {
+	return SwarmService(envID, serviceID) + "?" + url.Values{"action": {action}}.Encode()
+}
+
+func SwarmServiceTasks(envID, serviceID string) string {
+	return pathf("/api/agents/%s/swarm/services/%s/tasks", envID, serviceID)
+}
+
+func SwarmServiceLogsStream(envID, serviceID string) string {
+	return pathf("/api/agents/%s/ws/swarm/services/%s/logs", envID, serviceID)
+}
+
+func SwarmTasks(envID string) string {
+	return pathf("/api/agents/%s/swarm/tasks", envID)
+}
+
+func SwarmStacks(envID string) string {
+	return pathf("/api/agents/%s/swarm/stacks", envID)
+}
+
+func SwarmStack(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s", envID, name)
+}
+
+func SwarmStackUp(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/up", envID, name)
+}
+
+func SwarmStackDown(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/down", envID, name)
+}
+
+func SwarmStackForceUpdate(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/force-update", envID, name)
+}
+
+func SwarmStackServices(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/services", envID, name)
+}
+
+func SwarmStackTasks(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/tasks", envID, name)
+}
+
+func SwarmStackSource(envID, name string) string {
+	return pathf("/api/agents/%s/swarm/stacks/%s/source", envID, name)
+}
+
+func SwarmStackRender(envID string) string {
+	return pathf("/api/agents/%s/swarm/stacks/config/render", envID)
+}
+
+func SwarmConfigs(envID string) string {
+	return pathf("/api/agents/%s/swarm/configs", envID)
+}
+
+func SwarmConfig(envID, configID string) string {
+	return pathf("/api/agents/%s/swarm/configs/%s", envID, configID)
+}
+
+func SwarmSecrets(envID string) string {
+	return pathf("/api/agents/%s/swarm/secrets", envID)
+}
+
+func SwarmSecret(envID, secretID string) string {
+	return pathf("/api/agents/%s/swarm/secrets/%s", envID, secretID)
 }
 
 func GitOpsSyncs(envID string) string { return pathf("/api/agents/%s/gitops/syncs", envID) }
@@ -626,6 +1206,10 @@ func GitOpsSyncBackupHistory(envID, syncID string) string {
 	return pathf("/api/agents/%s/gitops/syncs/%s/backup/history", envID, syncID)
 }
 
+func GitOpsSyncBackupRevision(envID, syncID, commit string) string {
+	return pathf("/api/agents/%s/gitops/syncs/%s/backup/history/%s", envID, syncID, commit)
+}
+
 func GitOpsSyncBackupResolve(envID, syncID string) string {
 	return pathf("/api/agents/%s/gitops/syncs/%s/backup/resolve", envID, syncID)
 }
@@ -637,6 +1221,10 @@ func GitOpsSyncsImport(envID string) string {
 func GitCredentials() string { return "/api/gitops/credentials" }
 
 func GitCredential(id string) string { return pathf("/api/gitops/credentials/%s", id) }
+
+func GitCredentialPublicKey(id string) string {
+	return pathf("/api/gitops/credentials/%s/public-key", id)
+}
 
 func GitRepositories() string { return "/api/gitops/repositories" }
 

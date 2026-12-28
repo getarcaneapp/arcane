@@ -40,8 +40,8 @@ type (
 		Details         map[string]any    `json:"details,omitempty"`
 		ResourceID      string            `json:"resourceId"`
 		ResourceName    string            `json:"resourceName,omitempty"`
-		ResourceType    string            `json:"resourceType"`
-		Status          string            `json:"status"`
+		ResourceType    string            `json:"resourceType" enum:"project,container,image"`
+		Status          string            `json:"status" enum:"failed,up_to_date,skipped,updated,checked,update_available,restarted,blocked"`
 		Error           string            `json:"error,omitempty"`
 		UpdateAvailable bool              `json:"updateAvailable,omitempty"`
 		UpdateApplied   bool              `json:"updateApplied,omitempty"`

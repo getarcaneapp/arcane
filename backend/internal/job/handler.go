@@ -283,6 +283,9 @@ func jobHTTPError(err error) error {
 	if errors.Is(err, runs.ErrRunNotFound) {
 		return huma.Error404NotFound("Job run not found")
 	}
+	if errors.Is(err, runs.ErrJobNotFound) {
+		return huma.Error404NotFound("Job not found")
+	}
 	if errors.Is(err, runs.ErrRunConflict) {
 		return huma.Error409Conflict("Job run state changed")
 	}

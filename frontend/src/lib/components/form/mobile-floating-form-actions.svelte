@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
-	import { cn } from '#lib/utils.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { getMobileNavigation } from '#lib/utils/navigation.js';
 
 	interface Props {

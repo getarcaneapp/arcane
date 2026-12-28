@@ -1,18 +1,15 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { Select as SelectPrimitive } from 'bits-ui';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { AlertIcon, ArrowDownIcon, AgentConnectionIcon, EnvironmentsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
-	import {
-		environmentStore,
-		LOCAL_DOCKER_ENVIRONMENT_ID,
-		type EnvironmentRef
-	} from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentName } from '#lib/utils/environments.js';
 
@@ -64,7 +61,7 @@
 {/snippet}
 
 {#snippet prefixSeparator()}
-	<span class="self-baseline text-sm text-muted-foreground/60">/</span>
+	<span class="text-sm text-muted-foreground/60">/</span>
 {/snippet}
 
 {#if variant === 'field'}
@@ -78,7 +75,7 @@
 	{/if}
 {:else if hasChoice}
 	<Label for="page-environment" class="sr-only">{m.resource_environment_cap()}</Label>
-	<div class={variant === 'prefix' ? 'flex shrink-0 items-center gap-1 pr-2' : 'flex shrink-0 items-center'}>
+	<div class={variant === 'prefix' ? 'flex shrink-0 items-center pr-3' : 'flex shrink-0 items-center'}>
 		<Select.Root type="single" bind:value={() => currentId, pick}>
 			<SelectPrimitive.Trigger id="page-environment">
 				{#snippet child({ props })}
@@ -131,10 +128,10 @@
 	</div>
 {:else if variant === 'prefix' && currentId}
 	<div
-		class="flex min-w-0 items-center gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0"
+		class="flex min-w-0 items-baseline gap-2 pr-2 text-sm text-muted-foreground sm:shrink-0"
 		title={environmentName(currentId)}
 	>
-		<span class="inline-flex min-w-0 items-center gap-1.5 self-baseline">
+		<span class="inline-flex min-w-0 items-center gap-1.5">
 			{@render environmentGlyph(currentId)}
 			<span class="max-w-24 self-baseline truncate sm:max-w-48">{environmentName(currentId)}</span>
 		</span>

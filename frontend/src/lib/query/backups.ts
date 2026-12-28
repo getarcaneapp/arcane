@@ -2,15 +2,10 @@ import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { activityService } from '#lib/services/activity-service.js';
-import { s3DestinationService } from '#lib/services/s3-destination-service.js';
+import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
 import { systemBackupService } from '#lib/services/system-backup-service.js';
-import {
-	environmentStore,
-	LOCAL_DOCKER_ENVIRONMENT_ID,
-	type EnvironmentRef
-} from '#lib/stores/environment.store.svelte.js';
-import type { Activity } from '#lib/types/activity.js';
-import type { BackupStorageStats } from '#lib/types/backup.js';
+import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import type { Activity, BackupStorageStats, EnvironmentRef } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { environmentScope, fetchAcrossEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
@@ -84,17 +79,17 @@ export function systemProjectBackupOptionsQuery() {
 	});
 }
 
-export function s3DestinationListQuery(requestOptions: SearchPaginationSortRequest) {
+export function remoteDestinationListQuery(requestOptions: SearchPaginationSortRequest) {
 	return queryOptions({
-		queryKey: queryKeys.s3Destinations.list(requestOptions),
-		queryFn: () => s3DestinationService.list(requestOptions)
+		queryKey: queryKeys.remoteDestinations.list(requestOptions),
+		queryFn: () => remoteDestinationService.list(requestOptions)
 	});
 }
 
-export function s3DestinationAllQuery() {
+export function remoteDestinationAllQuery() {
 	return queryOptions({
-		queryKey: queryKeys.s3Destinations.listAll(),
-		queryFn: () => s3DestinationService.listAll()
+		queryKey: queryKeys.remoteDestinations.listAll(),
+		queryFn: () => remoteDestinationService.listAll()
 	});
 }
 
@@ -114,8 +109,6 @@ export function backupActivityIdsQuery(
 	return queryOptions({
 		queryKey: queryKeys.backupActivities.active(environmentId, resourceKey, !!discover),
 		queryFn: async ({ signal }): Promise<string[]> => {
-			await environmentStore.ready;
-			signal.throwIfAborted();
 			if (discover) return discover(environmentId);
 			const activities: Activity[] = [];
 			for (const status of ['queued', 'running']) {

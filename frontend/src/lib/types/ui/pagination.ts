@@ -1,3 +1,5 @@
+import type { PaginationResponse } from '../api';
+
 export type PaginationRequest = {
 	page: number;
 	limit: number;
@@ -20,6 +22,11 @@ export type SearchPaginationSortRequest = {
 	includeHidden?: boolean;
 };
 
-export type CreateRequest<T, W extends keyof T, R extends W = never> = Pick<T, R> & Partial<Pick<T, Exclude<W, R>>>;
+export type Paginated<T> = {
+	data: T[];
+	pagination: PaginationResponse;
+};
 
-export type UpdateRequest<T, W extends keyof T> = Partial<Pick<T, W>>;
+export type PaginatedWithCounts<T, C> = Paginated<T> & {
+	counts: C;
+};

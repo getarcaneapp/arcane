@@ -52,6 +52,7 @@ func Agent(p AgentParams) (string, string) {
 
 	dockerRun := []string{
 		"docker run -d \\",
+		"  --pull always \\",
 		"  --name arcane-agent \\",
 		"  --restart unless-stopped \\",
 	}
@@ -60,6 +61,7 @@ func Agent(p AgentParams) (string, string) {
 		"services:",
 		"  arcane-agent:",
 		"    image: ghcr.io/getarcaneapp/agent:latest",
+		"    pull_policy: always",
 		"    container_name: arcane-agent",
 		"    restart: unless-stopped",
 		"    environment:",

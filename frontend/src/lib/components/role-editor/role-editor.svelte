@@ -1,18 +1,17 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Input } from '@getarcaneapp/ui/input';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Role, PermissionsManifest } from '#lib/types/role.js';
-	import type { RoleWritable } from '#lib/types/ui/role.js';
+	import type { PermissionsManifest, Role, RoleBody } from '#lib/types/api.js';
 	import { normalizePermissionSelection } from '#lib/utils/permissions.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -22,7 +21,7 @@
 		role: Role | null;
 		manifest: PermissionsManifest;
 		isLoading?: boolean;
-		onSubmit: (data: Pick<Role, RoleWritable>) => void | Promise<void>;
+		onSubmit: (data: Pick<Role, keyof RoleBody>) => void | Promise<void>;
 		onClone?: () => void;
 	};
 
@@ -32,12 +31,12 @@
 	const totalPermissions = $derived(manifest.resources.reduce((sum, r) => sum + r.actions.length, 0));
 
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_name_required()),
-		description: z.string().optional().default(''),
+		name: z.string().trim().min(1, m.common_name_required()),
+		description: z.string().trim(),
 		permissions: z.array(z.string()).min(1, m.pick_at_least_one_permission())
 	});
 
-	const form = createForm<typeof formSchema>(
+	const form = createForm(
 		formSchema,
 		untrack(() => ({
 			name: role?.name ?? '',

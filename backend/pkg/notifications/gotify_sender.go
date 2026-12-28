@@ -11,15 +11,17 @@ import (
 	shoutrrrTypes "github.com/nicholas-fedor/shoutrrr/pkg/types"
 
 	kit "kit.getarcane.app"
+
+	"getarcane.dev/arcane/v3/internal/common"
 )
 
 func BuildGotifyURL(config GotifyConfig) (string, error) {
 	if config.Host == "" {
-		return "", errors.New("gotify host is required")
+		return "", common.Classify(common.ErrValidation, errors.New("gotify host is required"))
 	}
 
 	if config.Token == "" {
-		return "", errors.New("gotify token is required")
+		return "", common.Classify(common.ErrValidation, errors.New("gotify token is required"))
 	}
 
 	host := config.Host

@@ -1,15 +1,16 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Avatar from '@getarcaneapp/ui/avatar';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Avatar from '#lib/components/ui/avatar/index.js';
 	import * as ImageCropper from '#lib/components/ui/image-cropper/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { UserIcon, SettingsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -17,8 +18,8 @@
 	import { userService } from '#lib/services/user-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { RoleAssignmentSummary } from '#lib/types/user.js';
+	import type { RoleAssignmentSummary } from '#lib/types/api.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { avatarUploadLimitBytes, prepareAvatarUploadFile } from '#lib/utils/avatar-upload.js';
 	import { getDefaultProfilePicture } from '#lib/utils/docker.js';
 	import { environmentName } from '#lib/utils/environments.js';
@@ -79,6 +80,28 @@
 	const profileEmail = $derived(activeProfileDraft?.email ?? currentUser?.email ?? '');
 	let profileSaving = $state(false);
 
+	const displayNameMaxLength = 255;
+	const profileSchema = z.object({
+		displayName: z
+			.string()
+			.trim()
+			.refine((value) => [...value].length <= displayNameMaxLength, {
+				error: () => m.common_max_length({ field: m.common_display_name(), maxLength: displayNameMaxLength })
+			}),
+		// The backend also accepts addresses like admin@localhost, which the default pattern rejects.
+		email: z
+			.string()
+			.trim()
+			.pipe(
+				z.union([z.literal(''), z.email({ pattern: z.regexes.unicodeEmail, error: () => m.common_invalid_email() })])
+			)
+	});
+	const profileValidation = $derived(profileSchema.safeParse({ displayName: profileDisplayName, email: profileEmail }));
+	let showProfileErrors = $state(false);
+	const profileErrors = $derived(
+		showProfileErrors && profileValidation.error ? z.flattenError(profileValidation.error).fieldErrors : undefined
+	);
+
 	const avatarUrl = $derived(updateAvatar(currentUser?.email ?? undefined, gravatarEnabled));
 	let avatarCacheBuster = $state(Temporal.Now.instant().epochMilliseconds);
 	const avatarSrc = $derived(currentUser?.avatarUrl ? `${currentUser.avatarUrl}?t=${avatarCacheBuster}` : '');
@@ -116,6 +139,9 @@
 
 	async function saveProfile() {
 		if (!currentUser || !profileDirty || profileSaving) return;
+		showProfileErrors = !profileValidation.success;
+		if (!profileValidation.success) return;
+		const { displayName, email } = profileValidation.data;
 		const submittedDraft = profileDraft;
 		profileSaving = true;
 		try {
@@ -123,7 +149,7 @@
 				userService.updateMyProfile(
 					changedFields(
 						{ ...currentUser, displayName: currentUser.displayName || null, email: currentUser.email || null },
-						{ displayName: profileDisplayName.trim() || null, email: profileEmail.trim() || null }
+						{ displayName: displayName || null, email: email || null }
 					)
 				)
 			);
@@ -210,7 +236,7 @@
 
 <div class="space-y-6 pb-5 md:space-y-8 md:pb-5">
 	<header>
-		<h1 class="text-2xl font-semibold tracking-tight">{m.common_account()}</h1>
+		<h1 class="text-2xl font-semibold">{m.common_account()}</h1>
 		<p class="mt-1 text-sm text-muted-foreground">{m.account_subtitle()}</p>
 	</header>
 
@@ -222,7 +248,7 @@
 				<div class="space-y-10">
 					<section class="space-y-5">
 						<div>
-							<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.account_profile_title()}</h2>
+							<h2 class="text-base font-semibold sm:text-lg">{m.account_profile_title()}</h2>
 							<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.account_profile_description()}</p>
 						</div>
 						<ImageCropper.Root
@@ -235,7 +261,7 @@
 						>
 							<ImageCropper.Dialog>
 								<div class="space-y-1">
-									<h3 class="text-base font-semibold tracking-tight">{m.account_avatar_crop_title()}</h3>
+									<h3 class="text-base font-semibold">{m.account_avatar_crop_title()}</h3>
 									<p class="text-sm text-muted-foreground">{m.account_avatar_crop_description()}</p>
 								</div>
 								<div class="h-72 overflow-hidden rounded-lg border bg-muted/40">
@@ -320,6 +346,7 @@
 								bind:value={() => profileDisplayName, (value) => updateProfileField('displayName', value)}
 								label={m.common_display_name()}
 								placeholder={m.account_display_name_placeholder()}
+								error={profileErrors?.displayName?.[0]}
 								disabled={isProfileManaged}
 							/>
 							<TextInputWithLabel
@@ -328,6 +355,7 @@
 								bind:value={() => profileEmail, (value) => updateProfileField('email', value)}
 								label={m.common_email()}
 								placeholder={m.account_email_placeholder()}
+								error={profileErrors?.email?.[0]}
 								disabled={isProfileManaged}
 							/>
 						</div>
@@ -337,7 +365,10 @@
 									action="cancel"
 									tone="outline"
 									customLabel={m.common_reset()}
-									onclick={() => (profileDraft = null)}
+									onclick={() => {
+										profileDraft = null;
+										showProfileErrors = false;
+									}}
 									disabled={!profileDirty || profileSaving}
 								/>
 								<ArcaneButton

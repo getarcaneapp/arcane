@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQueries, createQuery } from '@tanstack/svelte-query';
 	import type { Attachment } from 'svelte/attachments';
 	import { slide } from 'svelte/transition';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { releaseNotesQuery, upgradeAvailableQuery, upgradeVersionInfoQuery } from '#lib/query/system.js';
@@ -19,9 +20,7 @@
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
 	import { versionStore } from '#lib/stores/version.store.svelte.js';
-	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
-	import type { VersionInfo } from '#lib/types/version.js';
-	import { cn } from '#lib/utils.js';
+	import type { UpgradeJob, UpgradeJobResult, VersionInfo } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
@@ -355,7 +354,7 @@
 			.filter((r) => r.status === 'failed' && (r.environmentId !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
 			.map((r) => r.environmentId)
 	);
-	const progressColors: Record<UpgradeJobResultStatus, string> = {
+	const progressColors: Record<UpgradeJobResult['status'], string> = {
 		updated: 'bg-success',
 		up_to_date: 'bg-success',
 		updating: 'bg-primary',
@@ -416,7 +415,7 @@
 			return live();
 		};
 		const targetVersion = 'v0.9.2';
-		const enterStage = (row: UpgradeJobResult, stage: UpgradeJobStage, percent: number) => {
+		const enterStage = (row: UpgradeJobResult, stage: NonNullable<UpgradeJobResult['stage']>, percent: number) => {
 			row.stage = stage;
 			row.stageStartedAt = nowInstantString();
 			row.percent = percent;
@@ -442,7 +441,7 @@
 			row.logs = [...(row.logs ?? []), ...lines];
 		};
 		// Enough environments (10) to exercise the scrolling list (#3655).
-		const demo: Array<{ name: string; outcome: UpgradeJobResultStatus; to: string; error?: string }> = [
+		const demo: Array<{ name: string; outcome: UpgradeJobResult['status']; to: string; error?: string }> = [
 			{ name: 'Local Docker', outcome: 'updated', to: targetVersion },
 			{ name: 'palladium', outcome: 'updated', to: targetVersion },
 			{ name: 'naswidc1.ofkm.us', outcome: 'up_to_date', to: 'v0.9.1' },

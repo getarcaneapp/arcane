@@ -1,4 +1,4 @@
-import type { CustomTheme, ThemePalette } from '../user';
+import type { CustomTheme, ThemePalette } from '../api';
 
 export const THEME_TOKENS = [
 	'background',

@@ -1,17 +1,17 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as Popover from '@getarcaneapp/ui/popover';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 
 	import { SettingLock } from '#lib/components/badges/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { getSettingsReadOnly, hasSettingsReadOnly } from '#lib/hooks/settings-form-context.js';
 	import { AlertIcon, InfoIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SettingState } from '#lib/types/settings.js';
+	import type { SettingState } from '#lib/types/api.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
-	import { cn } from '#lib/utils.js';
 
 	import MixedValuesPopover from './mixed-values-popover.svelte';
 
@@ -84,13 +84,13 @@
 <div class={cn('flex flex-col gap-4 px-5 py-4', info && !description && 'py-3', className)}>
 	<div
 		class={cn(
-			'grid gap-x-8 gap-y-2',
+			'gap-x-8 gap-y-2',
+			layout === 'switch' ? 'flex flex-wrap items-center justify-between' : 'grid grid-cols-1',
 			layout === 'default' && 'md:grid-cols-settings-row',
-			layout === 'default' && (description ? 'md:items-start' : 'md:items-center'),
-			layout === 'switch' && 'grid-cols-content-action items-center'
+			layout === 'default' && (description ? 'md:items-start' : 'md:items-center')
 		)}
 	>
-		<div class="min-w-0">
+		<div class={cn('min-w-0', layout === 'switch' && 'flex-1 basis-32')}>
 			<div class="flex flex-wrap items-center gap-2">
 				<Label for={htmlFor} weight="semibold" leading="snug">{label}</Label>
 				{#if info}

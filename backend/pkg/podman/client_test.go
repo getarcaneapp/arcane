@@ -24,33 +24,39 @@ func TestDetectFeatures(t *testing.T) {
 		{
 			name:    "podman 5.7 without systemd",
 			version: "5.7.1",
-			want:    Features{AutoUpdateMode: types.PodmanAutoUpdateModeUnavailable},
+			want: Features{
+				CacheMountPruneSupported: true,
+				AutoUpdateMode:           types.PodmanAutoUpdateModeUnavailable,
+			},
 		},
 		{
 			name:             "podman 5.8",
 			version:          "5.8.0",
 			systemdAvailable: true,
 			want: Features{
-				QuadletsSupported: true,
-				AutoUpdateMode:    types.PodmanAutoUpdateModeSystemd,
+				CacheMountPruneSupported: true,
+				QuadletsSupported:        true,
+				AutoUpdateMode:           types.PodmanAutoUpdateModeSystemd,
 			},
 		},
 		{
 			name:    "podman 6.1 with v prefix",
 			version: "v6.1.2",
 			want: Features{
-				QuadletsSupported:    true,
-				QuadletAppsSupported: true,
-				AutoUpdateMode:       types.PodmanAutoUpdateModeUnavailable,
+				CacheMountPruneSupported: true,
+				QuadletsSupported:        true,
+				QuadletAppsSupported:     true,
+				AutoUpdateMode:           types.PodmanAutoUpdateModeUnavailable,
 			},
 		},
 		{
 			name:    "podman 6.2 uses rest",
 			version: "6.2.0",
 			want: Features{
-				QuadletsSupported:    true,
-				QuadletAppsSupported: true,
-				AutoUpdateMode:       types.PodmanAutoUpdateModeREST,
+				CacheMountPruneSupported: true,
+				QuadletsSupported:        true,
+				QuadletAppsSupported:     true,
+				AutoUpdateMode:           types.PodmanAutoUpdateModeREST,
 			},
 		},
 		{

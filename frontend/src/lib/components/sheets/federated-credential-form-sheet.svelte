@@ -1,25 +1,18 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { Label } from '@getarcaneapp/ui/label';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import * as Select from '@getarcaneapp/ui/select';
+	import { Switch } from '@getarcaneapp/ui/switch';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import RoleScopeSelects from '#lib/components/sheets/role-scope-selects.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { InfoIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Environment } from '#lib/types/environment.js';
-	import type { FederatedCredential, FederatedCredentialMatchType } from '#lib/types/federated.js';
-	import type { Role } from '#lib/types/role.js';
-	import type {
-		FederatedCredentialCreate,
-		FederatedCredentialUpdate,
-		FederatedCredentialWritable
-	} from '#lib/types/ui/federated.js';
+	import type { Environment, FederatedCredential, FederatedCredentialBody, Role } from '#lib/types/api.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';
 	import { GLOBAL_ENVIRONMENT_OPTION_ID } from '#lib/utils/options.js';
@@ -34,40 +27,54 @@
 		isLoading: boolean;
 		onSubmit: (
 			data:
-				| { isEditMode: true; credentialId: string; credential: FederatedCredentialUpdate }
-				| { isEditMode: false; credential: FederatedCredentialCreate }
+				| { isEditMode: true; credentialId: string; credential: FederatedCredentialBody }
+				| { isEditMode: false; credential: FederatedCredentialBody }
 		) => void;
 	};
 
 	let { open = $bindable(false), credentialToEdit, roles, environments, isLoading, onSubmit }: Props = $props();
 
-	const MATCH_TYPES: { value: FederatedCredentialMatchType; label: string }[] = [
+	const MATCH_TYPES: { value: FederatedCredential['matchType']; label: string }[] = [
 		{ value: 'exact', label: m.federated_credential_match_exact() },
 		{ value: 'glob', label: m.federated_credential_match_glob() }
 	];
 
 	const isEditMode = $derived(!!credentialToEdit);
 
-	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
-		description: z.string().optional(),
-		enabled: z.boolean(),
-		issuerUrl: z.url().min(1, m.federated_credential_issuer_required()),
-		audience: z.string().min(1, m.federated_credential_audience_required()),
-		subjectClaim: z.string().optional(),
-		subjectMatch: z.string().min(1, m.federated_credential_subject_required()),
-		matchType: z.enum(['exact', 'glob']),
-		roleId: z.string().min(1, m.federated_credential_role_required()),
-		environmentId: z.string(),
-		tokenTtlSeconds: z.coerce
-			.number()
-			.int()
-			.min(60, m.federated_credential_ttl_min())
-			.max(3600, m.federated_credential_ttl_max()),
-		expiresAt: z.instanceof(Temporal.PlainDate).optional()
-	});
+	const formSchema = z
+		.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, m.common_field_required({ field: m.common_name() })),
+			description: z.string().trim(),
+			enabled: z.boolean(),
+			issuerUrl: z
+				.string()
+				.trim()
+				.min(1, m.common_field_required({ field: m.federated_credential_issuer_label() }))
+				.pipe(z.url({ protocol: /^https$/, error: m.federated_credential_issuer_required() })),
+			audience: z
+				.string()
+				.trim()
+				.refine((value) => parseList(value).length > 0, m.federated_credential_audience_required()),
+			subjectClaim: z.string().trim(),
+			subjectMatch: z.string().trim().min(1, m.federated_credential_subject_required()),
+			matchType: z.enum(['exact', 'glob']),
+			roleId: z.string().min(1, m.federated_credential_role_required()),
+			environmentId: z.string(),
+			tokenTtlSeconds: z
+				.int(m.whole_number_range({ min: 60, max: 3600 }))
+				.min(60, m.federated_credential_ttl_min())
+				.max(3600, m.federated_credential_ttl_max()),
+			expiresAt: z.instanceof(Temporal.PlainDate).optional()
+		})
+		.superRefine(({ matchType, subjectMatch }, ctx) => {
+			if (matchType !== 'glob' || subjectMatch !== '*') return;
+			ctx.addIssue({ code: 'custom', path: ['subjectMatch'], message: m.federated_credential_subject_too_broad() });
+		});
 
-	function formValues() {
+	function formValues(): z.infer<typeof formSchema> {
 		return {
 			name: credentialToEdit?.name ?? '',
 			description: credentialToEdit?.description ?? '',
@@ -76,7 +83,7 @@
 			audience: credentialToEdit?.audiences?.join('\n') ?? '',
 			subjectClaim: credentialToEdit?.subjectClaim ?? 'sub',
 			subjectMatch: credentialToEdit?.subjectMatch ?? '',
-			matchType: credentialToEdit?.matchType ?? ('exact' as FederatedCredentialMatchType),
+			matchType: credentialToEdit?.matchType ?? 'exact',
 			roleId: credentialToEdit?.roleId ?? roles[0]?.id ?? '',
 			environmentId: credentialToEdit?.environmentId ?? GLOBAL_ENVIRONMENT_OPTION_ID,
 			tokenTtlSeconds: credentialToEdit?.tokenTtlSeconds ?? 900,
@@ -86,7 +93,7 @@
 
 	const form = $derived.by(() => {
 		void open;
-		return createForm<typeof formSchema>(formSchema, untrack(formValues));
+		return createForm(formSchema, untrack(formValues));
 	});
 
 	const hasWildcardWarning = $derived(
@@ -104,7 +111,7 @@
 		const data = form.validate();
 		if (!data) return;
 
-		const values: Required<Pick<FederatedCredential, FederatedCredentialWritable>> = {
+		const values: Required<Pick<FederatedCredential, keyof FederatedCredentialBody>> = {
 			name: data.name,
 			description: data.description || null,
 			enabled: data.enabled,

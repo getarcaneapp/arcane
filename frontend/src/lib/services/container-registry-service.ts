@@ -1,25 +1,25 @@
-import type { MessageResponse, Paginated } from '#lib/types/base.js';
 import type {
-	ContainerRegistryPullUsageResponse,
 	ContainerRegistry,
-	ContainerRegistryRepository,
-	ContainerRegistryRepositoryTag
-} from '#lib/types/containerregistry.js';
+	ContainerRegistryBody,
+	ContainerRegistryPullUsageResponse,
+	MessageResponse,
+	PaginatedContainerRegistry,
+	PaginatedContainerRegistryRepository,
+	PaginatedContainerRegistryRepositoryTag
+} from '#lib/types/api.js';
 import type {
-	ContainerRegistryCreate,
-	ContainerRegistryUpdate,
 	ContainerRegistryRepositoryRow,
 	ContainerRegistryRepositoryTagRow
 } from '#lib/types/ui/containerregistry.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
 
 class ContainerRegistryService extends BaseAPIService {
-	async getRegistries(options?: SearchPaginationSortRequest): Promise<Paginated<ContainerRegistry>> {
+	async getRegistries(options?: SearchPaginationSortRequest): Promise<PaginatedContainerRegistry> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<ContainerRegistry>>('/registries', { params });
+		const res = await this.api.get<PaginatedContainerRegistry>('/registries', { params });
 		return res.data;
 	}
 
@@ -40,11 +40,11 @@ class ContainerRegistryService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/registries/usage'));
 	}
 
-	async createRegistry(registry: ContainerRegistryCreate): Promise<ContainerRegistry> {
+	async createRegistry(registry: ContainerRegistryBody): Promise<ContainerRegistry> {
 		return this.handleResponse(this.api.post(`/registries`, registry));
 	}
 
-	async updateRegistry(id: string, registry: ContainerRegistryUpdate): Promise<ContainerRegistry> {
+	async updateRegistry(id: string, registry: ContainerRegistryBody): Promise<ContainerRegistry> {
 		return this.handleResponse(this.api.patch(`/registries/${id}`, registry));
 	}
 
@@ -61,10 +61,10 @@ class ContainerRegistryService extends BaseAPIService {
 		options?: SearchPaginationSortRequest
 	): Promise<Paginated<ContainerRegistryRepositoryRow>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<ContainerRegistryRepository>>(`/registries/${id}/repositories`, {
+		const res = await this.api.get<PaginatedContainerRegistryRepository>(`/registries/${id}/repositories`, {
 			params
 		});
-		const page: Paginated<ContainerRegistryRepository> = res.data;
+		const page: PaginatedContainerRegistryRepository = res.data;
 		return { ...page, data: page.data.map((repository) => ({ ...repository, id: repository.name })) };
 	}
 
@@ -74,8 +74,8 @@ class ContainerRegistryService extends BaseAPIService {
 		options?: SearchPaginationSortRequest
 	): Promise<Paginated<ContainerRegistryRepositoryTagRow>> {
 		const params = { ...transformPaginationParams(options), repository };
-		const res = await this.api.get<Paginated<ContainerRegistryRepositoryTag>>(`/registries/${id}/tags`, { params });
-		const page: Paginated<ContainerRegistryRepositoryTag> = res.data;
+		const res = await this.api.get<PaginatedContainerRegistryRepositoryTag>(`/registries/${id}/tags`, { params });
+		const page: PaginatedContainerRegistryRepositoryTag = res.data;
 		return { ...page, data: page.data.map((tag) => ({ ...tag, id: tag.name })) };
 	}
 

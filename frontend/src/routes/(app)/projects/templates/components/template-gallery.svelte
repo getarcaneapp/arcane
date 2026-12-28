@@ -1,4 +1,6 @@
 <script lang="ts">
+	import * as InputGroup from '@getarcaneapp/ui/input-group';
+	import * as Select from '@getarcaneapp/ui/select';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -6,14 +8,11 @@
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
 	import { templateTypeFilters } from '#lib/components/arcane-table/data.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { SearchIcon, TemplateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Template } from '#lib/types/template.js';
+	import type { PaginatedTemplate, Template } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
@@ -28,7 +27,7 @@
 		templates,
 		requestOptions = $bindable()
 	}: {
-		templates: Paginated<Template>;
+		templates: PaginatedTemplate;
 		requestOptions: SearchPaginationSortRequest;
 	} = $props();
 

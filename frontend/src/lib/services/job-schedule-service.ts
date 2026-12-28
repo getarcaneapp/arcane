@@ -1,6 +1,10 @@
-import type { JobScheduleConfig, JobListResponse } from '#lib/types/jobschedule.js';
-import type { SchedulerRun, SchedulerRunList } from '#lib/types/scheduler.js';
-import type { JobScheduleConfigUpdate } from '#lib/types/ui/jobschedule.js';
+import type {
+	JobListResponse,
+	JobScheduleConfig,
+	JobScheduleConfigBody,
+	SchedulerRun,
+	SchedulerRunList
+} from '#lib/types/api.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
@@ -10,7 +14,7 @@ class JobScheduleService extends BaseAPIService {
 	}
 
 	async updateJobSchedules(
-		update: JobScheduleConfigUpdate,
+		update: JobScheduleConfigBody,
 		environmentId: string = '0',
 		config?: APIRequestConfig
 	): Promise<JobScheduleConfig> {

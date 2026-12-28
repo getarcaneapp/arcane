@@ -9,10 +9,9 @@
 	import { eventListQuery, eventStatsQuery } from '#lib/query/events.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Paginated } from '#lib/types/base.js';
-	import type { Event, EventSeverityCounts } from '#lib/types/event.js';
-	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { EventSeverityCounts, PaginatedEvent } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
@@ -49,7 +48,7 @@
 	// but never another environment filter's rows: they could be deleted by mistake.
 	const eventsQuery = createQuery(() => ({
 		...eventListQuery(requestOptions, environmentIds),
-		placeholderData: (previous: Paginated<Event> | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+		placeholderData: (previous: PaginatedEvent | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
 			previousQuery?.queryKey[3] === environmentKey ? previous : undefined
 	}));
 
@@ -62,7 +61,14 @@
 	const events = $derived(
 		eventsQuery.data ?? {
 			data: [],
-			pagination: { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: requestOptions.pagination?.limit ?? 20 }
+			success: true,
+			pagination: {
+				totalPages: 0,
+				totalItems: 0,
+				currentPage: 1,
+				itemsPerPage: requestOptions.pagination?.limit ?? 20,
+				hasNextPage: false
+			}
 		}
 	);
 	const counts = $derived(statsQuery.data);

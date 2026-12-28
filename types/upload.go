@@ -15,9 +15,10 @@ type (
 	UploadSession struct {
 		CreatedAt      time.Time `json:"createdAt"`
 		ID             string    `json:"id"`
-		Kind           string    `json:"kind"`
+		Kind           string    `json:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
 		Filename       string    `json:"filename"`
 		Target         string    `json:"target,omitempty"`
+		Source         string    `json:"source,omitempty" doc:"Volume a volume export was taken from; only sessions with a source can be downloaded as a volume-backup"`
 		ReceivedChunks []int     `json:"receivedChunks"`
 		Size           int64     `json:"size"`
 		ChunkSize      int64     `json:"chunkSize"`

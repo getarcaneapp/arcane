@@ -1,12 +1,11 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createSubscriber } from 'svelte/reactivity';
 
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { HealthIcon, TagIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { Environment, VersionInfo } from '#lib/types/api.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 
 	let {
@@ -17,7 +16,7 @@
 		versionInformation
 	}: {
 		environment: Environment;
-		currentStatus: EnvironmentStatus;
+		currentStatus: Environment['status'];
 		isLoadingVersion: boolean;
 		remoteVersion: VersionInfo | null;
 		versionInformation: VersionInfo | null | undefined;

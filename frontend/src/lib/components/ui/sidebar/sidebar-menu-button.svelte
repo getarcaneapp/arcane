@@ -1,7 +1,6 @@
 <script lang="ts" module>
+	import { tv, cn, type WithElementRef, type WithoutChildrenOrChild } from '@getarcaneapp/ui/utils';
 	import type { VariantProps } from 'tailwind-variants';
-
-	import { tv, cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils.js';
 
 	export const sidebarMenuButtonVariants = tv({
 		base: 'peer/menu-button outline-hidden ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground group-has-data-[sidebar=menu-action]/menu-item:pr-9 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-9.5 group-data-[collapsible=icon]:!p-0 flex w-full items-center gap-3 overflow-hidden rounded-md pr-3 pl-2.5 text-left text-sm-plus font-medium transition-[width,height,padding] focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:font-semibold [&>span:last-child]:truncate [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:flex-shrink-0 group-data-[collapsible=icon]:[&>span]:hidden group-data-[collapsible=icon]:[&>svg.ml-auto]:hidden group-data-[collapsible=icon]:[&>div.grid]:hidden [&>a]:flex [&>a]:w-full [&>a]:items-center [&>a]:gap-3 [&>button]:flex [&>button]:w-full [&>button]:items-center [&>button]:gap-3 group-data-[collapsible=icon]:[&>a]:w-auto group-data-[collapsible=icon]:[&>button]:w-auto',
@@ -28,11 +27,10 @@
 </script>
 
 <script lang="ts">
+	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { mergeProps } from 'bits-ui';
 	import type { ComponentProps, Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 
 	import SidebarButtonSlot from './sidebar-button-slot.svelte';
 

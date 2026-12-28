@@ -1,8 +1,8 @@
 <script lang="ts">
+	import * as Collapsible from '@getarcaneapp/ui/collapsible';
+	import { UseClipboard } from '@getarcaneapp/ui/hooks/use-clipboard';
 	import { toast } from 'svelte-sonner';
 
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { UseClipboard } from '#lib/hooks/use-clipboard.svelte.js';
 	import { ArrowDownIcon, ArrowRightIcon, CheckIcon, CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 

@@ -3,7 +3,7 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Environment } from '#lib/types/environment.js';
+	import type { Environment } from '#lib/types/api.js';
 	import { DASHBOARD_WIDGET_TYPES, type DashboardWidget } from '#lib/utils/dashboard-layout.js';
 
 	import DashboardPanel from '../dashboard-panel.svelte';

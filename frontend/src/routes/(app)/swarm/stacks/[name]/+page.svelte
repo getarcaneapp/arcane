@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import * as Card from '@getarcaneapp/ui/card';
+	import * as CodeBlock from '@getarcaneapp/ui/code-block';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -11,9 +14,6 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
@@ -320,12 +320,9 @@
 >
 	{#snippet headerInfo()}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-			<div class="flex min-h-9 min-w-0 items-center">
+			<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 				<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-				<h1
-					class="max-w-40 min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88"
-					title={stackName}
-				>
+				<h1 class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={stackName}>
 					{stackName}
 				</h1>
 			</div>

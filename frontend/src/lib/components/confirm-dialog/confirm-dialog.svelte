@@ -1,18 +1,18 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as Dialog from '@getarcaneapp/ui/dialog';
+
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { confirmDialogState } from './store.svelte.js';
 	const dialog = $derived(confirmDialogState.current);
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import { Label } from '@getarcaneapp/ui/label';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ConfirmDialogState } from '#lib/types/ui/confirmdialog.js';
-
-	import Checkbox from '../ui/checkbox/checkbox.svelte';
 
 	let settledDialog: ConfirmDialogState['current'] = null;
 
@@ -57,7 +57,7 @@
 			<Dialog.Header>
 				<div class="space-y-3">
 					<Dialog.Title>
-						<span class="flex items-start gap-3 leading-tight">
+						<span class="flex items-start gap-3 pr-6 leading-tight">
 							<AlertIcon class="mt-0.5 size-5 shrink-0 text-destructive" />
 							<span class="min-w-0 break-words">
 								{dialog.title}
@@ -115,7 +115,7 @@
 			{/if}
 
 			<Dialog.Footer class="mt-6">
-				<div class="flex w-full justify-end gap-3">
+				<div class="flex w-full flex-wrap justify-end gap-3">
 					<ArcaneButton class="min-w-20" action="cancel" onclick={handleCancel} />
 					<ArcaneButton
 						class="min-w-20"

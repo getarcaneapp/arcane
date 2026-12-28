@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { IconCatalog } from '#lib/types/user.js';
+import type { UserPreferences } from '#lib/types/api.js';
 
 export type LabelEntry = {
 	key: string;
@@ -168,7 +168,7 @@ function parseSafeHttpUrl(raw: string): string | null {
 export function resolveIconPreviewUrl(
 	raw: string,
 	variant: '' | 'light' | 'dark',
-	catalog: IconCatalog
+	catalog: NonNullable<UserPreferences['iconCatalog']>
 ): string | null {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.toLowerCase().startsWith('data:')) return null;
@@ -248,7 +248,12 @@ function resolveFieldLabel(suffix: string, rawKey: string): string {
 	return suffix || rawKey;
 }
 
-function formatFieldValue(rawKey: string, suffix: string, rawValue: string, iconCatalog: IconCatalog): LabelValue {
+function formatFieldValue(
+	rawKey: string,
+	suffix: string,
+	rawValue: string,
+	iconCatalog: NonNullable<UserPreferences['iconCatalog']>
+): LabelValue {
 	const lowerKey = rawKey.toLowerCase();
 	const lowerSuffix = suffix.toLowerCase();
 	const lastSegment = lowerSuffix.split('.').at(-1) ?? lowerSuffix;
@@ -299,7 +304,11 @@ function stripPrefix(key: string, prefixes: string[]): string {
 	return matched ? key.slice(matched.length) : key;
 }
 
-function parseStructuredGroup(rule: StructuredRule, entries: LabelEntry[], iconCatalog: IconCatalog): LabelGroup {
+function parseStructuredGroup(
+	rule: StructuredRule,
+	entries: LabelEntry[],
+	iconCatalog: NonNullable<UserPreferences['iconCatalog']>
+): LabelGroup {
 	const fields: LabelField[] = entries.map((entry) => {
 		const suffix = stripPrefix(entry.key, rule.prefixes);
 		return {
@@ -340,7 +349,10 @@ const TRAEFIK_KIND_TO_SINGULAR: Record<'routers' | 'services' | 'middlewares', L
 	middlewares: 'middleware'
 };
 
-function parseTraefikGroup(entries: LabelEntry[], iconCatalog: IconCatalog): LabelGroup {
+function parseTraefikGroup(
+	entries: LabelEntry[],
+	iconCatalog: NonNullable<UserPreferences['iconCatalog']>
+): LabelGroup {
 	const fields: LabelField[] = [];
 	const buckets: Record<
 		'routers' | 'services' | 'middlewares',
@@ -477,7 +489,7 @@ function parseTraefikGroup(entries: LabelEntry[], iconCatalog: IconCatalog): Lab
 	return { id: 'traefik', fields, resources };
 }
 
-function parseOfeliaGroup(entries: LabelEntry[], iconCatalog: IconCatalog): LabelGroup {
+function parseOfeliaGroup(entries: LabelEntry[], iconCatalog: NonNullable<UserPreferences['iconCatalog']>): LabelGroup {
 	const fields: LabelField[] = [];
 	const jobMap = new Map<string, { type: string; name: string; props: Array<{ prop: string; entry: LabelEntry }> }>();
 
@@ -535,7 +547,7 @@ function parseOfeliaGroup(entries: LabelEntry[], iconCatalog: IconCatalog): Labe
 
 export function parseWellKnownLabels(
 	labels: Record<string, string> | null | undefined,
-	iconCatalog: IconCatalog = 'selfhst'
+	iconCatalog: NonNullable<UserPreferences['iconCatalog']> = 'selfhst'
 ): ParsedLabelsResult {
 	const raw: LabelEntry[] = Object.entries(labels ?? {})
 		.map(([key, value]) => ({ key, value: value == null ? '' : String(value) }))

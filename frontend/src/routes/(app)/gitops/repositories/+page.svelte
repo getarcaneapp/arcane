@@ -1,19 +1,18 @@
 <script lang="ts">
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import GitRepositoryFormSheet from '#lib/components/sheets/git-repository-sheet.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { ApiKeyIcon, GitBranchIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
-	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	import type { GitRepository, GitRepositoryBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -53,17 +52,11 @@
 	const repositories = $derived(repositoriesQuery.data ?? data.repositories);
 
 	const saveRepositoryMutation = createMutation(() => ({
-		mutationFn: ({
-			repository,
-			target
-		}: {
-			repository: GitRepositoryCreate | GitRepositoryUpdate;
-			target: GitRepository | null;
-		}) => {
+		mutationFn: ({ repository, target }: { repository: GitRepositoryBody; target: GitRepository | null }) => {
 			if (target) {
-				return gitRepositoryService.updateRepository(target.id, repository as GitRepositoryUpdate);
+				return gitRepositoryService.updateRepository(target.id, repository);
 			}
-			return gitRepositoryService.createRepository(repository as GitRepositoryCreate);
+			return gitRepositoryService.createRepository(repository);
 		},
 		onSuccess: async (_result, { target }) => {
 			if (target) {
@@ -116,7 +109,7 @@
 		repository,
 		isEditMode
 	}: {
-		repository: GitRepositoryCreate | GitRepositoryUpdate;
+		repository: GitRepositoryBody;
 		isEditMode: boolean;
 	}) {
 		saveRepositoryMutation.mutate({ repository, target: isEditMode && repositoryToEdit?.id ? repositoryToEdit : null });

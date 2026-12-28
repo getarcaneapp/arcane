@@ -50,6 +50,10 @@ func PrintTable(cmd *cobra.Command, headers []string, rows [][]string, summaries
 		combined.summary.Resource, combined.summary.Paginated = summary.Resource, summary.Paginated
 		return nil
 	}
+	if len(rows) == 0 && summary.Total <= 0 && summary.Resource != "" {
+		output.Info("No %s found", summary.Resource)
+		return nil
+	}
 	if err := output.Table(headers, formatted); err != nil {
 		return err
 	}
@@ -57,9 +61,10 @@ func PrintTable(cmd *cobra.Command, headers []string, rows [][]string, summaries
 	case summary.Resource == "":
 	case summary.Paginated && summary.Total < 0:
 	case summary.Paginated:
-		output.Showing(len(rows), summary.Total, summary.Resource)
+		partial := int64(len(rows)) < summary.Total && cmd.Flags().Lookup("all") != nil
+		output.Showing(len(rows), summary.Total, summary.Resource+kit.Ternary(partial, " (use --all to show every item)", ""))
 	default:
-		_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d %s\n", len(rows), summary.Resource)
+		_, _ = fmt.Fprintf(output.Stdout(), "\n  Total: %s\n", output.Count(len(rows), summary.Resource))
 	}
 	return nil
 }

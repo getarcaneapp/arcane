@@ -69,10 +69,6 @@
 	});
 </script>
 
-<svelte:head>
-	<title>{m.layout_title()}</title>
-</svelte:head>
-
 <OidcStatusPanel
 	busy={isRedirecting && !error}
 	busyTitle={m.auth_oidc_redirecting_title()}

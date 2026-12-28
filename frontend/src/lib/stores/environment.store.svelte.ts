@@ -1,42 +1,58 @@
 import { PersistedState } from 'runed';
 import { untrack } from 'svelte';
 
-import type { Environment } from '#lib/types/environment.js';
+import { queryClient } from '#lib/query/client.js';
+import { queryKeys } from '#lib/query/query-keys.js';
+import type { Environment, EnvironmentRef, PaginatedEnvironment } from '#lib/types/api.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
 
 export const LOCAL_DOCKER_ENVIRONMENT_ID = '0';
-
-export type EnvironmentRef = Pick<Environment, 'id' | 'name'>;
+export const ALL_ENVIRONMENTS_REQUEST = { pagination: { page: 1, limit: -1 } };
 
 export function isLocalDockerDisabled(env: Environment | null | undefined): boolean {
 	return env?.id === LOCAL_DOCKER_ENVIRONMENT_ID && env.localDockerEnabled === false;
 }
 
 function createEnvironmentManagementStore() {
-	let _availableEnvironments = $state.raw<Environment[]>([]);
-	let _initialized = false;
+	const _listKey = queryKeys.environments.list(ALL_ENVIRONMENTS_REQUEST);
+	let _loadedEnvironments = $state.raw<Environment[]>([]);
+	const _availableEnvironments = $derived(
+		[..._loadedEnvironments].sort(
+			(a, b) => Number(b.id === LOCAL_DOCKER_ENVIRONMENT_ID) - Number(a.id === LOCAL_DOCKER_ENVIRONMENT_ID)
+		)
+	);
 	// Per browser and per tab on purpose: a phone and a desktop, or two tabs, can focus on different environments.
 	const _filter = new PersistedState<string[]>('arcane-environment-filter', [], { syncTabs: false });
 	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- Listener registration is not UI state.
 	const _availableListeners = new Set<(environments: Environment[]) => void>();
 
-	let _resolveReadyPromiseFunction: () => void;
-	const _readyPromise = new Promise<void>((resolve) => {
-		_resolveReadyPromiseFunction = resolve;
-	});
-
-	function _updateAvailable(environments: Environment[]): Environment[] {
-		const sorted = [...environments].sort((a, b) => {
-			if (a.id === LOCAL_DOCKER_ENVIRONMENT_ID) return -1;
-			if (b.id === LOCAL_DOCKER_ENVIRONMENT_ID) return 1;
-			return 0;
-		});
-		_availableEnvironments = sorted;
+	function _setLoaded(environments: Environment[]) {
+		_loadedEnvironments = environments;
 		untrack(() => {
-			for (const listener of _availableListeners) listener(sorted);
+			for (const listener of _availableListeners) listener(_availableEnvironments);
 		});
-		return sorted;
 	}
+
+	function setAvailable(environments: Environment[]) {
+		queryClient.setQueryData<PaginatedEnvironment>(_listKey, {
+			data: environments,
+			success: true,
+			pagination: {
+				totalPages: 1,
+				totalItems: environments.length,
+				currentPage: 1,
+				itemsPerPage: environments.length,
+				hasNextPage: false
+			}
+		});
+	}
+
+	queryClient.setQueryDefaults(_listKey, { gcTime: Infinity });
+	queryClient.getQueryCache().subscribe(({ type, query: { queryKey } }) => {
+		if (type !== 'updated' || queryKey[0] !== _listKey[0] || queryKey[1] !== _listKey[1]) return;
+		const loaded = queryClient.getQueryData<PaginatedEnvironment>(_listKey)?.data;
+		if (loaded && loaded !== _loadedEnvironments) _setLoaded(loaded);
+	});
 
 	const _enabledEnvironments = $derived(
 		_availableEnvironments
@@ -87,17 +103,14 @@ function createEnvironmentManagementStore() {
 		get shownKey(): string {
 			return _shownKey;
 		},
-		initialize: async (environmentsData: Environment[]) => {
-			_updateAvailable(environmentsData);
-			if (_initialized) return;
-			_initialized = true;
-			_resolveReadyPromiseFunction();
-		},
+		setAvailable,
+		clear: () => _setLoaded([]),
 		applyLiveEnvironments: (environments: Environment[]): string[] => {
 			const wasOffline = new Set(
 				_availableEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id)
 			);
-			return _updateAvailable(environments)
+			setAvailable(environments);
+			return _availableEnvironments
 				.filter((env) => wasOffline.has(env.id) && isEnvironmentOnline(env))
 				.map((env) => env.id);
 		},
@@ -107,12 +120,7 @@ function createEnvironmentManagementStore() {
 				_availableListeners.delete(listener);
 			};
 		},
-		getLocalEnvironment: () => _availableEnvironments.find((env) => env.id === LOCAL_DOCKER_ENVIRONMENT_ID) || null,
-		ready: _readyPromise,
-		getShownEnvironments: async (): Promise<EnvironmentRef[]> => {
-			await _readyPromise;
-			return environmentStore.shown;
-		}
+		getLocalEnvironment: () => _availableEnvironments.find((env) => env.id === LOCAL_DOCKER_ENVIRONMENT_ID) || null
 	};
 }
 

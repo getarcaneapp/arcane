@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import type { Action, ArcaneButtonTone } from '#lib/components/arcane-button/variants.js';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import type { Action, ArcaneButtonTone } from '@getarcaneapp/ui/arcane-button';
 
 	interface Props {
 		open?: boolean;
@@ -46,7 +46,7 @@
 	}
 </script>
 
-<div class="flex w-full flex-row gap-2">
+<div class="flex w-full flex-row flex-wrap gap-2">
 	<ArcaneButton
 		action="cancel"
 		tone="outline"

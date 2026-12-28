@@ -1,4 +1,7 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import {
 		browserSupportsWebAuthn,
 		startAuthentication,
@@ -8,10 +11,7 @@
 	} from '@simplewebauthn/browser';
 	import { onMount, tick } from 'svelte';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { AlertIcon, ApiKeyIcon, ShieldCheckIcon, SuccessIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
@@ -127,7 +127,6 @@
 </script>
 
 <svelte:head>
-	<title>{m.mobile_passkey_page_title()} | {m.layout_title()}</title>
 	<meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 
@@ -157,7 +156,7 @@
 		{#if status === 'preparing'}
 			<div class="flex min-h-64 flex-col items-center justify-center text-center">
 				<Spinner tone="primary" class="size-10" />
-				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold tracking-tight">
+				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold">
 					{m.mobile_passkey_preparing_title()}
 				</h1>
 				<p class="mt-2 text-sm text-muted-foreground">{m.mobile_passkey_preparing_description()}</p>
@@ -169,7 +168,7 @@
 				>
 					<SuccessIcon class="size-7" />
 				</div>
-				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold tracking-tight">
+				<h1 id="mobile-passkey-title" class="mt-5 text-2xl font-semibold">
 					{m.mobile_passkey_returning_title()}
 				</h1>
 				<p class="mt-2 text-sm text-muted-foreground">{m.mobile_passkey_returning_description()}</p>
@@ -177,7 +176,7 @@
 		{:else if status === 'error'}
 			<div class="space-y-5">
 				<div>
-					<h1 id="mobile-passkey-title" class="text-2xl font-semibold tracking-tight">
+					<h1 id="mobile-passkey-title" class="text-2xl font-semibold">
 						{m.mobile_passkey_error_title()}
 					</h1>
 					<p class="mt-2 text-sm text-muted-foreground">{m.mobile_passkey_error_description()}</p>
@@ -192,7 +191,7 @@
 			</div>
 		{:else}
 			<div>
-				<h1 id="mobile-passkey-title" class="text-3xl font-semibold tracking-tight text-balance">
+				<h1 id="mobile-passkey-title" class="text-3xl font-semibold text-balance">
 					{m.mobile_passkey_title()}
 				</h1>
 				<p class="mt-2 text-sm leading-relaxed text-muted-foreground">{m.mobile_passkey_description()}</p>

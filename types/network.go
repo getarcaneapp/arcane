@@ -124,7 +124,7 @@ type (
 		EnvironmentTag
 		ID       string                      `json:"id"`
 		Name     string                      `json:"name"`
-		Type     NetworkTopologyNodeType     `json:"type"`
+		Type     NetworkTopologyNodeType     `json:"type" enum:"network,container"`
 		Metadata NetworkTopologyNodeMetadata `json:"metadata"`
 	}
 

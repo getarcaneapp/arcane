@@ -7,6 +7,9 @@
 		margin: 0;
 		padding: 1.25rem;
 		font: 0.875rem/1.5 var(--font-sans, system-ui);
+		letter-spacing: var(--interface-tracking, normal);
+		text-rendering: geometricPrecision;
+		font-variant-ligatures: none;
 		color: var(--card-foreground);
 		accent-color: var(--primary);
 	}
@@ -35,12 +38,15 @@
 	pre,
 	code {
 		font-family: var(--font-mono, monospace);
+		letter-spacing: normal;
 	}
 	button,
 	input,
 	select,
 	textarea {
 		font: inherit;
+		letter-spacing: inherit;
+		text-rendering: inherit;
 		color: inherit;
 	}
 	input:not([type='checkbox'], [type='radio']),

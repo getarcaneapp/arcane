@@ -1,6 +1,12 @@
 <script lang="ts" module>
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { GlobalProjectVolume } from '#lib/types/project.js';
+	import type {
+		GlobalProjectBackupOption,
+		GlobalProjectVolume,
+		SystemBackupOption,
+		SystemBackupPolicy,
+		SystemVolumeBackupOption
+	} from '#lib/types/api.js';
 
 	export function projectOptionValue(option: { environmentId?: string; id: string }): string {
 		return option.environmentId ? `${option.environmentId}:${option.id}` : option.id;
@@ -26,18 +32,17 @@
 </script>
 
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Checkbox from '@getarcaneapp/ui/checkbox';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { ScrollArea } from '@getarcaneapp/ui/scroll-area';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Checkbox from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SystemBackupOption, SystemVolumeBackupOption, SystemVolumeSelectionMode } from '#lib/types/backup.js';
-	import type { GlobalProjectBackupOption } from '#lib/types/project.js';
 
 	let {
 		idPrefix,
@@ -47,17 +52,19 @@
 		ignoreAnonymous = false,
 		options,
 		loading = false,
+		error,
 		onChange
 	}: {
 		idPrefix: string;
 		kind: 'system' | 'project' | 'volume' | 'projectVolume';
-		selectionMode: SystemVolumeSelectionMode;
+		selectionMode: SystemBackupPolicy['selectionMode'];
 		selected: string[];
 		ignoreAnonymous?: boolean;
 		options: SystemBackupOption[] | SystemVolumeBackupOption[] | GlobalProjectBackupOption[];
 		loading?: boolean;
+		error?: string;
 		onChange: (values: {
-			selectionMode?: SystemVolumeSelectionMode;
+			selectionMode?: SystemBackupPolicy['selectionMode'];
 			selected?: string[];
 			ignoreAnonymous?: boolean;
 		}) => void;
@@ -213,16 +220,17 @@
 </script>
 
 <SettingsSection class="pt-2">
-	<SettingsRow for={`${idPrefix}-selection-mode`} label={text.mode} description={text.modeDescription}>
-		{#snippet children({ describedBy })}
+	<SettingsRow for={`${idPrefix}-selection-mode`} label={text.mode} description={text.modeDescription} {error}>
+		{#snippet children({ describedBy, errorId })}
 			<SelectWithLabel
 				id={`${idPrefix}-selection-mode`}
 				hideLabel
 				value={selectionMode}
-				onValueChange={(value) => onChange({ selectionMode: value as SystemVolumeSelectionMode })}
+				onValueChange={(value) => onChange({ selectionMode: value as SystemBackupPolicy['selectionMode'] })}
 				label={text.mode}
 				options={selectionOptions}
 				aria-describedby={describedBy}
+				aria-errormessage={errorId}
 			/>
 		{/snippet}
 	</SettingsRow>

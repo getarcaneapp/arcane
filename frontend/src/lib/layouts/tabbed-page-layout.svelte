@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import type { Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
-	import { cn } from '#lib/utils.js';
 
 	interface Props {
 		backUrl?: string;
@@ -50,21 +50,21 @@
 		inert={floatingHeaderVisible || undefined}
 		aria-hidden={floatingHeaderVisible || undefined}
 	>
-		<div class="max-w-full px-4 pt-3">
-			<div class="flex items-start gap-3">
-				<div class="flex max-w-7-10 min-w-0 items-start gap-2">
+		<div class="@container max-w-full px-4 pt-3">
+			<div class={['flex items-start gap-3', backUrl && '@max-xl:flex-wrap']}>
+				<div class={['flex max-w-7-10 min-w-0 items-start gap-2', backUrl && '@max-xl:contents']}>
 					{#if backUrl}
 						<ArcaneButton action="base" tone="ghost" href={backUrl}>
 							<ArrowLeftIcon class="size-4" />
 							{backLabel ?? ''}
 						</ArcaneButton>
 					{/if}
-					<div class="min-w-0">
+					<div class={['min-w-0', backUrl && '@max-xl:order-last @max-xl:w-full']}>
 						{@render headerInfo()}
 					</div>
 				</div>
 				{#if headerActions}
-					<div class="flex min-w-9 flex-1 basis-0 items-center justify-end gap-2">
+					<div class={['flex flex-1 basis-0 items-center justify-end gap-2', backUrl ? 'min-w-9' : 'min-w-fit']}>
 						{@render headerActions()}
 					</div>
 				{/if}

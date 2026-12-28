@@ -3,7 +3,7 @@ import { toast } from 'svelte-sonner';
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { podmanService } from '#lib/services/podman-service.js';
-import type { PodmanQuadletAction } from '#lib/types/ui/podman.js';
+import type { PodmanQuadletActionAction } from '#lib/types/api.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -22,15 +22,15 @@ export function quadletStatusLabel(status: string) {
 	}
 }
 
-export const quadletActionLabels: Record<PodmanQuadletAction, () => string> = {
+export const quadletActionLabels: Record<PodmanQuadletActionAction, () => string> = {
 	start: m.common_start,
 	stop: m.common_stop,
 	restart: m.common_restart
 };
 
-export const quadletActions: PodmanQuadletAction[] = ['start', 'stop', 'restart'];
+export const quadletActions: PodmanQuadletActionAction[] = ['start', 'stop', 'restart'];
 
-export const quadletActionPermissions: Record<PodmanQuadletAction, string> = {
+export const quadletActionPermissions: Record<PodmanQuadletActionAction, string> = {
 	start: 'podman-quadlets:start',
 	stop: 'podman-quadlets:stop',
 	restart: 'podman-quadlets:restart'
@@ -38,7 +38,7 @@ export const quadletActionPermissions: Record<PodmanQuadletAction, string> = {
 
 export async function runQuadletAction(
 	name: string,
-	action: PodmanQuadletAction,
+	action: PodmanQuadletActionAction,
 	environmentId: string,
 	onDone: () => void | Promise<void>,
 	setLoading: (loading: boolean) => void = () => {}

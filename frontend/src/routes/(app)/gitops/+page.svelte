@@ -14,8 +14,7 @@
 	import { gitOpsSyncListQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsSync, GitOpsSyncCounts, GitOpsSyncMode, ImportGitOpsSyncRequest } from '#lib/types/gitops.js';
-	import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
+	import type { GitOpsSync, GitOpsSyncBody, GitOpsSyncCounts, ImportGitOpsSyncRequest } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { destinationEnvironmentId, hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
 	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
@@ -52,14 +51,14 @@
 			target,
 			environmentId
 		}: {
-			sync: GitOpsSyncCreate | GitOpsSyncUpdate;
+			sync: GitOpsSyncBody;
 			target: GitOpsSync | null;
 			environmentId: string;
 		}) => {
 			if (target) {
-				return gitOpsSyncService.updateSync(target.environmentId, target.id, sync as GitOpsSyncUpdate);
+				return gitOpsSyncService.updateSync(target.environmentId, target.id, sync);
 			}
-			return gitOpsSyncService.createSync(environmentId, sync as GitOpsSyncCreate);
+			return gitOpsSyncService.createSync(environmentId, sync);
 		},
 		onSuccess: async (_result, { target }) => {
 			if (target) {
@@ -119,10 +118,10 @@
 	const syncCounts = $derived(resourcesReady ? (syncs.counts ?? syncCountsFallback) : syncCountsFallback);
 
 	let dialogTargetType = $state<string | undefined>(undefined);
-	let dialogMode = $state<GitOpsSyncMode | undefined>(undefined);
+	let dialogMode = $state<NonNullable<GitOpsSync['mode']> | undefined>(undefined);
 	let dialogProjectId = $state<string | undefined>(undefined);
 
-	function parseSyncMode(value: string | null): GitOpsSyncMode | undefined {
+	function parseSyncMode(value: string | null): NonNullable<GitOpsSync['mode']> | undefined {
 		return value === 'deploy' || value === 'backup' || value === 'bidirectional' ? value : undefined;
 	}
 
@@ -154,7 +153,11 @@
 		});
 	});
 
-	function openCreateSyncDialog(targetType?: string | Event, mode?: GitOpsSyncMode, projectId?: string) {
+	function openCreateSyncDialog(
+		targetType?: string | Event,
+		mode?: NonNullable<GitOpsSync['mode']>,
+		projectId?: string
+	) {
 		syncToEdit = null;
 		dialogTargetType = typeof targetType === 'string' ? targetType : undefined;
 		dialogMode = mode;
@@ -187,13 +190,7 @@
 		});
 	}
 
-	function handleSyncDialogSubmit({
-		sync,
-		isEditMode
-	}: {
-		sync: GitOpsSyncCreate | GitOpsSyncUpdate;
-		isEditMode: boolean;
-	}) {
+	function handleSyncDialogSubmit({ sync, isEditMode }: { sync: GitOpsSyncBody; isEditMode: boolean }) {
 		saveSyncMutation.mutate({
 			sync,
 			target: isEditMode && syncToEdit?.id ? syncToEdit : null,

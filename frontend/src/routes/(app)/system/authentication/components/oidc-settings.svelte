@@ -1,34 +1,16 @@
-<script lang="ts" module>
-	import type { Settings } from '#lib/types/settings.js';
-
-	export type OidcSettingsFormValues = Pick<
-		Settings,
-		| 'oidcClientId'
-		| 'oidcIssuerUrl'
-		| 'oidcScopes'
-		| 'oidcGroupsClaim'
-		| 'oidcProviderName'
-		| 'oidcProviderLogoUrl'
-		| 'oidcMergeAccounts'
-		| 'oidcSkipTlsVerify'
-		| 'oidcAutoRedirectToProvider'
-	> & {
-		oidcClientSecret: string;
-		oidcClearClientSecret: boolean;
-	};
-</script>
-
 <script lang="ts">
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { Input } from '@getarcaneapp/ui/input';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
 
+	import type { AuthenticationFormValues } from '../authentication-form-schema';
 	import SettingsTextRows, { type SettingsTextField } from './settings-text-rows.svelte';
 
 	type TextFieldKey =
@@ -46,7 +28,7 @@
 		hasStoredClientSecret,
 		storedMergeAccounts
 	}: {
-		formInputs: FormInputs<OidcSettingsFormValues>;
+		formInputs: FormInputs<AuthenticationFormValues>;
 		hasStoredClientSecret: boolean;
 		storedMergeAccounts: boolean;
 	} = $props();

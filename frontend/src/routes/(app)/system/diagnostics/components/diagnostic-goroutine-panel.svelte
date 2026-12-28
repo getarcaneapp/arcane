@@ -1,19 +1,19 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import * as Table from '@getarcaneapp/ui/table';
+	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { slide } from 'svelte/transition';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SearchInput from '#lib/components/form/search-input.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { ArrowRightIcon, FolderXIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { goroutineProfileQuery } from '#lib/query/diagnostics.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { GoroutineGroup } from '#lib/types/system.js';
-	import { cn } from '#lib/utils.js';
+	import type { GoroutineGroup } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	const profileQuery = createQuery(() => ({

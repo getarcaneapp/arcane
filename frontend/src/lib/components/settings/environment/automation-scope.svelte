@@ -1,19 +1,19 @@
 <script lang="ts">
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
+	import { Textarea } from '@getarcaneapp/ui/textarea';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { z } from 'zod';
+	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ResourceList from '#lib/components/form/resource-list.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageListQuery } from '#lib/query/images.js';
 	import { projectListQuery } from '#lib/query/projects.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseAutomationList } from '#lib/utils/container-auto-update.js';
@@ -46,11 +46,16 @@
 		describedBy?: string;
 	} = $props();
 
-	const policies = { automatic: m.automatic(), approval: m.require_approval(), disabled: m.common_disabled() };
-	const schema = z.record(z.string(), z.enum(['automatic', 'approval', 'disabled']));
-	type Policy = keyof typeof policies;
+	const policySchema = z.enum(['automatic', 'approval', 'disabled']);
+	const overridesSchema = z.record(z.string(), policySchema);
+	type Policy = z.infer<typeof policySchema>;
+	const policies: Record<Policy, string> = {
+		automatic: m.automatic(),
+		approval: m.require_approval(),
+		disabled: m.common_disabled()
+	};
 	const projects = $derived(kind === 'projects');
-	const stored = $derived(trySync(() => schema.parse(JSON.parse(projects && value ? value : '{}'))));
+	const stored = $derived(trySync(() => overridesSchema.parse(JSON.parse(projects && value ? value : '{}'))));
 	const listed = $derived(parseAutomationList(projects ? '' : value));
 	const overrides = new SvelteMap<string, Policy>();
 	const selection = new SvelteSet<string>();
@@ -247,7 +252,7 @@
 			{/if}
 			{#if projects && selection.size}
 				<div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-					{#each ['automatic', 'approval', 'disabled'] as const as policy (policy)}
+					{#each policySchema.options as policy (policy)}
 						<ArcaneButton action="base" customLabel={policies[policy]} onclick={() => setPolicy(policy)} />
 					{/each}
 					<ArcaneButton action="base" customLabel={m.reset_to_default()} onclick={() => setPolicy()} />

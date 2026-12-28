@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import type { Environment } from '#lib/types/environment.js';
+	import { Switch } from '@getarcaneapp/ui/switch';
+
+	import type { Environment } from '#lib/types/api.js';
 
 	let {
 		environments,

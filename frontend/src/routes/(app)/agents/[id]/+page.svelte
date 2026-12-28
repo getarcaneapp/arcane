@@ -1,22 +1,22 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { Switch } from '@getarcaneapp/ui/switch';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import AgentCommandBlock from '#lib/components/agent-command-block.svelte';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import type { TabItem } from '#lib/components/tab-bar/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { featureDefinitions } from '#lib/config/features.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
@@ -39,8 +39,7 @@
 	import { settingsService } from '#lib/services/settings-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { DeploymentSnippet, Environment } from '#lib/types/environment.js';
-	import type { FeatureID } from '#lib/types/features.js';
+	import type { DeploymentSnippet, Environment, FeatureDisabledError } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createDashboardWidget, pinDashboardAction } from '#lib/utils/dashboard-layout.js';
@@ -53,11 +52,7 @@
 	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import ConnectionAgentTab from './components/connection-agent-tab.svelte';
 	import EngineInfoTab from './components/engine-info-tab.svelte';
-	import {
-		environmentFormSchema,
-		environmentUpdateSchema,
-		type EnvironmentFormValues
-	} from './components/environment-form-schema';
+	import { environmentFormSchema, type EnvironmentFormValues } from './components/environment-form-schema';
 	import EnvironmentJobHistoryTab from './components/environment-job-history-tab.svelte';
 	import EnvironmentStatusSummary from './components/environment-status-summary.svelte';
 
@@ -268,7 +263,7 @@
 	});
 	const activeTab = $derived(urlTab.value);
 
-	const currentSettings = $derived({
+	const currentSettings = $derived<EnvironmentFormValues>({
 		featureVulnerabilityManagementEnabled: Boolean(settings?.values.featureVulnerabilityManagementEnabled),
 		featureSwarmEnabled: Boolean(settings?.values.featureSwarmEnabled),
 		metricsEnabled: Boolean(settings?.values.metricsEnabled),
@@ -276,7 +271,7 @@
 		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
 		name: environment.name,
 		enabled: environment.enabled
-	} as EnvironmentFormValues);
+	});
 
 	let lastEdits: Partial<EnvironmentFormValues> = {};
 	let edits = $derived.by(() => {
@@ -313,7 +308,7 @@
 			throw new Error(m.features_unavailable());
 		}
 		if (formData.name !== environment.name || formData.enabled !== environment.enabled) {
-			const update = changedFields(environment, environmentUpdateSchema.parse(formData));
+			const update = changedFields(environment, { name: formData.name, enabled: formData.enabled });
 			const result = await tryCatch(environmentManagementService.update(environmentId, update));
 			if (result.error) {
 				throw new Error(result.error.message);
@@ -341,7 +336,7 @@
 		await refreshEnvironment();
 	}
 
-	function featureOverrideMessage(id: FeatureID): string {
+	function featureOverrideMessage(id: FeatureDisabledError['feature']): string {
 		switch (id) {
 			case 'dockerDiskUsage':
 				return m.setting_lock_env_description({ envName: 'ARCANE_DOCKER_DISK_USAGE_ENABLED' });
@@ -356,7 +351,7 @@
 		}
 	}
 
-	function featureSwitchDisabled(id: FeatureID): boolean {
+	function featureSwitchDisabled(id: FeatureDisabledError['feature']): boolean {
 		return (
 			!isCurrentlyOnline ||
 			!settings ||
@@ -556,6 +551,9 @@
 				{versionInformation}
 			/>
 		</div>
+		{#if formInputs.name.error}
+			<p class="px-1 text-xs font-medium text-destructive">{formInputs.name.error}</p>
+		{/if}
 		{@render apiUrlLine()}
 	</div>
 {/snippet}

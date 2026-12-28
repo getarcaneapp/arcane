@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+
 	import {
 		DetailMetaStrip,
 		DetailSection,
@@ -6,10 +8,9 @@
 		KeyValueGrid,
 		type DetailMetaItem
 	} from '#lib/components/resource-detail/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ConnectionIcon, LayersIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceInspect } from '#lib/types/swarm.js';
+	import type { SwarmServiceInspect } from '#lib/types/api.js';
 	import { SWARM_STACK_LABEL } from '#lib/utils/docker.js';
 	import {
 		capitalizeFirstLetter,
@@ -29,7 +30,7 @@
 
 	const stackName = $derived(labels?.[SWARM_STACK_LABEL] || '');
 	const nodes = $derived((service?.nodes as string[]) || []);
-	const versionIndex = $derived(service?.version?.index ?? service?.version?.Index ?? 0);
+	const versionIndex = $derived(service?.version?.Index ?? 0);
 	const updateStatus = $derived(service?.updateStatus);
 	const updateState = $derived(typeof updateStatus?.['State'] === 'string' ? updateStatus['State'] : '');
 	const updateMessage = $derived(typeof updateStatus?.['Message'] === 'string' ? updateStatus['Message'] : '');

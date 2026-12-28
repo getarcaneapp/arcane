@@ -1,28 +1,28 @@
-import type { Paginated } from '#lib/types/base.js';
 import type {
+	CreateEnrollmentTokenRequest,
 	DeploymentSnippet,
 	EnrollmentToken,
-	EnrollmentTokenCreate,
 	EnrollmentTokenCreated,
 	EnrollmentTokenSecret,
-	Environment
-} from '#lib/types/environment.js';
-import type { EnvironmentCreate, EnvironmentUpdate } from '#lib/types/ui/environment.js';
+	Environment,
+	EnvironmentBody,
+	PaginatedEnvironment,
+	VersionInfo
+} from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import type { VersionInfo } from '#lib/types/version.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
 class EnvironmentManagementService extends BaseAPIService {
-	async create(dto: EnvironmentCreate): Promise<Environment> {
+	async create(dto: EnvironmentBody): Promise<Environment> {
 		const res = await this.api.post<{ data: Environment }>('/agents', dto);
 		return res.data.data;
 	}
 
-	async getEnvironments(options: SearchPaginationSortRequest): Promise<Paginated<Environment>> {
+	async getEnvironments(options: SearchPaginationSortRequest): Promise<PaginatedEnvironment> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get<Paginated<Environment>>('/agents', { params });
+		const res = await this.api.get<PaginatedEnvironment>('/agents', { params });
 		return res.data;
 	}
 
@@ -31,7 +31,7 @@ class EnvironmentManagementService extends BaseAPIService {
 		return res.data.data;
 	}
 
-	async update(environmentId: string, dto: EnvironmentUpdate): Promise<Environment> {
+	async update(environmentId: string, dto: EnvironmentBody): Promise<Environment> {
 		const res = await this.api.patch<{ data: Environment }>(`/agents/${environmentId}`, dto);
 		return res.data.data;
 	}
@@ -74,7 +74,7 @@ class EnvironmentManagementService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/enrollment-tokens'));
 	}
 
-	async createEnrollmentToken(request: EnrollmentTokenCreate): Promise<EnrollmentTokenCreated> {
+	async createEnrollmentToken(request: CreateEnrollmentTokenRequest): Promise<EnrollmentTokenCreated> {
 		return this.handleResponse(this.api.post('/enrollment-tokens', request));
 	}
 

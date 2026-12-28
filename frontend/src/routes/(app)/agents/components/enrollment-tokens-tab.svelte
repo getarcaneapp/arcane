@@ -1,24 +1,24 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { CopyButton } from '@getarcaneapp/ui/copy-button';
+	import { UseClipboard } from '@getarcaneapp/ui/hooks/use-clipboard';
+	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { UseClipboard } from '#lib/hooks/use-clipboard.svelte.js';
 	import { AddIcon, AlertIcon, ApiKeyIcon, CopyIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { enrollmentTokensQuery } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
-	import type { EnrollmentToken, EnrollmentTokenCreate, EnrollmentTokenCreated } from '#lib/types/environment.js';
+	import type { CreateEnrollmentTokenRequest, EnrollmentToken, EnrollmentTokenCreated } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
@@ -34,19 +34,23 @@
 
 	const tokensQuery = createQuery(() => enrollmentTokensQuery());
 
+	const maxUsesSchema = z.int().min(1).max(10000);
 	const tokenForm = createForm(
 		z
 			.object({
 				name: z
 					.string()
+					.trim()
 					.min(1, m.common_name_required())
 					.max(100, m.common_max_length({ field: m.common_name(), maxLength: 100 })),
 				unlimited: z.boolean(),
-				maxUses: z.number().optional().catch(undefined)
+				maxUses: z
+					.number()
+					.nullish()
+					.transform((value) => value ?? undefined)
 			})
 			.superRefine((data, ctx) => {
-				const maxUses = data.maxUses ?? 0;
-				if (data.unlimited || (Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 10000)) return;
+				if (data.unlimited || maxUsesSchema.safeParse(data.maxUses).success) return;
 				ctx.addIssue({ code: 'custom', path: ['maxUses'], message: m.max_uses_invalid() });
 			}),
 		{ name: '', unlimited: true, maxUses: undefined }
@@ -54,7 +58,7 @@
 	const tokenInputs = $derived(tokenForm.inputs);
 
 	const createTokenMutation = createMutation(() => ({
-		mutationFn: (request: EnrollmentTokenCreate) => environmentManagementService.createEnrollmentToken(request),
+		mutationFn: (request: CreateEnrollmentTokenRequest) => environmentManagementService.createEnrollmentToken(request),
 		onSuccess: async (created) => {
 			createdToken = created;
 			showCreateForm = false;
@@ -121,7 +125,7 @@
 <section class="space-y-5">
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
-			<h2 class="text-base font-semibold tracking-tight sm:text-lg">{m.enrollment_tokens()}</h2>
+			<h2 class="text-base font-semibold sm:text-lg">{m.enrollment_tokens()}</h2>
 			<p class="mt-1 text-xs text-muted-foreground sm:text-sm">{m.enrollment_tokens_description()}</p>
 		</div>
 		{#if !createdToken}

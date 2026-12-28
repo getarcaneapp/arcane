@@ -9,6 +9,7 @@ export function preventDefault<T extends Event>(fn: (event: T) => unknown) {
 	};
 }
 
+/** Values reach the schema exactly as typed. A schema that wants them trimmed says so with `.trim()`. */
 export function createForm<T extends z.ZodObject>(schema: T, initialValues: z.infer<T>) {
 	const inputs = $state(
 		Object.fromEntries(
@@ -20,15 +21,7 @@ export function createForm<T extends z.ZodObject>(schema: T, initialValues: z.in
 	let errors = $state.raw<z.ZodError<z.infer<T>>>();
 
 	function parse() {
-		const values = Object.fromEntries(
-			Object.entries(inputs).map(([key, input]) => {
-				const value: unknown = input.value;
-				if (typeof value === 'string') return [key, value.trim()];
-				if (Array.isArray(value))
-					return [key, value.map((item: unknown) => (typeof item === 'string' ? item.trim() : item))];
-				return [key, value];
-			})
-		);
+		const values = Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]));
 		return { values, result: schema.safeParse(values) };
 	}
 

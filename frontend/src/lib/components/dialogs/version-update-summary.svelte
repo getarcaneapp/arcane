@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VersionInfo } from '#lib/types/version.js';
+	import type { VersionInfo } from '#lib/types/api.js';
 
 	let {
 		versionInformation,

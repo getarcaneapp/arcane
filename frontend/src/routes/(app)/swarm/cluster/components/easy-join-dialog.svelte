@@ -1,19 +1,23 @@
 <script lang="ts">
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import { Checkbox } from '@getarcaneapp/ui/checkbox';
+	import * as Empty from '@getarcaneapp/ui/empty';
+	import { Label } from '@getarcaneapp/ui/label';
+	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { Separator } from '@getarcaneapp/ui/separator';
+	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy } from 'svelte';
+	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmJoinCandidatesQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { SwarmJoinCandidate, SwarmJoinEnvironmentResult, SwarmJoinEnvironmentTarget } from '#lib/types/swarm.js';
+	import type { SwarmJoinCandidate, SwarmJoinEnvironmentResult, SwarmJoinEnvironmentTarget } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
@@ -40,7 +44,6 @@
 		)
 	);
 	let managerAddressesInput = $state('');
-	const remoteAddrs = $derived(parseList(managerAddressesInput));
 	let targetDraft = $state.raw<Record<string, SwarmJoinEnvironmentTarget> | null>(null);
 	const targets = $derived.by(() => {
 		if (targetDraft) return targetDraft;
@@ -54,6 +57,24 @@
 			}
 		};
 	});
+	const joinSchema = z.object({
+		remoteAddrs: z.string().transform(parseList),
+		targets: z
+			.array(
+				z.object({
+					environmentId: z.string(),
+					role: z.enum(['worker', 'manager']),
+					availability: z.enum(['active', 'pause', 'drain']).optional(),
+					listenAddr: z.string().trim().optional(),
+					advertiseAddr: z.string().trim().optional(),
+					dataPathAddr: z.string().trim().optional()
+				})
+			)
+			.min(1, { error: () => m.swarm_easy_join_targets_required() })
+	});
+	const validation = $derived(
+		joinSchema.safeParse({ remoteAddrs: managerAddressesInput, targets: Object.values(targets) })
+	);
 	let results = $state.raw<SwarmJoinEnvironmentResult[]>([]);
 	let mutationError = $state('');
 	const errorMessage = $derived.by(() => {
@@ -93,18 +114,11 @@
 
 	async function joinSelected() {
 		const environmentId = managerEnvironmentId;
-		if (!environmentId) return;
-		const selectedTargets = Object.values(targets);
-		if (selectedTargets.length === 0) {
-			mutationError = m.swarm_easy_join_targets_required();
-			return;
-		}
+		if (!environmentId || !validation.success) return;
 		isJoining = true;
 		mutationError = '';
 		results = [];
-		const result = await tryCatch(
-			swarmService.joinEnvironments({ remoteAddrs, targets: selectedTargets }, environmentId)
-		);
+		const result = await tryCatch(swarmService.joinEnvironments(validation.data, environmentId));
 		if (destroyed || environmentId !== managerEnvironmentId) {
 			isJoining = false;
 			return;
@@ -155,42 +169,43 @@
 		{#if isLoading && candidates.length === 0}
 			<div class="flex justify-center py-10"><Spinner class="size-6" /></div>
 		{:else if candidates.length === 0}
-			<div class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-				{m.swarm_easy_join_no_candidates()}
-			</div>
+			<Empty.Root>
+				<Empty.Header>
+					<Empty.Description>{m.swarm_easy_join_no_candidates()}</Empty.Description>
+				</Empty.Header>
+			</Empty.Root>
 		{:else}
-			<div class="space-y-1.5">
-				<label for="easy-join-manager-addresses" class="text-sm font-medium">
-					{m.swarm_cluster_manager_addresses_label()}
-				</label>
-				<Input
-					id="easy-join-manager-addresses"
-					placeholder={m.swarm_cluster_join_remote_addrs_placeholder()}
-					bind:value={managerAddressesInput}
-					disabled={isJoining}
-				/>
-				<p class="text-xs text-muted-foreground">{m.swarm_easy_join_manager_addresses_help()}</p>
-			</div>
-			<div class="space-y-3">
+			<TextInputWithLabel
+				id="easy-join-manager-addresses"
+				label={m.swarm_cluster_manager_addresses_label()}
+				placeholder={m.swarm_cluster_join_remote_addrs_placeholder()}
+				bind:value={managerAddressesInput}
+				disabled={isJoining}
+				helpText={m.swarm_easy_join_manager_addresses_help()}
+			/>
+			<div class="divide-y divide-border/50">
 				{#each candidates as candidate (candidate.environmentId)}
 					{const target = $derived(targets[candidate.environmentId])}
-					<div class="rounded-lg border p-4">
-						<label class="flex items-start gap-3">
+					<div class="py-4 first:pt-0 last:pb-0">
+						<div class="flex items-start gap-3">
 							<Checkbox
+								id={`easy-join-agent-${candidate.environmentId}`}
 								class="mt-0.5"
 								checked={!!target}
 								disabled={isJoining}
 								onCheckedChange={(checked) => toggleCandidate(candidate, checked)}
 							/>
-							<span>
-								<span class="block text-sm font-medium">{candidate.environmentName}</span>
-								<span class="text-xs text-muted-foreground">{candidate.environmentType} · {candidate.status}</span>
-							</span>
-						</label>
+							<Label for={`easy-join-agent-${candidate.environmentId}`} class="flex-1">
+								<span class="block">{candidate.environmentName}</span>
+								<span class="text-xs font-normal text-muted-foreground">
+									{candidate.environmentType} · {candidate.status}
+								</span>
+							</Label>
+						</div>
 
 						{#if target}
-							<div class="mt-4 space-y-3 border-t pt-4">
-								<div class="grid gap-3 sm:grid-cols-2">
+							<div class="mt-4 grid gap-4">
+								<div class="grid gap-4 sm:grid-cols-2">
 									<SelectWithLabel
 										id={`easy-join-role-${candidate.environmentId}`}
 										label={m.common_role()}
@@ -223,30 +238,27 @@
 										}
 									/>
 								</div>
-								<div class="grid gap-3 sm:grid-cols-3">
-									<Input
-										placeholder={m.swarm_cluster_listen_addr_placeholder()}
+								<div class="grid gap-4 sm:grid-cols-3">
+									<TextInputWithLabel
+										id={`easy-join-listen-${candidate.environmentId}`}
+										label={m.swarm_cluster_listen_addr_placeholder()}
 										value={target.listenAddr ?? ''}
 										disabled={isJoining}
-										oninput={(event) =>
-											updateTarget(candidate.environmentId, { listenAddr: event.currentTarget.value })
-										}
+										onChange={(value) => updateTarget(candidate.environmentId, { listenAddr: value })}
 									/>
-									<Input
-										placeholder={m.swarm_cluster_advertise_addr_placeholder()}
+									<TextInputWithLabel
+										id={`easy-join-advertise-${candidate.environmentId}`}
+										label={m.swarm_cluster_advertise_addr_placeholder()}
 										value={target.advertiseAddr ?? ''}
 										disabled={isJoining}
-										oninput={(event) =>
-											updateTarget(candidate.environmentId, { advertiseAddr: event.currentTarget.value })
-										}
+										onChange={(value) => updateTarget(candidate.environmentId, { advertiseAddr: value })}
 									/>
-									<Input
-										placeholder={m.swarm_easy_join_data_path_placeholder()}
+									<TextInputWithLabel
+										id={`easy-join-data-path-${candidate.environmentId}`}
+										label={m.swarm_easy_join_data_path_placeholder()}
 										value={target.dataPathAddr ?? ''}
 										disabled={isJoining}
-										oninput={(event) =>
-											updateTarget(candidate.environmentId, { dataPathAddr: event.currentTarget.value })
-										}
+										onChange={(value) => updateTarget(candidate.environmentId, { dataPathAddr: value })}
 									/>
 								</div>
 							</div>
@@ -257,8 +269,9 @@
 		{/if}
 
 		{#if results.length > 0}
-			<div class="space-y-2 rounded-lg border p-4">
-				<div class="font-medium">{m.swarm_easy_join_results_title()}</div>
+			<Separator />
+			<div class="space-y-2">
+				<h3 class="text-sm font-medium">{m.swarm_easy_join_results_title()}</h3>
 				{#each results as result (result.environmentId)}
 					<div class="flex items-start justify-between gap-4 text-sm">
 						<span>
@@ -279,14 +292,15 @@
 			</div>
 		{/if}
 
-		<div class="flex justify-end gap-2 border-t pt-4">
+		<Separator />
+		<div class="flex justify-end gap-2">
 			<ArcaneButton action="base" tone="outline" customLabel={m.common_cancel()} onclick={() => (open = false)} />
 			<ArcaneButton
 				action="create"
 				customLabel={m.swarm_easy_join_action()}
 				onclick={joinSelected}
 				loading={isLoading}
-				disabled={isLoading || Object.keys(targets).length === 0}
+				disabled={isLoading || !validation.success}
 			/>
 		</div>
 	</div>

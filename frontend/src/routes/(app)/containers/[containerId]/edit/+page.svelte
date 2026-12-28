@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import {
 		formValuesFromEditConfig,
@@ -19,7 +19,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
-	import type { ContainerEdit } from '#lib/types/container.js';
+	import type { ContainerEdit } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { environmentHref } from '#lib/utils/environments.js';
@@ -55,7 +55,7 @@
 	}));
 
 	function handleSubmit() {
-		const values = form.validate();
+		const values = containerForm.validate();
 		if (!values) return;
 		const request = toEditRequest(values, containerForm.rows, data.editConfig);
 		openConfirmDialog({
@@ -74,7 +74,7 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center gap-4 px-6">
+		<div class="mx-auto flex min-h-16 max-w-full items-center gap-x-4 gap-y-2 px-6 py-2 max-sm:flex-wrap">
 			<ArcaneButton
 				action="base"
 				tone="ghost"
@@ -84,7 +84,7 @@
 				customLabel={m.common_back()}
 			/>
 			<div class="hidden h-4 w-px bg-border sm:block"></div>
-			<div class="flex min-w-0 items-center">
+			<div class="flex min-w-0 items-center max-sm:flex-wrap">
 				<EnvironmentDestinationSelect value={data.envId} variant="prefix" readonly />
 				<h1 class="truncate text-sm font-semibold">{m.common_edit()} · {data.editConfig.name}</h1>
 			</div>
@@ -99,6 +99,7 @@
 			mode="edit"
 			{form}
 			bind:rows={containerForm.rows}
+			rowErrors={containerForm.rowErrors}
 			cancelHref={environmentHref(`/containers/${data.containerId}`, data.envId)}
 			environmentId={data.envId}
 			hostnamePlaceholder={data.editConfig.id.slice(0, 12)}

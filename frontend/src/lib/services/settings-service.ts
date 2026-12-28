@@ -1,24 +1,19 @@
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
-import { GLOBAL_SCOPE } from '#lib/types/role.js';
-import type {
-	BrandImageSlot,
-	ProjectsDirectoryEntry,
-	SettingKey,
-	SettingState,
-	Settings,
-	SettingsSnapshot
-} from '#lib/types/settings.js';
+import type { ProjectsDirectoryEntry, SettingState, Settings, SettingsSnapshot } from '#lib/types/api.js';
+import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
-const brandImagePaths: Record<BrandImageSlot, string> = {
+const brandImagePaths = {
 	mark: '/app/images/logo/mark',
 	full: '/app/images/logo/full',
 	favicon: '/app/images/favicon',
 	pwa: '/app/images/pwa'
 };
+
+export type BrandImageSlot = keyof typeof brandImagePaths;
 
 function parseSettingValue(type: string, value: string): string | number | boolean | ProjectsDirectoryEntry[] {
 	switch (type) {
@@ -34,13 +29,18 @@ function parseSettingValue(type: string, value: string): string | number | boole
 	}
 }
 
-export const gitSyncLimitKeys = new Set<SettingKey>([
+export const gitSyncLimitKeys = new Set<keyof Settings>([
 	'gitSyncMaxFiles',
 	'gitSyncMaxTotalSizeMb',
 	'gitSyncMaxBinarySizeMb'
 ]);
 
-export const emptySettings: ResolvedSettings = { values: {} as Settings, meta: {}, runtime: {}, readOnly: false };
+export const emptySettings: ResolvedSettings = {
+	values: {},
+	meta: {},
+	runtime: { frontendTracingEnabled: false, frontendMetricsEnabled: false, frontendLogsEnabled: false },
+	readOnly: false
+};
 
 class SettingsService extends BaseAPIService {
 	async getSettingsForEnvironmentMerged(environmentId: string): Promise<ResolvedSettings> {
@@ -98,10 +98,10 @@ class SettingsService extends BaseAPIService {
 			environment: {}
 		};
 		for (const [key, value] of Object.entries(changes)) {
-			const meta = base.meta[key as SettingKey];
+			const meta = base.meta[key as keyof Settings];
 			const serialized = typeof value === 'object' ? JSON.stringify(value) : String(value);
 			if (!meta || meta.locked || value === undefined) continue;
-			const settingAgentLimit = meta.source === 'default' && gitSyncLimitKeys.has(key as SettingKey);
+			const settingAgentLimit = meta.source === 'default' && gitSyncLimitKeys.has(key as keyof Settings);
 			if (serialized === meta.value && !settingAgentLimit) continue;
 			patches[meta.scope][key] = serialized;
 		}
@@ -173,7 +173,7 @@ class SettingsService extends BaseAPIService {
 		return {
 			values: Object.fromEntries(
 				snapshot.settings.map((meta) => [meta.key, parseSettingValue(meta.type, meta.value)])
-			) as Settings,
+			) as Partial<Settings>,
 			meta: Object.fromEntries(snapshot.settings.map((meta) => [meta.key, meta])),
 			runtime: snapshot.runtime,
 			readOnly: snapshot.readOnly

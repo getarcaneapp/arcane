@@ -86,7 +86,7 @@ func newTLSCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.outDir, "out-dir", "./arcane-tls", "directory to write generated Arcane TLS assets")
 	cmd.Flags().StringVar(&opts.commonName, "common-name", "localhost", "certificate common name")
-	cmd.Flags().StringSliceVar(&opts.hosts, "host", []string{"localhost", "127.0.0.1"}, "DNS name or IP SAN to include; repeat flag to add more")
+	cmd.Flags().StringSliceVar(&opts.hosts, "host", []string{"localhost", "127.0.0.1"}, "Host name or IP address to include as a SAN (repeatable)")
 	cmd.Flags().StringVar(&opts.certName, "cert-name", "server.crt", "certificate file name to write under out-dir")
 	cmd.Flags().StringVar(&opts.keyName, "key-name", "server.key", "private key file name to write under out-dir")
 	return cmd
@@ -107,16 +107,14 @@ func generateMTLSOutput(cmd *cobra.Command, mtlsOutDir, mtlsEnvID, mtlsAppURL st
 	if jsonOutput(cmd) {
 		return printJSON(cmd, paths)
 	}
-	_, _ = fmt.Fprintln(w, "Generated Arcane agent mTLS assets (ML-DSA-87)")
-	_, _ = fmt.Fprintf(w, "CA cert: %s\n", paths.CACertPath)
-	_, _ = fmt.Fprintf(w, "CA key: %s\n", paths.CAKeyPath)
-	_, _ = fmt.Fprintf(w, "Agent cert: %s\n", paths.ClientCertPath)
-	_, _ = fmt.Fprintf(w, "Agent key: %s\n", paths.ClientKeyPath)
-	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, "Manager env")
+	_, _ = fmt.Fprintln(w, "\n  ✓ Agent mTLS certificates created (ML-DSA-87)")
+	_, _ = fmt.Fprintf(w, "  CA Certificate           %s\n", paths.CACertPath)
+	_, _ = fmt.Fprintf(w, "  CA Key                   %s\n", paths.CAKeyPath)
+	_, _ = fmt.Fprintf(w, "  Agent Certificate        %s\n", paths.ClientCertPath)
+	_, _ = fmt.Fprintf(w, "  Agent Key                %s\n", paths.ClientKeyPath)
+	_, _ = fmt.Fprintln(w, "\n  Environment of the Manager")
 	_, _ = fmt.Fprintf(w, "ARCANE_AGENT_MTLS_MODE=required\nARCANE_AGENT_MTLS_CA_FILE=%s\n", paths.CACertPath)
-	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, "Agent env")
+	_, _ = fmt.Fprintln(w, "\n  Environment of the Agent")
 	_, _ = fmt.Fprintf(w, "ARCANE_AGENT_MTLS_MODE=required\nARCANE_AGENT_MTLS_CA_FILE=%s\nARCANE_AGENT_MTLS_CERT_FILE=%s\nARCANE_AGENT_MTLS_KEY_FILE=%s\n",
 		paths.CACertPath, paths.ClientCertPath, paths.ClientKeyPath)
 	return nil
@@ -137,11 +135,10 @@ func generateTLSOutput(cmd *cobra.Command, tlsOutDir, tlsCommonName string, tlsH
 	if jsonOutput(cmd) {
 		return printJSON(cmd, paths)
 	}
-	_, _ = fmt.Fprintln(w, "Generated Arcane TLS assets (ML-DSA-87)")
-	_, _ = fmt.Fprintf(w, "Server cert: %s\n", paths.CertPath)
-	_, _ = fmt.Fprintf(w, "Server key: %s\n", paths.KeyPath)
-	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, "Manager env")
+	_, _ = fmt.Fprintln(w, "\n  ✓ TLS certificate created (ML-DSA-87)")
+	_, _ = fmt.Fprintf(w, "  Server Certificate       %s\n", paths.CertPath)
+	_, _ = fmt.Fprintf(w, "  Server Key               %s\n", paths.KeyPath)
+	_, _ = fmt.Fprintln(w, "\n  Environment of the Manager")
 	_, _ = fmt.Fprintf(w, "ARCANE_TLS_ENABLED=true\nARCANE_TLS_CERT_FILE=%s\nARCANE_TLS_KEY_FILE=%s\n", paths.CertPath, paths.KeyPath)
 	return nil
 }

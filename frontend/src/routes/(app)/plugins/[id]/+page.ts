@@ -11,8 +11,8 @@ import { resolveDetailEnvironmentId } from '#lib/utils/environments.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ parent, params, url }) => {
-	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
-	const requested = url.searchParams.has('env') ? await resolveDetailEnvironmentId(url) : undefined;
+	const { queryClient } = await parent();
+	const requested = url.searchParams.has('env') ? resolveDetailEnvironmentId(url) : undefined;
 	if (requested && environmentStore.filter.length && !environmentStore.filter.includes(requested)) {
 		redirect(302, resolve('/(app)/plugins'));
 	}

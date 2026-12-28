@@ -1,13 +1,14 @@
 <script lang="ts">
+	import { Badge } from '@getarcaneapp/ui/badge';
+	import * as Card from '@getarcaneapp/ui/card';
+	import * as CodeBlock from '@getarcaneapp/ui/code-block';
+
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { HealthIcon, SettingsIcon, FileTextIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerDetails, ContainerHealthLogEntry, ContainerHealthcheck } from '#lib/types/container.js';
+	import type { ContainerDetails, ContainerHealthLogEntry, ContainerHealthcheck } from '#lib/types/api.js';
 	import { formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
 
 	interface Props {

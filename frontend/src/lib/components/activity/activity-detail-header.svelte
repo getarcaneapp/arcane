@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { cn } from '@getarcaneapp/ui/utils';
+
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Activity, ActivityStatus } from '#lib/types/activity.js';
-	import { cn } from '#lib/utils.js';
+	import type { Activity } from '#lib/types/api.js';
 	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import ActivityActions from './activity-actions.svelte';
@@ -18,7 +19,7 @@
 		compact = false
 	}: {
 		activity: Activity;
-		status: ActivityStatus;
+		status: Activity['status'];
 		target: string;
 		batch?: boolean;
 		/** Narrow surfaces (tray, mobile) stack the facts in two columns and shrink the title. */
