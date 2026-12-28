@@ -23,6 +23,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/types/v3"
 )
@@ -76,6 +77,7 @@ type (
 		Apns         *apnsInternal.ApnsService
 		Activities   *activityInternal.Module
 		Environments *environmentInternal.Module
+		Variables    *variableInternal.VariableService
 
 		ExpiredSessionsCleanup *scheduler.ExpiredSessionsCleanupJob
 		ApnsOutbox             *scheduler.ApnsOutboxJob
@@ -335,6 +337,9 @@ func registerManagerJobs(params registerManagerJobsParams) error {
 		if err := params.Scheduler.RegisterJob(job); err != nil {
 			return err
 		}
+	}
+	if err := params.Variables.RegisterProviderJobsOnStartup(params.AppCtx); err != nil {
+		return err
 	}
 	unsubAPNs := params.Settings.SubscribeSettingsChanges([]string{"apnsEnabled"}, func(updates []types.SettingUpdate) {
 		params.Apns.ApplyEnabledUpdates(params.AppCtx, updates, func() error {

@@ -6,7 +6,9 @@
 	import type { Snippet } from 'svelte';
 
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import JobScheduleButton from '#lib/components/job-card/job-schedule-button.svelte';
 	import JobScheduleDialog from '#lib/components/job-card/job-schedule-dialog.svelte';
+	import { scheduleLabel } from '#lib/components/job-card/job-status.js';
 	import MixedValuesPopover from '#lib/components/settings/mixed-values-popover.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
@@ -305,20 +307,6 @@
 		listInput.value = '';
 	}
 
-	function scheduleLabel(value: string): string {
-		if (value === '0 * * * *') return m.jobs_cron_example_hourly();
-		if (value === '0 */6 * * *') return m.jobs_cron_example_every_6hours();
-		if (value === '0 0 * * *') return m.jobs_cron_example_daily();
-		const minutes = Number(/^\*\/(\d+) \* \* \* \*$/.exec(value)?.[1]);
-		if (minutes > 1 && minutes < 60 && 60 % minutes === 0) {
-			return m.every_n_minutes({ count: minutes });
-		}
-		const daily = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/.exec(value);
-		if (daily?.[1] && daily[2])
-			return m.daily_at_time({ time: `${daily[2].padStart(2, '0')}:${daily[1].padStart(2, '0')}` });
-		return value;
-	}
-
 	function scheduleValues(key: ScheduleKey): string[] {
 		return [...new Set(environments.flatMap((environment) => schedulesByEnvironment.get(environment.id)?.[key] ?? []))];
 	}
@@ -379,20 +367,7 @@
 			{/if}
 		</span>
 	{:else if values[0]}
-		<button
-			type="button"
-			title={values[0]}
-			class="inline-flex min-w-0 items-center gap-1.5 rounded-sm text-xs-plus text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-			disabled={!canEditSchedules}
-			onclick={() => openSchedule(key, name)}
-		>
-			<ClockIcon class="size-3.5" />
-			<span class="sr-only">{m.jobs_schedule()}:</span>
-			<span class="truncate">{scheduleLabel(values[0])}</span>
-			{#if canEditSchedules}
-				<EditIcon class="size-3" />
-			{/if}
-		</button>
+		<JobScheduleButton schedule={values[0]} disabled={!canEditSchedules} onclick={() => openSchedule(key, name)} />
 	{:else}
 		<span class="text-sm text-muted-foreground">
 			{scheduleQuery.isLoading ? m.common_loading() : m.common_unavailable()}

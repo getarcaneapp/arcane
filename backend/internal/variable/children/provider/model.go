@@ -20,6 +20,7 @@ type (
 		Credentials          string                            `gorm:"column:credentials"`
 		Path                 string                            `gorm:"column:path"`
 		KeyPrefix            string                            `gorm:"column:key_prefix"`
+		RefreshInterval      string                            `gorm:"column:refresh_interval"`
 		LastError            string                            `gorm:"column:last_error"`
 		Environments         []environmentInternal.Environment `gorm:"many2many:provider_environments;joinForeignKey:ProviderID;joinReferences:EnvironmentID"`
 		LastKeys             []string                          `gorm:"column:last_keys;not null;default:'[]';serializer:json"`
