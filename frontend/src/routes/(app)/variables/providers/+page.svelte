@@ -2,11 +2,15 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ProviderFormSheet from '#lib/components/sheets/provider-form-sheet.svelte';
+	import { TabBar } from '#lib/components/tab-bar/index.js';
+	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
+	import { ApiKeyIcon, CalendarIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { providerListQuery } from '#lib/query/providers.js';
@@ -18,6 +22,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import ProviderRefreshSettings from '../components/provider-refresh-settings.svelte';
 	import ProviderTable from '../components/provider-table.svelte';
 	import { refreshProvider, reportSyncResults } from '../provider-sync.js';
 
@@ -39,6 +44,15 @@
 	const refreshingIds = $state<Record<string, boolean>>({});
 
 	const canCreateProviders = $derived(hasPermission('variables:providers:create', GLOBAL_SCOPE));
+	const showSchedule = $derived(providers.length > 0 || hasPermission('settings:read', GLOBAL_SCOPE));
+	const urlTab = useUrlTab({
+		tabs: () => [
+			{ value: 'providers', label: m.providers(), icon: ApiKeyIcon },
+			{ value: 'schedule', label: m.jobs_schedule(), icon: CalendarIcon, visible: showSchedule }
+		],
+		defaultTab: () => 'providers',
+		ready: () => showSchedule
+	});
 
 	function openCreateProviderSheet() {
 		providerToEdit = null;
@@ -128,6 +142,7 @@
 
 	const actionButtons = $derived.by<ActionButton[]>(() => {
 		const buttons: ActionButton[] = [];
+		if (urlTab.value === 'schedule') return buttons;
 		if (canCreateProviders) {
 			buttons.push({
 				id: 'create',
@@ -153,14 +168,24 @@
 
 <ResourcePageLayout title={m.providers()} {actionButtons}>
 	{#snippet mainContent()}
-		<ProviderTable
-			{providers}
-			environments={data.environments}
-			{refreshingIds}
-			onEdit={openEditProviderSheet}
-			onRefresh={handleProviderRefresh}
-			onDelete={handleProviderDelete}
-		/>
+		<Tabs.Root value={urlTab.value}>
+			{#if showSchedule}
+				<div class="pb-6">
+					<TabBar items={urlTab.items} onValueChange={urlTab.select} />
+				</div>
+			{/if}
+			<Tabs.Content value="providers">
+				<ProviderTable
+					{providers}
+					environments={data.environments}
+					{refreshingIds}
+					onEdit={openEditProviderSheet}
+					onRefresh={handleProviderRefresh}
+					onDelete={handleProviderDelete}
+				/>
+			</Tabs.Content>
+			<Tabs.Content value="schedule"><ProviderRefreshSettings {providers} /></Tabs.Content>
+		</Tabs.Root>
 	{/snippet}
 
 	{#snippet additionalContent()}

@@ -300,6 +300,8 @@ func appendDynamicJobStatuses(
 			switch parentID {
 			case "gitops-sync":
 				return "sync", false, true
+			case "provider-refresh":
+				return "sync", true, true
 			case "system-backup":
 				return "maintenance", true, true
 			case "volume-backup":

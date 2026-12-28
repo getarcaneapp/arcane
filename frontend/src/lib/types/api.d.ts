@@ -4333,6 +4333,7 @@ export type Provider = {
 	name: string;
 	path?: string;
 	presetId?: string;
+	refreshInterval?: string;
 	updatedAt?: string;
 };
 export type ProviderDefinition = {
@@ -4397,6 +4398,7 @@ export type ProviderInput = {
 	name?: string;
 	path?: string;
 	presetId?: string;
+	refreshInterval?: string;
 };
 export type ProviderInputBody = {
 	id: string;
@@ -4426,6 +4428,7 @@ export type ProviderTestInput = {
 	name?: string;
 	path?: string;
 	presetId?: string;
+	refreshInterval?: string;
 };
 export type ProviderTestResult = {
 	error?: string;

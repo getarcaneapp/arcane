@@ -30,6 +30,7 @@ type (
 		credentialFile string
 		path           string
 		keyPrefix      string
+		refresh        string
 		envIDs         []string
 		inject         bool
 		disabled       bool
@@ -72,6 +73,7 @@ func bindProviderFlags(command *cobra.Command, opts *providerFlags) {
 	command.Flags().StringVar(&opts.credentialFile, "credentials-file", "", "File of KEY=VALUE credential lines (use - for stdin); --credential overrides its keys")
 	command.Flags().StringVar(&opts.path, "path", "", "Path passed to the definition")
 	command.Flags().StringVar(&opts.keyPrefix, "key-prefix", "", "Prefix added to every key")
+	command.Flags().StringVar(&opts.refresh, "refresh-interval", "", "Cron expression for refreshing this provider (empty uses the default schedule)")
 	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent to scope the provider to, by name or ID (repeatable; pass \"all\" for every agent)")
 	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the keys into every container's environment")
 	command.Flags().BoolVar(&opts.disabled, "disabled", false, "Keep the provider disabled")
@@ -108,6 +110,7 @@ func providerRequest(cmd *cobra.Command, opts providerFlags) (map[string]any, er
 		{flag: "credentials-file", key: "credentials", value: credentials},
 		{flag: "path", key: "path", value: opts.path},
 		{flag: "key-prefix", key: "keyPrefix", value: opts.keyPrefix},
+		{flag: "refresh-interval", key: "refreshInterval", value: opts.refresh},
 		{flag: "inject", key: "injectIntoContainers", value: opts.inject},
 		{flag: "disabled", key: "enabled", value: !opts.disabled},
 	}, agentScopeFields(opts.envIDs)...)...)
@@ -207,6 +210,7 @@ func newProvidersGetCmd() *cobra.Command {
 					output.KeyValue("Inject", data.InjectIntoContainers)
 					output.KeyValue("Path", data.Path)
 					output.KeyValue("Key Prefix", data.KeyPrefix)
+					output.KeyValue("Refresh Interval", cmp.Or(data.RefreshInterval, "default schedule"))
 					for _, key := range slices.Sorted(maps.Keys(data.Inputs)) {
 						output.KeyValue("Input", key+"="+data.Inputs[key])
 					}

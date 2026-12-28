@@ -5534,5 +5534,9 @@
   "row_actions_style_floating": "Floating box",
   "row_actions_style_compact": "Compact button",
   "row_actions_style_plain": "Icons only",
-  "row_actions_style_edge": "Row end"
+  "row_actions_style_edge": "Row end",
+  "default_schedule": "Default schedule",
+  "default_provider_schedule_description": "Refresh every enabled provider that has no schedule of its own.",
+  "default_schedule_off": "Not refreshed. The default schedule is off.",
+  "use_default_schedule": "Use default schedule"
 }
