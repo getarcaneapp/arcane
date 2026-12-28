@@ -483,6 +483,7 @@ func (h *AuthHandler) UploadMyAvatar(ctx context.Context, input *UploadMyAvatarI
 	}
 	defer func() { _ = f.Close() }()
 
+	const defaultAvatarMaxUploadSizeMb = 2
 	configuredMb := h.settingsService.GetIntSetting(ctx, "avatarMaxUploadSizeMb")
 	maxSizeMb := kit.Ternary(configuredMb <= 0, defaultAvatarMaxUploadSizeMb, configuredMb)
 	maxSizeBytes := int64(maxSizeMb) * 1024 * 1024

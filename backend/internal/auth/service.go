@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,14 +68,11 @@ type (
 		signingKey        *mldsa.PrivateKey
 		config            *config.Config
 		tokens            *TokenCache
-		httpClient        *http.Client
-		avatarClients     *oidcAvatarClients
 		dummyHash         string
 		browserSigningKey []byte
 		refreshExpiry     time.Duration
 		signingKeyMu      sync.Mutex
 		dummyMu           sync.Mutex
-		avatarClientsOnce sync.Once
 	}
 
 	AuthServiceParams struct {
@@ -93,7 +89,6 @@ type (
 		TokenCache        *TokenCache
 		VersionService    *versionInternal.VersionService
 		Config            *config.Config
-		HTTPClient        *http.Client
 	}
 
 	ChangePasswordRequest struct {
@@ -154,7 +149,6 @@ func NewAuthService(p AuthServiceParams) *AuthService {
 		refreshExpiry:     p.Config.JWTRefreshExpiry,
 		config:            p.Config,
 		tokens:            p.TokenCache,
-		httpClient:        p.HTTPClient,
 	}
 }
 
@@ -290,7 +284,7 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 	userID := localUser.ID
 	now := time.Now()
 	localUser.LastLogin = &now
-	s.runInBackground(ctx, "update_last_login", func(ctx context.Context) error {
+	s.RunInBackground(ctx, "update_last_login", func(ctx context.Context) error {
 		if touchErr := s.userService.TouchLastLogin(ctx, userID, now); touchErr != nil {
 			return fmt.Errorf("failed to update user's last login time: %w", touchErr)
 		}
@@ -348,7 +342,7 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *userInternal
 	}
 	logUserID := localUser.ID
 	logUsername := localUser.Username
-	s.runInBackground(ctx, "log_user_login", func(ctx context.Context) error {
+	s.RunInBackground(ctx, "log_user_login", func(ctx context.Context) error {
 		return s.eventService.LogUserEvent(ctx, eventInternal.EventTypeUserLogin, logUserID, logUsername, metadata)
 	})
 
@@ -381,23 +375,12 @@ func (s *AuthService) LogLogout(ctx context.Context, localUser *userInternal.Use
 
 	userID := localUser.ID
 	username := localUser.Username
-	s.runInBackground(ctx, "log_user_logout", func(ctx context.Context) error {
+	s.RunInBackground(ctx, "log_user_logout", func(ctx context.Context) error {
 		return s.eventService.LogUserEvent(ctx, eventInternal.EventTypeUserLogout, userID, username, metadata)
 	})
 }
 
 func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*userInternal.User, bool, error) {
-	resolvedUser, isNew, err := s.resolveOidcUser(ctx, userInfo, tokenResp)
-	if err != nil {
-		return nil, false, err
-	}
-	if resolvedUser != nil {
-		s.syncOidcAvatar(ctx, resolvedUser, userInfo.Picture)
-	}
-	return resolvedUser, isNew, nil
-}
-
-func (s *AuthService) resolveOidcUser(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*userInternal.User, bool, error) {
 	if err := normalization.Normalize(&userInfo); err != nil {
 		return nil, false, err
 	}
@@ -1040,7 +1023,7 @@ func uniqueOidcUsername(base, subject string) string {
 	return base + "_" + suffix
 }
 
-func (s *AuthService) runInBackground(ctx context.Context, name string, fn func(ctx context.Context) error) {
+func (s *AuthService) RunInBackground(ctx context.Context, name string, fn func(ctx context.Context) error) {
 	bgCtx := context.WithoutCancel(ctx)
 
 	go func() {

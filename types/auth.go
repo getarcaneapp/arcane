@@ -79,7 +79,6 @@ type (
 		PreferredUsername string         `json:"preferred_username,omitempty"`
 		GivenName         string         `json:"given_name,omitempty" unorm:"nfc" trim:"true"`
 		FamilyName        string         `json:"family_name,omitempty" unorm:"nfc" trim:"true"`
-		Picture           string         `json:"picture,omitempty"`
 		Roles             []string       `json:"roles,omitempty"`
 		Groups            []string       `json:"groups,omitempty"`
 		EmailVerified     bool           `json:"email_verified,omitempty"`

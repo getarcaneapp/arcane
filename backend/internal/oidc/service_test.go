@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
@@ -82,48 +79,6 @@ func TestDecodeOidcStateRejectsUnsignedAndEmptyNonce(t *testing.T) {
 	_, signedEmpty := encode("")
 	_, err = s.decodeOidcState(ctx, signedEmpty)
 	require.Error(t, err, "empty nonce must be rejected")
-}
-
-func TestBuildUserInfo_PictureClaim(t *testing.T) {
-	cases := []struct {
-		claims      map[string]any
-		name        string
-		wantPicture string
-	}{
-		{
-			name: "extracts picture claim from userinfo",
-			claims: map[string]any{
-				"sub":     "user-1",
-				"picture": "https://id.example.com/api/users/user-1/profile-picture.png",
-			},
-			wantPicture: "https://id.example.com/api/users/user-1/profile-picture.png",
-		},
-		{
-			name: "leaves picture empty when claim omitted",
-			claims: map[string]any{
-				"sub": "user-2",
-			},
-			wantPicture: "",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				require.NoError(t, json.MarshalWrite(w, tc.claims))
-			}))
-			t.Cleanup(server.Close)
-
-			s := &OidcService{httpClient: server.Client()}
-			cfg := &settingsInternal.OidcConfig{UserinfoEndpoint: server.URL}
-			token := &oauth2.Token{AccessToken: "at", TokenType: "Bearer"}
-
-			userInfo, _, err := s.buildUserInfo(t.Context(), nil, cfg, token, nil, "")
-			require.NoError(t, err)
-			require.Equal(t, tc.wantPicture, userInfo.Picture)
-		})
-	}
 }
 
 func setupSettingsTestDB(t *testing.T) *database.DB {

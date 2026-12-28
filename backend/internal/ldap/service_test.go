@@ -454,8 +454,12 @@ func TestSyncAllWithoutGroupNameAttributeKeepsRoles(t *testing.T) {
 	assert.NotContains(t, fake.paged, "(objectClass=groupOfNames)")
 }
 
-func TestLoadPicture(t *testing.T) {
+func TestSyncAvatar(t *testing.T) {
 	env := newTestEnv(t, &fakeDirectory{}, nil)
+	env.createUser(t, userInternal.User{
+		BaseModel: database.BaseModel{ID: "alice-id"},
+		Username:  "alice",
+	})
 	jpeg := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00}
 
 	tests := []struct {
@@ -469,11 +473,13 @@ func TestLoadPicture(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, mimeType, err := env.service.loadPicture(t.Context(), tc.picture)
+			err := env.service.userService.SyncAvatar(t.Context(), env.service.httpClient, "alice-id", tc.picture)
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 				return
 			}
+			require.NoError(t, err)
+			_, mimeType, err := env.service.userService.GetAvatar(t.Context(), "alice-id")
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantMime, mimeType)
 		})

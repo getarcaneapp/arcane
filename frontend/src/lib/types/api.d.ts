@@ -5349,6 +5349,7 @@ export type Settings = {
 	oidcDeviceAuthorizationEndpoint: string;
 	oidcScopes: string;
 	oidcGroupsClaim: string;
+	oidcPictureClaim: string;
 	oidcSkipTlsVerify: boolean;
 	oidcAutoRedirectToProvider: boolean;
 	oidcMergeAccounts: boolean;

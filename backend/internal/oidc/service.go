@@ -32,6 +32,8 @@ import (
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	arcaneoidc "getarcane.dev/arcane/v3/pkg/oidc"
 	"getarcane.dev/types/v3"
@@ -40,10 +42,12 @@ import (
 type (
 	OidcService struct {
 		authService        *authInternal.AuthService
+		userService        *userInternal.UserService
 		settingsService    *settingsInternal.SettingsService
 		config             *config.Config
 		httpClient         *http.Client
 		insecureHttpClient *http.Client
+		pictureClient      *http.Client
 		providerCache      *cache.Cache[oidcProviderKey, *oidc.Provider]
 		keySetManager      *arcaneoidc.KeySetManager
 	}
@@ -64,6 +68,7 @@ type (
 		fx.In
 
 		AuthService     *authInternal.AuthService
+		UserService     *userInternal.UserService
 		SettingsService *settingsInternal.SettingsService
 		Config          *config.Config
 		HTTPClient      *http.Client
@@ -79,11 +84,16 @@ type (
 	}
 )
 
-func NewOidcService(p OidcServiceParams) *OidcService {
+func NewOidcService(p OidcServiceParams) (*OidcService, error) {
 	baseClient := cmp.Or(p.HTTPClient, http.DefaultClient)
+	pictureClient, err := httpx.NewSafeOutboundHTTPClient(baseClient, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to configure OIDC profile picture client: %w", err)
+	}
 
 	return &OidcService{
 		authService:     p.AuthService,
+		userService:     p.UserService,
 		settingsService: p.SettingsService,
 		config:          p.Config,
 		httpClient: &http.Client{
@@ -96,12 +106,13 @@ func NewOidcService(p OidcServiceParams) *OidcService {
 			CheckRedirect: baseClient.CheckRedirect,
 			Jar:           baseClient.Jar,
 		},
+		pictureClient: pictureClient,
 		keySetManager: p.KeySetManager,
 		providerCache: &cache.Cache[oidcProviderKey, *oidc.Provider]{
 			Capacity: 4,
 			TTL:      time.Hour,
 		},
-	}
+	}, nil
 }
 
 func (s *OidcService) effectiveConfig(ctx context.Context) (*settingsInternal.OidcConfig, error) {
@@ -512,7 +523,6 @@ func (s *OidcService) buildUserInfo(
 		PreferredUsername: arcaneoidc.GetStringClaim(claims, "preferred_username"),
 		GivenName:         arcaneoidc.GetStringClaim(claims, "given_name"),
 		FamilyName:        arcaneoidc.GetStringClaim(claims, "family_name"),
-		Picture:           arcaneoidc.GetStringClaim(claims, "picture"),
 		Admin:             arcaneoidc.GetBoolClaim(claims, "admin"),
 		Roles:             arcaneoidc.GetStringSliceClaim(claims, "roles"),
 		Groups:            arcaneoidc.GetStringSliceClaim(claims, "groups"),
@@ -530,6 +540,33 @@ func (s *OidcService) buildUserInfo(
 	trace.SpanFromContext(ctx).SetAttributes(attribute.Int("arcane.oidc.groups", len(userInfoDto.Groups)), attribute.Int("arcane.oidc.roles", len(userInfoDto.Roles)))
 	slog.InfoContext(ctx, "HandleCallback: authentication successful", "subject", userInfoDto.Subject, "email", userInfoDto.Email)
 	return &userInfoDto, tokenResp, nil
+}
+
+func (s *OidcService) SyncAvatar(ctx context.Context, userID string, claims map[string]any) {
+	cfg := s.settingsService.GetSettingsConfig()
+	claim, _ := arcaneoidc.GetByPath(claims, cfg.OidcPictureClaim.Value).Get()
+	picture := kit.As(claim, "")
+	if picture == "" {
+		return
+	}
+	client := s.pictureClient
+	if target, err := url.Parse(picture); err == nil && slices.ContainsFunc([]string{cfg.OidcIssuerUrl.Value, cfg.OidcUserinfoEndpoint.Value}, func(endpoint string) bool {
+		provider, parseErr := url.Parse(endpoint)
+		port := kit.Ternary(target.Scheme == "https", "443", "80")
+		return parseErr == nil && provider.Scheme == target.Scheme && strings.EqualFold(provider.Hostname(), target.Hostname()) &&
+			cmp.Or(provider.Port(), port) == cmp.Or(target.Port(), port)
+	}) {
+		client = &http.Client{
+			Transport:     kit.Ternary(cfg.OidcSkipTlsVerify.IsTrue(), s.insecureHttpClient, s.httpClient).Transport,
+			CheckRedirect: httpx.SameOriginRedirect,
+		}
+	}
+	s.authService.RunInBackground(ctx, "sync_oidc_avatar", func(ctx context.Context) error {
+		if err := s.userService.SyncAvatar(ctx, client, userID, picture); err != nil {
+			slog.WarnContext(ctx, "Failed to save OIDC profile picture", "userId", userID, "error", err)
+		}
+		return nil
+	})
 }
 
 func postForm(ctx context.Context, client *http.Client, endpoint string, values url.Values) (map[string]any, int, error) {
