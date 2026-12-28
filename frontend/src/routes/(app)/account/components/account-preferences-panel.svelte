@@ -83,6 +83,12 @@
 		{ value: 'bottom-center', label: m.toast_position_bottom_center() },
 		{ value: 'bottom-right', label: m.toast_position_bottom_right() }
 	]);
+	const rowActionsStyleOptions = $derived([
+		{ value: 'floating', label: m.row_actions_style_floating() },
+		{ value: 'compact', label: m.row_actions_style_compact() },
+		{ value: 'plain', label: m.row_actions_style_plain() },
+		{ value: 'edge', label: m.row_actions_style_edge() }
+	]);
 	const presetShells = ['auto', '/bin/sh', '/bin/bash', '/bin/ash', '/bin/zsh'];
 	const defaultShellOptions = $derived([
 		{ value: 'environment', label: m.environment_default() },
@@ -315,6 +321,24 @@
 						options={toastPositionOptions}
 						onValueChange={(value) =>
 							void saveUserPreferences({ toastPosition: value as NonNullable<UserPreferences['toastPosition']> })
+						}
+						aria-describedby={describedBy}
+					/>
+				</div>
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow label={m.row_actions_style()} info={m.row_actions_style_description()} layout="switch">
+			{#snippet children({ describedBy })}
+				<div class="w-52">
+					<SelectWithLabel
+						id="account-row-actions-style"
+						label={m.row_actions_style()}
+						hideLabel
+						triggerSize="sm"
+						value={preferences.rowActionsStyle ?? 'floating'}
+						options={rowActionsStyleOptions}
+						onValueChange={(value) =>
+							void saveUserPreferences({ rowActionsStyle: value as NonNullable<UserPreferences['rowActionsStyle']> })
 						}
 						aria-describedby={describedBy}
 					/>

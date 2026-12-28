@@ -6501,6 +6501,7 @@ export type UserPreferences = {
 	mobileNavigationShowLabels?: boolean;
 	monospaceFont?: string;
 	oledMode?: boolean;
+	rowActionsStyle?: 'floating' | 'compact' | 'plain' | 'edge';
 	sidebarLayout?: SidebarLayout;
 	sidebarPinned?: boolean;
 	splitPaneSizes?: Record<string, number>;
