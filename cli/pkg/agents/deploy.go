@@ -24,7 +24,7 @@ func newSnippetsCmd() *cobra.Command {
 		Use:     "snippets <agent-id|name>",
 		Aliases: []string{"snippet"},
 		Short:   "Create an enrollment token and the commands that start the agent",
-		Long: `Create a single-use enrollment token for an agent and print the Docker commands that use it.
+		Long: `Create a single-use enrollment token for an agent and print the commands that use it.
 
 Use this to connect an agent for the first time or to move it to another host.
 When an agent enrolls with the new token, the one that is connected now disconnects.`,
@@ -56,18 +56,20 @@ When an agent enrolls with the new token, the one that is connected now disconne
 					if opts.mtls && data.MTLS == nil {
 						return errors.New("the manager does not create agent certificates; turn on agent mTLS on the manager, or run the command without --mtls")
 					}
-					run, compose := data.DockerRun, data.DockerCompose
+					run, compose, install := data.DockerRun, data.DockerCompose, data.InstallCommand
 					if opts.mtls {
-						run, compose = data.MTLS.DockerRun, data.MTLS.DockerCompose
+						run, compose, install = data.MTLS.DockerRun, data.MTLS.DockerCompose, data.MTLS.InstallCommand
 					}
 					switch opts.format {
 					case "docker":
-						compose = ""
+						compose, install = "", ""
 					case "compose":
-						run = ""
+						run, install = "", ""
+					case "installer":
+						run, compose = "", ""
 					}
 					printEnrollment(data.EnrollmentToken)
-					printSnippets(run, compose)
+					printSnippets(run, compose, install)
 					if opts.mtls {
 						output.Info("The agent creates its private key and gets its certificate by itself when it enrolls.")
 					}
@@ -76,7 +78,7 @@ When an agent enrolls with the new token, the one that is connected now disconne
 			})
 		},
 	}
-	cmdutil.EnumVarP(command, command.Flags(), &opts.format, "format", "", "all", "Which snippet to print", "all", "docker", "compose")
+	cmdutil.EnumVarP(command, command.Flags(), &opts.format, "format", "", "all", "Which snippet to print", "all", "docker", "compose", "installer")
 	command.Flags().BoolVar(&opts.mtls, "mtls", false, "Print the snippets that use mTLS certificates")
 	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
@@ -87,18 +89,19 @@ func printEnrollment(token string) {
 	output.KeyValue("Enrollment Token", token)
 }
 
-func printSnippets(run, compose string) {
-	if run != "" {
-		output.Header("Start the agent with Docker")
-		_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", run)
-	}
-	if compose != "" {
-		if run == "" {
-			output.Header("Start the agent with Docker Compose")
-		} else {
-			output.Header("Or with Docker Compose")
+func printSnippets(run, compose, install string) {
+	prefix := "Start the agent with"
+	for _, snippet := range []struct{ name, text string }{
+		{name: "Docker", text: run},
+		{name: "Docker Compose", text: compose},
+		{name: "the interactive installer", text: install},
+	} {
+		if snippet.text == "" {
+			continue
 		}
-		_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", compose)
+		output.Header("%s %s", prefix, snippet.name)
+		_, _ = fmt.Fprintf(output.Stdout(), "\n%s\n", snippet.text)
+		prefix = "Or with"
 	}
 }
 

@@ -37,6 +37,16 @@ func RegisterEnrollment(api huma.API, service *EnrollmentService, cfg *config.Co
 	h := &EnrollmentHandler{service: service}
 
 	huma.Register(api, huma.Operation{
+		OperationID: "get-agent-install-script",
+		Method:      http.MethodGet,
+		Path:        "/agents/install.sh",
+		Summary:     "Get the agent install script",
+		Description: "Interactive shell script that installs the agent as a systemd service, with Docker Compose or with docker run",
+		Tags:        []string{"Enrollment"},
+		Security:    []map[string][]string{},
+	}, h.GetInstallScript)
+
+	huma.Register(api, huma.Operation{
 		OperationID:  "enroll-agent",
 		Method:       http.MethodPost,
 		Path:         "/agents/enroll",

@@ -1165,6 +1165,7 @@ export type DeploymentSnippet = {
 	dockerCompose: string;
 	dockerRun: string;
 	enrollmentToken: string;
+	installCommand: string;
 	mtls?: DeploymentSnippetMTLS;
 };
 export type DeploymentSnippetFile = {
@@ -1179,6 +1180,7 @@ export type DeploymentSnippetMTLS = {
 	dockerRun: string;
 	files: DeploymentSnippetFile[];
 	hostDirHint: string;
+	installCommand: string;
 };
 export type DevelopConfig = {
 	watch?: Trigger[];
@@ -5609,6 +5611,7 @@ export type SwarmNodeAgentDeployment = {
 	dockerRun: string;
 	enrollmentToken: string;
 	environmentId: string;
+	installCommand: string;
 	mtls?: DeploymentSnippetMTLS;
 };
 export type SwarmNodeBody = {

@@ -8,6 +8,7 @@ type DeploymentSnippet = {
 	enrollmentToken: string;
 	dockerRun: string;
 	dockerCompose: string;
+	installCommand: string;
 };
 
 test.describe('Settings', () => {
@@ -69,10 +70,14 @@ test.describe('Settings', () => {
 		expect(deployment.enrollmentToken.startsWith('arc_etkn_')).toBe(true);
 		expect(deployment.dockerRun).toContain(`ARCANE_AGENT_TOKEN=${deployment.enrollmentToken}`);
 		expect(deployment.dockerCompose).toContain(`ARCANE_AGENT_TOKEN=${deployment.enrollmentToken}`);
+		expect(deployment.installCommand).toContain(
+			`/api/agents/install.sh' | sudo bash -s -- --token ${deployment.enrollmentToken}`
+		);
 
 		await expect(page.getByRole('heading', { name: 'Agent Created Successfully', exact: true })).toBeVisible();
-		await expect(dialog.getByText(deployment.enrollmentToken, { exact: true })).toBeVisible();
+		await expect(dialog.getByText(deployment.enrollmentToken, { exact: true }).first()).toBeVisible();
 		await expect(dialog.locator('pre code').filter({ hasText: 'ARCANE_AGENT_TOKEN=' }).first()).toBeVisible();
+		await expect(dialog.locator('pre code').filter({ hasText: '/api/agents/install.sh' })).toBeVisible();
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await expect(page.getByRole('link', { name: environmentName, exact: true })).toBeVisible();
 		return { id: created.data.id, enrollmentToken: deployment.enrollmentToken };
@@ -234,13 +239,13 @@ test.describe('Settings', () => {
 			expect(generated.enrollmentToken.startsWith('arc_etkn_')).toBe(true);
 			expect(generated.enrollmentToken === enrollmentToken).toBe(false);
 
-			await expect(page.getByText(generated.enrollmentToken, { exact: true })).toBeVisible();
+			await expect(page.getByText(generated.enrollmentToken, { exact: true }).first()).toBeVisible();
 			const generatedSnippet = page
 				.locator('pre code')
 				.filter({ hasText: `ARCANE_AGENT_TOKEN=${generated.enrollmentToken}` });
 			await expect(generatedSnippet.first()).toBeVisible();
 			await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-			await expect(page.getByText(generated.enrollmentToken, { exact: true })).toBeHidden();
+			await expect(page.getByText(generated.enrollmentToken, { exact: true }).first()).toBeHidden();
 
 			await renameEnvironmentInHeader(page, `${updatedName}-again`);
 			const secondNameRequest = await saveAndWaitForPatch(page, environmentPath);
