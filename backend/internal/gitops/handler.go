@@ -11,6 +11,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -184,7 +185,7 @@ func (h *GitOpsSyncHandler) CreateSync(ctx context.Context, input *CreateGitOpsS
 		return nil, backupErr
 	}
 
-	sync, err := h.syncService.CreateSync(ctx, input.EnvironmentID, SyncUpdate{
+	sync, err := h.syncService.CreateSync(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), input.EnvironmentID, SyncUpdate{
 		Request:   input.Body,
 		Submitted: submitted,
 		Actor:     handlerutil.CurrentActor(ctx),
@@ -215,7 +216,7 @@ func (h *GitOpsSyncHandler) ImportSyncs(ctx context.Context, input *ImportGitOps
 
 	actor := handlerutil.CurrentActor(ctx)
 
-	response, err := h.syncService.ImportSyncs(ctx, input.EnvironmentID, input.Body, actor)
+	response, err := h.syncService.ImportSyncs(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), input.EnvironmentID, input.Body, actor)
 	if err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
@@ -339,7 +340,7 @@ func (h *GitOpsSyncHandler) PerformSync(ctx context.Context, input *GitOpsSyncAc
 	}
 	actor := handlerutil.CurrentActor(ctx)
 
-	result, err := h.syncService.PerformSync(ctx, SyncRequest{
+	result, err := h.syncService.PerformSync(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), SyncRequest{
 		ChangedFilesOnly: input.ChangedFilesOnly,
 		EnvironmentID:    input.EnvironmentID,
 		SyncID:           input.SyncID,
@@ -466,7 +467,7 @@ func (h *GitOpsSyncHandler) ResolveBackupConflict(ctx context.Context, input *Re
 	}
 	actor := handlerutil.CurrentActor(ctx)
 
-	result, err := h.syncService.ResolveBackupConflict(ctx, input.EnvironmentID, input.SyncID, input.Body, actor)
+	result, err := h.syncService.ResolveBackupConflict(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), input.EnvironmentID, input.SyncID, input.Body, actor)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to resolve Git backup conflict: "+err.Error())
