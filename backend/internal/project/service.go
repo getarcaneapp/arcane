@@ -402,7 +402,7 @@ func (s *ProjectService) preloadGitOpsSyncs(ctx context.Context, env *projectMet
 		return
 	}
 	var syncRecords []GitOpsSync
-	if err := s.db.WithContext(ctx).Select("id", "compose_path", "mode").Where("id IN ?", syncIDs).Find(&syncRecords).Error; err != nil {
+	if err := s.db.WithContext(ctx).Select("id", "compose_path", "mode", "last_sync_commit").Where("id IN ?", syncIDs).Find(&syncRecords).Error; err != nil {
 		// Unloaded IDs fall back to a per-project lookup that surfaces the failure.
 		slog.WarnContext(ctx, "failed to batch resolve GitOps compose paths", "error", err)
 		return
@@ -1060,12 +1060,15 @@ func (s *ProjectService) identifyProjectComposeFile(ctx context.Context, proj *P
 
 // loadComposeProjectForProject runs prepare before host path translation; read paths pass nil.
 func (s *ProjectService) loadComposeProjectForProject(ctx context.Context, proj *Project, prepare projects.PrepareProjectFunc, services ...string) (*composeTypes.Project, error) {
-	env := s.newProjectMetadataEnv(ctx, nil)
+	env := s.newProjectMetadataEnv(ctx, []Project{*proj})
 	composeFileFullPath, err := s.resolveProjectComposeFile(ctx, proj, env)
 	if err != nil {
 		return nil, err
 	}
 
+	if ctx.Value(projects.GitCommitKey{}) == nil {
+		ctx = context.WithValue(ctx, projects.GitCommitKey{}, kit.FromPtr(env.gitOpsSyncs[kit.FromPtr(proj.GitOpsManagedBy)].LastSyncCommit))
+	}
 	composeProject, loadErr := projects.LoadComposeProject(ctx, projects.LoadOptions{
 		ComposeFile:       composeFileFullPath,
 		ProjectName:       projects.NormalizeProjectName(proj.Name),
@@ -1086,11 +1089,14 @@ func (s *ProjectService) getCachedComposeProject(ctx context.Context, proj *Proj
 		return nil, errors.New("project is nil")
 	}
 	if env == nil {
-		env = s.newProjectMetadataEnv(ctx, nil)
+		env = s.newProjectMetadataEnv(ctx, []Project{*proj})
 	}
 	composePath, err := s.resolveProjectComposeFile(ctx, proj, env)
 	if err != nil {
 		return nil, err
+	}
+	if ctx.Value(projects.GitCommitKey{}) == nil {
+		ctx = context.WithValue(ctx, projects.GitCommitKey{}, kit.FromPtr(env.gitOpsSyncs[kit.FromPtr(proj.GitOpsManagedBy)].LastSyncCommit))
 	}
 	return projects.LoadCachedComposeProject(
 		ctx,

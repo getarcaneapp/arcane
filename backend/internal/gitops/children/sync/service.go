@@ -479,7 +479,7 @@ func (s *Service) deployOnce(ctx context.Context, sync *projectInternal.GitOpsSy
 	if progressErr := jobcontext.Progress(ctx, target); progressErr != nil {
 		return progressErr
 	}
-	deployErr := s.redeployIfRunningAfterSync(ctx, sync, project, actor, source)
+	deployErr := s.redeployIfRunningAfterSync(context.WithValue(ctx, projects.GitCommitKey{}, source.commitHash), sync, project, actor, source)
 	// Interrupted mid-deploy, its effects are unknown, so the deploy stays running for the replay to refuse.
 	if ctx.Err() != nil {
 		return cmp.Or(deployErr, ctx.Err())

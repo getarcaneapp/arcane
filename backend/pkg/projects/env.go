@@ -56,6 +56,8 @@ type (
 		autoInjectEnv bool
 	}
 
+	GitCommitKey struct{}
+
 	envFileCacheEntry struct {
 		mtime        time.Time
 		values       EnvMap
@@ -149,6 +151,9 @@ func allowedProcessEnv() EnvMap {
 
 func (l *EnvLoader) LoadEnvironment(ctx context.Context) (envMap, injectionVars EnvMap, err error) {
 	envMap = allowedProcessEnv()
+	if commit := kit.As(ctx.Value(GitCommitKey{}), ""); commit != "" {
+		envMap["ARCANE_GIT_COMMIT"] = commit
+	}
 	injectionVars = make(EnvMap)
 
 	// mergeGlobalEnv adds the global variables of projectsDir and in-memory provider secrets to envMap,

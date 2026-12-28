@@ -160,7 +160,7 @@ func LoadCachedComposeProject(ctx context.Context,
 	pathMapper *PathMapper) (*composeTypes.Project,
 	error,
 ) {
-	fingerprint := fmt.Sprintf("%q|%q|%q|%t|%#v", composePath, projectName, projectsDirectory, autoInject, pathMapper)
+	fingerprint := fmt.Sprintf("%q|%q|%q|%t|%#v|%v", composePath, projectName, projectsDirectory, autoInject, pathMapper, ctx.Value(GitCommitKey{}))
 	if projectCache != nil {
 		if cached, ok := projectCache.Get(ctx, projectID, fingerprint); ok {
 			return cached, nil
