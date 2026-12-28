@@ -2,11 +2,24 @@
 set -euo pipefail
 
 releases=https://github.com/getarcaneapp/arcane/releases
-image=ghcr.io/getarcaneapp/agent:latest
+image=ghcr.io/getarcaneapp/agent
 binary=/usr/local/bin/arcane-agent
 unit=/etc/systemd/system/arcane-agent.service
 home=/var/lib/arcane-agent
 
+red=$'\033[0;31m'
+green=$'\033[0;32m'
+yellow=$'\033[1;33m'
+purple=$'\033[0;35m'
+cyan=$'\033[0;36m'
+bold=$'\033[1m'
+reset=$'\033[0m'
+
+version=${ARCANE_VERSION:-latest}
+verbose=${VERBOSE:-false}
+title='Installation Complete!'
+current=''
+download=''
 method=''
 docker_socket=/var/run/docker.sock
 data=arcane-data
@@ -25,11 +38,55 @@ usage() {
 
 		--method systemd, compose or run installs without asking questions.
 		--upgrade and --uninstall are for the standalone agent.
+		--verbose, -v shows detailed output.
+		--help, -h shows this message.
+
+		Set ARCANE_VERSION to install a specific release instead of the latest:
+
+		  curl -fsSL <url> | sudo ARCANE_VERSION=v3.5.1 bash -s -- --token <enrollment-token>
 	EOF
 }
 
+banner() {
+	echo "$purple"
+	cat <<-'EOF'
+		    _
+		   / \   _ __ ___ __ _ _ __   ___
+		  / _ \ | '__/ __/ _` | '_ \ / _ \
+		 / ___ \| | | (_| (_| | | | |  __/
+		/_/   \_\_|  \___\__,_|_| |_|\___|
+
+		Modern Docker Management, Designed for Everyone.
+	EOF
+	echo "$reset"
+}
+
+step() {
+	current=$1
+	if [[ $verbose == true ]]; then
+		echo "$cyan$bold==> $1$reset"
+	else
+		echo -n "$cyan●$reset $1... "
+	fi
+}
+
+finish() {
+	[[ -z $current || $verbose == true ]] || echo "$1$reset"
+	current=''
+}
+
+quiet() {
+	local output
+	if [[ $verbose == true ]]; then
+		"$@" || fail "$1 failed with status $?"
+	else
+		output=$("$@" 2>&1) || fail "${output:-$1 failed with status $?}"
+	fi
+}
+
 fail() {
-	echo "Error: $*" >&2
+	finish "${red}failed"
+	echo "${red}[ERROR]$reset $*" >&2
 	exit 1
 }
 
@@ -68,7 +125,7 @@ mounted() {
 
 ask_method() {
 	cat <<-EOF
-		How should the Arcane agent run?
+		${bold}How should the Arcane agent run?$reset
 		  1) Standalone, as a systemd service
 		  2) Docker Compose
 		  3) Docker run
@@ -145,7 +202,19 @@ wait_for_agent() {
 	shift
 	for _ in {1..30}; do
 		if "$@" &>/dev/null; then
-			echo "Arcane agent is running. Its settings are in $home"
+			finish "${green}done"
+			cat <<-EOF
+
+				$green$bold════════════════════════════════════════════════════════════════
+				                    $title
+				════════════════════════════════════════════════════════════════$reset
+
+				  ${bold}Settings:$reset $home
+				  ${bold}Logs:$reset     $logs
+
+				  ${cyan}Docs: https://getarcane.app/docs/remote/agents$reset
+
+			EOF
 			return
 		fi
 		sleep 2
@@ -164,21 +233,24 @@ install_binary() {
 		*) fail "no agent is published for $(uname -m)" ;;
 	esac
 
-	local asset="arcane-agent_linux_$arch" tag
-	tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest")
-	tag=${tag##*/}
+	local asset="arcane-agent_linux_$arch"
+	if [[ $version == latest ]]; then
+		version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest" 2>&1) || fail "$version"
+		version=${version##*/}
+	fi
 
 	download=$(mktemp -d -p "$home")
-	trap 'rm -rf "$download"' EXIT
-	echo "Downloading Arcane agent $tag ($arch)"
-	curl -fsSL -o "$download/$asset" "$releases/download/$tag/$asset"
-	curl -fsSL -o "$download/checksums.txt" "$releases/download/$tag/arcane_${tag#v}_checksums.txt"
+	step "Downloading Arcane agent $version ($arch)"
+	quiet curl -fsSL -o "$download/$asset" "$releases/download/$version/$asset"
+	quiet curl -fsSL -o "$download/checksums.txt" "$releases/download/$version/arcane_${version#v}_checksums.txt"
 	(cd "$download" && grep " $asset\$" checksums.txt | sha256sum -c --status) || fail "the checksum of $asset does not match"
-	install -m 0755 "$download/$asset" "$binary.new"
-	mv "$binary.new" "$binary"
+	quiet install -m 0755 "$download/$asset" "$binary.new"
+	quiet mv "$binary.new" "$binary"
+	finish "${green}done"
 }
 
 start_service() {
+	step 'Creating service'
 	cat >"$unit" <<-EOF
 		[Unit]
 		Description=Arcane agent
@@ -204,9 +276,11 @@ start_service() {
 		[Install]
 		WantedBy=multi-user.target
 	EOF
-	systemctl daemon-reload
-	systemctl enable --quiet arcane-agent
-	systemctl restart arcane-agent
+	quiet systemctl daemon-reload
+	quiet systemctl enable arcane-agent
+	finish "${green}done"
+	step 'Starting Arcane agent'
+	quiet systemctl restart arcane-agent
 	cd "$home"
 	wait_for_agent 'journalctl -u arcane-agent' env ARCANE_AGENT=true "$binary" health
 }
@@ -232,24 +306,25 @@ write_compose() {
 		"      - $(yaml "$data:/app/data")" \
 		${lxc:+'      - /proc:/proc'} >"$file.new"
 	if [[ $data != /* ]]; then
-		docker volume create "$data" >/dev/null
+		quiet docker volume create "$data"
 		printf '%s\n' '' 'volumes:' "  '$data':" '    external: true' >>"$file.new"
 	fi
-	docker compose -f "$file.new" config -q
+	quiet docker compose -f "$file.new" config -q
 	if [[ -f $file ]] && ! cmp -s "$file" "$file.new"; then
 		mv "$file" "$file.old"
-		echo "Your previous Compose file is now $file.old"
+		echo "${yellow}[WARN]$reset Your previous Compose file is now $file.old"
 	fi
 	mv "$file.new" "$file"
 }
 
 start_container() {
 	[[ $method == run ]] || write_compose
-	[[ -z $replace ]] || docker rm -f arcane-agent >/dev/null
+	step 'Starting Arcane agent'
+	[[ -z $replace ]] || quiet docker rm -f arcane-agent
 	if [[ $method == compose ]]; then
-		docker compose -f "$home/compose.yaml" up -d --pull never
+		quiet docker compose -f "$home/compose.yaml" up -d --pull never
 	else
-		docker run -d --name arcane-agent --restart unless-stopped --env-file "$home/.env" \
+		quiet docker run -d --name arcane-agent --restart unless-stopped --env-file "$home/.env" \
 			-v "$docker_socket:/var/run/docker.sock" -v "$data:/app/data" \
 			${lxc:+--pid=host -v /proc:/proc} "$image"
 	fi
@@ -299,7 +374,9 @@ install_agent() {
 	if [[ $method == systemd ]]; then
 		install_binary
 	else
-		docker pull "$image"
+		step "Pulling $image"
+		quiet docker pull "$image"
+		finish "${green}done"
 	fi
 	write_config
 	if [[ $method == systemd ]]; then
@@ -328,6 +405,11 @@ main() {
 				[[ $method =~ ^(systemd|compose|run)$ ]] || fail '--method must be systemd, compose or run'
 				shift
 				;;
+			--verbose | -v) verbose=true ;;
+			--help | -h)
+				usage
+				exit
+				;;
 			--mtls) settings[ARCANE_AGENT_MTLS_MODE]=required ;;
 			--upgrade) action=upgrade ;;
 			--uninstall) action=uninstall ;;
@@ -338,17 +420,27 @@ main() {
 
 	[[ $EUID -eq 0 ]] || fail 'run this script as root'
 	[[ $action == install || -f $unit ]] || fail 'the standalone agent is not installed on this host'
+	[[ $version == latest ]] || version=v${version#v}
+	[[ $action == uninstall || $version =~ ^(latest|v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$ ]] || fail 'ARCANE_VERSION must be latest or a release such as v3.5.1'
+	image=$image:$version
+	trap 'finish "${red}failed"; rm -rf "$download"' EXIT
 
 	case "$action" in
-		install) install_agent ;;
+		install)
+			banner
+			install_agent
+			;;
 		upgrade)
+			title='Update Complete!'
 			install_binary
 			start_service
 			;;
 		uninstall)
-			systemctl disable --now arcane-agent
-			rm -f "$unit" "$binary"
-			systemctl daemon-reload
+			step 'Removing Arcane agent'
+			quiet systemctl disable --now arcane-agent
+			rm -f "$unit" "$binary" "$binary.old"
+			quiet systemctl daemon-reload
+			finish "${green}done"
 			echo "Arcane agent removed. Its settings and projects are still in $home"
 			;;
 	esac

@@ -101,8 +101,8 @@ func (h *Handler) TriggerUpgrade(ctx context.Context, input *TriggerUpgradeInput
 
 	message := kit.Ternary(
 		upToDate,
-		"Already running the newest image. The upgrade pulls it again and leaves the container in place.",
-		"Upgrade initiated successfully. A new container is being created and will replace this one shortly.",
+		"Already running the newest version. Arcane does not need to restart.",
+		"Upgrade initiated successfully. Arcane will restart on the new version shortly.",
 	)
 
 	return &handlerutil.Out[TriggerUpgradeData]{

@@ -203,6 +203,7 @@ func Bootstrap(ctx context.Context) error {
 	stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), app.StopTimeout())
 	defer cancelStop()
 	if stopErr := app.Stop(stopCtx); stopErr != nil {
+		slog.ErrorContext(stopCtx, "Arcane did not shut down cleanly", "error", stopErr)
 		return errors.Join(runErr, fmt.Errorf("stop application: %w", stopErr))
 	}
 

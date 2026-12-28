@@ -101,6 +101,7 @@ type (
 		Config             *config.Config
 		SettingsEnv        settingsInternal.Env
 		Ctx                context.Context
+		CancelApp          context.CancelCauseFunc
 		Scheduler          types.DynamicScheduler
 		Admission          *runs.Admission
 	}
@@ -165,7 +166,9 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 			ProjectService:        p.ProjectService,
 			RegistryService:       p.RegistryService,
 			ResolveRuntimeOptions: resolveUpgraderRuntimeOptions,
+			CancelApp:             p.CancelApp,
 			KeepUpgrader:          p.Config.UpgradeKeepContainer,
+			AgentEnabled:          p.Config.AgentEnabled,
 		}),
 	}
 	s.host = host.NewService(host.ServiceParams{

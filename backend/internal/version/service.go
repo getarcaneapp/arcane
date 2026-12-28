@@ -456,6 +456,9 @@ func (s *VersionService) storedOrDigestBasedUpdate(ctx context.Context, current 
 }
 
 func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected currentImageInfo) {
+	if !selfcontainer.RunningInContainer() {
+		return currentImageInfo{}
+	}
 	if cached, found, _ := s.currentImage.Get(struct{}{}); found {
 		return cached
 	}
