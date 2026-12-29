@@ -115,6 +115,14 @@ export function templateNameSlug(name: string): string {
 // ComposeContentProjectName so the name lock engages identically on both sides.
 export function extractComposeYamlName(content: string): string | null {
 	if (!content?.trim()) return null;
+	const topLevelLines = content
+		.split('\n')
+		.filter((line) => line.trim() && !line.trimStart().startsWith('#'))
+		.filter((line, index) => index === 0 || !line.startsWith(' '));
+	const hasOnlyOtherKeys = topLevelLines.every(
+		(line) => line.charAt(0) >= 'a' && line.charAt(0) <= 'z' && !line.startsWith('name')
+	);
+	if (hasOnlyOtherKeys) return null;
 	try {
 		const doc = parseDocument(content);
 		if (doc.errors.length > 0) return null;
