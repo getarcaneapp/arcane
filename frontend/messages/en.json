@@ -5542,5 +5542,20 @@
   "oidc_picture_claim_label": "Picture Claim",
   "oidc_picture_claim_placeholder": "picture",
   "oidc_picture_claim_help": "JSON path to the claim that contains the user's profile picture URL. Default: picture.",
-  "images_untag_message": "Remove the tag \"{tag}\"? The image and its other tags are kept."
+  "images_untag_message": "Remove the tag \"{tag}\"? The image and its other tags are kept.",
+  "git_sync_discover": "Discover",
+  "git_sync_discover_description": "Scan a repository for compose files and manage each discovered stack automatically.",
+  "git_sync_discover_path": "Discovery Path",
+  "git_sync_discover_path_placeholder": "Leave empty for repository root",
+  "git_sync_discover_path_help": "Subdirectory inside the repository to scan for compose files.",
+  "git_sync_discover_include": "Include Patterns",
+  "git_sync_discover_include_placeholder": "apps/**\ninfra/*",
+  "git_sync_discover_include_help": "Optional relative paths or glob patterns to include, one per line. Leave empty to include all discovered stacks.",
+  "git_sync_discover_exclude": "Exclude Patterns",
+  "git_sync_discover_exclude_placeholder": "wgdashboard\nportainer*",
+  "git_sync_discover_exclude_help": "Optional relative paths or glob patterns to skip, one per line.",
+  "git_sync_discover_prune": "Prune Removed Stacks",
+  "git_sync_discover_prune_description": "Destroy managed projects or swarm stacks when their compose file disappears from the repository. When off, removed stacks are only unlinked from GitOps.",
+  "git_sync_discover_remove_message": "Are you sure you want to remove this discovery sync? Its discovered child syncs and projects will stay intact, detached from automatic discovery.",
+  "git_sync_discover_now": "Discover & Sync"
 }

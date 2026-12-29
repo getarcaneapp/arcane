@@ -100,6 +100,12 @@ type (
 		NeedsDeploy bool
 	}
 
+	CloneSource struct {
+		RepoPath      string
+		CommitHash    string
+		CommitMessage string
+	}
+
 	Params struct {
 		DB             *database.DB
 		RepoService    *gitrepoInternal.GitRepositoryService
@@ -179,6 +185,36 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 	}
 	var syncFiles []projects.SyncFile
 	if sync.SyncDirectory {
+		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source); err != nil {
+			return result, s.failSync(ctx, result, sync, actor, "Failed to walk directory", err)
+		}
+	}
+	res, _, _, err := s.deliver(ctx, stageCtx, sync, actor, result, source, syncFiles)
+	return res, err
+}
+
+func (s *Service) RunFromClone(
+	ctx context.Context,
+	sourceTimeout time.Duration,
+	sync *projectInternal.GitOpsSync,
+	actor types.Actor,
+	result *types.GitOpsSyncResult,
+	clone CloneSource,
+) (*types.GitOpsSyncResult, error) {
+	stageCtx, cancelStage := context.WithTimeout(ctx, sourceTimeout)
+	defer cancelStage()
+
+	source := &preparedSyncSource{
+		repoPath:      clone.RepoPath,
+		commitHash:    clone.CommitHash,
+		commitMessage: clone.CommitMessage,
+	}
+	if err := s.loadSyncSourceFiles(stageCtx, sync, source, result, actor); err != nil {
+		return result, err
+	}
+	var syncFiles []projects.SyncFile
+	if sync.SyncDirectory {
+		var err error
 		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source); err != nil {
 			return result, s.failSync(ctx, result, sync, actor, "Failed to walk directory", err)
 		}
@@ -562,18 +598,32 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.G
 		return source, progressErr
 	}
 
-	if !s.repoService.FileExists(ctx, repoPath, sync.ComposePath) {
-		return source, s.failSync(ctx, result, sync, actor, "Compose file not found at "+sync.ComposePath, errors.New("compose file not found: "+sync.ComposePath))
+	if err = s.loadSyncSourceFiles(ctx, sync, source, result, actor); err != nil {
+		return source, err
 	}
-	source.composeContent, err = s.repoService.ReadFile(ctx, repoPath, sync.ComposePath)
+	return source, nil
+}
+
+func (s *Service) loadSyncSourceFiles(
+	ctx context.Context,
+	sync *projectInternal.GitOpsSync,
+	source *preparedSyncSource,
+	result *types.GitOpsSyncResult,
+	actor types.Actor,
+) error {
+	if !s.repoService.FileExists(ctx, source.repoPath, sync.ComposePath) {
+		return s.failSync(ctx, result, sync, actor, "Compose file not found at "+sync.ComposePath, errors.New("compose file not found: "+sync.ComposePath))
+	}
+	var err error
+	source.composeContent, err = s.repoService.ReadFile(ctx, source.repoPath, sync.ComposePath)
 	if err != nil {
-		return source, s.failSync(ctx, result, sync, actor, "Failed to read compose file", err)
+		return s.failSync(ctx, result, sync, actor, "Failed to read compose file", err)
 	}
 
 	composeDir := filepath.Dir(sync.ComposePath)
 	envPath := filepath.Join(composeDir, ".env")
-	if s.repoService.FileExists(ctx, repoPath, envPath) {
-		if content, readErr := s.repoService.ReadFile(ctx, repoPath, envPath); readErr != nil {
+	if s.repoService.FileExists(ctx, source.repoPath, envPath) {
+		if content, readErr := s.repoService.ReadFile(ctx, source.repoPath, envPath); readErr != nil {
 			slog.WarnContext(ctx, "Failed to read .env file", "path", envPath, "error", readErr)
 		} else {
 			source.envContent = &content
@@ -581,22 +631,22 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.G
 	}
 
 	if err = s.resolveSyncOverride(ctx, sync, source); err != nil {
-		return source, s.failSync(ctx, result, sync, actor, "Failed to read compose override file", err)
+		return s.failSync(ctx, result, sync, actor, "Failed to read compose override file", err)
 	}
 
 	if err = s.projectService.DropRemovedSyncEnv(ctx, sync); err != nil {
-		return source, s.failSync(ctx, result, sync, actor, "Failed to drop removed sync variables", err)
+		return s.failSync(ctx, result, sync, actor, "Failed to drop removed sync variables", err)
 	}
 
 	// A non-nil empty value means the variables were cleared; it still replaces the git layer so their old values go.
 	if sync.EnvContent != nil {
 		merged, mergeErr := projects.BuildEffectiveEnvContent(kit.FromPtr(source.envContent), *sync.EnvContent, nil)
 		if mergeErr != nil {
-			return source, s.failSync(ctx, result, sync, actor, "Failed to merge sync environment variables", mergeErr)
+			return s.failSync(ctx, result, sync, actor, "Failed to merge sync environment variables", mergeErr)
 		}
 		source.envContent = &merged
 	}
-	return source, nil
+	return nil
 }
 
 func (s *Service) resolveSyncOverride(ctx context.Context, sync *projectInternal.GitOpsSync, source *preparedSyncSource) error {

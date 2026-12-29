@@ -1779,6 +1779,10 @@ export type GitOpsSync = {
 	composeOverridePath?: string;
 	composePath: string;
 	createdAt: string;
+	discoverExclude?: string[];
+	discoverInclude?: string[];
+	discoverPath?: string;
+	discoverPrune?: boolean;
 	drift?: GitOpsDrift;
 	envContent?: string;
 	environmentId: string;
@@ -1792,8 +1796,9 @@ export type GitOpsSync = {
 	maxSyncBinarySize: number;
 	maxSyncFiles: number;
 	maxSyncTotalSize: number;
-	mode: 'deploy' | 'backup' | 'bidirectional';
+	mode: 'deploy' | 'backup' | 'bidirectional' | 'discover';
 	name: string;
+	parentSyncId?: string;
 	preDeployEnv?: string;
 	preDeployExtraMounts?: string;
 	preDeployLastRunAt?: string;
@@ -1826,11 +1831,15 @@ export type GitOpsSyncBody = {
 	commitMessage?: string;
 	composeOverridePath?: string;
 	composePath?: string;
+	discoverExclude?: string[];
+	discoverInclude?: string[];
+	discoverPath?: string;
+	discoverPrune?: boolean;
 	envContent?: string;
 	maxSyncBinarySize?: number;
 	maxSyncFiles?: number;
 	maxSyncTotalSize?: number;
-	mode?: '' | 'deploy' | 'backup' | 'bidirectional';
+	mode?: '' | 'deploy' | 'backup' | 'bidirectional' | 'discover';
 	name?: string;
 	preDeployEnv?: string;
 	preDeployExtraMounts?: string;
@@ -1853,6 +1862,7 @@ export type GitOpsSyncCounts = {
 	backupSyncs: number;
 	bidirectionalSyncs: number;
 	deploySyncs: number;
+	discoverSyncs: number;
 	successfulSyncs: number;
 	totalSyncs: number;
 };

@@ -248,6 +248,7 @@ func (s *WebhookService) listTargets(ctx context.Context, wh *Webhook, ids []str
 	}
 	return slices.DeleteFunc(targets, func(target remoteWebhookTarget) bool {
 		return target.ID == "" || (len(ids) > 0 && !slices.Contains(ids, target.ID)) ||
+			(len(ids) == 0 && strings.TrimSpace(kit.FromPtr(target.ParentSyncID)) != "") ||
 			(wh.Targets.RepositoryID != "" && target.RepositoryID != wh.Targets.RepositoryID)
 	}), nil
 }

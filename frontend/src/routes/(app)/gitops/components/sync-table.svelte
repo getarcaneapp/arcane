@@ -31,7 +31,8 @@
 		DownloadIcon,
 		ClockIcon,
 		SettingsIcon,
-		AlertIcon
+		AlertIcon,
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -83,6 +84,7 @@
 	const modeOptions = [
 		{ value: '', label: m.common_all() },
 		{ value: 'deploy', label: m.pull() },
+		{ value: 'discover', label: m.git_sync_discover() },
 		{ value: 'backup', label: m.push() },
 		{ value: 'bidirectional', label: m.pull_and_push() }
 	];
@@ -111,8 +113,12 @@
 		return sync.mode === 'backup';
 	}
 
+	function isDiscover(sync: GitOpsSync): boolean {
+		return sync.mode === 'discover';
+	}
+
 	function pushesToGit(sync: GitOpsSync): boolean {
-		return sync.mode !== 'deploy';
+		return sync.mode === 'backup' || sync.mode === 'bidirectional';
 	}
 
 	function directionLabel(sync: GitOpsSync): string {
@@ -121,6 +127,8 @@
 				return m.push();
 			case 'bidirectional':
 				return m.pull_and_push();
+			case 'discover':
+				return m.git_sync_discover();
 			default:
 				return m.pull();
 		}
@@ -132,6 +140,8 @@
 				return UploadIcon;
 			case 'bidirectional':
 				return RefreshCwIcon;
+			case 'discover':
+				return LayersIcon;
 			default:
 				return DownloadIcon;
 		}
@@ -142,6 +152,7 @@
 			case 'backup':
 				return m.backup_completed();
 			case 'bidirectional':
+			case 'discover':
 				return message || m.git_sync_success();
 			default:
 				return m.git_sync_success();
@@ -177,12 +188,12 @@
 	async function handleDeleteOne(sync: SyncRow) {
 		const safeName = sync.name ?? m.common_unknown();
 		let checkboxes;
-		if (sync.targetType === 'swarm_stack') {
+		if (!isDiscover(sync) && sync.targetType === 'swarm_stack') {
 			checkboxes = [{ id: 'removeStack', label: m.also_remove_deployed_swarm_stack(), initialState: false }];
 		}
 		confirmAndRun({
 			title: m.git_sync_remove_confirm(),
-			message: m.git_sync_remove_message(),
+			message: isDiscover(sync) ? m.git_sync_discover_remove_message() : m.git_sync_remove_message(),
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes,
@@ -330,6 +341,9 @@
 		{:else}
 			<span class="font-medium">{item.name}</span>
 		{/if}
+		{#if item.parentSyncId}
+			<Badge variant="outline" size="xs">{m.discovered()}</Badge>
+		{/if}
 		<LifecycleIndicator scriptPath={item.preDeployScriptPath} />
 	</span>
 {/snippet}
@@ -350,11 +364,14 @@
 {/snippet}
 
 {#snippet PathCell({ item }: { item: SyncRow })}
-	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
-	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
+	{const path = $derived(
+		isBackup(item) ? (item.backupDirectory ?? '') : isDiscover(item) ? item.discoverPath || '/' : item.composePath
+	)}
+	{const route = $derived(isBackup(item) || isDiscover(item) ? 'tree' : 'blob')}
+	{const routePath = $derived(isDiscover(item) ? (item.discoverPath ?? '') : path)}
 	{const fileUrl = $derived(
-		item.repository?.url && path
-			? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider)
+		item.repository?.url && (routePath || isDiscover(item))
+			? toGitRouteUrl(item.repository.url, route, item.branch, routePath, item.repository.provider)
 			: null
 	)}
 	<div class="flex min-w-0 items-center gap-1.5">
@@ -408,7 +425,7 @@
 {/snippet}
 
 {#snippet DriftCell({ item }: { item: SyncRow })}
-	{#if isBackup(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
+	{#if isBackup(item) || isDiscover(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
 {/snippet}
 
 {#snippet CommitCell({ item }: { item: SyncRow })}
@@ -501,7 +518,12 @@
 			},
 			{
 				label: m.repository_path(),
-				getValue: (item: SyncRow) => (isBackup(item) ? (item.backupDirectory ?? m.common_na()) : item.composePath),
+				getValue: (item: SyncRow) =>
+					isBackup(item)
+						? (item.backupDirectory ?? m.common_na())
+						: isDiscover(item)
+							? item.discoverPath || '/'
+							: item.composePath,
 				icon: FolderIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['composePath'] ?? true
@@ -513,7 +535,7 @@
 				component: DriftField,
 				icon: AlertIcon,
 				iconVariant: 'gray' as const,
-				show: !isBackup(item) && (mobileFieldVisibility['drift'] ?? true)
+				show: !isBackup(item) && !isDiscover(item) && (mobileFieldVisibility['drift'] ?? true)
 			},
 			{
 				label: item.mode === 'bidirectional' ? m.git_sync_status() : m.backup_state(),
@@ -573,6 +595,9 @@
 				{#if pushesToGit(item)}
 					<RefreshCwIcon class="size-4" />
 					{m.git_sync_perform()}
+				{:else if isDiscover(item)}
+					<LayersIcon class="size-4" />
+					{m.git_sync_discover_now()}
 				{:else}
 					<PlayIcon class="size-4" />
 					{m.pull_from_git()}

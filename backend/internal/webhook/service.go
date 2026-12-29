@@ -51,6 +51,7 @@ import (
 type (
 	remoteWebhookTarget struct {
 		ProjectID    *string              `json:"projectId,omitempty"`
+		ParentSyncID *string              `json:"parentSyncId,omitempty"`
 		Repository   *types.GitRepository `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
 		RepositoryID string               `json:"repositoryId,omitempty"`
 		Branch       string               `json:"branch,omitempty"`

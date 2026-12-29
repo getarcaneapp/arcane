@@ -1926,6 +1926,27 @@ func TestMigration00152_DropUnusedIndexesUpDown(t *testing.T) {
 	assert.Equal(t, before, restored)
 }
 
+func TestMigration00155_GitOpsDiscoverUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB := migratedSQLiteDB(t, 155)
+	rawDB.SetMaxOpenConns(1)
+
+	const columns = `SELECT COUNT(*) FROM pragma_table_info('gitops_syncs') WHERE name IN ('parent_sync_id', 'discover_path', 'discover_include', 'discover_exclude', 'discover_prune')`
+	const index = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_gitops_syncs_parent_sync_id'`
+
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
+	assert.Equal(t, 5, count)
+	require.NoError(t, rawDB.QueryRowContext(ctx, index).Scan(&count))
+	assert.Equal(t, 1, count)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154))
+	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
+	assert.Zero(t, count)
+	require.NoError(t, rawDB.QueryRowContext(ctx, index).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00154_ProviderRefreshIntervalUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB := migratedSQLiteDB(t, 154)

@@ -28,8 +28,9 @@ type (
 		Search        string `query:"search" doc:"Search query"`
 		Sort          string `query:"sort" doc:"Column to sort by"`
 		Order         string `query:"order" default:"asc" doc:"Sort direction"`
-		Mode          string `query:"mode" doc:"Filter by direction (deploy, backup, or bidirectional)"`
+		Mode          string `query:"mode" doc:"Filter by direction (deploy, backup, bidirectional, or discover)"`
 		ProjectID     string `query:"projectId" doc:"Filter by linked project ID"`
+		ParentSyncID  string `query:"parentSyncId" doc:"Filter by parent discovery sync ID"`
 		RepositoryID  string `query:"repositoryId" doc:"Filter by repository ID"`
 		AutoSync      string `query:"autoSync" doc:"Filter by automatic sync (true or false)"`
 		Start         int    `query:"start" default:"0" doc:"Start index"`
@@ -146,7 +147,13 @@ func (h *GitOpsSyncHandler) requireBackupSyncPermission(ctx context.Context, env
 
 func (h *GitOpsSyncHandler) ListSyncs(ctx context.Context, input *ListGitOpsSyncsInput) (*ListGitOpsSyncsOutput, error) {
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
-	for key, value := range map[string]string{"mode": input.Mode, "projectId": input.ProjectID, "repositoryId": input.RepositoryID, "autoSync": input.AutoSync} {
+	for key, value := range map[string]string{
+		"mode":         input.Mode,
+		"projectId":    input.ProjectID,
+		"parentSyncId": input.ParentSyncID,
+		"repositoryId": input.RepositoryID,
+		"autoSync":     input.AutoSync,
+	} {
 		params.Filters[key] = cmp.Or(value, params.Filters[key])
 	}
 

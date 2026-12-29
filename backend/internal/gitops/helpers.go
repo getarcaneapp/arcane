@@ -133,10 +133,149 @@ func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[strin
 	return submitted["redeployPolicy"] && req.RedeployPolicy != "" && req.RedeployPolicy != types.GitOpsRedeployPolicyRunning
 }
 
+func hasDiscoverOptions(req types.GitOpsSync, submitted map[string]bool) bool {
+	return strings.TrimSpace(req.DiscoverPath) != "" ||
+		len(req.DiscoverInclude) > 0 ||
+		len(req.DiscoverExclude) > 0 ||
+		req.DiscoverPrune ||
+		submitted["discoverPath"] ||
+		submitted["discoverInclude"] ||
+		submitted["discoverExclude"] ||
+		submitted["discoverPrune"]
+}
+
+func cleanDiscoverPath(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "." {
+		return "", nil
+	}
+	if len(trimmed) > 512 {
+		return "", common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "discoverPath",
+			Err:   errors.New("discovery path must be 512 characters or fewer"),
+		})
+	}
+	slashed := filepath.ToSlash(trimmed)
+	if path.IsAbs(slashed) {
+		return "", common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "discoverPath",
+			Err:   errors.New("discovery path must be relative to the repository root"),
+		})
+	}
+	cleaned := path.Clean(slashed)
+	if cleaned == "." {
+		return "", nil
+	}
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return "", common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "discoverPath",
+			Err:   errors.New("discovery path must stay inside the repository"),
+		})
+	}
+	return cleaned, nil
+}
+
+func normalizeDiscoverPatterns(field string, patterns []string) ([]string, error) {
+	cleaned := make([]string, 0, len(patterns))
+	for _, raw := range patterns {
+		pattern := strings.TrimSpace(filepath.ToSlash(raw))
+		pattern = strings.TrimPrefix(pattern, "./")
+		pattern = strings.Trim(pattern, "/")
+		if pattern == "" {
+			continue
+		}
+		if len(pattern) > 256 {
+			return nil, common.Classify(common.ErrValidation, &types.FieldError{
+				Field: field,
+				Err:   errors.New("discovery pattern must be 256 characters or fewer"),
+			})
+		}
+		if path.IsAbs(raw) || pattern == ".." || strings.HasPrefix(pattern, "../") || strings.Contains(pattern, "/../") {
+			return nil, common.Classify(common.ErrValidation, &types.FieldError{
+				Field: field,
+				Err:   fmt.Errorf("discovery pattern %q must stay inside the repository", raw),
+			})
+		}
+		// Validate each segment with path.Match so bad bracket expressions fail fast on save.
+		for seg := range strings.SplitSeq(pattern, "/") {
+			if seg == "**" {
+				continue
+			}
+			if _, err := path.Match(seg, ""); err != nil {
+				return nil, common.Classify(common.ErrValidation, &types.FieldError{
+					Field: field,
+					Err:   fmt.Errorf("invalid discovery pattern %q: %w", raw, err),
+				})
+			}
+		}
+		if !slices.Contains(cleaned, pattern) {
+			cleaned = append(cleaned, pattern)
+		}
+	}
+	return cleaned, nil
+}
+
+func matchDiscoverSegments(patternSegs, valueSegs []string) bool {
+	for len(patternSegs) > 0 {
+		head := patternSegs[0]
+		if head == "**" {
+			rest := patternSegs[1:]
+			if len(rest) == 0 {
+				return true
+			}
+			for i := 0; i <= len(valueSegs); i++ {
+				if matchDiscoverSegments(rest, valueSegs[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(valueSegs) == 0 {
+			return false
+		}
+		matched, err := path.Match(head, valueSegs[0])
+		if err != nil || !matched {
+			return false
+		}
+		patternSegs = patternSegs[1:]
+		valueSegs = valueSegs[1:]
+	}
+	return len(valueSegs) == 0
+}
+
+// matchDiscoverPattern matches a relative directory or compose file path against a normalized glob pattern.
+// Patterns without glob metacharacters also match any descendant of that directory.
+func matchDiscoverPattern(pattern, relDir, relComposePath string) bool {
+	if pattern == "" {
+		return false
+	}
+	patSegs := strings.Split(pattern, "/")
+	for _, candidate := range []string{relDir, relComposePath} {
+		cand := strings.TrimPrefix(path.Clean(filepath.ToSlash(candidate)), "./")
+		if cand == "." || cand == "" {
+			continue
+		}
+		if matchDiscoverSegments(patSegs, strings.Split(cand, "/")) {
+			return true
+		}
+		if !strings.ContainsAny(pattern, "*?[") && strings.HasPrefix(cand, pattern+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdate) error {
 	switch {
+	case syncRecord.Mode != types.GitOpsSyncModeDiscover && hasDiscoverOptions(change.Request, change.Submitted):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("discovery options require mode \"discover\"")})
 	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
+	case syncRecord.Mode == types.GitOpsSyncModeDiscover && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a discovery sync")})
+	case syncRecord.Mode == types.GitOpsSyncModeDiscover &&
+		(change.Submitted["composePath"] || change.Submitted["composeOverridePath"] || change.Submitted["projectName"]):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("compose path, override path, and project name cannot be set on a discovery sync")})
 	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
 		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
 			change.Submitted["composePath"] ||

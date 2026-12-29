@@ -1,0 +1,357 @@
+package gitops
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	goGit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/backend"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
+
+	kit "kit.getarcane.app"
+
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
+	"getarcane.dev/arcane/v3/internal/scheduler/runs"
+	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
+	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/types/v3"
+)
+
+func initDiscoverTestRepo(t *testing.T, initialFiles map[string]string) (string, string, *goGit.Repository) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	repo, err := goGit.PlainInit(dir, false)
+	require.NoError(t, err)
+	require.NoError(t, repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName("main"))))
+	commitDiscoverRepoFiles(t, dir, repo, initialFiles, nil, "initial commit")
+	server := httptest.NewServer(backend.New(transport.MapLoader{"repo.git": repo.Storer}))
+	t.Cleanup(server.Close)
+	return server.URL + "/repo.git", dir, repo
+}
+
+func commitDiscoverRepoFiles(t *testing.T, dir string, repo *goGit.Repository, writes map[string]string, deletes []string, message string) string {
+	t.Helper()
+	wt, err := repo.Worktree()
+	require.NoError(t, err)
+
+	for rel, content := range writes {
+		target := filepath.Join(dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
+		require.NoError(t, os.WriteFile(target, []byte(content), 0o644))
+		_, err = wt.Add(rel)
+		require.NoError(t, err)
+	}
+	for _, rel := range deletes {
+		_, err = wt.Remove(rel)
+		require.NoError(t, err)
+	}
+	hash, err := wt.Commit(message, &goGit.CommitOptions{
+		Author: &object.Signature{
+			Name:  "Test User",
+			Email: "test@example.com",
+			When:  time.Now(),
+		},
+	})
+	require.NoError(t, err)
+	return hash.String()
+}
+
+func TestDiscoverPatternMatching(t *testing.T) {
+	tests := []struct {
+		name       string
+		pattern    string
+		relDir     string
+		relCompose string
+		want       bool
+	}{
+		{name: "exact dir match", pattern: "wgdashboard", relDir: "wgdashboard", relCompose: "wgdashboard/compose.yaml", want: true},
+		{name: "prefix dir match", pattern: "pi", relDir: "pi/adguard", relCompose: "pi/adguard/compose.yaml", want: true},
+		{name: "single wildcard", pattern: "portainer*", relDir: "portainer-agent", relCompose: "portainer-agent/compose.yaml", want: true},
+		{name: "doublestar suffix", pattern: "apps/**", relDir: "apps/media/jellyfin", relCompose: "apps/media/jellyfin/compose.yaml", want: true},
+		{name: "doublestar middle", pattern: "apps/**/jellyfin", relDir: "apps/media/jellyfin", relCompose: "apps/media/jellyfin/compose.yaml", want: true},
+		{name: "compose filename match", pattern: "*/docker-compose.yml", relDir: "legacy", relCompose: "legacy/docker-compose.yml", want: true},
+		{name: "non-matching dir", pattern: "wgdashboard", relDir: "jellyfin", relCompose: "jellyfin/compose.yaml", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, matchDiscoverPattern(tc.pattern, tc.relDir, tc.relCompose))
+		})
+	}
+}
+
+func TestGitOpsDiscover_Validation(t *testing.T) {
+	ctx := t.Context()
+	env := setupGitOpsBackupTestService(t)
+
+	_, err := env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:         "bad-deploy-discover",
+			Mode:         types.GitOpsSyncModeDeploy,
+			RepositoryID: "repo-backup",
+			Branch:       "main",
+			ComposePath:  "app/compose.yaml",
+			DiscoverPath: "apps",
+		},
+		Submitted: map[string]bool{"discoverPath": true},
+		Actor:     types.SystemUser,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "discovery options require mode")
+
+	_, err = env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:         "bad-discover-compose",
+			Mode:         types.GitOpsSyncModeDiscover,
+			RepositoryID: "repo-backup",
+			Branch:       "main",
+			ComposePath:  "app/compose.yaml",
+		},
+		Submitted: map[string]bool{"composePath": true},
+		Actor:     types.SystemUser,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "compose path and override path cannot be set")
+
+	_, err = env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:         "bad-discover-traversal",
+			Mode:         types.GitOpsSyncModeDiscover,
+			RepositoryID: "repo-backup",
+			Branch:       "main",
+			DiscoverPath: "../escape",
+		},
+		Submitted: map[string]bool{"discoverPath": true},
+		Actor:     types.SystemUser,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stay inside the repository")
+
+	_, err = env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:            "bad-discover-glob",
+			Mode:            types.GitOpsSyncModeDiscover,
+			RepositoryID:    "repo-backup",
+			Branch:          "main",
+			DiscoverExclude: []string{"[unclosed"},
+		},
+		Submitted: map[string]bool{"discoverExclude": true},
+		Actor:     types.SystemUser,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid discovery pattern")
+}
+
+func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
+	ctx := t.Context()
+	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		p := strings.TrimPrefix(r.URL.Path, "/v1.41")
+		switch {
+		case p == "/_ping":
+			w.Header().Set("Api-Version", "1.41")
+			_, _ = w.Write([]byte("OK"))
+		case p == "/version":
+			_, _ = w.Write([]byte(`{"Version":"27.0.0","ApiVersion":"1.41"}`))
+		case p == "/info":
+			_, _ = w.Write([]byte(`{"ID":"test-docker"}`))
+		case p == "/containers/json" || p == "/networks":
+			_, _ = w.Write([]byte(`[]`))
+		case p == "/volumes":
+			_, _ = w.Write([]byte(`{"Volumes":[]}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(dockerServer.Close)
+	t.Setenv("DOCKER_HOST", strings.Replace(dockerServer.URL, "http://", "tcp://", 1))
+	env := setupGitOpsBackupTestService(t)
+	runtime := francistest.New(t)
+	require.NoError(t, runtime.ConfigureIdentity("test-encryption-key-0123456789ab", "test-instance"))
+	admission := runs.NewAdmission(runtime.Service(), "test-discover")
+	require.NoError(t, admission.Register(runtime))
+	require.NoError(t, runtime.Start(ctx, ctx, nil))
+	<-runtime.Ready()
+	t.Cleanup(func() { _ = runtime.Stop(context.WithoutCancel(ctx)) })
+	env.service.jobs = entityjobs.New(entityjobs.Config{
+		Lifecycle:      ctx,
+		Scheduler:      &gitOpsSyncTestScheduler{},
+		Admission:      admission,
+		JobPrefix:      entityjobs.GitOpsSyncJobPrefix,
+		AdmissionScope: gitOpsSyncAdmissionScope,
+	})
+
+	repoURL, repoDir, repo := initDiscoverTestRepo(t, map[string]string{
+		"app-a/compose.yaml":        "services:\n  web:\n    image: nginx:1.27-alpine\n",
+		"app-a/config.txt":          "v1\n",
+		"app-a/nested/compose.yaml": "services:\n  nested:\n    image: alpine:latest\n",
+		"app-b/docker-compose.yml":  "services:\n  cache:\n    image: redis:7-alpine\n",
+		"ignored-app/compose.yaml":  "services:\n  skip:\n    image: alpine:latest\n",
+		".hidden/compose.yaml":      "services:\n  hidden:\n    image: alpine:latest\n",
+		"manual-app/compose.yaml":   "services:\n  manual:\n    image: alpine:latest\n",
+	})
+
+	require.NoError(t, env.db.Create(&gitrepoInternal.GitRepository{
+		ID:       "repo-monorepo",
+		Name:     "homelab",
+		URL:      repoURL,
+		AuthType: "none",
+		Enabled:  true,
+	}).Error)
+
+	// Existing standalone sync must not be duplicated or hijacked by discovery.
+	manualSync := &projectInternal.GitOpsSync{
+		ID:            "sync-manual",
+		Name:          "manual-app",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-monorepo",
+		Branch:        "main",
+		ComposePath:   "manual-app/compose.yaml",
+		ProjectName:   "manual-app",
+		Mode:          types.GitOpsSyncModeDeploy,
+		AutoSync:      false,
+		SyncInterval:  60,
+	}
+	require.NoError(t, env.db.Create(manualSync).Error)
+
+	parent, err := env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:            "homelab",
+			Mode:            types.GitOpsSyncModeDiscover,
+			RepositoryID:    "repo-monorepo",
+			Branch:          "main",
+			SyncDirectory:   true,
+			RedeployPolicy:  types.GitOpsRedeployPolicyNever,
+			AutoSync:        false,
+			SyncInterval:    1,
+			DiscoverExclude: []string{"ignored-*"},
+			DiscoverPrune:   false,
+		},
+		Submitted: map[string]bool{
+			"syncDirectory":   true,
+			"redeployPolicy":  true,
+			"autoSync":        true,
+			"syncInterval":    true,
+			"discoverExclude": true,
+			"discoverPrune":   true,
+		},
+		Actor: types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, types.GitOpsSyncModeDiscover, parent.Mode)
+	assert.Equal(t, "success", kit.FromPtr(parent.LastSyncStatus))
+
+	// Pagination counts and parentSyncId filtering.
+	items, _, counts, err := env.service.GetSyncsPaginated(ctx, "0", pagination.QueryParams{
+		Filters: map[string]string{"parentSyncId": parent.ID},
+		Params:  pagination.Params{Limit: 20},
+	})
+	require.NoError(t, err)
+	assert.Len(t, items, 2)
+
+	_, _, allCounts, err := env.service.GetSyncsPaginated(ctx, "0", pagination.QueryParams{
+		Params: pagination.Params{Limit: 20},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, allCounts.DiscoverSyncs)
+
+	var children []projectInternal.GitOpsSync
+	require.NoError(t, env.db.Where("parent_sync_id = ?", parent.ID).Order("compose_path asc").Find(&children).Error)
+	require.Len(t, children, 2)
+	assert.Equal(t, "app-a/compose.yaml", children[0].ComposePath)
+	assert.Equal(t, "app-a", children[0].ProjectName)
+	assert.False(t, children[0].AutoSync)
+	assert.NotEmpty(t, kit.FromPtr(children[0].ProjectID))
+	assert.Equal(t, "app-b/docker-compose.yml", children[1].ComposePath)
+	assert.Equal(t, "app-b", children[1].ProjectName)
+	assert.NotEmpty(t, kit.FromPtr(children[1].ProjectID))
+	assert.Equal(t, 2, counts.TotalSyncs)
+
+	// Commit a change only to app-a; app-b should be skipped as unchanged while its commit advances.
+	commit2 := commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"app-a/config.txt": "v2\n",
+	}, nil, "update app-a config")
+
+	res, err := env.service.PerformSync(ctx, SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        parent.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, res.Success)
+	assert.Contains(t, res.Message, "1 synced")
+	assert.Contains(t, res.Message, "1 unchanged")
+	assert.Contains(t, res.Message, "1 skipped")
+
+	configBytes, err := os.ReadFile(filepath.Join(env.projectsDir, "app-a", "config.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "v2\n", string(configBytes))
+
+	appBChild := env.reload(t, children[1].ID)
+	assert.Equal(t, commit2, kit.FromPtr(appBChild.LastSyncCommit))
+
+	// Add app-c and remove app-b with discoverPrune=false: app-b project stays, sync is deleted.
+	appBProjectID := kit.FromPtr(children[1].ProjectID)
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"app-c/compose.yaml": "services:\n  worker:\n    image: alpine:latest\n",
+	}, []string{"app-b/docker-compose.yml"}, "add app-c and remove app-b")
+
+	res, err = env.service.PerformSync(ctx, SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        parent.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, res.Success)
+	assert.Contains(t, res.Message, "1 created")
+	assert.Contains(t, res.Message, "1 removed")
+
+	var appBProject projectInternal.Project
+	require.NoError(t, env.db.Where("id = ?", appBProjectID).First(&appBProject).Error)
+	assert.Nil(t, appBProject.GitOpsManagedBy)
+
+	// Enable discoverPrune=true and remove app-c: both child sync and project are removed.
+	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{
+		Request:   types.GitOpsSync{DiscoverPrune: true},
+		Submitted: map[string]bool{"discoverPrune": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	var appCChild projectInternal.GitOpsSync
+	require.NoError(t, env.db.Where("parent_sync_id = ? AND compose_path = ?", parent.ID, "app-c/compose.yaml").First(&appCChild).Error)
+	appCProjectID := kit.FromPtr(appCChild.ProjectID)
+	require.NotEmpty(t, appCProjectID)
+
+	commitDiscoverRepoFiles(t, repoDir, repo, nil, []string{"app-c/compose.yaml"}, "remove app-c")
+	res, err = env.service.PerformSync(ctx, SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        parent.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, res.Success)
+	assert.Contains(t, res.Message, "1 removed")
+
+	var appCCount int64
+	require.NoError(t, env.db.Model(&projectInternal.Project{}).Where("id = ?", appCProjectID).Count(&appCCount).Error)
+	assert.Zero(t, appCCount)
+
+	// Deleting parent detaches remaining child syncs instead of deleting them.
+	require.NoError(t, env.service.DeleteSync(ctx, "0", parent.ID, SyncDelete{Actor: types.SystemUser}))
+	detachedAppA := env.reload(t, children[0].ID)
+	assert.Nil(t, detachedAppA.ParentSyncID)
+}

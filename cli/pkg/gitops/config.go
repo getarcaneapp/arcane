@@ -36,6 +36,7 @@ type (
 		targetType       string
 		projectName      string
 		commitMessage    string
+		discoverPath     string
 		redeployPolicy   string
 		maxTotalSize     string
 		maxBinarySize    string
@@ -45,6 +46,8 @@ type (
 		preDeployNetwork string
 		preDeployMounts  []string
 		backupPaths      []string
+		discoverInclude  []string
+		discoverExclude  []string
 		preDeployTimeout time.Duration
 		interval         int
 		maxFiles         int
@@ -52,6 +55,7 @@ type (
 		autoSync         bool
 		syncDirectory    bool
 		pullImages       bool
+		discoverPrune    bool
 	}
 
 	flagField struct {
@@ -107,6 +111,10 @@ func (o *syncFlags) register(cmd *cobra.Command) {
 	flags.StringArrayVar(&o.backupPaths, "backup-path", nil, "Extra project path to push besides the Compose files; replaces the current list (repeatable; backup and bidirectional modes)")
 	flags.StringVar(&o.commitMessage, "commit-message", "", "Commit subject Arcane pushes, with {project} and {user} placeholders; empty uses the default (backup and bidirectional modes)")
 	flags.BoolVar(&o.backupOnSave, "backup-on-save", true, "Push to Git whenever project files are saved in Arcane (backup and bidirectional modes)")
+	flags.StringVar(&o.discoverPath, "discover-path", "", "Repository directory to scan for Compose files; empty scans the repository root (discover mode)")
+	flags.StringArrayVar(&o.discoverInclude, "discover-include", nil, "Relative path or glob pattern to include during discovery; replaces the current list (repeatable; discover mode)")
+	flags.StringArrayVar(&o.discoverExclude, "discover-exclude", nil, "Relative path or glob pattern to exclude during discovery; replaces the current list (repeatable; discover mode)")
+	flags.BoolVar(&o.discoverPrune, "discover-prune", false, "Destroy managed projects or swarm stacks when their Compose file is removed from the repository (discover mode)")
 }
 
 func changedFields(cmd *cobra.Command, fields []flagField) map[string]any {
@@ -175,6 +183,10 @@ func (o *syncFlags) fields(cmd *cobra.Command, c *client.Client) (map[string]any
 		{flag: "commit-message", key: "commitMessage", value: o.commitMessage},
 		{flag: "backup-path", key: "backupPaths", value: o.backupPaths},
 		{flag: "backup-on-save", key: "backupOnSave", value: o.backupOnSave},
+		{flag: "discover-path", key: "discoverPath", value: o.discoverPath},
+		{flag: "discover-include", key: "discoverInclude", value: o.discoverInclude},
+		{flag: "discover-exclude", key: "discoverExclude", value: o.discoverExclude},
+		{flag: "discover-prune", key: "discoverPrune", value: o.discoverPrune},
 	}))
 	return fields, nil
 }
@@ -199,7 +211,8 @@ func newCreateCmd() *cobra.Command {
 		Short: "Create a new GitOps sync",
 		Example: "  arcane-cli gitops create --name shop --repo-id shop --branch main --compose-path compose.yaml --auto-sync --interval 5\n" +
 			"  arcane-cli gitops create --name shop --repo-id shop --branch main --compose-path deploy/compose.yaml --sync-directory --predeploy-script migrate.sh\n" +
-			"  arcane-cli gitops create --name shop-backup --mode backup --repo-id backups --branch main --project shop --backup-directory shop",
+			"  arcane-cli gitops create --name shop-backup --mode backup --repo-id backups --branch main --project shop --backup-directory shop\n" +
+			"  arcane-cli gitops create --name homelab --mode discover --repo-id homelab --branch main --discover-exclude wgdashboard --sync-directory --auto-sync --interval 1",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -241,7 +254,7 @@ func newCreateCmd() *cobra.Command {
 	}
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	opts.register(cmd)
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.mode, "mode", "", types.GitOpsSyncModeDeploy, "Sync direction: pull from Git, push to Git, or both", syncModes...)
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.mode, "mode", "", types.GitOpsSyncModeDeploy, "Sync mode: deploy, backup, bidirectional, or discover", syncModes...)
 	cmd.Flags().StringVar(&opts.project, "project", "", "Existing project ID or name to link (required for backup mode; bidirectional mode creates a new project when omitted)")
 	cmd.Flags().StringVar(&opts.backupDirectory, "backup-directory", "", "Repository directory that project files are pushed to (backup and bidirectional modes)")
 	_ = cmd.MarkFlagRequired("name")

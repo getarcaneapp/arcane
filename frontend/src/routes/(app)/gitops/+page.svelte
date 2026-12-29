@@ -113,7 +113,8 @@
 		successfulSyncs: 0,
 		deploySyncs: 0,
 		backupSyncs: 0,
-		bidirectionalSyncs: 0
+		bidirectionalSyncs: 0,
+		discoverSyncs: 0
 	};
 	const syncCounts = $derived(resourcesReady ? (syncs.counts ?? syncCountsFallback) : syncCountsFallback);
 
@@ -122,7 +123,9 @@
 	let dialogProjectId = $state<string | undefined>(undefined);
 
 	function parseSyncMode(value: string | null): NonNullable<GitOpsSync['mode']> | undefined {
-		return value === 'deploy' || value === 'backup' || value === 'bidirectional' ? value : undefined;
+		return value === 'deploy' || value === 'backup' || value === 'bidirectional' || value === 'discover'
+			? value
+			: undefined;
 	}
 
 	afterNavigate(() => {

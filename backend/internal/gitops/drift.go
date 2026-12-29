@@ -30,7 +30,7 @@ func (s *GitOpsSyncService) checkDrift(ctx context.Context, record *projectInter
 			runtime = stackRuntimeChanges(record.DeployedServices, services)
 			runtimeKnown = true
 		}
-	} else if record.Project != nil && record.Mode != types.GitOpsSyncModeBackup {
+	} else if record.Project != nil && record.Mode != types.GitOpsSyncModeBackup && record.Mode != types.GitOpsSyncModeDiscover {
 		hashes := record.ManagedHashes
 		if record.Mode == types.GitOpsSyncModeBidirectional {
 			hashes = record.BackupSnapshot()
