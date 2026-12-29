@@ -200,6 +200,7 @@ var (
 	projectDetails    = types.ProjectDetailsOptions{
 		IncludeServiceConfigs: true,
 		IncludeIncludeFiles:   true,
+		SkipRuntime:           true,
 	}
 )
 

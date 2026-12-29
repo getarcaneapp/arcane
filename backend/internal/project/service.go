@@ -2863,7 +2863,11 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 	}
 
 	// Runtime status/counts refresh even without the full runtime service array; DB values are only a fallback.
-	services, serr := s.projectRuntimeServices(ctx, proj, env)
+	var services []types.ProjectRuntimeService
+	var serr error
+	if !opts.SkipRuntime {
+		services, serr = s.projectRuntimeServices(ctx, proj, env)
+	}
 	_, runningCount := listing.ServiceCounts(services)
 	runtimeServices := kit.Ternary(serr == nil && services != nil && (opts.IncludeRuntimeServices || opts.IncludeUpdateInfo), services, nil)
 	meta := s.ProjectMetadata(ctx, *proj, env)
