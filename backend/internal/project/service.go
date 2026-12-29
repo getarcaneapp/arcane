@@ -431,7 +431,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 			func(ctx context.Context) ([]mobyContainer.Summary, error) { return s.details.ComposeContainers(ctx) },
 			p.ImageService,
 			func(imageRefs []string, services []types.ProjectRuntimeService, scoped map[string]*types.ImageUpdateInfo) *types.ProjectUpdateInfo {
-				return buildUpdateInfoSummary(imageRefs, projectdetails.MergeProjectContainerUpdateInfo(nil, services, scoped), nil)
+				return imageupdateInternal.SummarizeUpdateInfo(imageRefs, projectdetails.MergeProjectContainerUpdateInfo(nil, services, scoped), nil)
 			},
 		),
 		statuses: projectstatus.New(p.DockerService, func(ctx context.Context) error {
@@ -2897,7 +2897,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 					projectdetails.ConfiguredRuntimeServiceUpdateInfo(composeServices, configured, scoped),
 				)
 			}
-			return buildUpdateInfoSummary(imageRefs, projectdetails.MergeProjectContainerUpdateInfo(updateInfoByRef, configured, scoped), nil)
+			return imageupdateInternal.SummarizeUpdateInfo(imageRefs, projectdetails.MergeProjectContainerUpdateInfo(updateInfoByRef, configured, scoped), nil)
 		}(),
 		ArchivedAt:            proj.ArchivedAt,
 		Status:                kit.Ternary(serr == nil && services != nil, listing.ProjectStatus(services), string(proj.Status)),
@@ -3046,7 +3046,7 @@ func (s *ProjectService) enrichProjectsWithUpdateInfo(
 				if len(refs) == 0 {
 					refs = projects.ImageRefsFrom(configuredByIndex[i], func(svc types.ProjectRuntimeService) string { return svc.Image })
 				}
-				return buildUpdateInfoSummary(refs, projectdetails.MergeProjectContainerUpdateInfo(updateInfoByRef, configuredByIndex[i], scoped), nil)
+				return imageupdateInternal.SummarizeUpdateInfo(refs, projectdetails.MergeProjectContainerUpdateInfo(updateInfoByRef, configuredByIndex[i], scoped), nil)
 			}(),
 			ArchivedAt:            d.ArchivedAt,
 			Status:                d.Status,
@@ -3164,74 +3164,7 @@ func BuildConfiguredUpdateInfo(
 			delete(merged, imageRef)
 		}
 	}
-	return buildUpdateInfoSummary(projects.ImageRefsFrom(services, func(svc composeTypes.ServiceConfig) string { return svc.Image }), merged, serviceUpdates)
-}
-
-func buildUpdateInfoSummary(
-	imageRefs []string,
-	updateInfoByRef map[string]*types.ImageUpdateInfo,
-	serviceUpdates map[string]types.ProjectServiceUpdateInfo,
-) *types.ProjectUpdateInfo {
-	checkedByRef := make(map[string]types.ImageUpdateInfo)
-	var updatedRefs, notPulledRefs []string
-	var errorMessages []string
-	var latestCheckTime *time.Time
-	for _, imageRef := range imageRefs {
-		info := updateInfoByRef[imageRef]
-		if info == nil {
-			continue
-		}
-		checkedByRef[imageRef] = *info
-		if info.HasUpdate {
-			updatedRefs = append(updatedRefs, imageRef)
-		}
-		if info.UpdateType == imageupdateInternal.UpdateTypeNotPulled {
-			notPulledRefs = append(notPulledRefs, imageRef)
-		}
-		if strings.TrimSpace(info.Error) != "" {
-			errorMessages = append(errorMessages, strings.TrimSpace(info.Error))
-		}
-		if !info.CheckTime.IsZero() && (latestCheckTime == nil || info.CheckTime.After(*latestCheckTime)) {
-			latestCheckTime = new(info.CheckTime)
-		}
-	}
-
-	return &types.ProjectUpdateInfo{
-		ServiceUpdates: serviceUpdates,
-		Status: func() string {
-			switch {
-			case len(imageRefs) == 0:
-				return "unknown"
-			case len(updatedRefs) > 0:
-				return "has_update"
-			case len(errorMessages) > 0:
-				return "error"
-			case len(notPulledRefs) > 0:
-				return "not_pulled"
-			case len(checkedByRef) == len(imageRefs):
-				return "up_to_date"
-			default:
-				return "unknown"
-			}
-		}(),
-		HasUpdate:         len(updatedRefs) > 0,
-		ImageCount:        len(imageRefs),
-		CheckedImageCount: len(checkedByRef),
-		ImagesWithUpdates: len(updatedRefs),
-		ImagesNotPulled:   len(notPulledRefs),
-		ErrorCount:        len(errorMessages),
-		ErrorMessage: func() *string {
-			if len(errorMessages) == 0 {
-				return nil
-			}
-			return new(errorMessages[0])
-		}(),
-		ImageRefs:          append([]string(nil), imageRefs...),
-		UpdatedImageRefs:   updatedRefs,
-		NotPulledImageRefs: notPulledRefs,
-		UpdateInfoByRef:    kit.Ternary(len(checkedByRef) > 0, checkedByRef, nil),
-		LastCheckedAt:      latestCheckTime,
-	}
+	return imageupdateInternal.SummarizeUpdateInfo(projects.ImageRefsFrom(services, func(svc composeTypes.ServiceConfig) string { return svc.Image }), merged, serviceUpdates)
 }
 
 func (s *ProjectService) CountServicesFromCompose(ctx context.Context, p Project) (int, error) {

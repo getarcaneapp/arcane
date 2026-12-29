@@ -21,7 +21,8 @@
 		getSeverityLabel,
 		getSeveritySegments,
 		type MergedRiskOverview,
-		type ShareBarSegment
+		type ShareBarSegment,
+		usedByLabel
 	} from '#lib/utils/vulnerability.js';
 
 	interface Props {
@@ -191,6 +192,9 @@
 							{/if}
 						</span>
 						<span class="font-mono text-xs">{driver.pkgName} → {driver.fixedVersion}</span>
+						{#if driver.usedBy?.length}
+							<span class="text-xs">{usedByLabel(driver.usedBy)}</span>
+						{/if}
 					</button>
 				{/if}
 			</div>
@@ -325,6 +329,11 @@
 													: m.security_images_affected({ count: finding.imagesAffected })}
 											</span>
 										</span>
+										{#if finding.usedBy?.length}
+											<span class="block truncate text-xs text-muted-foreground" title={finding.usedBy.join(', ')}>
+												{usedByLabel(finding.usedBy)}
+											</span>
+										{/if}
 									</span>
 									<span class="text-right">
 										{#if findingRank === 'risk'}
@@ -372,6 +381,11 @@
 											· {m.vuln_known_exploited_count({ count: image.knownExploited })}
 										{/if}
 									</span>
+									{#if image.usedBy?.length}
+										<span class="block truncate text-xs text-muted-foreground" title={image.usedBy.join(', ')}>
+											{usedByLabel(image.usedBy)}
+										</span>
+									{/if}
 								</span>
 								<span class="flex items-center gap-3">
 									<span class="h-1.5 w-20 overflow-hidden rounded-full bg-muted" title={band.label}>
