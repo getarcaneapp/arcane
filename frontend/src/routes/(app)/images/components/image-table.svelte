@@ -13,7 +13,7 @@
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import DigestCell from '#lib/components/arcane-table/cells/digest-cell.svelte';
 	import InUseStatus from '#lib/components/arcane-table/cells/in-use-status.svelte';
-	import UnixCreatedCell from '#lib/components/arcane-table/cells/unix-created-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -54,7 +54,7 @@
 		hasShownPermission,
 		rowKey
 	} from '#lib/utils/environments.js';
-	import { bytes, formatDate, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { bytes, formatDate } from '#lib/utils/formatting.js';
 	import { hardenedImageDisplay, hardenedSupportSummary } from '#lib/utils/hardened-images.js';
 	import { blockedUpdateTitle, isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { inUseBadge } from '#lib/utils/mobile-card-badges.js';
@@ -336,7 +336,13 @@
 			hidden: true,
 			cell: HardenedCell
 		},
-		{ accessorKey: 'created', title: m.common_created(), hidden: true, sortable: true, cellComponent: UnixCreatedCell },
+		{
+			accessorKey: 'created',
+			title: m.common_created(),
+			hidden: true,
+			sortable: true,
+			cellComponent: RelativeTimeCell
+		},
 		{
 			accessorKey: 'usedBy',
 			title: m.images_used_by(),
@@ -637,8 +643,7 @@
 			(mobileFieldVisibility['created'] ?? true)
 				? {
 						label: m.common_created(),
-						getValue: (item) =>
-							formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(Number(item.created || 0) * 1000)),
+						getValue: (item) => item.created,
 						icon: ClockIcon
 					}
 				: undefined

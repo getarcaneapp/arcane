@@ -8,8 +8,8 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
 	import EnabledStatusCell from '#lib/components/arcane-table/cells/enabled-status-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -174,7 +174,7 @@
 			accessorKey: 'createdAt',
 			title: m.common_created(),
 			sortable: true,
-			cellComponent: CreatedAtCell
+			cellComponent: RelativeTimeCell
 		}
 	] satisfies ColumnSpec<ContainerRegistry>[];
 

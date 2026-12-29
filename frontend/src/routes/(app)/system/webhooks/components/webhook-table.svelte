@@ -7,6 +7,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
@@ -21,7 +22,6 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	type WebhookRow = EnvironmentRow<Webhook>;
@@ -42,11 +42,6 @@
 
 	const isLoading = $state({ removing: false, toggling: false });
 	let mobileFieldVisibility = $state.raw<MobileFieldVisibility>({});
-
-	function formatDate(dateString?: string): string {
-		if (!dateString) return '-';
-		return formatDateTime(dateString) || dateString;
-	}
 
 	function targetTypeLabel(type: string): string {
 		switch (type) {
@@ -164,8 +159,13 @@
 		{ accessorKey: 'targetType', title: m.target_type(), sortable: true, cell: TargetTypeCell },
 		{ accessorKey: 'actionType', title: m.webhook_col_action_type(), sortable: true, cell: ActionTypeCell },
 		{ accessorKey: 'targetName', title: m.target(), sortable: true, cell: TargetNameCell },
-		{ accessorKey: 'lastTriggeredAt', title: m.webhook_col_last_triggered(), sortable: true, cell: LastTriggeredCell },
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell }
+		{
+			accessorKey: 'lastTriggeredAt',
+			title: m.webhook_col_last_triggered(),
+			sortable: true,
+			cellComponent: RelativeTimeCell
+		},
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<WebhookRow>[]);
 
 	const mobileFields = [
@@ -226,14 +226,6 @@
 	</span>
 {/snippet}
 
-{#snippet LastTriggeredCell({ item }: { item: WebhookRow })}
-	<span class="text-muted-foreground">{formatDate(item.lastTriggeredAt)}</span>
-{/snippet}
-
-{#snippet CreatedCell({ item }: { item: WebhookRow })}
-	<span class="text-muted-foreground">{formatDate(item.createdAt)}</span>
-{/snippet}
-
 {#snippet WebhookMobileCardSnippet({
 	item,
 	mobileFieldVisibility
@@ -283,14 +275,16 @@
 			},
 			{
 				label: m.webhook_col_last_triggered(),
-				getValue: (item: Webhook) => formatDate(item.lastTriggeredAt),
+				getValue: (item: Webhook) => item.lastTriggeredAt ?? '',
+				type: 'date' as const,
 				icon: GlobeIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastTriggeredAt'] ?? true
 			},
 			{
 				label: m.common_created(),
-				getValue: (item: Webhook) => formatDate(item.createdAt),
+				getValue: (item: Webhook) => item.createdAt,
+				type: 'date' as const,
 				icon: GlobeIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['createdAt'] ?? false

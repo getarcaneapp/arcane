@@ -1,7 +1,6 @@
 import type { ImageUpdateInfo, ImageUpdateResponse } from '@getarcaneapp/types';
 
 import { m } from '#lib/paraglide/messages.js';
-import { formatDateTimeShort } from '#lib/utils/formatting.js';
 
 const SOURCE_BUILD_LABEL = 'com.getarcaneapp.arcane.build.id';
 
@@ -33,9 +32,4 @@ export function blockedUpdateTitle(updateInfo: ImageUpdateInfo | undefined | nul
 	return reason
 		? `${m.update_blocked_by_vulnerability_limits()}: ${reason}`
 		: m.update_blocked_by_vulnerability_limits();
-}
-
-export function formatImageUpdateCheckedAt(value: string) {
-	if (!value) return '—';
-	return formatDateTimeShort(value) || '—';
 }

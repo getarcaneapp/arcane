@@ -6,6 +6,7 @@
 	import { useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -18,7 +19,6 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { podmanStateVariant } from '#lib/utils/podman.js';
 
 	import { confirmRemovePod, podActionLabels, podActionPermissions, runPodAction } from '../pod-actions';
@@ -53,7 +53,7 @@
 		{ accessorKey: 'status', title: m.common_status(), sortable: true, cell: StatusCell },
 		{ accessorKey: 'containers', title: m.containers(), cell: ContainersCell },
 		{ accessorKey: 'networks', title: m.resource_networks_cap(), cell: NetworksCell },
-		{ accessorKey: 'created', title: m.common_created(), sortable: true, cell: CreatedCell }
+		{ accessorKey: 'created', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<PodRow>[]);
 
 	const mobileFields = [
@@ -87,10 +87,6 @@
 	{item.networks?.join(', ') || '—'}
 {/snippet}
 
-{#snippet CreatedCell({ item }: { item: PodRow })}
-	{formatDateTimeShort(item.created)}
-{/snippet}
-
 {#snippet PodMobileCard({
 	item,
 	mobileFieldVisibility
@@ -121,7 +117,7 @@
 			(mobileFieldVisibility['created'] ?? true)
 				? {
 						label: m.common_created(),
-						getValue: (item: PodRow) => formatDateTimeShort(item.created),
+						getValue: (item: PodRow) => item.created,
 						icon: CalendarIcon
 					}
 				: undefined

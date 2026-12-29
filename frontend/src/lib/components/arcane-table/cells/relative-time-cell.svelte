@@ -1,12 +1,15 @@
 <script lang="ts">
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 
-	import { m } from '#lib/paraglide/messages.js';
 	import { formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
 
 	let { value }: { value: unknown } = $props();
 
-	const instant = $derived(value ? parseInstant(String(value)) : null);
+	const instant = $derived.by(() => {
+		if (!value) return null;
+		if (typeof value !== 'number') return parseInstant(String(value));
+		return value > 0 ? Temporal.Instant.fromEpochMilliseconds(Math.trunc(value * 1000)) : null;
+	});
 </script>
 
 {#if instant}
@@ -21,5 +24,5 @@
 		<ArcaneTooltip.Content>{formatDateTime(instant, { includeSeconds: true })}</ArcaneTooltip.Content>
 	</ArcaneTooltip.Root>
 {:else}
-	<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+	<span class="text-sm text-muted-foreground">—</span>
 {/if}

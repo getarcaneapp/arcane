@@ -6,6 +6,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -18,7 +19,7 @@
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatOptionalDateTime, isPastDate } from '#lib/utils/formatting.js';
+	import { isPastDate } from '#lib/utils/formatting.js';
 
 	let {
 		federatedCredentials,
@@ -169,7 +170,11 @@
 {/snippet}
 
 {#snippet LastUsedCell({ item }: { item: FederatedCredential })}
-	{formatOptionalDateTime(item.lastUsedAt)}
+	{#if item.lastUsedAt}
+		<RelativeTimeCell value={item.lastUsedAt} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet FederatedCredentialMobileCardSnippet({
@@ -207,7 +212,8 @@
 			},
 			{
 				label: m.last_used(),
-				getValue: (item: FederatedCredential) => formatOptionalDateTime(item.lastUsedAt),
+				getValue: (item: FederatedCredential) => item.lastUsedAt ?? m.common_never(),
+				type: item.lastUsedAt ? ('date' as const) : ('text' as const),
 				icon: LockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastUsedAt'] ?? true

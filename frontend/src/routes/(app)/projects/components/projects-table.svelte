@@ -13,6 +13,7 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -61,7 +62,7 @@
 		getProjectUpdateVariant
 	} from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, rowKey } from '#lib/utils/environments.js';
-	import { capitalizeFirstLetter, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 
@@ -250,7 +251,7 @@
 					sortable: false,
 					cell: PortsCell
 				},
-				{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
+				{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 				{ accessorKey: 'serviceCount', title: m.services(), sortable: true },
 				{ id: 'label', accessorFn: () => '', title: m.common_labels(), hidden: true }
 			] satisfies ColumnSpec<ProjectRow>[]
@@ -462,10 +463,6 @@
 	<PortBadge ports={getPublishedPorts(item)} environmentId={item.environmentId} />
 {/snippet}
 
-{#snippet CreatedCell({ value }: { value: unknown })}
-	{#if value}{formatDateTimeShort(String(value))}{/if}
-{/snippet}
-
 {#snippet ProjectMobileCardSnippet({
 	item,
 	mobileFieldVisibility
@@ -557,7 +554,7 @@
 			(mobileFieldVisibility['createdAt'] ?? true) && item.createdAt
 				? {
 						label: m.common_created(),
-						getValue: (item: ProjectRow) => formatDateTimeShort(item.createdAt),
+						getValue: (item: ProjectRow) => item.createdAt,
 						icon: CalendarIcon
 					}
 				: undefined

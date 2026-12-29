@@ -8,6 +8,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
@@ -42,7 +43,6 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl } from '#lib/utils/navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -442,7 +442,11 @@
 
 {#snippet LastSyncCell({ item }: { item: SyncRow })}
 	{const timestamp = $derived(isBackup(item) ? item.lastBackupAt : item.lastSyncAt)}
-	<span class="text-sm">{timestamp ? formatDateTimeShort(timestamp) : m.common_never()}</span>
+	{#if timestamp}
+		<RelativeTimeCell value={timestamp} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet ModeFilter()}

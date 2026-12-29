@@ -27,7 +27,7 @@
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import {
 		UniversalMobileCard,
 		type BulkAction,
@@ -72,7 +72,6 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { remoteDestinationOptions as buildRemoteDestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -416,7 +415,7 @@
 	const columns = [
 		{ accessorKey: 'id', title: m.common_id(), sortable: true, cell: IdCell },
 		...backupRunColumns({ status: StatusCell, trigger: TriggerCell, destination: DestinationCell, size: SizeCell }),
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 		{
 			accessorKey: 'remoteSnapshotId',
 			title: m.volume_backup_remote_snapshot(),
@@ -465,10 +464,6 @@
 
 {#snippet SizeCell({ item }: { item: VolumeBackupEntry })}
 	<BackupSizeCell size={item.size} />
-{/snippet}
-
-{#snippet CreatedCell({ item }: { item: VolumeBackupEntry })}
-	<CreatedAtCell value={item.createdAt} />
 {/snippet}
 
 {#snippet RemoteSnapshotCell({ item }: { item: VolumeBackupEntry })}
@@ -612,7 +607,7 @@
 		]}
 		footer={{
 			label: m.common_created(),
-			getValue: (item) => formatDateTimeShort(item.createdAt),
+			getValue: (item) => item.createdAt,
 			icon: ClockIcon
 		}}
 		rowActions={RowActions}

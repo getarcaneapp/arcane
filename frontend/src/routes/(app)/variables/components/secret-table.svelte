@@ -21,7 +21,6 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission } from '#lib/utils/auth.js';
-	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
 	import ProviderIcon from './provider-icon.svelte';
@@ -263,8 +262,8 @@
 			},
 			{
 				label: m.common_updated(),
-				getValue: (row: SecretRow) =>
-					row.updatedAt ? formatDateTime(row.updatedAt) || row.updatedAt : m.common_never(),
+				getValue: (row: SecretRow) => row.updatedAt ?? '',
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['updatedAt'] ?? true
