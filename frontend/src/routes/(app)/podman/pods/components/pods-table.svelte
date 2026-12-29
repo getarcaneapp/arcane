@@ -84,7 +84,7 @@
 {/snippet}
 
 {#snippet NetworksCell({ item }: { item: PodRow })}
-	{item.networks?.join(', ') || '-'}
+	{item.networks?.join(', ') || '—'}
 {/snippet}
 
 {#snippet CreatedCell({ item }: { item: PodRow })}

@@ -93,7 +93,7 @@
 	}
 
 	function targetNameLabel(webhook: Webhook): string {
-		let target = webhook.targetName?.trim() || webhook.targetId || '-';
+		let target = webhook.targetName?.trim() || webhook.targetId || '—';
 		if (webhook.targetMode === 'all') target = m.all_on_this_agent();
 		else if (webhook.targetMode === 'repository')
 			target = `${m.resource_repository_cap()}: ${webhook.targetName || webhook.repositoryId}`;

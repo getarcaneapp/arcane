@@ -13,7 +13,7 @@ export function formatImageUpdateValue(
 	updateInfo: ImageUpdateInfo | ImageUpdateResponse | undefined,
 	mode: 'current' | 'latest'
 ) {
-	if (!updateInfo) return '-';
+	if (!updateInfo) return '—';
 
 	const version = (mode === 'current' ? updateInfo.currentVersion : updateInfo.latestVersion)?.trim() ?? '';
 	const digest = (mode === 'current' ? updateInfo.currentDigest : updateInfo.latestDigest)?.trim() ?? '';
@@ -22,9 +22,9 @@ export function formatImageUpdateValue(
 	// tag can be unchanged, so showing it would hide the actual change.
 	const latestVersion = updateInfo.latestVersion?.trim() ?? '';
 	if (updateInfo.updateType === 'tag' || (latestVersion && latestVersion !== updateInfo.currentVersion?.trim())) {
-		return version || digest || '-';
+		return version || digest || '—';
 	}
-	return digest || version || '-';
+	return digest || version || '—';
 }
 
 export function blockedUpdateTitle(updateInfo: ImageUpdateInfo | undefined | null): string | null {
@@ -36,6 +36,6 @@ export function blockedUpdateTitle(updateInfo: ImageUpdateInfo | undefined | nul
 }
 
 export function formatImageUpdateCheckedAt(value: string) {
-	if (!value) return '-';
-	return formatDateTimeShort(value) || '-';
+	if (!value) return '—';
+	return formatDateTimeShort(value) || '—';
 }

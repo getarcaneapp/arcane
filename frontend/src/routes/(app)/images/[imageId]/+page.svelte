@@ -201,13 +201,13 @@
 	}
 
 	const createdDate = $derived.by(() => {
-		if (!image?.created) return m.common_na();
-		return formatDateTimeShort(image.created) || m.common_na();
+		if (!image?.created) return '—';
+		return formatDateTimeShort(image.created) || '—';
 	});
 
 	const imageSize = $derived.by(() => bytes.format(Number(image?.size ?? 0)) || '0 B');
-	const architecture = $derived.by(() => image?.architecture || m.common_na());
-	const osName = $derived.by(() => image?.os || m.common_na());
+	const architecture = $derived.by(() => image?.architecture || '—');
+	const osName = $derived.by(() => image?.os || '—');
 	const repoTags = $derived.by(() => image?.repoTags ?? []);
 	const pinnedRefs = $derived.by(() => image?.pinnedReferences ?? []);
 	const envVars = $derived.by(() => image?.config?.env ?? []);
@@ -217,7 +217,7 @@
 	const detailTitle = $derived.by((): string => {
 		if (hasTags && repoTags[0]) return repoTags[0];
 		if (hasPinnedRefs && pinnedRefs[0]) return pinnedRefs[0];
-		return image?.id?.split(':')[1] || m.common_na();
+		return image?.id?.split(':')[1] || '—';
 	});
 	const pinnedRepository = $derived.by(() => (pinnedRefs[0] ? parseImageRef(pinnedRefs[0]).repo : ''));
 
@@ -507,7 +507,7 @@
 						{/if}
 
 						<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-							{@render kvTile(m.common_id(), image?.id || m.common_na(), true)}
+							{@render kvTile(m.common_id(), image?.id || '—', true)}
 							{#if image?.author}
 								{@render kvTile(m.common_author(), image.author)}
 							{/if}

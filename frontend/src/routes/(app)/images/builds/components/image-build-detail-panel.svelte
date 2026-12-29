@@ -39,10 +39,10 @@
 		return `${formatBuildTimestamp(build.createdAt)} · ${formatBuildDuration(build.durationMs)}`;
 	});
 	const details = $derived([
-		{ label: m.build_context(), value: build.contextDir || '-', mono: true },
-		{ label: m.build_provider(), value: build.provider || '-', mono: false },
+		{ label: m.build_context(), value: build.contextDir || '—', mono: true },
+		{ label: m.build_provider(), value: build.provider || '—', mono: false },
 		{ label: m.common_created(), value: created, mono: false },
-		{ label: m.platforms_label(), value: build.platforms?.join(', ') || '-', mono: true }
+		{ label: m.platforms_label(), value: build.platforms?.join(', ') || '—', mono: true }
 	]);
 </script>
 

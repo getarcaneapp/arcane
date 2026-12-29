@@ -138,7 +138,7 @@
 	{#if value}
 		<span class="text-sm">{String(value)}</span>
 	{:else}
-		<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -148,7 +148,7 @@
 
 {#snippet OverflowCell({ items }: { items: string[] })}
 	{#if !items || items.length === 0}
-		<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+		<span class="text-sm text-muted-foreground">—</span>
 	{:else}
 		<div class="flex flex-col gap-0.5">
 			{#each items.slice(0, MAX_OVERFLOW_ITEMS) as item (item)}
@@ -208,7 +208,7 @@
 				label: m.nodes(),
 				getValue: (item: ServiceRow) => {
 					if (!item.nodes?.length) {
-						return m.common_na();
+						return '—';
 					}
 					const overflow = item.nodes.length > 3 ? ` +${item.nodes.length - 3}` : '';
 					return item.nodes.slice(0, 3).join(', ') + overflow;
@@ -219,14 +219,14 @@
 			},
 			{
 				label: m.resource_networks_cap(),
-				getValue: (item: ServiceRow) => (item.networks?.length ? item.networks.join(', ') : m.common_na()),
+				getValue: (item: ServiceRow) => (item.networks?.length ? item.networks.join(', ') : '—'),
 				icon: NetworksIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['networks'] ?? false
 			},
 			{
 				label: m.common_ports(),
-				getValue: (item: ServiceRow) => formatPortsList(item.ports).join(', ') || m.common_na(),
+				getValue: (item: ServiceRow) => formatPortsList(item.ports).join(', ') || '—',
 				icon: GlobeIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['ports'] ?? false

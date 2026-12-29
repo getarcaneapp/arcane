@@ -85,7 +85,7 @@
 			title={band.label}
 		>
 			<span class="size-2 shrink-0 rounded-full {band.barClass}"></span>
-			{risk.status === 'unavailable' ? '–' : risk.score}
+			{risk.status === 'unavailable' ? '—' : risk.score}
 		</a>
 	{:else}
 		<span class="text-xs text-muted-foreground">—</span>
@@ -199,7 +199,7 @@
 								{:else if row.reclaimable === null}
 									<span class="text-xs text-muted-foreground">—</span>
 								{:else}
-									<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
+									<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '—'}</span>
 								{/if}
 							</td>
 						{/if}

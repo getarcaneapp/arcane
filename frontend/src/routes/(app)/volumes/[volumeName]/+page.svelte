@@ -794,7 +794,7 @@
 	}
 
 	function formatWorkspaceBackupLabel(backup: VolumeBackupEntry): string {
-		return `${backup.id} · ${bytes.format(backup.size) ?? '-'}`;
+		return `${backup.id} · ${bytes.format(backup.size) ?? '—'}`;
 	}
 
 	async function downloadVolumeWorkspaceFile(relativePath: string) {

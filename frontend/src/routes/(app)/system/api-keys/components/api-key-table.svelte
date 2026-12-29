@@ -164,7 +164,7 @@
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: ApiKey })}
-	<span class="text-muted-foreground">{item.description || '-'}</span>
+	<span class="text-muted-foreground">{item.description || '—'}</span>
 {/snippet}
 
 {#snippet KeyPrefixCell({ item }: { item: ApiKey })}
@@ -210,7 +210,7 @@
 		fields={[
 			{
 				label: m.common_description(),
-				getValue: (item: ApiKey) => item.description || '-',
+				getValue: (item: ApiKey) => item.description || '—',
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['description'] ?? true

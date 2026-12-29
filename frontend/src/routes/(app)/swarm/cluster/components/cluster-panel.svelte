@@ -458,9 +458,9 @@
 			<dt class="text-muted-foreground">{m.swarm_cluster_id_label()}</dt>
 			<dd class="mb-2 font-mono break-all sm:mb-0">{swarmInfo?.id}</dd>
 			<dt class="text-muted-foreground">{m.common_created()}</dt>
-			<dd class="mb-2 break-all sm:mb-0">{formatOptionalDateTime(swarmInfo?.createdAt, m.common_na())}</dd>
+			<dd class="mb-2 break-all sm:mb-0">{formatOptionalDateTime(swarmInfo?.createdAt)}</dd>
 			<dt class="text-muted-foreground">{m.common_updated()}</dt>
-			<dd class="break-all">{formatOptionalDateTime(swarmInfo?.updatedAt, m.common_na())}</dd>
+			<dd class="break-all">{formatOptionalDateTime(swarmInfo?.updatedAt)}</dd>
 		</dl>
 
 		<Separator />

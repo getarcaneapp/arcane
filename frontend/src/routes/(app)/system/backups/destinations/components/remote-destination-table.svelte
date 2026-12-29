@@ -112,7 +112,7 @@
 
 	function endpointLabel(destination: RemoteDestination) {
 		if (destination.endpoint) return destination.endpoint;
-		return destination.type === 's3' ? m.s3_destination_aws_default() : '-';
+		return destination.type === 's3' ? m.s3_destination_aws_default() : '—';
 	}
 
 	async function testDestination(destination: RemoteDestination) {
@@ -139,7 +139,7 @@
 {/snippet}
 
 {#snippet BucketCell({ item }: { item: RemoteDestination })}
-	{item.bucket || '-'}
+	{item.bucket || '—'}
 {/snippet}
 
 {#snippet EndpointCell({ item }: { item: RemoteDestination })}
@@ -147,11 +147,11 @@
 {/snippet}
 
 {#snippet RegionCell({ item }: { item: RemoteDestination })}
-	{item.region || '-'}
+	{item.region || '—'}
 {/snippet}
 
 {#snippet PrefixCell({ item }: { item: RemoteDestination })}
-	<code class="text-xs">{item.prefix || '-'}</code>
+	<code class="text-xs">{item.prefix || '—'}</code>
 {/snippet}
 
 {#snippet UpdatedCell({ item }: { item: RemoteDestination })}
@@ -201,7 +201,7 @@
 			},
 			{
 				label: m.backups_s3_bucket_label(),
-				getValue: (item) => item.bucket || '-',
+				getValue: (item) => item.bucket || '—',
 				icon: AgentIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['bucket'] ?? true
@@ -215,14 +215,14 @@
 			},
 			{
 				label: m.backups_s3_region_label(),
-				getValue: (item) => item.region || '-',
+				getValue: (item) => item.region || '—',
 				icon: GlobeIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['region'] ?? true
 			},
 			{
 				label: m.backups_s3_prefix_label(),
-				getValue: (item) => item.prefix || '-',
+				getValue: (item) => item.prefix || '—',
 				icon: AgentIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['prefix'] ?? false

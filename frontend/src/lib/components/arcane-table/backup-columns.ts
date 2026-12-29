@@ -51,7 +51,7 @@ export function backupRunCardFields(visibility: MobileFieldVisibility, triggerIc
 		},
 		size: {
 			label: m.common_size(),
-			getValue: (item: BackupRun) => bytes.format(item.size) ?? '-',
+			getValue: (item: BackupRun) => bytes.format(item.size) ?? '—',
 			icon: InfoIcon,
 			iconVariant: 'gray' as const,
 			show: visibility['size'] ?? true

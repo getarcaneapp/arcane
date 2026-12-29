@@ -233,7 +233,7 @@
 {/snippet}
 
 {#snippet BuildHistoryProviderCell({ value }: { value: unknown })}
-	<span class="text-sm">{String(value ?? '-') || '-'}</span>
+	<span class="text-sm">{String(value || '—')}</span>
 {/snippet}
 
 {#snippet BuildHistoryTimeCell({ value }: { value: unknown })}
@@ -283,14 +283,14 @@
 		fields={[
 			{
 				label: m.common_tags(),
-				getValue: (item: ImageBuildRecord) => item.tags?.join(', ') || '-',
+				getValue: (item: ImageBuildRecord) => item.tags?.join(', ') || '—',
 				icon: TagIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['tags'] ?? true
 			},
 			{
 				label: m.build_provider(),
-				getValue: (item: ImageBuildRecord) => item.provider || '-',
+				getValue: (item: ImageBuildRecord) => item.provider || '—',
 				icon: SettingsIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['provider'] ?? true

@@ -145,7 +145,7 @@
 			</div>
 		{:else if repositories.length === 0}
 			<div class="mt-4 mb-3 flex items-baseline gap-2.5">
-				<span class="text-3xl leading-none font-semibold text-muted-foreground">–</span>
+				<span class="text-3xl leading-none font-semibold text-muted-foreground">—</span>
 				<span class="text-sm text-muted-foreground">{m.no_storage_figures_yet()}</span>
 			</div>
 			<BackupStorageBar segments={metrics} />
@@ -159,12 +159,12 @@
 					{bytes.format(metrics.storedBytes)}
 				</span>
 				<span class="text-sm text-muted-foreground">
-					{m.stored_of_backed_up({ total: bytes.format(metrics.totalBytes) ?? '-' })}
+					{m.stored_of_backed_up({ total: bytes.format(metrics.totalBytes) ?? '—' })}
 				</span>
 				{#if metrics.totalBytes > metrics.storedBytes}
 					<Badge variant="green" size="sm" class="self-center @lg:ml-auto">
 						<ArrowDownIcon />
-						{m.size_saved({ size: bytes.format(metrics.totalBytes - metrics.storedBytes) ?? '-' })}
+						{m.size_saved({ size: bytes.format(metrics.totalBytes - metrics.storedBytes) ?? '—' })}
 					</Badge>
 				{/if}
 			</div>
@@ -172,20 +172,20 @@
 			<dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-5 @2xl:gap-0 @2xl:divide-x @2xl:divide-border/60">
 				{@render stat(
 					m.stored(),
-					bytes.format(metrics.storedBytes) ?? '-',
+					bytes.format(metrics.storedBytes) ?? '—',
 					m.percent_of_backed_up({ percent: storedPercent }),
 					'bg-primary'
 				)}
 				{@render stat(
 					m.compression(),
 					m.ratio_times({ ratio: metrics.compressionRatio.toFixed(2) }),
-					m.size_saved({ size: bytes.format(metrics.compressionBytes) ?? '-' }),
+					m.size_saved({ size: bytes.format(metrics.compressionBytes) ?? '—' }),
 					'bg-saved-hatch'
 				)}
 				{@render stat(
 					m.deduplication(),
 					m.ratio_times({ ratio: metrics.deduplicationRatio.toFixed(2) }),
-					m.size_saved({ size: bytes.format(metrics.deduplicationBytes) ?? '-' }),
+					m.size_saved({ size: bytes.format(metrics.deduplicationBytes) ?? '—' }),
 					'bg-deduplicated-hatch'
 				)}
 				{@render stat(

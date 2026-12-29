@@ -87,7 +87,7 @@
 				<Badge variant={getSwarmNodeAgentVariant(agentStatus.state)} minWidth="20">{agentStatusLabel}</Badge>
 			</KeyValueCard>
 			<KeyValueCard label={m.swarm_node_agent_environment_id()}>
-				{agentStatus.environmentName ?? deployment?.environmentId ?? agentStatus.environmentId ?? m.common_na()}
+				{agentStatus.environmentName ?? deployment?.environmentId ?? agentStatus.environmentId ?? '—'}
 			</KeyValueCard>
 		</div>
 

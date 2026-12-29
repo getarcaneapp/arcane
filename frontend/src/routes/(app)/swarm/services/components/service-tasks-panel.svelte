@@ -84,7 +84,7 @@
 								</div>
 								<div class="flex items-center gap-1">
 									<ConnectionIcon class="size-3 text-muted-foreground" />
-									<span class="truncate text-sm text-foreground">{task.nodeName || m.common_na()}</span>
+									<span class="truncate text-sm text-foreground">{task.nodeName || '—'}</span>
 								</div>
 							</div>
 							<div>

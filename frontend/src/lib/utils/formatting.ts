@@ -320,7 +320,7 @@ export function formatDateTimeShort(value: InstantInput): string {
 	return formatAbsoluteDateTime(value, { dateStyle: 'medium', includeSeconds: false }, true);
 }
 
-export function formatOptionalDateTime(value: InstantInput, fallback = '-'): string {
+export function formatOptionalDateTime(value: InstantInput, fallback = '—'): string {
 	if (!value) return fallback;
 	return formatDateTime(value) || fallback;
 }

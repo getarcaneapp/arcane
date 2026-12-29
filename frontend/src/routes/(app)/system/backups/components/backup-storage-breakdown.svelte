@@ -68,7 +68,7 @@
 				{@render environmentHeader(
 					environment,
 					true,
-					`${bytes.format(totals.storedBytes)} ${m.of_size({ size: bytes.format(totals.totalBytes) ?? '-' })}`
+					`${bytes.format(totals.storedBytes)} ${m.of_size({ size: bytes.format(totals.totalBytes) ?? '—' })}`
 				)}
 				<div class="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60">
 					{#each data.repositories as repository (repository.id)}
@@ -102,7 +102,7 @@
 								<p class="text-xs-plus tabular-nums">
 									<span class="font-semibold">{bytes.format(repository.storedBytes)}</span>
 									<span class="text-muted-foreground">
-										{m.of_size({ size: bytes.format(metrics.totalBytes) ?? '-' })}
+										{m.of_size({ size: bytes.format(metrics.totalBytes) ?? '—' })}
 									</span>
 								</p>
 								<div class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
