@@ -6,6 +6,7 @@
 	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 
+	import EnvironmentIssues from '#lib/components/environment-issues.svelte';
 	import { AlertIcon, ArrowDownIcon, InfoIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { backupStorageStatsQuery } from '#lib/query/backups.js';
@@ -204,14 +205,9 @@
 	</div>
 
 	{#if failures.length > 0}
-		<p class="flex items-center gap-1.5 px-4 pb-4 text-xs-plus text-warning @lg:px-5">
-			<AlertIcon class="size-3.5 shrink-0" />
-			<span class="truncate">
-				{failures.length === 1
-					? m.environments_not_reporting_one()
-					: m.environments_not_reporting({ count: failures.length })}
-			</span>
-		</p>
+		<div class="px-4 pb-4 @lg:px-5">
+			<EnvironmentIssues failedEnvironments={failures} onRetry={() => statsQuery.refetch()} />
+		</div>
 	{/if}
 </section>
 

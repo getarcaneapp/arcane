@@ -8,7 +8,6 @@
 		Settings,
 		VersionInfo
 	} from '@getarcaneapp/types';
-	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
@@ -22,6 +21,7 @@
 	import { type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { DataTableViewOptions } from '#lib/components/arcane-table/index.js';
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import PluginFrame from '#lib/components/plugins/plugin-frame.svelte';
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
@@ -29,7 +29,6 @@
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import {
 		AddIcon,
-		AlertIcon,
 		EnvironmentsIcon,
 		InspectIcon,
 		LayoutGridIcon,
@@ -57,7 +56,6 @@
 	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 	import { systemService } from '#lib/services/system-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
@@ -78,7 +76,7 @@
 	} from '#lib/utils/dashboard-layout.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { readableEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
-	import { parseInstant, withOccurrenceKeys } from '#lib/utils/formatting.js';
+	import { parseInstant } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { saveUserPreferences, tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
 
@@ -501,8 +499,10 @@
 	const queryErrors = $derived(
 		[...summaryQueries, apiKeysQuery].flatMap((query) => (query.error ? [extractApiErrorMessage(query.error)] : []))
 	);
-	const excludedEnvironmentCount = $derived(
-		Math.max(0, ...environmentQueries.map((query) => query.data?.excludedEnvironments?.length ?? 0))
+	const excludedEnvironments = $derived(
+		environmentQueries
+			.map((query) => query.data?.excludedEnvironments ?? [])
+			.reduce((longest, excluded) => (excluded.length > longest.length ? excluded : longest), [])
 	);
 
 	const expiringApiKeys = $derived(apiKeysQuery.data?.data ?? []);
@@ -1019,42 +1019,11 @@
 		</div>
 	</header>
 
-	{#if failedEnvironments.length > 0 || queryErrors.length > 0}
-		<section>
-			<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<Alert.Description>
-						{#if failedEnvironments.length > 0}
-							<p>
-								{m.all_environments_unavailable({
-									environments: failedEnvironments
-										.map(({ environment, message }) => `${environment.name} (${message})`)
-										.join(', ')
-								})}
-							</p>
-						{/if}
-						{#each withOccurrenceKeys(queryErrors) as error (error.key)}
-							<p class="whitespace-pre-line">{error.value}</p>
-						{/each}
-					</Alert.Description>
-					<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={refetchEnvironmentQueries} />
-				</div>
-			</Alert.Root>
-		</section>
-	{/if}
-
-	{#if excludedEnvironmentCount > 0}
-		<section>
-			<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-				<Alert.Description>
-					{m.all_environments_excluded({
-						count: excludedEnvironmentCount,
-						limit: settingsStore.current?.allEnvironmentsLimit ?? 0
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		</section>
-	{/if}
+	<EnvironmentAlerts
+		overview={{ failedEnvironments, excludedEnvironments }}
+		errors={queryErrors}
+		onRetry={refetchEnvironmentQueries}
+	/>
 
 	<WidgetGrid
 		{layout}

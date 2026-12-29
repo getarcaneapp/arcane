@@ -29,7 +29,7 @@ import { SWARM_STATUS_DEPENDENCY } from '#lib/types/ui/swarm.js';
 import { isAuthRejectionError } from '#lib/utils/api.js';
 import { getAuthRedirectPath } from '#lib/utils/auth.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
-import { readableEnvironments } from '#lib/utils/environments.js';
+import { readableEnvironments, type EnvironmentSum } from '#lib/utils/environments.js';
 import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -70,8 +70,8 @@ function afterDiscoveryTimeout(): Promise<undefined> {
 	return new Promise((resolve) => setTimeout(() => resolve(undefined), SECONDARY_DISCOVERY_TIMEOUT));
 }
 
-function swarmNavigationState(status: SwarmRuntimeStatus | null): boolean | undefined {
-	if (!status) return undefined;
+function swarmNavigationState(status: EnvironmentSum<SwarmRuntimeStatus> | null): boolean | undefined {
+	if (!status || status.byEnvironment.length === 0) return undefined;
 	return status.enabled || (status.locked ? undefined : false);
 }
 

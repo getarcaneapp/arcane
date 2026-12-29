@@ -13,9 +13,12 @@ export function webhookListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.webhooks.list(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				webhookService.getWebhooks(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => webhookService.getWebhooks(id, request, config),
+				context
 			)
 	});
 }

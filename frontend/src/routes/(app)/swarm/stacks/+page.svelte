@@ -67,11 +67,6 @@
 
 <ResourcePageLayout title={m.swarm_stacks_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
-		<SwarmStacksTable
-			{stacks}
-			scope={stacksScope}
-			bind:requestOptions={pageState.requestOptions}
-			onRetry={() => stacksQuery.refetch()}
-		/>
+		<SwarmStacksTable {stacks} scope={stacksScope} bind:requestOptions={pageState.requestOptions} onRetry={refresh} />
 	{/snippet}
 </ResourcePageLayout>
