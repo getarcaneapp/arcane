@@ -16,6 +16,7 @@
 	import type { GroupedData, SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
@@ -73,7 +74,7 @@
 		hasShownPermission,
 		rowKey
 	} from '#lib/utils/environments.js';
-	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { bytes } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
@@ -516,7 +517,7 @@
 			title: m.common_created(),
 			sortable: !groupByProject,
 			card: 'hidden',
-			cell: CreatedCell,
+			cellComponent: RelativeTimeCell,
 			hidden: true
 		},
 		{
@@ -1000,12 +1001,6 @@
 	{@render ContainerUpdateItem(item)}
 {/snippet}
 
-{#snippet CreatedCell({ item }: { item: ContainerSummary })}
-	<span class="text-sm">
-		{item.created ? formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)) : '—'}
-	</span>
-{/snippet}
-
 {#snippet ContainerMobileName(item: ContainerRow)}
 	<ContainerTableName
 		name={displayedContainerName(item)}
@@ -1144,7 +1139,7 @@
 			(mobileFieldVisibility['created'] ?? false)
 				? {
 						label: m.common_created(),
-						getValue: (item) => formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)),
+						getValue: (item) => item.created,
 						icon: ClockIcon
 					}
 				: undefined

@@ -18,7 +18,6 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission } from '#lib/utils/auth.js';
-	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
 	import ProviderIcon from './provider-icon.svelte';
@@ -202,8 +201,8 @@
 			},
 			{
 				label: m.last_fetched(),
-				getValue: (item: Provider) =>
-					item.lastFetchedAt ? formatDateTime(item.lastFetchedAt) || item.lastFetchedAt : m.common_never(),
+				getValue: (item: Provider) => item.lastFetchedAt ?? '',
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastFetchedAt'] ?? true

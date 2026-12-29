@@ -8,6 +8,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -22,7 +23,7 @@
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatOptionalDateTime, isPastDate } from '#lib/utils/formatting.js';
+	import { formatDateTimeShort, isPastDate } from '#lib/utils/formatting.js';
 
 	let {
 		apiKeys,
@@ -177,7 +178,7 @@
 {#snippet ExpiresCell({ item }: { item: ApiKey })}
 	<div class="flex items-center gap-2">
 		{#if item.expiresAt}
-			<span class={isPastDate(item.expiresAt) ? 'text-destructive' : ''}>{formatOptionalDateTime(item.expiresAt)}</span>
+			<span class={isPastDate(item.expiresAt) ? 'text-destructive' : ''}>{formatDateTimeShort(item.expiresAt)}</span>
 		{:else}
 			<span class="text-muted-foreground">{m.common_never()}</span>
 		{/if}
@@ -186,7 +187,11 @@
 {/snippet}
 
 {#snippet LastUsedCell({ item }: { item: ApiKey })}
-	{formatOptionalDateTime(item.lastUsedAt)}
+	{#if item.lastUsedAt}
+		<RelativeTimeCell value={item.lastUsedAt} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet ApiKeyMobileCardSnippet({
@@ -217,14 +222,15 @@
 			},
 			{
 				label: m.api_key_expires_at(),
-				getValue: (item: ApiKey) => (item.expiresAt ? formatOptionalDateTime(item.expiresAt) : m.common_never()),
+				getValue: (item: ApiKey) => (item.expiresAt ? formatDateTimeShort(item.expiresAt) : m.common_never()),
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['expiresAt'] ?? true
 			},
 			{
 				label: m.last_used(),
-				getValue: (item: ApiKey) => formatOptionalDateTime(item.lastUsedAt),
+				getValue: (item: ApiKey) => item.lastUsedAt ?? m.common_never(),
+				type: item.lastUsedAt ? ('date' as const) : ('text' as const),
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastUsedAt'] ?? true

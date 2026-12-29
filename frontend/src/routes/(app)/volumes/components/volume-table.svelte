@@ -10,6 +10,7 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import InUseStatus from '#lib/components/arcane-table/cells/in-use-status.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -37,7 +38,6 @@
 		rowKey,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { bytes } from '#lib/utils/formatting.js';
 	import { inUseBadge } from '#lib/utils/mobile-card-badges.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -250,7 +250,7 @@
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'inUse', title: m.common_status(), sortable: true, cell: StatusCell },
 		{ accessorKey: 'size', title: m.common_size(), sortable: true, cell: SizeCell, align: 'right' },
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 		{ accessorKey: 'driver', title: m.common_driver(), sortable: true }
 	] satisfies ColumnSpec<VolumeRow>[]);
 
@@ -325,10 +325,6 @@
 	{/if}
 {/snippet}
 
-{#snippet CreatedCell({ value }: { value: unknown })}
-	{formatDateTimeShort(String(value))}
-{/snippet}
-
 {#snippet VolumeMobileCardSnippet({
 	item,
 	mobileFieldVisibility
@@ -358,7 +354,7 @@
 			(mobileFieldVisibility['createdAt'] ?? true)
 				? {
 						label: m.common_created(),
-						getValue: (item) => formatDateTimeShort(String(item.createdAt)),
+						getValue: (item) => item.createdAt,
 						icon: CalendarIcon
 					}
 				: undefined

@@ -6,6 +6,7 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
@@ -16,7 +17,6 @@
 	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { remoteDestinationTypeLabels } from '#lib/utils/backups.js';
-	import { formatOptionalDateTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -155,7 +155,7 @@
 {/snippet}
 
 {#snippet UpdatedCell({ item }: { item: RemoteDestination })}
-	{formatOptionalDateTime(item.updatedAt ?? item.createdAt)}
+	<RelativeTimeCell value={item.updatedAt ?? item.createdAt} />
 {/snippet}
 
 {#snippet RowActions({ item }: { item: RemoteDestination })}
@@ -230,7 +230,7 @@
 		]}
 		footer={{
 			label: m.common_updated(),
-			getValue: (item) => formatOptionalDateTime(item.updatedAt ?? item.createdAt),
+			getValue: (item) => item.updatedAt ?? item.createdAt,
 			icon: ClockIcon
 		}}
 		rowActions={RowActions}

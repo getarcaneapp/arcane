@@ -10,7 +10,7 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
-	import CheckedAtCell from '#lib/components/arcane-table/cells/checked-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import VersionCellView from '#lib/components/arcane-table/cells/version-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import {
@@ -35,7 +35,7 @@
 	import { bulkContainerUpdateOptions, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { hasShownPermission, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
+	import { blockedUpdateTitle, formatImageUpdateValue } from '#lib/utils/image-updates.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -154,7 +154,7 @@
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'currentValue', id: 'version', title: m.common_version(), sortable: false, cell: VersionCell },
 		{ accessorKey: 'imageRef', title: m.common_image(), hidden: true, sortable: true, cell: ImageCell },
-		{ accessorKey: 'checkedAt', title: m.last_check(), sortable: false, cellComponent: CheckedAtCell }
+		{ accessorKey: 'checkedAt', title: m.last_check(), sortable: false, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<ContainerUpdateRow>[]);
 
 	const mobileFields = [
@@ -356,7 +356,8 @@
 			},
 			{
 				label: m.last_check(),
-				getValue: (item: ContainerUpdateRow) => formatImageUpdateCheckedAt(item.checkedAt)
+				getValue: (item: ContainerUpdateRow) => item.checkedAt,
+				type: 'date' as const
 			}
 		]}
 		rowActions={RowActions}

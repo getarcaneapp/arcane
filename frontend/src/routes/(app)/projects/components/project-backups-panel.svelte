@@ -30,7 +30,7 @@
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import {
 		UniversalMobileCard,
@@ -407,7 +407,7 @@
 
 	// Project backups are listed newest first only, so their columns don't sort.
 	const columns = [
-		{ accessorKey: 'createdAt', title: m.common_created(), cell: CreatedCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), cellComponent: RelativeTimeCell },
 		...backupRunColumns<ProjectBackup>({
 			status: StatusCell,
 			trigger: TriggerCell,
@@ -424,10 +424,6 @@
 		{ id: 'volumes', label: m.resource_volumes_cap(), defaultVisible: true }
 	];
 </script>
-
-{#snippet CreatedCell({ item }: { item: ProjectBackup })}
-	<CreatedAtCell value={item.createdAt} />
-{/snippet}
 
 {#snippet StatusCell({ item }: { item: ProjectBackup })}
 	<BackupStatusCell status={item.status} />
@@ -517,7 +513,7 @@
 				show: Boolean(item.error)
 			}
 		]}
-		footer={{ label: m.common_created(), getValue: (item) => formatDateTimeShort(item.createdAt), icon: ClockIcon }}
+		footer={{ label: m.common_created(), getValue: (item) => item.createdAt, icon: ClockIcon }}
 		rowActions={RowActions}
 	/>
 {/snippet}
