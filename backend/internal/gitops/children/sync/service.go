@@ -1263,7 +1263,9 @@ func (s *Service) createDirectorySyncProject(ctx context.Context, sync *projectI
 	}
 	stage.stagePath = ""
 
-	if chmodErr := (acfs.Root{Path: projectsDir}).Chmod(ctx, projectLogical, kitfs.DirPerm); chmodErr != nil {
+	// Use the host path like updateDirectorySyncProject: acfs.Root.Chmod relies on
+	// fd-relative chmod that fails with ENOENT on some kernels and containers.
+	if chmodErr := (acfs.Host{}).Chmod(ctx, projectPath, kitfs.DirPerm); chmodErr != nil {
 		_ = acfs.Root{Path: projectsDir}.RemoveAll(ctx, projectLogical)
 		return nil, fmt.Errorf("failed to set project directory permissions: %w", chmodErr)
 	}
