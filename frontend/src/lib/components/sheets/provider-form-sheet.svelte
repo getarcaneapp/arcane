@@ -34,6 +34,7 @@
 		| { mode: 'edit'; id: string; provider: ProviderInput };
 
 	const CUSTOM = '__custom';
+	const CUSTOM_TEMPLATE = 'generic-http-json';
 
 	let {
 		open = $bindable(false),
@@ -128,6 +129,7 @@
 	let customDefinition = $state.raw<ProviderDefinition | null>(null);
 	let definitionError = $state<string | null>(null);
 	let validating = $state(false);
+	let definitionStale = false;
 	let validationRun = 0;
 	let testRun = 0;
 	let testing = $state(false);
@@ -150,11 +152,10 @@
 		{ value: CUSTOM, label: m.custom_definition(), description: m.custom_definition_description() }
 	]);
 
+	const savedCustomDefinition = $derived(providerToEdit && !providerToEdit.presetId ? providerToEdit.definition : null);
+
 	const activeDefinition = $derived.by(() => {
-		if (choice === CUSTOM) {
-			if (customDefinition) return customDefinition;
-			return providerToEdit && !providerToEdit.presetId && customYaml.trim() === '' ? providerToEdit.definition : null;
-		}
+		if (choice === CUSTOM) return customDefinition ?? savedCustomDefinition;
 		const preset = presets.find((entry) => entry.definition.id === choice);
 		if (preset) return preset.definition;
 		return providerToEdit?.presetId === choice ? providerToEdit.definition : null;
@@ -171,8 +172,7 @@
 	const dropsSavedCredentials = $derived.by(() => {
 		if (!providerToEdit) return false;
 		if (choice !== (providerToEdit.presetId || CUSTOM)) return true;
-		if (choice === CUSTOM && customYaml.trim() !== '') {
-			if (!customDefinition) return true;
+		if (choice === CUSTOM && customDefinition) {
 			if (definitionHash(customDefinition) !== definitionHash(providerToEdit.definition)) return true;
 		}
 		if (inputChanged('baseUrl')) return true;
@@ -198,6 +198,7 @@
 		const run = ++validationRun;
 		if (customYaml.trim() === '') {
 			validating = false;
+			definitionStale = false;
 			customDefinition = null;
 			definitionError = null;
 			return null;
@@ -207,32 +208,34 @@
 		if (run !== validationRun) return null;
 		validating = false;
 		if (result.error) {
-			customDefinition = null;
 			definitionError = extractApiErrorMessage(result.error);
 			return null;
 		}
+		definitionStale = false;
 		customDefinition = result.data;
 		definitionError = null;
 		return result.data;
 	}
 
 	function handleChoiceChange(value: string) {
-		const previous = presets.find((entry) => entry.definition.id === choice);
 		pickedChoice = value;
 		formInputs.inputs.error = null;
 		formInputs.credentials.error = null;
 		definitionError = null;
 		resetTest();
-		if (value === CUSTOM && customYaml.trim() === '' && previous) {
-			customYaml = previous.source;
-			void validateCustomDefinition();
+		if (value === CUSTOM && customYaml.trim() === '' && !savedCustomDefinition) {
+			const templateId = providerToEdit?.presetId ?? CUSTOM_TEMPLATE;
+			const template = presets.find((entry) => entry.definition.id === templateId);
+			if (!template) return;
+			customYaml = template.source;
+			customDefinition = template.definition;
 		}
 	}
 
 	function handleYamlInput() {
 		validationRun += 1;
 		validating = false;
-		customDefinition = null;
+		definitionStale = true;
 		definitionError = null;
 	}
 
@@ -282,8 +285,9 @@
 	}
 
 	async function resolveDefinition(): Promise<ProviderDefinition | null> {
-		if (choice === CUSTOM && customYaml.trim() !== '' && !customDefinition) {
-			return validateCustomDefinition();
+		if (choice === CUSTOM && definitionStale) {
+			const definition = await validateCustomDefinition();
+			if (customYaml.trim() !== '') return definition;
 		}
 		if (!activeDefinition) {
 			definitionError = m.common_field_required({ field: m.definition() });
