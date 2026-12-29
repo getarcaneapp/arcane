@@ -411,6 +411,7 @@ type (
 		IncludeServiceConfigs  bool
 		IncludeRuntimeServices bool
 		IncludeUpdateInfo      bool
+		SkipRuntime            bool
 	}
 
 	CreateProjectResponse struct {
