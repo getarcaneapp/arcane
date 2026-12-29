@@ -92,12 +92,7 @@
 				</Alert.Root>
 			{/if}
 
-			<SwarmNodesTable
-				{nodes}
-				scope={swarm.scope}
-				bind:requestOptions={pageState.requestOptions}
-				onRetry={() => nodesQuery.refetch()}
-			/>
+			<SwarmNodesTable {nodes} scope={swarm.scope} bind:requestOptions={pageState.requestOptions} onRetry={refresh} />
 		</div>
 	{/snippet}
 </ResourcePageLayout>

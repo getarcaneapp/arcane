@@ -1,13 +1,14 @@
 import type { EnvironmentFailure, EnvironmentRef } from '@getarcaneapp/types';
 import { error } from '@sveltejs/kit';
+import type { QueryFunctionContext } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { APIRequestConfig } from '#lib/services/api-service.js';
+import { APIError, type APIRequestConfig } from '#lib/services/api-service.js';
 import settingsStore from '#lib/stores/config-store.svelte.js';
 import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-import { extractApiErrorMessage } from '#lib/utils/api.js';
+import { extractApiErrorMessage, isAuthRejectionError } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -22,6 +23,7 @@ export type EnvironmentPage<P extends Page<object>> = Omit<P, 'data' | 'groups'>
 	/** Environments whose request failed; the list renders without them. */
 	failedEnvironments?: EnvironmentFailure[];
 	excludedEnvironments?: EnvironmentRef[];
+	allFailed?: boolean;
 };
 
 // Unit separator: resource IDs never contain it, so table keys stay unambiguous.
@@ -122,10 +124,20 @@ export function acrossEnvironmentsNote(environments: EnvironmentRef[]): string {
 	return m.all_environments_confirm_note({ count: environments.length });
 }
 
+export class AgentsUnavailableError extends Error {
+	failures: EnvironmentFailure[];
+
+	constructor(failures: EnvironmentFailure[]) {
+		super(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
+		this.name = 'AgentsUnavailableError';
+		this.failures = failures;
+	}
+}
+
 /** Partial results stand; a read every environment refused is an error. */
 export function throwIfAllFailed(failures: EnvironmentFailure[], total: number) {
 	if (failures.length > 0 && failures.length === total) {
-		throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
+		throw new AgentsUnavailableError(failures);
 	}
 }
 
@@ -212,7 +224,10 @@ export async function readAcrossEnvironments<T>(
 	);
 	if (result.error !== null) {
 		if (!reportInline || included.length > 1) throw result.error;
-		throw new Error(`${included[0]!.name}: ${extractApiErrorMessage(result.error)}`);
+		const failure = { environment: included[0]!, message: extractApiErrorMessage(result.error) };
+		const answered = result.error instanceof APIError && typeof result.error.response?.data === 'object';
+		if (answered && !isAuthRejectionError(result.error)) throw new AgentsUnavailableError([failure]);
+		throw new Error(`${failure.environment.name}: ${failure.message}`);
 	}
 	const failures = reported.map(({ environment, message }) => ({
 		environment: included.find((env) => env.id === environment.id) ?? environment,
@@ -306,6 +321,7 @@ export async function fetchAcrossEnvironments<
 	environments: EnvironmentRef[],
 	options: O,
 	fetch: (scope: string, options: O, config: APIRequestConfig) => Promise<P>,
+	context?: Pick<QueryFunctionContext, 'client' | 'queryKey'>,
 	filterEnvironments: EnvironmentRef[] = environmentStore.shown
 ): Promise<EnvironmentPage<P>> {
 	const { [ENVIRONMENT_FILTER]: environmentFilter, ...filters } = options.filters ?? {};
@@ -341,7 +357,10 @@ export async function fetchAcrossEnvironments<
 		)
 	);
 	if (read.error !== null) {
-		if (picked.length === 0) throw read.error;
+		const unavailable = read.error instanceof AgentsUnavailableError;
+		const query = context?.client.getQueryCache().find<{ allFailed?: boolean }>({ queryKey: context.queryKey });
+		const onScreen = query?.isActive() && query.state.data && !query.state.data.allFailed;
+		if (picked.length === 0 && (!unavailable || onScreen)) throw read.error;
 		const { included, excluded } = limitEnvironments(targets);
 		const message = extractApiErrorMessage(read.error).replace(`${included[0]!.name}: `, '');
 		const attempted = reported.length > 0 ? reported : included.map((environment) => ({ environment, message }));
@@ -352,7 +371,8 @@ export async function fetchAcrossEnvironments<
 				environment: included.find((env) => env.id === failure.environment.id) ?? failure.environment,
 				message: failure.message
 			})),
-			excludedEnvironments: excluded
+			excludedEnvironments: excluded,
+			allFailed: unavailable
 		} as unknown as EnvironmentPage<P>;
 	}
 	const { value: page, failures, excluded } = read.data;

@@ -187,7 +187,7 @@
 				label: m.build_history(),
 				icon: ClockIcon,
 				badge:
-					(historyCountQuery.data?.pagination.totalItems ?? -1) >= 0
+					!historyCountQuery.data?.allFailed && (historyCountQuery.data?.pagination.totalItems ?? -1) >= 0
 						? historyCountQuery.data?.pagination.totalItems
 						: undefined
 			}

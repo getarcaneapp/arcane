@@ -1,12 +1,19 @@
 import type { EnvironmentRef } from '@getarcaneapp/types';
 import { error } from '@sveltejs/kit';
 
+import { swarmReadableEnvironments } from '#lib/components/swarm/swarm-environments.js';
 import { m } from '#lib/paraglide/messages.js';
 import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 import { swarmStackSourceQuery } from '#lib/query/swarm.js';
 import { extractApiErrorStatus, throwPageLoadError } from '#lib/utils/api.js';
 import { userHasPermission } from '#lib/utils/auth.js';
-import { destinationEnvironmentId, environmentName, resolveDetailEnvironmentId } from '#lib/utils/environments.js';
+import {
+	destinationEnvironmentId,
+	environmentName,
+	limitEnvironments,
+	resolveDetailEnvironmentId,
+	throwIfAllFailed
+} from '#lib/utils/environments.js';
 import { loadTemplateAuthoringData, loadTemplateContent } from '#lib/utils/template-load.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -25,7 +32,10 @@ export const load: PageLoad = async ({ parent, url }) => {
 		envId = resolveDetailEnvironmentId(url);
 		environments = [{ id: envId, name: environmentName(envId) }];
 	} else {
-		environments = (await queryClient.query(swarmEnvironmentsQuery('swarm-stacks:create'))).managers;
+		const swarm = await queryClient.query(swarmEnvironmentsQuery('swarm-stacks:create'));
+		const queried = limitEnvironments(swarmReadableEnvironments('swarm-stacks:create')).included;
+		throwIfAllFailed(swarm.failedEnvironments, queried.length);
+		environments = swarm.managers;
 		envId = destinationEnvironmentId(url.searchParams.get('env') ?? '', 'swarm-stacks:create', environments);
 	}
 

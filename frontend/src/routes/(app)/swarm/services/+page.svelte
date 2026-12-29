@@ -115,7 +115,7 @@
 			{services}
 			invalidateKey={queryKeys.swarm.listPrefix(swarm.scope, 'services')}
 			bind:requestOptions={pageState.requestOptions}
-			onRetry={() => servicesQuery.refetch()}
+			onRetry={refresh}
 		/>
 	{/snippet}
 </ResourcePageLayout>

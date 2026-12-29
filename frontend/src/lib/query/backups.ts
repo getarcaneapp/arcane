@@ -13,7 +13,7 @@ import { environmentScope, fetchAcrossEnvironments, readEachEnvironment } from '
 export function systemBackupHistoryQuery(scope: string, requestOptions: SearchPaginationSortRequest) {
 	return queryOptions({
 		queryKey: queryKeys.systemBackups.history(scope, requestOptions),
-		queryFn: () => {
+		queryFn: (context) => {
 			// Saved backup records need no Docker, so the manager stays listed even when its local Docker is off.
 			const environments = environmentStore.enabled.filter((env) => hasPermission('volumes:read', env.id));
 			if (environments.length > 0) {
@@ -21,6 +21,7 @@ export function systemBackupHistoryQuery(scope: string, requestOptions: SearchPa
 					environments,
 					requestOptions,
 					(id, request, config) => systemBackupService.listHistory(id, request, config),
+					context,
 					environmentStore.enabled
 				);
 			}
@@ -28,6 +29,7 @@ export function systemBackupHistoryQuery(scope: string, requestOptions: SearchPa
 				environmentStore.available.filter((env) => env.id === LOCAL_DOCKER_ENVIRONMENT_ID),
 				requestOptions,
 				(_id, request, config) => systemBackupService.listManagerHistory(request, config),
+				context,
 				environmentStore.enabled
 			);
 		}

@@ -126,7 +126,7 @@
 
 		{#each failures as failure (failure.environment.id)}
 			<section>
-				{@render environmentHeader(failure.environment, false, m.not_reporting())}
+				{@render environmentHeader(failure.environment, false, m.common_unavailable())}
 				<div class="flex items-start gap-2.5 rounded-lg border border-border/60 p-3">
 					<span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
 						<EnvironmentsIcon class="size-3.5" />

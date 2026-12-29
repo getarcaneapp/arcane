@@ -22,9 +22,12 @@ export function projectListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.projects.list(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				projectService.getProjectsForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => projectService.getProjectsForEnvironment(id, request, config),
+				context
 			)
 	});
 }

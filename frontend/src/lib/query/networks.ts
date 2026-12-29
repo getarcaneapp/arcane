@@ -15,9 +15,12 @@ export function networkListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.networks.list(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				networkService.getNetworksForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => networkService.getNetworksForEnvironment(id, request, config),
+				context
 			)
 	});
 }
@@ -29,9 +32,12 @@ export function portListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.ports.list(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				portService.getPortsForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => portService.getPortsForEnvironment(id, request, config),
+				context
 			)
 	});
 }

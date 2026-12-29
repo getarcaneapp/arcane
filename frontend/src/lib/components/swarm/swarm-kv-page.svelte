@@ -110,7 +110,7 @@
 			{items}
 			scope={swarm.scope}
 			bind:requestOptions={pageState.requestOptions}
-			onRetry={() => itemsQuery.refetch()}
+			onRetry={refresh}
 			onEdit={openEditSheet}
 		/>
 	{/snippet}

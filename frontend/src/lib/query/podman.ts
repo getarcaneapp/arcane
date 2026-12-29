@@ -22,9 +22,12 @@ export function podmanPodListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.podman.pods(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				podmanService.getPods(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => podmanService.getPods(id, request, config),
+				context
 			)
 	});
 }
@@ -36,9 +39,12 @@ export function podmanQuadletListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.podman.quadlets(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				podmanService.getQuadlets(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => podmanService.getQuadlets(id, request, config),
+				context
 			)
 	});
 }
@@ -50,9 +56,12 @@ export function podmanSecretListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.podman.secrets(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				podmanService.getSecrets(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => podmanService.getSecrets(id, request, config),
+				context
 			)
 	});
 }

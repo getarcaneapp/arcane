@@ -48,6 +48,8 @@
 		environmentFilterIds,
 		fetchAcrossEnvironments,
 		hasShownPermission,
+		limitEnvironments,
+		throwIfAllFailed,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -295,6 +297,7 @@
 				(id, request, config) => imageService.getImagesForEnvironment(id, request, config)
 			);
 		const firstPage = await fetchImagesPage(1);
+		throwIfAllFailed(firstPage.failedEnvironments ?? [], limitEnvironments(environments).included.length);
 		const imagePages = [firstPage];
 		for (
 			let page = 2;

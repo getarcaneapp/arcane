@@ -15,9 +15,12 @@ export function imageListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.images.list(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				imageService.getImagesForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => imageService.getImagesForEnvironment(id, request, config),
+				context
 			)
 	});
 }
@@ -87,9 +90,12 @@ export function imageBuildListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.images.buildsList(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				imageService.getImageBuilds(request, id, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => imageService.getImageBuilds(request, id, config),
+				context
 			)
 	});
 }
