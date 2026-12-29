@@ -603,15 +603,20 @@ func GlobalAdminsInDB(ctx context.Context, tx *gorm.DB) (GlobalAdminSet, error) 
 	}
 
 	permissionsByUser := make(map[string]*authz.PermissionSet, len(rows))
+	decoded := make(map[string][]string)
 	for _, r := range rows {
 		ps := permissionsByUser[r.UserID]
 		if ps == nil {
 			ps = authz.NewPermissionSet()
 			permissionsByUser[r.UserID] = ps
 		}
-		perms, err := decodePermissionsJSON(r.Permissions)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
+		perms, ok := decoded[r.Permissions]
+		if !ok {
+			var err error
+			if perms, err = decodePermissionsJSON(r.Permissions); err != nil {
+				return nil, fmt.Errorf("failed to decode role permissions: %w", err)
+			}
+			decoded[r.Permissions] = perms
 		}
 		ps.AddGlobal(perms...)
 	}
