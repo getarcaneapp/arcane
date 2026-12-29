@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/netip"
 	"net/url"
 	"path"
@@ -2274,8 +2275,9 @@ func (s *ContainerService) AggregateContainerCounts(ctx context.Context) (types.
 
 func (s *ContainerService) AggregateContainers(ctx context.Context, params pagination.QueryParams, groupBy string) (ContainerPaginatedResponse, error) {
 	environmentLimit := -1
-	if groupBy != containerGroupByProject && params.Limit > 0 && params.Sort != "" && params.Sort != "environment" {
-		environmentLimit = params.Start + params.Limit
+	start := max(params.Start, 0)
+	if groupBy != containerGroupByProject && params.Limit > 0 && params.Sort != "environment" && start <= math.MaxInt32-params.Limit {
+		environmentLimit = start + params.Limit
 	}
 	collection, err := httpx.CollectEnvironments[ContainerPaginatedResponse](ctx, url.Values{"start": {"0"}, "limit": {strconv.Itoa(environmentLimit)}, "groupBy": nil})
 	if err != nil {
