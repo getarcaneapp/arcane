@@ -525,17 +525,24 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 		}
 	}
 
-	environmentID := params.Filters["environmentId"]
-	singleEnvironment := environmentID != "" && !strings.Contains(environmentID, ",")
+	environmentIDs := kit.Unique(kit.TrimNonEmpty(strings.Split(params.Filters["environmentId"], ",")))
 	recent := params.SkipCount && params.Limit != -1 && params.Sort == "timestamp" && params.Order == pagination.SortDesc
+	var branch string
+	var branchValues []string
+	if len(environmentIDs) == 1 && len(typeConds) == 0 {
+		branch, branchValues = "SELECT * FROM events WHERE type = ?", kit.Unique(exactTypes)
+	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && q.Name() == "sqlite" {
+		branch, branchValues = "SELECT * FROM events WHERE environment_id = ?", environmentIDs
+	}
 	// UNION ALL lets the database merge ordered index scans and stop at the page limit.
-	if recent && singleEnvironment && len(typeConds) == 0 && len(exactTypes) > 1 && len(exactTypes) <= maxUnionTypes {
-		var branches []string
-		for _, eventType := range kit.Unique(exactTypes) {
-			branches = append(branches, "SELECT * FROM events WHERE type = ?")
-			typeArgs = append(typeArgs, eventType)
+	if recent && len(branchValues) > 1 && len(branchValues) <= maxUnionTypes {
+		branches := make([]string, len(branchValues))
+		branchArgs := make([]any, len(branchValues))
+		for i, value := range branchValues {
+			branches[i] = branch
+			branchArgs[i] = value
 		}
-		q = q.Table("("+strings.Join(branches, " UNION ALL ")+") AS events", typeArgs...)
+		q = q.Table("("+strings.Join(branches, " UNION ALL ")+") AS events", branchArgs...)
 	} else if len(exactTypes) > 0 {
 		typeConds = append(typeConds, "type IN ?")
 		typeArgs = append(typeArgs, exactTypes)
