@@ -257,6 +257,10 @@
 	:where(td, th, [data-slot='card']) {
 		font-variant-numeric: tabular-nums;
 	}
+
+	body[style*='overflow: hidden'] [data-sonner-toaster] {
+		pointer-events: none;
+	}
 }
 
 @layer utilities {

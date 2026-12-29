@@ -48,6 +48,7 @@
 <SheetPrimitive.Portal {...portalProps}>
 	<SheetOverlay />
 	<SheetPrimitive.Content
+		preventBodyPointerEvents={false}
 		bind:ref
 		data-slot="sheet-content"
 		class={cn(sheetVariants({ side }), className)}

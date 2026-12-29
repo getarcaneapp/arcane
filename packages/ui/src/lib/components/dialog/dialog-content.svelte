@@ -31,6 +31,7 @@
 <DialogPrimitive.Portal {...portalProps}>
 	<Overlay class={overlayClass} variant={variant === 'side-panel' ? 'flat' : 'blur'} />
 	<DialogPrimitive.Content
+		preventBodyPointerEvents={false}
 		bind:ref
 		data-sectioned={sectioned || undefined}
 		data-slot="dialog-content"

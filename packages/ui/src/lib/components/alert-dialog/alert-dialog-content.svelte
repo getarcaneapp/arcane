@@ -18,6 +18,7 @@
 <AlertDialogPrimitive.Portal {...portalProps}>
 	<AlertDialogOverlay />
 	<AlertDialogPrimitive.Content
+		preventBodyPointerEvents={false}
 		bind:ref
 		data-slot="alert-dialog-content"
 		class={cn(
