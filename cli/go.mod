@@ -35,7 +35,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/docker v0.4.4
+	kit.getarcane.app/docker v0.4.5
 )
 
 require (

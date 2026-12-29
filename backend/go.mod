@@ -95,7 +95,7 @@ require (
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
 	kit.getarcane.app/builds v0.7.3
-	kit.getarcane.app/docker v0.4.4
+	kit.getarcane.app/docker v0.4.5
 	kit.getarcane.app/docker/convert v0.5.2
 	kit.getarcane.app/sys/cgroup v0.4.5
 	kit.getarcane.app/tripwire v0.2.5
