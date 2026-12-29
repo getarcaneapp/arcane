@@ -6,7 +6,8 @@
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
 	import { cn } from '@getarcaneapp/ui/utils';
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
+	import type { Attachment } from 'svelte/attachments';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	import RetryBoundary from '#lib/components/retry-boundary.svelte';
@@ -114,7 +115,7 @@
 
 	function scheduleFlush() {
 		if (flushFrame !== null) return;
-		flushFrame = requestAnimationFrame(() => {
+		flushFrame = requestAnimationFrame(async () => {
 			flushFrame = null;
 			if (!pending.length) return;
 			const batch = pending;
@@ -124,6 +125,8 @@
 			const next = merged.length > lineCap ? merged.slice(-lineCap) : merged;
 			lastAppend = { from: logs, to: next, batch };
 			logs = next;
+			await tick();
+			lastScrollTop = logContainer?.scrollTop ?? 0;
 		});
 	}
 
@@ -412,11 +415,13 @@
 
 	const VIRTUALIZE_THRESHOLD = 100;
 	const shouldVirtualize = $derived(displayLogs.length > VIRTUALIZE_THRESHOLD);
+	const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+	const lineHeight = $derived(Math.round(rootFontSize * (isMobile.current ? 1.75 : 1.5)));
 	const rowVirtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
 		count: displayLogs.length,
 		getScrollElement: () => logContainer ?? null,
 		getItemKey: (index) => displayLogs[index]?.key ?? index,
-		estimateSize: () => 32,
+		estimateSize: () => lineHeight,
 		overscan: 12,
 		enabled: shouldVirtualize && !!logContainer
 	}));
@@ -431,14 +436,30 @@
 
 	function handleScroll(event: Event & { currentTarget: HTMLElement }) {
 		const el = event.currentTarget;
-		if (el.scrollHeight - el.scrollTop - el.clientHeight < 16) {
+		const end = el.scrollHeight - el.clientHeight;
+		const gap = end - el.scrollTop;
+		if (end < lastScrollTop - 1 || (gap < 16 && el.scrollTop > lastScrollTop)) {
 			following = true;
-		} else if (el.scrollTop < lastScrollTop) {
+		} else if (gap >= 1 && el.scrollTop < lastScrollTop) {
 			// Only an upward move pauses: content growing under a still viewport is not the user leaving.
 			following = false;
 		}
 		lastScrollTop = el.scrollTop;
 	}
+
+	const followUserInput: Attachment<HTMLElement> = (node) => {
+		node.addEventListener(
+			'wheel',
+			(event) => {
+				if (event.deltaY < 0 && !event.ctrlKey && node.scrollTop > 0) following = false;
+			},
+			{ passive: true }
+		);
+		node.addEventListener('keydown', ({ key }) => {
+			if (key === 'End') following = true;
+			else if (['ArrowUp', 'PageUp', 'Home'].includes(key) && node.scrollTop > 0) following = false;
+		});
+	};
 
 	function jumpToBottom() {
 		following = true;
@@ -451,10 +472,10 @@
 		void rowVirtualizer.totalSize;
 		const container = logContainer;
 		if (!container || !following || !untrack(() => autoScroll)) return;
-		const frame = requestAnimationFrame(() => {
+		queueMicrotask(() => {
 			container.scrollTop = container.scrollHeight;
+			lastScrollTop = container.scrollTop;
 		});
-		return () => cancelAnimationFrame(frame);
 	});
 
 	$effect(() => {
@@ -513,6 +534,7 @@
 	<div
 		bind:this={logContainer}
 		onscroll={handleScroll}
+		{@attach followUserInput}
 		class={cn(
 			'overflow-x-hidden overflow-y-auto pb-1.5 font-code text-xs text-foreground',
 			fillParent ? 'min-h-0 flex-1' : 'h-(--log-height) min-h-(--log-min-height)'
