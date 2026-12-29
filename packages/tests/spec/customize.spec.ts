@@ -459,7 +459,8 @@ test.describe('Registries', () => {
 			await expect(dialog).toBeVisible();
 
 			await dialog.getByRole('button', { name: 'Add Registry', exact: true }).click();
-			await expect(dialog.getByText('Registry URL is required', { exact: true })).toBeVisible();
+			await expect(dialog.getByText('Token is required', { exact: true })).toBeVisible();
+			await expect(dialog.getByText('Registry URL is required', { exact: true })).toBeHidden();
 
 			await page.keyboard.press('Escape');
 			await expect(dialog).toBeHidden();
