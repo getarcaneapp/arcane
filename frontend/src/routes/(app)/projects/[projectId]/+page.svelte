@@ -2713,8 +2713,8 @@
 			containerClass="size-9 bg-transparent ring-0"
 		/>
 		<div class="min-w-0 flex-1">
-			<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-				<div class="flex min-w-0 items-center @max-xl:flex-wrap">
+			<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+				<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
 					<ProjectDirectorySelect value={project.projectsRoot} environmentId={envId} readonly />
 					<EditableName
