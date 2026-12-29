@@ -483,6 +483,7 @@ func (c *Client) Clone(ctx context.Context, url, branch string, auth AuthConfig,
 			Depth:         depth,
 			ReferenceName: kit.Ternary(branch != "", plumbing.NewBranchReferenceName(branch), plumbing.HEAD),
 			SingleBranch:  branch != "",
+			Tags:          kit.Ternary(depth == 1, git.TagFollowing, git.AllTags),
 		})
 	}
 	repo, err := clone(depth)
