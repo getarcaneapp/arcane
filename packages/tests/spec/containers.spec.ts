@@ -133,8 +133,8 @@ test.describe('Management', () => {
 
 			await expect(page.getByTestId('container-log-cpu-monitor')).toBeVisible();
 			await expect(page.getByTestId('container-log-memory-monitor')).toBeVisible();
-			await expect(page.getByTestId('container-log-cpu-monitor')).not.toContainText('N/A');
-			await expect(page.getByTestId('container-log-memory-monitor')).not.toContainText('N/A');
+			await expect(page.getByTestId('container-log-cpu-monitor')).not.toContainText('—');
+			await expect(page.getByTestId('container-log-memory-monitor')).not.toContainText('—');
 		});
 
 		test('keeps the parsed log toggle synchronized when structured logs are detected', async ({ page }) => {
@@ -183,8 +183,8 @@ test.describe('Management', () => {
 
 			await expect(page.getByTestId('container-log-cpu-monitor')).toBeVisible();
 			await expect(page.getByTestId('container-log-memory-monitor')).toBeVisible();
-			await expect(page.getByTestId('container-log-cpu-monitor')).toContainText('N/A');
-			await expect(page.getByTestId('container-log-memory-monitor')).toContainText('N/A');
+			await expect(page.getByTestId('container-log-cpu-monitor')).toContainText('—');
+			await expect(page.getByTestId('container-log-memory-monitor')).toContainText('—');
 		});
 
 		test('downloads the full log history from the logs tab', async ({ page, outputPath }) => {

@@ -185,7 +185,7 @@
 {#snippet SizeCell({ item }: { item: BackupRow })}<BackupSizeCell size={item.size} />{/snippet}
 {#snippet ErrorCell({ item }: { item: BackupRow })}
 	<span class="max-w-72 truncate text-destructive">
-		{item.error || '-'}
+		{item.error || '—'}
 	</span>
 {/snippet}
 

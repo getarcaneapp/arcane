@@ -320,7 +320,7 @@
 		</span>
 	{:else}
 		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>
-			-
+			—
 		</span>
 	{/if}
 {/snippet}

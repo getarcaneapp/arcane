@@ -18,7 +18,7 @@
 >
 	{#snippet value(container)}
 		<span class="text-right text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-			{bytes.format(container.resourceSample?.memoryUsageBytes ?? 0) ?? '-'}
+			{bytes.format(container.resourceSample?.memoryUsageBytes ?? 0) ?? '—'}
 		</span>
 	{/snippet}
 </TopContainersPanel>

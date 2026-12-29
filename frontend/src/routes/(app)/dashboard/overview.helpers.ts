@@ -122,7 +122,7 @@ export function getActivityMeta(environment: Environment): { label: string; valu
 }
 
 export function formatPercent(value: number | null | undefined): string {
-	return value === null || value === undefined ? '--' : `${value.toFixed(1)}%`;
+	return value === null || value === undefined ? '—' : `${value.toFixed(1)}%`;
 }
 
 export function getCpuMetric(stats: SystemStats | null): number | null {
@@ -165,12 +165,12 @@ export function getDiskMetric(stats: SystemStats | null): number | null {
 }
 
 export function getCpuMetricLabel(stats: SystemStats | null): string {
-	return stats ? `${stats.cpuCount ?? 0} ${m.common_cpus()}` : '--';
+	return stats ? `${stats.cpuCount ?? 0} ${m.common_cpus()}` : '—';
 }
 
 export function getCapacityLabel(used: number | undefined, total: number | undefined): string {
-	if (used === undefined || total === undefined || total <= 0) return '--';
-	return `${bytes.format(used) ?? '-'} / ${bytes.format(total) ?? '-'}`;
+	if (used === undefined || total === undefined || total <= 0) return '—';
+	return `${bytes.format(used) ?? '—'} / ${bytes.format(total) ?? '—'}`;
 }
 
 export function getGpuMetric(stats: SystemStats | null): number | null {
@@ -181,7 +181,7 @@ export function getGpuMetric(stats: SystemStats | null): number | null {
 
 export function getGpuMetricLabel(stats: SystemStats | null): string {
 	const count = stats?.gpuCount ?? 0;
-	if (count <= 0) return '--';
+	if (count <= 0) return '—';
 	const unit = count === 1 ? m.dashboard_meter_gpu_device() : m.dashboard_meter_gpu_devices();
 	return `${count} ${unit}`;
 }

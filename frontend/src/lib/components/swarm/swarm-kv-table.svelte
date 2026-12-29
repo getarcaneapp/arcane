@@ -117,7 +117,7 @@
 {/snippet}
 
 {#snippet DriverCell({ item }: { item: KvRow })}
-	<span class="text-sm text-muted-foreground">{resource.driver?.value(item) || '-'}</span>
+	<span class="text-sm text-muted-foreground">{resource.driver?.value(item) || '—'}</span>
 {/snippet}
 
 {#snippet LabelsCell({ item }: { item: KvRow })}

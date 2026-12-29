@@ -105,7 +105,7 @@
 	{#if item.lastPatch?.status === 'completed' && !item.patchRemoved}
 		<MonoCell value={item.lastPatch.patchedRef} />
 	{:else}
-		<span class="text-xs text-muted-foreground">-</span>
+		<span class="text-xs text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -177,7 +177,7 @@
 			},
 			{
 				label: m.security_last_patch(),
-				getValue: (item) => (item.patchRemoved ? '-' : (item.lastPatch?.patchedRef ?? m.security_not_patched())),
+				getValue: (item) => (item.patchRemoved ? '—' : (item.lastPatch?.patchedRef ?? m.security_not_patched())),
 				type: 'mono',
 				icon: ImagesIcon,
 				iconVariant: 'gray',

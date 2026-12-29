@@ -198,11 +198,11 @@
 {/snippet}
 
 {#snippet DisplayNameCell({ value }: { value: unknown })}
-	{String(value || '-')}
+	{String(value || '—')}
 {/snippet}
 
 {#snippet EmailCell({ value }: { value: unknown })}
-	{String(value || '-')}
+	{String(value || '—')}
 {/snippet}
 
 {#snippet RoleCell({ item }: { item: User })}

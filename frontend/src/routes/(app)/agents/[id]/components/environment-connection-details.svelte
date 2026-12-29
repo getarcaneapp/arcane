@@ -223,8 +223,8 @@
 			{@render stat(m.environments_agent_stat_open_streams(), String(environment.agentOpenStreams ?? 0))}
 			{#if tunnelStats}
 				{@render stat(m.streams_opened(), String(tunnelStats.streamsOpened))}
-				{@render stat(m.data_received(), bytes.format(tunnelStats.bytesIn) ?? '-')}
-				{@render stat(m.data_sent(), bytes.format(tunnelStats.bytesOut) ?? '-')}
+				{@render stat(m.data_received(), bytes.format(tunnelStats.bytesIn) ?? '—')}
+				{@render stat(m.data_sent(), bytes.format(tunnelStats.bytesOut) ?? '—')}
 				{@render stat(m.reconnects(), String(Math.max(tunnelStats.sessions - 1, 0)))}
 			{/if}
 			{@render stat(m.environments_agent_stat_mode(), m.environments_agent_mode_persistent())}

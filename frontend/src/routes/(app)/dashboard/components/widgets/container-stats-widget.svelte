@@ -134,7 +134,7 @@
 		<div class="flex min-w-0 flex-col items-center gap-3 @md:flex-row">
 			<MetricRing percent={percent ?? 0} {variant} tone={getUsageTone(percent ?? 0)} size={80} stroke={6}>
 				<span class={cn('text-lg font-semibold tabular-nums', TONE_TEXT[getUsageTone(percent ?? 0)])}>
-					{percent === undefined ? '--' : `${percent.toFixed(1)}%`}
+					{percent === undefined ? '—' : `${percent.toFixed(1)}%`}
 				</span>
 			</MetricRing>
 			<div class="min-w-0 text-center @md:text-left">

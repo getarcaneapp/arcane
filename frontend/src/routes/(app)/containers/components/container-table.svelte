@@ -318,7 +318,7 @@
 		item: ContainerSummary,
 		field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'
 	): string {
-		if (item.state !== 'running') return m.common_na();
+		if (item.state !== 'running') return '—';
 		const rate = (resourceSortActive ? item.resourceSample : statsManager.getSample(rowKey(item)))?.[field];
 		if (rate !== undefined) return m.bytes_per_second({ value: bytes.format(rate) ?? '' });
 		if (resourceSortActive ? !item.resourceSample : statsManager.hasError(rowKey(item))) return m.common_unavailable();
@@ -656,7 +656,7 @@
 {#snippet IPAddressCell({ item, view }: { item: ContainerSummary; view: TableViewMode })}
 	{const ipAddresses = $derived(getContainerIpAddresses(item))}
 	{#if view === 'grid'}
-		<span class="font-mono">{ipAddresses.length > 0 ? ipAddresses.join(', ') : m.common_na()}</span>
+		<span class="font-mono">{ipAddresses.length > 0 ? ipAddresses.join(', ') : '—'}</span>
 	{:else if ipAddresses.length > 0}
 		<div class="space-y-0.5">
 			{#each ipAddresses as ipAddress (ipAddress)}
@@ -664,7 +664,7 @@
 			{/each}
 		</div>
 	{:else}
-		<span class="font-mono text-sm">{m.common_na()}</span>
+		<span class="font-mono text-sm">—</span>
 	{/if}
 {/snippet}
 
@@ -676,7 +676,7 @@
 			{/each}
 		</span>
 	{:else}
-		<span class="font-mono text-xs">{m.common_na()}</span>
+		<span class="font-mono text-xs">—</span>
 	{/if}
 {/snippet}
 
@@ -1002,7 +1002,7 @@
 
 {#snippet CreatedCell({ item }: { item: ContainerSummary })}
 	<span class="text-sm">
-		{item.created ? formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)) : m.common_na()}
+		{item.created ? formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(item.created * 1000)) : '—'}
 	</span>
 {/snippet}
 
@@ -1096,7 +1096,7 @@
 			{
 				label: m.cpu_usage(),
 				getValue: (item: ContainerSummary) => {
-					if (item.state !== 'running') return m.common_na();
+					if (item.state !== 'running') return '—';
 					if (resourceSortActive) {
 						const cpu = item.resourceSample?.cpuPercent;
 						return cpu === undefined ? m.common_unavailable() : `${cpu.toFixed(1)}%`;
@@ -1112,7 +1112,7 @@
 			{
 				label: m.memory_usage(),
 				getValue: (item: ContainerSummary) => {
-					if (item.state !== 'running') return m.common_na();
+					if (item.state !== 'running') return '—';
 					if (resourceSortActive) {
 						const usage = item.resourceSample?.memoryUsageBytes;
 						return usage === undefined ? m.common_unavailable() : bytes.format(usage);

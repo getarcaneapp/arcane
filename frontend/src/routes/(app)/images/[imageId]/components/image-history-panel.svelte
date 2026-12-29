@@ -27,7 +27,7 @@
 	});
 
 	function formatCreated(created: number) {
-		if (!created) return m.common_na();
+		if (!created) return '—';
 		return formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(created * 1000));
 	}
 </script>
@@ -67,13 +67,13 @@
 								</td>
 								<td class="py-3 pr-4 whitespace-nowrap">{formatCreated(item.created)}</td>
 								<td class="py-3 pr-4 whitespace-nowrap">{bytes.format(item.size)}</td>
-								<td class="max-w-80 py-3 pr-4 font-mono text-xs break-all">{item.createdBy || m.common_na()}</td>
+								<td class="max-w-80 py-3 pr-4 font-mono text-xs break-all">{item.createdBy || '—'}</td>
 								<td class="py-3">
 									<div class="flex flex-wrap gap-1">
 										{#each item.tags ?? [] as tag (tag)}
 											<Badge variant="secondary">{tag}</Badge>
 										{:else}
-											<span class="text-muted-foreground">{m.common_na()}</span>
+											<span class="text-muted-foreground">—</span>
 										{/each}
 									</div>
 								</td>

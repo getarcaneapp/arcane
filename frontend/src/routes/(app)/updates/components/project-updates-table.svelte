@@ -76,7 +76,7 @@
 		const summaryRefs = updatedRefs.length > 0 ? updatedRefs : (updateInfo?.imageRefs ?? []);
 		const firstRef = summaryRefs[0] ?? '';
 
-		let imageSummary = '-';
+		let imageSummary = '—';
 		if (summaryRefs.length === 1) {
 			imageSummary = firstRef;
 		} else if (summaryRefs.length > 1) {
@@ -88,8 +88,8 @@
 		// A blank target means services sharing the reference disagree.
 		const hasSingleTarget = !!info && (!!info.latestVersion?.trim() || !!info.latestDigest?.trim());
 
-		let currentValue = '-';
-		let latestValue = '-';
+		let currentValue = '—';
+		let latestValue = '—';
 		if (updatedRefs.length > 1 || (info && !hasSingleTarget)) {
 			currentValue = m.images_has_updates();
 			latestValue = m.images_has_updates();
@@ -227,7 +227,7 @@
 		<ImagesIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		<span
 			class="max-w-image-reference truncate text-sm"
-			title={item.imageSummary !== '-' ? item.imageSummary : undefined}
+			title={item.imageSummary !== '—' ? item.imageSummary : undefined}
 		>
 			{item.imageSummary}
 		</span>

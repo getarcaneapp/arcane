@@ -16,7 +16,7 @@
 
 <div class="mx-auto flex size-stat-ring shrink-0 items-center justify-center whitespace-nowrap">
 	{#if stopped}
-		<span class="text-xs text-muted-foreground">{m.common_na()}</span>
+		<span class="text-xs text-muted-foreground">—</span>
 	{:else if unavailable && value === undefined}
 		<span class="text-xs text-muted-foreground">{m.common_unavailable()}</span>
 	{:else if loading}

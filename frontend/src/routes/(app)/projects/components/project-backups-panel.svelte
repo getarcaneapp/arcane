@@ -450,7 +450,7 @@
 {/snippet}
 
 {#snippet ErrorCell({ item }: { item: ProjectBackup })}
-	<span class="line-clamp-2 max-w-48 text-xs break-words text-destructive" title={item.error}>{item.error || '-'}</span>
+	<span class="line-clamp-2 max-w-48 text-xs break-words text-destructive" title={item.error}>{item.error || '—'}</span>
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ProjectBackup })}

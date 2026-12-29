@@ -223,7 +223,7 @@
 	{#if item.registryType === 'ecr'}
 		<span class="font-mono text-sm">{maskAccessKeyId(item.awsAccessKeyId)}</span>
 	{:else}
-		<span class="font-mono text-sm">{String(item.username ?? m.common_na())}</span>
+		<span class="font-mono text-sm">{String(item.username ?? '—')}</span>
 	{/if}
 {/snippet}
 

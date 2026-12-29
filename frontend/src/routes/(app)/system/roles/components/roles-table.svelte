@@ -176,7 +176,7 @@
 	{#if item.description}
 		<span class="text-sm">{item.description}</span>
 	{:else}
-		<span class="text-muted-foreground">-</span>
+		<span class="text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 

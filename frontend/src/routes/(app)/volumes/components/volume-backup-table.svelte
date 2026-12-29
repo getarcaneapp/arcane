@@ -476,7 +476,7 @@
 {/snippet}
 
 {#snippet ErrorCell({ item }: { item: VolumeBackupEntry })}
-	<span class="line-clamp-2 max-w-80 text-xs text-destructive">{item.error || '-'}</span>
+	<span class="line-clamp-2 max-w-80 text-xs text-destructive">{item.error || '—'}</span>
 {/snippet}
 
 {#snippet RowActions({ item }: { item: VolumeBackupEntry })}

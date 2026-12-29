@@ -382,7 +382,7 @@
 									</span>
 									<span class="w-8 text-right text-sm font-semibold tabular-nums">
 										{#if image.scoreStatus === 'unavailable'}
-											<span class="text-muted-foreground" aria-label={band.label}>–</span>
+											<span class="text-muted-foreground" aria-label={band.label}>—</span>
 										{:else}
 											{image.riskScore}
 										{/if}

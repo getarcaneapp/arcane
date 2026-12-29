@@ -360,7 +360,7 @@
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		{#if !path}
-			<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+			<span class="text-sm text-muted-foreground">—</span>
 		{:else if fileUrl}
 			<a
 				href={fileUrl}
@@ -392,7 +392,7 @@
 	{:else if item.lastSyncStatus === 'pending'}
 		<Badge variant="amber" minWidth="20">{m.common_pending()}</Badge>
 	{:else}
-		<Badge variant="gray" minWidth="20">{m.common_na()}</Badge>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -408,7 +408,7 @@
 {/snippet}
 
 {#snippet DriftCell({ item }: { item: SyncRow })}
-	{#if isBackup(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
+	{#if isBackup(item)}—{:else}{@render DriftField(item)}{/if}
 {/snippet}
 
 {#snippet CommitCell({ item }: { item: SyncRow })}
@@ -436,7 +436,7 @@
 			{/if}
 		</div>
 	{:else}
-		<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -501,7 +501,7 @@
 			},
 			{
 				label: m.repository_path(),
-				getValue: (item: SyncRow) => (isBackup(item) ? (item.backupDirectory ?? m.common_na()) : item.composePath),
+				getValue: (item: SyncRow) => (isBackup(item) ? (item.backupDirectory ?? '—') : item.composePath),
 				icon: FolderIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['composePath'] ?? true
