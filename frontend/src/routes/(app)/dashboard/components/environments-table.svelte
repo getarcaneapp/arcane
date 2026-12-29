@@ -107,7 +107,7 @@
 			{#each rows as row (row.environment.id)}
 				{const stats = $derived(getLiveStatsState(row.environment.id)?.stats ?? null)}
 				{const statsStatus = $derived(getLiveStatsStatus(row.environment))}
-				<tr class="*:transition-colors *:duration-150 hover:*:bg-row-hover">
+				<tr class="*:transition-colors *:duration-150 hover:[&>td]:bg-row-hover">
 					<td class={bodyCell}>
 						<div class="flex min-w-0 items-center gap-2">
 							<a
