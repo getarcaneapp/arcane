@@ -150,7 +150,7 @@ func (s *Service) resolveServiceNodeNames(ctx context.Context, serviceID string)
 	}
 
 	tasksResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
-		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{})
+		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: make(mobyClient.Filters).Add("service", serviceID)})
 	})
 	if err != nil {
 		return nil
