@@ -70,7 +70,7 @@ func newAgentRouter(p AgentRouterParams) *echo.Echo {
 		AppContext: handlerutil.NewActivityAppContext(p.Context),
 		Config:     p.Config,
 		Deps:       p.HandlerDeps,
-	})
+	}).ReleaseResponseSchemas()
 
 	return finishRouter(e, apiGroup, p)
 }

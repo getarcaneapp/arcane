@@ -100,6 +100,36 @@ func (r *OperationRecorder) DocumentOperation(op *huma.Operation) {
 	r.OpenAPI().AddOperation(op)
 }
 
+func (r *OperationRecorder) ReleaseResponseSchemas() {
+	schemas := r.OpenAPI().Components.Schemas
+	used := map[*huma.Schema]bool{nil: true}
+	var mark func(...*huma.Schema)
+	mark = func(list ...*huma.Schema) {
+		for _, s := range list {
+			if used[s] {
+				continue
+			}
+			used[s] = true
+			values, _ := s.AdditionalProperties.(*huma.Schema)
+			mark(schemas.SchemaFromRef(s.Ref), s.Items, s.Not, values)
+			mark(slices.Concat(s.OneOf, s.AnyOf, s.AllOf, slices.Collect(maps.Values(s.Properties)))...)
+		}
+	}
+	for _, op := range slices.AppendSeq(slices.Clone(r.hidden), maps.Values(r.ByID)) {
+		for _, param := range op.Parameters {
+			mark(param.Schema)
+		}
+		if op.RequestBody != nil {
+			for _, media := range op.RequestBody.Content {
+				mark(media.Schema)
+			}
+		}
+	}
+	maps.DeleteFunc(schemas.Map(), func(_ string, s *huma.Schema) bool {
+		return !used[s]
+	})
+}
+
 func BuildPermissionExport(humaAPI *OperationRecorder, routes []PermissionRoute) PermissionExport {
 	var endpoints []PermissionExportEndpoint
 	for path, item := range humaAPI.OpenAPI().Paths {
