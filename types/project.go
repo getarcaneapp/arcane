@@ -365,6 +365,7 @@ type (
 		IconDarkURL      string                      `json:"iconDarkUrl,omitempty"`
 		Ports            []string                    `json:"ports,omitempty"`
 		RedeployDisabled bool                        `json:"redeployDisabled,omitempty"`
+		ExitedCleanly    bool                        `json:"-"`
 	}
 
 	ProjectJobSchedule struct {
