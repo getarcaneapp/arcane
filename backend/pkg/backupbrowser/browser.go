@@ -75,40 +75,28 @@ func BuildEntries(paths []string, browsePath string, recursive bool) []types.Bac
 			continue
 		}
 		if recursive {
-			for index := 1; index < len(segments); index++ {
-				addEntry(entries, path.Join(root, path.Join(segments[:index]...)), true)
+			for parent := path.Dir(candidate); parent != "." && parent != root && !entries[parent].IsDirectory; parent = path.Dir(parent) {
+				addEntry(entries, parent, true)
 			}
 		}
 		addEntry(entries, candidate, directory)
 	}
-	result := make([]types.BackupFileEntry, 0, len(entries))
+	keys := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		result = append(result, entry)
+		keys = append(keys, kit.Ternary(entry.IsDirectory, "0", "1")+strings.ToLower(entry.Name)+"\x00"+strings.ToLower(entry.Path)+"\x00"+entry.Path)
 	}
-	slices.SortStableFunc(result, compareEntries)
+	slices.Sort(keys)
+	result := make([]types.BackupFileEntry, 0, len(keys))
+	for _, key := range keys {
+		result = append(result, entries[key[strings.LastIndexByte(key, 0)+1:]])
+	}
 	return result
-}
-
-func compareEntries(left, right types.BackupFileEntry) int {
-	if left.IsDirectory != right.IsDirectory {
-		return kit.Ternary(left.IsDirectory, -1, 1)
-	}
-	if result := cmp.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name)); result != 0 {
-		return result
-	}
-	if result := cmp.Compare(strings.ToLower(left.Path), strings.ToLower(right.Path)); result != 0 {
-		return result
-	}
-	return cmp.Compare(left.Path, right.Path)
 }
 
 func Browse(entries []types.BackupFileEntry, params pagination.QueryParams) ([]types.BackupFileEntry, pagination.Response) {
 	config := pagination.Config[types.BackupFileEntry]{
 		SearchAccessors: []pagination.SearchAccessor[types.BackupFileEntry]{
 			func(entry types.BackupFileEntry) (string, error) { return entry.Path, nil },
-		},
-		SortBindings: []pagination.SortBinding[types.BackupFileEntry]{
-			{Key: "path", Fn: compareEntries},
 		},
 	}
 	result := config.SearchOrderAndPaginate(entries, params)
