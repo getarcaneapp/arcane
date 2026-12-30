@@ -7,6 +7,7 @@ import (
 	"html"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -333,6 +334,41 @@ func (s *Service) MetricsAlert(environmentName string, alert types.NotificationD
 					{Label: "Threshold", Value: fmt.Sprintf("%.0f%s", alert.Threshold, unit)},
 				},
 				AppURL: appURL,
+			}
+		}),
+	}
+}
+
+func (s *Service) RiskAlert(environmentName string, alert types.NotificationDispatchRiskAlert) notifications.Content {
+	defaultTitle := notifications.BuildEmailSubject(environmentName, "Risk Score Alert")
+	return notifications.Content{
+		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
+			return notifications.BuildRiskAlertNotificationMessage(format, environmentName, alert)
+		}),
+		Title:        defaultTitle,
+		NtfyTitle:    "🛡️ Risk Score Alert",
+		DefaultTitle: defaultTitle,
+		Level:        shoutrrrTypes.Warning,
+		RenderEmail: s.emailRenderer(func(appURL string) emailData {
+			rows := []emailRow{
+				{Label: "Agent", Value: environmentName},
+				{Label: "Risk Score", Value: fmt.Sprintf("%d of 100", alert.Score)},
+				{Label: "Threshold", Value: strconv.Itoa(alert.Threshold)},
+			}
+			if alert.VulnerabilityID != "" {
+				rows = append(rows,
+					emailRow{Label: "Image", Value: alert.ImageName},
+					emailRow{Label: "Vulnerability", Value: alert.VulnerabilityID},
+				)
+			}
+			return emailData{
+				Subject:     notifications.BuildEmailSubject(environmentName, fmt.Sprintf("Risk Score Alert: %d of 100", alert.Score)),
+				Title:       "Risk Score Alert",
+				Intro:       fmt.Sprintf("Reached the threshold of %d.", alert.Threshold),
+				Environment: environmentName,
+				Event:       string(notifications.NotificationEventRiskAlert),
+				Rows:        rows,
+				AppURL:      appURL,
 			}
 		}),
 	}

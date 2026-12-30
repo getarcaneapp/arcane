@@ -2953,11 +2953,18 @@ export type NotificationDispatchRequest = {
 	kind: string;
 	metricsAlert?: NotificationDispatchMetricsAlert;
 	pruneReport?: NotificationDispatchPruneReport;
+	riskAlert?: NotificationDispatchRiskAlert;
 	vulnerabilityFound?: NotificationDispatchVulnerabilityFound;
 };
 export type NotificationDispatchResponse = {
 	delivered: number;
 	message: string;
+};
+export type NotificationDispatchRiskAlert = {
+	imageName?: string;
+	score: number;
+	threshold: number;
+	vulnerabilityId?: string;
 };
 export type NotificationDispatchVulnerabilityFound = {
 	cveId: string;
@@ -5326,6 +5333,7 @@ export type Settings = {
 	featureSwarmEnabled: boolean;
 	vulnerabilityScanEnabled: boolean;
 	vulnerabilityScanInterval: string;
+	vulnerabilityRiskAlertThreshold: number;
 	vulnerabilityThreatIntelEnabled: boolean;
 	vulnerabilityUpdateGateEnabled: boolean;
 	vulnerabilityUpdateGateMaxCritical: number;

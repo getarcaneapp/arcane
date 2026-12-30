@@ -19,6 +19,7 @@
 		'githubToken',
 		'scheduledPruneEnabled',
 		'vulnerabilityScanEnabled',
+		'vulnerabilityRiskAlertThreshold',
 		'imageAutoPatchEnabled',
 		'imageAutoPatchRefresh',
 		'imageAutoPatchDeploy',

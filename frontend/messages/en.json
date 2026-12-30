@@ -5659,5 +5659,9 @@
   "git_sync_discover_prune": "Prune Removed Stacks",
   "git_sync_discover_prune_description": "Destroy managed projects or swarm stacks when their compose file disappears from the repository. When off, removed stacks are only unlinked from GitOps.",
   "git_sync_discover_prune_permission_required": "Pruning requires the {permission} permission.",
-  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery."
+  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery.",
+  "risk_score_alert": "Risk Score Alert",
+  "risk_score_alert_description": "Notify when the risk score reaches its threshold after a scheduled vulnerability scan",
+  "risk_score_threshold": "Risk Score Threshold",
+  "risk_score_threshold_description": "Alert when the risk score is at or above this value after a scheduled scan. It alerts again only after the score has dropped below it. Set 0 to turn off."
 }

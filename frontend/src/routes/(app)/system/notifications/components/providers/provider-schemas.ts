@@ -17,6 +17,7 @@ const eventFields = {
 	eventPruneReport: z.boolean(),
 	eventAutoHeal: z.boolean(),
 	eventMetricsAlert: z.boolean(),
+	eventRiskAlert: z.boolean(),
 	eventContainerOom: z.boolean(),
 	eventContainerDied: z.boolean(),
 	eventContainerUnhealthy: z.boolean(),

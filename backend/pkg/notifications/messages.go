@@ -456,6 +456,32 @@ func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName 
 	return message.String()
 }
 
+// BuildRiskAlertNotificationMessage leaves out the image and vulnerability when nothing drives the score.
+func BuildRiskAlertNotificationMessage(format MessageFormat, environmentName string, alert types.NotificationDispatchRiskAlert) string {
+	var message strings.Builder
+
+	if format == MessageFormatNtfyMarkdown {
+		fmt.Fprintf(&message, "🖥️ %s\n\n", environmentName)
+		fmt.Fprintf(&message, "🛡️ **Risk score: %d of 100**\n", alert.Score)
+		fmt.Fprintf(&message, "⚠️ Reached the threshold of %d\n", alert.Threshold)
+		if alert.VulnerabilityID != "" {
+			fmt.Fprintf(&message, "📦 %s\n", alert.ImageName)
+			fmt.Fprintf(&message, "🐞 %s\n", alert.VulnerabilityID)
+		}
+		return message.String()
+	}
+
+	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, "Risk Score Alert"))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Agent:"), EscapeNotificationText(format, environmentName))
+	fmt.Fprintf(&message, "%s %d of 100\n", formatNotificationTitle(format, "Risk Score:"), alert.Score)
+	fmt.Fprintf(&message, "%s %d\n", formatNotificationTitle(format, "Threshold:"), alert.Threshold)
+	if alert.VulnerabilityID != "" {
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), EscapeNotificationText(format, alert.ImageName))
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Vulnerability:"), EscapeNotificationText(format, alert.VulnerabilityID))
+	}
+	return message.String()
+}
+
 func BuildContainerEventNotificationMessage(format MessageFormat, environmentName, containerName, title, status string) string {
 	var message strings.Builder
 

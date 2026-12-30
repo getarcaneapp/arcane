@@ -23,6 +23,7 @@ export interface BaseProviderFormValues {
 	eventPruneReport: boolean;
 	eventAutoHeal: boolean;
 	eventMetricsAlert: boolean;
+	eventRiskAlert: boolean;
 	eventContainerOom: boolean;
 	eventContainerDied: boolean;
 	eventContainerUnhealthy: boolean;
@@ -171,6 +172,7 @@ type ProviderEvents = Partial<
 		| 'prune_report'
 		| 'auto_heal'
 		| 'metrics_alert'
+		| 'risk_alert'
 		| 'container_oom'
 		| 'container_died'
 		| 'container_unhealthy'
@@ -226,6 +228,7 @@ function eventFlagsToFormValues(
 	| 'eventPruneReport'
 	| 'eventAutoHeal'
 	| 'eventMetricsAlert'
+	| 'eventRiskAlert'
 	| 'eventContainerOom'
 	| 'eventContainerDied'
 	| 'eventContainerUnhealthy'
@@ -239,6 +242,7 @@ function eventFlagsToFormValues(
 		eventPruneReport: events['prune_report'] ?? true,
 		eventAutoHeal: events['auto_heal'] ?? true,
 		eventMetricsAlert: events['metrics_alert'] ?? true,
+		eventRiskAlert: events['risk_alert'] ?? true,
 		eventContainerOom: events['container_oom'] ?? true,
 		eventContainerDied: events['container_died'] ?? true,
 		eventContainerUnhealthy: events['container_unhealthy'] ?? true,
@@ -255,6 +259,7 @@ function formValuesToEventFlags(values: BaseProviderFormValues): ProviderEvents 
 		prune_report: values.eventPruneReport,
 		auto_heal: values.eventAutoHeal,
 		metrics_alert: values.eventMetricsAlert,
+		risk_alert: values.eventRiskAlert,
 		container_oom: values.eventContainerOom,
 		container_died: values.eventContainerDied,
 		container_unhealthy: values.eventContainerUnhealthy,

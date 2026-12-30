@@ -62,6 +62,7 @@ export const environmentSettingsSchema = z.object({
 	pruneBuildCacheMode: z.enum(['none', 'unused', 'all', 'olderThan']),
 	pruneBuildCacheUntil: z.string().trim(),
 	vulnerabilityScanEnabled: z.boolean(),
+	vulnerabilityRiskAlertThreshold: wholeNumber(0, 100),
 	toolsImageRegistry: z.enum(['ghcr.io', 'docker.io']),
 	toolsImageVersion: z.string().trim(),
 	toolsImageAlwaysPull: z.boolean(),

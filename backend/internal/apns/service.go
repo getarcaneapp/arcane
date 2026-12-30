@@ -572,6 +572,9 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 		resolved, _ := metadata["resolved"].(bool)
 		title, severity = kit.Ternary(resolved, "Metrics recovered", "Metrics alert"), kit.Ternary(resolved, "info", "warning")
 		body = fmt.Sprintf("%s in %s", subject, environmentName)
+	case notifications.NotificationEventRiskAlert:
+		title, severity = "Risk score alert", "warning"
+		body = fmt.Sprintf("%s in %s", subject, environmentName)
 	}
 	envelope := types.ApnsEnvelope{
 		Version:         1,
@@ -645,6 +648,8 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		permission = authz.PermActivitiesList
 	case notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed:
 		permission = authz.PermProjectsList
+	case notifications.NotificationEventRiskAlert:
+		permission = authz.PermVulnsList
 	}
 	var recipients []string
 	for _, d := range eligible {

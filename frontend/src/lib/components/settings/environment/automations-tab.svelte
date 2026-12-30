@@ -30,6 +30,7 @@
 
 	import SettingsSidebar, { sidebarItem } from '../settings-sidebar.svelte';
 	import AutomationScope from './automation-scope.svelte';
+	import NumberSettingRow from './number-setting-row.svelte';
 	import type { AutomationsTabProps } from './tab-props';
 
 	type ScheduleKey = keyof Pick<
@@ -149,7 +150,8 @@
 			label: m.activity_type_vulnerability_scan(),
 			description: m.vulnerability_scan_description(),
 			schedule: 'vulnerabilityScanInterval',
-			visible: vulnerabilityManagementEnabled
+			visible: vulnerabilityManagementEnabled,
+			error: formInputs.vulnerabilityRiskAlertThreshold?.error
 		},
 		{
 			key: 'imageAutoPatchEnabled',
@@ -823,6 +825,17 @@
 					{@render githubToken()}
 				{:else if key === 'autoUpdate'}
 					{@render pruneAfterUpdate()}
+				{:else if key === 'vulnerabilityScanEnabled' && formInputs.vulnerabilityRiskAlertThreshold}
+					<NumberSettingRow
+						id="vulnerability-risk-alert-threshold"
+						label={m.risk_score_threshold()}
+						info={m.risk_score_threshold_description()}
+						min={0}
+						max={100}
+						bind:input={formInputs.vulnerabilityRiskAlertThreshold}
+						lock={lock('vulnerabilityRiskAlertThreshold')}
+						mixed={mixed('vulnerabilityRiskAlertThreshold')}
+					/>
 				{/if}
 			</SettingsSection>
 		{/key}
