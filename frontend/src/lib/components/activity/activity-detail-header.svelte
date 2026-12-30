@@ -66,14 +66,14 @@
 		</div>
 		<div class="min-w-0">
 			<dt class="text-2xs text-muted-foreground">{m.activity_started_by_label()}</dt>
-			<dd class="truncate font-medium">{startedBy || m.common_na()}</dd>
+			<dd class="truncate font-medium">{startedBy || '—'}</dd>
 		</div>
 		<div class="min-w-0">
 			<dt class="text-2xs text-muted-foreground">{m.common_started()}</dt>
 			<dd class="truncate font-medium tabular-nums">
 				{activity.startedAt
 					? formatDateTime(activity.startedAt, { dateStyle: 'month-day', includeSeconds: true })
-					: m.common_na()}
+					: '—'}
 			</dd>
 		</div>
 		<div class="min-w-0">

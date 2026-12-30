@@ -127,7 +127,7 @@ export function activityDurationLabel(activity: Activity | null | undefined): st
 	const durationMs =
 		activity?.durationMs ?? (startedAt ? startedAt.until(Temporal.Now.instant()).total('milliseconds') : 0);
 	if (!durationMs || Number.isNaN(durationMs)) {
-		return m.common_na();
+		return '—';
 	}
 	if (durationMs < 1000) {
 		return m.activity_duration_ms({ ms: Math.max(0, Math.round(durationMs)) });

@@ -31,7 +31,7 @@
 		environmentPermission?: string;
 		title: string;
 		description: string;
-		submitLabel: string;
+		submitLabel?: string;
 		submitAction?: 'save' | 'create' | 'update';
 		initialSpec: string;
 		isLoading: boolean;

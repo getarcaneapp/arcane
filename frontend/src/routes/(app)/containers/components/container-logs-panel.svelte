@@ -48,22 +48,22 @@
 	const cpuUsagePercent = $derived(calculateCPUPercent(stats));
 	const memoryUsageBytes = $derived(calculateMemoryUsage(stats));
 	const memoryLimitBytes = $derived(stats?.memory_stats?.limit || 0);
-	const cpuValue = $derived(isRunning ? `${cpuUsagePercent.toFixed(1)}%` : m.common_na());
+	const cpuValue = $derived(isRunning ? `${cpuUsagePercent.toFixed(1)}%` : '—');
 	const cpuDetail = $derived.by(() => {
-		if (!isRunning) return m.common_na();
+		if (!isRunning) return '—';
 		if (cpuLimit > 0) {
 			const rounded = Number.isInteger(cpuLimit) ? cpuLimit.toFixed(0) : cpuLimit.toFixed(1);
 			return `${rounded} ${cpuLimit === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}`;
 		}
 		const onlineCpus = stats?.cpu_stats?.online_cpus ?? 0;
-		if (onlineCpus <= 0) return m.common_na();
+		if (onlineCpus <= 0) return '—';
 		const unit = onlineCpus === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus();
 		return `${onlineCpus} ${unit}`;
 	});
-	const memoryValue = $derived(isRunning ? (bytes.format(memoryUsageBytes) ?? '') : m.common_na());
+	const memoryValue = $derived(isRunning ? (bytes.format(memoryUsageBytes) ?? '') : '—');
 	const memoryDetail = $derived.by(() => {
-		if (!isRunning) return m.common_na();
-		if (!memoryLimitBytes) return m.common_na();
+		if (!isRunning) return '—';
+		if (!memoryLimitBytes) return '—';
 		return bytes.format(memoryLimitBytes) ?? '';
 	});
 

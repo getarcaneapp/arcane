@@ -33,12 +33,9 @@
 	);
 </script>
 
-{#snippet environmentHeader(environment: EnvironmentRef, online: boolean, summary: string)}
+{#snippet environmentHeader(environment: EnvironmentRef, summary: string)}
 	<div class="mb-2 flex items-center justify-between gap-2">
-		<span class="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-			<span class={cn('size-1.5 shrink-0 rounded-full', online ? 'bg-success' : 'bg-muted-foreground')}></span>
-			<span class="truncate">{environment.name}</span>
-		</span>
+		<span class="min-w-0 truncate text-sm font-semibold">{environment.name}</span>
 		<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{summary}</span>
 	</div>
 {/snippet}
@@ -67,8 +64,7 @@
 			<section>
 				{@render environmentHeader(
 					environment,
-					true,
-					`${bytes.format(totals.storedBytes)} ${m.of_size({ size: bytes.format(totals.totalBytes) ?? '-' })}`
+					`${bytes.format(totals.storedBytes)} ${m.of_size({ size: bytes.format(totals.totalBytes) ?? '—' })}`
 				)}
 				<div class="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60">
 					{#each data.repositories as repository (repository.id)}
@@ -102,7 +98,7 @@
 								<p class="text-xs-plus tabular-nums">
 									<span class="font-semibold">{bytes.format(repository.storedBytes)}</span>
 									<span class="text-muted-foreground">
-										{m.of_size({ size: bytes.format(metrics.totalBytes) ?? '-' })}
+										{m.of_size({ size: bytes.format(metrics.totalBytes) ?? '—' })}
 									</span>
 								</p>
 								<div class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
@@ -126,7 +122,7 @@
 
 		{#each failures as failure (failure.environment.id)}
 			<section>
-				{@render environmentHeader(failure.environment, false, m.not_reporting())}
+				{@render environmentHeader(failure.environment, m.common_unavailable())}
 				<div class="flex items-start gap-2.5 rounded-lg border border-border/60 p-3">
 					<span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
 						<EnvironmentsIcon class="size-3.5" />

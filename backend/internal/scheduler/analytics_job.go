@@ -83,6 +83,11 @@ func (j *AnalyticsJob) Run(ctx context.Context) (types.SchedulerOutcome, error) 
 		slog.DebugContext(ctx, "test environment; skipping heartbeat", "env", j.cfg.Environment)
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
 	}
+	// Release builds set the version, so without one this is a source build and not an installation to count.
+	if config.Version == "" || config.Version == "dev" {
+		slog.DebugContext(ctx, "source build; skipping heartbeat")
+		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
+	}
 	if strings.Contains(config.Version, "-beta") {
 		slog.DebugContext(ctx, "beta release; skipping heartbeat", "version", config.Version)
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
@@ -104,7 +109,7 @@ func (j *AnalyticsJob) Run(ctx context.Context) (types.SchedulerOutcome, error) 
 		InstanceID string `json:"instance_id"`
 		ServerType string `json:"server_type,omitempty"`
 	}{
-		Version:    getAnalyticsVersion(),
+		Version:    config.Version,
 		InstanceID: instanceID,
 		ServerType: kit.Ternary(j.cfg.AgentEnabled, "agent", "manager"),
 	}
@@ -207,11 +212,4 @@ func (j *AnalyticsJob) claimHeartbeat(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("failed to persist analytics heartbeat attempt state: %w", setErr)
 	}
 	return true, nil
-}
-
-func getAnalyticsVersion() string {
-	if v := strings.TrimSpace(config.Version); v != "" && v != "dev" {
-		return v
-	}
-	return "unknown"
 }

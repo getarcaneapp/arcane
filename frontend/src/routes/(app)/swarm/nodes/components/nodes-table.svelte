@@ -327,7 +327,7 @@
 		{ accessorKey: 'labels', title: m.common_labels(), cell: LabelsCell },
 		{
 			id: 'agent',
-			title: m.agent(),
+			title: m.connection(),
 			accessorFn: (node) => node.agent?.state ?? 'none',
 			cell: AgentCell
 		},
@@ -339,7 +339,7 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'availability', label: m.swarm_availability(), defaultVisible: true },
 		{ id: 'labels', label: m.common_labels(), defaultVisible: true },
-		{ id: 'agent', label: m.agent(), defaultVisible: true },
+		{ id: 'agent', label: m.connection(), defaultVisible: true },
 		{ id: 'engineVersion', label: m.swarm_engine_version(), defaultVisible: false }
 	];
 
@@ -465,7 +465,7 @@
 				show: mobileFieldVisibility['labels'] ?? true
 			},
 			{
-				label: m.agent(),
+				label: m.connection(),
 				getValue: (item: NodeRow) => getSwarmNodeAgentLabel(item.agent?.state),
 				icon: AgentConnectionIcon,
 				iconVariant: 'gray' as const,

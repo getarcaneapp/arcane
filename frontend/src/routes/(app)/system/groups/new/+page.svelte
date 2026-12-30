@@ -7,7 +7,7 @@
 </script>
 
 <GroupEditorPage
-	title={m.create_group()}
+	title={m.common_create_button({ resource: m.group() })}
 	group={null}
 	users={data.users}
 	roles={data.roles}

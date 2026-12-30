@@ -322,7 +322,11 @@
 			message: m.common_update_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
 			setLoadingState: (v) => (isLoading.scale = v),
 			onSuccess: async () => {
-				toast.success(m.swarm_service_scale_success({ name: serviceName, replicas }));
+				toast.success(
+					replicas === 1
+						? m.swarm_service_scale_success_one({ name: serviceName })
+						: m.swarm_service_scale_success({ name: serviceName, replicas })
+				);
 				scaleDialogOpen = false;
 				await refreshData();
 			}
@@ -457,8 +461,8 @@
 		<ServiceEditorDialog
 			bind:open={editOpen}
 			title={`${m.common_edit()} ${m.swarm_service()}`}
-			description={m.common_edit_description()}
-			submitLabel={m.common_save()}
+			description={serviceName}
+			submitLabel={m.common_save_changes()}
 			initialSpec={editSpec}
 			isLoading={isLoading.update}
 			onSubmit={handleUpdate}

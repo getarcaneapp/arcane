@@ -88,7 +88,10 @@
 	);
 
 	const fileName = $derived(`${baseName.trim()}.${quadletType}`);
-	const analysis = $derived(analyzeQuadlet(content, quadletType));
+	const draftAnalysis = $derived(analyzeQuadlet(content, quadletType));
+	const analysis = $derived(
+		content === templates[quadletType] && !baseName.trim() ? { ...draftAnalysis, diagnostics: [] } : draftAnalysis
+	);
 	const installSchema = z.object({
 		name: z
 			.string()

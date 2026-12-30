@@ -142,7 +142,8 @@ func (s *Service) ComposeServices(
 				ContainerID:        c.ID,
 				CurrentContainerID: currentContainerID,
 			}),
-			ImageID: imageIDs[c.ID],
+			ImageID:       imageIDs[c.ID],
+			ExitedCleanly: strings.HasPrefix(c.Status, "Exited (0)"),
 		})
 		have[c.Service] = true
 	}

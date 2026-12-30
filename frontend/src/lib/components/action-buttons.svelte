@@ -290,9 +290,9 @@
 			const originPathname = page.url.pathname;
 			const originEnv = page.url.searchParams.get('env');
 			let title = m.common_remove_title({ resource: m.resource_container() });
-			let message = m.common_confirm_removal_message({ type: m.container() });
+			let message = m.common_remove_confirm({ resource: name ?? id });
 			if (type === 'project') {
-				title = m.common_destroy_title({ resource: m.resource_project() });
+				title = m.common_destroy_title({ resource: name ?? id });
 				message = m.common_confirm_destroy_message({ type: m.project() });
 			}
 			openConfirmDialog({
@@ -368,7 +368,7 @@
 		}
 		if (type === 'container') {
 			openConfirmDialog({
-				title: m.common_redeploy_title({ resource: m.resource_container() }),
+				title: m.common_redeploy_title({ resource: name ?? id }),
 				message: m.container_confirm_redeploy_message(),
 				confirm: {
 					label: m.common_redeploy(),
@@ -377,7 +377,8 @@
 			});
 			return;
 		}
-		confirmProjectRedeploy((policy) => handleRedeploy(watch, target, policy));
+		const project = queryClient.getQueryData<Project>(queryKeys.projects.detail(environmentId, id));
+		confirmProjectRedeploy(name ?? id, project, (policy) => handleRedeploy(watch, target, policy));
 	}
 
 	async function handleRedeploy(watch: boolean, target: ActionTarget, pullPolicy?: ProjectDeployOptions['pullPolicy']) {

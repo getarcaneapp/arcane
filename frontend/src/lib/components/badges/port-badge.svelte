@@ -205,9 +205,11 @@
 					<p class="text-xs">
 						{expanded
 							? m.containers_show_fewer_ports()
-							: m.containers_show_more_ports({
-									count: hiddenCount
-								})}
+							: hiddenCount === 1
+								? m.containers_show_more_ports_one()
+								: m.containers_show_more_ports({
+										count: hiddenCount
+									})}
 					</p>
 				</ArcaneTooltip.Content>
 			</ArcaneTooltip.Root>

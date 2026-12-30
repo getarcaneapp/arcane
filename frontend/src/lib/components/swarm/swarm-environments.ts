@@ -20,6 +20,15 @@ export function selectSwarmEnvironments(
 ): SwarmEnvironments {
 	const clusterIds = new Map(status.byEnvironment.map((entry) => [entry.environment.id, entry.data.clusterId]));
 	const managers = readable.filter((environment) => clusterIds.get(environment.id));
+	if (managers.length === 0 && status.failedEnvironments.length > 0) {
+		const unanswered = status.failedEnvironments.map(({ environment }) => environment);
+		return {
+			environments: unanswered,
+			managers: unanswered,
+			failedEnvironments: status.failedEnvironments,
+			scope: environmentScope(unanswered)
+		};
+	}
 	const clusters = new Set<string>();
 	const environments = managers.filter((environment) => {
 		const clusterId = clusterIds.get(environment.id) ?? '';

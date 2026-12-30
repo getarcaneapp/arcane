@@ -125,7 +125,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.common_add_button({ resource: m.resource_repository_cap() }),
+				label: m.git_repository_add_title(),
 				onclick: openCreateRepositoryDialog
 			});
 		}

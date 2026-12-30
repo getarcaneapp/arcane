@@ -293,7 +293,6 @@
 		idPrefix="system-backup-policy"
 		policies={systemPolicies}
 		{policyId}
-		addTitle={m.system_backups_add_schedule()}
 		description={m.system_backups_schedule_type_description()}
 		enabledDescription={m.system_backups_enabled_description()}
 		enabledError={recoveryKeyStored ? null : m.system_backups_recovery_key_schedule_required()}
@@ -319,7 +318,6 @@
 		idPrefix="global-project-backup-policy"
 		policies={projectPolicies}
 		{policyId}
-		addTitle={m.system_backups_add_schedule()}
 		description={m.system_backups_schedule_type_description()}
 		enabledDescription={m.back_up_selected_projects_on_schedule()}
 		defaultSchedule="0 2 * * *"
@@ -347,7 +345,6 @@
 		idPrefix="system-volume-backup-policy"
 		policies={volumePolicies}
 		{policyId}
-		addTitle={m.system_backups_add_schedule()}
 		description={m.system_backups_schedule_type_description()}
 		enabledDescription={m.system_volume_backups_enabled_description()}
 		defaultSchedule="0 2 * * *"

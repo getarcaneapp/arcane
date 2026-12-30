@@ -59,7 +59,7 @@
 					<Dialog.Title>
 						<span class="flex items-start gap-3 pr-6 leading-tight">
 							<AlertIcon class="mt-0.5 size-5 shrink-0 text-destructive" />
-							<span class="min-w-0 break-words">
+							<span class="min-w-0 text-left break-words">
 								{dialog.title}
 							</span>
 						</span>
@@ -79,6 +79,7 @@
 								<Checkbox
 									id={checkbox.id}
 									bind:checked={dialog.checkboxStates[checkbox.id]}
+									disabled={checkbox.disabled}
 									aria-labelledby={`${checkbox.id}-label`}
 									class="mt-0.5"
 								/>
@@ -86,13 +87,14 @@
 								<Checkbox
 									id={checkbox.id}
 									checked={false}
+									disabled={checkbox.disabled}
 									onchange={() => (dialog.checkboxStates[checkbox.id] = true)}
 									aria-labelledby={`${checkbox.id}-label`}
 									class="mt-0.5"
 								/>
 							{/if}
 
-							<div class="min-w-0">
+							<div class="min-w-0" class:opacity-50={checkbox.disabled}>
 								<Label
 									id={`${checkbox.id}-label`}
 									for={checkbox.id}

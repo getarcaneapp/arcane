@@ -20,7 +20,7 @@ import { jobNameLabel } from '#lib/components/job-card/job-status.js';
 import * as m from '#lib/paraglide/messages.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
-import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
+import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';
 import { bytes, formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
 
@@ -58,19 +58,6 @@ export function getRoleBadge(environment: Environment): { text: string; variant:
 	return { text: m.agent(), variant: 'gray' };
 }
 
-function getResolvedStatusLabel(environment: Environment): string {
-	switch (resolveEnvironmentStatus(environment)) {
-		case 'online':
-			return m.common_online();
-		case 'pending':
-			return m.common_pending();
-		case 'error':
-			return m.common_error();
-		default:
-			return m.common_offline();
-	}
-}
-
 export function getAgentTransportLabel(environment: Environment): string {
 	const transport = environment.connected ? environment.agentTransport : undefined;
 	switch (transport ?? environment.lastAgentTransport) {
@@ -105,7 +92,7 @@ function getActivityLabelAndValue(environment: Environment): { label: string; ra
 
 export function getActivityMeta(environment: Environment): { label: string; value: string; title: string } {
 	if (!isEnvironmentOnline(environment)) {
-		const statusLabel = getResolvedStatusLabel(environment);
+		const statusLabel = getEnvironmentStatusLabel(resolveEnvironmentStatus(environment));
 		return { label: m.activity(), value: statusLabel, title: statusLabel };
 	}
 
@@ -122,7 +109,7 @@ export function getActivityMeta(environment: Environment): { label: string; valu
 }
 
 export function formatPercent(value: number | null | undefined): string {
-	return value === null || value === undefined ? '--' : `${value.toFixed(1)}%`;
+	return value === null || value === undefined ? '—' : `${value.toFixed(1)}%`;
 }
 
 export function getCpuMetric(stats: SystemStats | null): number | null {
@@ -165,12 +152,12 @@ export function getDiskMetric(stats: SystemStats | null): number | null {
 }
 
 export function getCpuMetricLabel(stats: SystemStats | null): string {
-	return stats ? `${stats.cpuCount ?? 0} ${m.common_cpus()}` : '--';
+	return stats ? `${stats.cpuCount ?? 0} ${m.common_cpus()}` : '—';
 }
 
 export function getCapacityLabel(used: number | undefined, total: number | undefined): string {
-	if (used === undefined || total === undefined || total <= 0) return '--';
-	return `${bytes.format(used) ?? '-'} / ${bytes.format(total) ?? '-'}`;
+	if (used === undefined || total === undefined || total <= 0) return '—';
+	return `${bytes.format(used) ?? '—'} / ${bytes.format(total) ?? '—'}`;
 }
 
 export function getGpuMetric(stats: SystemStats | null): number | null {
@@ -181,7 +168,7 @@ export function getGpuMetric(stats: SystemStats | null): number | null {
 
 export function getGpuMetricLabel(stats: SystemStats | null): string {
 	const count = stats?.gpuCount ?? 0;
-	if (count <= 0) return '--';
+	if (count <= 0) return '—';
 	const unit = count === 1 ? m.dashboard_meter_gpu_device() : m.dashboard_meter_gpu_devices();
 	return `${count} ${unit}`;
 }
@@ -513,10 +500,26 @@ function hardenedImageItems(environmentId: string, counts: ImageUsageCounts | un
 	const endingSoon = counts?.hardenedEndingSoon ?? 0;
 	return [
 		...(endOfLife > 0
-			? [item('hardened-eol', 'warning', m.count_hardened_images_end_of_life({ count: endOfLife }))]
+			? [
+					item(
+						'hardened-eol',
+						'warning',
+						endOfLife === 1
+							? m.count_hardened_images_end_of_life_one()
+							: m.count_hardened_images_end_of_life({ count: endOfLife })
+					)
+				]
 			: []),
 		...(endingSoon > 0
-			? [item('hardened-ending', 'info', m.count_hardened_images_ending_soon({ count: endingSoon }))]
+			? [
+					item(
+						'hardened-ending',
+						'info',
+						endingSoon === 1
+							? m.count_hardened_images_ending_soon_one()
+							: m.count_hardened_images_ending_soon({ count: endingSoon })
+					)
+				]
 			: [])
 	];
 }
@@ -532,11 +535,15 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 		.sort((a, b) => Temporal.Instant.compare(a, b))[0];
 	const apiKeyItems: AttentionItem[] = [];
 	if (sources.expiringApiKeys.length > 0) {
+		const title =
+			sources.expiringApiKeys.length === 1
+				? m.count_api_keys_expiring_soon_one()
+				: m.count_api_keys_expiring_soon({ count: sources.expiringApiKeys.length });
 		apiKeyItems.push({
 			key: 'apikeys',
 			severity: 'warning',
 			environmentId: LOCAL_DOCKER_ENVIRONMENT_ID,
-			title: m.count_api_keys_expiring_soon({ count: sources.expiringApiKeys.length }),
+			title,
 			detail: soonestKeyExpiry ? m.expires_time({ time: formatRelativeTime(soonestKeyExpiry) }) : '',
 			timestamp: null,
 			actionLabel: m.manage(),
@@ -546,7 +553,7 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 
 	return [
 		...offline.map((environment): AttentionItem => {
-			let detail = getResolvedStatusLabel(environment);
+			let detail = getEnvironmentStatusLabel(resolveEnvironmentStatus(environment));
 			if (environment.lastSeen) {
 				detail = m.last_seen_time({ time: formatRelativeTime(environment.lastSeen, { past: true }) });
 			}
@@ -571,7 +578,8 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 					key: `unhealthy:${environment.id}`,
 					severity: 'critical',
 					environmentId: environment.id,
-					title: m.count_unhealthy_containers({ count: unhealthy }),
+					title:
+						unhealthy === 1 ? m.count_unhealthy_containers_one() : m.count_unhealthy_containers({ count: unhealthy }),
 					detail: m.health_status_unhealthy(),
 					timestamp: null,
 					actionLabel: m.common_view(),

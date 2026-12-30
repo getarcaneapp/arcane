@@ -12,6 +12,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import PluginStore from '#lib/components/plugins/plugin-store.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
@@ -199,9 +200,10 @@
 								{m.buildables_deprecated({ features: data.versionInformation.buildables.join(', ') })}
 							</p>
 						{/if}
-						{#each data.failures as failure (failure.environment.id)}
-							<p class="text-sm text-destructive">{failure.environment.name} · {failure.message}</p>
-						{/each}
+						<EnvironmentAlerts
+							overview={{ failedEnvironments: data.failures, excludedEnvironments: [] }}
+							onRetry={refresh}
+						/>
 						{#if plugins.length}
 							<ul class="divide-y border-y">
 								{#each plugins as { plugin, manager, copies, page } (plugin.id)}

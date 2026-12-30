@@ -33,10 +33,14 @@ export function vulnerabilityListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.vulnerabilities.allByEnvironment(scope, request),
-		queryFn: async () =>
+		queryFn: async (context) =>
 			mapVulnerabilityPage(
-				await fetchAcrossEnvironments(environments, request, (id, environmentRequest, config) =>
-					vulnerabilityService.getAllVulnerabilitiesForEnvironment(id, environmentRequest, config)
+				await fetchAcrossEnvironments(
+					environments,
+					request,
+					(id, environmentRequest, config) =>
+						vulnerabilityService.getAllVulnerabilitiesForEnvironment(id, environmentRequest, config),
+					context
 				),
 				request
 			)
@@ -50,9 +54,12 @@ export function patchTargetListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.images.patchTargets(scope, requestOptions),
-		queryFn: async (): Promise<PatchTargetPage> => {
-			const page = await fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				imageService.listPatchTargets(request, id, config)
+		queryFn: async (context): Promise<PatchTargetPage> => {
+			const page = await fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => imageService.listPatchTargets(request, id, config),
+				context
 			);
 			return { ...page, data: page.data.map((target) => ({ ...target, id: target.imageId })) };
 		}

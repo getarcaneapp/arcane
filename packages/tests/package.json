@@ -15,7 +15,6 @@
 		"playwright": "^1.66.1",
 		"tsrs": "^7.1.0",
 		"vite": "catalog:",
-		"vite-plus": "catalog:",
-		"vitest": "catalog:"
+		"vite-plus": "catalog:"
 	}
 }

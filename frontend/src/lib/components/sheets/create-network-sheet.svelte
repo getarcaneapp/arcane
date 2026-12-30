@@ -133,7 +133,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={m.create_network_title()}
+	title={m.create_network()}
 	description={m.create_network_description()}
 	contentClass="sm:max-w-150"
 >
@@ -307,7 +307,6 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={m.common_create_button({ resource: m.resource_network_cap() })}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

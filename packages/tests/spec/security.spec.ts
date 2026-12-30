@@ -178,7 +178,7 @@ test.describe('Security Page', () => {
 
 		await page.getByRole('button', { name: 'Scan all images', exact: true }).first().click();
 
-		await expect(page.getByText('Started 1 scans; 1 failed to start', { exact: true })).toBeVisible();
+		await expect(page.getByText('Started 1 scan; 1 failed to start', { exact: true })).toBeVisible();
 		expect(scanRequests.sort()).toEqual(['scan-failure', 'scan-success']);
 	});
 

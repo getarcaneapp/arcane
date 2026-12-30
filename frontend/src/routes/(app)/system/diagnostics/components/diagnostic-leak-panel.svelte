@@ -95,7 +95,7 @@
 			{:else if count > 0}
 				<span class="inline-flex items-center gap-1.5 font-medium">
 					<AlertIcon class="size-4" />
-					{m.diagnostics_leaks_count({ count })}
+					{count === 1 ? m.diagnostics_leaks_count_one() : m.diagnostics_leaks_count({ count })}
 				</span>
 			{:else}
 				{m.diagnostics_leaks_none()}

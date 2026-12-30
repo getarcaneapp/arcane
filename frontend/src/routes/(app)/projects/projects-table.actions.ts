@@ -47,7 +47,7 @@ type DestroyConfirmResult = {
 
 type ProjectActions = {
 	performProjectAction: (action: ProjectActionKind, id: string, environmentId: string) => Promise<void>;
-	handleDestroyProject: (id: string, environmentId: string) => Promise<void>;
+	handleDestroyProject: (id: string, name: string, environmentId: string) => Promise<void>;
 	handleSyncFromGit: (projectId: string, gitOpsSyncId: string, environmentId: string) => Promise<void>;
 	handleBulkUp: (ids: string[]) => Promise<void>;
 	handleBulkDown: (ids: string[]) => Promise<void>;
@@ -154,10 +154,10 @@ export function createProjectActions({
 		});
 	}
 
-	async function handleDestroyProject(id: string, environmentId: string): Promise<void> {
+	async function handleDestroyProject(id: string, name: string, environmentId: string): Promise<void> {
 		const key = rowKey({ id, environmentId, environmentTagged: true });
 		openConfirmDialog({
-			title: m.common_destroy_title({ resource: m.resource_project() }),
+			title: m.common_destroy_title({ resource: name }),
 			message: m.common_confirm_destroy_message({ type: m.project() }),
 			checkboxes: [
 				{
@@ -220,9 +220,17 @@ export function createProjectActions({
 		// apply the recreate-volumes opt-in to only the first project. Taken
 		// lazily so cancelling the confirm dialog doesn't spend the opt-in.
 		let deployOptions: ReturnType<typeof deployOptionsStore.takeRequestOptions> | undefined;
+		const title =
+			ids.length === 1
+				? m.projects_bulk_up_confirm_title_one()
+				: m.projects_bulk_up_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.projects_bulk_up_confirm_message_one()
+				: m.projects_bulk_up_confirm_message({ count: ids.length });
 		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_up_confirm_title({ count }),
-			message: (count) => m.projects_bulk_up_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.common_up(),
 			loadingKey: 'up',
 			run: (id, environmentId) =>
@@ -232,20 +240,28 @@ export function createProjectActions({
 					(deployOptions ??= deployOptionsStore.takeRequestOptions()),
 					environmentId
 				),
-			success: (count) => m.projects_bulk_up_success({ count }),
+			success: (count) => (count === 1 ? m.compose_start_success() : m.projects_bulk_up_success({ count })),
 			partial: (success, total, failed) => m.projects_bulk_up_partial({ success, total, failed }),
 			failure: () => m.compose_start_failed()
 		});
 	}
 
 	async function handleBulkDown(ids: string[]): Promise<void> {
+		const title =
+			ids.length === 1
+				? m.projects_bulk_down_confirm_title_one()
+				: m.projects_bulk_down_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.projects_bulk_down_confirm_message_one()
+				: m.projects_bulk_down_confirm_message({ count: ids.length });
 		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_down_confirm_title({ count }),
-			message: (count) => m.projects_bulk_down_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.common_down(),
 			loadingKey: 'down',
 			run: (id, environmentId) => projectService.downProject(id, environmentId),
-			success: (count) => m.projects_bulk_down_success({ count }),
+			success: (count) => (count === 1 ? m.compose_down_success() : m.projects_bulk_down_success({ count })),
 			partial: (success, total, failed) => m.projects_bulk_down_partial({ success, total, failed }),
 			failure: () => m.compose_stop_failed()
 		});
@@ -254,9 +270,17 @@ export function createProjectActions({
 	async function handleBulkRedeploy(ids: string[]): Promise<void> {
 		// One lazy snapshot per batch, matching handleBulkUp.
 		let deployOptions: ReturnType<typeof deployOptionsStore.takeRequestOptions> | undefined;
+		const title =
+			ids.length === 1
+				? m.common_redeploy_title({ resource: m.project() })
+				: m.projects_bulk_redeploy_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.projects_bulk_redeploy_confirm_message_one()
+				: m.projects_bulk_redeploy_confirm_message({ count: ids.length });
 		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_redeploy_confirm_title({ count }),
-			message: (count) => m.projects_bulk_redeploy_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.compose_pull_redeploy(),
 			loadingKey: 'redeploy',
 			run: (id, environmentId) =>
@@ -266,37 +290,53 @@ export function createProjectActions({
 					(deployOptions ??= deployOptionsStore.takeRequestOptions()),
 					environmentId
 				),
-			success: (count) => m.projects_bulk_redeploy_success({ count }),
+			success: (count) => (count === 1 ? m.compose_redeploy_success() : m.projects_bulk_redeploy_success({ count })),
 			partial: (success, total, failed) => m.projects_bulk_redeploy_partial({ success, total, failed }),
 			failure: () => m.compose_pull_failed()
 		});
 	}
 
 	async function handleBulkArchive(ids: string[]): Promise<void> {
+		const title =
+			ids.length === 1
+				? m.projects_bulk_archive_confirm_title_one()
+				: m.projects_bulk_archive_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.projects_bulk_archive_confirm_message_one()
+				: m.projects_bulk_archive_confirm_message({ count: ids.length });
 		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_archive_confirm_title({ count }),
-			message: (count) => m.projects_bulk_archive_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.projects_archive(),
 			loadingKey: 'archive',
 			run: (id, environmentId) => projectService.archiveProject(id, environmentId),
-			success: (count) => m.projects_bulk_archive_success({ count }),
+			success: (count) => (count === 1 ? m.compose_archive_success() : m.projects_bulk_archive_success({ count })),
 			partial: (success, total, failed) => m.projects_bulk_archive_partial({ success, total, failed }),
 			failure: () => m.compose_archive_failed()
 		});
 	}
 
 	function handleBulkDestroy(ids: string[]): void {
+		const title =
+			ids.length === 1
+				? m.common_destroy_title({ resource: m.project() })
+				: m.destroy_count_projects({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.destroy_projects_confirm_message_one()
+				: m.destroy_projects_confirm_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.destroy_count_projects({ count: ids.length }),
-			message: m.destroy_projects_confirm_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.compose_destroy(),
 			destructive: true,
 			checkboxes: [{ id: 'volumes', label: m.confirm_remove_volumes_warning(), initialState: false }],
 			runInEnvironment: (id, environmentId, checkboxStates) =>
 				projectService.destroyProject(id, !!checkboxStates['volumes'], environmentId),
 			messages: {
-				success: (count) => m.destroyed_count_projects({ count }),
+				success: (count) => (count === 1 ? m.compose_destroy_success() : m.destroyed_count_projects({ count })),
 				partial: (success, total, failed) => m.destroyed_projects_partial({ success, total, failed }),
 				failure: () => m.compose_destroy_failed()
 			},

@@ -26,7 +26,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { getStatusVariant } from '#lib/utils/docker.js';
-	import type { EnvironmentRow } from '#lib/utils/environments.js';
+	import { limitEnvironments, throwIfAllFailed, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
 
 	import {
@@ -149,7 +149,11 @@
 			queryKey: queryKeys.dashboard.resourceQuery(resourceKind, scope, request),
 			queryFn:
 				resourceKind && environments.length > 0
-					? () => loadResources(resourceKind, scope, environments, request)
+					? async () => {
+							const result = await loadResources(resourceKind, scope, environments, request);
+							throwIfAllFailed(result.failedEnvironments, limitEnvironments(environments).included.length);
+							return result;
+						}
 					: skipToken,
 			placeholderData: keepPreviousData
 		};

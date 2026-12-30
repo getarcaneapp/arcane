@@ -53,7 +53,7 @@ export function findActivityGroup(groups: ActivityGroup[], key: string): Activit
 }
 
 function dayLabel(value: string, date: Temporal.PlainDate | undefined, today: Temporal.PlainDate | undefined): string {
-	if (!date || !today) return m.common_na();
+	if (!date || !today) return '—';
 	const daysAgo = date.until(today, { largestUnit: 'day' }).days;
 	if (daysAgo === 0) return m.activity_day_today();
 	if (daysAgo === 1) return m.activity_day_yesterday();

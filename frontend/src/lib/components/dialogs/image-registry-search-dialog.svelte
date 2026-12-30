@@ -179,7 +179,11 @@
 							<p class="line-clamp-2 text-sm text-muted-foreground">
 								{result.description || m.common_no_description()}
 							</p>
-							<p class="text-xs text-muted-foreground">{m.images_search_stars({ count: result.starCount })}</p>
+							<p class="text-xs text-muted-foreground">
+								{result.starCount === 1
+									? m.images_search_stars_one()
+									: m.images_search_stars({ count: result.starCount })}
+							</p>
 						</div>
 						<ArcaneButton
 							action="pull"

@@ -176,7 +176,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={isEditMode ? m.users_edit_title() : m.users_create_new_title()}
+	title={isEditMode ? m.users_edit_title() : m.common_create_button({ resource: m.common_user() })}
 	description={sheetDescription}
 	contentClass="sm:max-w-160"
 >
@@ -268,7 +268,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_create_button({ resource: m.common_user() })}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

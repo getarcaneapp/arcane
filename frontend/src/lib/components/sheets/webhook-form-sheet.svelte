@@ -389,7 +389,7 @@
 			editing={!!existing}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={existing ? m.common_save_changes() : m.create_webhook()}
+			submitLabel={existing ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

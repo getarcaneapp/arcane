@@ -402,7 +402,11 @@
 						{#if diag.runtime.leakedGoroutines > 0}
 							<Alert.Root variant="destructive">
 								<AlertIcon class="size-4" />
-								<Alert.Title>{m.diagnostics_leaks_count({ count: diag.runtime.leakedGoroutines })}</Alert.Title>
+								<Alert.Title>
+									{diag.runtime.leakedGoroutines === 1
+										? m.diagnostics_leaks_count_one()
+										: m.diagnostics_leaks_count({ count: diag.runtime.leakedGoroutines })}
+								</Alert.Title>
 								<Alert.Description>
 									<div class="flex flex-wrap items-center gap-3">
 										{m.diagnostics_leaks_hint()}

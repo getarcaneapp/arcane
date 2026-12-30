@@ -4172,6 +4172,7 @@ export type ProjectJob = {
 	manualAllowed: boolean;
 	name: string;
 	profiles?: string[];
+	pullPolicy?: string;
 	schedules: ProjectJobSchedule[];
 };
 export type ProjectJobSchedule = {
@@ -6475,6 +6476,7 @@ export type UserBody = {
 export type UserGroupSummary = {
 	id: string;
 	name: string;
+	roleAssignments: RoleAssignmentSummary[];
 	source: 'manual' | 'oidc' | 'ldap' | 'scim';
 };
 export type UserPreferences = {

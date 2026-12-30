@@ -1,6 +1,6 @@
 import { refreshAll } from '$app/navigation';
 import { page } from '$app/state';
-import type { Settings } from '@getarcaneapp/types';
+import type { EnvironmentFailure, Settings } from '@getarcaneapp/types';
 import { createQuery, hashKey, useQueryClient } from '@tanstack/svelte-query';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -10,8 +10,9 @@ import { settingsService } from '#lib/services/settings-service.js';
 import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
+import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { isEnvironmentOnline } from '#lib/utils/docker.js';
+import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import { settleAcrossEnvironments } from '#lib/utils/environments.js';
 
 export function useEnvironmentSettingsScope(permissions: () => string[]) {
@@ -58,6 +59,16 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		}
 		return readable.map((env) => ({ ...env, offline: unavailable.has(env.id) }));
 	});
+	const failedEnvironments = $derived(
+		candidates.flatMap((environment): EnvironmentFailure[] => {
+			if (offlineIds.has(environment.id)) {
+				return [{ environment, message: getEnvironmentStatusLabel(resolveEnvironmentStatus(environment)) }];
+			}
+			if (pending || entries.some((entry) => entry.environment.id === environment.id)) return [];
+			const failure = results.data?.failedEnvironments.find((entry) => entry.environment.id === environment.id);
+			return [{ environment, message: failure?.message ?? extractApiErrorMessage(results.error) }];
+		})
+	);
 	const first = $derived(entries[0]?.settings);
 
 	function environmentScoped(settings: ResolvedSettings, changes: Partial<Settings>): Partial<Settings> {
@@ -108,8 +119,8 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		get isLoading() {
 			return pending;
 		},
-		get offlineCount() {
-			return candidates.length - entries.length - (pending ? online.length : 0);
+		get failedEnvironments() {
+			return failedEnvironments;
 		},
 		get primaryId() {
 			return entries[0]?.environment.id ?? selectedId;
@@ -124,6 +135,11 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 			return first?.values;
 		},
 		lock: (key: keyof Settings) => entries.find(({ settings }) => settings.meta[key]?.locked)?.settings.meta[key],
+		get retry() {
+			return failedEnvironments.some(({ environment }) => !offlineIds.has(environment.id))
+				? results.refetch
+				: undefined;
+		},
 		save
 	};
 }

@@ -44,7 +44,8 @@
 			<EnvironmentSettingsScopeBar
 				selectedId={scope.selectedId}
 				environments={scope.environments}
-				offlineCount={scope.offlineCount}
+				failedEnvironments={scope.failedEnvironments}
+				onRetry={scope.retry}
 			/>
 			{#if scope.isLoading}
 				<div class="flex h-32 items-center justify-center">

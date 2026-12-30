@@ -138,7 +138,7 @@ export function createContainerActions({
 	async function handleRedeployContainer(container: ContainerRow) {
 		const key = rowKey(container);
 		openConfirmDialog({
-			title: m.common_redeploy_title({ resource: m.resource_container() }),
+			title: m.common_redeploy_title({ resource: getContainerDisplayName(container) }),
 			message: m.container_confirm_redeploy_message(),
 			confirm: {
 				label: m.common_redeploy(),
@@ -170,39 +170,63 @@ export function createContainerActions({
 	}
 
 	function handleBulkStart(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.containers_bulk_start_confirm_title_one()
+				: m.containers_bulk_start_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.containers_bulk_start_confirm_message_one()
+				: m.containers_bulk_start_confirm_message({ count: ids.length });
 		runBulkAction(ids, {
-			title: (count) => m.containers_bulk_start_confirm_title({ count }),
-			message: (count) => m.containers_bulk_start_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.common_start(),
 			loadingKey: 'start',
 			run: (id, environmentId) => containerService.startContainer(id, environmentId),
-			success: (count) => m.containers_bulk_start_success({ count }),
+			success: (count) => (count === 1 ? m.containers_start_success() : m.containers_bulk_start_success({ count })),
 			partial: (success, total, failed) => m.containers_bulk_start_partial({ success, total, failed }),
 			failure: () => m.containers_start_failed()
 		});
 	}
 
 	function handleBulkStop(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.containers_bulk_stop_confirm_title_one()
+				: m.containers_bulk_stop_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.containers_bulk_stop_confirm_message_one()
+				: m.containers_bulk_stop_confirm_message({ count: ids.length });
 		runBulkAction(ids, {
-			title: (count) => m.containers_bulk_stop_confirm_title({ count }),
-			message: (count) => m.containers_bulk_stop_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.common_stop(),
 			loadingKey: 'stop',
 			run: (id, environmentId) => containerService.stopContainer(id, environmentId),
-			success: (count) => m.containers_bulk_stop_success({ count }),
+			success: (count) => (count === 1 ? m.containers_stop_success() : m.containers_bulk_stop_success({ count })),
 			partial: (success, total, failed) => m.containers_bulk_stop_partial({ success, total, failed }),
 			failure: () => m.containers_stop_failed()
 		});
 	}
 
 	function handleBulkRestart(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.containers_bulk_restart_confirm_title_one()
+				: m.containers_bulk_restart_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.containers_bulk_restart_confirm_message_one()
+				: m.containers_bulk_restart_confirm_message({ count: ids.length });
 		runBulkAction(ids, {
-			title: (count) => m.containers_bulk_restart_confirm_title({ count }),
-			message: (count) => m.containers_bulk_restart_confirm_message({ count }),
+			title: () => title,
+			message: () => message,
 			label: m.common_restart(),
 			loadingKey: 'restart',
 			run: (id, environmentId) => containerService.restartContainer(id, environmentId),
-			success: (count) => m.containers_bulk_restart_success({ count }),
+			success: (count) => (count === 1 ? m.containers_restart_success() : m.containers_bulk_restart_success({ count })),
 			partial: (success, total, failed) => m.containers_bulk_restart_partial({ success, total, failed }),
 			failure: () => m.containers_restart_failed()
 		});
@@ -213,14 +237,22 @@ export function createContainerActions({
 		const tracksActivities = environmentStore.shown.every((env) => hasPermission('activities:list', env.id));
 		const totalCount = allIds.length;
 		const filteredCount = validIds.length;
-		let message = m.containers_bulk_update_confirm_message({ count: filteredCount });
+		let message =
+			filteredCount === 1
+				? m.containers_bulk_update_confirm_message_one()
+				: m.containers_bulk_update_confirm_message({ count: filteredCount });
 		if (filteredCount < totalCount) {
-			message = m.containers_bulk_update_filtered_confirm_message({ filteredCount, totalCount });
+			message =
+				filteredCount === 1
+					? m.containers_bulk_update_filtered_confirm_message_one({ totalCount })
+					: m.containers_bulk_update_filtered_confirm_message({ filteredCount, totalCount });
 		}
 
+		const title =
+			filteredCount === 1 ? m.update_container() : m.containers_bulk_update_confirm_title({ count: filteredCount });
 		bulkConfirmAndRun({
 			ids: validIds,
-			title: m.containers_bulk_update_confirm_title({ count: filteredCount }),
+			title,
 			message,
 			confirmLabel: m.common_update(),
 			destructive: false,
@@ -235,10 +267,18 @@ export function createContainerActions({
 	}
 
 	function handleBulkRemove(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.common_remove_title({ resource: m.container() })
+				: m.containers_bulk_remove_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.containers_bulk_remove_confirm_message_one()
+				: m.containers_bulk_remove_confirm_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.containers_bulk_remove_confirm_title({ count: ids.length }),
-			message: m.containers_bulk_remove_confirm_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes: [
@@ -252,7 +292,7 @@ export function createContainerActions({
 					environmentId
 				}),
 			messages: {
-				success: (count) => m.containers_bulk_remove_success({ count }),
+				success: (count) => (count === 1 ? m.containers_remove_success() : m.containers_bulk_remove_success({ count })),
 				partial: (success, total, failed) => m.containers_bulk_remove_partial({ success, total, failed }),
 				failure: () => m.containers_remove_failed()
 			},

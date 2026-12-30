@@ -133,8 +133,8 @@ test.describe('Management', () => {
 
 			await expect(page.getByTestId('container-log-cpu-monitor')).toBeVisible();
 			await expect(page.getByTestId('container-log-memory-monitor')).toBeVisible();
-			await expect(page.getByTestId('container-log-cpu-monitor')).not.toContainText('N/A');
-			await expect(page.getByTestId('container-log-memory-monitor')).not.toContainText('N/A');
+			await expect(page.getByTestId('container-log-cpu-monitor')).not.toContainText('—');
+			await expect(page.getByTestId('container-log-memory-monitor')).not.toContainText('—');
 		});
 
 		test('keeps the parsed log toggle synchronized when structured logs are detected', async ({ page }) => {
@@ -183,8 +183,8 @@ test.describe('Management', () => {
 
 			await expect(page.getByTestId('container-log-cpu-monitor')).toBeVisible();
 			await expect(page.getByTestId('container-log-memory-monitor')).toBeVisible();
-			await expect(page.getByTestId('container-log-cpu-monitor')).toContainText('N/A');
-			await expect(page.getByTestId('container-log-memory-monitor')).toContainText('N/A');
+			await expect(page.getByTestId('container-log-cpu-monitor')).toContainText('—');
+			await expect(page.getByTestId('container-log-memory-monitor')).toContainText('—');
 		});
 
 		test('downloads the full log history from the logs tab', async ({ page, outputPath }) => {
@@ -659,7 +659,7 @@ test.describe('Lifecycle', () => {
 		containerIds: Set<string>
 	) {
 		await page.goto('/containers/new');
-		await page.getByRole('button', { name: 'Create Container', exact: true }).click();
+		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(page.getByText('Container name is required', { exact: true })).toBeVisible();
 		await expect(page.getByText('Image is required', { exact: true })).toBeVisible();
 
@@ -712,7 +712,7 @@ test.describe('Lifecycle', () => {
 			(response) =>
 				response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/agents/0/containers'
 		);
-		await page.getByRole('button', { name: 'Create Container', exact: true }).click();
+		await page.getByRole('button', { name: 'Create', exact: true }).click();
 
 		const request = await requestPromise;
 		const payload = request.postDataJSON() as ContainerCreatePayload;
@@ -886,7 +886,7 @@ test.describe('Lifecycle', () => {
 				new URL(response.url()).pathname === `/api/agents/0/containers/${containerId}/config`,
 			{ timeout: 60_000 }
 		);
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Recreate container?' });
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		const edited = await readApiData<ContainerDetails>(await responsePromise, `Edit container ${containerId}`);
@@ -937,7 +937,7 @@ test.describe('Lifecycle', () => {
 		await expect(page).toHaveURL(`/projects/new?fromContainers=${containerId}&fromEnv=0`);
 		await expect(page.locator('.cm-editor').first()).toContainText(containerName);
 
-		const createButton = page.getByRole('button', { name: 'Create Project', exact: true }).and(page.locator('button'));
+		const createButton = page.getByRole('button', { name: 'Create', exact: true }).and(page.locator('button'));
 		await expect(createButton).toBeEnabled({ timeout: 15_000 });
 		const responsePromise = page.waitForResponse(
 			(response) =>
@@ -945,7 +945,7 @@ test.describe('Lifecycle', () => {
 		);
 		await createButton.click();
 		const dialog = page.getByRole('dialog');
-		await expect(dialog.getByLabel('Remove original container(s) after creation')).not.toBeChecked();
+		await expect(dialog.getByLabel('Remove original container after creation')).not.toBeChecked();
 		await dialog.getByRole('button', { name: 'Create Project', exact: true }).click();
 		const project = await readApiData<CreatedProject>(
 			await responsePromise,

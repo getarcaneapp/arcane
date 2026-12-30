@@ -69,18 +69,34 @@
 		if (selectedIds.length === 0 || hasProtectedSelection) return;
 		const ids = [...selectedIds];
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.common_user() })
+				: m.users_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.users_delete_selected_message_one()
+				: m.users_delete_selected_message({ count: ids.length, users: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.common_user() })
+				: m.common_bulk_delete_success({ count: ids.length, resource: m.users_title() });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.resource_user() })
+				: m.common_bulk_delete_failed({ count: ids.length, resource: m.users_title() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.users_delete_selected_title({ count: ids.length }),
-			message: m.users_delete_selected_message({ count: ids.length, users: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (userId) => userService.delete(userId),
 			messages: {
-				success: (count) => m.common_bulk_delete_success({ count, resource: m.users_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.users_title() }),
-				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.users_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
@@ -136,13 +152,17 @@
 		return rolesById.get(roleId)?.name ?? m.common_unknown();
 	}
 
-	function rolesSummary(user: User): { text: string; variant: BadgeVariant; tooltip?: string }[] {
-		const assignments = user.roleAssignments ?? [];
-		if (assignments.length === 0) {
-			return [{ text: m.users_role_summary_none(), variant: 'gray' }];
-		}
+	function rolesSummary(user: User): { text: string; variant: BadgeVariant; tooltip: string[] }[] {
+		const assignments = [
+			...user.roleAssignments.map((a) => ({ ...a, group: '' })),
+			...(user.groups ?? []).flatMap((group) => group.roleAssignments.map((a) => ({ ...a, group: group.name })))
+		];
 		if (isGlobalAdmin(user)) {
-			return [{ text: m.common_admin(), variant: 'red' }];
+			const adminAssignments = assignments.filter((a) => a.roleId === BUILT_IN_ROLE_ADMIN && !a.environmentId);
+			return [{ text: m.common_admin(), variant: 'red', tooltip: groupSources(adminAssignments) }];
+		}
+		if (assignments.length === 0) {
+			return [{ text: m.users_role_summary_none(), variant: 'gray', tooltip: [] }];
 		}
 		// Group by roleId so a user assigned the same role on multiple envs gets
 		// one badge with a tooltip listing the env count.
@@ -154,10 +174,18 @@
 				return {
 					text: roleName(roleId),
 					variant: roleVariant(roleId),
-					tooltip: envCount > 1 ? m.users_role_summary_env_count({ count: envCount }) : undefined
+					tooltip: [
+						...(envCount > 1 ? [m.users_role_summary_env_count({ count: envCount })] : []),
+						...groupSources(roleAssignments)
+					]
 				};
 			}
 		);
+	}
+
+	function groupSources(assignments: { group: string }[]): string[] {
+		if (assignments.some((a) => !a.group)) return [];
+		return [...new Set(assignments.map((a) => m.users_role_from_group({ group: a.group })))];
 	}
 
 	const columns = [
@@ -198,23 +226,25 @@
 {/snippet}
 
 {#snippet DisplayNameCell({ value }: { value: unknown })}
-	{String(value || '-')}
+	{String(value || '—')}
 {/snippet}
 
 {#snippet EmailCell({ value }: { value: unknown })}
-	{String(value || '-')}
+	{String(value || '—')}
 {/snippet}
 
 {#snippet RoleCell({ item }: { item: User })}
 	<div class="flex flex-wrap items-center gap-1">
 		{#each rolesSummary(item) as badge (badge.text)}
-			{#if badge.tooltip}
+			{#if badge.tooltip.length > 0}
 				<ArcaneTooltip.Root>
 					<ArcaneTooltip.Trigger>
 						<Badge variant={badge.variant} minWidth="20">{badge.text}</Badge>
 					</ArcaneTooltip.Trigger>
 					<ArcaneTooltip.Content>
-						<p class="max-w-xs text-xs">{badge.tooltip}</p>
+						{#each badge.tooltip as line (line)}
+							<p class="max-w-xs text-xs">{line}</p>
+						{/each}
 					</ArcaneTooltip.Content>
 				</ArcaneTooltip.Root>
 			{:else}

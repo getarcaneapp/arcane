@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
@@ -56,6 +57,10 @@ func (f *fakeSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUn
 		ActiveState: "active",
 		SubState:    "running",
 	}, nil
+}
+
+func (f *fakeSystemd) StopRequested(context.Context, string, time.Time) (bool, error) {
+	return false, nil
 }
 
 func (f *fakeSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {

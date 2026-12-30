@@ -37,7 +37,7 @@ async function createVolumeViaUI(page: Page, volumeName: string) {
 		},
 		{ timeout: 15000 }
 	);
-	await page.getByRole('dialog').getByRole('button', { name: 'Create Volume' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
 	const createResponse = await createRequest;
 	if (!createResponse.ok()) {
 		throw new Error(`Failed to create volume ${volumeName}: ${createResponse.status()} ${await createResponse.text()}`);

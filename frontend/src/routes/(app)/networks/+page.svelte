@@ -83,7 +83,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.common_create_button({ resource: m.resource_network_cap() }),
+				label: m.create_network(),
 				onclick: () => (pageState.isCreateDialogOpen = true),
 				loading: createNetworkMutation.isPending,
 				disabled: !resourcesReady || createNetworkMutation.isPending

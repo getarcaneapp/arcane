@@ -107,6 +107,5 @@ export function getContainerStatusLabel(state: string): string {
 }
 
 export function formatUsagePercent(percent: number | undefined, stopped: boolean): string {
-	if (stopped) return m.common_na();
-	return percent === undefined ? '--' : `${percent.toFixed(1)}%`;
+	return stopped || percent === undefined ? '—' : `${percent.toFixed(1)}%`;
 }

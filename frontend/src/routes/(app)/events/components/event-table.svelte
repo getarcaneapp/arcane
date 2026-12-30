@@ -17,13 +17,22 @@
 		eventSeverityIconVariant,
 		eventSeverityLabel,
 		eventSeverityVariant,
+		eventTypeCategoryLabel,
 		eventTypeFilters,
 		eventTypeIcon,
 		eventTypeLabel
 	} from '#lib/components/events/events-labels.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { TrashIcon, NotificationsIcon, TagIcon, EnvironmentsIcon, UserIcon, EventsIcon } from '#lib/icons/index.js';
+	import {
+		TrashIcon,
+		ClockIcon,
+		NotificationsIcon,
+		TagIcon,
+		EnvironmentsIcon,
+		UserIcon,
+		EventsIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { permissionsManifestQuery } from '#lib/query/roles.js';
@@ -35,7 +44,6 @@
 	import { canReachAccessSurface } from '#lib/utils/access-policy.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { resourceTypes } from '../../quick-search-resources';
@@ -210,7 +218,7 @@
 				<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
 			{/if}
 			{#if item.resourceType}
-				<p class="text-xs text-muted-foreground capitalize">{item.resourceType}</p>
+				<p class="text-xs text-muted-foreground">{eventTypeCategoryLabel(item.resourceType)}</p>
 			{/if}
 		</div>
 	{:else}
@@ -256,9 +264,6 @@
 		})}
 		title={(item: Event) => item.title}
 		href={(item: Event) => resourceHref(item) ?? undefined}
-		subtitle={(item: Event) =>
-			(mobileFieldVisibility['timestamp'] ?? true) ? formatRelativeTime(item.timestamp) : null
-		}
 		badges={[
 			(item: Event) =>
 				(mobileFieldVisibility['severity'] ?? true)
@@ -281,7 +286,7 @@
 				getValue: (item: Event) => {
 					if (!item.resourceType && !item.resourceName) return null;
 					const parts = [item.resourceName || '—'];
-					if (item.resourceType) parts.push(item.resourceType);
+					if (item.resourceType) parts.push(eventTypeCategoryLabel(item.resourceType));
 					return parts.join(' · ');
 				},
 				icon: EnvironmentsIcon,
@@ -303,6 +308,15 @@
 				show: (mobileFieldVisibility['username'] ?? true) && !!item.username
 			}
 		]}
+		footer={
+			(mobileFieldVisibility['timestamp'] ?? true)
+				? {
+						label: m.events_col_time(),
+						getValue: (item: Event) => item.timestamp,
+						icon: ClockIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 	/>
 {/snippet}

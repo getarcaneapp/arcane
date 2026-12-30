@@ -6,6 +6,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -18,7 +19,7 @@
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatOptionalDateTime, isPastDate } from '#lib/utils/formatting.js';
+	import { isPastDate } from '#lib/utils/formatting.js';
 
 	let {
 		federatedCredentials,
@@ -67,18 +68,34 @@
 		if (selectedIds.length === 0) return;
 		const ids = [...selectedIds];
 
+		const title =
+			ids.length === 1
+				? m.federated_credential_delete_selected_title_one()
+				: m.federated_credential_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.federated_credential_delete_selected_message_one()
+				: m.federated_credential_delete_selected_message({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.federated_credential_bulk_delete_success_one()
+				: m.federated_credential_bulk_delete_success({ count: ids.length });
+		const failure =
+			ids.length === 1
+				? m.federated_credential_bulk_delete_failed_one()
+				: m.federated_credential_bulk_delete_failed({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.federated_credential_delete_selected_title({ count: ids.length }),
-			message: m.federated_credential_delete_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (credentialId) => federatedCredentialService.delete(credentialId),
 			messages: {
-				success: (count) => m.federated_credential_bulk_delete_success({ count }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.federated_credential_page_title() }),
-				failure: () => m.federated_credential_bulk_delete_failed({ count: ids.length })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
@@ -169,7 +186,11 @@
 {/snippet}
 
 {#snippet LastUsedCell({ item }: { item: FederatedCredential })}
-	{formatOptionalDateTime(item.lastUsedAt)}
+	{#if item.lastUsedAt}
+		<RelativeTimeCell value={item.lastUsedAt} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet FederatedCredentialMobileCardSnippet({
@@ -207,7 +228,8 @@
 			},
 			{
 				label: m.last_used(),
-				getValue: (item: FederatedCredential) => formatOptionalDateTime(item.lastUsedAt),
+				getValue: (item: FederatedCredential) => item.lastUsedAt ?? m.common_never(),
+				type: item.lastUsedAt ? ('date' as const) : ('text' as const),
 				icon: LockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastUsedAt'] ?? true

@@ -146,7 +146,7 @@
 						action={role ? 'save' : 'create'}
 						type="submit"
 						class="flex-1"
-						customLabel={role ? m.roles_save_changes() : undefined}
+						customLabel={role ? m.common_save_changes() : undefined}
 						loading={isLoading}
 						disabled={isLoading}
 					/>
