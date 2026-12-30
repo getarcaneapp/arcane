@@ -81,8 +81,19 @@ const categoryLabels: Record<string, () => string> = {
 	metrics: m.containers_nav_metrics
 };
 
-function eventTypeCategoryLabel(category: string): string {
-	return categoryLabels[category]?.() ?? humanize(category);
+const resourceTypeLabels: Record<string, () => string> = {
+	git_repository: m.git_repository,
+	git_sync: m.git_sync,
+	enrollment_token: m.enrollment_token,
+	swarm_stack: m.swarm_stack,
+	swarm_service: m.swarm_service,
+	swarm_node: m.swarm_node,
+	swarm_secret: m.secret
+};
+
+export function eventTypeCategoryLabel(category: string): string {
+	const label = categoryLabels[category] ?? resourceTypeLabels[category];
+	return label?.() ?? humanize(category);
 }
 
 const categoryIcons: Record<string, IconType> = {

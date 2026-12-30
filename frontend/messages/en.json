@@ -190,7 +190,6 @@
   "common_oidc": "OIDC",
   "common_author": "Author",
   "common_working_dir": "Working Dir",
-  "common_docker_version": "Docker Version",
   "common_docker_compose": "Docker Compose",
   "common_view_on_github": "View on GitHub",
   "common_loading": "Loading…",
@@ -5535,5 +5534,6 @@
   "list_unknown_agents_unavailable": "This list could not be loaded because no agent returned it.",
   "settings_skip_unavailable_agents": "Settings are not saved on unavailable agents.",
   "users_role_from_group": "From group {group}",
-  "account_via_group": "· via group {group}"
+  "account_via_group": "· via group {group}",
+  "swarm_stack_name_placeholder": "my-stack"
 }

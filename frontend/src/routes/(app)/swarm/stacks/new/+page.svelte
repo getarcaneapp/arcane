@@ -392,7 +392,7 @@
 		{variant}
 		error={inputs.name.error ?? undefined}
 		originalValue={initialName}
-		placeholder={m.compose_project_name_placeholder()}
+		placeholder={m.swarm_stack_name_placeholder()}
 		canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
 		class={nameClass}
 	/>
