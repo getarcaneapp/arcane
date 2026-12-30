@@ -92,6 +92,10 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 	default:
 		return types.NotificationDispatchContainerEvent{}, false
 	}
+	// Checked before the engine is asked about a die, so a crash loop does not ask on every exit.
+	if f.coolingDown(id+string(eventType), at) {
+		return types.NotificationDispatchContainerEvent{}, false
+	}
 	return types.NotificationDispatchContainerEvent{
 		EventType:     string(eventType),
 		ContainerName: msg.Actor.Attributes["name"],
@@ -105,12 +109,17 @@ func (f *containerEventFilter) claim(containerEvent types.NotificationDispatchCo
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	key := containerEvent.ContainerID + containerEvent.EventType
-	if last, ok := f.notified[key]; ok && at.Sub(last) < containerEventCooldown {
+	if f.coolingDown(key, at) {
 		return false
 	}
 	f.prune(at)
 	f.notified[key] = at
 	return true
+}
+
+func (f *containerEventFilter) coolingDown(key string, at time.Time) bool {
+	last, ok := f.notified[key]
+	return ok && at.Sub(last) < containerEventCooldown
 }
 
 // prune drops entries of containers that were stopped or killed without being removed.
