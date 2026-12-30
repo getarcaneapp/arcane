@@ -2,9 +2,11 @@ import type { PodmanPodActionAction } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+import { PauseIcon, PlayIcon, RestartIcon, StopIcon, ZapIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { podmanService } from '#lib/services/podman-service.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { hasPermission } from '#lib/utils/auth.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 type PodTarget = { id: string; name: string; environmentId: string };
@@ -18,7 +20,16 @@ export const podActionLabels: Record<PodmanPodActionAction, () => string> = {
 	kill: m.common_kill
 };
 
-export const podActionPermissions: Record<PodmanPodActionAction, string> = {
+export const podActionIcons: Record<PodmanPodActionAction, IconType> = {
+	start: PlayIcon,
+	stop: StopIcon,
+	restart: RestartIcon,
+	pause: PauseIcon,
+	unpause: PlayIcon,
+	kill: ZapIcon
+};
+
+const podActionPermissions: Record<PodmanPodActionAction, string> = {
 	start: 'podman-pods:start',
 	stop: 'podman-pods:stop',
 	restart: 'podman-pods:restart',
@@ -26,6 +37,28 @@ export const podActionPermissions: Record<PodmanPodActionAction, string> = {
 	unpause: 'podman-pods:pause',
 	kill: 'podman-pods:kill'
 };
+
+const podStateActions: Record<string, PodmanPodActionAction[]> = {
+	running: ['stop', 'restart', 'pause', 'kill'],
+	degraded: ['start', 'stop', 'restart', 'pause', 'kill'],
+	paused: ['unpause'],
+	created: ['start', 'restart'],
+	stopped: ['start', 'restart'],
+	exited: ['start', 'restart']
+};
+
+function actionsForState(state: string, containerStates: string[]): PodmanPodActionAction[] {
+	const actions = podStateActions[state.toLowerCase()];
+	if (!actions) return ['start', 'unpause', 'stop', 'restart', 'pause', 'kill'];
+	if (!containerStates.some((containerState) => containerState.toLowerCase() === 'paused')) return actions;
+	return state.toLowerCase() === 'degraded' ? ['unpause', 'restart', 'pause', 'kill'] : ['unpause'];
+}
+
+export function availablePodActions(state: string, containerStates: string[], environmentId: string) {
+	return actionsForState(state, containerStates).filter((action) =>
+		hasPermission(podActionPermissions[action], environmentId)
+	);
+}
 
 export async function runPodAction(
 	pod: PodTarget,
