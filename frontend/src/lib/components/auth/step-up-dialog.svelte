@@ -112,6 +112,17 @@
 	}
 </script>
 
+{#snippet divider()}
+	<div class="relative flex items-center">
+		<div class="w-full border-t border-border/60"></div>
+		<span
+			class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
+		>
+			{m.auth_or_continue()}
+		</span>
+	</div>
+{/snippet}
+
 <Dialog.Root {open} onOpenChange={handleOpenChange}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
@@ -147,18 +158,10 @@
 				/>
 			{/if}
 
-			{#if passkeySupported && (hasLocalPassword || totpEnabled)}
-				<div class="relative flex items-center">
-					<div class="w-full border-t border-border/60"></div>
-					<span
-						class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
-					>
-						{m.auth_or_continue()}
-					</span>
-				</div>
-			{/if}
-
 			{#if hasLocalPassword}
+				{#if passkeySupported}
+					{@render divider()}
+				{/if}
 				<form class="space-y-3" onsubmit={submitPassword}>
 					<Label for="step-up-password">{m.common_password()}</Label>
 					<InputGroup.Root role={undefined}>
@@ -180,7 +183,12 @@
 						disabled={busy || !validation.success}
 					/>
 				</form>
-			{:else if totpEnabled}
+			{/if}
+
+			{#if totpEnabled}
+				{#if passkeySupported || hasLocalPassword}
+					{@render divider()}
+				{/if}
 				<form class="space-y-3" onsubmit={submitCode}>
 					<Label for="step-up-code">{m.auth_mfa_totp_code()}</Label>
 					<InputGroup.Root role={undefined}>
@@ -201,7 +209,7 @@
 						customLabel={m.auth_mfa_verify_code()}
 						disabled={busy || !codeValidation.success}
 					/>
-					{#if !passkeySupported}
+					{#if !passkeySupported && !hasLocalPassword}
 						<p class="text-xs text-muted-foreground">{m.account_totp_lost()}</p>
 					{/if}
 				</form>

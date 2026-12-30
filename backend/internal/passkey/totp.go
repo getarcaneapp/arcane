@@ -245,7 +245,7 @@ func (s *PasskeyService) verifyTOTP(ctx context.Context, userID, code string) er
 		return err
 	}
 	accepted := s.db.WithContext(ctx).Model(&TOTPCredential{}).
-		Where("user_id = ? AND last_used_step < ?", userID, step).
+		Where("user_id = ? AND secret = ? AND last_used_step < ?", userID, credential.Secret, step).
 		Updates(map[string]any{"last_used_step": step, "failed_attempts": 0, "updated_at": now})
 	if accepted.Error != nil {
 		return fmt.Errorf("failed to accept authenticator code: %w", accepted.Error)

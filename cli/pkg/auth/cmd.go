@@ -147,7 +147,7 @@ func passwordLogin(cmd *cobra.Command, c *client.Client, username, passwordFile,
 		if codeErr != nil {
 			return types.AuthenticationResponse{}, codeErr
 		}
-		isTOTP := acceptsTOTP && totpCodePattern.MatchString(strings.ReplaceAll(code, " ", ""))
+		isTOTP := acceptsTOTP && totpCodePattern.MatchString(strings.Join(strings.Fields(code), ""))
 		login, err = c.DoJSON[types.ApiResponse[types.AuthenticationResponse]](cmd.Context(), http.MethodPost, kit.Ternary(isTOTP, clitypes.AuthMFATOTP(), clitypes.AuthMFARecovery()), map[string]string{
 			"transactionId": challenge.TransactionID,
 			"code":          code,
