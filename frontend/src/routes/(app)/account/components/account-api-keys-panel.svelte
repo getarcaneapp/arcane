@@ -84,7 +84,7 @@
 			<ArcaneButton
 				action="create"
 				tone="outline"
-				customLabel={m.account_new_key()}
+				customLabel={m.create_api_key()}
 				icon={AddIcon}
 				class="shrink-0"
 				onclick={() => (showCreateKeyForm = true)}

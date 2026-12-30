@@ -58,7 +58,7 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 		title: m.swarm_secrets_title,
 		subtitle: m.swarm_secrets_subtitle,
 		createLabel: m.create_secret,
-		editTitle: m.swarm_secrets_edit_title,
+		editTitle: m.edit_secret,
 		namePlaceholder: m.swarm_secrets_name_placeholder,
 		nameLocked: m.swarm_secrets_name_locked,
 		nameRequired: m.swarm_secrets_name_required,

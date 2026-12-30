@@ -837,7 +837,7 @@
 	{#if canUpdateBackupPolicies && (type !== 'volume' || !localDockerDisabled)}
 		<ArcaneButton
 			action="create"
-			customLabel={m.volume_backup_add_schedule()}
+			customLabel={m.system_backups_add_schedule()}
 			icon={AddIcon}
 			onclick={() => openSchedule(type)}
 			disabled={isReadOnly}
@@ -1083,7 +1083,7 @@
 			<ArcaneButton action="cancel" onclick={() => (actionOpen = false)} disabled={loading} />
 			<ArcaneButton
 				action={submitButtonAction[action]}
-				customLabel={actionLabel()}
+				customLabel={action === 'create' ? undefined : actionLabel()}
 				onclick={submitAction}
 				{loading}
 				disabled={

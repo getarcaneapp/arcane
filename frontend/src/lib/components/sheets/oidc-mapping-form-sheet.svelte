@@ -57,7 +57,9 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={isEditMode ? m.oidc_mappings_edit_title() : m.oidc_mappings_create_title()}
+	title={
+		isEditMode ? m.oidc_mappings_edit_title() : m.common_create_button({ resource: m.resource_oidc_mapping_cap() })
+	}
 	description={m.oidc_mappings_subtitle()}
 	contentClass="sm:max-w-125"
 >

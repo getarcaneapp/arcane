@@ -156,7 +156,7 @@ test.concurrent(
 				);
 				expect(avatarRemovedUser.avatarUrl).toBeFalsy();
 
-				await accountPage.getByRole('button', { name: 'New key', exact: true }).click();
+				await accountPage.getByRole('button', { name: 'Create API Key', exact: true }).click();
 				const keyDialog = accountPage.getByRole('dialog', { name: 'Create API Key' });
 				await waitForDialogReady(keyDialog);
 				await keyDialog.getByLabel('Name', { exact: true }).fill(keyName);
@@ -165,7 +165,7 @@ test.concurrent(
 					(response) =>
 						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/me/apikeys'
 				);
-				await keyDialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
+				await keyDialog.getByRole('button', { name: 'Create', exact: true }).click();
 				const createdKey = await readApiData<PersonalApiKey>(await keyCreateResponsePromise, 'Create personal API key');
 				expect(createdKey.name).toBe(keyName);
 				expect(createdKey.key).toBeTruthy();

@@ -340,7 +340,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={isEditMode ? m.edit_provider() : m.create_provider()}
+	title={isEditMode ? m.edit_provider() : m.common_add_button({ resource: m.provider() })}
 	description={isEditMode ? (providerToEdit?.name ?? '') : m.provider_form_description()}
 	contentClass="sm:max-w-xl"
 >
@@ -499,7 +499,7 @@
 			submitDisabled={isLoading || validating}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.provider() })}
+			submitLabel={isEditMode ? m.common_save_changes() : m.common_add()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

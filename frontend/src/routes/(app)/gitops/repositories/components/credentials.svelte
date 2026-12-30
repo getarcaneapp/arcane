@@ -273,7 +273,14 @@
 					bind:input={form.inputs.sshKeyPassphrase}
 				/>
 			{/if}
-			<div class="flex justify-end"><ArcaneButton action="save" type="submit" loading={saving} /></div>
+			<div class="flex justify-end">
+				<ArcaneButton
+					action={current ? 'save' : 'create'}
+					type="submit"
+					loading={saving}
+					customLabel={current ? m.common_save_changes() : m.common_add()}
+				/>
+			</div>
 		</form>
 	</ResponsiveDialog>
 {/if}

@@ -963,11 +963,6 @@
 	</form>
 
 	{#snippet footer()}
-		<SheetFooterActions
-			bind:open
-			loading={isLoading}
-			onSubmit={handleSubmit}
-			submitLabel={m.common_create_button({ resource: m.podman_pod() })}
-		/>
+		<SheetFooterActions bind:open loading={isLoading} onSubmit={handleSubmit} />
 	{/snippet}
 </ResponsiveDialog.Root>

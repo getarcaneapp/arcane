@@ -457,8 +457,8 @@
 		<ServiceEditorDialog
 			bind:open={editOpen}
 			title={`${m.common_edit()} ${m.swarm_service()}`}
-			description={m.common_edit_description()}
-			submitLabel={m.common_save()}
+			description={serviceName}
+			submitLabel={m.common_save_changes()}
 			initialSpec={editSpec}
 			isLoading={isLoading.update}
 			onSubmit={handleUpdate}

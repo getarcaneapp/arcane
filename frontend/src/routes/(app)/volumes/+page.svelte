@@ -78,7 +78,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.common_create_button({ resource: m.resource_volume_cap() }),
+				label: m.create_volume(),
 				onclick: () => (pageState.isCreateDialogOpen = true),
 				loading: createVolumeMutation.isPending,
 				disabled: !resourcesReady || createVolumeMutation.isPending

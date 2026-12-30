@@ -533,7 +533,7 @@
 		<div class="flex flex-wrap items-center justify-end gap-2">
 			<ArcaneButton
 				action="create"
-				customLabel={m.volume_backup_add_schedule()}
+				customLabel={m.system_backups_add_schedule()}
 				onclick={() => {
 					editingBackupPolicyId = undefined;
 					policySession += 1;
@@ -761,7 +761,6 @@
 		<ArcaneButton action="cancel" onclick={() => (showRemoteDestinationDialog = false)} disabled={creating} />
 		<ArcaneButton
 			action="create"
-			customLabel={m.volumes_backup_create()}
 			onclick={createS3Backup}
 			loading={creating}
 			disabled={
@@ -778,7 +777,6 @@
 			idPrefix="volume-backup-policy"
 			policies={backupPolicies}
 			policyId={editingBackupPolicyId}
-			addTitle={m.volume_backup_add_schedule()}
 			description={m.volume_backup_policy_description()}
 			enabledDescription={m.volume_backup_policy_enabled_description()}
 			defaultSchedule="0 2 * * *"

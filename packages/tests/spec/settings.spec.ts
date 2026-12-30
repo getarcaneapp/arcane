@@ -33,7 +33,7 @@ test.describe('API keys', () => {
 			const dialog = page.getByRole('dialog');
 			await expect(dialog).toBeVisible();
 
-			await dialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
+			await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 
 			await expect(dialog.getByText('Name is required', { exact: true })).toBeVisible();
 		});
@@ -56,7 +56,7 @@ test.describe('API keys', () => {
 			await createDialog.getByPlaceholder('Filter permissions…', { exact: true }).fill('containers:list');
 			await createDialog.getByRole('checkbox', { name: 'Select all' }).check();
 
-			await createDialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
+			await createDialog.getByRole('button', { name: 'Create', exact: true }).click();
 
 			await expect(
 				page.getByRole('region', { name: 'Notifications alt+T', exact: true }).getByRole('listitem').first()
@@ -89,7 +89,7 @@ test.describe('API keys', () => {
 			await createDialog.getByPlaceholder('Filter permissions…', { exact: true }).fill('containers:list');
 			await createDialog.getByRole('checkbox', { name: 'Select all' }).check();
 
-			await createDialog.getByRole('button', { name: 'Create API Key', exact: true }).click();
+			await createDialog.getByRole('button', { name: 'Create', exact: true }).click();
 
 			const createdDialog = page.getByRole('dialog', { name: 'API Key Created' });
 			await expect(createdDialog).toBeVisible({ timeout: 10000 });

@@ -885,10 +885,10 @@ test.describe('S3 storage', () => {
 
 				try {
 					await page.goto('/system/backups/destinations');
-					await page.getByRole('button', { name: 'Add destination', exact: true }).first().click();
+					await page.getByRole('button', { name: 'Add Destination', exact: true }).first().click();
 
 					let dialog = page.getByRole('dialog');
-					await expect(dialog.getByRole('heading', { name: 'Add remote destination' })).toBeVisible();
+					await expect(dialog.getByRole('heading', { name: 'Add Destination' })).toBeVisible();
 					await dialog.getByLabel('Name', { exact: true }).fill(name);
 					await dialog.getByLabel('Endpoint', { exact: true }).fill(S3_ENDPOINT);
 					await dialog.getByLabel('Bucket', { exact: true }).fill(S3_BUCKET);
@@ -902,7 +902,7 @@ test.describe('S3 storage', () => {
 					await dialog.getByRole('button', { name: 'Test Connection', exact: true }).click();
 					await expect(page.getByText(`Connection to ${name} succeeded`, { exact: true })).toBeVisible();
 					await expect(page.getByText('Connection verified. You can now save this destination.')).toBeVisible();
-					await dialog.getByRole('button', { name: 'Add remote destination', exact: true }).click();
+					await dialog.getByRole('button', { name: 'Add', exact: true }).click();
 
 					await expect(page.getByText(`Created ${name}`, { exact: true })).toBeVisible();
 					let destinationRow = page.getByRole('row').filter({ hasText: name });
@@ -921,7 +921,7 @@ test.describe('S3 storage', () => {
 					menu = await openRowActionsMenu(page, destinationRow);
 					await menu.getByRole('menuitem', { name: 'Edit', exact: true }).click();
 					dialog = page.getByRole('dialog');
-					await expect(dialog.getByRole('heading', { name: 'Edit remote destination' })).toBeVisible();
+					await expect(dialog.getByRole('heading', { name: 'Edit Destination' })).toBeVisible();
 					await dialog.getByLabel('Name', { exact: true }).fill(updatedName);
 					await dialog.getByLabel('Path prefix', { exact: true }).fill(`e2e/ui/${suffix}/updated`);
 					await dialog.getByRole('button', { name: 'Test Connection', exact: true }).click();
@@ -1257,11 +1257,11 @@ test.describe('System and volume restore', () => {
 
 			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
 			await page.getByRole('menuitem', { name: 'Schedule' }).click();
-			const createSchedule = page.getByRole('dialog', { name: 'Create schedule' });
+			const createSchedule = page.getByRole('dialog', { name: 'Create Schedule' });
 			await createSchedule.getByLabel('Backup type').click();
 			await page.getByRole('option', { name: 'Volume' }).click();
 			await createSchedule.getByLabel('Schedule', { exact: true }).fill('30 4 * * *');
-			await createSchedule.getByRole('button', { name: 'Save' }).click();
+			await createSchedule.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(createSchedule).toBeHidden();
 			expect(mock.savedCollection().policies).toHaveLength(2);
 			await expect(page.getByText('Volume', { exact: true })).toHaveCount(2);
@@ -1273,7 +1273,7 @@ test.describe('System and volume restore', () => {
 			await page.getByRole('option', { name: 'Volume' }).click();
 			await createBackup.getByLabel('Backup configuration').click();
 			await page.getByRole('option', { name: '0 2 * * *' }).click();
-			await createBackup.getByRole('button', { name: 'Create Backup' }).click();
+			await createBackup.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(createBackup).toBeHidden();
 			await expect(page.getByText('Backup started', { exact: true })).toBeVisible();
 			const backupItem = page.getByRole('menuitem', { name: 'Backup', exact: true });
@@ -1298,7 +1298,7 @@ test.describe('System and volume restore', () => {
 			await customBackup.getByLabel('Volume selection').click();
 			await page.getByRole('option', { name: 'Allowlist' }).click();
 			await customBackup.locator('label').filter({ hasText: liveName }).getByRole('checkbox').click();
-			await customBackup.getByRole('button', { name: 'Create Backup' }).click();
+			await customBackup.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(customBackup).toBeHidden();
 			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
 			await expect(backupItem).toBeDisabled();

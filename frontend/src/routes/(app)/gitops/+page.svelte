@@ -210,7 +210,7 @@
 					id: 'create',
 					action: 'create',
 					placement: 'primary',
-					label: m.common_add_button({ resource: m.resource_sync_cap() }),
+					label: m.git_sync_add_title(),
 					onclick: () => {
 						pickedEnvironmentId = '';
 						openCreateSyncDialog();
