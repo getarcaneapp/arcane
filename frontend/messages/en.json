@@ -2978,7 +2978,6 @@
   "version_info_build_features": "Build Features",
   "builds": "Builds",
   "build_workspace": "Build Workspace",
-  "manual_build_workspace_subtitle": "Build Container Images for local use or push to a registry",
   "build_configuration": "Build configuration",
   "build_context_mode_remote_git": "Remote Git",
   "remote_source": "Remote source",

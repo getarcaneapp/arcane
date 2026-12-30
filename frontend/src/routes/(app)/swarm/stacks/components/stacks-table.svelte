@@ -100,7 +100,7 @@
 		href={resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(item.environmentId)}`, {
 			name: encodeURIComponent(item.name)
 		})}
-		class="text-sm font-medium text-primary-text hover:underline"
+		class="font-medium hover:underline"
 	>
 		{item.name}
 	</a>

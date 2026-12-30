@@ -122,7 +122,7 @@
 		href={resolve(`/(app)/swarm/services/[serviceId]?env=${encodeURIComponent(item.environmentId)}`, {
 			serviceId: item.id
 		})}
-		class="text-sm font-medium text-primary-text hover:underline"
+		class="font-medium hover:underline"
 	>
 		{getShortName(item.name, item.stackName)}
 	</a>

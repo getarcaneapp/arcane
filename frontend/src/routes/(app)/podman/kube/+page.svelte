@@ -279,7 +279,7 @@
 				<div class="hidden h-4 w-px bg-border sm:block"></div>
 				<div class="hidden items-center gap-2 sm:flex">
 					<LayersIcon class="size-4 text-muted-foreground" />
-					<h1 class="text-sm font-semibold">{m.podman_kube_title()}</h1>
+					<h1 class="text-2xl font-semibold">{m.podman_kube_title()}</h1>
 				</div>
 			</div>
 
