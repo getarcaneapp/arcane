@@ -56,6 +56,14 @@
 		}
 	}
 
+	// The control that opened this dialog can be gone by now, such as a saved rename form.
+	function keepFocusInOpenDialog() {
+		requestAnimationFrame(() => {
+			const dialog = document.querySelector<HTMLElement>('[role="dialog"][data-state="open"]');
+			if (!dialog?.contains(document.activeElement)) dialog?.focus();
+		});
+	}
+
 	async function stepUpWithPasskey() {
 		const challenge = await passkeyService.beginStepUp();
 		if (!challenge.transactionId) throw new Error(m.account_passkey_step_up_failed());
@@ -124,7 +132,7 @@
 {/snippet}
 
 <Dialog.Root {open} onOpenChange={handleOpenChange}>
-	<Dialog.Content class="sm:max-w-md">
+	<Dialog.Content class="sm:max-w-md" onCloseAutoFocus={keepFocusInOpenDialog}>
 		<Dialog.Header>
 			<Dialog.Title>
 				<span class="flex items-center gap-2">
