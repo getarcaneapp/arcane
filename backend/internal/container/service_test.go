@@ -1127,6 +1127,10 @@ func (f *quadletTestSystemd) UnitStatus(_ context.Context, unit string) (types.P
 	}, nil
 }
 
+func (f *quadletTestSystemd) StopRequested(context.Context, string, time.Time) (bool, error) {
+	return false, nil
+}
+
 func (f *quadletTestSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {
 	return "", common.ErrNotFound
 }

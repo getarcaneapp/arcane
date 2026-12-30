@@ -88,6 +88,10 @@ func (f *fakeSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUn
 	}, nil
 }
 
+func (f *fakeSystemd) StopRequested(context.Context, string, time.Time) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {
 	return "", common.ErrNotFound
 }
