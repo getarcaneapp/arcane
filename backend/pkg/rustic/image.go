@@ -1,8 +1,7 @@
 package rustic
 
 const (
-	// DefaultImage is published by getarcaneapp/tools, which adds Windows to upstream's Linux image.
-	DefaultImage = "ghcr.io/getarcaneapp/rustic:v0.12.0"
+	DefaultImage = "docker.io/getarcaneapp/rustic:v0.12.0"
 
 	CacheVolume = "arcane-rustic-cache"
 

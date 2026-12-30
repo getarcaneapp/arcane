@@ -27,8 +27,6 @@ type PreserveMountsOptions struct {
 	MountPoints []mobyContainer.MountPoint
 }
 
-// ContainerPath is where the engine mounts a helper's Linux path. Windows containers resolve "/volume" to
-// "C:\volume" themselves, so only mount destinations need it.
 func ContainerPath(linuxPath string) string {
 	if runtime.GOOS != "windows" || !strings.HasPrefix(linuxPath, "/") {
 		return linuxPath
@@ -55,7 +53,6 @@ func ContainerMounts(mounts []mobyMount.Mount) []mobyMount.Mount {
 	return result
 }
 
-// SamePath compares container paths. Windows ignores case, slash direction, and trailing slashes.
 func SamePath(platform, a, b string) bool {
 	if !strings.EqualFold(platform, "windows") {
 		return path.Clean(a) == path.Clean(b)

@@ -100,7 +100,6 @@ func ResolveUnixSocketSource(
 	return socketPath, nil
 }
 
-// NewOutputPath is empty on Windows, where docker cp cannot read from a running container and the report goes to stdout.
 func NewOutputPath() string {
 	if runtime.GOOS == "windows" {
 		return ""
@@ -136,7 +135,6 @@ func BuildHostConfig(opts HostConfigOptions) *mobyContainer.HostConfig {
 	}
 }
 
-// NamedPipeMount mounts the engine pipe of an npipe:// host, following the name that container has it mounted under.
 func NamedPipeMount(dockerHost string, container *mobyContainer.InspectResponse) (mobyMount.Mount, bool) {
 	pipe, ok := strings.CutPrefix(strings.TrimSpace(dockerHost), "npipe://")
 	if !ok || pipe == "" {

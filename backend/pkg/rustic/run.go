@@ -221,7 +221,6 @@ func removeContainer(ctx context.Context, dockerClient *mobyClient.Client, conta
 	}
 }
 
-// copySecretsToWindows fills the container itself, as Docker cannot copy into the volumes of a stopped Windows container.
 func copySecretsToWindows(ctx context.Context, dockerClient *mobyClient.Client, containerID string, secrets map[string][]byte) error {
 	files := make(map[string][]byte, len(secrets))
 	for name, content := range secrets {

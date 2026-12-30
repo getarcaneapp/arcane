@@ -420,7 +420,6 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client,
 	}
 	target := targetVolume + ":" + projectVolumeCopyMountPath
 	if runtime.GOOS == "windows" {
-		// docker cp cannot reach the volumes of a Windows container, so one holder mounts both and copies between them.
 		holderID, cleanup, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, sourceVolume+":/source:ro", target)
 		if err != nil {
 			return err

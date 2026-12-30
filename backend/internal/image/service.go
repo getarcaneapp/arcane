@@ -1030,7 +1030,10 @@ func ShouldRetryAnonymousPull(pullOptions mobyClient.ImagePullOptions, pullErr e
 }
 
 func IsHelperImage(tags []string) bool {
-	return slices.Contains(tags, rustic.DefaultImage) || slices.ContainsFunc(tags, volumes.IsToolsImage)
+	return slices.ContainsFunc(tags, func(tag string) bool {
+		named, err := reference.ParseNormalizedNamed(tag)
+		return err == nil && named.String() == rustic.DefaultImage || volumes.IsToolsImage(tag)
+	})
 }
 
 func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until string) (map[string]int, map[string][]string, error) {
