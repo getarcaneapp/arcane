@@ -4,36 +4,13 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/database"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 )
-
-func setupKVService(t *testing.T) *KVService {
-	t.Helper()
-
-	db := setupSettingsTestDB(t)
-	require.NoError(t, db.AutoMigrate(&KVEntry{}))
-
-	return NewKVService(db)
-}
-
-func setupSettingsTestDB(t *testing.T) *database.DB {
-	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	return &database.DB{DB: db}
-}
 
 func TestKVService_ListByPrefix_EscapesLikeWildcards(t *testing.T) {
 	ctx := t.Context()
-	svc := setupKVService(t)
+	svc := NewKVService(databaseTesting.New(t))
 
 	entries := map[string]string{
 		`project_rename_journal:real`:       "journal",
