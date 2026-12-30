@@ -182,7 +182,7 @@
 		}
 		confirmAndRun({
 			title: m.git_sync_remove_confirm(),
-			message: m.git_sync_remove_message(),
+			message: m.common_remove_confirm({ resource: safeName }),
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes,

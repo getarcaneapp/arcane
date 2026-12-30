@@ -84,7 +84,7 @@
 		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { formatDateTime, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -295,7 +295,9 @@
 
 	function handleDelete(backup: ProjectBackup) {
 		openConfirmDialog({
-			title: m.common_remove_title({ resource: m.project_backup() }),
+			title: m.common_remove_title({
+				resource: `${m.project_backup_name({ name: backup.projectName })} (${formatDateTime(backup.createdAt)})`
+			}),
 			message: m.remove_this_backup(),
 			confirm: {
 				label: m.common_remove(),

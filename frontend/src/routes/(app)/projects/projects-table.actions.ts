@@ -47,7 +47,7 @@ type DestroyConfirmResult = {
 
 type ProjectActions = {
 	performProjectAction: (action: ProjectActionKind, id: string, environmentId: string) => Promise<void>;
-	handleDestroyProject: (id: string, environmentId: string) => Promise<void>;
+	handleDestroyProject: (id: string, name: string, environmentId: string) => Promise<void>;
 	handleSyncFromGit: (projectId: string, gitOpsSyncId: string, environmentId: string) => Promise<void>;
 	handleBulkUp: (ids: string[]) => Promise<void>;
 	handleBulkDown: (ids: string[]) => Promise<void>;
@@ -154,10 +154,10 @@ export function createProjectActions({
 		});
 	}
 
-	async function handleDestroyProject(id: string, environmentId: string): Promise<void> {
+	async function handleDestroyProject(id: string, name: string, environmentId: string): Promise<void> {
 		const key = rowKey({ id, environmentId, environmentTagged: true });
 		openConfirmDialog({
-			title: m.common_destroy_title({ resource: m.resource_project() }),
+			title: m.common_destroy_title({ resource: name }),
 			message: m.common_confirm_destroy_message({ type: m.project() }),
 			checkboxes: [
 				{

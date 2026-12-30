@@ -138,7 +138,7 @@ export function createContainerActions({
 	async function handleRedeployContainer(container: ContainerRow) {
 		const key = rowKey(container);
 		openConfirmDialog({
-			title: m.common_redeploy_title({ resource: m.resource_container() }),
+			title: m.common_redeploy_title({ resource: getContainerDisplayName(container) }),
 			message: m.container_confirm_redeploy_message(),
 			confirm: {
 				label: m.common_redeploy(),

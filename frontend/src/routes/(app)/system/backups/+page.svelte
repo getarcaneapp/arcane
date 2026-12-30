@@ -77,6 +77,7 @@
 		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
+	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -453,6 +454,14 @@
 	}
 
 	function dialogTitle() {
+		if (action === 'delete' && selected) {
+			return m.common_delete_title({
+				resource: `${m.project_backup_name({ name: selected.resourceName })} (${formatDateTime(selected.createdAt)})`
+			});
+		}
+		return actionLabel();
+	}
+	function actionLabel() {
 		if (action === 'restore') return m.system_backups_restore_title();
 		if (action === 'upload') return m.system_backups_upload_title();
 		if (action === 'delete' && selectedProject) return m.common_delete_title({ resource: m.project_backup() });
@@ -1074,7 +1083,7 @@
 			<ArcaneButton action="cancel" onclick={() => (actionOpen = false)} disabled={loading} />
 			<ArcaneButton
 				action={submitButtonAction[action]}
-				customLabel={dialogTitle()}
+				customLabel={actionLabel()}
 				onclick={submitAction}
 				{loading}
 				disabled={

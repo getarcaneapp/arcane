@@ -43,7 +43,7 @@ export function forceUpdateStack({ name, environmentId, setLoading, onSuccess }:
 
 export function bringDownStack({ name, environmentId, setLoading, onSuccess }: StackActionOptions): void {
 	confirmAndRun({
-		title: m.bring_down_stack(),
+		title: `${m.bring_down_stack()} · ${name}`,
 		message: m.bring_down_stack_confirm_message(),
 		confirmLabel: m.common_down(),
 		destructive: true,

@@ -59,7 +59,7 @@
 					<Dialog.Title>
 						<span class="flex items-start gap-3 pr-6 leading-tight">
 							<AlertIcon class="mt-0.5 size-5 shrink-0 text-destructive" />
-							<span class="min-w-0 break-words">
+							<span class="min-w-0 text-left break-words">
 								{dialog.title}
 							</span>
 						</span>

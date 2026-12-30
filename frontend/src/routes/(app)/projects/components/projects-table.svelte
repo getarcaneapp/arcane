@@ -688,7 +688,7 @@
 		<IfPermitted perm="projects:delete" {envId}>
 			<ActionMenuItem
 				destructive
-				onclick={() => handleDestroyProject(item.id, envId)}
+				onclick={() => handleDestroyProject(item.id, item.name, envId)}
 				disabled={isBulkActionRunning || !!status}
 				icon={TrashIcon}
 				label={m.compose_destroy()}
