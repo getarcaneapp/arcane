@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -229,7 +230,10 @@ func migrateDatabase(ctx context.Context, db *sql.DB, dbProvider string, options
 	if !ok {
 		return fmt.Errorf("failed to create goose provider for %s: unsupported database provider: %s", dbProvider, dbProvider)
 	}
-	migrations.Dialect = dialect
+	files := map[goose.Dialect]embed.FS{
+		goose.DialectSQLite3:  migrations.SQLite,
+		goose.DialectPostgres: migrations.Postgres,
+	}[dialect]
 
 	var providerOptions []goose.ProviderOption
 	// Serialize Postgres migrations across processes. SQLite already allows one writer.
@@ -240,7 +244,7 @@ func migrateDatabase(ctx context.Context, db *sql.DB, dbProvider string, options
 		}
 		providerOptions = append(providerOptions, goose.WithSessionLocker(sessionLocker))
 	}
-	provider, err := goose.NewProvider(dialect, db, nil, providerOptions...)
+	provider, err := goose.NewProvider(dialect, db, files, providerOptions...)
 	if err != nil {
 		return fmt.Errorf("failed to create goose provider for %s: %w", dbProvider, err)
 	}

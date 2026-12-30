@@ -32,7 +32,7 @@ Arcane helps people manage Docker and Podman containers. Someone running their f
 ## Code conventions
 
 - Follow the surrounding code and [lint rules](.golangci.yml). Use keyed Go literals and mark full mappings with `//exhaustruct:enforce`. Use `encoding/json/v2` and context-aware logging.
-- Keep Goose migrations in `backend/internal/database/migrations`. Use raw SQL, cover SQLite and Postgres, and test both directions in `database_test.go`.
+- Keep Goose migrations in `backend/internal/database/migrations`. Name the file `NNNNN_name.common.sql` when the SQL is the same on both databases, or add a `.sqlite.sql` and a `.postgres.sql` file when it differs. Test both directions in `database_test.go`.
 - Use ordinary jobs for single operations and `backend/internal/scheduler/flow` for multi-step, fan-out, or resumable work.
 - Use Svelte 5 runes, precise TypeScript, and existing `BaseAPIService` clients. Show the server's error message. Give streams and polling an inline unavailable state.
 - Use Paraglide for all visible text. Reuse existing keys or append new snake_case keys to [en.json](frontend/messages/en.json) only. Crowdin handles translations.
