@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,11 +20,26 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-type containerEventFilter struct {
-	expectedDie map[string]time.Time
-	notified    map[string]time.Time
-	mu          sync.Mutex
-}
+type (
+	containerEventFilter struct {
+		expectedDie map[string]expectedDie
+		notified    map[string]time.Time
+		persistent  map[string]struct{}
+		mu          sync.Mutex
+	}
+
+	expectedDie struct {
+		at time.Time
+		// Podman does not name the signal it sent, so it may have been a reload.
+		unnamedSignal bool
+	}
+
+	// podmanInspector answers what Podman's container events leave out.
+	podmanInspector interface {
+		ContainerStoppedByUser(ctx context.Context, containerID, unit string, diedAt time.Time) (bool, error)
+		PersistentContainers(ctx context.Context, containerIDs ...string) ([]string, error)
+	}
+)
 
 const (
 	// One notification per container and event type in this window, so a crash loop does not repeat it.
@@ -34,8 +50,15 @@ const (
 	containerEventMaxSends     = 4
 )
 
+// terminatedExitCodes are the exit codes of SIGHUP, SIGINT, SIGQUIT, SIGKILL and SIGTERM.
+var terminatedExitCodes = []string{"129", "130", "131", "137", "143"}
+
 func newContainerEventFilter() *containerEventFilter {
-	return &containerEventFilter{expectedDie: map[string]time.Time{}, notified: map[string]time.Time{}}
+	return &containerEventFilter{
+		expectedDie: map[string]expectedDie{},
+		notified:    map[string]time.Time{},
+		persistent:  map[string]struct{}{},
+	}
 }
 
 // classify returns the notification a container event emitted at the given time calls for, if any.
@@ -47,6 +70,7 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := msg.Actor.ID
+	_, podman := msg.Actor.Attributes["podId"]
 	var eventType notifications.NotificationEventType
 	var exitCode string
 	switch msg.Action {
@@ -55,20 +79,21 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 		switch msg.Actor.Attributes["signal"] {
 		case "1", "10", "12":
 		default:
-			f.expectedDie[id] = at
+			f.expectedDie[id] = expectedDie{at: at, unnamedSignal: podman}
 		}
 		return types.NotificationDispatchContainerEvent{}, false
 	case mobyEvents.ActionRestart:
 		// Podman sends restart before the die it causes. Docker sends it after the new start, when no die is due.
-		if _, podman := msg.Actor.Attributes["podId"]; podman {
-			f.expectedDie[id] = at
+		if podman {
+			f.expectedDie[id] = expectedDie{at: at}
 		}
 		return types.NotificationDispatchContainerEvent{}, false
 	case mobyEvents.ActionStart:
 		delete(f.expectedDie, id)
 		return types.NotificationDispatchContainerEvent{}, false
-	case mobyEvents.ActionDestroy:
+	case mobyEvents.ActionRemove, mobyEvents.ActionDestroy:
 		delete(f.expectedDie, id)
+		delete(f.persistent, id)
 		for _, notifiedType := range []notifications.NotificationEventType{
 			notifications.NotificationEventContainerOOM,
 			notifications.NotificationEventContainerDied,
@@ -78,15 +103,18 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 		}
 		return types.NotificationDispatchContainerEvent{}, false
 	case mobyEvents.ActionOOM:
-		f.expectedDie[id] = at
+		f.expectedDie[id] = expectedDie{at: at}
 		eventType = notifications.NotificationEventContainerOOM
 	case mobyEvents.ActionHealthStatusUnhealthy:
 		eventType = notifications.NotificationEventContainerUnhealthy
 	case mobyEvents.ActionDie:
-		expectedAt, expected := f.expectedDie[id]
+		cause, expected := f.expectedDie[id]
 		delete(f.expectedDie, id)
 		exitCode = msg.Actor.Attributes["exitCode"]
-		if exitCode == "" || exitCode == "0" || (expected && at.Sub(expectedAt) < containerExpectedDieWindow) {
+		if cause.unnamedSignal {
+			expected = slices.Contains(terminatedExitCodes, exitCode) && msg.Actor.Attributes["oomKilled"] != "true"
+		}
+		if exitCode == "" || exitCode == "0" || (expected && at.Sub(cause.at) < containerExpectedDieWindow) {
 			return types.NotificationDispatchContainerEvent{}, false
 		}
 		eventType = notifications.NotificationEventContainerDied
@@ -103,6 +131,24 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 		ContainerID:   id,
 		ExitCode:      exitCode,
 	}, true
+}
+
+// setPersistent records containers that Podman keeps after they exit.
+func (f *containerEventFilter) setPersistent(containerIDs []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, id := range containerIDs {
+		f.persistent[id] = struct{}{}
+	}
+}
+
+// recall returns whether Podman keeps a container after it exits, and whether it was just sent an unnamed signal.
+func (f *containerEventFilter) recall(containerID string, at time.Time) (persistent, signalled bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, persistent = f.persistent[containerID]
+	cause := f.expectedDie[containerID]
+	return persistent, cause.unnamedSignal && at.Sub(cause.at) < containerExpectedDieWindow
 }
 
 // claim starts the cooldown of a notification and reports whether it may be sent.
@@ -134,38 +180,51 @@ func (f *containerEventFilter) prune(now time.Time) {
 			delete(f.notified, key)
 		}
 	}
-	for id, at := range f.expectedDie {
-		if now.Sub(at) >= containerExpectedDieWindow {
+	for id, cause := range f.expectedDie {
+		if now.Sub(cause.at) >= containerExpectedDieWindow {
 			delete(f.expectedDie, id)
 		}
 	}
 }
 
 // stoppedOnPurpose tells a requested stop from a crash on Podman, which sends no kill event before the die.
-func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEvents.Message, stoppedByUser func(context.Context, string, time.Time) (bool, error)) bool {
+func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEvents.Message, persistent, signalled bool, inspector podmanInspector) bool {
 	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
 	defer cancel()
-	stopped, err := stoppedByUser(ctx, msg.Actor.ID, time.Unix(0, msg.TimeNano))
+	attributes := msg.Actor.Attributes
+	stopped, err := inspector.ContainerStoppedByUser(ctx, msg.Actor.ID, types.QuadletUnit(attributes), time.Unix(0, msg.TimeNano))
 	if err == nil {
 		return stopped
 	}
-	attributes := msg.Actor.Attributes
-	project := attributes["com.docker.compose.project"]
-	// Compose services are never removed automatically, so one that is already gone was removed on request.
-	if errors.Is(err, common.ErrNotFound) && project != "" && attributes["com.docker.compose.oneoff"] != "True" {
+	// Podman only removes --rm containers by itself, so any other that is already gone was removed on request.
+	if persistent && errors.Is(err, common.ErrNotFound) {
 		return true
 	}
-	// Podman cannot tell, so only a SIGTERM exit or an Arcane operation counts. 137 may be an OOM kill.
+	// Podman cannot tell, so only a SIGTERM exit or an Arcane operation counts. 137 may be an OOM kill, and right after
+	// a signal the operation may have been a reload.
 	return attributes["exitCode"] == "143" ||
-		s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, attributes["name"], project)
+		(!signalled && s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, attributes["name"], attributes["com.docker.compose.project"]))
 }
 
 // WatchContainerEvents sends notifications for container OOM kills, crashes and failing health checks.
-func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus *bus.DockerEventBus, stoppedByUser func(context.Context, string, time.Time) (bool, error)) error {
+func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus *bus.DockerEventBus, inspector podmanInspector) error {
 	messages, unsubscribe := eventBus.Subscribe(mobyEvents.ContainerEventType, bus.SubscribeOptions{Buffer: new(containerEventBufferSize)})
 	defer unsubscribe()
 	filter := newContainerEventFilter()
 	sends := make(chan struct{}, containerEventMaxSends)
+	learnPersistent := func(containerIDs ...string) {
+		lookupCtx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
+		defer cancel()
+		persistent, err := inspector.PersistentContainers(lookupCtx, containerIDs...)
+		if err != nil {
+			if !errors.Is(err, common.ErrPodmanNotDetected) && ctx.Err() == nil {
+				slog.DebugContext(ctx, "Failed to read which containers Podman keeps after they exit", "error", err)
+			}
+			return
+		}
+		filter.setPersistent(persistent)
+	}
+	go learnPersistent()
 	for {
 		select {
 		case <-ctx.Done():
@@ -176,13 +235,17 @@ func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus
 			}
 			// Events missed during a disconnect are replayed later, so arrival time can be far off.
 			at := time.Unix(0, msg.TimeNano)
+			persistent, signalled := filter.recall(msg.Actor.ID, at)
 			containerEvent, notify := filter.classify(msg, at)
+			if _, podman := msg.Actor.Attributes["podId"]; podman && msg.Action == mobyEvents.ActionStart && !persistent {
+				go learnPersistent(msg.Actor.ID)
+			}
 			if !notify {
 				continue
 			}
 			// Working off the event loop keeps a slow engine or provider from making the bus drop events.
 			go func() {
-				if msg.Action == mobyEvents.ActionDie && s.stoppedOnPurpose(ctx, msg, stoppedByUser) {
+				if msg.Action == mobyEvents.ActionDie && s.stoppedOnPurpose(ctx, msg, persistent, signalled, inspector) {
 					return
 				}
 				if !filter.claim(containerEvent, at) {

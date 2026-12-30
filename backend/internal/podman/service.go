@@ -168,9 +168,18 @@ func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.C
 	return rt.Client.ContainerTop(ctx, containerID)
 }
 
+// PersistentContainers returns which of the given containers, or of all without any, Podman keeps after they exit.
+func (s *Service) PersistentContainers(ctx context.Context, containerIDs ...string) ([]string, error) {
+	rt, err := s.detect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return rt.Client.PersistentContainers(ctx, containerIDs)
+}
+
 // ContainerStoppedByUser reports whether a container that died at the given time was stopped on request, or an error
 // when Podman cannot tell. It is always false on Docker, which sends a kill event instead.
-func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string, diedAt time.Time) (bool, error) {
+func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID, unit string, diedAt time.Time) (bool, error) {
 	rt, err := s.detect(ctx)
 	if errors.Is(err, common.ErrPodmanNotDetected) {
 		return false, nil
@@ -178,7 +187,19 @@ func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string
 	if err != nil {
 		return false, err
 	}
-	container, err := rt.Client.ContainerInspect(ctx, containerID)
+	stopped, err := containerStoppedByUser(ctx, rt.Client, containerID, diedAt)
+	if err == nil || unit == "" {
+		return stopped, err
+	}
+	// Podman removes a Quadlet container as soon as it exits, but systemd knows whether its unit was told to stop.
+	if requested, unitErr := rt.Systemd.StopRequested(ctx, unit, diedAt); unitErr == nil && requested {
+		return true, nil
+	}
+	return false, err
+}
+
+func containerStoppedByUser(ctx context.Context, client *podman.Client, containerID string, diedAt time.Time) (bool, error) {
+	container, err := client.ContainerInspect(ctx, containerID)
 	if err != nil {
 		return false, err
 	}
@@ -190,7 +211,7 @@ func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string
 	}
 	// Podman sets StoppedByUser for any signal, even a reload. Only an event log that still reaches back to the start
 	// and holds no signal proves a stop.
-	actions, err := rt.Client.ContainerActions(ctx, containerID, container.State.StartedAt, "start", "kill")
+	actions, err := client.ContainerActions(ctx, containerID, container.State.StartedAt, "start", "kill")
 	if err != nil {
 		return false, err
 	}

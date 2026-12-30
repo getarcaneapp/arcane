@@ -383,7 +383,7 @@ func applicationOptions(
 					OnStart: func(context.Context) error {
 						stop = concurrency.Supervise(appCtx, concurrency.SuperviseConfig{
 							Run: func(ctx context.Context) error {
-								return notificationService.WatchContainerEvents(ctx, dockerService.EventBus(), podmanService.ContainerStoppedByUser)
+								return notificationService.WatchContainerEvents(ctx, dockerService.EventBus(), podmanService)
 							},
 							Name: "container event notifier",
 						}).Stop

@@ -81,6 +81,7 @@ type (
 	containerResponse struct {
 		Ports []PodPortMapping `json:"Ports"`
 		types.PodmanContainer
+		AutoRemove bool `json:"AutoRemove"`
 	}
 )
 
@@ -194,6 +195,25 @@ func (c *Client) ContainerList(ctx context.Context, labels, pods []string) ([]ty
 
 func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (ContainerInspectResponse, error) {
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
+}
+
+// PersistentContainers returns which of the given containers, or of all without any, Podman keeps after they exit.
+func (c *Client) PersistentContainers(ctx context.Context, containerIDs []string) ([]string, error) {
+	query, err := filtersQuery(url.Values{"all": {"true"}}, map[string][]string{"id": containerIDs})
+	if err != nil {
+		return nil, err
+	}
+	containers, err := c.doJSON[[]containerResponse](ctx, request{method: http.MethodGet, path: "/containers/json", query: query})
+	if err != nil {
+		return nil, err
+	}
+	persistent := make([]string, 0, len(containers))
+	for _, container := range containers {
+		if !container.AutoRemove {
+			persistent = append(persistent, container.ID)
+		}
+	}
+	return persistent, nil
 }
 
 // ContainerActions lists which of the given actions Podman's event log still holds for a container since a point in time.
