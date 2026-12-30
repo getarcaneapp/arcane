@@ -3,6 +3,7 @@ import type {
 	ContainerPort,
 	ContainerSummary,
 	Environment,
+	ImageSummary,
 	ProjectUpdateInfo,
 	ServiceMode,
 	StatsStreamPayload,
@@ -21,6 +22,12 @@ export const SWARM_TASK_LABEL = 'com.docker.swarm.task.id';
 
 export function getManagedByLabel(labels?: Record<string, string> | null): string | undefined {
 	return labels?.[COMPOSE_PROJECT_LABEL] || labels?.[SWARM_STACK_LABEL] || undefined;
+}
+
+export function getImageDisplayName(image: Pick<ImageSummary, 'id' | 'repoTags' | 'pinnedReferences'>): string {
+	const tags = image.repoTags?.filter((tag) => tag !== '<none>:<none>') ?? [];
+	const names = tags.length > 0 ? tags : (image.pinnedReferences ?? []);
+	return names.join(', ') || image.id.replace('sha256:', '').slice(0, 12);
 }
 
 export function calculateCPUPercent(stats: StatsStreamPayload | null): number {

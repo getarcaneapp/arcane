@@ -290,7 +290,7 @@
 			const originPathname = page.url.pathname;
 			const originEnv = page.url.searchParams.get('env');
 			let title = m.common_remove_title({ resource: m.resource_container() });
-			let message = m.common_confirm_removal_message({ type: m.container() });
+			let message = m.common_remove_confirm({ resource: name ?? id });
 			if (type === 'project') {
 				title = m.common_destroy_title({ resource: m.resource_project() });
 				message = m.common_confirm_destroy_message({ type: m.project() });
