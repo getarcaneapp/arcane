@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -125,6 +126,7 @@ type (
 		EnvironmentID    string
 		SyncID           string
 		Resolve          string
+		clonePath        string
 		Attempt          int
 		ChangedFilesOnly bool
 	}
@@ -140,6 +142,8 @@ const (
 var (
 	errBidirectionalOverride    = errors.New("a compose override path cannot be set on a bidirectional sync")
 	errBidirectionalBinaryLimit = errors.New("the binary size limit does not apply to a bidirectional sync and must be 0")
+	errDiscoverOptions          = errors.New("discovery options require mode \"discover\"")
+	errDiscoverSingleStack      = errors.New("a discovery sync cannot be tied to one project or compose file")
 	errRepositoryDisabled       = common.Classify(common.ErrBadRequest, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is disabled")})
 
 	syncRuns = func() metric.Int64Counter {
@@ -263,6 +267,7 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		EventService:   p.EventService,
 		LogError:       logError,
 		UnregisterJob:  s.jobs.Unregister,
+		Discover:       s.discover,
 	})
 	s.backup = backup.New(backup.Params{
 		DB:             p.DB,
@@ -368,10 +373,8 @@ func (s *GitOpsSyncService) registerSyncJob(ctx context.Context, syncID, environ
 			if !s.sync.Unchanged(runCtx, syncRecord) {
 				return ""
 			}
-			if syncRecord.Mode != types.GitOpsSyncModeDiscover {
-				if _, driftErr := s.checkDrift(runCtx, syncRecord); driftErr != nil {
-					slog.WarnContext(runCtx, "Failed to check GitOps drift", "syncId", syncID, "error", driftErr)
-				}
+			if _, driftErr := s.checkDrift(runCtx, syncRecord); driftErr != nil {
+				slog.WarnContext(runCtx, "Failed to check GitOps drift", "syncId", syncID, "error", driftErr)
 			}
 			return "Branch " + syncRecord.Branch + " is unchanged at " + kit.FromPtr(syncRecord.LastSyncCommit)
 		},
@@ -598,15 +601,13 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "branch", Err: errors.New("branch is required")})
 	case mode != types.GitOpsSyncModeDeploy && mode != types.GitOpsSyncModeDiscover && !slices.Contains(projectInternal.GitOpsPushModes, mode):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: fmt.Errorf("unsupported sync mode %q", change.Request.Mode)})
-	case mode != types.GitOpsSyncModeDiscover && hasDiscoverOptions(change.Request, change.Submitted):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("discovery options require mode \"discover\"")})
-	case (mode == types.GitOpsSyncModeDeploy || mode == types.GitOpsSyncModeDiscover) &&
+	case mode != types.GitOpsSyncModeDiscover && hasDiscoverOptions(change.Submitted):
+		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverOptions})
+	case mode == types.GitOpsSyncModeDiscover && (hasSingleStackOptions(change.Submitted) || kit.FromPtr(change.Request.ProjectID) != ""):
+		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverSingleStack})
+	case !slices.Contains(projectInternal.GitOpsPushModes, mode) &&
 		(change.Request.BackupDirectory != "" || len(change.Request.BackupPaths) > 0 || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options require mode \"backup\" or \"bidirectional\"")})
-	case mode == types.GitOpsSyncModeDiscover && strings.TrimSpace(kit.FromPtr(change.Request.ProjectID)) != "":
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: errors.New("a discovery sync cannot be linked to a single project")})
-	case mode == types.GitOpsSyncModeDiscover && (strings.TrimSpace(change.Request.ComposePath) != "" || strings.TrimSpace(change.Request.ComposeOverridePath) != ""):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "composePath", Err: errors.New("compose path and override path cannot be set on a discovery sync")})
 	case mode == types.GitOpsSyncModeBidirectional && change.Request.TargetType != "" && change.Request.TargetType != "project":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "targetType", Err: errors.New("a bidirectional sync must target a project")})
 	case mode == types.GitOpsSyncModeBidirectional && strings.TrimSpace(change.Request.ComposeOverridePath) != "":
@@ -623,19 +624,16 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	case mode == types.GitOpsSyncModeDeploy && strings.TrimSpace(change.Request.ComposePath) == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "composePath", Err: errors.New("compose path is required")})
 	}
+	// The stacks a discovery sync finds are named after their directories, so it has no project name of its own.
+	projectName := ""
 	if mode != types.GitOpsSyncModeDiscover {
-		if err := validateSwarmStackName(change.Request.TargetType, cmp.Or(change.Request.ProjectName, change.Request.Name)); err != nil {
+		projectName = cmp.Or(change.Request.ProjectName, change.Request.Name)
+		if err := validateSwarmStackName(change.Request.TargetType, projectName); err != nil {
 			return nil, err
 		}
 	}
-	var discoverPath string
-	var discoverInclude, discoverExclude []string
-	if mode == types.GitOpsSyncModeDiscover {
-		var discoverErr error
-		discoverPath, discoverInclude, discoverExclude, discoverErr = validateDiscoverSyncOptions(change.Request)
-		if discoverErr != nil {
-			return nil, discoverErr
-		}
+	if err := normalizeDiscoverOptions(&change.Request); err != nil {
+		return nil, err
 	}
 
 	repo, err := s.repoService.GetRepositoryByID(ctx, change.Request.RepositoryID)
@@ -683,12 +681,12 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		ComposeOverridePath:  strings.TrimSpace(change.Request.ComposeOverridePath),
 		EnvContent:           nullableTrimmedString(change.Request.EnvContent),
 		TargetType:           change.Request.TargetType,
-		ProjectName:          kit.Ternary(mode == types.GitOpsSyncModeDiscover, "", cmp.Or(change.Request.ProjectName, change.Request.Name)),
+		ProjectName:          projectName,
 		Mode:                 mode,
-		DiscoverPath:         discoverPath,
-		DiscoverInclude:      discoverInclude,
-		DiscoverExclude:      discoverExclude,
-		DiscoverPrune:        mode == types.GitOpsSyncModeDiscover && change.Request.DiscoverPrune,
+		DiscoverPath:         change.Request.DiscoverPath,
+		DiscoverInclude:      change.Request.DiscoverInclude,
+		DiscoverExclude:      change.Request.DiscoverExclude,
+		DiscoverPrune:        change.Request.DiscoverPrune,
 		AutoSync:             change.Request.AutoSync,
 		SyncInterval:         kit.Ternary(change.Submitted["syncInterval"], change.Request.SyncInterval, 60),
 		SyncDirectory:        change.Request.SyncDirectory,
@@ -844,6 +842,9 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 	if modeErr := validateUpdateMode(syncRecord, change); modeErr != nil {
 		return nil, modeErr
 	}
+	if discoverErr := normalizeDiscoverOptions(&change.Request); discoverErr != nil {
+		return nil, discoverErr
+	}
 	// Only checked when the name or target changes, so unrelated edits to an existing sync still save.
 	if syncRecord.Mode != types.GitOpsSyncModeDiscover && (change.Submitted["targetType"] || change.Submitted["projectName"]) {
 		if nameErr := validateSwarmStackName(
@@ -885,11 +886,6 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 
 	updates := make(map[string]any)
 	changed := []bool{kit.FromPtr(kit.Ternary(change.Submitted["envContent"], envContent, syncRecord.EnvContent)) != kit.FromPtr(syncRecord.EnvContent)}
-	discoverChanged, discoverErr := applyDiscoverUpdates(syncRecord, change, updates)
-	if discoverErr != nil {
-		return nil, discoverErr
-	}
-	changed = append(changed, discoverChanged)
 	for field, update := range map[string]struct {
 		value   any
 		current any
@@ -910,10 +906,14 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		"maxSyncFiles":        {column: "max_sync_files", value: change.Request.MaxSyncFiles, current: syncRecord.MaxSyncFiles},
 		"maxSyncTotalSize":    {column: "max_sync_total_size", value: change.Request.MaxSyncTotalSize, current: syncRecord.MaxSyncTotalSize},
 		"maxSyncBinarySize":   {column: "max_sync_binary_size", value: change.Request.MaxSyncBinarySize, current: syncRecord.MaxSyncBinarySize},
+		"discoverPath":        {column: "discover_path", value: change.Request.DiscoverPath, current: syncRecord.DiscoverPath},
+		"discoverInclude":     {column: "discover_include", value: database.StringSlice(change.Request.DiscoverInclude), current: syncRecord.DiscoverInclude},
+		"discoverExclude":     {column: "discover_exclude", value: database.StringSlice(change.Request.DiscoverExclude), current: syncRecord.DiscoverExclude},
+		"discoverPrune":       {column: "discover_prune", value: change.Request.DiscoverPrune, current: syncRecord.DiscoverPrune},
 	} {
 		if change.Submitted[field] {
 			updates[update.column] = update.value
-			changed = append(changed, update.value != cmp.Or(update.current, update.value))
+			changed = append(changed, !reflect.DeepEqual(update.value, cmp.Or(update.current, update.value)))
 		}
 	}
 
@@ -921,11 +921,39 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		return nil, modeErr
 	}
 
-	lifecycleChanged, lifecycleErr := s.applyLifecycleUpdates(ctx, syncRecord, change, updates)
-	if lifecycleErr != nil {
+	lifecycleCfg := lifecycleConfigInput{
+		targetType:    kit.Ternary(change.Submitted["targetType"], &change.Request.TargetType, nil),
+		scriptPath:    kit.Ternary(change.Submitted["preDeployScriptPath"], new(kit.FromPtr(change.Request.PreDeployScriptPath)), nil),
+		runnerImage:   kit.Ternary(change.Submitted["preDeployRunnerImage"], new(kit.FromPtr(change.Request.PreDeployRunnerImage)), nil),
+		env:           kit.Ternary(change.Submitted["preDeployEnv"], new(kit.FromPtr(change.Request.PreDeployEnv)), nil),
+		extraMounts:   kit.Ternary(change.Submitted["preDeployExtraMounts"], new(kit.FromPtr(change.Request.PreDeployExtraMounts)), nil),
+		timeoutSec:    kit.Ternary(change.Submitted["preDeployTimeoutSec"], &change.Request.PreDeployTimeoutSec, nil),
+		networkMode:   kit.Ternary(change.Submitted["preDeployNetworkMode"], &change.Request.PreDeployNetworkMode, nil),
+		syncDirectory: kit.Ternary(change.Submitted["syncDirectory"], &change.Request.SyncDirectory, nil),
+	}
+	if lifecycleErr := s.validateLifecycleConfig(ctx, syncRecord, lifecycleCfg); lifecycleErr != nil {
 		return nil, lifecycleErr
 	}
-	changed = append(changed, lifecycleChanged)
+	// A nil field stays unchanged; an empty one clears the column, or resets the network mode to "none".
+	for column, value := range map[string][2]*string{
+		"pre_deploy_script_path":  {lifecycleCfg.scriptPath, syncRecord.PreDeployScriptPath},
+		"pre_deploy_runner_image": {lifecycleCfg.runnerImage, syncRecord.PreDeployRunnerImage},
+		"pre_deploy_env":          {lifecycleCfg.env, syncRecord.PreDeployEnv},
+		"pre_deploy_extra_mounts": {lifecycleCfg.extraMounts, syncRecord.PreDeployExtraMounts},
+	} {
+		if value[0] != nil {
+			updates[column] = nullableTrimmedString(value[0])
+			changed = append(changed, strings.TrimSpace(*value[0]) != kit.FromPtr(value[1]))
+		}
+	}
+	if lifecycleCfg.timeoutSec != nil {
+		updates["pre_deploy_timeout_sec"] = *lifecycleCfg.timeoutSec
+		changed = append(changed, *lifecycleCfg.timeoutSec != syncRecord.PreDeployTimeoutSec)
+	}
+	if lifecycleCfg.networkMode != nil {
+		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
+		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
+	}
 	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
 	if destinationLease == nil && ((slices.Contains(changed, true) && !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode)) ||
 		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting)) {
@@ -980,85 +1008,6 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 	return s.GetSyncByID(ctx, environmentID, id)
 }
 
-func applyDiscoverUpdates(syncRecord *projectInternal.GitOpsSync, change SyncUpdate, updates map[string]any) (bool, error) {
-	if syncRecord.Mode != types.GitOpsSyncModeDiscover {
-		return false, nil
-	}
-	var changed bool
-	if change.Submitted["discoverPath"] {
-		cleanedPath, pathErr := cleanDiscoverPath(change.Request.DiscoverPath)
-		if pathErr != nil {
-			return false, pathErr
-		}
-		updates["discover_path"] = cleanedPath
-		changed = changed || cleanedPath != syncRecord.DiscoverPath
-	}
-	if change.Submitted["discoverInclude"] {
-		cleanedInclude, incErr := normalizeDiscoverPatterns("discoverInclude", change.Request.DiscoverInclude)
-		if incErr != nil {
-			return false, incErr
-		}
-		updates["discover_include"] = database.StringSlice(cleanedInclude)
-		changed = changed || !slices.Equal(cleanedInclude, syncRecord.DiscoverInclude)
-	}
-	if change.Submitted["discoverExclude"] {
-		cleanedExclude, excErr := normalizeDiscoverPatterns("discoverExclude", change.Request.DiscoverExclude)
-		if excErr != nil {
-			return false, excErr
-		}
-		updates["discover_exclude"] = database.StringSlice(cleanedExclude)
-		changed = changed || !slices.Equal(cleanedExclude, syncRecord.DiscoverExclude)
-	}
-	if change.Submitted["discoverPrune"] {
-		updates["discover_prune"] = change.Request.DiscoverPrune
-		changed = changed || change.Request.DiscoverPrune != syncRecord.DiscoverPrune
-	}
-	return changed, nil
-}
-
-func (s *GitOpsSyncService) applyLifecycleUpdates(
-	ctx context.Context,
-	syncRecord *projectInternal.GitOpsSync,
-	change SyncUpdate,
-	updates map[string]any,
-) (bool, error) {
-	lifecycleCfg := lifecycleConfigInput{
-		targetType:    kit.Ternary(change.Submitted["targetType"], &change.Request.TargetType, nil),
-		scriptPath:    kit.Ternary(change.Submitted["preDeployScriptPath"], new(kit.FromPtr(change.Request.PreDeployScriptPath)), nil),
-		runnerImage:   kit.Ternary(change.Submitted["preDeployRunnerImage"], new(kit.FromPtr(change.Request.PreDeployRunnerImage)), nil),
-		env:           kit.Ternary(change.Submitted["preDeployEnv"], new(kit.FromPtr(change.Request.PreDeployEnv)), nil),
-		extraMounts:   kit.Ternary(change.Submitted["preDeployExtraMounts"], new(kit.FromPtr(change.Request.PreDeployExtraMounts)), nil),
-		timeoutSec:    kit.Ternary(change.Submitted["preDeployTimeoutSec"], &change.Request.PreDeployTimeoutSec, nil),
-		networkMode:   kit.Ternary(change.Submitted["preDeployNetworkMode"], &change.Request.PreDeployNetworkMode, nil),
-		syncDirectory: kit.Ternary(change.Submitted["syncDirectory"], &change.Request.SyncDirectory, nil),
-	}
-	if lifecycleErr := s.validateLifecycleConfig(ctx, syncRecord, lifecycleCfg); lifecycleErr != nil {
-		return false, lifecycleErr
-	}
-	var changed bool
-	// A nil field stays unchanged; an empty one clears the column, or resets the network mode to "none".
-	for column, value := range map[string][2]*string{
-		"pre_deploy_script_path":  {lifecycleCfg.scriptPath, syncRecord.PreDeployScriptPath},
-		"pre_deploy_runner_image": {lifecycleCfg.runnerImage, syncRecord.PreDeployRunnerImage},
-		"pre_deploy_env":          {lifecycleCfg.env, syncRecord.PreDeployEnv},
-		"pre_deploy_extra_mounts": {lifecycleCfg.extraMounts, syncRecord.PreDeployExtraMounts},
-	} {
-		if value[0] != nil {
-			updates[column] = nullableTrimmedString(value[0])
-			changed = changed || strings.TrimSpace(*value[0]) != kit.FromPtr(value[1])
-		}
-	}
-	if lifecycleCfg.timeoutSec != nil {
-		updates["pre_deploy_timeout_sec"] = *lifecycleCfg.timeoutSec
-		changed = changed || *lifecycleCfg.timeoutSec != syncRecord.PreDeployTimeoutSec
-	}
-	if lifecycleCfg.networkMode != nil {
-		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
-		changed = changed || updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode
-	}
-	return changed, nil
-}
-
 func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id string, opts SyncDelete) (deleteErr error) {
 	// Even a row that can no longer be loaded must stop firing; an in-flight run re-reads it and skips.
 	s.jobs.Unregister(ctx, id)
@@ -1095,7 +1044,7 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 		if err := tx.Model(&projectInternal.GitOpsSync{}).
 			Where("parent_sync_id = ?", id).
 			Update("parent_sync_id", nil).Error; err != nil {
-			return fmt.Errorf("failed to detach discovered child syncs: %w", err)
+			return fmt.Errorf("failed to detach discovered syncs: %w", err)
 		}
 		// The handler enforced the delete permission, so the delete is not environment-scoped, and deleting nothing succeeds.
 		if err := tx.Where("id = ?", id).Delete(&projectInternal.GitOpsSync{}).Error; err != nil {
@@ -1186,10 +1135,7 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		pushed, backupErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
 		return pushed.Result, backupErr
 	}
-	if syncRecord.Mode == types.GitOpsSyncModeDiscover {
-		return s.performDiscover(ctx, syncCtx, syncTimeout, syncRecord, req, result)
-	}
-	syncRecord.ChangedFilesOnly = req.ChangedFilesOnly
+	syncRecord.ChangedFilesOnly, syncRecord.ClonePath = req.ChangedFilesOnly, req.clonePath
 	if syncRecord.Mode == types.GitOpsSyncModeBidirectional && kit.FromPtr(syncRecord.ProjectID) != "" {
 		syncResult, syncErr = s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
 	} else {

@@ -116,6 +116,7 @@ type (
 		// "bidirectional" does both, and "discover" scans a repository and manages child deploy syncs.
 		Mode                string               `json:"mode" gorm:"column:mode;default:'deploy'" sortable:"true" search:"mode,backup,deploy,discover,direction"`
 		BackupDirectory     string               `json:"backupDirectory" gorm:"column:backup_directory" sortable:"true" search:"backup,directory,destination,folder"`
+		ClonePath           string               `json:"-" gorm:"-"` // checkout shared by a discovery run; read instead of cloning and never discarded
 		DiscoverPath        string               `json:"discoverPath" gorm:"column:discover_path;not null;default:''" sortable:"true" search:"discover,directory,path,folder"`
 		CommitMessage       string               `json:"commitMessage" gorm:"column:commit_message;not null;default:''"`
 		RedeployPolicy      string               `json:"redeployPolicy" gorm:"column:redeploy_policy;not null;default:'running'"`

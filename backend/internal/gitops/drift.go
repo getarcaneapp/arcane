@@ -19,6 +19,16 @@ import (
 )
 
 func (s *GitOpsSyncService) checkDrift(ctx context.Context, record *projectInternal.GitOpsSync) (*types.GitOpsDrift, error) {
+	// A discovery sync owns no files itself.
+	if record.Mode == types.GitOpsSyncModeDiscover {
+		var children []projectInternal.GitOpsSync
+		err := s.db.WithContext(ctx).Preload("Project").Where("parent_sync_id = ?", record.ID).Find(&children).Error
+		for i := range children {
+			_, childErr := s.checkDrift(ctx, &children[i])
+			err = errors.Join(err, childErr)
+		}
+		return nil, err
+	}
 	var files, runtime []string
 	var filesKnown, runtimeKnown bool
 	if record.TargetType == "swarm_stack" {
@@ -30,7 +40,7 @@ func (s *GitOpsSyncService) checkDrift(ctx context.Context, record *projectInter
 			runtime = stackRuntimeChanges(record.DeployedServices, services)
 			runtimeKnown = true
 		}
-	} else if record.Project != nil && record.Mode != types.GitOpsSyncModeBackup && record.Mode != types.GitOpsSyncModeDiscover {
+	} else if record.Project != nil && record.Mode != types.GitOpsSyncModeBackup {
 		hashes := record.ManagedHashes
 		if record.Mode == types.GitOpsSyncModeBidirectional {
 			hashes = record.BackupSnapshot()

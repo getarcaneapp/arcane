@@ -608,52 +608,11 @@
 		);
 	}
 
-	function parsePatternLines(raw: string): string[] {
+	function patternLines(raw: string): string[] {
 		return raw
-			.split(/\r?\n/)
+			.split('\n')
 			.map((line) => line.trim())
 			.filter(Boolean);
-	}
-
-	function buildDiscoverPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncBody {
-		const discoverInclude = parsePatternLines(data.discoverInclude);
-		const discoverExclude = parsePatternLines(data.discoverExclude);
-		const fields: GitOpsSyncBody = {
-			name: data.name,
-			repositoryId: selectedRepository?.value || data.repositoryId,
-			branch: data.branch,
-			targetType: selectedTargetType,
-			envContent: data.envContent,
-			discoverPath: data.discoverPath,
-			discoverInclude,
-			discoverExclude,
-			discoverPrune: data.discoverPrune,
-			syncDirectory: data.syncDirectory,
-			pullImageAfterSync: data.pullImageAfterSync,
-			redeployPolicy: data.redeployPolicy,
-			...syncLimitFields(data),
-			autoSync: data.autoSync,
-			syncInterval: data.syncInterval
-		};
-
-		if (!isEditMode || !syncToEdit) {
-			return {
-				...fields,
-				mode: 'discover'
-			};
-		}
-
-		return changedFields<GitOpsSyncBody, keyof GitOpsSyncBody>(
-			{
-				...syncToEdit,
-				envContent: syncToEdit.envContent ?? '',
-				discoverPath: syncToEdit.discoverPath ?? '',
-				discoverInclude: syncToEdit.discoverInclude ?? [],
-				discoverExclude: syncToEdit.discoverExclude ?? [],
-				discoverPrune: syncToEdit.discoverPrune ?? false
-			},
-			fields
-		);
 	}
 
 	function applyLifecycleFields(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncBody) {
@@ -712,20 +671,24 @@
 			return;
 		}
 
-		if (isDiscoverMode) {
-			onSubmit({ sync: applyLifecycleFields(data, buildDiscoverPayload(data)), isEditMode });
-			return;
-		}
-
 		const fields: GitOpsSyncBody = {
 			name: data.name,
 			repositoryId: selectedRepository?.value || data.repositoryId,
 			branch: data.branch,
-			composePath: data.composePath,
-			composeOverridePath: data.composeOverridePath,
+			...(isDiscoverMode
+				? {
+						discoverPath: data.discoverPath,
+						discoverInclude: patternLines(data.discoverInclude),
+						discoverExclude: patternLines(data.discoverExclude),
+						discoverPrune: data.discoverPrune
+					}
+				: {
+						composePath: data.composePath,
+						composeOverridePath: data.composeOverridePath,
+						projectName: selectedProject?.name ?? data.name
+					}),
 			envContent: data.envContent,
 			targetType: selectedTargetType,
-			projectName: selectedProject?.name ?? data.name,
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
@@ -736,14 +699,19 @@
 
 		let payload: GitOpsSyncBody = {
 			...fields,
-			...(data.projectId ? { projectId: data.projectId } : {})
+			...(isDiscoverMode && { mode }),
+			...(!isDiscoverMode && data.projectId && { projectId: data.projectId })
 		};
 		if (isEditMode && syncToEdit) {
 			payload = changedFields<GitOpsSyncBody, keyof GitOpsSyncBody>(
 				{
 					...syncToEdit,
 					composeOverridePath: syncToEdit.composeOverridePath ?? '',
-					envContent: syncToEdit.envContent ?? ''
+					envContent: syncToEdit.envContent ?? '',
+					discoverPath: syncToEdit.discoverPath ?? '',
+					discoverInclude: syncToEdit.discoverInclude ?? [],
+					discoverExclude: syncToEdit.discoverExclude ?? [],
+					discoverPrune: syncToEdit.discoverPrune ?? false
 				},
 				fields
 			);

@@ -27,7 +27,7 @@
 	type Props = {
 		form: GitOpsSyncFormState;
 		bidirectional: boolean;
-		discover?: boolean;
+		discover: boolean;
 		isEditMode: boolean;
 		selectedTargetType: GitOpsSyncTargetType;
 		onTargetTypeChange: (value: GitOpsSyncTargetType) => void;
@@ -44,7 +44,7 @@
 	let {
 		form,
 		bidirectional,
-		discover = false,
+		discover,
 		isEditMode,
 		selectedTargetType,
 		onTargetTypeChange,

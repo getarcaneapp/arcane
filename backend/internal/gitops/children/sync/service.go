@@ -47,6 +47,7 @@ type (
 		eventService   *eventInternal.EventService
 		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		unregisterJob  func(context.Context, string)
+		discover       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) (string, error)
 	}
 	syncRevision struct {
 		Commit string `json:"commit"`
@@ -100,12 +101,6 @@ type (
 		NeedsDeploy bool
 	}
 
-	CloneSource struct {
-		RepoPath      string
-		CommitHash    string
-		CommitMessage string
-	}
-
 	Params struct {
 		DB             *database.DB
 		RepoService    *gitrepoInternal.GitRepositoryService
@@ -114,6 +109,8 @@ type (
 		EventService   *eventInternal.EventService
 		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		UnregisterJob  func(context.Context, string)
+		// Discover syncs every stack found in the checkout at the given path and returns a summary.
+		Discover func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) (string, error)
 	}
 )
 
@@ -126,6 +123,7 @@ func New(p Params) *Service {
 		eventService:   p.EventService,
 		logError:       p.LogError,
 		unregisterJob:  p.UnregisterJob,
+		discover:       p.Discover,
 	}
 }
 
@@ -173,7 +171,7 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 	defer cancelStage()
 
 	source, err := s.prepareSyncSource(stageCtx, sync, result, actor, pinned)
-	if source != nil {
+	if source != nil && sync.ClonePath == "" {
 		defer s.repoService.Discard(ctx, source.repoPath)
 	}
 	if err != nil {
@@ -181,40 +179,24 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 	}
 
 	if result.Skipped {
+		// A discovered stack nobody touches must not fall behind the shallow history its next comparison needs.
+		if sync.ClonePath != "" {
+			s.updateSyncStatus(ctx, sync, "success", "", source.commitHash, nil, nil)
+		}
+		return result, nil
+	}
+	if sync.Mode == types.GitOpsSyncModeDiscover {
+		summary, discoverErr := s.discover(ctx, sync, actor, source.repoPath)
+		if discoverErr != nil {
+			return result, s.failSync(ctx, result, sync, actor, cmp.Or(summary, "Failed to discover stacks"), discoverErr)
+		}
+		s.updateSyncStatus(ctx, sync, "success", "", source.commitHash, nil, nil)
+		result.Success, result.Message = true, summary
+		s.logCompleted(ctx, sync, actor, "Git sync completed", fmt.Sprintf("Successfully synced '%s': %s", sync.Name, summary))
 		return result, nil
 	}
 	var syncFiles []projects.SyncFile
 	if sync.SyncDirectory {
-		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source); err != nil {
-			return result, s.failSync(ctx, result, sync, actor, "Failed to walk directory", err)
-		}
-	}
-	res, _, _, err := s.deliver(ctx, stageCtx, sync, actor, result, source, syncFiles)
-	return res, err
-}
-
-func (s *Service) RunFromClone(
-	ctx context.Context,
-	sourceTimeout time.Duration,
-	sync *projectInternal.GitOpsSync,
-	actor types.Actor,
-	result *types.GitOpsSyncResult,
-	clone CloneSource,
-) (*types.GitOpsSyncResult, error) {
-	stageCtx, cancelStage := context.WithTimeout(ctx, sourceTimeout)
-	defer cancelStage()
-
-	source := &preparedSyncSource{
-		repoPath:      clone.RepoPath,
-		commitHash:    clone.CommitHash,
-		commitMessage: clone.CommitMessage,
-	}
-	if err := s.loadSyncSourceFiles(stageCtx, sync, source, result, actor); err != nil {
-		return result, err
-	}
-	var syncFiles []projects.SyncFile
-	if sync.SyncDirectory {
-		var err error
 		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source); err != nil {
 			return result, s.failSync(ctx, result, sync, actor, "Failed to walk directory", err)
 		}
@@ -329,10 +311,8 @@ func (s *Service) deliver(
 	commit := kit.Ternary(sync.TargetType == "swarm_stack", "", source.commitHash)
 	ctx, stageCtx = context.WithValue(ctx, projects.GitCommitKey{}, commit), context.WithValue(stageCtx, projects.GitCommitKey{}, commit)
 	project, syncedFiles, changed, err := s.syncTarget(ctx, stageCtx, sync, actor, result, source, syncFiles)
-	// Direct syncs (button and webhook) can refresh a mutable image tag without a Git change.
-	run, hasRun := jobcontext.Run(ctx)
 	policy := sync.EffectiveRedeployPolicy()
-	explicitDeploy := source.pull == nil && policy == types.GitOpsRedeployPolicyAlways && (!hasRun || run.Trigger == "manual" || (run.JobID == "" && run.Trigger == ""))
+	explicitDeploy := source.pull == nil && RedeploysUnchanged(ctx, sync)
 	deployRequested := changed || source.replay || pendingBefore || explicitDeploy
 	if !pendingBefore && !errors.Is(err, common.ErrProjectRollbackFailed) && (err != nil || !deployRequested) {
 		s.ClearPendingRedeploy(ctx, sync)
@@ -379,11 +359,18 @@ func (s *Service) deliver(
 	if project != nil {
 		targetKind, targetName = "project", project.Name
 	}
+	s.logCompleted(ctx, sync, actor, kit.Ternary(project == nil, "Git sync completed for stack", "Git sync completed"),
+		fmt.Sprintf("Successfully synced '%s' to %s '%s'", sync.Name, targetKind, targetName))
+	slog.InfoContext(ctx, "GitOps sync completed", "syncId", sync.ID, "target", targetName)
+	return result, changed, needsDeploy, nil
+}
+
+func (s *Service) logCompleted(ctx context.Context, sync *projectInternal.GitOpsSync, actor types.Actor, title, description string) {
 	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
 		Type:          eventInternal.EventTypeGitSyncRun,
 		Severity:      eventInternal.EventSeveritySuccess,
-		Title:         kit.Ternary(project == nil, "Git sync completed for stack", "Git sync completed"),
-		Description:   fmt.Sprintf("Successfully synced '%s' to %s '%s'", sync.Name, targetKind, targetName),
+		Title:         title,
+		Description:   description,
 		ResourceType:  new("git_sync"),
 		ResourceID:    new(sync.ID),
 		ResourceName:  new(sync.Name),
@@ -391,8 +378,6 @@ func (s *Service) deliver(
 		Username:      new(actor.Username),
 		EnvironmentID: new(sync.EnvironmentID),
 	})
-	slog.InfoContext(ctx, "GitOps sync completed", "syncId", sync.ID, "target", targetName)
-	return result, changed, needsDeploy, nil
 }
 
 func (s *Service) syncTarget(
@@ -536,24 +521,27 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.G
 	if repository == nil {
 		return nil, s.failSync(ctx, result, sync, actor, "Repository not found", errors.New("repository not found"))
 	}
-	authConfig, err := s.repoService.GetAuthConfig(ctx, repository)
-	if err != nil {
-		return nil, s.failSync(ctx, result, sync, actor, "Failed to get authentication config", err)
-	}
-	// Replaying a pinned revision needs full history.
-	depth := 1
-	if pinned != "" {
-		depth = 0
-	} else if sync.ChangedFilesOnly {
-		depth = 32
-	}
-	repoPath, err := s.repoService.Clone(ctx, repository.URL, sync.Branch, authConfig, depth)
-	if err != nil {
-		// Anything but a rejected or missing repository is worth another attempt.
-		if !errors.Is(err, transport.ErrAuthenticationRequired) && !errors.Is(err, transport.ErrAuthorizationFailed) && !errors.Is(err, transport.ErrRepositoryNotFound) {
-			err = common.Classify(common.ErrUnavailable, err)
+	repoPath := sync.ClonePath
+	if repoPath == "" {
+		authConfig, err := s.repoService.GetAuthConfig(ctx, repository)
+		if err != nil {
+			return nil, s.failSync(ctx, result, sync, actor, "Failed to get authentication config", err)
 		}
-		return nil, s.failSync(ctx, result, sync, actor, "Failed to clone repository", err)
+		// Replaying a pinned revision needs full history.
+		depth := 1
+		if pinned != "" {
+			depth = 0
+		} else if sync.ChangedFilesOnly || sync.Mode == types.GitOpsSyncModeDiscover {
+			depth = 32
+		}
+		repoPath, err = s.repoService.Clone(ctx, repository.URL, sync.Branch, authConfig, depth)
+		if err != nil {
+			// Anything but a rejected or missing repository is worth another attempt.
+			if !errors.Is(err, transport.ErrAuthenticationRequired) && !errors.Is(err, transport.ErrAuthorizationFailed) && !errors.Is(err, transport.ErrRepositoryNotFound) {
+				err = common.Classify(common.ErrUnavailable, err)
+			}
+			return nil, s.failSync(ctx, result, sync, actor, "Failed to clone repository", err)
+		}
 	}
 	source := &preparedSyncSource{repoPath: repoPath, replay: pinned != ""}
 
@@ -597,33 +585,22 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.G
 	if progressErr := jobcontext.Progress(ctx, progress); progressErr != nil {
 		return source, progressErr
 	}
-
-	if loadErr := s.loadSyncSourceFiles(ctx, sync, source, result, actor); loadErr != nil {
-		return source, loadErr
+	if sync.Mode == types.GitOpsSyncModeDiscover {
+		return source, nil
 	}
-	return source, nil
-}
 
-func (s *Service) loadSyncSourceFiles(
-	ctx context.Context,
-	sync *projectInternal.GitOpsSync,
-	source *preparedSyncSource,
-	result *types.GitOpsSyncResult,
-	actor types.Actor,
-) error {
-	if !s.repoService.FileExists(ctx, source.repoPath, sync.ComposePath) {
-		return s.failSync(ctx, result, sync, actor, "Compose file not found at "+sync.ComposePath, errors.New("compose file not found: "+sync.ComposePath))
+	if !s.repoService.FileExists(ctx, repoPath, sync.ComposePath) {
+		return source, s.failSync(ctx, result, sync, actor, "Compose file not found at "+sync.ComposePath, errors.New("compose file not found: "+sync.ComposePath))
 	}
-	var err error
-	source.composeContent, err = s.repoService.ReadFile(ctx, source.repoPath, sync.ComposePath)
+	source.composeContent, err = s.repoService.ReadFile(ctx, repoPath, sync.ComposePath)
 	if err != nil {
-		return s.failSync(ctx, result, sync, actor, "Failed to read compose file", err)
+		return source, s.failSync(ctx, result, sync, actor, "Failed to read compose file", err)
 	}
 
 	composeDir := filepath.Dir(sync.ComposePath)
 	envPath := filepath.Join(composeDir, ".env")
-	if s.repoService.FileExists(ctx, source.repoPath, envPath) {
-		if content, readErr := s.repoService.ReadFile(ctx, source.repoPath, envPath); readErr != nil {
+	if s.repoService.FileExists(ctx, repoPath, envPath) {
+		if content, readErr := s.repoService.ReadFile(ctx, repoPath, envPath); readErr != nil {
 			slog.WarnContext(ctx, "Failed to read .env file", "path", envPath, "error", readErr)
 		} else {
 			source.envContent = &content
@@ -631,22 +608,22 @@ func (s *Service) loadSyncSourceFiles(
 	}
 
 	if err = s.resolveSyncOverride(ctx, sync, source); err != nil {
-		return s.failSync(ctx, result, sync, actor, "Failed to read compose override file", err)
+		return source, s.failSync(ctx, result, sync, actor, "Failed to read compose override file", err)
 	}
 
 	if err = s.projectService.DropRemovedSyncEnv(ctx, sync); err != nil {
-		return s.failSync(ctx, result, sync, actor, "Failed to drop removed sync variables", err)
+		return source, s.failSync(ctx, result, sync, actor, "Failed to drop removed sync variables", err)
 	}
 
 	// A non-nil empty value means the variables were cleared; it still replaces the git layer so their old values go.
 	if sync.EnvContent != nil {
 		merged, mergeErr := projects.BuildEffectiveEnvContent(kit.FromPtr(source.envContent), *sync.EnvContent, nil)
 		if mergeErr != nil {
-			return s.failSync(ctx, result, sync, actor, "Failed to merge sync environment variables", mergeErr)
+			return source, s.failSync(ctx, result, sync, actor, "Failed to merge sync environment variables", mergeErr)
 		}
 		source.envContent = &merged
 	}
-	return nil
+	return source, nil
 }
 
 func (s *Service) resolveSyncOverride(ctx context.Context, sync *projectInternal.GitOpsSync, source *preparedSyncSource) error {

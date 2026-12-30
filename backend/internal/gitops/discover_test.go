@@ -69,30 +69,6 @@ func commitDiscoverRepoFiles(t *testing.T, dir string, repo *goGit.Repository, w
 	return hash.String()
 }
 
-func TestDiscoverPatternMatching(t *testing.T) {
-	tests := []struct {
-		name       string
-		pattern    string
-		relDir     string
-		relCompose string
-		want       bool
-	}{
-		{name: "exact dir match", pattern: "wgdashboard", relDir: "wgdashboard", relCompose: "wgdashboard/compose.yaml", want: true},
-		{name: "prefix dir match", pattern: "pi", relDir: "pi/adguard", relCompose: "pi/adguard/compose.yaml", want: true},
-		{name: "single wildcard", pattern: "portainer*", relDir: "portainer-agent", relCompose: "portainer-agent/compose.yaml", want: true},
-		{name: "doublestar suffix", pattern: "apps/**", relDir: "apps/media/jellyfin", relCompose: "apps/media/jellyfin/compose.yaml", want: true},
-		{name: "doublestar middle", pattern: "apps/**/jellyfin", relDir: "apps/media/jellyfin", relCompose: "apps/media/jellyfin/compose.yaml", want: true},
-		{name: "compose filename match", pattern: "*/docker-compose.yml", relDir: "legacy", relCompose: "legacy/docker-compose.yml", want: true},
-		{name: "non-matching dir", pattern: "wgdashboard", relDir: "jellyfin", relCompose: "jellyfin/compose.yaml", want: false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, matchDiscoverPattern(tc.pattern, tc.relDir, tc.relCompose))
-		})
-	}
-}
-
 func TestGitOpsDiscover_Validation(t *testing.T) {
 	ctx := t.Context()
 	env := setupGitOpsBackupTestService(t)
@@ -124,7 +100,7 @@ func TestGitOpsDiscover_Validation(t *testing.T) {
 		Actor:     types.SystemUser,
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "compose path and override path cannot be set")
+	assert.Contains(t, err.Error(), "cannot be tied to one project or compose file")
 
 	_, err = env.service.CreateSync(ctx, "0", SyncUpdate{
 		Request: types.GitOpsSync{
@@ -138,7 +114,7 @@ func TestGitOpsDiscover_Validation(t *testing.T) {
 		Actor:     types.SystemUser,
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "stay inside the repository")
+	assert.Contains(t, err.Error(), "invalid discovery path")
 
 	_, err = env.service.CreateSync(ctx, "0", SyncUpdate{
 		Request: types.GitOpsSync{
@@ -349,6 +325,38 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	var appCCount int64
 	require.NoError(t, env.db.Model(&projectInternal.Project{}).Where("id = ?", appCProjectID).Count(&appCCount).Error)
 	assert.Zero(t, appCCount)
+
+	// Renaming a compose file keeps the project it already manages.
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"app-a/docker-compose.yml": "services:\n  web:\n    image: nginx:1.27-alpine\n",
+	}, []string{"app-a/compose.yaml"}, "rename app-a compose file")
+	res, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
+	require.NoError(t, err)
+	assert.Contains(t, res.Message, "0 created, 1 synced, 0 unchanged, 0 removed")
+	renamedAppA := env.reload(t, children[0].ID)
+	assert.Equal(t, "app-a/docker-compose.yml", renamedAppA.ComposePath)
+	assert.Equal(t, children[0].ProjectID, renamedAppA.ProjectID)
+
+	// Excluding a stack that is still in Git unlinks its project even though discoverPrune is on.
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"app-d/compose.yaml": "services:\n  web:\n    image: alpine:latest\n",
+	}, nil, "add app-d")
+	_, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
+	require.NoError(t, err)
+	var appDChild projectInternal.GitOpsSync
+	require.NoError(t, env.db.Where("parent_sync_id = ? AND compose_path = ?", parent.ID, "app-d/compose.yaml").First(&appDChild).Error)
+	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{
+		Request:   types.GitOpsSync{DiscoverExclude: []string{"ignored-*", "app-d"}},
+		Submitted: map[string]bool{"discoverExclude": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+	res, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
+	require.NoError(t, err)
+	assert.Contains(t, res.Message, "1 removed")
+	var appDProject projectInternal.Project
+	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(appDChild.ProjectID)).First(&appDProject).Error)
+	assert.Nil(t, appDProject.GitOpsManagedBy)
 
 	// Deleting parent detaches remaining child syncs instead of deleting them.
 	require.NoError(t, env.service.DeleteSync(ctx, "0", parent.ID, SyncDelete{Actor: types.SystemUser}))

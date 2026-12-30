@@ -5658,6 +5658,5 @@
   "git_sync_discover_exclude_help": "Optional relative paths or glob patterns to skip, one per line.",
   "git_sync_discover_prune": "Prune Removed Stacks",
   "git_sync_discover_prune_description": "Destroy managed projects or swarm stacks when their compose file disappears from the repository. When off, removed stacks are only unlinked from GitOps.",
-  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery.",
-  "git_sync_discover_now": "Discover & Sync"
+  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery."
 }

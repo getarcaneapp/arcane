@@ -117,6 +117,11 @@
 		return sync.mode === 'discover';
 	}
 
+	function repositoryPath(sync: GitOpsSync): string {
+		if (isBackup(sync)) return sync.backupDirectory ?? '';
+		return isDiscover(sync) ? sync.discoverPath || '/' : sync.composePath;
+	}
+
 	function pushesToGit(sync: GitOpsSync): boolean {
 		return sync.mode === 'backup' || sync.mode === 'bidirectional';
 	}
@@ -366,14 +371,11 @@
 {/snippet}
 
 {#snippet PathCell({ item }: { item: SyncRow })}
-	{const path = $derived(
-		isBackup(item) ? (item.backupDirectory ?? '') : isDiscover(item) ? item.discoverPath || '/' : item.composePath
-	)}
+	{const path = $derived(repositoryPath(item))}
 	{const route = $derived(isBackup(item) || isDiscover(item) ? 'tree' : 'blob')}
-	{const routePath = $derived(isDiscover(item) ? (item.discoverPath ?? '') : path)}
 	{const fileUrl = $derived(
-		item.repository?.url && (routePath || isDiscover(item))
-			? toGitRouteUrl(item.repository.url, route, item.branch, routePath, item.repository.provider)
+		item.repository?.url && path
+			? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider)
 			: null
 	)}
 	<div class="flex min-w-0 items-center gap-1.5">
@@ -524,12 +526,7 @@
 			},
 			{
 				label: m.repository_path(),
-				getValue: (item: SyncRow) =>
-					isBackup(item)
-						? (item.backupDirectory ?? '—')
-						: isDiscover(item)
-							? item.discoverPath || '/'
-							: item.composePath,
+				getValue: (item: SyncRow) => repositoryPath(item) || '—',
 				icon: FolderIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['composePath'] ?? true
@@ -598,12 +595,9 @@
 				onclick={() => handlePerformSync(item)}
 				disabled={isLoading.syncing || (pushesToGit(item) && !canRunPush(item))}
 			>
-				{#if pushesToGit(item)}
+				{#if pushesToGit(item) || isDiscover(item)}
 					<RefreshCwIcon class="size-4" />
 					{m.git_sync_perform()}
-				{:else if isDiscover(item)}
-					<LayersIcon class="size-4" />
-					{m.git_sync_discover_now()}
 				{:else}
 					<PlayIcon class="size-4" />
 					{m.pull_from_git()}
