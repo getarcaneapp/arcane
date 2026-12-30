@@ -5539,5 +5539,7 @@
   "oidc_picture_claim_help": "JSON path to the claim that contains the user's profile picture URL. Default: picture.",
   "images_untag_message": "Remove the tag \"{tag}\"? The image and its other tags are kept.",
   "list_unknown_agents_unavailable": "This list could not be loaded because no agent returned it.",
-  "settings_skip_unavailable_agents": "Settings are not saved on unavailable agents."
+  "settings_skip_unavailable_agents": "Settings are not saved on unavailable agents.",
+  "users_role_from_group": "From group {group}",
+  "account_via_group": "· via group {group}"
 }

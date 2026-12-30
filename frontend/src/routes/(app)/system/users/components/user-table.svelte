@@ -136,13 +136,17 @@
 		return rolesById.get(roleId)?.name ?? m.common_unknown();
 	}
 
-	function rolesSummary(user: User): { text: string; variant: BadgeVariant; tooltip?: string }[] {
-		const assignments = user.roleAssignments ?? [];
-		if (assignments.length === 0) {
-			return [{ text: m.users_role_summary_none(), variant: 'gray' }];
-		}
+	function rolesSummary(user: User): { text: string; variant: BadgeVariant; tooltip: string[] }[] {
+		const assignments = [
+			...user.roleAssignments.map((a) => ({ ...a, group: '' })),
+			...(user.groups ?? []).flatMap((group) => group.roleAssignments.map((a) => ({ ...a, group: group.name })))
+		];
 		if (isGlobalAdmin(user)) {
-			return [{ text: m.common_admin(), variant: 'red' }];
+			const adminAssignments = assignments.filter((a) => a.roleId === BUILT_IN_ROLE_ADMIN && !a.environmentId);
+			return [{ text: m.common_admin(), variant: 'red', tooltip: groupSources(adminAssignments) }];
+		}
+		if (assignments.length === 0) {
+			return [{ text: m.users_role_summary_none(), variant: 'gray', tooltip: [] }];
 		}
 		// Group by roleId so a user assigned the same role on multiple envs gets
 		// one badge with a tooltip listing the env count.
@@ -154,10 +158,18 @@
 				return {
 					text: roleName(roleId),
 					variant: roleVariant(roleId),
-					tooltip: envCount > 1 ? m.users_role_summary_env_count({ count: envCount }) : undefined
+					tooltip: [
+						...(envCount > 1 ? [m.users_role_summary_env_count({ count: envCount })] : []),
+						...groupSources(roleAssignments)
+					]
 				};
 			}
 		);
+	}
+
+	function groupSources(assignments: { group: string }[]): string[] {
+		if (assignments.some((a) => !a.group)) return [];
+		return [...new Set(assignments.map((a) => m.users_role_from_group({ group: a.group })))];
 	}
 
 	const columns = [
@@ -208,13 +220,15 @@
 {#snippet RoleCell({ item }: { item: User })}
 	<div class="flex flex-wrap items-center gap-1">
 		{#each rolesSummary(item) as badge (badge.text)}
-			{#if badge.tooltip}
+			{#if badge.tooltip.length > 0}
 				<ArcaneTooltip.Root>
 					<ArcaneTooltip.Trigger>
 						<Badge variant={badge.variant} minWidth="20">{badge.text}</Badge>
 					</ArcaneTooltip.Trigger>
 					<ArcaneTooltip.Content>
-						<p class="max-w-xs text-xs">{badge.tooltip}</p>
+						{#each badge.tooltip as line (line)}
+							<p class="max-w-xs text-xs">{line}</p>
+						{/each}
 					</ArcaneTooltip.Content>
 				</ArcaneTooltip.Root>
 			{:else}
