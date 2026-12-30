@@ -8,20 +8,18 @@
 	let {
 		open = $bindable(false),
 		enabled,
-		passkeyCount,
-		recoveryCodesRemaining,
+		totpEnabled,
 		onEnable,
-		onDisable,
-		onRegenerate
+		onDisable
 	}: {
 		open: boolean;
 		enabled: boolean;
-		passkeyCount: number;
-		recoveryCodesRemaining: number;
+		totpEnabled: boolean;
 		onEnable: () => void;
 		onDisable: () => void;
-		onRegenerate: () => void;
 	} = $props();
+
+	const disableTitle = $derived(totpEnabled ? m.account_passkey_mfa_disable() : m.account_passkey_mfa_disable_title());
 
 	// Every action funnels through step-up, which opens its own dialog: close this
 	// one first so the two never stack.
@@ -39,28 +37,13 @@
 	{#snippet title()}
 		<span class="flex items-center gap-2">
 			<ShieldCheckIcon class="size-5 text-primary" />
-			{enabled ? m.account_passkey_mfa_disable_title() : m.account_passkey_mfa_title()}
+			{enabled ? disableTitle : m.account_passkey_mfa_title()}
 		</span>
 	{/snippet}
 
-	<div class="space-y-3 text-sm text-muted-foreground">
-		{#if enabled}
-			<p>
-				{recoveryCodesRemaining === 1
-					? m.account_passkey_mfa_recovery_codes_remaining_one()
-					: m.account_passkey_mfa_recovery_codes_remaining({ count: recoveryCodesRemaining })}
-			</p>
-			<ArcaneButton
-				action="refresh"
-				customLabel={m.account_passkey_mfa_regenerate()}
-				onclick={() => run(onRegenerate)}
-			/>
-		{:else if passkeyCount === 0}
-			<p>{m.account_passkey_mfa_requires_passkey()}</p>
-		{:else}
-			<p>{m.account_passkey_mfa_ready()}</p>
-		{/if}
-	</div>
+	{#if !enabled}
+		<p class="text-sm text-muted-foreground">{m.account_passkey_mfa_ready()}</p>
+	{/if}
 
 	{#snippet footer()}
 		<ArcaneButton action="cancel" tone="outline" onclick={() => (open = false)} />
@@ -76,7 +59,6 @@
 				action="confirm"
 				icon={ShieldCheckIcon}
 				customLabel={m.account_passkey_mfa_enable()}
-				disabled={passkeyCount === 0}
 				onclick={() => run(onEnable)}
 			/>
 		{/if}

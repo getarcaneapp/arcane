@@ -1926,9 +1926,9 @@ func TestMigration00152_DropUnusedIndexesUpDown(t *testing.T) {
 	assert.Equal(t, before, restored)
 }
 
-func TestMigration00155_GitOpsDiscoverUpDown(t *testing.T) {
+func TestMigration00156_GitOpsDiscoverUpDown(t *testing.T) {
 	ctx := t.Context()
-	rawDB := migratedSQLiteDB(t, 155)
+	rawDB := migratedSQLiteDB(t, 156)
 	rawDB.SetMaxOpenConns(1)
 
 	const columns = `SELECT COUNT(*) FROM pragma_table_info('gitops_syncs') WHERE name IN ('parent_sync_id', 'discover_path', 'discover_include', 'discover_exclude', 'discover_prune')`
@@ -1940,10 +1940,33 @@ func TestMigration00155_GitOpsDiscoverUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, index).Scan(&count))
 	assert.Equal(t, 1, count)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 155))
 	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
 	assert.Zero(t, count)
 	require.NoError(t, rawDB.QueryRowContext(ctx, index).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration00155_TOTPCredentialsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB := migratedSQLiteDB(t, 155)
+	rawDB.SetMaxOpenConns(1)
+	_, err := rawDB.ExecContext(ctx, `
+		INSERT INTO users (id, username, password_hash, passkey_mfa_enabled) VALUES ('app', 'app', '', true);
+		INSERT INTO totp_credentials (user_id, secret, last_used_step, created_at, updated_at) VALUES ('app', 's', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`)
+	require.NoError(t, err)
+
+	err = migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154)
+	require.ErrorContains(t, err, "1 account(s) use an authenticator app")
+	var mfaEnabled bool
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT passkey_mfa_enabled FROM users JOIN totp_credentials ON user_id = id`).Scan(&mfaEnabled))
+	assert.True(t, mfaEnabled)
+
+	_, err = rawDB.ExecContext(ctx, `DELETE FROM totp_credentials`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'totp_credentials'`).Scan(&count))
 	assert.Zero(t, count)
 }
 

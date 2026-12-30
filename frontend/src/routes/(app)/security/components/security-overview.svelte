@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { RiskDrivers, RiskImage } from '@getarcaneapp/types';
+	import type { ImageUsedBy, RiskDrivers, RiskImage } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
@@ -21,7 +21,8 @@
 		getSeverityLabel,
 		getSeveritySegments,
 		type MergedRiskOverview,
-		type ShareBarSegment
+		type ShareBarSegment,
+		usedByLabel
 	} from '#lib/utils/vulnerability.js';
 
 	interface Props {
@@ -134,6 +135,17 @@
 	}
 </script>
 
+{#snippet usedByLine(usedBy?: ImageUsedBy[])}
+	{#if usedBy?.length}
+		<span
+			class="block max-w-full truncate text-xs text-muted-foreground"
+			title={usedBy.map((user) => user.name).join(', ')}
+		>
+			{usedByLabel(usedBy)}
+		</span>
+	{/if}
+{/snippet}
+
 {#snippet Delta(value: number | null | undefined)}
 	{#if value !== null && value !== undefined && value !== 0}
 		<span class="inline-flex items-center gap-0.5 text-xs text-muted-foreground tabular-nums">
@@ -197,6 +209,7 @@
 							{/if}
 						</span>
 						<span class="font-mono text-xs">{driver.pkgName} → {driver.fixedVersion}</span>
+						{@render usedByLine(driver.usedBy)}
 					</button>
 				{/if}
 			</div>
@@ -331,6 +344,7 @@
 													: m.security_images_affected({ count: finding.imagesAffected })}
 											</span>
 										</span>
+										{@render usedByLine(finding.usedBy)}
 									</span>
 									<span class="text-right">
 										{#if findingRank === 'risk'}
@@ -380,6 +394,7 @@
 											· {m.vuln_known_exploited_count({ count: image.knownExploited })}
 										{/if}
 									</span>
+									{@render usedByLine(image.usedBy)}
 								</span>
 								<span class="flex items-center gap-3">
 									<span class="h-1.5 w-20 overflow-hidden rounded-full bg-muted" title={band.label}>

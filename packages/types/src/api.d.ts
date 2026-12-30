@@ -2419,7 +2419,7 @@ export type ImageUsageCounts = {
 export type ImageUsedBy = {
 	id?: string;
 	name: string;
-	type: 'project' | 'container';
+	type: 'stack' | 'project' | 'container';
 };
 export type ImportGitOpsSyncRequest = {
 	autoSync: boolean;
@@ -2619,13 +2619,15 @@ export type LoggingConfig = {
 export type MFAChallenge = {
 	expiresAt: string;
 	method: string;
-	options: unknown;
+	methods: string[];
+	options?: unknown;
 	transactionId: string;
 };
 export type MFAStatus = {
 	enabled: boolean;
 	passkeyCount: number;
 	recoveryCodesRemaining: number;
+	totpEnabled: boolean;
 };
 export type MemoryInfo = {
 	alloc: number;
@@ -4747,6 +4749,7 @@ export type RiskFinding = {
 	runningImagesAffected: number;
 	severity: 'UNKNOWN' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 	title?: string;
+	usedBy?: ImageUsedBy[];
 	vulnerabilityId: string;
 };
 export type RiskImage = {
@@ -4764,6 +4767,7 @@ export type RiskImage = {
 	riskScore: number;
 	runningContainers: number;
 	scoreStatus: 'complete' | 'unavailable';
+	usedBy?: ImageUsedBy[];
 };
 export type RiskOverview = {
 	computedAt: string;
@@ -4797,6 +4801,7 @@ export type RiskScoreDriver = {
 	knownExploited: boolean;
 	pkgName: string;
 	risk: number;
+	usedBy?: ImageUsedBy[];
 	vulnerabilityId: string;
 };
 export type RiskTrendPoint = {
@@ -5840,6 +5845,7 @@ export type SwarmStackSummary = {
 	name: string;
 	namespace: string;
 	services: number;
+	updateInfo?: ProjectUpdateInfo;
 	updatedAt: string;
 };
 export type SwarmSyncFile = {
@@ -6016,6 +6022,12 @@ export type TLSInfo = {
 	CertIssuerSubject?: string;
 	TrustRoot?: string;
 };
+export type TOTPEnrollment = {
+	ceremonyId: string;
+	expiresAt: string;
+	qrCode: string;
+	secret: string;
+};
 export type TablePreferences = {
 	custom?: Record<string, unknown>;
 	filters?: Record<string, unknown>;
@@ -6184,6 +6196,13 @@ export type TokenRefreshResponse = {
 export type ToolsImageVersions = {
 	latest: string;
 	versions: string[];
+};
+export type TotpEnrollmentFinishBody = {
+	ceremonyId: string;
+	code: string;
+};
+export type TotpReauthBody = {
+	code: string;
 };
 export type Trigger = {
 	action: string;

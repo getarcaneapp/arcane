@@ -149,7 +149,7 @@ func newPasskeysDeleteCmd() *cobra.Command {
 		Use:          "delete <passkey-id|name>",
 		Aliases:      []string{"rm", "remove"},
 		Short:        "Delete one of your passkeys",
-		Long:         "Delete one of your passkeys. Turn MFA off before you delete the last one.\n\n" + stepUpNote,
+		Long:         "Delete one of your passkeys. If MFA is on and you have no authenticator app, turn MFA off before you delete the last one.\n\n" + stepUpNote,
 		SilenceUsage: true,
 		Args:         cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

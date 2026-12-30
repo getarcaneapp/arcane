@@ -32,6 +32,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -80,6 +81,7 @@ type (
 		SettingsService    *settingsInternal.SettingsService
 		KVService          *kvInternal.KVService
 		RegistryService    *registryInternal.ContainerRegistryService
+		ImageService       *imageInternal.ImageService
 		EnvironmentService *environmentInternal.EnvironmentService
 		Tunnels            *agent.TunnelRegistry
 	}
@@ -152,6 +154,7 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		PaginateServices: s.services.PaginateSummaries,
 		ForceUpdate:      s.services.ForceUpdateService,
 		RegistryAuth:     p.RegistryService.GetRegistryAuthForImage,
+		UpdateInfoByRefs: p.ImageService.GetUpdateInfoByImageRefs,
 		SettingsService:  p.SettingsService,
 	})
 	s.configs = configs.NewService(p.DockerService, s.ensureSwarmManager)

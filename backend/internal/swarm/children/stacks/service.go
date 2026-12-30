@@ -25,9 +25,12 @@ import (
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
 	kitfs "kit.getarcane.app/fs"
+	"kit.getarcane.app/updater/digest"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -46,6 +49,7 @@ type (
 		paginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		forceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
+		updateInfoByRefs func(ctx context.Context, imageRefs []string) (map[string]*types.ImageUpdateInfo, error)
 		settingsService  *settingsInternal.SettingsService
 		sourceLocks      concurrency.KeyedMutex
 	}
@@ -57,6 +61,7 @@ type (
 		PaginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		ForceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		RegistryAuth     func(ctx context.Context, imageRef string) (string, error)
+		UpdateInfoByRefs func(ctx context.Context, imageRefs []string) (map[string]*types.ImageUpdateInfo, error)
 		SettingsService  *settingsInternal.SettingsService
 	}
 
@@ -109,6 +114,7 @@ func NewService(p ServiceParams) *Service {
 		paginateServices: p.PaginateServices,
 		forceUpdate:      p.ForceUpdate,
 		registryAuth:     p.RegistryAuth,
+		updateInfoByRefs: p.UpdateInfoByRefs,
 		settingsService:  p.SettingsService,
 	}
 }
@@ -155,10 +161,24 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 	}
 
 	stacks := make(map[string]*types.SwarmStackSummary)
+	servicesByStack := make(map[string][]composeTypes.ServiceConfig)
+	pinnedDigests := make(map[string]string)
+	var imageRefs []string
 	for _, service := range services {
 		stackName := service.Spec.Labels[types.SwarmStackNamespaceLabel]
 		if stackName == "" {
 			continue
+		}
+		if container := service.Spec.TaskTemplate.ContainerSpec; container != nil {
+			imageRef := swarm.TagOnlyImage(container.Image)
+			if pinned, ok := digest.FromReferenceSuffix(container.Image); ok && imageRef != container.Image {
+				pinnedDigests[service.Spec.Name] = pinned
+			}
+			imageRefs = append(imageRefs, imageRef)
+			servicesByStack[stackName] = append(servicesByStack[stackName], composeTypes.ServiceConfig{
+				Name:          service.Spec.Name,
+				ContainerSpec: composeTypes.ContainerSpec{Image: imageRef, Labels: container.Labels},
+			})
 		}
 
 		entry, exists := stacks[stackName]
@@ -184,6 +204,14 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 		}
 	}
 
+	updateInfoByRef, err := s.updateInfoByRefs(ctx, imageRefs)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to fetch swarm stack update info", "error", err)
+	}
+	for stackName, stackServices := range servicesByStack {
+		stacks[stackName].UpdateInfo = stackUpdateInfo(stackServices, pinnedDigests, updateInfoByRef)
+	}
+
 	persistedStacks, err := s.listPersistedStackSources(ctx, environmentID)
 	if err != nil {
 		return nil, pagination.Response{}, err
@@ -205,6 +233,23 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 	paginationResp := pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params)
 
 	return result.Items, paginationResp, nil
+}
+
+// stackUpdateInfo compares the digest swarm pinned for each service, because this node's copy of the tag can be newer or older.
+func stackUpdateInfo(services []composeTypes.ServiceConfig, pinnedDigests map[string]string, updateInfoByRef map[string]*types.ImageUpdateInfo) *types.ProjectUpdateInfo {
+	updates := make(map[string]*types.ImageUpdateInfo, len(services))
+	for name, service := range projectInternal.BuildConfiguredUpdateInfo("", services, updateInfoByRef, nil).ServiceUpdates {
+		info, pinned := service.UpdateInfo, pinnedDigests[name]
+		if info != nil && info.LatestDigest != "" && pinned != "" && pinned != info.CurrentDigest {
+			info = new(*info)
+			info.UpdateType, info.CurrentDigest, info.HasUpdate = imageupdateInternal.UpdateTypeDigest, pinned, pinned != info.LatestDigest
+			info.CurrentVersion = kit.Ternary(info.HasUpdate, "", info.LatestVersion)
+			info.CurrentCreated = kit.Ternary(info.HasUpdate, nil, info.LatestCreated)
+			info.Blocked = info.Blocked && info.HasUpdate
+		}
+		updates[name] = info
+	}
+	return projectInternal.BuildConfiguredUpdateInfo("", services, nil, nil, updates)
 }
 
 func (s *Service) Aggregate(ctx context.Context, params pagination.QueryParams) (types.Paginated[types.SwarmStackSummary], error) {

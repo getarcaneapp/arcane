@@ -33,6 +33,7 @@ const (
 	UserSessionSourceFederated = "federated"
 	UserSessionSourcePasskey   = "passkey"
 	PasskeyMFAMethod           = "passkey"
+	TOTPMFAMethod              = "totp"
 	RecoveryCodeMFAMethod      = "recovery_code"
 )
 
