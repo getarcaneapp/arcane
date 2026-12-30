@@ -61,7 +61,7 @@
 		const { projectId, environmentId } = sync;
 		if (!projectId) return;
 		open = false;
-		confirmProjectRedeploy(async (pullPolicy) => {
+		confirmProjectRedeploy(sync.projectName || sync.name, async (pullPolicy) => {
 			const options = { ...deployOptionsStore.takeRequestOptions(), pullPolicy };
 			await handleApiResultWithCallbacks({
 				result: await tryCatch(projectService.deployProject(projectId, 'redeploy', options, environmentId)),

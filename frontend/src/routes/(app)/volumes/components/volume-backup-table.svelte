@@ -72,6 +72,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { remoteDestinationOptions as buildRemoteDestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -258,7 +259,9 @@
 	async function handleDelete(backup: VolumeBackupEntry) {
 		openConfirmDialog({
 			title: m.common_remove_title({ resource: m.volumes_workspace_backup() }),
-			message: m.volumes_backup_delete_confirm(),
+			message: m.common_remove_confirm({
+				resource: `${m.project_backup_name({ name: backup.volumeName })} (${formatDateTime(backup.createdAt)})`
+			}),
 			confirm: {
 				label: m.common_remove(),
 				destructive: true,

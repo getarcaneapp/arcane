@@ -2,7 +2,7 @@ import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { deployOptionsStore, type DeployOptionsState } from '#lib/stores/deploy-options.store.svelte.js';
 
-export function confirmProjectRedeploy(run: (policy: DeployOptionsState['pullPolicy']) => Promise<void>) {
+export function confirmProjectRedeploy(name: string, run: (policy: DeployOptionsState['pullPolicy']) => Promise<void>) {
 	const pullPolicy = deployOptionsStore.pullPolicy;
 	const policyLabels = {
 		missing: m.deploy_pull_policy_missing(),
@@ -10,7 +10,7 @@ export function confirmProjectRedeploy(run: (policy: DeployOptionsState['pullPol
 		never: m.deploy_pull_policy_never()
 	};
 	openConfirmDialog({
-		title: m.common_redeploy_title({ resource: m.resource_project() }),
+		title: m.common_redeploy_title({ resource: name }),
 		message: m.confirm_redeploy_project_message({ policy: policyLabels[pullPolicy] }),
 		confirm: {
 			label: m.common_redeploy(),

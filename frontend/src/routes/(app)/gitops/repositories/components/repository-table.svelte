@@ -89,7 +89,7 @@
 	async function handleDeleteOne(id: string, name: string) {
 		const safeName = name ?? m.common_unknown();
 		confirmAndRun({
-			title: m.git_repository_remove_confirm(),
+			title: m.common_remove_title({ resource: safeName }),
 			message: m.git_repository_remove_message(),
 			confirmLabel: m.common_remove(),
 			destructive: true,

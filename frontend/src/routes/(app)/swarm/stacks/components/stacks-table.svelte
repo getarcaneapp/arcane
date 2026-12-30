@@ -48,7 +48,7 @@
 	function handleDelete(stack: StackRow) {
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: m.swarm_stack() }),
-			message: m.common_delete_confirm({ resource: m.swarm_stack() }),
+			message: m.common_delete_confirm({ resource: stack.name }),
 			confirm: {
 				label: m.common_delete(),
 				destructive: true,
