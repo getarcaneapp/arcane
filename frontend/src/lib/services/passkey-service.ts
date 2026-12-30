@@ -7,7 +7,8 @@ import type {
 	PasskeyLoginAvailability,
 	PasskeySummary,
 	RecoveryCodesResponse,
-	StepUpGrant
+	StepUpGrant,
+	TOTPEnrollment
 } from '@getarcaneapp/types';
 import type {
 	AuthenticationResponseJSON,
@@ -57,6 +58,10 @@ class PasskeyService extends BaseAPIService {
 				credential
 			})
 		);
+	}
+
+	async finishTOTP(transactionId: string, code: string): Promise<AuthenticationResponse> {
+		return this.handleResponse(this.api.post('/auth/mfa/totp', { transactionId, code }));
 	}
 
 	async finishRecovery(transactionId: string, code: string): Promise<AuthenticationResponse> {
@@ -120,6 +125,22 @@ class PasskeyService extends BaseAPIService {
 
 	async passwordStepUp(password: string): Promise<StepUpGrant> {
 		return this.handleResponse(this.api.post('/auth/me/passkeys/reauth/password', { password }));
+	}
+
+	async totpStepUp(code: string): Promise<StepUpGrant> {
+		return this.handleResponse(this.api.post('/auth/me/mfa/totp/reauth', { code }));
+	}
+
+	async beginTOTPEnrollment(stepUpToken: string): Promise<TOTPEnrollment> {
+		return this.handleResponse(this.api.post('/auth/me/mfa/totp/begin', undefined, this.stepUpConfig(stepUpToken)));
+	}
+
+	async finishTOTPEnrollment(ceremonyId: string, code: string): Promise<RecoveryCodesResponse> {
+		return this.handleResponse(this.api.post('/auth/me/mfa/totp/finish', { ceremonyId, code }));
+	}
+
+	async removeTOTP(stepUpToken: string): Promise<void> {
+		await this.handleResponse(this.api.delete('/auth/me/mfa/totp', this.stepUpConfig(stepUpToken)));
 	}
 
 	async getMFAStatus(): Promise<MFAStatus> {

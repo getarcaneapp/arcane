@@ -35,9 +35,10 @@ type (
 
 	MFAChallenge struct {
 		ExpiresAt     time.Time `json:"expiresAt" doc:"MFA transaction expiration time"`
-		Options       any       `json:"options" doc:"WebAuthn assertion options"`
+		Options       any       `json:"options,omitempty" doc:"WebAuthn assertion options; only set when methods has passkey"`
 		TransactionID string    `json:"transactionId" doc:"Opaque MFA transaction identifier"`
-		Method        string    `json:"method" doc:"MFA method"`
+		Method        string    `json:"method" doc:"Preferred MFA method; the first entry of methods"`
+		Methods       []string  `json:"methods" doc:"MFA methods the user can use: passkey, totp"`
 	}
 
 	AuthenticationResponse struct {

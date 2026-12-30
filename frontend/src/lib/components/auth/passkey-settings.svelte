@@ -1,5 +1,11 @@
 <script lang="ts">
-	import type { MFAStatus, PasskeyCapabilities, PasskeySummary, StepUpGrant } from '@getarcaneapp/types';
+	import type {
+		MFAStatus,
+		PasskeyCapabilities,
+		PasskeySummary,
+		StepUpGrant,
+		TOTPEnrollment
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -20,6 +26,7 @@
 
 	import MFADialog from './mfa-dialog.svelte';
 	import StepUpDialog from './step-up-dialog.svelte';
+	import TotpSetupDialog from './totp-setup-dialog.svelte';
 
 	const queryClient = useQueryClient();
 	const accountQueryOptions = {
@@ -58,6 +65,8 @@
 	let recoveryCodes = $state.raw<string[]>([]);
 	let stepUpOpen = $state(false);
 	let mfaDialogOpen = $state(false);
+	let totpEnrollment = $state.raw<TOTPEnrollment | null>(null);
+	let totpSetupOpen = $state(false);
 	let pendingAction: ((token: string) => Promise<void>) | null = null;
 	// One step-up covers every management action until the grant expires, so a
 	// run of changes (add passkey, enable MFA, regenerate codes) prompts once.
@@ -68,12 +77,9 @@
 		if (!(value instanceof Error) || !value.message.trim()) return fallback;
 		const message = value.message.trim();
 		if (
-			[
-				'passkey authentication failed',
-				'authentication failed',
-				'internal server error',
-				'invalid or expired passkey authentication attempt'
-			].includes(message.toLowerCase())
+			['authentication failed', 'internal server error', 'invalid or expired authentication attempt'].includes(
+				message.toLowerCase()
+			)
 		) {
 			return fallback;
 		}
@@ -111,7 +117,7 @@
 	async function runWithStepUp(action: (token: string) => Promise<void>) {
 		const currentCapabilities = capabilities ?? (await refreshCapabilities());
 		if (!currentCapabilities) {
-			if (passkeys.length === 0) {
+			if (passkeys.length === 0 && !mfaStatus?.enabled) {
 				await action('');
 				return;
 			}
@@ -324,6 +330,56 @@
 		});
 	}
 
+	async function addTotp() {
+		await runWithStepUp(async (stepUpToken) => {
+			const begun = await tryCatch(passkeyService.beginTOTPEnrollment(stepUpToken));
+			if (begun.error !== null) {
+				showPasskeyError(m.account_totp_add_failed(), begun.error, m.account_passkey_request_failed_description());
+				return;
+			}
+			totpEnrollment = begun.data;
+			totpSetupOpen = true;
+		});
+	}
+
+	function handleTotpEnrolled(codes: string[]) {
+		totpSetupOpen = false;
+		if (codes.length > 0) recoveryCodes = codes;
+		toast.success(m.account_totp_added());
+		void loadAccountData();
+	}
+
+	function confirmRemoveTotp() {
+		// The last second factor can only go together with MFA itself.
+		if (mfaStatus?.passkeyCount === 0) {
+			mfaDialogOpen = true;
+			return;
+		}
+		openConfirmDialog({
+			title: m.account_totp_remove(),
+			message: m.account_totp_remove_description(),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: () => {
+					void runWithStepUp(async (stepUpToken) => {
+						const removed = await tryCatch(passkeyService.removeTOTP(stepUpToken));
+						if (removed.error !== null) {
+							showPasskeyError(
+								m.account_totp_remove_failed(),
+								removed.error,
+								m.account_passkey_request_failed_description()
+							);
+							return;
+						}
+						toast.success(m.account_totp_removed());
+						await loadAccountData();
+					});
+				}
+			}
+		});
+	}
+
 	async function copyRecoveryCodes() {
 		const copyResult = await tryCatch(
 			Promise.resolve().then(() => navigator.clipboard.writeText(recoveryCodes.join('\n')))
@@ -382,13 +438,16 @@
 						{/each}
 					</ul>
 					<div class="mt-3 flex flex-wrap justify-end gap-2">
-						<ArcaneButton
-							action="base"
-							tone="outline"
-							customLabel={m.account_passkey_mfa_copy_codes()}
-							icon={CopyIcon}
-							onclick={() => void copyRecoveryCodes()}
-						/>
+						<!-- Browsers block clipboard access over plain HTTP. -->
+						{#if window.isSecureContext}
+							<ArcaneButton
+								action="base"
+								tone="outline"
+								customLabel={m.account_passkey_mfa_copy_codes()}
+								icon={CopyIcon}
+								onclick={() => void copyRecoveryCodes()}
+							/>
+						{/if}
 						<ArcaneButton
 							action="cancel"
 							tone="ghost"
@@ -500,6 +559,36 @@
 				</ul>
 			{/if}
 		</div>
+
+		{#if mfaStatus}
+			<div
+				class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/10 px-4 py-3"
+			>
+				<div class="min-w-0 flex-1">
+					<div class="text-sm font-medium">{m.account_totp_title()}</div>
+					<p class="mt-1 text-xs text-muted-foreground">
+						{mfaStatus.totpEnabled ? m.account_totp_enabled_description() : m.account_totp_description()}
+					</p>
+				</div>
+				{#if mfaStatus.totpEnabled}
+					<ArcaneButton
+						action="remove"
+						tone="outline-destructive"
+						icon={TrashIcon}
+						customLabel={m.account_totp_remove()}
+						onclick={confirmRemoveTotp}
+					/>
+				{:else}
+					<ArcaneButton
+						action="create"
+						tone="outline"
+						icon={AddIcon}
+						customLabel={m.account_totp_add()}
+						onclick={() => void addTotp()}
+					/>
+				{/if}
+			</div>
+		{/if}
 	</div>
 </section>
 
@@ -507,6 +596,7 @@
 	<MFADialog
 		bind:open={mfaDialogOpen}
 		enabled={mfaStatus.enabled}
+		totpEnabled={mfaStatus.totpEnabled}
 		passkeyCount={passkeys.length}
 		recoveryCodesRemaining={mfaStatus.recoveryCodesRemaining}
 		onEnable={() => void enableMFA()}
@@ -515,10 +605,15 @@
 	/>
 {/if}
 
+{#if totpEnrollment}
+	<TotpSetupDialog bind:open={totpSetupOpen} enrollment={totpEnrollment} onEnrolled={handleTotpEnrolled} />
+{/if}
+
 <StepUpDialog
 	bind:open={stepUpOpen}
 	passkeySupported={passkeySupported && passkeys.length > 0}
 	hasLocalPassword={capabilities?.hasLocalPassword ?? false}
+	totpEnabled={mfaStatus?.totpEnabled ?? false}
 	onResolved={handleStepUpResolved}
 	onCancel={handleStepUpCancel}
 />

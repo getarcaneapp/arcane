@@ -211,7 +211,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 		return nil, huma.Error400BadRequest("OIDC callback failed: " + err.Error())
 	}
 
-	// Reconcile the provider identity first, then require passkey MFA before
+	// Reconcile the provider identity first, then require MFA before
 	// creating a session for accounts that enabled it.
 	meta := handlerutil.SessionMetaFromContext(ctx, input.UserAgent)
 	userModel, isNewUser, err := h.authService.PrepareOidcLogin(ctx, *userInfo, tokenResp)

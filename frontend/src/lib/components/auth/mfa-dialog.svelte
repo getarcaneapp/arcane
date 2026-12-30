@@ -8,6 +8,7 @@
 	let {
 		open = $bindable(false),
 		enabled,
+		totpEnabled,
 		passkeyCount,
 		recoveryCodesRemaining,
 		onEnable,
@@ -16,12 +17,15 @@
 	}: {
 		open: boolean;
 		enabled: boolean;
+		totpEnabled: boolean;
 		passkeyCount: number;
 		recoveryCodesRemaining: number;
 		onEnable: () => void;
 		onDisable: () => void;
 		onRegenerate: () => void;
 	} = $props();
+
+	const disableTitle = $derived(totpEnabled ? m.account_passkey_mfa_disable() : m.account_passkey_mfa_disable_title());
 
 	// Every action funnels through step-up, which opens its own dialog: close this
 	// one first so the two never stack.
@@ -39,7 +43,7 @@
 	{#snippet title()}
 		<span class="flex items-center gap-2">
 			<ShieldCheckIcon class="size-5 text-primary" />
-			{enabled ? m.account_passkey_mfa_disable_title() : m.account_passkey_mfa_title()}
+			{enabled ? disableTitle : m.account_passkey_mfa_title()}
 		</span>
 	{/snippet}
 

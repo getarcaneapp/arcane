@@ -11,18 +11,21 @@
 	import { AlertIcon, ApiKeyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
+	import { totpCodeSchema } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
 		open = $bindable(false),
 		passkeySupported = true,
 		hasLocalPassword,
+		totpEnabled,
 		onResolved,
 		onCancel
 	}: {
 		open: boolean;
 		passkeySupported?: boolean;
 		hasLocalPassword: boolean;
+		totpEnabled: boolean;
 		onResolved: (grant: StepUpGrant) => Promise<void> | void;
 		onCancel?: () => void;
 	} = $props();
@@ -34,6 +37,11 @@
 		return '';
 	});
 	const validation = $derived(passwordSchema.safeParse(password));
+	let code = $derived.by(() => {
+		void open;
+		return '';
+	});
+	const codeValidation = $derived(totpCodeSchema.safeParse(code));
 	let busy = $state(false);
 	let error = $derived.by<string | null>(() => {
 		void open;
@@ -73,14 +81,21 @@
 		}
 	}
 
-	async function resolveWithPassword(event: SubmitEvent) {
+	function submitPassword(event: SubmitEvent) {
 		event.preventDefault();
-		if (!validation.success) return;
+		if (validation.success) void resolveWithGrant(passkeyService.passwordStepUp(validation.data));
+	}
 
+	function submitCode(event: SubmitEvent) {
+		event.preventDefault();
+		if (codeValidation.success) void resolveWithGrant(passkeyService.totpStepUp(codeValidation.data));
+	}
+
+	async function resolveWithGrant(request: Promise<StepUpGrant>) {
 		busy = true;
 		error = null;
 		try {
-			const grant = await tryCatch(passkeyService.passwordStepUp(validation.data));
+			const grant = await tryCatch(request);
 			if (grant.error !== null) {
 				error = grant.error instanceof Error ? grant.error.message : m.account_passkey_step_up_failed();
 				return;
@@ -114,7 +129,7 @@
 		{/if}
 
 		<div class="space-y-4">
-			{#if !passkeySupported && !hasLocalPassword}
+			{#if !passkeySupported && !hasLocalPassword && !totpEnabled}
 				<Alert.Root variant="destructive">
 					<AlertIcon class="size-4" />
 					<Alert.Description>{m.account_passkey_step_up_unavailable()}</Alert.Description>
@@ -132,7 +147,7 @@
 				/>
 			{/if}
 
-			{#if hasLocalPassword}
+			{#if passkeySupported && (hasLocalPassword || totpEnabled)}
 				<div class="relative flex items-center">
 					<div class="w-full border-t border-border/60"></div>
 					<span
@@ -141,8 +156,10 @@
 						{m.auth_or_continue()}
 					</span>
 				</div>
+			{/if}
 
-				<form class="space-y-3" onsubmit={resolveWithPassword}>
+			{#if hasLocalPassword}
+				<form class="space-y-3" onsubmit={submitPassword}>
 					<Label for="step-up-password">{m.common_password()}</Label>
 					<InputGroup.Root role={undefined}>
 						<InputGroup.Input
@@ -162,6 +179,31 @@
 						customLabel={m.account_passkey_step_up_password()}
 						disabled={busy || !validation.success}
 					/>
+				</form>
+			{:else if totpEnabled}
+				<form class="space-y-3" onsubmit={submitCode}>
+					<Label for="step-up-code">{m.auth_mfa_totp_code()}</Label>
+					<InputGroup.Root role={undefined}>
+						<InputGroup.Input
+							id="step-up-code"
+							name="code"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							placeholder={m.auth_mfa_totp_code_placeholder()}
+							bind:value={code}
+							disabled={busy}
+						/>
+					</InputGroup.Root>
+					<ArcaneButton
+						action="base"
+						type="submit"
+						class="w-full"
+						customLabel={m.auth_mfa_verify_code()}
+						disabled={busy || !codeValidation.success}
+					/>
+					{#if !passkeySupported}
+						<p class="text-xs text-muted-foreground">{m.account_totp_lost()}</p>
+					{/if}
 				</form>
 			{/if}
 		</div>

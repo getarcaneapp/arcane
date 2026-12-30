@@ -2609,13 +2609,15 @@ export type LoggingConfig = {
 export type MFAChallenge = {
 	expiresAt: string;
 	method: string;
-	options: unknown;
+	methods: string[];
+	options?: unknown;
 	transactionId: string;
 };
 export type MFAStatus = {
 	enabled: boolean;
 	passkeyCount: number;
 	recoveryCodesRemaining: number;
+	totpEnabled: boolean;
 };
 export type MemoryInfo = {
 	alloc: number;
@@ -6006,6 +6008,12 @@ export type TLSInfo = {
 	CertIssuerSubject?: string;
 	TrustRoot?: string;
 };
+export type TOTPEnrollment = {
+	ceremonyId: string;
+	expiresAt: string;
+	qrCode: string;
+	secret: string;
+};
 export type TablePreferences = {
 	custom?: Record<string, unknown>;
 	filters?: Record<string, unknown>;
@@ -6174,6 +6182,13 @@ export type TokenRefreshResponse = {
 export type ToolsImageVersions = {
 	latest: string;
 	versions: string[];
+};
+export type TotpEnrollmentFinishBody = {
+	ceremonyId: string;
+	code: string;
+};
+export type TotpReauthBody = {
+	code: string;
 };
 export type Trigger = {
 	action: string;
