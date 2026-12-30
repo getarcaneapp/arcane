@@ -1940,6 +1940,21 @@ func TestMigration00156_GitOpsDiscoverUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, index).Scan(&count))
 	assert.Equal(t, 1, count)
 
+	// Deleting a discovery sync detaches its stacks, and a deleted one cannot gain more.
+	_, err := rawDB.ExecContext(ctx, `
+		PRAGMA foreign_keys = ON;
+		INSERT INTO git_repositories (id, name, url, auth_type) VALUES ('repo', 'repo', 'https://git.example.com/repo.git', 'none');
+		INSERT INTO environments (id, name, api_url, status, enabled) VALUES ('env', 'env', 'http://env', 'online', true);
+		INSERT INTO gitops_syncs (id, name, environment_id, repository_id, branch, compose_path, project_name) VALUES ('parent', 'parent', 'env', 'repo', 'main', '', '');
+		INSERT INTO gitops_syncs (id, name, environment_id, repository_id, branch, compose_path, project_name, parent_sync_id)
+			VALUES ('child', 'child', 'env', 'repo', 'main', 'a/compose.yaml', 'a', 'parent');
+		DELETE FROM gitops_syncs WHERE id = 'parent';`)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM gitops_syncs WHERE id = 'child' AND parent_sync_id IS NULL`).Scan(&count))
+	assert.Equal(t, 1, count)
+	_, err = rawDB.ExecContext(ctx, `UPDATE gitops_syncs SET parent_sync_id = 'parent' WHERE id = 'child'`)
+	require.ErrorContains(t, err, "FOREIGN KEY constraint failed")
+
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 155))
 	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
 	assert.Zero(t, count)

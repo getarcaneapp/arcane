@@ -47,7 +47,7 @@ type (
 		eventService   *eventInternal.EventService
 		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		unregisterJob  func(context.Context, string)
-		discover       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) (string, error)
+		discover       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string, bool) (string, error)
 	}
 	syncRevision struct {
 		Commit string `json:"commit"`
@@ -109,8 +109,8 @@ type (
 		EventService   *eventInternal.EventService
 		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		UnregisterJob  func(context.Context, string)
-		// Discover syncs every stack found in the checkout at the given path and returns a summary.
-		Discover func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) (string, error)
+		// Discover syncs every stack found in the checkout at repoPath and returns a summary; replay marks a retry of a pinned revision.
+		Discover func(ctx context.Context, sync *projectInternal.GitOpsSync, actor types.Actor, repoPath string, replay bool) (string, error)
 	}
 )
 
@@ -186,7 +186,7 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 		return result, nil
 	}
 	if sync.Mode == types.GitOpsSyncModeDiscover {
-		summary, discoverErr := s.discover(ctx, sync, actor, source.repoPath)
+		summary, discoverErr := s.discover(ctx, sync, actor, source.repoPath, source.replay)
 		if discoverErr != nil {
 			return result, s.failSync(ctx, result, sync, actor, cmp.Or(summary, "Failed to discover stacks"), discoverErr)
 		}
@@ -1077,6 +1077,10 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectInternal.GitO
 		return &recovered[0], s.projectService.EnsureGitOpsProjectLinked(ctx, sync, &recovered[0])
 	default:
 		return nil, fmt.Errorf("multiple GitOps-managed projects match sync %s; refusing automatic relink", sync.ID)
+	}
+	// The repository names a discovered stack, so a directory that matches may be someone else's project.
+	if sync.ParentSyncID != nil {
+		return nil, nil
 	}
 
 	projectsDir, err := s.projectService.GetProjectsDirectory(ctx)

@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	gitopssync "getarcane.dev/arcane/v3/internal/gitops/children/sync"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -31,7 +33,7 @@ type discoveredStack struct {
 	projectName string
 }
 
-func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInternal.GitOpsSync, actor types.Actor, repoPath string) (string, error) {
+func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInternal.GitOpsSync, actor types.Actor, repoPath string, replay bool) (string, error) {
 	stacks, err := s.scanStacks(ctx, parent, repoPath)
 	if err != nil {
 		return "", err
@@ -46,7 +48,7 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 	children := make(map[string]projectInternal.GitOpsSync)
 	claimed := make(map[string]bool)
 	for _, record := range records {
-		composePath := path.Clean(filepath.ToSlash(strings.TrimSpace(record.ComposePath)))
+		composePath := strings.TrimPrefix(path.Join("/", filepath.ToSlash(strings.TrimSpace(record.ComposePath))), "/")
 		if kit.FromPtr(record.ParentSyncID) == parent.ID {
 			children[path.Dir(composePath)] = record
 		} else {
@@ -54,15 +56,31 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 		}
 	}
 
-	var created, synced, unchanged, removed, skipped int
+	found := len(stacks)
+	// A stack stays with the sync that first delivered it; one that never did gives way.
+	stacks = slices.DeleteFunc(stacks, func(stack discoveredStack) bool {
+		return claimed[stack.composePath] && children[path.Dir(stack.composePath)].LastSyncCommit == nil
+	})
+
+	var created, synced, unchanged, removed int
 	var failures []string
+	retry := false
 	// Removed first, so a stack that moved can reuse its ports.
 	for dir, child := range children {
 		if slices.ContainsFunc(stacks, func(stack discoveredStack) bool { return path.Dir(stack.composePath) == dir }) {
 			continue
 		}
-		// A changed filter also drops stacks, but only a compose file missing from Git is pruned.
-		prune := parent.DiscoverPrune && !s.repoService.FileExists(ctx, repoPath, child.ComposePath)
+		if replay {
+			// The pinned revision can be older than a run that finished since, so a stack missing from it may be new.
+			failures = append(failures, fmt.Sprintf("remove %s: left for the next run", child.Name))
+			continue
+		}
+		if stopErr := s.stillDiscovering(ctx, parent); stopErr != nil {
+			return "", stopErr
+		}
+		// Changed settings also drop stacks, but only a compose file deleted from the stack's own source is pruned.
+		prune := parent.DiscoverPrune && child.RepositoryID == parent.RepositoryID && child.Branch == parent.Branch && child.TargetType == parent.TargetType &&
+			!s.repoService.FileExists(ctx, repoPath, child.ComposePath)
 		if removeErr := s.removeDiscoveredSync(ctx, child, actor, prune); removeErr != nil {
 			failures = append(failures, fmt.Sprintf("remove %s: %v", child.Name, removeErr))
 			continue
@@ -70,9 +88,8 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 		removed++
 	}
 	for _, stack := range stacks {
-		if claimed[stack.composePath] {
-			skipped++
-			continue
+		if stopErr := s.stillDiscovering(ctx, parent); stopErr != nil {
+			return "", stopErr
 		}
 		child, exists := children[path.Dir(stack.composePath)]
 		if saveErr := s.saveDiscoveredSync(ctx, parent, &child, stack); saveErr != nil {
@@ -86,6 +103,7 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 			EnvironmentID:    parent.EnvironmentID,
 			SyncID:           child.ID,
 			Actor:            actor,
+			Attempt:          parent.Attempt,
 			ChangedFilesOnly: parent.ChangedFilesOnly || !gitopssync.RedeploysUnchanged(ctx, parent),
 			clonePath:        repoPath,
 		})
@@ -97,6 +115,7 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 		switch {
 		case syncErr != nil:
 			failures = append(failures, fmt.Sprintf("%s: %v", stack.syncName, syncErr))
+			retry = retry || flow.Retryable(syncErr)
 		case result.Skipped:
 			unchanged++
 		default:
@@ -105,12 +124,24 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 	}
 
 	summary := fmt.Sprintf("Discovered %d stack(s): %d created, %d synced, %d unchanged, %d removed, %d skipped",
-		len(stacks), created, synced, unchanged, removed, skipped)
+		found, created, synced, unchanged, removed, found-len(stacks))
 	if len(failures) > 0 {
 		// Only the text is kept: a broken project binding would otherwise turn off auto-sync for every stack.
-		return summary, errors.New(strings.Join(failures, "; "))
+		err = errors.New(strings.Join(failures, "; "))
+		if retry {
+			err = common.Classify(common.ErrUnavailable, err)
+		}
+		return summary, err
 	}
 	return summary, nil
+}
+
+// stillDiscovering stops a run whose sync was deleted, because its stacks no longer belong to it.
+func (s *GitOpsSyncService) stillDiscovering(ctx context.Context, parent *projectInternal.GitOpsSync) error {
+	if _, err := s.getSyncByID(ctx, parent.EnvironmentID, parent.ID, false); err != nil {
+		return fmt.Errorf("discovery stopped: %w", err)
+	}
+	return nil
 }
 
 func (s *GitOpsSyncService) scanStacks(ctx context.Context, parent *projectInternal.GitOpsSync, repoPath string) ([]discoveredStack, error) {
@@ -121,10 +152,12 @@ func (s *GitOpsSyncService) scanStacks(ctx context.Context, parent *projectInter
 	}
 
 	root := path.Join("/", parent.DiscoverPath)
+	checkout := acfs.Root{Path: repoPath}
 	var stacks []discoveredStack
 	visit := func(dir string) (bool, error) {
 		index := slices.IndexFunc(projects.ComposeFileCandidates, func(name string) bool {
-			return s.repoService.FileExists(ctx, repoPath, path.Join(dir, name))
+			entry, statErr := checkout.Stat(ctx, path.Join(dir, name), acfs.StatOptions{FollowFinal: true})
+			return statErr == nil && !entry.IsDirectory
 		})
 		if index < 0 {
 			return false, nil
@@ -152,7 +185,7 @@ func (s *GitOpsSyncService) scanStacks(ctx context.Context, parent *projectInter
 	if found, err := visit(root); err != nil || found {
 		return stacks, err
 	}
-	if _, err := (acfs.Root{Path: repoPath}).Walk(ctx, root, acfs.WalkOptions{}, func(entry acfs.Entry) error {
+	if _, err := checkout.Walk(ctx, root, acfs.WalkOptions{}, func(entry acfs.Entry) error {
 		if !entry.IsDirectory || entry.IsSymlink {
 			return nil
 		}
@@ -172,20 +205,26 @@ func (s *GitOpsSyncService) scanStacks(ctx context.Context, parent *projectInter
 
 // saveDiscoveredSync creates the stack's sync when it has none, then applies the settings it inherits from its parent.
 func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent, child *projectInternal.GitOpsSync, stack discoveredStack) error {
+	if err := validateSwarmStackName(parent.TargetType, cmp.Or(child.ProjectName, stack.projectName)); err != nil {
+		return err
+	}
 	if child.ID == "" {
+		if parent.TargetType == "swarm_stack" {
+			if _, services, err := s.swarmService.GitOpsStackState(ctx, parent.EnvironmentID, stack.projectName); err == nil && len(services) > 0 {
+				return common.Classify(common.ErrConflict, fmt.Errorf("a swarm stack named %q already exists; refusing to replace it", stack.projectName))
+			}
+		}
 		*child = projectInternal.GitOpsSync{
 			ParentSyncID:  &parent.ID,
+			Name:          stack.syncName,
 			EnvironmentID: parent.EnvironmentID,
 			RepositoryID:  parent.RepositoryID,
+			Branch:        parent.Branch,
+			ComposePath:   stack.composePath,
 			ProjectName:   stack.projectName,
 			Mode:          types.GitOpsSyncModeDeploy,
 			SyncInterval:  parent.SyncInterval,
 		}
-	}
-	if err := validateSwarmStackName(parent.TargetType, child.ProjectName); err != nil {
-		return err
-	}
-	if child.ID == "" {
 		if _, err := s.insertSyncRecord(ctx, child, types.GitOpsSync{Name: stack.syncName, RepositoryID: parent.RepositoryID}, nil, child.Mode); err != nil {
 			return err
 		}
@@ -197,7 +236,6 @@ func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent, chil
 	}
 	updates := make(map[string]any)
 	for column, value := range map[string][2]any{
-		"name":                    {child.Name, stack.syncName},
 		"repository_id":           {child.RepositoryID, parent.RepositoryID},
 		"branch":                  {child.Branch, parent.Branch},
 		"compose_path":            {child.ComposePath, stack.composePath},
@@ -221,20 +259,38 @@ func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent, chil
 			updates[column] = value[1]
 		}
 	}
+	if len(updates) > 0 {
+		updates["last_sync_status"] = "pending"
+	}
+	// A new name alone needs no sync.
+	if child.Name != stack.syncName {
+		updates["name"] = stack.syncName
+	}
 	if len(updates) == 0 {
 		return nil
 	}
-	updates["last_sync_status"] = "pending"
-	if err := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", child.ID).Updates(updates).Error; err != nil {
-		return fmt.Errorf("failed to update sync: %w", err)
+	// A run that is already going would replace the pending status with its own result.
+	lease, err := s.waitForSync(ctx, child.ID)
+	if err != nil {
+		return err
+	}
+	defer lease.Release(ctx)
+	if updateErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", child.ID).Updates(updates).Error; updateErr != nil {
+		return fmt.Errorf("failed to update sync: %w", updateErr)
 	}
 	return nil
 }
 
 func (s *GitOpsSyncService) removeDiscoveredSync(ctx context.Context, child projectInternal.GitOpsSync, actor types.Actor, prune bool) error {
-	if projectID := kit.FromPtr(child.ProjectID); prune && projectID != "" {
-		if err := s.projectService.DestroyProject(ctx, projectID, types.ProjectDestroyOptions{RemoveFiles: true}, actor); err != nil && !errors.Is(err, common.ErrProjectNotFound) {
+	if projectID := kit.FromPtr(child.ProjectID); prune && projectID != "" && child.TargetType != "swarm_stack" {
+		lease, err := s.waitForSync(ctx, child.ID)
+		if err != nil {
 			return err
+		}
+		defer lease.Release(ctx)
+		destroyErr := s.projectService.DestroyProject(ctx, projectID, types.ProjectDestroyOptions{RemoveFiles: true}, actor)
+		if destroyErr != nil && !errors.Is(destroyErr, common.ErrProjectNotFound) {
+			return destroyErr
 		}
 	}
 	return s.DeleteSync(ctx, child.EnvironmentID, child.ID, SyncDelete{Actor: actor, RemoveStack: prune})

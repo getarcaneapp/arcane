@@ -169,6 +169,8 @@ func normalizeDiscoverOptions(req *types.GitOpsSync) error {
 
 func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdate) error {
 	switch {
+	case syncRecord.ParentSyncID != nil:
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "parentSyncId", Err: errDiscoveredReadOnly})
 	case syncRecord.Mode != types.GitOpsSyncModeDiscover && hasDiscoverOptions(change.Submitted):
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverOptions})
 	case syncRecord.Mode == types.GitOpsSyncModeDiscover && hasSingleStackOptions(change.Submitted):

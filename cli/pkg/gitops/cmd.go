@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -45,6 +46,9 @@ var (
 		Matches: func(item types.GitOpsSync, identifierLower, original string) bool {
 			return strings.Contains(strings.ToLower(item.ID), identifierLower) ||
 				strings.Contains(strings.ToLower(item.Name), identifierLower) || strings.EqualFold(item.Name, original)
+		},
+		Exact: func(item types.GitOpsSync, _, original string) bool {
+			return strings.EqualFold(item.Name, original) || strings.EqualFold(item.ID, original)
 		},
 		Label: func(match types.GitOpsSync) string {
 			return fmt.Sprintf("%s (%s, %s)", match.Name, match.ID, cmp.Or(kit.FromPtr(match.LastSyncStatus), "-"))
@@ -244,6 +248,10 @@ func newDeleteCmd() *cobra.Command {
 			resolved, _, err := SyncRef.Resolve(cmd.Context(), c, args[0], false)
 			if err != nil {
 				return err
+			}
+
+			if opts.removeStack && resolved.Mode == types.GitOpsSyncModeDiscover {
+				return errors.New("a discovery sync has no stack of its own to remove; delete the stacks it discovered separately")
 			}
 
 			name := cmp.Or(resolved.Name, resolved.ID)

@@ -36,6 +36,7 @@
 		lockedLimits: LockedLimits;
 		lifecycleEnabled: boolean;
 		canManageLifecycle: boolean;
+		missingPrunePermission: string | undefined;
 		hookConfigured: boolean;
 		source: Snippet<[boolean]>;
 		browseButton: Snippet<[GitOpsSyncBrowseTarget]>;
@@ -53,6 +54,7 @@
 		lockedLimits,
 		lifecycleEnabled,
 		canManageLifecycle,
+		missingPrunePermission,
 		hookConfigured,
 		source,
 		browseButton
@@ -211,9 +213,18 @@
 		<div class="flex items-center justify-between gap-4 py-3">
 			<div class="min-w-0">
 				<Label for="discoverPruneSwitch" class="mb-0">{m.git_sync_discover_prune()}</Label>
-				<p class="text-xs text-muted-foreground">{m.git_sync_discover_prune_description()}</p>
+				<p class="text-xs text-muted-foreground">
+					{m.git_sync_discover_prune_description()}
+					{#if missingPrunePermission}
+						{m.git_sync_discover_prune_permission_required({ permission: missingPrunePermission })}
+					{/if}
+				</p>
 			</div>
-			<Switch id="discoverPruneSwitch" bind:checked={inputs.discoverPrune.value} />
+			<Switch
+				id="discoverPruneSwitch"
+				bind:checked={inputs.discoverPrune.value}
+				disabled={!!missingPrunePermission && !inputs.discoverPrune.value}
+			/>
 		</div>
 	{/if}
 

@@ -131,7 +131,8 @@ func TestGitOpsDiscover_Validation(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid discovery pattern")
 }
 
-func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
+func setupDiscoverTest(t *testing.T, files map[string]string) (*backupTestEnv, string, *goGit.Repository) {
+	t.Helper()
 	ctx := t.Context()
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -170,7 +171,20 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 		AdmissionScope: gitOpsSyncAdmissionScope,
 	})
 
-	repoURL, repoDir, repo := initDiscoverTestRepo(t, map[string]string{
+	repoURL, repoDir, repo := initDiscoverTestRepo(t, files)
+	require.NoError(t, env.db.Create(&gitrepoInternal.GitRepository{
+		ID:       "repo-monorepo",
+		Name:     "homelab",
+		URL:      repoURL,
+		AuthType: "none",
+		Enabled:  true,
+	}).Error)
+	return env, repoDir, repo
+}
+
+func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
+	ctx := t.Context()
+	env, repoDir, repo := setupDiscoverTest(t, map[string]string{
 		"app-a/compose.yaml":        "services:\n  web:\n    image: nginx:1.27-alpine\n",
 		"app-a/config.txt":          "v1\n",
 		"app-a/nested/compose.yaml": "services:\n  nested:\n    image: alpine:latest\n",
@@ -179,14 +193,6 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 		".hidden/compose.yaml":      "services:\n  hidden:\n    image: alpine:latest\n",
 		"manual-app/compose.yaml":   "services:\n  manual:\n    image: alpine:latest\n",
 	})
-
-	require.NoError(t, env.db.Create(&gitrepoInternal.GitRepository{
-		ID:       "repo-monorepo",
-		Name:     "homelab",
-		URL:      repoURL,
-		AuthType: "none",
-		Enabled:  true,
-	}).Error)
 
 	// Existing standalone sync must not be duplicated or hijacked by discovery.
 	manualSync := &projectInternal.GitOpsSync{
@@ -357,9 +363,66 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	var appDProject projectInternal.Project
 	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(appDChild.ProjectID)).First(&appDProject).Error)
 	assert.Nil(t, appDProject.GitOpsManagedBy)
+}
 
-	// Deleting parent detaches remaining child syncs instead of deleting them.
-	require.NoError(t, env.service.DeleteSync(ctx, "0", parent.ID, SyncDelete{Actor: types.SystemUser}))
-	detachedAppA := env.reload(t, children[0].ID)
-	assert.Nil(t, detachedAppA.ParentSyncID)
+func TestGitOpsDiscover_KeepsProjectsItDoesNotOwn(t *testing.T) {
+	ctx := t.Context()
+	const compose = "services:\n  web:\n    image: nginx:1.27-alpine\n"
+	env, repoDir, repo := setupDiscoverTest(t, map[string]string{"demo/compose.yaml": compose, "web/compose.yaml": compose, "api/compose.yaml": compose})
+	const local = "services:\n  local:\n    image: redis:7-alpine\n"
+	for _, dir := range []string{"web", "api-notes"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(env.projectsDir, dir), 0o755))
+		writeBackupProjectFile(t, filepath.Join(env.projectsDir, dir), "compose.yaml", local)
+	}
+	run := func(id string) (*types.GitOpsSyncResult, error) {
+		return env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: id, Actor: types.SystemUser})
+	}
+
+	parent, err := env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name: "homelab", Mode: types.GitOpsSyncModeDiscover, RepositoryID: "repo-monorepo", Branch: "main",
+			SyncDirectory: true, DiscoverPrune: true, RedeployPolicy: types.GitOpsRedeployPolicyNever,
+		},
+		Submitted: map[string]bool{"syncDirectory": true, "discoverPrune": true, "redeployPolicy": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, kit.FromPtr(parent.LastSyncError), `cannot create project "web"`)
+	assert.NotContains(t, kit.FromPtr(parent.LastSyncError), "demo")
+
+	// Pruning the stacks leaves the directories that only share their names.
+	commitDiscoverRepoFiles(t, repoDir, repo, nil, []string{"web/compose.yaml", "api/compose.yaml"}, "remove web and api")
+	_, err = run(parent.ID)
+	require.NoError(t, err)
+	_, statErr := os.Stat(filepath.Join(env.projectsDir, "api"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	for _, dir := range []string{"web", "api-notes"} {
+		content, readErr := os.ReadFile(filepath.Join(env.projectsDir, dir, "compose.yaml"))
+		require.NoError(t, readErr)
+		assert.Equal(t, local, string(content))
+	}
+
+	// A discovered sync cannot be edited, so it cannot be pointed at something to prune.
+	var demo projectInternal.GitOpsSync
+	require.NoError(t, env.db.Where("parent_sync_id = ?", parent.ID).First(&demo).Error)
+	_, err = env.service.UpdateSync(ctx, "0", demo.ID, SyncUpdate{
+		Request: types.GitOpsSync{ComposePath: "gone/compose.yaml"}, Submitted: map[string]bool{"composePath": true}, Actor: types.SystemUser,
+	})
+	require.ErrorIs(t, err, errDiscoveredReadOnly)
+
+	// Another branch without the stack unlinks its project instead of destroying it.
+	require.NoError(t, repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName("other"))))
+	head, err := repo.Reference(plumbing.NewBranchReferenceName("main"), true)
+	require.NoError(t, err)
+	require.NoError(t, repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("other"), head.Hash())))
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{"README.md": "empty\n"}, []string{"demo/compose.yaml"}, "branch without stacks")
+	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{Request: types.GitOpsSync{Branch: "other"}, Submitted: map[string]bool{"branch": true}, Actor: types.SystemUser})
+	require.NoError(t, err)
+	res, err := run(parent.ID)
+	require.NoError(t, err)
+	assert.Contains(t, res.Message, "1 removed")
+	var project projectInternal.Project
+	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(demo.ProjectID)).First(&project).Error)
+	assert.Nil(t, project.GitOpsManagedBy)
+	assert.FileExists(t, filepath.Join(project.Path, "compose.yaml"))
 }

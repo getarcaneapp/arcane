@@ -128,6 +128,7 @@ type (
 		MaxSyncTotalSize    int64                `json:"maxSyncTotalSize" gorm:"column:max_sync_total_size"`                             // bytes; 0 = unlimited; env var overrides take precedence
 		MaxSyncBinarySize   int64                `json:"maxSyncBinarySize" gorm:"column:max_sync_binary_size"`                           // bytes; 0 = unlimited; env var overrides take precedence
 		PreDeployTimeoutSec int                  `json:"preDeployTimeoutSec" gorm:"column:pre_deploy_timeout_sec;default:60"`
+		Attempt             int                  `json:"-" gorm:"-"` // scheduler attempt of this run, 0 outside the scheduler
 		ChangedFilesOnly    bool                 `json:"-" gorm:"-"`
 		AutoSync            bool                 `json:"autoSync" sortable:"true" search:"auto,automatic,sync,continuous,scheduled"`
 		SyncDirectory       bool                 `json:"syncDirectory" gorm:"column:sync_directory"`

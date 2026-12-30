@@ -181,6 +181,7 @@
 	let selectedTargetType = $state<GitOpsSyncTargetType>(
 		untrack(() => normalizeTargetType(syncToEdit?.targetType ?? targetType))
 	);
+	const prunePermission = $derived(selectedTargetType === 'swarm_stack' ? 'swarm-stacks:delete' : 'projects:delete');
 
 	const envFileName = '.env';
 	const bytesPerMegabyte = 1024 * 1024;
@@ -836,6 +837,7 @@
 				{lockedLimits}
 				{lifecycleEnabled}
 				{canManageLifecycle}
+				missingPrunePermission={hasPermission(prunePermission, environmentId) ? undefined : prunePermission}
 				{hookConfigured}
 				source={sourceFields}
 				{browseButton}

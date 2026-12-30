@@ -178,6 +178,11 @@
 	}
 
 	function openEditSyncDialog(sync: GitOpsSync) {
+		// A discovered sync takes its settings from its discovery sync.
+		if (sync.parentSyncId) {
+			void openEditSyncDialogById(sync.environmentId, sync.parentSyncId);
+			return;
+		}
 		syncToEdit = sync;
 		dialogTargetType = undefined;
 		dialogMode = undefined;

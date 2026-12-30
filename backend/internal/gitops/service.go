@@ -143,6 +143,7 @@ var (
 	errBidirectionalOverride    = errors.New("a compose override path cannot be set on a bidirectional sync")
 	errBidirectionalBinaryLimit = errors.New("the binary size limit does not apply to a bidirectional sync and must be 0")
 	errDiscoverOptions          = errors.New("discovery options require mode \"discover\"")
+	errDiscoveredReadOnly       = errors.New("a discovered sync takes its settings from its discovery sync; change them there")
 	errDiscoverSingleStack      = errors.New("a discovery sync cannot be tied to one project or compose file")
 	errRepositoryDisabled       = common.Classify(common.ErrBadRequest, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is disabled")})
 
@@ -1008,6 +1009,16 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 	return s.GetSyncByID(ctx, environmentID, id)
 }
 
+func (s *GitOpsSyncService) waitForSync(ctx context.Context, id string) (*runs.Lease, error) {
+	admitCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
+	defer cancel()
+	lease, err := s.jobs.Acquire(admitCtx, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to wait for active GitOps sync: %w", err)
+	}
+	return lease, nil
+}
+
 func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id string, opts SyncDelete) (deleteErr error) {
 	// Even a row that can no longer be loaded must stop firing; an in-flight run re-reads it and skips.
 	s.jobs.Unregister(ctx, id)
@@ -1022,11 +1033,9 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 	}()
 
 	if opts.RemoveStack && loadErr == nil && syncRecord.TargetType == "swarm_stack" {
-		admitCtx, cancelAdmit := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
-		lease, leaseErr := s.jobs.Acquire(admitCtx, id)
-		cancelAdmit()
+		lease, leaseErr := s.waitForSync(ctx, id)
 		if leaseErr != nil {
-			return fmt.Errorf("failed to wait for active GitOps sync: %w", leaseErr)
+			return leaseErr
 		}
 		defer lease.Release(ctx)
 		if stackErr := s.swarmService.RemoveStack(ctx, syncRecord.EnvironmentID, syncRecord.ProjectName); stackErr != nil && !errdefs.IsNotFound(stackErr) {
@@ -1040,11 +1049,6 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 			Where("gitops_managed_by = ?", id).
 			Update("gitops_managed_by", nil).Error; err != nil {
 			return fmt.Errorf("failed to clear gitops_managed_by: %w", err)
-		}
-		if err := tx.Model(&projectInternal.GitOpsSync{}).
-			Where("parent_sync_id = ?", id).
-			Update("parent_sync_id", nil).Error; err != nil {
-			return fmt.Errorf("failed to detach discovered syncs: %w", err)
 		}
 		// The handler enforced the delete permission, so the delete is not environment-scoped, and deleting nothing succeeds.
 		if err := tx.Where("id = ?", id).Delete(&projectInternal.GitOpsSync{}).Error; err != nil {
@@ -1135,11 +1139,15 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		pushed, backupErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
 		return pushed.Result, backupErr
 	}
-	syncRecord.ChangedFilesOnly, syncRecord.ClonePath = req.ChangedFilesOnly, req.clonePath
+	syncRecord.ChangedFilesOnly, syncRecord.ClonePath, syncRecord.Attempt = req.ChangedFilesOnly, req.clonePath, req.Attempt
 	if syncRecord.Mode == types.GitOpsSyncModeBidirectional && kit.FromPtr(syncRecord.ProjectID) != "" {
 		syncResult, syncErr = s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
 	} else {
 		syncResult, syncErr = s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
+	}
+	// Each discovered stack already reported its own deployment, files and drift.
+	if syncRecord.Mode == types.GitOpsSyncModeDiscover {
+		return syncResult, syncErr
 	}
 	if report := syncRecord.Deployment; report != nil && ctx.Err() == nil {
 		retrying := req.Attempt > 0 && req.Attempt < 3 && flow.Retryable(syncErr)

@@ -256,6 +256,7 @@ func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project 
 		Deployment:             gitOpsSync.Deployment,
 		ChangedFilesOnly:       gitOpsSync.ChangedFilesOnly,
 		ClonePath:              gitOpsSync.ClonePath,
+		Attempt:                gitOpsSync.Attempt,
 		BaseModel:              gitOpsSync.BaseModel,
 		Environment:            gitOpsSync.Environment,
 		Repository:             gitOpsSync.Repository,

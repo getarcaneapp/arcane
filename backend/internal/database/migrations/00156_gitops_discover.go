@@ -4,7 +4,7 @@ import "github.com/pressly/goose/v3"
 
 const (
 	v156Up = `
-ALTER TABLE gitops_syncs ADD COLUMN parent_sync_id TEXT;
+ALTER TABLE gitops_syncs ADD COLUMN parent_sync_id TEXT REFERENCES gitops_syncs(id) ON DELETE SET NULL;
 ALTER TABLE gitops_syncs ADD COLUMN discover_path TEXT NOT NULL DEFAULT '';
 ALTER TABLE gitops_syncs ADD COLUMN discover_include TEXT;
 ALTER TABLE gitops_syncs ADD COLUMN discover_exclude TEXT;
