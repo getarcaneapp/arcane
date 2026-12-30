@@ -104,18 +104,34 @@
 			return;
 		}
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.resource_network() })
+				: m.networks_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.networks_delete_selected_message_one()
+				: m.networks_delete_selected_message({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.resource_network_cap() })
+				: m.common_bulk_delete_success({ count: ids.length, resource: m.resource_networks_cap() });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.resource_network() })
+				: m.common_bulk_delete_failed({ count: ids.length, resource: m.resource_networks_cap() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.networks_delete_selected_title({ count: ids.length }),
-			message: m.networks_delete_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			runInEnvironment: (id, environmentId) => networkService.deleteNetwork(id, environmentId),
 			messages: {
-				success: (count) => m.common_bulk_delete_success({ count, resource: m.resource_networks_cap() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.resource_networks_cap() }),
-				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.resource_networks_cap() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.remove = loading),
 			onComplete: async (result) => {

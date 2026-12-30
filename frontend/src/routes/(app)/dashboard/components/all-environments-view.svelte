@@ -881,7 +881,8 @@
 		}
 		if (succeeded > 0) {
 			toast.success(successMessage, {
-				description: m.across_count_environments({ count: succeeded })
+				description:
+					succeeded === 1 ? m.across_count_environments_one() : m.across_count_environments({ count: succeeded })
 			});
 		}
 		if (failures.length > 0) {

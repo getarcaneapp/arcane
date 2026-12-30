@@ -233,7 +233,12 @@
 			<div class="text-xs text-muted-foreground">
 				<span>{m.count_parsed({ count: parsed.entries.length })}</span>
 				{#if parsed.invalidLines.length > 0}
-					<span>&middot; {m.count_lines_could_not_be_parsed({ count: parsed.invalidLines.length })}</span>
+					<span>
+						&middot;
+						{parsed.invalidLines.length === 1
+							? m.count_lines_could_not_be_parsed_one()
+							: m.count_lines_could_not_be_parsed({ count: parsed.invalidLines.length })}
+					</span>
 				{/if}
 			</div>
 

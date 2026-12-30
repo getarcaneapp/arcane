@@ -253,7 +253,9 @@
 			<IconComponent class="size-4 text-muted-foreground" />
 		{/if}
 		<span>{group.label ?? group.groupName}</span>
-		<span class="text-xs font-normal text-muted-foreground">{m.table_group_items({ count: group.items.length })}</span>
+		<span class="text-xs font-normal text-muted-foreground">
+			{group.items.length === 1 ? m.table_group_items_one() : m.table_group_items({ count: group.items.length })}
+		</span>
 	</div>
 {/snippet}
 

@@ -473,7 +473,9 @@
 				<p class="text-sm whitespace-pre-wrap text-destructive">{testError}</p>
 			{:else if testResult}
 				<div class="rounded-md border border-border/50">
-					<p class="px-3 py-2 text-sm font-medium">{m.count_keys_found({ count: testResult.keyCount })}</p>
+					<p class="px-3 py-2 text-sm font-medium">
+						{testResult.keyCount === 1 ? m.count_keys_found_one() : m.count_keys_found({ count: testResult.keyCount })}
+					</p>
 					{#if testResult.keys.length > 0}
 						<div class="flex max-h-48 flex-wrap gap-1 overflow-y-auto border-t border-border/50 px-3 py-2">
 							{#each testResult.keys as key (key)}
@@ -483,7 +485,9 @@
 					{/if}
 					{#if testResult.skippedKeyCount > 0}
 						<p class="border-t border-border/50 px-3 py-2 text-xs text-muted-foreground">
-							{m.count_keys_skipped({ count: testResult.skippedKeyCount })}
+							{testResult.skippedKeyCount === 1
+								? m.count_keys_skipped_one()
+								: m.count_keys_skipped({ count: testResult.skippedKeyCount })}
 						</p>
 					{/if}
 				</div>

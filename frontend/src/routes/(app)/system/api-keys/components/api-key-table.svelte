@@ -89,22 +89,33 @@
 			return;
 		}
 		if (selectedStaticApiKeyCount > 0) {
-			toast.info(m.api_key_bulk_delete_static_skipped({ count: selectedStaticApiKeyCount }));
+			toast.info(
+				selectedStaticApiKeyCount === 1
+					? m.api_key_bulk_delete_static_skipped_one()
+					: m.api_key_bulk_delete_static_skipped({ count: selectedStaticApiKeyCount })
+			);
 		}
 		const ids = [...selectedDeletableApiKeyIds];
 
+		const title =
+			ids.length === 1 ? m.api_key_delete_selected_title_one() : m.api_key_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.api_key_delete_selected_message_one()
+				: m.api_key_delete_selected_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.api_key_delete_selected_title({ count: ids.length }),
-			message: m.api_key_delete_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (apiKeyId) => apiKeyService.delete(apiKeyId),
 			messages: {
-				success: (count) => m.api_key_bulk_delete_success({ count }),
+				success: (count) => (count === 1 ? m.account_api_key_deleted() : m.api_key_bulk_delete_success({ count })),
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.api_key_page_title() }),
-				failure: () => m.api_key_bulk_delete_failed({ count: ids.length })
+				failure: () =>
+					ids.length === 1 ? m.api_key_bulk_delete_failed_one() : m.api_key_bulk_delete_failed({ count: ids.length })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {

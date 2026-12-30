@@ -104,10 +104,18 @@
 	}
 
 	function handleDeleteSelected(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.common_remove_title({ resource: m.common_image() })
+				: m.images_remove_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.images_remove_selected_message_one()
+				: m.images_remove_selected_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.images_remove_selected_title({ count: ids.length }),
-			message: m.images_remove_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes: [{ id: 'force', label: m.images_remove_force_label(), initialState: false }],
@@ -162,15 +170,18 @@
 
 	function handlePullSelected() {
 		const tags = pullTags;
+		const title = tags.size === 1 ? m.images_pull_image() : m.pull_count_images({ count: tags.size });
+		const message =
+			tags.size === 1 ? m.pull_images_confirm_message_one() : m.pull_images_confirm_message({ count: tags.size });
 		bulkConfirmAndRun({
 			ids: Array.from(tags.keys()),
-			title: m.pull_count_images({ count: tags.size }),
-			message: m.pull_images_confirm_message({ count: tags.size }),
+			title,
+			message,
 			confirmLabel: m.pull(),
 			runInEnvironment: (id, environmentId) =>
 				pullSelectedImage(tags.get(rowKey({ id, environmentId, environmentTagged: true })) ?? '', environmentId),
 			messages: {
-				success: (count) => m.pulled_count_images({ count }),
+				success: (count) => (count === 1 ? m.pulled_count_images_one() : m.pulled_count_images({ count })),
 				partial: (success, total, failed) => m.pulled_images_partial({ success, total, failed }),
 				failure: () => m.images_pull_failed()
 			},

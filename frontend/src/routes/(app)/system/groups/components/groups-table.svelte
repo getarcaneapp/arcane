@@ -46,18 +46,30 @@
 		if (!selectedIds || selectedIds.length === 0) return;
 		const ids = [...selectedIds];
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.group() })
+				: m.delete_selected_groups_title({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.group() })
+				: m.common_bulk_delete_success({ count: ids.length, resource: m.groups() });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.group() })
+				: m.common_bulk_delete_failed({ count: ids.length, resource: m.groups() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.delete_selected_groups_title({ count: ids.length }),
+			title,
 			message: m.delete_group_message({ name: m.common_unknown() }),
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (groupId) => groupService.delete(groupId),
 			messages: {
-				success: (count) => m.common_bulk_delete_success({ count, resource: m.groups() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.groups() }),
-				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.groups() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
@@ -135,11 +147,17 @@
 {/snippet}
 
 {#snippet MembersCell({ item }: { item: Group })}
-	<span class="tabular-nums">{m.members_count({ count: item.memberCount })}</span>
+	<span class="tabular-nums">
+		{item.memberCount === 1 ? m.members_count_one() : m.members_count({ count: item.memberCount })}
+	</span>
 {/snippet}
 
 {#snippet RoleAssignmentsCell({ item }: { item: Group })}
-	<span class="tabular-nums">{m.role_assignments_count({ count: item.roleAssignmentCount })}</span>
+	<span class="tabular-nums">
+		{item.roleAssignmentCount === 1
+			? m.role_assignments_count_one()
+			: m.role_assignments_count({ count: item.roleAssignmentCount })}
+	</span>
 {/snippet}
 
 {#snippet GroupMobileCardSnippet({
@@ -159,14 +177,18 @@
 		fields={[
 			{
 				label: m.group_members(),
-				getValue: (item: Group) => m.members_count({ count: item.memberCount }),
+				getValue: (item: Group) =>
+					item.memberCount === 1 ? m.members_count_one() : m.members_count({ count: item.memberCount }),
 				icon: UsersIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['members'] ?? true
 			},
 			{
 				label: m.group_role_assignments(),
-				getValue: (item: Group) => m.role_assignments_count({ count: item.roleAssignmentCount }),
+				getValue: (item: Group) => {
+					if (item.roleAssignmentCount === 1) return m.role_assignments_count_one();
+					return m.role_assignments_count({ count: item.roleAssignmentCount });
+				},
 				icon: ShieldAlertIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['roleAssignments'] ?? true

@@ -556,7 +556,7 @@ test.describe('Registries', () => {
 			await firstRowCheckbox.check();
 			await page.getByRole('button', { name: 'Remove Selected (1)', exact: true }).click();
 			const confirm = page.getByRole('dialog');
-			await expect(confirm.getByRole('heading', { name: 'Remove 1 Registry(ies)', exact: true })).toBeVisible();
+			await expect(confirm.getByRole('heading', { name: 'Remove Registry', exact: true })).toBeVisible();
 			await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await expect(confirm).toBeHidden();
 		});

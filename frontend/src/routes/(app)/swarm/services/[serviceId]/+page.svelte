@@ -322,7 +322,11 @@
 			message: m.common_update_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
 			setLoadingState: (v) => (isLoading.scale = v),
 			onSuccess: async () => {
-				toast.success(m.swarm_service_scale_success({ name: serviceName, replicas }));
+				toast.success(
+					replicas === 1
+						? m.swarm_service_scale_success_one({ name: serviceName })
+						: m.swarm_service_scale_success({ name: serviceName, replicas })
+				);
 				scaleDialogOpen = false;
 				await refreshData();
 			}

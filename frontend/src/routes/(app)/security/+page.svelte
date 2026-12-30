@@ -364,13 +364,21 @@
 		}
 
 		if (failed === 0 && skipped.length > 0) {
-			toast.warning(m.security_scan_all_success({ count: succeeded }));
+			toast.warning(
+				succeeded === 1 ? m.security_scan_all_success_one() : m.security_scan_all_success({ count: succeeded })
+			);
 		} else if (failed === 0) {
-			toast.success(m.security_scan_all_success({ count: succeeded }));
+			toast.success(
+				succeeded === 1 ? m.security_scan_all_success_one() : m.security_scan_all_success({ count: succeeded })
+			);
 		} else if (succeeded === 0) {
-			toast.error(m.security_scan_all_failed({ count: failed }));
+			toast.error(failed === 1 ? m.security_scan_all_failed_one() : m.security_scan_all_failed({ count: failed }));
 		} else {
-			toast.warning(m.security_scan_all_partial({ succeeded, failed }));
+			toast.warning(
+				succeeded === 1
+					? m.security_scan_all_partial_one({ failed })
+					: m.security_scan_all_partial({ succeeded, failed })
+			);
 		}
 
 		await refreshAll();

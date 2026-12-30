@@ -147,6 +147,9 @@
 		if (targets.length > 1) {
 			const counts = { count: targets.length, agents: agents.size };
 			message = action === 'approve' ? m.approve_selected_patches(counts) : m.reject_selected_patches(counts);
+			if (agents.size === 1) {
+				message = action === 'approve' ? m.approve_selected_patches_one(counts) : m.reject_selected_patches_one(counts);
+			}
 		}
 		bulkConfirmAndRun({
 			ids: targets.map(rowKey),

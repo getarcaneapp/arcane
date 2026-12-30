@@ -500,10 +500,26 @@ function hardenedImageItems(environmentId: string, counts: ImageUsageCounts | un
 	const endingSoon = counts?.hardenedEndingSoon ?? 0;
 	return [
 		...(endOfLife > 0
-			? [item('hardened-eol', 'warning', m.count_hardened_images_end_of_life({ count: endOfLife }))]
+			? [
+					item(
+						'hardened-eol',
+						'warning',
+						endOfLife === 1
+							? m.count_hardened_images_end_of_life_one()
+							: m.count_hardened_images_end_of_life({ count: endOfLife })
+					)
+				]
 			: []),
 		...(endingSoon > 0
-			? [item('hardened-ending', 'info', m.count_hardened_images_ending_soon({ count: endingSoon }))]
+			? [
+					item(
+						'hardened-ending',
+						'info',
+						endingSoon === 1
+							? m.count_hardened_images_ending_soon_one()
+							: m.count_hardened_images_ending_soon({ count: endingSoon })
+					)
+				]
 			: [])
 	];
 }
@@ -519,11 +535,15 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 		.sort((a, b) => Temporal.Instant.compare(a, b))[0];
 	const apiKeyItems: AttentionItem[] = [];
 	if (sources.expiringApiKeys.length > 0) {
+		const title =
+			sources.expiringApiKeys.length === 1
+				? m.count_api_keys_expiring_soon_one()
+				: m.count_api_keys_expiring_soon({ count: sources.expiringApiKeys.length });
 		apiKeyItems.push({
 			key: 'apikeys',
 			severity: 'warning',
 			environmentId: LOCAL_DOCKER_ENVIRONMENT_ID,
-			title: m.count_api_keys_expiring_soon({ count: sources.expiringApiKeys.length }),
+			title,
 			detail: soonestKeyExpiry ? m.expires_time({ time: formatRelativeTime(soonestKeyExpiry) }) : '',
 			timestamp: null,
 			actionLabel: m.manage(),
@@ -558,7 +578,8 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 					key: `unhealthy:${environment.id}`,
 					severity: 'critical',
 					environmentId: environment.id,
-					title: m.count_unhealthy_containers({ count: unhealthy }),
+					title:
+						unhealthy === 1 ? m.count_unhealthy_containers_one() : m.count_unhealthy_containers({ count: unhealthy }),
 					detail: m.health_status_unhealthy(),
 					timestamp: null,
 					actionLabel: m.common_view(),

@@ -192,7 +192,8 @@ export function bulkContainerUpdateOptions(onAccepted: (activity: Activity) => v
 	return {
 		runInEnvironment: (id: string, environmentId: string) => containerService.updateContainer(id, environmentId),
 		messages: {
-			success: (count: number) => m.containers_bulk_update_accepted({ count }),
+			success: (count: number) =>
+				count === 1 ? m.containers_bulk_update_accepted_one() : m.containers_bulk_update_accepted({ count }),
 			partial: (success: number, total: number, failed: number) =>
 				m.containers_bulk_update_accept_partial({ success, total, failed }),
 			failure: () => m.containers_bulk_update_accept_failed()

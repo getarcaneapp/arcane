@@ -218,10 +218,18 @@
 	function handleBulkUpdate(ids: string[]) {
 		const updateScope = scope;
 		const tracksActivities = environmentStore.shown.every((env) => hasPermission('activities:list', env.id));
+		const title =
+			ids.length === 1
+				? m.updates_bulk_update_confirm_title_one()
+				: m.updates_bulk_update_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.updates_bulk_update_confirm_message_one()
+				: m.updates_bulk_update_confirm_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.updates_bulk_update_confirm_title({ count: ids.length }),
-			message: m.updates_bulk_update_confirm_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_update(),
 			...bulkContainerUpdateOptions((activity) => {
 				if (updateTableMounted) onActivityAccepted(activity);

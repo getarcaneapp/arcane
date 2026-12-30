@@ -229,7 +229,13 @@
 	<ResponsiveDialog
 		bind:open
 		title={current ? m.edit_credential() : m.add_credential()}
-		description={current ? m.credential_rotation_notice({ count: current.repositoryCount }) : undefined}
+		description={
+			current
+				? current.repositoryCount === 1
+					? m.credential_rotation_notice_one()
+					: m.credential_rotation_notice({ count: current.repositoryCount })
+				: undefined
+		}
 	>
 		<form class="grid gap-4 pb-4 text-sm" onsubmit={preventDefault(save)}>
 			<FormInput label={m.common_name()} bind:input={form.inputs.name} />

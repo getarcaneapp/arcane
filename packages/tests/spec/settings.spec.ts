@@ -133,7 +133,7 @@ test.describe('API keys', () => {
 
 			await removeSelectedBtn.click();
 
-			await expect(page.getByRole('heading', { name: 'Delete 2 API Key(s)?', exact: true })).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Delete 2 API Keys?', exact: true })).toBeVisible();
 
 			await page.getByRole('button', { name: 'Cancel' }).click();
 		});

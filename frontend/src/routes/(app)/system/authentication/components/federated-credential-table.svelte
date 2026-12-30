@@ -68,18 +68,34 @@
 		if (selectedIds.length === 0) return;
 		const ids = [...selectedIds];
 
+		const title =
+			ids.length === 1
+				? m.federated_credential_delete_selected_title_one()
+				: m.federated_credential_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.federated_credential_delete_selected_message_one()
+				: m.federated_credential_delete_selected_message({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.federated_credential_bulk_delete_success_one()
+				: m.federated_credential_bulk_delete_success({ count: ids.length });
+		const failure =
+			ids.length === 1
+				? m.federated_credential_bulk_delete_failed_one()
+				: m.federated_credential_bulk_delete_failed({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.federated_credential_delete_selected_title({ count: ids.length }),
-			message: m.federated_credential_delete_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (credentialId) => federatedCredentialService.delete(credentialId),
 			messages: {
-				success: (count) => m.federated_credential_bulk_delete_success({ count }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.federated_credential_page_title() }),
-				failure: () => m.federated_credential_bulk_delete_failed({ count: ids.length })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {

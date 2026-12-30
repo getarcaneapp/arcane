@@ -45,7 +45,11 @@
 
 	<div class="space-y-3 text-sm text-muted-foreground">
 		{#if enabled}
-			<p>{m.account_passkey_mfa_recovery_codes_remaining({ count: recoveryCodesRemaining })}</p>
+			<p>
+				{recoveryCodesRemaining === 1
+					? m.account_passkey_mfa_recovery_codes_remaining_one()
+					: m.account_passkey_mfa_recovery_codes_remaining({ count: recoveryCodesRemaining })}
+			</p>
 			<ArcaneButton
 				action="refresh"
 				customLabel={m.account_passkey_mfa_regenerate()}
