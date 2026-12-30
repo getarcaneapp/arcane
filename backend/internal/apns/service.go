@@ -648,6 +648,8 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		permission = authz.PermActivitiesList
 	case notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed:
 		permission = authz.PermProjectsList
+	case notifications.NotificationEventRiskAlert:
+		permission = authz.PermVulnsList
 	}
 	var recipients []string
 	for _, d := range eligible {
