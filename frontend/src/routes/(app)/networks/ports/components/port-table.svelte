@@ -18,12 +18,10 @@
 
 	let {
 		ports,
-		selectedIds = $bindable(),
 		requestOptions = $bindable(),
 		onRetry
 	}: {
 		ports: PortPage;
-		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 	} = $props();
@@ -173,8 +171,8 @@
 	persistKey="arcane-ports-table"
 	items={ports}
 	bind:requestOptions
-	bind:selectedIds
 	bind:mobileFieldVisibility
+	selectionDisabled={true}
 	{onRetry}
 	{columns}
 	{mobileFields}

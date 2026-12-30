@@ -42,12 +42,7 @@
 <ResourcePageLayout title={m.common_ports()} {actionButtons}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
-			<PortTable
-				{ports}
-				bind:selectedIds={pageState.selectedIds}
-				bind:requestOptions={pageState.requestOptions}
-				onRetry={() => portsQuery.refetch()}
-			/>
+			<PortTable {ports} bind:requestOptions={pageState.requestOptions} onRetry={() => portsQuery.refetch()} />
 		{/if}
 	{/snippet}
 </ResourcePageLayout>

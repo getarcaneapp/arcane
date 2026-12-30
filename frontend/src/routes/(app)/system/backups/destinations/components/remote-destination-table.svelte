@@ -243,6 +243,7 @@
 	items={destinations}
 	bind:requestOptions
 	bind:mobileFieldVisibility
+	selectionDisabled={true}
 	{onRetry}
 	{columns}
 	{mobileFields}
