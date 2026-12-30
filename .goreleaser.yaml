@@ -59,6 +59,9 @@ builds:
       - -X getarcane.dev/arcane/v3/internal/config.SvelteKitVersion={{ envOrDefault "SVELTEKIT_VERSION" "unknown" }}
     flags:
       - -trimpath
+      - -gcflags=all=-l
+      - -gcflags=std=
+      - -gcflags=modernc.org/...=
     mod_timestamp: '{{ .CommitTimestamp }}'
 
   - id: arcane-agent
@@ -97,6 +100,9 @@ builds:
       - -X getarcane.dev/arcane/v3/internal/config.BuildTime={{ .Date }}
     flags:
       - -trimpath
+      - -gcflags=all=-l
+      - -gcflags=std=
+      - -gcflags=modernc.org/...=
     mod_timestamp: '{{ .CommitTimestamp }}'
 
   - id: arcane-cli
