@@ -23,6 +23,7 @@ import type { DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
 import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';
 import { bytes, formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
+import { usedByLabel } from '#lib/utils/vulnerability.js';
 
 export function shouldLoadEnvironment(environment: Environment): boolean {
 	return environment.enabled && isEnvironmentOnline(environment);
@@ -595,7 +596,10 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 				severity: 'critical',
 				environmentId: finding.environmentId,
 				title: m.cve_known_exploited_running({ cve: finding.vulnerabilityId }),
-				detail: `${finding.pkgName} → ${finding.fixedVersion || m.vuln_no_fix()}`,
+				detail: [
+					`${finding.pkgName} → ${finding.fixedVersion || m.vuln_no_fix()}`,
+					...(finding.usedBy?.length ? [usedByLabel(finding.usedBy)] : [])
+				].join(' · '),
 				timestamp: null,
 				actionLabel: m.common_view(),
 				target: { kind: 'link', href: resolve('/(app)/security') }

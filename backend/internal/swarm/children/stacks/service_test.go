@@ -316,6 +316,39 @@ func TestAggregateKeepsSourceOwningManagerPerCluster(t *testing.T) {
 	require.EqualValues(t, 4, body.Pagination.TotalItems)
 }
 
+func TestStackUpdateInfo_ComparesPinnedDigest(t *testing.T) {
+	const ref = "nginx:1.27"
+	services := []composeTypes.ServiceConfig{
+		{Name: "shop_web", ContainerSpec: composeTypes.ContainerSpec{Image: ref}},
+		{Name: "shop_worker", ContainerSpec: composeTypes.ContainerSpec{Image: ref}},
+	}
+	pulled := &types.ImageUpdateInfo{UpdateType: "digest", CurrentDigest: "sha256:new", LatestDigest: "sha256:new"}
+	behind := &types.ImageUpdateInfo{UpdateType: "digest", CurrentDigest: "sha256:old", LatestDigest: "sha256:new", HasUpdate: true}
+	notPulled := &types.ImageUpdateInfo{UpdateType: "not_pulled", LatestDigest: "sha256:new"}
+
+	for name, tc := range map[string]struct {
+		stored      *types.ImageUpdateInfo
+		web, worker string
+		status      string
+	}{
+		"manager pulled a newer tag":   {stored: pulled, web: "sha256:old", worker: "sha256:new", status: "has_update"},
+		"manager has an older copy":    {stored: behind, web: "sha256:new", worker: "sha256:new", status: "up_to_date"},
+		"manager never pulled":         {stored: notPulled, web: "sha256:new", worker: "sha256:new", status: "up_to_date"},
+		"swarm resolved no digest":     {stored: behind, status: "has_update"},
+		"image has never been checked": {web: "sha256:old", worker: "sha256:old", status: "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pinned := map[string]string{"shop_web": tc.web, "shop_worker": tc.worker}
+			info := stackUpdateInfo(services, pinned, map[string]*types.ImageUpdateInfo{ref: tc.stored})
+			require.Equal(t, tc.status, info.Status)
+			if tc.web != tc.worker {
+				require.True(t, info.ServiceUpdates["shop_web"].UpdateInfo.HasUpdate)
+				require.False(t, info.ServiceUpdates["shop_worker"].UpdateInfo.HasUpdate)
+			}
+		})
+	}
+}
+
 func TestService_DownStack_RequiresSavedSource(t *testing.T) {
 	ctx := t.Context()
 	db := setupSwarmServiceTestDB(t)

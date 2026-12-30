@@ -4,6 +4,7 @@
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { SvelteSet } from 'svelte/reactivity';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
@@ -13,16 +14,21 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { CalendarIcon, LayersIcon, InspectIcon, TrashIcon, StopIcon, PlayIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { invalidateSwarmStackLists } from '#lib/query/swarm.js';
+	import { imageService } from '#lib/services/image-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
+	import { hasPermission } from '#lib/utils/auth.js';
+	import { getProjectUpdateStatus, getProjectUpdateText, getProjectUpdateVariant } from '#lib/utils/docker.js';
+	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 
 	import { bringDownStack, bringUpStack } from '../stack-actions.js';
 
@@ -68,6 +74,24 @@
 		});
 	}
 
+	const checkingStacks = new SvelteSet<string>();
+
+	async function handleCheckUpdates(stack: StackRow) {
+		const key = rowKey(stack);
+		checkingStacks.add(key);
+		await handleApiResultWithCallbacks({
+			result: await tryCatch(imageService.checkMultipleImages(stack.updateInfo?.imageRefs ?? [], stack.environmentId)),
+			message: m.containers_check_updates_failed(),
+			setLoadingState: (loading) => {
+				if (!loading) checkingStacks.delete(key);
+			},
+			onSuccess: async (results) => {
+				summarizeUpdateCheckResult({ errorMessage: Object.values(results).find(({ error }) => error)?.error });
+				await invalidateSwarmStackLists(queryClient, stack.environmentId);
+			}
+		});
+	}
+
 	function stackActionOptions(stack: StackRow) {
 		return {
 			name: stack.name,
@@ -82,12 +106,20 @@
 		...environmentColumns<StackRow>(),
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'services', title: m.services(), sortable: true },
+		{
+			id: 'updates',
+			accessorFn: (row) => getProjectUpdateStatus(row.updateInfo),
+			title: m.updates(),
+			sortable: false,
+			cell: UpdatesCell
+		},
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 		{ accessorKey: 'updatedAt', title: m.common_updated(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<StackRow>[]);
 
 	const mobileFields = [
 		{ id: 'services', label: m.services(), defaultVisible: true },
+		{ id: 'updates', label: m.updates(), defaultVisible: true },
 		{ id: 'createdAt', label: m.common_created(), defaultVisible: true },
 		{ id: 'updatedAt', label: m.common_updated(), defaultVisible: false }
 	];
@@ -106,6 +138,17 @@
 	</a>
 {/snippet}
 
+{#snippet UpdatesCell({ item }: { item: StackRow })}
+	{#if item.updateInfo}
+		<ProjectUpdateItem
+			updateInfo={item.updateInfo}
+			environmentId={item.environmentId}
+			onCheck={hasPermission('image-updates:check', item.environmentId) ? () => handleCheckUpdates(item) : undefined}
+			checking={checkingStacks.has(rowKey(item))}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet StackMobileCardSnippet({
 	item,
 	mobileFieldVisibility
@@ -120,6 +163,12 @@
 			variant: 'purple'
 		})}
 		title={(item: StackRow) => item.name}
+		badges={[
+			(item: StackRow) =>
+				item.updateInfo && (mobileFieldVisibility['updates'] ?? true)
+					? { variant: getProjectUpdateVariant(item.updateInfo), text: getProjectUpdateText(item.updateInfo) }
+					: null
+		]}
 		fields={[
 			{
 				label: m.services(),

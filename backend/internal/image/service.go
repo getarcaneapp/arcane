@@ -1431,7 +1431,7 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 	result := s.getImagePaginationConfig().SearchOrderAndPaginate(MapDockerImagesToDTOs(
 		dockerImages,
 		containers,
-		BuildVolumeUsageMap(containers, s.BuildProjectIDMap(ctx, containers)),
+		dockerInternal.BuildImageUsageMap(containers, s.BuildProjectIDMap(ctx, containers)),
 		updates,
 		vulnerabilityMap,
 	), params)
@@ -1563,49 +1563,6 @@ func (s *ImageService) BuildProjectIDMap(ctx context.Context, containers []mobyC
 		}
 	}
 	return projectIDs
-}
-
-func BuildVolumeUsageMap(containers []mobyContainer.Summary, projectIDByName map[string]string) map[string][]types.ImageUsedBy {
-	usageMap := make(map[string][]types.ImageUsedBy)
-	projectSeen := make(map[string]map[string]bool)
-	containerSeen := make(map[string]map[string]bool)
-
-	for _, c := range containers {
-		if c.ImageID == "" {
-			continue
-		}
-
-		projectName := docker.ComposeProjectLabel(c.Labels)
-
-		if projectName != "" {
-			if projectSeen[c.ImageID] == nil {
-				projectSeen[c.ImageID] = make(map[string]bool)
-			}
-			if !projectSeen[c.ImageID][projectName] {
-				usageMap[c.ImageID] = append(usageMap[c.ImageID], types.ImageUsedBy{
-					Type: "project",
-					Name: projectName,
-					ID:   projectIDByName[projectName],
-				})
-				projectSeen[c.ImageID][projectName] = true
-			}
-			continue
-		}
-
-		if containerSeen[c.ImageID] == nil {
-			containerSeen[c.ImageID] = make(map[string]bool)
-		}
-		if !containerSeen[c.ImageID][c.ID] {
-			usageMap[c.ImageID] = append(usageMap[c.ImageID], types.ImageUsedBy{
-				Type: "container",
-				Name: cmp.Or(docker.ContainerNameFromNames(c.Names), c.ID),
-				ID:   c.ID,
-			})
-			containerSeen[c.ImageID][c.ID] = true
-		}
-	}
-
-	return usageMap
 }
 
 func (s *ImageService) loadImageUpdateMap(ctx context.Context, imageIDs []string) (map[string]*imageupdateInternal.ImageUpdateRecord, error) {
