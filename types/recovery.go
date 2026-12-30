@@ -55,6 +55,7 @@ type (
 		RemoteSnapshotID           string                 `json:"remoteSnapshotId,omitempty"`
 		S3DestinationID            string                 `json:"s3DestinationId,omitempty"`
 		RecoveryKey                string                 `json:"recoveryKey"`
+		RusticImage                string                 `json:"rusticImage"`
 		ProjectsSetting            string                 `json:"projectsSetting,omitempty"`
 		ProjectsDirectoriesSetting string                 `json:"projectsDirectoriesSetting,omitempty"`
 		TemplatesSetting           string                 `json:"templatesSetting,omitempty"`

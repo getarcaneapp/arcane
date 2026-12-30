@@ -64,7 +64,11 @@ func pathKey(p string) string {
 	if runtime.GOOS != "windows" {
 		return p
 	}
-	return strings.ToLower(filepath.ToSlash(filepath.Clean(p)))
+	return strings.TrimPrefix(strings.ToLower(filepath.ToSlash(filepath.Clean(p))), "//?/")
+}
+
+func EngineName(name string) string {
+	return kit.Ternary(runtime.GOOS == "windows", strings.ToLower(name), name)
 }
 
 func ContainerMounts(mounts []mobyMount.Mount) []mobyMount.Mount {

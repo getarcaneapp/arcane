@@ -179,7 +179,7 @@ func ClassifyProjectVolumes(project types.Project) []types.ProjectVolume {
 			Labels:       config.Labels,
 			DockerLabels: nil,
 			Key:          key,
-			Name:         config.Name,
+			Name:         volumes.EngineName(config.Name),
 			Kind:         kind,
 			Driver:       config.Driver,
 			Archive:      "",
@@ -198,7 +198,7 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 	inspected := map[string]types.Volume{}
 	existsByName := map[string]bool{}
 	for _, volume := range classified {
-		if opts.BackupStore != "" && volume.Name == opts.BackupStore {
+		if opts.BackupStore != "" && volume.Name == volumes.EngineName(opts.BackupStore) {
 			resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
 				Labels:       volume.Labels,
 				DockerLabels: volume.DockerLabels,

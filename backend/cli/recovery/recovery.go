@@ -91,9 +91,9 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("inspect Arcane container: %w", err)
 	}
-	if _, imageInspectErr := dockerClient.ImageInspect(ctx, rustic.DefaultImage); imageInspectErr != nil {
-		if pullErr := errors.Join(imageref.Pull(ctx, dockerClient, rustic.DefaultImage, mobyClient.ImagePullOptions{}, nil)); pullErr != nil {
-			return fmt.Errorf("pull Arcane tools image for Rustic: %w", pullErr)
+	if _, imageInspectErr := dockerClient.ImageInspect(ctx, request.RusticImage); imageInspectErr != nil {
+		if pullErr := errors.Join(imageref.Pull(ctx, dockerClient, request.RusticImage, mobyClient.ImagePullOptions{}, nil)); pullErr != nil {
+			return fmt.Errorf("pull the Rustic image: %w", pullErr)
 		}
 	}
 	arcane := arcaneContainer{
@@ -118,7 +118,7 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 			TrustExisting: true,
 		})
 		mounts := slices.Concat(stage.Repository.Mounts, stage.Target.Mounts, trust)
-		_, runErr := rustic.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, mobyContainer.NetworkMode(request.NetworkMode))
+		_, runErr := rustic.Run(ctx, dockerClient, request.RusticImage, request.RecoveryKey, command, stage.Repository.Environment, mounts, mobyContainer.NetworkMode(request.NetworkMode))
 		return runErr
 	}
 	var manifest types.RecoveryManifest

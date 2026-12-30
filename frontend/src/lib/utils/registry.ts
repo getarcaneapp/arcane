@@ -33,8 +33,10 @@ function arcaneRegistryHost(registry: string): string {
 	return registry === 'docker.io' ? 'docker.io' : 'ghcr.io';
 }
 
-export function arcaneToolsImage(registry: string, version: string): string {
-	return `${arcaneRegistryHost(registry)}/getarcaneapp/tools:${version}`;
+export type HelperImage = 'tools' | 'rustic';
+
+export function arcaneHelperImage(image: HelperImage, registry: string, version: string): string {
+	return `${arcaneRegistryHost(registry)}/getarcaneapp/${image}:${version}`;
 }
 
 export function arcaneTrivyDbImages(registry: string): string[] {

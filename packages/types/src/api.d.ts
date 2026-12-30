@@ -2604,6 +2604,7 @@ export type Limit = {
 	Pids?: number;
 };
 export type ListProjectDirectoriesView = 'projects' | 'settings';
+export type ListRusticImageVersionsRegistry = 'ghcr.io' | 'docker.io';
 export type ListToolsImageVersionsRegistry = 'ghcr.io' | 'docker.io';
 export type LogPreferences = {
 	autoStart?: boolean;
@@ -5267,6 +5268,9 @@ export type Settings = {
 	toolsImageVersion: string;
 	toolsImageAlwaysPull: boolean;
 	toolsImageRegistry: 'ghcr.io' | 'docker.io';
+	rusticImageVersion: string;
+	rusticImageAlwaysPull: boolean;
+	rusticImageRegistry: 'ghcr.io' | 'docker.io';
 	updateCheckRegistry: 'auto' | 'ghcr.io' | 'docker.io' | 'public.ecr.aws';
 	scheduledPruneEnabled: boolean;
 	scheduledPruneInterval: string;

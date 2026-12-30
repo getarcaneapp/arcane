@@ -43,7 +43,7 @@ func (e *ExitError) Error() string {
 func Run(
 	ctx context.Context,
 	dockerClient *mobyClient.Client,
-	password string,
+	image, password string,
 	command, environment []string,
 	mounts []mobyMount.Mount,
 	networkMode mobyContainer.NetworkMode,
@@ -127,7 +127,7 @@ func Run(
 			}
 		}()
 		holder, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
-			Config: &mobyContainer.Config{Image: DefaultImage, NetworkDisabled: true, Labels: volumes.Labels()},
+			Config: &mobyContainer.Config{Image: image, NetworkDisabled: true, Labels: volumes.Labels()},
 			HostConfig: &mobyContainer.HostConfig{
 				Mounts: []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir}},
 			},
@@ -153,13 +153,13 @@ func Run(
 	created, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 		NetworkingConfig: networking,
 		Config: &mobyContainer.Config{
-			Image:  DefaultImage,
+			Image:  image,
 			Cmd:    command,
 			Env:    env,
 			Labels: volumes.Labels(),
 		},
 		HostConfig: volumes.HostConfig(volumes.HelperHost{
-			Image:       DefaultImage,
+			Image:       image,
 			Mounts:      allMounts,
 			NetworkMode: networkMode,
 			Keep:        true,

@@ -195,7 +195,7 @@ func TestCreateTransferResource(t *testing.T) {
 				Environment: func(environmentID string) Environment {
 					return kit.Ternary(environmentID == "remote", target, source)
 				},
-				Backups: backupInternal.NewEngine(nil, nil, nil, func(_ context.Context, requester types.BackupRequester) error {
+				Backups: backupInternal.NewEngine(nil, nil, nil, nil, func(_ context.Context, requester types.BackupRequester) error {
 					if slices.Contains(tc.denied, requester.Permission) {
 						return errors.New("permission denied")
 					}

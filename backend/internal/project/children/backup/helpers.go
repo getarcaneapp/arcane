@@ -62,7 +62,7 @@ func (s *Service) binds(ctx context.Context, project types.Project) ([]types.Pro
 	for _, container := range containers {
 		for _, mount := range container.Mounts {
 			if mount.Type == mobyMount.TypeBind && mount.RW && slices.ContainsFunc(declared, func(source string) bool { return volumes.SamePath(runtime.GOOS, source, mount.Source) }) {
-				sources = append(sources, mount.Source)
+				sources = append(sources, volumes.EngineName(mount.Source))
 			}
 		}
 	}

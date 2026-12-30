@@ -134,6 +134,7 @@ type (
 
 	Engine struct {
 		imageService *imageInternal.ImageService
+		settings     *settingsInternal.SettingsService
 		admission    *runs.Admission
 		db           *database.DB
 		repositories map[string]chan struct{}
@@ -379,10 +380,17 @@ func NewResourceRequester(ctx context.Context, requestedBy types.Actor, environm
 	}
 }
 
-func NewEngine(admission *runs.Admission, imageService *imageInternal.ImageService, db *database.DB, authorize func(context.Context, types.BackupRequester) error) *Engine {
+func NewEngine(
+	admission *runs.Admission,
+	imageService *imageInternal.ImageService,
+	settings *settingsInternal.SettingsService,
+	db *database.DB,
+	authorize func(context.Context, types.BackupRequester) error,
+) *Engine {
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:forbidigo // Queued stats refreshes outlive requests and stop with the engine.
 	return &Engine{
 		imageService: imageService,
+		settings:     settings,
 		admission:    admission,
 		db:           db,
 		Authorize:    authorize,
@@ -491,6 +499,10 @@ func (e *Engine) RestoreSnapshot(ctx context.Context, dockerClient *mobyClient.C
 	command := RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options)
 	mounts := append([]mobyMount.Mount{target}, options.ExtraMounts...)
 	_, err := e.run(ctx, dockerClient, repository, password, command, mounts...)
+	if err == nil && runtime.GOOS == "windows" && options.DeleteExtra {
+		options.TrustExisting = true
+		_, err = e.run(ctx, dockerClient, repository, password, RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options), mounts...)
+	}
 	return snapshotPathError(err, options.SourcePath)
 }
 
@@ -1014,9 +1026,13 @@ func (e *Engine) run(ctx context.Context, dockerClient *mobyClient.Client, repos
 }
 
 func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Client, repository Repository, password string, command []string, extraMounts ...mobyMount.Mount) (string, error) {
-	if _, err := dockerClient.ImageInspect(ctx, rustic.DefaultImage); err != nil {
-		if pullErr := e.imageService.PullImage(ctx, rustic.DefaultImage, io.Discard, types.SystemUser, nil); pullErr != nil {
-			return "", fmt.Errorf("failed to pull official Rustic image: %w", pullErr)
+	image := e.settings.GetSettingsConfig().RusticImage()
+	if _, err := dockerClient.ImageInspect(ctx, image.Reference()); err != nil || image.AlwaysPull {
+		if pullErr := e.imageService.PullImage(ctx, image.Reference(), io.Discard, types.SystemUser, nil); pullErr != nil {
+			if err != nil {
+				return "", fmt.Errorf("failed to pull the Rustic image: %w", pullErr)
+			}
+			slog.WarnContext(ctx, "failed to pull the Rustic image, using the local one", "image", image.Reference(), "error", pullErr)
 		}
 	}
 	arcane, inspectErr := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
@@ -1040,6 +1056,7 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 	return rustic.Run(
 		ctx,
 		dockerClient,
+		image.Reference(),
 		password,
 		command,
 		repository.Environment,

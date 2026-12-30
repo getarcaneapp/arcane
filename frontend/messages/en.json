@@ -5659,5 +5659,9 @@
   "git_sync_discover_prune": "Prune Removed Stacks",
   "git_sync_discover_prune_description": "Destroy managed projects or swarm stacks when their compose file disappears from the repository. When off, removed stacks are only unlinked from GitOps.",
   "git_sync_discover_prune_permission_required": "Pruning requires the {permission} permission.",
-  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery."
+  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery.",
+  "rustic_image_registry_label": "Rustic Image Registry",
+  "rustic_image_registry_description": "Registry used to pull the Rustic image that runs backups and restores.",
+  "rustic_image_version": "Rustic Image Version",
+  "always_pull_rustic_image": "Always Pull Rustic Image"
 }

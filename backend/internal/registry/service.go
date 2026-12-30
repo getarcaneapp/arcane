@@ -1703,13 +1703,13 @@ func normalizeRegistryServerAddress(registryURL string) string {
 	)
 }
 
-func (s *ContainerRegistryService) ListToolsImageVersions(ctx context.Context, host string) (types.ToolsImageVersions, error) {
-	image := volumes.ToolsImage{Registry: host}.Reference()
+func (s *ContainerRegistryService) ListToolsImageVersions(ctx context.Context, tools volumes.ToolsImage) (types.ToolsImageVersions, error) {
+	image := tools.Reference()
 	tags, err := s.ListImageTags(ctx, image, nil)
 	if err != nil {
 		return types.ToolsImageVersions{}, err
 	}
-	versions := slices.DeleteFunc(tags, func(tag string) bool { return !volumes.IsToolsVersion(tag) })
+	versions := slices.DeleteFunc(tags, func(tag string) bool { return !volumes.IsToolsVersion(tag) && !volumes.IsRusticVersion(tag) })
 	semver.Sort(versions)
 	slices.Reverse(versions)
 

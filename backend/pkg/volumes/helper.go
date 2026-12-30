@@ -29,6 +29,7 @@ import (
 
 type (
 	ToolsImage struct {
+		Repository string
 		Registry   string
 		Version    string
 		AlwaysPull bool
@@ -54,6 +55,7 @@ type (
 
 const (
 	toolsRepoPath   = "getarcaneapp/tools"
+	RusticRepoPath  = "getarcaneapp/rustic"
 	ToolsImageLabel = "org.opencontainers.image.source=https://github.com/getarcaneapp/tools"
 	ContainerLabel  = "com.getarcaneapp.volume-helper"
 	OwnerLabel      = "com.getarcaneapp.volume-helper.owner"
@@ -62,7 +64,7 @@ const (
 var owner atomic.Pointer[string]
 
 func (image ToolsImage) Reference() string {
-	return registry.ArcaneRegistryHost(image.Registry) + "/" + toolsRepoPath + ":" + cmp.Or(image.Version, "latest")
+	return registry.ArcaneRegistryHost(image.Registry) + "/" + cmp.Or(image.Repository, toolsRepoPath) + ":" + cmp.Or(image.Version, "latest")
 }
 
 func IsToolsVersion(tag string) bool {
@@ -70,9 +72,14 @@ func IsToolsVersion(tag string) bool {
 	return err == nil && version.IsStable() && version.Metadata() == "" && tag == version.String()
 }
 
+func IsRusticVersion(tag string) bool {
+	version, ok := strings.CutPrefix(tag, "v")
+	return ok && IsToolsVersion(version)
+}
+
 func IsToolsImage(tag string) bool {
 	name, err := ref.ParseNormalizedNamed(tag)
-	return err == nil && ref.Path(name) == toolsRepoPath && (ref.Domain(name) == registry.GHCRRegistryHost || ref.Domain(name) == registry.DefaultRegistryDomain)
+	return err == nil && (ref.Path(name) == toolsRepoPath || ref.Path(name) == RusticRepoPath) && (ref.Domain(name) == registry.GHCRRegistryHost || ref.Domain(name) == registry.DefaultRegistryDomain)
 }
 
 func SetOwner(instanceID string) {
@@ -145,6 +152,7 @@ func HostConfig(host HelperHost) *mobyContainer.HostConfig {
 		AutoRemove:  !host.Keep,
 		NetworkMode: host.NetworkMode,
 		Tmpfs:       tmpfs,
+		Isolation:   kit.Ternary(runtime.GOOS == "windows", mobyContainer.IsolationProcess, mobyContainer.IsolationEmpty),
 	}
 }
 

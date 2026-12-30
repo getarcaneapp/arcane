@@ -1242,6 +1242,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 		ContainerImage:   current.Config.Image,
 		SnapshotID:       plan.SnapshotID,
 		RecoveryKey:      key,
+		RusticImage:      s.settingsService.GetSettingsConfig().RusticImage().Reference(),
 		LocalSnapshotID:  run.LocalSnapshotID,
 		RemoteSnapshotID: run.RemoteSnapshotID,
 		S3DestinationID:  run.S3DestinationID,
