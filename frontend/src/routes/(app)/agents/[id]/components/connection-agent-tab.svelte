@@ -73,7 +73,9 @@
 							</div>
 							{#if cert.daysRemaining !== undefined}
 								<div class="font-medium">
-									{m.environments_agent_mtls_certificate_days_remaining({ count: cert.daysRemaining })}
+									{cert.daysRemaining === 1
+										? m.environments_agent_mtls_certificate_days_remaining_one()
+										: m.environments_agent_mtls_certificate_days_remaining({ count: cert.daysRemaining })}
 								</div>
 							{/if}
 						</div>

@@ -13,9 +13,12 @@ export function gitOpsSyncListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.gitOpsSyncs.list(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				gitOpsSyncService.getSyncs(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => gitOpsSyncService.getSyncs(id, request, config),
+				context
 			)
 	});
 }

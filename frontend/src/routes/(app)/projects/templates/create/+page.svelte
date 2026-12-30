@@ -107,7 +107,6 @@
 		<ArcaneButton action="cancel" href={resolve('/(app)/projects/templates')} disabled={saving} />
 		<ArcaneButton
 			action="create"
-			customLabel={m.templates_create_template()}
 			onclick={handleCreate}
 			disabled={!canCreate}
 			loading={saving}

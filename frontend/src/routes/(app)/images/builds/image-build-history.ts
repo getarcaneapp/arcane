@@ -22,12 +22,12 @@ export function formatStringList(values?: string[]): string {
 }
 
 export function formatBuildTimestamp(value?: string): string {
-	if (!value) return '-';
+	if (!value) return '—';
 	return formatDateTimeShort(value) || value;
 }
 
 export function formatBuildDuration(ms?: number): string {
-	if (!ms || ms <= 0) return '-';
+	if (!ms || ms <= 0) return '—';
 	const totalSeconds = Math.round(ms / 1000);
 	const minutes = Math.floor(totalSeconds / 60);
 	const seconds = totalSeconds % 60;

@@ -77,6 +77,7 @@
 		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
+	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -453,6 +454,14 @@
 	}
 
 	function dialogTitle() {
+		if (action === 'delete' && selected) {
+			return m.common_delete_title({
+				resource: `${m.project_backup_name({ name: selected.resourceName })} (${formatDateTime(selected.createdAt)})`
+			});
+		}
+		return actionLabel();
+	}
+	function actionLabel() {
 		if (action === 'restore') return m.system_backups_restore_title();
 		if (action === 'upload') return m.system_backups_upload_title();
 		if (action === 'delete' && selectedProject) return m.common_delete_title({ resource: m.project_backup() });
@@ -724,7 +733,7 @@
 			await refresh();
 		} else if (values.action === 'discover') {
 			const count = await systemBackupService.discover(values.s3DestinationId, values.recoveryKey);
-			toast.success(m.system_backups_discovered({ count }));
+			toast.success(count === 1 ? m.system_backups_discovered_one() : m.system_backups_discovered({ count }));
 			await refresh();
 		}
 		actionOpen = false;
@@ -828,7 +837,7 @@
 	{#if canUpdateBackupPolicies && (type !== 'volume' || !localDockerDisabled)}
 		<ArcaneButton
 			action="create"
-			customLabel={m.volume_backup_add_schedule()}
+			customLabel={m.system_backups_add_schedule()}
 			icon={AddIcon}
 			onclick={() => openSchedule(type)}
 			disabled={isReadOnly}
@@ -1074,7 +1083,7 @@
 			<ArcaneButton action="cancel" onclick={() => (actionOpen = false)} disabled={loading} />
 			<ArcaneButton
 				action={submitButtonAction[action]}
-				customLabel={dialogTitle()}
+				customLabel={action === 'create' ? undefined : actionLabel()}
 				onclick={submitAction}
 				{loading}
 				disabled={
@@ -1240,7 +1249,9 @@
 						{#if unmanagedBackupRetentionDays !== undefined}
 							<p class="text-sm text-muted-foreground">
 								{Number(unmanagedBackupRetentionDays) > 0
-									? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
+									? Number(unmanagedBackupRetentionDays) === 1
+										? m.unmanaged_backup_retention_summary_one()
+										: m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
 									: m.unmanaged_backup_retention_disabled_summary()}
 								<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">
 									{m.common_edit()}

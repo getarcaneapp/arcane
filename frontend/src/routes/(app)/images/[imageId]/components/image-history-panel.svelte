@@ -4,10 +4,11 @@
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
 
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageHistoryQuery } from '#lib/query/images.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { bytes } from '#lib/utils/formatting.js';
 
 	let { imageId, environmentId: imageEnvironmentId }: { imageId: string; environmentId: string } = $props();
 
@@ -25,11 +26,6 @@
 		if (historyQuery.error) return m.images_history_load_failed();
 		return null;
 	});
-
-	function formatCreated(created: number) {
-		if (!created) return m.common_na();
-		return formatDateTimeShort(Temporal.Instant.fromEpochMilliseconds(created * 1000));
-	}
 </script>
 
 <Card.Root>
@@ -65,15 +61,15 @@
 								<td class="max-w-45 py-3 pr-4 font-mono text-xs break-all">
 									{item.id || m.images_history_missing_layer()}
 								</td>
-								<td class="py-3 pr-4 whitespace-nowrap">{formatCreated(item.created)}</td>
+								<td class="py-3 pr-4 whitespace-nowrap"><RelativeTimeCell value={item.created} /></td>
 								<td class="py-3 pr-4 whitespace-nowrap">{bytes.format(item.size)}</td>
-								<td class="max-w-80 py-3 pr-4 font-mono text-xs break-all">{item.createdBy || m.common_na()}</td>
+								<td class="max-w-80 py-3 pr-4 font-mono text-xs break-all">{item.createdBy || '—'}</td>
 								<td class="py-3">
 									<div class="flex flex-wrap gap-1">
 										{#each item.tags ?? [] as tag (tag)}
 											<Badge variant="secondary">{tag}</Badge>
 										{:else}
-											<span class="text-muted-foreground">{m.common_na()}</span>
+											<span class="text-muted-foreground">—</span>
 										{/each}
 									</div>
 								</td>

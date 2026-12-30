@@ -349,7 +349,9 @@
 								<span class="min-w-0 flex-1 truncate font-medium">{firstLine(entry.message)}</span>
 								<span class="flex items-center gap-1 text-xs text-muted-foreground">
 									<FileTextIcon class="size-3.5" />
-									{m.changed_files_count({ count: entry.files.length })}
+									{entry.files.length === 1
+										? m.changed_files_count_one()
+										: m.changed_files_count({ count: entry.files.length })}
 								</span>
 								<span class="text-xs text-muted-foreground" title={formatDateTimeShort(entry.date)}>
 									{formatRelativeTime(entry.date)}

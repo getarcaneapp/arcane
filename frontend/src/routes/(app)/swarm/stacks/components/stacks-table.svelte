@@ -6,6 +6,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -14,7 +15,7 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import { LayersIcon, InspectIcon, TrashIcon, StopIcon, PlayIcon } from '#lib/icons/index.js';
+	import { CalendarIcon, LayersIcon, InspectIcon, TrashIcon, StopIcon, PlayIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { invalidateSwarmStackLists } from '#lib/query/swarm.js';
@@ -25,7 +26,6 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getProjectUpdateStatus, getProjectUpdateText, getProjectUpdateVariant } from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { bringDownStack, bringUpStack } from '../stack-actions.js';
@@ -52,7 +52,7 @@
 	function handleDelete(stack: StackRow) {
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: m.swarm_stack() }),
-			message: m.common_delete_confirm({ resource: m.swarm_stack() }),
+			message: m.common_delete_confirm({ resource: stack.name }),
 			confirm: {
 				label: m.common_delete(),
 				destructive: true,
@@ -109,8 +109,8 @@
 			sortable: false,
 			cell: UpdatesCell
 		},
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
-		{ accessorKey: 'updatedAt', title: m.common_updated(), sortable: true, cell: UpdatedCell }
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
+		{ accessorKey: 'updatedAt', title: m.common_updated(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<StackRow>[]);
 
 	const mobileFields = [
@@ -128,7 +128,7 @@
 		href={resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(item.environmentId)}`, {
 			name: encodeURIComponent(item.name)
 		})}
-		class="text-sm font-medium text-primary-text hover:underline"
+		class="font-medium hover:underline"
 	>
 		{item.name}
 	</a>
@@ -145,14 +145,6 @@
 	{/if}
 {/snippet}
 
-{#snippet CreatedCell({ value }: { value: unknown })}
-	<span class="text-sm">{formatRelativeTime(String(value ?? '')) || m.common_unknown()}</span>
-{/snippet}
-
-{#snippet UpdatedCell({ value }: { value: unknown })}
-	<span class="text-sm">{formatRelativeTime(String(value ?? '')) || m.common_unknown()}</span>
-{/snippet}
-
 {#snippet StackMobileCardSnippet({
 	item,
 	mobileFieldVisibility
@@ -167,9 +159,6 @@
 			variant: 'purple'
 		})}
 		title={(item: StackRow) => item.name}
-		subtitle={(item: StackRow) =>
-			(mobileFieldVisibility['createdAt'] ?? true) ? formatRelativeTime(item.createdAt) || m.common_unknown() : null
-		}
 		badges={[
 			(item: StackRow) =>
 				item.updateInfo && (mobileFieldVisibility['updates'] ?? true)
@@ -186,12 +175,22 @@
 			},
 			{
 				label: m.common_updated(),
-				getValue: (item: StackRow) => formatRelativeTime(item.updatedAt) || m.common_unknown(),
+				getValue: (item: StackRow) => item.updatedAt,
+				type: 'date' as const,
 				icon: LayersIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['updatedAt'] ?? false
 			}
 		]}
+		footer={
+			(mobileFieldVisibility['createdAt'] ?? true)
+				? {
+						label: m.common_created(),
+						getValue: (item: StackRow) => item.createdAt,
+						icon: CalendarIcon
+					}
+				: undefined
+		}
 		rowActions={RowActions}
 	/>
 {/snippet}

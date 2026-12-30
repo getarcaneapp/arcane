@@ -20,5 +20,5 @@
 		<CopyButton {text} size="icon" class="size-5 shrink-0" />
 	</span>
 {:else}
-	<span class="text-muted-foreground">-</span>
+	<span class="text-muted-foreground">—</span>
 {/if}

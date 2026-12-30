@@ -498,7 +498,7 @@
 			disabled={submitting}
 			loading={submitting}
 			class="w-full sm:w-auto"
-			customLabel={mode === 'create' ? m.common_create_button({ resource: m.container() }) : m.common_save()}
+			customLabel={mode === 'create' ? undefined : m.common_save_changes()}
 		/>
 	</div>
 </form>

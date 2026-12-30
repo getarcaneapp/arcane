@@ -53,7 +53,7 @@
 	}
 
 	function subjectLabel(attestation: ImageAttestation): string {
-		if (!attestation.subject.length) return m.common_na();
+		if (!attestation.subject.length) return '—';
 		return attestation.subject.map((subject) => subject.name || Object.values(subject.digest).join(', ')).join(', ');
 	}
 
@@ -170,13 +170,13 @@
 						<div class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 							{m.platform()}
 						</div>
-						<p class="mt-1 text-xs">{attestation.platform || m.common_na()}</p>
+						<p class="mt-1 text-xs">{attestation.platform || '—'}</p>
 					</div>
 					<div>
 						<div class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 							{m.images_attestations_statement_type()}
 						</div>
-						<p class="mt-1 font-mono text-xs break-all">{attestation.statementType || m.common_na()}</p>
+						<p class="mt-1 font-mono text-xs break-all">{attestation.statementType || '—'}</p>
 					</div>
 					<div>
 						<div class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">

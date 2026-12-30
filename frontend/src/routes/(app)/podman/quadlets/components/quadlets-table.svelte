@@ -101,11 +101,11 @@
 {/snippet}
 
 {#snippet UnitCell({ item }: { item: QuadletRow })}
-	<span class="font-mono text-xs text-muted-foreground">{item.unitName || '-'}</span>
+	<span class="font-mono text-xs text-muted-foreground">{item.unitName || '—'}</span>
 {/snippet}
 
 {#snippet AppCell({ item }: { item: QuadletRow })}
-	{item.app || '-'}
+	{item.app || '—'}
 {/snippet}
 
 {#snippet QuadletMobileCard({
@@ -134,14 +134,14 @@
 			},
 			{
 				label: m.podman_unit(),
-				getValue: (item: QuadletRow) => item.unitName || '-',
+				getValue: (item: QuadletRow) => item.unitName || '—',
 				icon: FileTextIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['unitName'] ?? true
 			},
 			{
 				label: m.podman_quadlet_app(),
-				getValue: (item: QuadletRow) => item.app || '-',
+				getValue: (item: QuadletRow) => item.app || '—',
 				icon: FileTextIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['app'] ?? false

@@ -110,7 +110,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={existing ? m.swarm_secrets_edit_title() : m.create_secret()}
+	title={existing ? m.edit_secret() : m.create_secret()}
 	{description}
 	contentClass="sm:max-w-150"
 >
@@ -199,7 +199,7 @@
 			submitDisabled={submitting || !validation.success}
 			submitLoading={submitting}
 			onSubmit={handleSubmit}
-			submitLabel={existing ? m.common_save_changes() : m.create_secret()}
+			submitLabel={existing ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

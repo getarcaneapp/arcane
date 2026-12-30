@@ -1,6 +1,8 @@
 package notification
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -8,8 +10,15 @@ import (
 
 	mobyEvents "github.com/moby/moby/api/types/events"
 
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 )
+
+type fakePodmanInspector struct {
+	err     error
+	stopped bool
+}
 
 func containerEventMessage(id string, action mobyEvents.Action, attributes map[string]string) mobyEvents.Message {
 	attrs := map[string]string{"name": id + "-name"}
@@ -42,6 +51,37 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			steps: []step{
 				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"signal": "15"})},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "143"}), after: 10 * time.Second},
+			},
+		},
+		{
+			name: "podman restart is ignored",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionRestart, map[string]string{"podId": ""})},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"})},
+				{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), wantEvent: true, wantType: died, wantExit: "2"},
+			},
+		},
+		{
+			name: "podman kill is ignored",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"podId": ""})},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
+			},
+		},
+		{
+			name: "podman reload signal does not hide a crash",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"podId": ""})},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), wantEvent: true, wantType: died, wantExit: "2"},
+			},
+		},
+		{
+			name: "crash after a docker restart notifies",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)},
+				{msg: containerEventMessage("a", mobyEvents.ActionRestart, nil)},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), wantEvent: true, wantType: died, wantExit: "2"},
 			},
 		},
 		{
@@ -105,6 +145,7 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			for i, s := range tt.steps {
 				now = now.Add(s.after)
 				got, ok := filter.classify(s.msg, now)
+				ok = ok && filter.claim(got, now)
 				require.Equal(t, s.wantEvent, ok, "step %d", i)
 				if !ok {
 					continue
@@ -114,6 +155,57 @@ func TestContainerEventFilterClassify(t *testing.T) {
 				require.Equal(t, s.msg.Actor.ID, got.ContainerID, "step %d", i)
 				require.Equal(t, s.msg.Actor.ID+"-name", got.ContainerName, "step %d", i)
 			}
+		})
+	}
+}
+
+func (f fakePodmanInspector) ContainerStoppedByUser(context.Context, string, string, time.Time) (bool, error) {
+	return f.stopped, f.err
+}
+
+func (f fakePodmanInspector) PersistentContainers(context.Context, ...string) ([]string, error) {
+	return nil, f.err
+}
+
+func TestStoppedOnPurpose(t *testing.T) {
+	errUnknown := errors.New("podman cannot tell")
+	errGone := common.Classify(common.ErrNotFound, errors.New("no such container"))
+	tests := []struct {
+		name       string
+		exitCode   string
+		inspector  fakePodmanInspector
+		persistent bool
+		signalled  bool
+		updating   bool
+		replayed   bool
+		want       bool
+	}{
+		{name: "stop with any exit code", exitCode: "1", inspector: fakePodmanInspector{stopped: true}, want: true},
+		{name: "crash", exitCode: "1", persistent: true},
+		{name: "crash during an arcane operation", exitCode: "1", persistent: true, updating: true},
+		{name: "crash after a reload signal", exitCode: "1", inspector: fakePodmanInspector{err: errUnknown}, persistent: true},
+		{name: "sigkill after a reload signal", exitCode: "137", inspector: fakePodmanInspector{err: errUnknown}, persistent: true},
+		{name: "sigterm after a reload signal", exitCode: "143", inspector: fakePodmanInspector{err: errUnknown}, persistent: true, want: true},
+		{name: "arcane stop after a reload signal", exitCode: "1", inspector: fakePodmanInspector{err: errUnknown}, updating: true, want: true},
+		{name: "crash right after a reload signal from arcane", exitCode: "1", inspector: fakePodmanInspector{err: errUnknown}, signalled: true, updating: true},
+		{name: "removed container", exitCode: "137", inspector: fakePodmanInspector{err: errGone}, persistent: true, want: true},
+		{name: "crash replayed after a later removal", exitCode: "1", inspector: fakePodmanInspector{err: errGone}, persistent: true, replayed: true},
+		{name: "crash replayed after a later stop", exitCode: "1", inspector: fakePodmanInspector{stopped: true}, persistent: true, replayed: true},
+		{name: "removed --rm container", exitCode: "137", inspector: fakePodmanInspector{err: errGone}},
+		{name: "removed --rm container after sigterm", exitCode: "143", inspector: fakePodmanInspector{err: errGone}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newNotificationTestService(t, setupNotificationTestDB(t), &config.Config{})
+			if tt.updating {
+				defer svc.eventSvc.BeginComposeSuppressionWindow("web")()
+			}
+			msg := containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": tt.exitCode, "com.docker.compose.project": "web"})
+			msg.TimeNano = time.Now().UnixNano()
+			if tt.replayed {
+				msg.TimeNano -= int64(time.Minute)
+			}
+			require.Equal(t, tt.want, svc.stoppedOnPurpose(t.Context(), msg, tt.persistent, tt.signalled, tt.inspector))
 		})
 	}
 }

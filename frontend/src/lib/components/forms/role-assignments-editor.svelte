@@ -186,7 +186,7 @@
 
 	{#if assignments.length === 0}
 		<p class="py-4 text-center text-sm text-muted-foreground">
-			{m.users_role_assignments_description()}
+			{m.account_no_roles()}
 		</p>
 	{/if}
 

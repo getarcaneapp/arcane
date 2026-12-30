@@ -30,7 +30,7 @@
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import {
 		UniversalMobileCard,
@@ -84,7 +84,7 @@
 		remoteDestinationOptions
 	} from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { formatDateTime, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -295,7 +295,9 @@
 
 	function handleDelete(backup: ProjectBackup) {
 		openConfirmDialog({
-			title: m.common_remove_title({ resource: m.project_backup() }),
+			title: m.common_remove_title({
+				resource: `${m.project_backup_name({ name: backup.projectName })} (${formatDateTime(backup.createdAt)})`
+			}),
 			message: m.remove_this_backup(),
 			confirm: {
 				label: m.common_remove(),
@@ -407,7 +409,7 @@
 
 	// Project backups are listed newest first only, so their columns don't sort.
 	const columns = [
-		{ accessorKey: 'createdAt', title: m.common_created(), cell: CreatedCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), cellComponent: RelativeTimeCell },
 		...backupRunColumns<ProjectBackup>({
 			status: StatusCell,
 			trigger: TriggerCell,
@@ -424,10 +426,6 @@
 		{ id: 'volumes', label: m.resource_volumes_cap(), defaultVisible: true }
 	];
 </script>
-
-{#snippet CreatedCell({ item }: { item: ProjectBackup })}
-	<CreatedAtCell value={item.createdAt} />
-{/snippet}
 
 {#snippet StatusCell({ item }: { item: ProjectBackup })}
 	<BackupStatusCell status={item.status} />
@@ -450,7 +448,7 @@
 {/snippet}
 
 {#snippet ErrorCell({ item }: { item: ProjectBackup })}
-	<span class="line-clamp-2 max-w-48 text-xs break-words text-destructive" title={item.error}>{item.error || '-'}</span>
+	<span class="line-clamp-2 max-w-48 text-xs break-words text-destructive" title={item.error}>{item.error || '—'}</span>
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ProjectBackup })}
@@ -517,7 +515,7 @@
 				show: Boolean(item.error)
 			}
 		]}
-		footer={{ label: m.common_created(), getValue: (item) => formatDateTimeShort(item.createdAt), icon: ClockIcon }}
+		footer={{ label: m.common_created(), getValue: (item) => item.createdAt, icon: ClockIcon }}
 		rowActions={RowActions}
 	/>
 {/snippet}
@@ -559,7 +557,7 @@
 			{#if canBackup}
 				<ArcaneButton
 					action="create"
-					customLabel={m.volume_backup_add_schedule()}
+					customLabel={m.system_backups_add_schedule()}
 					icon={AddIcon}
 					disabled={!policiesLoaded}
 					onclick={() => openSchedule()}
@@ -710,7 +708,6 @@
 			idPrefix="project-backup-policy"
 			{policies}
 			policyId={editingPolicyId}
-			addTitle={m.volume_backup_add_schedule()}
 			description={m.back_up_on_schedule_keep_newest()}
 			enabledDescription={m.back_up_project_on_schedule()}
 			defaultSchedule="0 2 * * *"

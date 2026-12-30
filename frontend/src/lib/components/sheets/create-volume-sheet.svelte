@@ -74,7 +74,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={m.create_volume_title()}
+	title={m.create_volume()}
 	description={m.create_volume_description()}
 	contentClass="sm:max-w-150"
 >
@@ -141,7 +141,6 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={m.common_create_button({ resource: m.resource_volume_cap() })}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

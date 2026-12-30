@@ -8,6 +8,7 @@
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
@@ -87,7 +88,7 @@
 		...environmentColumns<PatchTargetRow>(),
 		{ id: 'imageName', accessorKey: 'imageRef', title: m.common_image(), sortable: true, cell: ImageCell },
 		{ accessorKey: 'fixableCount', title: m.security_fixable(), sortable: true, cell: FixableCell },
-		{ accessorKey: 'scanTime', title: m.security_last_scanned(), sortable: true, cell: ScannedCell },
+		{ accessorKey: 'scanTime', title: m.security_last_scanned(), sortable: true, cellComponent: RelativeTimeCell },
 		{ id: 'lastPatch', title: m.security_last_patch(), cell: LastPatchCell },
 		{ id: 'patchedRef', title: m.security_patched_ref(), cell: PatchedRefCell }
 	] satisfies ColumnSpec<PatchTargetRow>[]);
@@ -105,7 +106,7 @@
 	{#if item.lastPatch?.status === 'completed' && !item.patchRemoved}
 		<MonoCell value={item.lastPatch.patchedRef} />
 	{:else}
-		<span class="text-xs text-muted-foreground">-</span>
+		<span class="text-xs text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -127,10 +128,6 @@
 	{:else}
 		<span class="text-xs text-muted-foreground">{m.security_no_fixable()}</span>
 	{/if}
-{/snippet}
-
-{#snippet ScannedCell({ item }: { item: PatchTargetRow })}
-	<span class="text-sm text-muted-foreground">{formatDateTimeShort(item.scanTime)}</span>
 {/snippet}
 
 {#snippet LastPatchCell({ item }: { item: PatchTargetRow })}
@@ -170,14 +167,15 @@
 		fields={[
 			{
 				label: m.security_last_scanned(),
-				getValue: (item) => formatDateTimeShort(item.scanTime),
+				getValue: (item) => item.scanTime,
+				type: 'date',
 				icon: ClockIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['scanTime'] ?? true
 			},
 			{
 				label: m.security_last_patch(),
-				getValue: (item) => (item.patchRemoved ? '-' : (item.lastPatch?.patchedRef ?? m.security_not_patched())),
+				getValue: (item) => (item.patchRemoved ? '—' : (item.lastPatch?.patchedRef ?? m.security_not_patched())),
 				type: 'mono',
 				icon: ImagesIcon,
 				iconVariant: 'gray',

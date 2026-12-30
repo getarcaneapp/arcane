@@ -12,7 +12,7 @@ export function confirmDeleteService(
 	const resource = `${m.swarm_service()} "${service.name}"`;
 	confirmAndRun({
 		title: m.common_delete_title({ resource: m.swarm_service() }),
-		message: m.common_delete_confirm({ resource: m.swarm_service() }),
+		message: m.common_delete_confirm({ resource: service.name }),
 		confirmLabel: m.common_delete(),
 		destructive: true,
 		setLoading,

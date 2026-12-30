@@ -26,7 +26,6 @@
 		idPrefix,
 		policies,
 		policyId,
-		addTitle,
 		description,
 		enabledDescription,
 		enabledError = null,
@@ -50,7 +49,6 @@
 		idPrefix: string;
 		policies: TPolicy[];
 		policyId?: string;
-		addTitle: string;
 		description: string;
 		enabledDescription: string;
 		enabledError?: string | null;
@@ -203,7 +201,7 @@
 
 <ResponsiveDialog
 	bind:open
-	title={policyId ? m.jobs_edit_schedule() : addTitle}
+	title={policyId ? m.jobs_edit_schedule() : m.system_backups_add_schedule()}
 	{description}
 	contentClass={contentClass === 'sm:max-w-190' ? 'sm:max-w-190' : 'sm:max-w-180'}
 >
@@ -244,6 +242,12 @@
 			/>
 		{/if}
 		<ArcaneButton action="cancel" onclick={() => (open = false)} />
-		<ArcaneButton action="save" onclick={savePolicies} loading={saving} disabled={saving || deleting || !canSave} />
+		<ArcaneButton
+			action={policyId ? 'save' : 'create'}
+			customLabel={policyId ? m.common_save_changes() : undefined}
+			onclick={savePolicies}
+			loading={saving}
+			disabled={saving || deleting || !canSave}
+		/>
 	{/snippet}
 </ResponsiveDialog>

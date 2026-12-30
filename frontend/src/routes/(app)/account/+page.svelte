@@ -59,6 +59,12 @@
 
 	const queryClient = useQueryClient();
 	const currentUser = $derived(userStore.current);
+	const roleAssignments = $derived([
+		...(currentUser?.roleAssignments ?? []).map((ra) => ({ ...ra, group: '' })),
+		...[...new Map((currentUser?.groups ?? []).map((group) => [group.id, group])).values()].flatMap((group) =>
+			group.roleAssignments.map((ra) => ({ ...ra, group: group.name }))
+		)
+	]);
 	const isOidcUser = $derived(Boolean(currentUser?.oidcSubjectId));
 
 	const settings = settingsStore;
@@ -387,10 +393,10 @@
 							<h3 class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 								{m.account_roles_and_access()}
 							</h3>
-							{#if currentUser.roleAssignments && currentUser.roleAssignments.length > 0}
+							{#if roleAssignments.length > 0}
 								<ul class="flex flex-wrap gap-2">
 									{#each
-										currentUser.roleAssignments as ra (`${ra.source}-${ra.roleId}-${ra.environmentId ?? 'global'}`)
+										roleAssignments as ra (`${ra.group}-${ra.source}-${ra.roleId}-${ra.environmentId ?? 'global'}-${ra.resourceType}-${ra.resourceId}`)
 									}
 										<li class="rounded-lg border border-border/60 bg-muted/20 px-3 py-1.5">
 											<span class="text-sm font-medium">{prettyRoleName(ra)}</span>
@@ -398,7 +404,9 @@
 												{ra.environmentId
 													? m.account_role_environment({ env: environmentName(ra.environmentId) })
 													: m.account_global_scope()}
-												{#if ra.source === 'oidc'}
+												{#if ra.group}
+													<span class="ml-1 opacity-70">{m.account_via_group({ group: ra.group })}</span>
+												{:else if ra.source === 'oidc'}
 													<span class="ml-1 opacity-70">{m.account_via_sso()}</span>
 												{:else if ra.source === 'ldap'}
 													<span class="ml-1 opacity-70">{m.via_ldap()}</span>

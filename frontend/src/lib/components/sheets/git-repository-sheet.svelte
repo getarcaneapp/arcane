@@ -183,7 +183,7 @@
 	onOpenChange={handleOpenChange}
 	variant="sheet"
 	title={isEditMode ? m.git_repository_edit_title() : m.git_repository_add_title()}
-	description={isEditMode ? m.common_edit_description() : m.common_add_description()}
+	description={repositoryToEdit ? repositoryToEdit.name : m.add_git_repository_for_syncs()}
 	contentClass="sm:max-w-md"
 >
 	<form id="git-repository-form" onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
@@ -395,9 +395,7 @@
 			submitForm="git-repository-form"
 			submitDisabled={isLoading || (!!credentialId && !saved)}
 			submitLoading={isLoading}
-			submitLabel={
-				isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.resource_repository_cap() })
-			}
+			submitLabel={isEditMode ? m.common_save_changes() : m.common_add()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

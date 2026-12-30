@@ -158,18 +158,30 @@
 			return !digest || ids.findIndex((other) => digestByTag.get(other) === digest) === index;
 		});
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.tag() })
+				: m.registries_delete_tags_selected_title({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.tag() })
+				: m.registries_bulk_delete_tags_success({ count: ids.length });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.tag() })
+				: m.registries_bulk_delete_tags_failed({ count: ids.length });
 		bulkConfirmAndRun({
 			ids: tagsToDelete,
-			title: m.registries_delete_tags_selected_title({ count: ids.length }),
+			title,
 			message: m.registries_delete_tags_selected_message(),
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (tag) => containerRegistryService.deleteTag(registry.id, repository, tag),
 			messages: {
-				success: () => m.registries_bulk_delete_tags_success({ count: ids.length }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.common_tags() }),
-				failure: () => m.registries_bulk_delete_tags_failed({ count: ids.length })
+				failure: () => failure
 			},
 			setLoading: (loading) => (bulkDeleting = loading),
 			onComplete: async ({ success }) => {

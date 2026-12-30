@@ -181,14 +181,14 @@
 					<KeyValueGrid>
 						{#each
 							[
-								{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || m.common_na() },
-								{ label: m.common_gateway(), value: rawNetworkConfig.gateway || m.common_na() },
-								{ label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || m.common_na() },
+								{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || '—' },
+								{ label: m.common_gateway(), value: rawNetworkConfig.gateway || '—' },
+								{ label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || '—' },
 								{
 									label: m.common_subnet(),
 									value: rawNetworkConfig.ipPrefixLen
 										? `${rawNetworkConfig.ipAddress}/${rawNetworkConfig.ipPrefixLen}`
-										: m.common_na()
+										: '—'
 								}
 							] as field (field.label)
 						}
@@ -202,7 +202,7 @@
 									: rawNetworkConfig.globalIPv6Address}
 							</KeyValueCard>
 							<KeyValueCard label={m.ipv6_gateway()} valueTitle={m.common_click_to_select()}>
-								{rawNetworkConfig.ipv6Gateway || m.common_na()}
+								{rawNetworkConfig.ipv6Gateway || '—'}
 							</KeyValueCard>
 						{/if}
 

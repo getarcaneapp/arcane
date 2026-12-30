@@ -39,6 +39,7 @@ import (
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
@@ -364,7 +365,13 @@ func applicationOptions(
 					},
 				})
 			},
-			func(lc fx.Lifecycle, notificationService *notificationInternal.NotificationService, dockerService *dockerInternal.DockerClientService, projectService *projectInternal.ProjectService) {
+			func(
+				lc fx.Lifecycle,
+				notificationService *notificationInternal.NotificationService,
+				dockerService *dockerInternal.DockerClientService,
+				podmanService *podmanInternal.Service,
+				projectService *projectInternal.ProjectService,
+			) {
 				projectService.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) {
 					go notificationService.SendDeploymentNotification(appCtx, report)
 				})
@@ -376,7 +383,7 @@ func applicationOptions(
 					OnStart: func(context.Context) error {
 						stop = concurrency.Supervise(appCtx, concurrency.SuperviseConfig{
 							Run: func(ctx context.Context) error {
-								return notificationService.WatchContainerEvents(ctx, dockerService.EventBus())
+								return notificationService.WatchContainerEvents(ctx, dockerService.EventBus(), podmanService)
 							},
 							Name: "container event notifier",
 						}).Stop

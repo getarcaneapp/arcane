@@ -4172,6 +4172,7 @@ export type ProjectJob = {
 	manualAllowed: boolean;
 	name: string;
 	profiles?: string[];
+	pullPolicy?: string;
 	schedules: ProjectJobSchedule[];
 };
 export type ProjectJobSchedule = {
@@ -4736,6 +4737,7 @@ export type RiskFinding = {
 	runningImagesAffected: number;
 	severity: 'UNKNOWN' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 	title?: string;
+	usedBy?: string[];
 	vulnerabilityId: string;
 };
 export type RiskImage = {
@@ -4753,6 +4755,7 @@ export type RiskImage = {
 	riskScore: number;
 	runningContainers: number;
 	scoreStatus: 'complete' | 'unavailable';
+	usedBy?: string[];
 };
 export type RiskOverview = {
 	computedAt: string;
@@ -4786,6 +4789,7 @@ export type RiskScoreDriver = {
 	knownExploited: boolean;
 	pkgName: string;
 	risk: number;
+	usedBy?: string[];
 	vulnerabilityId: string;
 };
 export type RiskTrendPoint = {
@@ -5829,6 +5833,7 @@ export type SwarmStackSummary = {
 	name: string;
 	namespace: string;
 	services: number;
+	updateInfo?: ProjectUpdateInfo;
 	updatedAt: string;
 };
 export type SwarmSyncFile = {
@@ -6475,6 +6480,7 @@ export type UserBody = {
 export type UserGroupSummary = {
 	id: string;
 	name: string;
+	roleAssignments: RoleAssignmentSummary[];
 	source: 'manual' | 'oidc' | 'ldap' | 'scim';
 };
 export type UserPreferences = {

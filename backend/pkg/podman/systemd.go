@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-systemd/v22/dbus"
 	godbus "github.com/godbus/dbus/v5"
@@ -29,6 +30,7 @@ type (
 		Reload(ctx context.Context) error
 		UnitStatus(ctx context.Context, unit string) (types.PodmanUnitStatus, error)
 		UnitByPID(ctx context.Context, pid uint32) (string, error)
+		StopRequested(ctx context.Context, unit string, diedAt time.Time) (bool, error)
 		QuadletInvocation(ctx context.Context, entry types.Quadlet) (string, error)
 	}
 
@@ -199,6 +201,31 @@ func (s *dbusSystemd) UnitByPID(ctx context.Context, pid uint32) (string, error)
 		return "", fmt.Errorf("find systemd unit for process %d: %w", pid, err)
 	}
 	return unit, nil
+}
+
+// StopRequested reports whether a unit was already stopping when its container died at the given time.
+// After a crash, systemd records the exit of the main process before the unit stops being active.
+func (s *dbusSystemd) StopRequested(ctx context.Context, unit string, diedAt time.Time) (bool, error) {
+	conn, err := s.connect(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+
+	props, err := conn.GetAllPropertiesContext(ctx, unit)
+	if err != nil {
+		return false, fmt.Errorf("read systemd unit %s: %w", unit, err)
+	}
+	usec := func(property string) uint64 {
+		value, _ := props[property].(uint64)
+		return value
+	}
+	stopping, exited := usec("ActiveExitTimestamp"), usec("ExecMainExitTimestamp")
+	if stopping <= usec("ActiveEnterTimestamp") || stopping >= uint64(diedAt.UnixMicro()) {
+		return false, nil
+	}
+	// Podman can report the death before systemd has seen the main process exit.
+	return stopping < exited || (exited == 0 && props["ActiveState"] == "deactivating"), nil
 }
 
 func (s *dbusSystemd) connect(ctx context.Context) (*dbus.Conn, error) {

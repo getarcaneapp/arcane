@@ -80,7 +80,11 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={createdEnvironment ? m.environments_created_title() : m.environments_create_new_agent()}
+	title={
+		createdEnvironment
+			? m.environments_created_title()
+			: m.common_add_button({ resource: m.resource_environment_cap() })
+	}
 	description={
 		createdEnvironment ? m.environments_created_description() : m.environments_create_new_agent_description()
 	}
@@ -163,7 +167,7 @@
 					class="w-full"
 					disabled={isSubmittingNewAgent}
 					loading={isSubmittingNewAgent}
-					customLabel={m.environments_generate_config()}
+					customLabel={m.common_add()}
 				/>
 			</form>
 		{/if}

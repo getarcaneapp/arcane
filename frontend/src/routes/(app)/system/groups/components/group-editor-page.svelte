@@ -355,7 +355,7 @@
 				<ArcaneButton
 					action={group ? 'save' : 'create'}
 					type="submit"
-					customLabel={group ? m.roles_save_changes() : undefined}
+					customLabel={group ? m.common_save_changes() : undefined}
 					loading={isLoading}
 					disabled={isLoading || !validation.success}
 				/>

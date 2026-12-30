@@ -3,10 +3,12 @@
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
+	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
 	import { confirmProjectRedeploy } from '#lib/components/deploy-split-button/confirm-redeploy.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { projectDetailQuery } from '#lib/query/projects.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
@@ -25,8 +27,10 @@
 		onRefresh: () => Promise<void>;
 	} = $props();
 
+	const queryClient = useQueryClient();
 	let open = $state(false);
 	let checking = $state(false);
+	let loadingProject = $state(false);
 	let drift = $derived(sync.drift);
 	const status = $derived(drift?.status ?? 'unknown');
 	const labels = $derived({
@@ -57,11 +61,18 @@
 		});
 	}
 
-	function redeploy() {
+	async function redeploy() {
 		const { projectId, environmentId } = sync;
 		if (!projectId) return;
+		const name = sync.projectName || sync.name;
+		loadingProject = true;
+		const project = await tryCatch(
+			queryClient.fetchQuery({ ...projectDetailQuery(environmentId, projectId), staleTime: 0, retry: false })
+		);
+		loadingProject = false;
+		if (!open) return;
 		open = false;
-		confirmProjectRedeploy(async (pullPolicy) => {
+		confirmProjectRedeploy(name, project.data ?? undefined, async (pullPolicy) => {
 			const options = { ...deployOptionsStore.takeRequestOptions(), pullPolicy };
 			await handleApiResultWithCallbacks({
 				result: await tryCatch(projectService.deployProject(projectId, 'redeploy', options, environmentId)),
@@ -127,6 +138,7 @@
 					tone="outline-primary"
 					customLabel={m.common_redeploy()}
 					disabled={checking}
+					loading={loadingProject}
 					onclick={redeploy}
 				/>
 			{/if}

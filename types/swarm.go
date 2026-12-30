@@ -340,8 +340,9 @@ type (
 	}
 
 	SwarmStackSummary struct {
-		CreatedAt time.Time `json:"createdAt"`
-		UpdatedAt time.Time `json:"updatedAt"`
+		CreatedAt  time.Time          `json:"createdAt"`
+		UpdatedAt  time.Time          `json:"updatedAt"`
+		UpdateInfo *ProjectUpdateInfo `json:"updateInfo,omitempty" readOnly:"true" doc:"Image update status of the stack's services, from this environment's stored update checks"`
 
 		EnvironmentTag
 		ID        string `json:"id"`
@@ -352,8 +353,6 @@ type (
 		Services  int    `json:"services"`
 
 		HasSource bool `json:"hasSource" doc:"Whether this environment stores the stack's saved source files"`
-
-		UpdateInfo *ProjectUpdateInfo `json:"updateInfo,omitempty" readOnly:"true" doc:"Image update status of the stack's services, from this environment's stored update checks"`
 	}
 
 	SwarmStackInspect struct {

@@ -13,6 +13,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
+	import { throwIfAllFailed } from '#lib/utils/environments.js';
 
 	import { getContainerDisplayName } from '../../../containers/container-table.helpers';
 	import { RESOURCE_KINDS } from './resource-kinds';
@@ -55,9 +56,11 @@
 		const request = { search: term || undefined, pagination: { page: 1, limit: PICKER_LIMIT } };
 		if (resourceKind === 'projects') {
 			const page = await queryClient.fetchQuery(projectListQuery(target.id, [target], request));
+			throwIfAllFailed(page.failedEnvironments ?? [], 1);
 			return page.data.map((project) => ({ value: project.id, label: project.name }));
 		}
 		const page = await queryClient.fetchQuery(containerListQuery(target.id, [target], request));
+		throwIfAllFailed(page.failedEnvironments ?? [], 1);
 		return page.data.map((container) => ({ value: container.id, label: getContainerDisplayName(container) }));
 	}
 
