@@ -12,6 +12,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/streams/bus"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -137,22 +138,26 @@ func (f *containerEventFilter) prune(now time.Time) {
 }
 
 // stoppedOnPurpose tells a requested stop from a crash on Podman, which sends no kill event before the die.
-func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEvents.Message, stoppedByUser func(context.Context, string) (bool, error)) bool {
+func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEvents.Message, stoppedByUser func(context.Context, string, time.Time) (bool, error)) bool {
 	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
 	defer cancel()
-	stopped, err := stoppedByUser(ctx, msg.Actor.ID)
-	if err == nil && !stopped {
-		return false
+	stopped, err := stoppedByUser(ctx, msg.Actor.ID, time.Unix(0, msg.TimeNano))
+	if err == nil {
+		return stopped
 	}
-	// Podman also reports reload signals as a stop, and a recreated container is often gone before it can be inspected.
-	// So the exit code or an Arcane operation has to confirm it. 137 on a removed container may be an OOM kill.
-	exitCode := msg.Actor.Attributes["exitCode"]
-	return exitCode == "143" || (exitCode == "137" && err == nil) ||
-		s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, msg.Actor.Attributes["name"], msg.Actor.Attributes["com.docker.compose.project"])
+	attributes := msg.Actor.Attributes
+	project := attributes["com.docker.compose.project"]
+	// Compose services are never removed automatically, so one that is already gone was removed on request.
+	if errors.Is(err, common.ErrNotFound) && project != "" && attributes["com.docker.compose.oneoff"] != "True" {
+		return true
+	}
+	// Podman cannot tell, so only a SIGTERM exit or an Arcane operation counts. 137 may be an OOM kill.
+	return attributes["exitCode"] == "143" ||
+		s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, attributes["name"], project)
 }
 
 // WatchContainerEvents sends notifications for container OOM kills, crashes and failing health checks.
-func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus *bus.DockerEventBus, stoppedByUser func(context.Context, string) (bool, error)) error {
+func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus *bus.DockerEventBus, stoppedByUser func(context.Context, string, time.Time) (bool, error)) error {
 	messages, unsubscribe := eventBus.Subscribe(mobyEvents.ContainerEventType, bus.SubscribeOptions{Buffer: new(containerEventBufferSize)})
 	defer unsubscribe()
 	filter := newContainerEventFilter()

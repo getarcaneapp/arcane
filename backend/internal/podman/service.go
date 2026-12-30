@@ -168,9 +168,9 @@ func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.C
 	return rt.Client.ContainerTop(ctx, containerID)
 }
 
-// ContainerStoppedByUser reports whether Podman stopped or signalled a container on request since it last started.
-// It is always false on Docker, which sends a kill event instead.
-func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string) (bool, error) {
+// ContainerStoppedByUser reports whether a container that died at the given time was stopped on request, or an error
+// when Podman cannot tell. It is always false on Docker, which sends a kill event instead.
+func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string, diedAt time.Time) (bool, error) {
 	rt, err := s.detect(ctx)
 	if errors.Is(err, common.ErrPodmanNotDetected) {
 		return false, nil
@@ -182,7 +182,22 @@ func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string
 	if err != nil {
 		return false, err
 	}
-	return container.State.StoppedByUser && !container.State.OOMKilled, nil
+	if container.State.StartedAt.After(diedAt) {
+		return false, fmt.Errorf("container %s was started again after it died", containerID)
+	}
+	if !container.State.StoppedByUser || container.State.OOMKilled {
+		return false, nil
+	}
+	// Podman sets StoppedByUser for any signal, even a reload. Only an event log that still reaches back to the start
+	// and holds no signal proves a stop.
+	actions, err := rt.Client.ContainerActions(ctx, containerID, container.State.StartedAt, "start", "kill")
+	if err != nil {
+		return false, err
+	}
+	if !slices.Contains(actions, "start") || slices.Contains(actions, "kill") {
+		return false, fmt.Errorf("podman cannot tell a stop of container %s from an earlier signal", containerID)
+	}
+	return true, nil
 }
 
 func (s *Service) PodCount(ctx context.Context) kit.Option[int] {

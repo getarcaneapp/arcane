@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/moby/moby/api/types/build"
 
@@ -50,9 +51,10 @@ type (
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
 		State struct {
-			ConmonPid     uint32 `json:"ConmonPid"`
-			OOMKilled     bool   `json:"OOMKilled"`
-			StoppedByUser bool   `json:"StoppedByUser"`
+			StartedAt     time.Time `json:"StartedAt"`
+			ConmonPid     uint32    `json:"ConmonPid"`
+			OOMKilled     bool      `json:"OOMKilled"`
+			StoppedByUser bool      `json:"StoppedByUser"`
 		} `json:"State"`
 	}
 
@@ -194,6 +196,40 @@ func (c *Client) ContainerInspect(ctx context.Context, nameOrID string) (Contain
 	return c.doJSON[ContainerInspectResponse](ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(nameOrID) + "/json"})
 }
 
+// ContainerActions lists which of the given actions Podman's event log still holds for a container since a point in time.
+func (c *Client) ContainerActions(ctx context.Context, containerID string, since time.Time, actions ...string) ([]string, error) {
+	query, err := filtersQuery(url.Values{
+		"stream": {"false"},
+		"since":  {fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond())},
+	}, map[string][]string{
+		"container": {containerID},
+		"event":     actions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.do(ctx, request{method: http.MethodGet, path: "/events", query: query})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }()
+
+	var found []string
+	for decoder := jsontext.NewDecoder(body); ; {
+		var event struct {
+			Action string `json:"Action"`
+		}
+		decodeErr := json.UnmarshalDecode(decoder, &event)
+		if errors.Is(decodeErr, io.EOF) {
+			return found, nil
+		}
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode podman events: %w", decodeErr)
+		}
+		found = append(found, event.Action)
+	}
+}
+
 func (c *Client) ContainerStop(ctx context.Context, nameOrID string, timeout *int) error {
 	query := url.Values{}
 	if timeout != nil {
@@ -304,6 +340,10 @@ func (c *Client) do(ctx context.Context, req request) (io.ReadCloser, error) {
 		message = cmp.Or(apiErr.Message, apiErr.Cause, message)
 	}
 	err = fmt.Errorf("podman %s %s: %s", req.method, req.path, cmp.Or(message, resp.Status))
+	// Podman answers 500 instead of 404 while it is removing the container.
+	if apiErr.Cause == "no such container" {
+		return nil, common.Classify(common.ErrNotFound, err)
+	}
 
 	switch resp.StatusCode {
 	case http.StatusBadRequest:

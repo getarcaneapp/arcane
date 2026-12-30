@@ -10,6 +10,7 @@ import (
 
 	mobyEvents "github.com/moby/moby/api/types/events"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 )
@@ -140,24 +141,30 @@ func TestContainerEventFilterClassify(t *testing.T) {
 }
 
 func TestStoppedOnPurpose(t *testing.T) {
-	errRemoved := errors.New("no such container")
+	errUnknown := errors.New("podman cannot tell")
+	errGone := common.Classify(common.ErrNotFound, errors.New("no such container"))
+	compose := map[string]string{"com.docker.compose.project": "web", "com.docker.compose.oneoff": "False"}
+	oneOff := map[string]string{"com.docker.compose.project": "web", "com.docker.compose.oneoff": "True"}
 	tests := []struct {
 		err      error
+		labels   map[string]string
 		name     string
 		exitCode string
 		stopped  bool
 		updating bool
 		want     bool
 	}{
-		{name: "stop", exitCode: "143", stopped: true, want: true},
-		{name: "stop that needed a kill", exitCode: "137", stopped: true, want: true},
-		{name: "stop by arcane with a custom exit code", exitCode: "1", stopped: true, updating: true, want: true},
-		{name: "crash", exitCode: "1"},
-		{name: "crash during an arcane operation", exitCode: "1", updating: true},
-		{name: "crash after a reload signal", exitCode: "1", stopped: true},
-		{name: "removed after a stop", exitCode: "143", err: errRemoved, want: true},
-		{name: "removed by arcane", exitCode: "137", err: errRemoved, updating: true, want: true},
-		{name: "removed after a possible oom kill", exitCode: "137", err: errRemoved},
+		{name: "stop with any exit code", exitCode: "1", stopped: true, want: true},
+		{name: "crash", exitCode: "1", labels: compose},
+		{name: "crash during an arcane operation", exitCode: "1", labels: compose, updating: true},
+		{name: "crash after a reload signal", exitCode: "1", labels: compose, err: errUnknown},
+		{name: "sigkill after a reload signal", exitCode: "137", labels: compose, err: errUnknown},
+		{name: "sigterm after a reload signal", exitCode: "143", labels: compose, err: errUnknown, want: true},
+		{name: "arcane stop after a reload signal", exitCode: "1", labels: compose, err: errUnknown, updating: true, want: true},
+		{name: "removed compose service", exitCode: "137", labels: compose, err: errGone, want: true},
+		{name: "removed compose one-off", exitCode: "1", labels: oneOff, err: errGone},
+		{name: "removed container", exitCode: "137", err: errGone},
+		{name: "removed container after sigterm", exitCode: "143", err: errGone, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,8 +172,9 @@ func TestStoppedOnPurpose(t *testing.T) {
 			if tt.updating {
 				defer svc.eventSvc.BeginComposeSuppressionWindow("web")()
 			}
-			msg := containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": tt.exitCode, "com.docker.compose.project": "web"})
-			require.Equal(t, tt.want, svc.stoppedOnPurpose(t.Context(), msg, func(context.Context, string) (bool, error) {
+			msg := containerEventMessage("a", mobyEvents.ActionDie, tt.labels)
+			msg.Actor.Attributes["exitCode"] = tt.exitCode
+			require.Equal(t, tt.want, svc.stoppedOnPurpose(t.Context(), msg, func(context.Context, string, time.Time) (bool, error) {
 				return tt.stopped, tt.err
 			}))
 		})
