@@ -19,7 +19,8 @@
 
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
 	import MFAChallenge from '#lib/components/auth/mfa-challenge.svelte';
-	import { AlertIcon, ApiKeyIcon, LockIcon, UserIcon, GithubIcon, OpenIdIcon } from '#lib/icons/index.js';
+	import OidcProviderIcon from '#lib/components/auth/oidc-provider-icon.svelte';
+	import { AlertIcon, ApiKeyIcon, LockIcon, UserIcon, GithubIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { authService, MFARequiredError } from '#lib/services/auth-service.js';
@@ -350,11 +351,7 @@
 											icon={null}
 											customLabel=""
 										>
-											{#if oidcProviderLogoUrl}
-												<img src={oidcProviderLogoUrl} alt="" class="size-4 object-contain" />
-											{:else}
-												<OpenIdIcon class="size-4" />
-											{/if}
+											<OidcProviderIcon logoUrl={oidcProviderLogoUrl} />
 											<span class="truncate">{oidcButtonLabel}</span>
 										</ArcaneButton>
 									{/if}
