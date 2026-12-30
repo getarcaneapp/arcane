@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -39,8 +40,14 @@ func (s *PasskeyService) BeginTOTPEnrollment(ctx context.Context, userID, sessio
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.authorizeEnrollment(ctx, userID, sessionID, stepUpToken); err != nil {
+	user, err := s.loadUserModel(ctx, userID)
+	if err != nil {
 		return nil, err
+	}
+	// Enrolling turns MFA on, so an account with a password must confirm it even for its first factor.
+	authorize := kit.Ternary(strings.TrimSpace(user.PasswordHash) != "", s.VerifyStepUpToken, s.authorizeEnrollment)
+	if authorizeErr := authorize(ctx, userID, sessionID, stepUpToken); authorizeErr != nil {
+		return nil, authorizeErr
 	}
 	enrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), userID)
 	if err != nil {
@@ -48,10 +55,6 @@ func (s *PasskeyService) BeginTOTPEnrollment(ctx context.Context, userID, sessio
 	}
 	if enrolled {
 		return nil, ErrTOTPAlreadyEnrolled
-	}
-	user, err := s.loadUserModel(ctx, userID)
-	if err != nil {
-		return nil, err
 	}
 
 	key, err := totp.Generate(totp.GenerateOpts{Issuer: "Arcane", AccountName: user.Username})

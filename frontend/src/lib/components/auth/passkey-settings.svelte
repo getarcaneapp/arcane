@@ -114,7 +114,7 @@
 		return result.data ?? null;
 	}
 
-	async function runWithStepUp(action: (token: string) => Promise<void>) {
+	async function runWithStepUp(action: (token: string) => Promise<void>, confirmPassword = false) {
 		const currentCapabilities = capabilities ?? (await refreshCapabilities());
 		if (!currentCapabilities) {
 			if (passkeys.length === 0 && !mfaStatus?.enabled) {
@@ -126,7 +126,7 @@
 			return;
 		}
 
-		if (!currentCapabilities.requiresStepUp) {
+		if (!currentCapabilities.requiresStepUp && !(confirmPassword && currentCapabilities.hasLocalPassword)) {
 			await action('');
 			return;
 		}
@@ -339,7 +339,7 @@
 			}
 			totpEnrollment = begun.data;
 			totpSetupOpen = true;
-		});
+		}, true);
 	}
 
 	function handleTotpEnrolled(codes: string[]) {
