@@ -93,6 +93,7 @@ type (
 
 const (
 	projectVolumeCopyMountPath    = "/volume"
+	copyTreeScript                = `set -o pipefail; tar -C "$1" -cf - . | tar -C "$2" -xf -`
 	projectVolumeRenameOwnerLabel = "com.getarcaneapp.arcane.rename-owner"
 )
 
@@ -428,7 +429,7 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client,
 		if _, err = dockerClient.ContainerStart(ctx, holderID, mobyClient.ContainerStartOptions{}); err != nil {
 			return fmt.Errorf("start volume copy holder: %w", err)
 		}
-		if err = execProjectVolumeHolder(ctx, dockerClient, holderID, io.Discard, "sh", "-c", "set -o pipefail; tar -C /source -cf - . | tar -C "+projectVolumeCopyMountPath+" -xf -"); err != nil {
+		if err = execProjectVolumeHolder(ctx, dockerClient, holderID, io.Discard, "sh", "-c", copyTreeScript, "sh", "/source", projectVolumeCopyMountPath); err != nil {
 			return classify(err)
 		}
 		return nil

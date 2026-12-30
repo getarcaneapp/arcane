@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -666,6 +667,9 @@ func VolumeOwnerFromTags(tags []string) (VolumeOwner, bool) {
 }
 
 func (o VolumeOwner) Apply(ctx context.Context, exec HelperExec, containerID string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	if _, _, err := exec(ctx, containerID, "", []string{
 		"sh",
 		"-c",
@@ -1740,7 +1744,7 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
 	inspect, err := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.InspectCurrentArcaneContainer)
 	if err == nil {
-		if mirrored := docker.MountForDestination(inspect.Mounts, volumes.ContainerPath("/backups"), "/backups"); mirrored != nil {
+		if mirrored := docker.MountForDestination(volumes.LinuxMounts(inspect.Mounts), "/backups", "/backups"); mirrored != nil {
 			if mirrored.Type != mobyMount.TypeVolume {
 				return ""
 			}
@@ -1751,7 +1755,7 @@ func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
 }
 
 func storageMountFromMounts(ctx context.Context, mounts []mobyContainer.MountPoint, target string, readOnly bool) *mobyMount.Mount {
-	mirroredMount := docker.MountForDestination(mounts, volumes.ContainerPath("/backups"), target)
+	mirroredMount := docker.MountForDestination(volumes.LinuxMounts(mounts), "/backups", target)
 	if mirroredMount == nil {
 		return nil
 	}
@@ -1776,12 +1780,12 @@ func (r *VolumeRepository) Local(ctx context.Context, dockerClient *mobyClient.C
 
 func (r *VolumeRepository) LocalInitialized(ctx context.Context, dockerClient *mobyClient.Client) bool {
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
-	if err != nil || docker.MountForDestination(inspect.Mounts, volumes.ContainerPath("/backups"), "/backups") == nil {
+	if err != nil || docker.MountForDestination(volumes.LinuxMounts(inspect.Mounts), "/backups", "/backups") == nil {
 		return true
 	}
 	_, err = acfs.Host{}.Stat(
 		ctx,
-		path.Join("/backups", path.Base(volumeRepositoryPath), "config"),
+		volumes.ContainerPath(path.Join("/backups", path.Base(volumeRepositoryPath), "config")),
 		acfs.StatOptions{
 			FollowFinal: true,
 		},
@@ -2243,18 +2247,18 @@ func CurrentMounts(ctx context.Context, dockerClient *mobyClient.Client) (mounts
 	if err != nil {
 		return nil, true, fmt.Errorf("failed to inspect Arcane container mounts: %w", err)
 	}
-	return inspect.Mounts, true, nil
+	return volumes.LinuxMounts(inspect.Mounts), true, nil
 }
 
 func SourceMounts(opts SourceMountOptions) ([]mobyMount.Mount, error) {
 	if !opts.InContainer {
 		return []mobyMount.Mount{{Type: mobyMount.TypeBind, Source: opts.ContainerPath, Target: opts.Target, ReadOnly: !opts.Writable}}, nil
 	}
-	primary := docker.MountForSubpath(opts.Mounts, opts.ContainerPath, opts.Target)
+	primary := docker.MountForSubpath(opts.Mounts, volumes.LinuxPath(opts.ContainerPath), opts.Target)
 	if primary == nil {
 		return nil, fmt.Errorf("%s must be mounted into the Arcane container from a bind or named volume for backups", opts.ContainerPath)
 	}
-	nested := docker.NestedMounts(opts.Mounts, opts.ContainerPath, opts.Target)
+	nested := docker.NestedMounts(opts.Mounts, volumes.LinuxPath(opts.ContainerPath), opts.Target)
 	result := make([]mobyMount.Mount, 0, 1+len(nested))
 	for _, resolved := range append([]mobyMount.Mount{*primary}, nested...) {
 		if opts.Writable && resolved.ReadOnly {

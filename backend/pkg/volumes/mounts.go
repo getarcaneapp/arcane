@@ -34,6 +34,39 @@ func ContainerPath(linuxPath string) string {
 	return "C:" + filepath.FromSlash(linuxPath)
 }
 
+func LinuxPath(containerPath string) string {
+	return strings.TrimPrefix(pathKey(containerPath), kit.Ternary(runtime.GOOS == "windows", "c:", ""))
+}
+
+func LinuxMounts(mounts []mobyContainer.MountPoint) []mobyContainer.MountPoint {
+	var result []mobyContainer.MountPoint
+	for _, m := range mounts {
+		result = append(result, mobyContainer.MountPoint{ //exhaustruct:enforce
+			Type:        m.Type,
+			Name:        m.Name,
+			Source:      m.Source,
+			Destination: LinuxPath(m.Destination),
+			Driver:      m.Driver,
+			Mode:        m.Mode,
+			RW:          m.RW,
+			Propagation: m.Propagation,
+		})
+	}
+	return result
+}
+
+func PathsOverlap(a, b string) bool {
+	a, b = pathKey(a), pathKey(b)
+	return kit.FilePathMatches(a, b) || kit.FilePathMatches(b, a)
+}
+
+func pathKey(p string) string {
+	if runtime.GOOS != "windows" {
+		return p
+	}
+	return strings.ToLower(filepath.ToSlash(filepath.Clean(p)))
+}
+
 func ContainerMounts(mounts []mobyMount.Mount) []mobyMount.Mount {
 	var result []mobyMount.Mount
 	for _, m := range mounts {

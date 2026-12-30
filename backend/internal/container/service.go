@@ -1256,8 +1256,17 @@ func retainedVolumeMountPoints(platform string, original, updated mobyContainer.
 			return true, hc.Mounts[i].Type == mobyMount.TypeVolume && hc.Mounts[i].Source == ""
 		}
 		for _, bind := range hc.Binds {
-			if spec, err := format.ParseVolume(bind); err == nil && volumes.SamePath(platform, spec.Target, destination) {
-				return true, spec.Source == ""
+			parts := strings.SplitN(bind, ":", 3)
+			target, anonymous := parts[min(1, len(parts)-1)], len(parts) == 1
+			if strings.EqualFold(platform, "windows") {
+				spec, err := format.ParseVolume(bind)
+				if err != nil {
+					continue
+				}
+				target, anonymous = spec.Target, spec.Source == ""
+			}
+			if volumes.SamePath(platform, target, destination) {
+				return true, anonymous
 			}
 		}
 		return false, false

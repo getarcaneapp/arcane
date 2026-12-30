@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 
@@ -64,7 +65,7 @@ const (
 var errVolumeReplaced = common.Classify(common.ErrConflict, errors.New("a volume was removed or replaced while it was copied, so the backup failed; start it again"))
 
 func SnapshotDirectory(name string) string {
-	if path.IsAbs(name) {
+	if filepath.IsAbs(name) {
 		// Host paths must never become snapshot paths or restore globs.
 		return fmt.Sprintf("_bind_%x", sha256.Sum256([]byte(name)))
 	}

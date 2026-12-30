@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -700,6 +701,9 @@ func volumeWorkspaceWriteIdentityFromConfigUser(configUser string) volumeWorkspa
 }
 
 func (s *Service) resolveVolumeWorkspaceWriteIdentity(ctx context.Context, containerID, volumeName string) volumeWorkspaceWriteIdentity {
+	if runtime.GOOS == "windows" {
+		return volumeWorkspaceWriteIdentity{}
+	}
 	consumerIDs, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
 		return docker.GetContainersUsingVolume(ctx, dockerClient, volumeName)
 	})
