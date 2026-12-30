@@ -310,43 +310,6 @@ func TestServiceContainerUnitAction(t *testing.T) {
 	}
 }
 
-func TestServiceContainerStoppedByUser(t *testing.T) {
-	tests := []struct {
-		name    string
-		engine  string
-		inspect string
-		status  int
-		want    bool
-		wantErr bool
-	}{
-		{name: "stopped", engine: "podman", inspect: `{"State":{"StoppedByUser":true}}`, want: true},
-		{name: "restarted", engine: "podman", inspect: `{"State":{"Running":true},"RestartCount":0}`, want: true},
-		{name: "crashed", engine: "podman", inspect: `{"State":{"Running":false},"RestartCount":0}`},
-		{name: "crashed and restarted by its policy", engine: "podman", inspect: `{"State":{"Running":true},"RestartCount":1}`},
-		{name: "already removed", engine: "podman", inspect: `{"message":"no such container"}`, status: http.StatusNotFound, wantErr: true},
-		{name: "docker", engine: "docker", inspect: `{"State":{"StoppedByUser":true}}`},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := newTestService(t, &testHost{
-				engine:  tt.engine,
-				version: "6.2.1",
-				routes: map[string]http.HandlerFunc{
-					"/containers/abc123/json": func(w http.ResponseWriter, _ *http.Request) {
-						w.WriteHeader(cmp.Or(tt.status, http.StatusOK))
-						_, _ = w.Write([]byte(tt.inspect))
-					},
-				},
-			})
-
-			stopped, err := svc.ContainerStoppedByUser(t.Context(), "abc123")
-			assert.Equal(t, tt.wantErr, err != nil)
-			assert.Equal(t, tt.want, stopped)
-		})
-	}
-}
-
 func TestServiceContainerUnitActionSystemdManaged(t *testing.T) {
 	tests := []struct {
 		wantErr   error

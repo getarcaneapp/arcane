@@ -51,10 +51,9 @@ type (
 		} `json:"Config"`
 		State struct {
 			ConmonPid     uint32 `json:"ConmonPid"`
-			Running       bool   `json:"Running"`
+			OOMKilled     bool   `json:"OOMKilled"`
 			StoppedByUser bool   `json:"StoppedByUser"`
 		} `json:"State"`
-		RestartCount int `json:"RestartCount"`
 	}
 
 	request struct {

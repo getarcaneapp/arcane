@@ -37,7 +37,7 @@ func newContainerEventFilter() *containerEventFilter {
 	return &containerEventFilter{expectedDie: map[string]time.Time{}, notified: map[string]time.Time{}}
 }
 
-// classify returns the notification a container event emitted at the given time should send, if any.
+// classify returns the notification a container event emitted at the given time calls for, if any.
 func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (types.NotificationDispatchContainerEvent, bool) {
 	// Arcane's own helper containers (such as secret provider runs) exit on their own and are not user crashes.
 	if internal, _ := kit.ParseBool(msg.Actor.Attributes[selfcontainer.InternalResourceLabel]); internal {
@@ -54,6 +54,12 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 		switch msg.Actor.Attributes["signal"] {
 		case "1", "10", "12":
 		default:
+			f.expectedDie[id] = at
+		}
+		return types.NotificationDispatchContainerEvent{}, false
+	case mobyEvents.ActionRestart:
+		// Podman sends restart before the die it causes. Docker sends it after the new start, when no die is due.
+		if _, podman := msg.Actor.Attributes["podId"]; podman {
 			f.expectedDie[id] = at
 		}
 		return types.NotificationDispatchContainerEvent{}, false
@@ -86,12 +92,6 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 	default:
 		return types.NotificationDispatchContainerEvent{}, false
 	}
-	key := id + string(eventType)
-	if last, ok := f.notified[key]; ok && at.Sub(last) < containerEventCooldown {
-		return types.NotificationDispatchContainerEvent{}, false
-	}
-	f.prune(at)
-	f.notified[key] = at
 	return types.NotificationDispatchContainerEvent{
 		EventType:     string(eventType),
 		ContainerName: msg.Actor.Attributes["name"],
@@ -100,11 +100,17 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 	}, true
 }
 
-// forget drops an event that needed no notification, so its cooldown cannot hide a later crash.
-func (f *containerEventFilter) forget(containerEvent types.NotificationDispatchContainerEvent) {
+// claim starts the cooldown of a notification and reports whether it may be sent.
+func (f *containerEventFilter) claim(containerEvent types.NotificationDispatchContainerEvent, at time.Time) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.notified, containerEvent.ContainerID+containerEvent.EventType)
+	key := containerEvent.ContainerID + containerEvent.EventType
+	if last, ok := f.notified[key]; ok && at.Sub(last) < containerEventCooldown {
+		return false
+	}
+	f.prune(at)
+	f.notified[key] = at
+	return true
 }
 
 // prune drops entries of containers that were stopped or killed without being removed.
@@ -126,11 +132,13 @@ func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEven
 	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
 	defer cancel()
 	stopped, err := stoppedByUser(ctx, msg.Actor.ID)
-	if err == nil {
-		return stopped
+	if err == nil && !stopped {
+		return false
 	}
-	// A recreated container is often removed before it can be inspected. 143 means it exited on SIGTERM.
-	return msg.Actor.Attributes["exitCode"] == "143" ||
+	// Podman also reports reload signals as a stop, and a recreated container is often gone before it can be inspected.
+	// So the exit code or an Arcane operation has to confirm it. 137 on a removed container may be an OOM kill.
+	exitCode := msg.Actor.Attributes["exitCode"]
+	return exitCode == "143" || (exitCode == "137" && err == nil) ||
 		s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, msg.Actor.Attributes["name"], msg.Actor.Attributes["com.docker.compose.project"])
 }
 
@@ -149,14 +157,17 @@ func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus
 				return errors.New("docker container event subscription closed")
 			}
 			// Events missed during a disconnect are replayed later, so arrival time can be far off.
-			containerEvent, notify := filter.classify(msg, time.Unix(0, msg.TimeNano))
+			at := time.Unix(0, msg.TimeNano)
+			containerEvent, notify := filter.classify(msg, at)
 			if !notify {
 				continue
 			}
 			// Working off the event loop keeps a slow engine or provider from making the bus drop events.
 			go func() {
 				if msg.Action == mobyEvents.ActionDie && s.stoppedOnPurpose(ctx, msg, stoppedByUser) {
-					filter.forget(containerEvent)
+					return
+				}
+				if !filter.claim(containerEvent, at) {
 					return
 				}
 				select {
