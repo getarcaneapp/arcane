@@ -204,6 +204,38 @@ services:
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestGitOpsSyncService_SyncProjectDirectory_SetsCreatedProjectDirectoryPermissions(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupSyncTestService(t)
+
+	sync := &projectInternal.GitOpsSync{
+		ID:            "sync-directory-permissions",
+		Name:          "demo-sync",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		ComposePath:   "apps/demo/docker-compose.yaml",
+		ProjectName:   "demo-project",
+		SyncDirectory: true,
+	}
+	require.NoError(t, db.Create(sync).Error)
+
+	syncFiles := []projects.SyncFile{
+		{RelativePath: "docker-compose.yaml", Content: []byte("services:\n  app:\n    image: nginx:alpine\n")},
+	}
+
+	project, _, created, _, err := svc.syncProjectDirectory(ctx, sync, syncFiles, nil, types.Actor{})
+	require.NoError(t, err)
+	require.True(t, created)
+	require.Equal(t, filepath.Join(projectsDir, "demo-project"), project.Path)
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, statErr := os.Stat(project.Path)
+	require.NoError(t, statErr)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+}
+
 func TestGitOpsSyncService_SyncProjectDirectory_RejectsArchivedProject(t *testing.T) {
 	svc, db, projectsDir := setupSyncTestService(t)
 	project := &projectInternal.Project{
