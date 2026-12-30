@@ -58,6 +58,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -1779,22 +1780,20 @@ func (s *Service) PruneUpgradeLogs(ctx context.Context, dataDir string, now time
 
 // Windows needs a -v bind so Docker matches image VOLUME paths case-insensitively.
 func upgradeDataMounts(current mobyContainer.InspectResponse) ([]string, []mobyMount.Mount) {
-	if !strings.EqualFold(current.Platform, "windows") {
-		dataMount := docker.MountForDestination(current.Mounts, selfcontainer.UpgradeLogDirectory, selfcontainer.UpgradeLogDirectory)
-		if dataMount == nil {
-			return nil, nil
-		}
-		return nil, []mobyMount.Mount{*dataMount}
+	windows := strings.EqualFold(current.Platform, "windows")
+	directory := kit.Ternary(windows, windowsAgentDataDir, selfcontainer.UpgradeLogDirectory)
+	i := slices.IndexFunc(current.Mounts, func(m mobyContainer.MountPoint) bool {
+		return volumes.SamePath(current.Platform, m.Destination, directory)
+	})
+	if i < 0 {
+		return nil, nil
 	}
-	for _, m := range current.Mounts {
-		if !strings.EqualFold(strings.TrimRight(strings.ReplaceAll(m.Destination, "/", `\`), `\`), windowsAgentDataDir) {
-			continue
-		}
-		dataMount := docker.MountForDestination([]mobyContainer.MountPoint{m}, m.Destination, windowsAgentDataDir)
-		if dataMount == nil {
-			continue
-		}
+	dataMount := docker.MountForDestination(current.Mounts, current.Mounts[i].Destination, directory)
+	if dataMount == nil {
+		return nil, nil
+	}
+	if windows {
 		return []string{dataMount.Source + ":" + dataMount.Target + kit.Ternary(dataMount.ReadOnly, ":ro", "")}, nil
 	}
-	return nil, nil
+	return nil, []mobyMount.Mount{*dataMount}
 }

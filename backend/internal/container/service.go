@@ -13,7 +13,6 @@ import (
 	"math"
 	"net/netip"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1252,19 +1251,12 @@ func healthConfigFromCreate(hc *types.ContainerHealthcheckCreate) *mobyContainer
 }
 
 func retainedVolumeMountPoints(platform string, original, updated mobyContainer.HostConfig, mountPoints []mobyContainer.MountPoint) []mobyContainer.MountPoint {
-	isWindows := strings.EqualFold(platform, "windows")
-	sameDest := func(a, b string) bool {
-		if isWindows {
-			return strings.EqualFold(strings.TrimRight(strings.ReplaceAll(a, "/", `\`), `\`), strings.TrimRight(strings.ReplaceAll(b, "/", `\`), `\`))
-		}
-		return path.Clean(a) == path.Clean(b)
-	}
 	specAt := func(hc mobyContainer.HostConfig, destination string) (bool, bool) {
-		if i := slices.IndexFunc(hc.Mounts, func(m mobyMount.Mount) bool { return sameDest(m.Target, destination) }); i >= 0 {
+		if i := slices.IndexFunc(hc.Mounts, func(m mobyMount.Mount) bool { return volumes.SamePath(platform, m.Target, destination) }); i >= 0 {
 			return true, hc.Mounts[i].Type == mobyMount.TypeVolume && hc.Mounts[i].Source == ""
 		}
 		for _, bind := range hc.Binds {
-			if spec, err := format.ParseVolume(bind); err == nil && sameDest(spec.Target, destination) {
+			if spec, err := format.ParseVolume(bind); err == nil && volumes.SamePath(platform, spec.Target, destination) {
 				return true, spec.Source == ""
 			}
 		}

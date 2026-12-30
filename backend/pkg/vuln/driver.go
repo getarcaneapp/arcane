@@ -37,7 +37,7 @@ import (
 type (
 	RuntimeOptions struct {
 		NetworkMode  string
-		Isolation    string
+		Isolation    mobyContainer.Isolation
 		ContainerEnv []string
 		Mounts       []mobyMount.Mount
 	}
@@ -58,18 +58,10 @@ type (
 )
 
 const (
-	// CacheMountTarget is where the shared Trivy cache volume is mounted inside
-	// the scan container.
-	CacheMountTarget = "/root/.cache"
-	// RegistryConfigDir is where the generated registry auth config lands inside
-	// the scan container.
-	RegistryConfigDir = "/tmp/arcane-registry-auth"
-
-	// NanoCPUsPerCore and BytesPerMB convert configured limits to Docker units.
-	NanoCPUsPerCore = int64(1_000_000_000)
-	BytesPerMB      = int64(1024 * 1024)
-
-	// ContainerFilesDir is where generated files are copied inside the scan container.
+	CacheMountTarget   = "/root/.cache"
+	RegistryConfigDir  = "/tmp/arcane-registry-auth"
+	NanoCPUsPerCore    = int64(1_000_000_000)
+	BytesPerMB         = int64(1024 * 1024)
 	ContainerFilesDir  = "/tmp"
 	RegistryConfigFile = "arcane-registry-auth/config.json"
 	TrivyConfigFile    = "trivy-config.yaml"
@@ -78,8 +70,6 @@ const (
 	errorExcerptSize   = int64(32 * 1024)
 )
 
-// DefaultNetworkMode is the network the scan container joins when nothing
-// more specific is configured or detected; Windows Docker hosts have no bridge.
 var DefaultNetworkMode = kit.Ternary(runtime.GOOS == "windows", "nat", "bridge")
 
 func ResolveUnixSocketSource(
@@ -110,9 +100,7 @@ func ResolveUnixSocketSource(
 	return socketPath, nil
 }
 
-// NewOutputPath returns where Trivy writes its report inside the scan container.
-// On Windows it is empty: the report goes to stdout, as docker cp cannot be relied
-// on to read files from a running Windows container.
+// NewOutputPath is empty on Windows, where docker cp cannot read from a running container and the report goes to stdout.
 func NewOutputPath() string {
 	if runtime.GOOS == "windows" {
 		return ""
@@ -138,38 +126,32 @@ func BuildHostConfig(opts HostConfigOptions) *mobyContainer.HostConfig {
 
 	return &mobyContainer.HostConfig{
 		NetworkMode: mobyContainer.NetworkMode(cmp.Or(strings.TrimSpace(opts.Runtime.NetworkMode), DefaultNetworkMode)),
-		// Carry the agent's isolation (e.g. process) so a Windows daemon defaulting to
-		// hyperv does not break the named-pipe mount; empty keeps the daemon default.
-		Isolation: mobyContainer.Isolation(strings.TrimSpace(opts.Runtime.Isolation)),
+		Isolation:   opts.Runtime.Isolation,
 		// Kept until explicit cleanup so completion and logs are reliable across Docker variants.
 		AutoRemove:  false,
-		Mounts:      windowsMountTargets(mounts),
+		Mounts:      volumes.ContainerMounts(mounts),
 		SecurityOpt: slices.Clone(opts.SecurityOpts),
 		Privileged:  opts.Privileged,
 		Resources:   kit.Ternary(opts.Limits.Apply, resources, mobyContainer.Resources{}),
 	}
 }
 
-// windowsMountTargets moves the Linux mount targets to the C: drive on Windows.
-func windowsMountTargets(mounts []mobyMount.Mount) []mobyMount.Mount {
-	if runtime.GOOS != "windows" {
-		return mounts
-	}
-	for i := range mounts {
-		mounts[i].Target = volumes.WindowsContainerPath(mounts[i].Target)
-	}
-	return mounts
-}
-
-// NamedPipeMount returns the mount that gives a helper container the Docker engine named
-// pipe of an npipe:// host (Windows), and false for any other host.
-func NamedPipeMount(dockerHost string) (mobyMount.Mount, bool) {
-	pipePath, ok := strings.CutPrefix(strings.TrimSpace(dockerHost), "npipe://")
-	if !ok {
+// NamedPipeMount mounts the engine pipe of an npipe:// host, following the name that container has it mounted under.
+func NamedPipeMount(dockerHost string, container *mobyContainer.InspectResponse) (mobyMount.Mount, bool) {
+	pipe, ok := strings.CutPrefix(strings.TrimSpace(dockerHost), "npipe://")
+	if !ok || pipe == "" {
 		return mobyMount.Mount{}, false
 	}
-	pipePath = strings.ReplaceAll(pipePath, "/", `\`)
-	return mobyMount.Mount{Type: mobyMount.TypeNamedPipe, Source: pipePath, Target: pipePath}, true
+	pipe = strings.ReplaceAll(pipe, "/", `\`)
+	mounts := kit.FromPtr(container).Mounts
+	i := slices.IndexFunc(mounts, func(m mobyContainer.MountPoint) bool {
+		return m.Type == mobyMount.TypeNamedPipe && m.Source != "" && volumes.SamePath("windows", m.Destination, pipe)
+	})
+	source := pipe
+	if i >= 0 {
+		source = mounts[i].Source
+	}
+	return mobyMount.Mount{Type: mobyMount.TypeNamedPipe, Source: source, Target: pipe}, true
 }
 
 func CreateLogTempFile(ctx context.Context, prefix string) (*os.File, error) {

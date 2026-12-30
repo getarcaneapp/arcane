@@ -21,6 +21,7 @@ import (
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -32,9 +33,9 @@ const (
 
 func backupMountWarningFromArcaneMounts(mounts []mobyContainer.MountPoint) string {
 	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool {
-		return m.Destination == backupInternal.StorageDestination("/restores")
+		return m.Destination == volumes.ContainerPath("/restores")
 	})
-	if docker.MountForDestination(mounts, backupInternal.StorageDestination("/backups"), "/backups") != nil || restoresMounted {
+	if docker.MountForDestination(mounts, volumes.ContainerPath("/backups"), "/backups") != nil || restoresMounted {
 		return ""
 	}
 	return backupMountMissingWarning

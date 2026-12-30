@@ -3,7 +3,9 @@ package volumes
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -25,69 +27,76 @@ type PreserveMountsOptions struct {
 	MountPoints []mobyContainer.MountPoint
 }
 
+// ContainerPath is where the engine mounts a helper's Linux path. Windows containers resolve "/volume" to
+// "C:\volume" themselves, so only mount destinations need it.
+func ContainerPath(linuxPath string) string {
+	if runtime.GOOS != "windows" || !strings.HasPrefix(linuxPath, "/") {
+		return linuxPath
+	}
+	return "C:" + filepath.FromSlash(linuxPath)
+}
+
+func ContainerMounts(mounts []mobyMount.Mount) []mobyMount.Mount {
+	var result []mobyMount.Mount
+	for _, m := range mounts {
+		result = append(result, mobyMount.Mount{ //exhaustruct:enforce
+			Type:           m.Type,
+			Source:         m.Source,
+			Target:         ContainerPath(m.Target),
+			ReadOnly:       m.ReadOnly,
+			Consistency:    m.Consistency,
+			BindOptions:    m.BindOptions,
+			VolumeOptions:  m.VolumeOptions,
+			ImageOptions:   m.ImageOptions,
+			TmpfsOptions:   m.TmpfsOptions,
+			ClusterOptions: m.ClusterOptions,
+		})
+	}
+	return result
+}
+
+// SamePath compares container paths. Windows ignores case, slash direction, and trailing slashes.
+func SamePath(platform, a, b string) bool {
+	if !strings.EqualFold(platform, "windows") {
+		return path.Clean(a) == path.Clean(b)
+	}
+	clean := func(p string) string { return strings.TrimRight(strings.ReplaceAll(p, "/", `\`), `\`) }
+	return strings.EqualFold(clean(a), clean(b))
+}
+
 func PreserveMounts(ctx context.Context, opts PreserveMountsOptions) ([]string, []mobyMount.Mount, error) {
 	if !strings.EqualFold(opts.Platform, "windows") {
 		return docker.PreserveVolumeMounts(ctx, opts.Binds, opts.Mounts, opts.MountPoints)
 	}
-	return preserveWindowsVolumeMounts(opts.Binds, opts.Mounts, opts.MountPoints)
-}
-
-func preserveWindowsVolumeMounts(binds []string, mounts []mobyMount.Mount, mountPoints []mobyContainer.MountPoint) ([]string, []mobyMount.Mount, error) {
-	binds = slices.Clone(binds)
-	mounts = slices.Clone(mounts)
-
-	cleanDest := func(p string) string {
-		return strings.TrimRight(strings.ReplaceAll(p, "/", `\`), `\`)
-	}
-
-	for _, mp := range mountPoints {
+	binds, mounts := slices.Clone(opts.Binds), slices.Clone(opts.Mounts)
+	for _, mp := range opts.MountPoints {
 		if mp.Type != mobyMount.TypeVolume {
 			continue
 		}
-		volumeName := strings.TrimSpace(mp.Name)
-		if volumeName == "" {
+		if mp.Name == "" {
 			return nil, nil, fmt.Errorf("volume mounted at %s has no volume name", mp.Destination)
 		}
-		dest := cleanDest(mp.Destination)
-
 		if i := slices.IndexFunc(mounts, func(m mobyMount.Mount) bool {
-			return strings.EqualFold(cleanDest(m.Target), dest)
+			return SamePath(opts.Platform, m.Target, mp.Destination)
 		}); i >= 0 {
 			if mounts[i].Type == mobyMount.TypeVolume {
-				mounts[i] = mobyMount.Mount{ //exhaustruct:enforce
-					Type:           mounts[i].Type,
-					Source:         volumeName,
-					Target:         mounts[i].Target,
-					ReadOnly:       mounts[i].ReadOnly,
-					Consistency:    mounts[i].Consistency,
-					BindOptions:    mounts[i].BindOptions,
-					VolumeOptions:  mounts[i].VolumeOptions,
-					ImageOptions:   mounts[i].ImageOptions,
-					TmpfsOptions:   mounts[i].TmpfsOptions,
-					ClusterOptions: mounts[i].ClusterOptions,
-				}
+				mounts[i].Source = mp.Name
 			}
 			continue
 		}
-
-		matchedBind := false
-		for i, bind := range binds {
+		var anonymous bool
+		if i := slices.IndexFunc(binds, func(bind string) bool {
 			spec, err := format.ParseVolume(bind)
-			if err != nil || !strings.EqualFold(cleanDest(spec.Target), dest) {
-				continue
+			anonymous = spec.Source == ""
+			return err == nil && SamePath(opts.Platform, spec.Target, mp.Destination)
+		}); i >= 0 {
+			if anonymous {
+				binds[i] = mp.Name + ":" + binds[i]
 			}
-			if spec.Source == "" {
-				binds[i] = volumeName + ":" + bind
-			}
-			matchedBind = true
-			break
-		}
-		if matchedBind {
 			continue
 		}
-
 		// Windows matches -v binds, not Mounts targets, against image VOLUME paths case-insensitively.
-		binds = append(binds, volumeName+":"+mp.Destination+kit.Ternary(mp.RW, "", ":ro"))
+		binds = append(binds, mp.Name+":"+mp.Destination+kit.Ternary(mp.RW, "", ":ro"))
 	}
 	return binds, mounts, nil
 }

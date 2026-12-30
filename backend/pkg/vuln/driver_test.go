@@ -86,7 +86,7 @@ func TestDecodeTrivyReportFromFileInternal_SelectsReportFromMultipleJSONObjects(
 
 func TestBuildTrivyHostConfig_CarriesIsolation(t *testing.T) {
 	withIsolation := BuildHostConfig(HostConfigOptions{
-		Runtime: RuntimeOptions{NetworkMode: "nat", Isolation: "process"},
+		Runtime: RuntimeOptions{NetworkMode: "nat", Isolation: mobyContainer.IsolationProcess},
 	})
 	require.Equal(t, mobyContainer.Isolation("process"), withIsolation.Isolation)
 
