@@ -20,7 +20,7 @@ import { jobNameLabel } from '#lib/components/job-card/job-status.js';
 import * as m from '#lib/paraglide/messages.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import type { DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
-import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
+import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import type { EnvironmentRow } from '#lib/utils/environments.js';
 import { bytes, formatDateTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
 
@@ -58,19 +58,6 @@ export function getRoleBadge(environment: Environment): { text: string; variant:
 	return { text: m.agent(), variant: 'gray' };
 }
 
-function getResolvedStatusLabel(environment: Environment): string {
-	switch (resolveEnvironmentStatus(environment)) {
-		case 'online':
-			return m.common_online();
-		case 'pending':
-			return m.common_pending();
-		case 'error':
-			return m.common_error();
-		default:
-			return m.common_offline();
-	}
-}
-
 export function getAgentTransportLabel(environment: Environment): string {
 	const transport = environment.connected ? environment.agentTransport : undefined;
 	switch (transport ?? environment.lastAgentTransport) {
@@ -105,7 +92,7 @@ function getActivityLabelAndValue(environment: Environment): { label: string; ra
 
 export function getActivityMeta(environment: Environment): { label: string; value: string; title: string } {
 	if (!isEnvironmentOnline(environment)) {
-		const statusLabel = getResolvedStatusLabel(environment);
+		const statusLabel = getEnvironmentStatusLabel(resolveEnvironmentStatus(environment));
 		return { label: m.activity(), value: statusLabel, title: statusLabel };
 	}
 
@@ -546,7 +533,7 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 
 	return [
 		...offline.map((environment): AttentionItem => {
-			let detail = getResolvedStatusLabel(environment);
+			let detail = getEnvironmentStatusLabel(resolveEnvironmentStatus(environment));
 			if (environment.lastSeen) {
 				detail = m.last_seen_time({ time: formatRelativeTime(environment.lastSeen, { past: true }) });
 			}

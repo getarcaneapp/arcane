@@ -185,7 +185,6 @@
 	bind:requestOptions
 	bind:mobileFieldVisibility
 	selectionDisabled={true}
-	withoutSearch
 	{onRetry}
 	{columns}
 	{mobileFields}
@@ -239,10 +238,13 @@
 		title={(item: Webhook) => item.name}
 		subtitle={(item: Webhook) => ((mobileFieldVisibility['targetName'] ?? true) ? targetNameLabel(item) : null)}
 		badges={[
-			(item: Webhook) => ({
-				variant: webhookStatusVariant(item),
-				text: webhookStatusLabel(item)
-			})
+			(item: Webhook) =>
+				(mobileFieldVisibility['enabled'] ?? true)
+					? {
+							variant: webhookStatusVariant(item),
+							text: webhookStatusLabel(item)
+						}
+					: null
 		]}
 		fields={[
 			{

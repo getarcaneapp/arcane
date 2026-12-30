@@ -398,3 +398,16 @@ export function getEnvironmentStatusVariant(status: Environment['status']): 'gre
 			return 'red';
 	}
 }
+
+export function getEnvironmentStatusLabel(status: Environment['status']): string {
+	switch (status) {
+		case 'online':
+			return m.common_online();
+		case 'pending':
+			return m.common_pending();
+		case 'error':
+			return m.common_error();
+		default:
+			return m.common_offline();
+	}
+}
