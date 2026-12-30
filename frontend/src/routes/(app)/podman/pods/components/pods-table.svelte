@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { PaginatedPod, Pod, PodmanPodActionAction } from '@getarcaneapp/types';
+	import type { PaginatedPod, Pod } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
@@ -21,7 +22,7 @@
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { podmanStateVariant } from '#lib/utils/podman.js';
 
-	import { confirmRemovePod, podActionLabels, podActionPermissions, runPodAction } from '../pod-actions';
+	import { availablePodActions, confirmRemovePod, podActionIcons, podActionLabels, runPodAction } from '../pod-actions';
 
 	type PodRow = EnvironmentRow<Pod>;
 
@@ -41,8 +42,6 @@
 	async function invalidatePods() {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.podsPrefix(scope) });
 	}
-
-	const lifecycleActions: PodmanPodActionAction[] = ['start', 'stop', 'restart', 'pause', 'unpause', 'kill'];
 
 	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
@@ -142,14 +141,20 @@
 			{m.common_inspect()}
 		</DropdownMenu.Item>
 		{const allowedActions = $derived(
-			lifecycleActions.filter((action) => hasPermission(podActionPermissions[action], item.environmentId))
+			availablePodActions(
+				item.status,
+				(item.containers ?? []).map((container) => container.status),
+				item.environmentId
+			)
 		)}
 		{#if allowedActions.length > 0}
 			<DropdownMenu.Separator />
 			{#each allowedActions as action (action)}
-				<DropdownMenu.Item onclick={() => runPodAction(item, action, invalidatePods)}>
-					{podActionLabels[action]()}
-				</DropdownMenu.Item>
+				<ActionMenuItem
+					icon={podActionIcons[action]}
+					label={podActionLabels[action]()}
+					onclick={() => runPodAction(item, action, invalidatePods)}
+				/>
 			{/each}
 		{/if}
 		{#if hasPermission('podman-pods:delete', item.environmentId)}
