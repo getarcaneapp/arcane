@@ -151,7 +151,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.common_add_button({ resource: isSecretsTab ? m.secret() : m.variable() }),
+				label: isSecretsTab ? m.create_secret() : m.create_variable(),
 				onclick: () => openCreateSheet(isSecretsTab)
 			});
 		}

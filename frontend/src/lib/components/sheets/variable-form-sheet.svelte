@@ -176,20 +176,13 @@
 		}
 		return isSecretForm ? m.create_secret() : m.create_variable();
 	});
-
-	const submitLabel = $derived.by(() => {
-		if (isEditMode) {
-			return m.common_save_changes();
-		}
-		return m.common_add_button({ resource: isSecretForm ? m.secret() : m.variable() });
-	});
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
 	title={dialogTitle}
-	description={isEditMode ? (variableToEdit?.key ?? '') : m.common_add_description()}
+	description={isEditMode ? (variableToEdit?.key ?? '') : m.variable_form_description()}
 	contentClass="sm:max-w-135"
 >
 	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
@@ -333,7 +326,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			{submitLabel}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

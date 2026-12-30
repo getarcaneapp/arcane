@@ -108,7 +108,7 @@
 	const submitLabel = $derived.by(() => {
 		if (!connectionVerified) return m.test_connection();
 		if (destination) return m.common_save_changes();
-		return m.remote_destination_add_title();
+		return m.common_add();
 	});
 
 	let credential = $state<'password' | 'key'>('password');
@@ -326,7 +326,7 @@
 <ResponsiveDialog
 	bind:open
 	variant="sheet"
-	title={destination ? m.remote_destination_edit_title() : m.remote_destination_add_title()}
+	title={destination ? m.remote_destination_edit_title() : m.common_add_button({ resource: m.destination() })}
 	description={m.remote_destination_dialog_description()}
 	contentClass="sm:max-w-160"
 >

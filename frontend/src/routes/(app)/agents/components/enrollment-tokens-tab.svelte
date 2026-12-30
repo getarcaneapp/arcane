@@ -261,7 +261,6 @@
 			submitDisabled={createTokenMutation.isPending}
 			submitLoading={createTokenMutation.isPending}
 			onSubmit={handleCreate}
-			submitLabel={m.common_create()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

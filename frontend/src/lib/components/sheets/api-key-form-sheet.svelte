@@ -190,7 +190,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.create_api_key()}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

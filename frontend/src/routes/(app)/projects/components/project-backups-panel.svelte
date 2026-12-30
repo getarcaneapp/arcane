@@ -557,7 +557,7 @@
 			{#if canBackup}
 				<ArcaneButton
 					action="create"
-					customLabel={m.volume_backup_add_schedule()}
+					customLabel={m.system_backups_add_schedule()}
 					icon={AddIcon}
 					disabled={!policiesLoaded}
 					onclick={() => openSchedule()}
@@ -708,7 +708,6 @@
 			idPrefix="project-backup-policy"
 			{policies}
 			policyId={editingPolicyId}
-			addTitle={m.volume_backup_add_schedule()}
 			description={m.back_up_on_schedule_keep_newest()}
 			enabledDescription={m.back_up_project_on_schedule()}
 			defaultSchedule="0 2 * * *"

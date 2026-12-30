@@ -111,7 +111,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.s3_destination_add(),
+				label: m.common_add_button({ resource: m.destination() }),
 				onclick: openCreate,
 				disabled: isReadOnly
 			}
@@ -124,7 +124,7 @@
 		icon={CloudStorageIcon}
 		title={m.remote_destinations_empty_title()}
 		description={m.remote_destinations_empty_description()}
-		actionLabel={isReadOnly || !canCreateDestination ? undefined : m.s3_destination_add()}
+		actionLabel={isReadOnly || !canCreateDestination ? undefined : m.common_add_button({ resource: m.destination() })}
 		onAction={openCreate}
 	/>
 {/snippet}

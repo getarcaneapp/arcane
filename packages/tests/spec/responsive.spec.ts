@@ -48,9 +48,9 @@ test('resource dialog stays usable in the configured viewport', async ({ page })
 
 	const dialog = page.getByRole('dialog');
 	await expect(dialog).toBeVisible();
-	await expect(dialog.getByRole('heading', { name: 'Create New Network' })).toBeVisible();
+	await expect(dialog.getByRole('heading', { name: 'Create Network' })).toBeVisible();
 	await expect(dialog.getByLabel('Network Name *')).toBeInViewport();
-	await expect(dialog.getByRole('button', { name: 'Create Network' })).toBeInViewport();
+	await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeInViewport();
 
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();

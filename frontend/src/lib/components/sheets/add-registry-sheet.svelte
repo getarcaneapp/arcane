@@ -58,7 +58,7 @@
 	bind:open
 	dismissible={!save.isPending}
 	variant="sheet"
-	title={plugins ? m.add_plugin_registry() : m.templates_add_registry_title()}
+	title={m.common_add_button({ resource: m.common_registry() })}
 	description={plugins ? m.add_plugin_registry_description() : m.templates_add_registry_description()}
 	contentClass="sm:max-w-125"
 >
@@ -94,7 +94,7 @@
 			submitDisabled={save.isPending}
 			submitLoading={save.isPending}
 			onSubmit={handleSubmit}
-			submitLabel={m.templates_add_registry_button()}
+			submitLabel={m.common_add()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

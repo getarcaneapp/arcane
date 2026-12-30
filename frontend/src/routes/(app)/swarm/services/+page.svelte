@@ -101,7 +101,6 @@
 		environmentPermission="swarm-services:create"
 		title={m.swarm_service_create_title()}
 		description={m.swarm_service_create_description()}
-		submitLabel={m.common_create()}
 		submitAction="create"
 		initialSpec=""
 		isLoading={isLoading.creating}

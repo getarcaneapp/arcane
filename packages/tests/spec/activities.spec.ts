@@ -300,7 +300,7 @@ async function createNetworkViaUI(page: Page, networkName: string) {
 		{ timeout: 15000 }
 	);
 
-	await dialog.getByRole('button', { name: 'Create Network' }).click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	const createResponse = await createRequest;
 	const body = await createResponse.json();
 	if (!createResponse.ok()) {

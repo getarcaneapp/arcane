@@ -46,7 +46,7 @@ test.describe('Templates', () => {
 	}
 
 	async function openVariableSheet(page: Page) {
-		await page.getByRole('button', { name: 'Add Variable', exact: true }).click();
+		await page.getByRole('button', { name: 'Create Variable', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Create Variable' });
 		await waitForDialogReady(dialog);
 		return dialog;
@@ -66,7 +66,7 @@ test.describe('Templates', () => {
 		const responsePromise = page.waitForResponse(
 			(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/variables'
 		);
-		await dialog.getByRole('button', { name: 'Add Variable', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 		const result = await readApiData<VariableMutation>(await responsePromise, `Create global variable ${key}`);
 		expect(result.variable).toBeDefined();
 		await expect(dialog).toBeHidden();
@@ -142,7 +142,7 @@ test.describe('Templates', () => {
 				await bulkDialog.getByRole('radio', { name: /Specific Agents/ }).click();
 				const environmentOption = bulkDialog.locator('label').filter({ hasText: localEnvironment.name });
 				await environmentOption.getByRole('switch').click();
-				await bulkDialog.getByRole('button', { name: 'Add Variable', exact: true }).click();
+				await bulkDialog.getByRole('button', { name: 'Create', exact: true }).click();
 				await expect(bulkDialog).toBeHidden();
 				await expect(variableRow(page, bulkKeyOne)).toBeVisible();
 				await expect(variableRow(page, bulkKeyTwo)).toBeVisible();
@@ -208,12 +208,12 @@ test.describe('Templates', () => {
 				const envEditor = editors.nth(1);
 				await setCodeMirrorValue(composeEditor, 'services:\n  broken: [\n');
 				await setCodeMirrorValue(envEditor, 'NOT VALID ENV');
-				await expect(page.getByRole('button', { name: 'Create Template', exact: true })).toBeDisabled();
+				await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
 
 				await setCodeMirrorValue(composeEditor, composeContent);
 				await setCodeMirrorValue(envEditor, 'TEMPLATE_LOCAL=value\n');
 				const createTemplateButton = page.getByRole('button', {
-					name: 'Create Template',
+					name: 'Create',
 					exact: true
 				});
 				await expect(createTemplateButton).toBeEnabled({ timeout: 20_000 });
@@ -267,7 +267,7 @@ test.describe('Templates', () => {
 				await expect(page.locator('.cm-editor').filter({ visible: true }).first()).toContainText(publicKey);
 
 				const createProjectButton = page
-					.getByRole('button', { name: 'Create Project', exact: true })
+					.getByRole('button', { name: 'Create', exact: true })
 					.and(page.locator('button'));
 				await expect(createProjectButton).toBeEnabled({ timeout: 20_000 });
 				const projectCreateResponsePromise = page.waitForResponse(
@@ -458,7 +458,7 @@ test.describe('Registries', () => {
 			const dialog = page.getByRole('dialog');
 			await expect(dialog).toBeVisible();
 
-			await dialog.getByRole('button', { name: 'Add Registry', exact: true }).click();
+			await dialog.getByRole('button', { name: 'Add', exact: true }).click();
 			await expect(dialog.getByText('Token is required', { exact: true })).toBeVisible();
 			await expect(dialog.getByText('Registry URL is required', { exact: true })).toBeHidden();
 
@@ -508,7 +508,7 @@ test.describe('Registries', () => {
 			const createdPromise = page.waitForResponse(
 				(response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/registries'
 			);
-			await dialog.getByRole('button', { name: 'Add Registry', exact: true }).click();
+			await dialog.getByRole('button', { name: 'Add', exact: true }).click();
 
 			const created = await readApiData<{ id: string }>(await createdPromise, 'Create registry');
 			registryIds.add(created.id);

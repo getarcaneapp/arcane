@@ -199,7 +199,7 @@
 			onSubmit={handleSubmit}
 			submitDisabled={submitting}
 			submitLoading={submitting}
-			submitLabel={existing ? m.common_save_changes() : resource.createLabel()}
+			submitLabel={existing ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

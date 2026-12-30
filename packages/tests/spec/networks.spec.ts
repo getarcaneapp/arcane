@@ -28,7 +28,7 @@ async function openCreateNetworkDialog(page: Page, networkName: string) {
 	await page.getByRole('button', { name: 'Create Network' }).first().click();
 	const dialog = page.getByRole('dialog');
 	await waitForDialogReady(dialog);
-	await expect(dialog.getByRole('heading', { name: 'Create New Network' })).toBeVisible();
+	await expect(dialog.getByRole('heading', { name: 'Create Network' })).toBeVisible();
 	await dialog.getByLabel('Network Name *').fill(networkName);
 	return dialog;
 }
@@ -56,7 +56,7 @@ async function createNetworkViaUI(page: Page, networkName: string) {
 	const dialog = await openCreateNetworkDialog(page, networkName);
 	const createRequest = waitForCreateNetworkResponse(page);
 
-	await dialog.getByRole('button', { name: 'Create Network' }).click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	const createResponse = await createRequest;
 	const network = await readApiData<{ id: string }>(createResponse, `Create network ${networkName}`);
 	expect(network.id).toBeTruthy();
@@ -159,7 +159,7 @@ test.describe('Networks Page', () => {
 			await fillIpam(dialog, { subnet, ipRange, gateway });
 
 			const createRequest = waitForCreateNetworkResponse(page);
-			await dialog.getByRole('button', { name: 'Create Network' }).click();
+			await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 			const createResponse = await createRequest;
 			expect(createResponse.ok()).toBe(true);
 			expect(createResponse.request().postDataJSON()).toMatchObject({
@@ -190,7 +190,7 @@ test.describe('Networks Page', () => {
 			await fillIpam(dialog, { subnet: '172.29.0.0/16', ipRange: '   ' });
 
 			let createRequest = waitForCreateNetworkResponse(page);
-			await dialog.getByRole('button', { name: 'Create Network' }).click();
+			await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 			let createResponse = await createRequest;
 			expect(createResponse.ok()).toBe(true);
 			const blankBody = createResponse.request().postDataJSON();
@@ -203,7 +203,7 @@ test.describe('Networks Page', () => {
 			await expect(dialog.getByLabel('IP Range')).toBeHidden();
 
 			createRequest = waitForCreateNetworkResponse(page);
-			await dialog.getByRole('button', { name: 'Create Network' }).click();
+			await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 			createResponse = await createRequest;
 			expect(createResponse.ok()).toBe(true);
 			expect(createResponse.request().postDataJSON().options.ipam).toBeUndefined();
@@ -237,13 +237,13 @@ test.describe('Networks Page', () => {
 			const dialog = page.getByRole('dialog');
 			await fillIpam(dialog, { subnet: '172.32.0.0/16', ipRange: 'not-a-cidr' });
 
-			await dialog.getByRole('button', { name: 'Create Network' }).click();
+			await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(dialog.getByText('Use CIDR notation, such as 172.20.0.0/16 or fd00::/64.')).toBeVisible();
 			await expect(dialog.getByLabel('IP Range')).toHaveValue('not-a-cidr');
 
 			await dialog.getByLabel('IP Range').fill('10.99.0.0/24');
 			const createRequest = waitForCreateNetworkResponse(page);
-			await dialog.getByRole('button', { name: 'Create Network' }).click();
+			await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 			expect((await createRequest).ok()).toBe(false);
 			await expect(toast.filter({ hasText: "doesn't contain ip-range" })).toContainText('10.99.0.0/24');
 			await expect(dialog).toBeVisible();
