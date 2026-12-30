@@ -430,7 +430,7 @@ func (s *GitOpsSyncService) createDiscoveredChildSync(
 		PreDeployNetworkMode: parent.PreDeployNetworkMode,
 	}
 	// Select("*") persists explicit zero values (such as unlimited sync limits and auto_sync = false).
-	if err := s.db.WithContext(ctx).Select("*").Omit("Environment", "Repository", "Project").Create(child).Error; err != nil { //nolint:unqueryvet // intentional Select("*") to persist explicit zero values
+	if err := s.db.WithContext(ctx).Select("*").Omit("Environment", "Repository", "Project").Create(child).Error; err != nil { //nolint:unqueryvet // intentional Select("*"); see comment above
 		return nil, fmt.Errorf("create child sync: %w", err)
 	}
 	return child, nil

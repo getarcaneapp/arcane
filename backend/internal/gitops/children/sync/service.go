@@ -598,8 +598,8 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectInternal.G
 		return source, progressErr
 	}
 
-	if err = s.loadSyncSourceFiles(ctx, sync, source, result, actor); err != nil {
-		return source, err
+	if loadErr := s.loadSyncSourceFiles(ctx, sync, source, result, actor); loadErr != nil {
+		return source, loadErr
 	}
 	return source, nil
 }

@@ -160,17 +160,17 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		p := strings.TrimPrefix(r.URL.Path, "/v1.41")
-		switch {
-		case p == "/_ping":
+		switch p {
+		case "/_ping":
 			w.Header().Set("Api-Version", "1.41")
 			_, _ = w.Write([]byte("OK"))
-		case p == "/version":
+		case "/version":
 			_, _ = w.Write([]byte(`{"Version":"27.0.0","ApiVersion":"1.41"}`))
-		case p == "/info":
+		case "/info":
 			_, _ = w.Write([]byte(`{"ID":"test-docker"}`))
-		case p == "/containers/json" || p == "/networks":
+		case "/containers/json", "/networks":
 			_, _ = w.Write([]byte(`[]`))
-		case p == "/volumes":
+		case "/volumes":
 			_, _ = w.Write([]byte(`{"Volumes":[]}`))
 		default:
 			_, _ = w.Write([]byte(`{}`))

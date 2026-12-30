@@ -885,36 +885,11 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 
 	updates := make(map[string]any)
 	changed := []bool{kit.FromPtr(kit.Ternary(change.Submitted["envContent"], envContent, syncRecord.EnvContent)) != kit.FromPtr(syncRecord.EnvContent)}
-	if syncRecord.Mode == types.GitOpsSyncModeDiscover {
-		if change.Submitted["discoverPath"] {
-			cleanedPath, pathErr := cleanDiscoverPath(change.Request.DiscoverPath)
-			if pathErr != nil {
-				return nil, pathErr
-			}
-			updates["discover_path"] = cleanedPath
-			changed = append(changed, cleanedPath != syncRecord.DiscoverPath)
-		}
-		if change.Submitted["discoverInclude"] {
-			cleanedInclude, incErr := normalizeDiscoverPatterns("discoverInclude", change.Request.DiscoverInclude)
-			if incErr != nil {
-				return nil, incErr
-			}
-			updates["discover_include"] = database.StringSlice(cleanedInclude)
-			changed = append(changed, !slices.Equal(cleanedInclude, syncRecord.DiscoverInclude))
-		}
-		if change.Submitted["discoverExclude"] {
-			cleanedExclude, excErr := normalizeDiscoverPatterns("discoverExclude", change.Request.DiscoverExclude)
-			if excErr != nil {
-				return nil, excErr
-			}
-			updates["discover_exclude"] = database.StringSlice(cleanedExclude)
-			changed = append(changed, !slices.Equal(cleanedExclude, syncRecord.DiscoverExclude))
-		}
-		if change.Submitted["discoverPrune"] {
-			updates["discover_prune"] = change.Request.DiscoverPrune
-			changed = append(changed, change.Request.DiscoverPrune != syncRecord.DiscoverPrune)
-		}
+	discoverChanged, discoverErr := applyDiscoverUpdates(syncRecord, change, updates)
+	if discoverErr != nil {
+		return nil, discoverErr
 	}
+	changed = append(changed, discoverChanged)
 	for field, update := range map[string]struct {
 		value   any
 		current any
@@ -946,39 +921,11 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		return nil, modeErr
 	}
 
-	lifecycleCfg := lifecycleConfigInput{
-		targetType:    kit.Ternary(change.Submitted["targetType"], &change.Request.TargetType, nil),
-		scriptPath:    kit.Ternary(change.Submitted["preDeployScriptPath"], new(kit.FromPtr(change.Request.PreDeployScriptPath)), nil),
-		runnerImage:   kit.Ternary(change.Submitted["preDeployRunnerImage"], new(kit.FromPtr(change.Request.PreDeployRunnerImage)), nil),
-		env:           kit.Ternary(change.Submitted["preDeployEnv"], new(kit.FromPtr(change.Request.PreDeployEnv)), nil),
-		extraMounts:   kit.Ternary(change.Submitted["preDeployExtraMounts"], new(kit.FromPtr(change.Request.PreDeployExtraMounts)), nil),
-		timeoutSec:    kit.Ternary(change.Submitted["preDeployTimeoutSec"], &change.Request.PreDeployTimeoutSec, nil),
-		networkMode:   kit.Ternary(change.Submitted["preDeployNetworkMode"], &change.Request.PreDeployNetworkMode, nil),
-		syncDirectory: kit.Ternary(change.Submitted["syncDirectory"], &change.Request.SyncDirectory, nil),
-	}
-	if lifecycleErr := s.validateLifecycleConfig(ctx, syncRecord, lifecycleCfg); lifecycleErr != nil {
+	lifecycleChanged, lifecycleErr := s.applyLifecycleUpdates(ctx, syncRecord, change, updates)
+	if lifecycleErr != nil {
 		return nil, lifecycleErr
 	}
-	// A nil field stays unchanged; an empty one clears the column, or resets the network mode to "none".
-	for column, value := range map[string][2]*string{
-		"pre_deploy_script_path":  {lifecycleCfg.scriptPath, syncRecord.PreDeployScriptPath},
-		"pre_deploy_runner_image": {lifecycleCfg.runnerImage, syncRecord.PreDeployRunnerImage},
-		"pre_deploy_env":          {lifecycleCfg.env, syncRecord.PreDeployEnv},
-		"pre_deploy_extra_mounts": {lifecycleCfg.extraMounts, syncRecord.PreDeployExtraMounts},
-	} {
-		if value[0] != nil {
-			updates[column] = nullableTrimmedString(value[0])
-			changed = append(changed, strings.TrimSpace(*value[0]) != kit.FromPtr(value[1]))
-		}
-	}
-	if lifecycleCfg.timeoutSec != nil {
-		updates["pre_deploy_timeout_sec"] = *lifecycleCfg.timeoutSec
-		changed = append(changed, *lifecycleCfg.timeoutSec != syncRecord.PreDeployTimeoutSec)
-	}
-	if lifecycleCfg.networkMode != nil {
-		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
-		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
-	}
+	changed = append(changed, lifecycleChanged)
 	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
 	if destinationLease == nil && ((slices.Contains(changed, true) && !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode)) ||
 		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting)) {
@@ -1031,6 +978,85 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 	}
 
 	return s.GetSyncByID(ctx, environmentID, id)
+}
+
+func applyDiscoverUpdates(syncRecord *projectInternal.GitOpsSync, change SyncUpdate, updates map[string]any) (bool, error) {
+	if syncRecord.Mode != types.GitOpsSyncModeDiscover {
+		return false, nil
+	}
+	var changed bool
+	if change.Submitted["discoverPath"] {
+		cleanedPath, pathErr := cleanDiscoverPath(change.Request.DiscoverPath)
+		if pathErr != nil {
+			return false, pathErr
+		}
+		updates["discover_path"] = cleanedPath
+		changed = changed || cleanedPath != syncRecord.DiscoverPath
+	}
+	if change.Submitted["discoverInclude"] {
+		cleanedInclude, incErr := normalizeDiscoverPatterns("discoverInclude", change.Request.DiscoverInclude)
+		if incErr != nil {
+			return false, incErr
+		}
+		updates["discover_include"] = database.StringSlice(cleanedInclude)
+		changed = changed || !slices.Equal(cleanedInclude, syncRecord.DiscoverInclude)
+	}
+	if change.Submitted["discoverExclude"] {
+		cleanedExclude, excErr := normalizeDiscoverPatterns("discoverExclude", change.Request.DiscoverExclude)
+		if excErr != nil {
+			return false, excErr
+		}
+		updates["discover_exclude"] = database.StringSlice(cleanedExclude)
+		changed = changed || !slices.Equal(cleanedExclude, syncRecord.DiscoverExclude)
+	}
+	if change.Submitted["discoverPrune"] {
+		updates["discover_prune"] = change.Request.DiscoverPrune
+		changed = changed || change.Request.DiscoverPrune != syncRecord.DiscoverPrune
+	}
+	return changed, nil
+}
+
+func (s *GitOpsSyncService) applyLifecycleUpdates(
+	ctx context.Context,
+	syncRecord *projectInternal.GitOpsSync,
+	change SyncUpdate,
+	updates map[string]any,
+) (bool, error) {
+	lifecycleCfg := lifecycleConfigInput{
+		targetType:    kit.Ternary(change.Submitted["targetType"], &change.Request.TargetType, nil),
+		scriptPath:    kit.Ternary(change.Submitted["preDeployScriptPath"], new(kit.FromPtr(change.Request.PreDeployScriptPath)), nil),
+		runnerImage:   kit.Ternary(change.Submitted["preDeployRunnerImage"], new(kit.FromPtr(change.Request.PreDeployRunnerImage)), nil),
+		env:           kit.Ternary(change.Submitted["preDeployEnv"], new(kit.FromPtr(change.Request.PreDeployEnv)), nil),
+		extraMounts:   kit.Ternary(change.Submitted["preDeployExtraMounts"], new(kit.FromPtr(change.Request.PreDeployExtraMounts)), nil),
+		timeoutSec:    kit.Ternary(change.Submitted["preDeployTimeoutSec"], &change.Request.PreDeployTimeoutSec, nil),
+		networkMode:   kit.Ternary(change.Submitted["preDeployNetworkMode"], &change.Request.PreDeployNetworkMode, nil),
+		syncDirectory: kit.Ternary(change.Submitted["syncDirectory"], &change.Request.SyncDirectory, nil),
+	}
+	if lifecycleErr := s.validateLifecycleConfig(ctx, syncRecord, lifecycleCfg); lifecycleErr != nil {
+		return false, lifecycleErr
+	}
+	var changed bool
+	// A nil field stays unchanged; an empty one clears the column, or resets the network mode to "none".
+	for column, value := range map[string][2]*string{
+		"pre_deploy_script_path":  {lifecycleCfg.scriptPath, syncRecord.PreDeployScriptPath},
+		"pre_deploy_runner_image": {lifecycleCfg.runnerImage, syncRecord.PreDeployRunnerImage},
+		"pre_deploy_env":          {lifecycleCfg.env, syncRecord.PreDeployEnv},
+		"pre_deploy_extra_mounts": {lifecycleCfg.extraMounts, syncRecord.PreDeployExtraMounts},
+	} {
+		if value[0] != nil {
+			updates[column] = nullableTrimmedString(value[0])
+			changed = changed || strings.TrimSpace(*value[0]) != kit.FromPtr(value[1])
+		}
+	}
+	if lifecycleCfg.timeoutSec != nil {
+		updates["pre_deploy_timeout_sec"] = *lifecycleCfg.timeoutSec
+		changed = changed || *lifecycleCfg.timeoutSec != syncRecord.PreDeployTimeoutSec
+	}
+	if lifecycleCfg.networkMode != nil {
+		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
+		changed = changed || updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode
+	}
+	return changed, nil
 }
 
 func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id string, opts SyncDelete) (deleteErr error) {
