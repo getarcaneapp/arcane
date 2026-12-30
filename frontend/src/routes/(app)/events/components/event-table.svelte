@@ -17,6 +17,7 @@
 		eventSeverityIconVariant,
 		eventSeverityLabel,
 		eventSeverityVariant,
+		eventTypeCategoryLabel,
 		eventTypeFilters,
 		eventTypeIcon,
 		eventTypeLabel
@@ -217,7 +218,7 @@
 				<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
 			{/if}
 			{#if item.resourceType}
-				<p class="text-xs text-muted-foreground capitalize">{item.resourceType}</p>
+				<p class="text-xs text-muted-foreground">{eventTypeCategoryLabel(item.resourceType)}</p>
 			{/if}
 		</div>
 	{:else}
@@ -285,7 +286,7 @@
 				getValue: (item: Event) => {
 					if (!item.resourceType && !item.resourceName) return null;
 					const parts = [item.resourceName || '—'];
-					if (item.resourceType) parts.push(item.resourceType);
+					if (item.resourceType) parts.push(eventTypeCategoryLabel(item.resourceType));
 					return parts.join(' · ');
 				},
 				icon: EnvironmentsIcon,
