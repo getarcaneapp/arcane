@@ -174,9 +174,10 @@ type (
 	}
 
 	UserGroupSummary struct {
-		ID     string `json:"id" doc:"ID of the group"`
-		Name   string `json:"name" doc:"Display name of the group"`
-		Source string `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap,scim"`
+		ID              string                  `json:"id" doc:"ID of the group"`
+		Name            string                  `json:"name" doc:"Display name of the group"`
+		Source          string                  `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap,scim"`
+		RoleAssignments []RoleAssignmentSummary `json:"roleAssignments" readOnly:"true" doc:"Role assignments every member inherits from the group"`
 	}
 
 	User struct {

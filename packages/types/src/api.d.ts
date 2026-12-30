@@ -6475,6 +6475,7 @@ export type UserBody = {
 export type UserGroupSummary = {
 	id: string;
 	name: string;
+	roleAssignments: RoleAssignmentSummary[];
 	source: 'manual' | 'oidc' | 'ldap' | 'scim';
 };
 export type UserPreferences = {

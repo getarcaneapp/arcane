@@ -1013,9 +1013,27 @@ func (s *UserService) toUserResponseDtos(ctx context.Context, users []User) []ty
 }
 
 func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][]types.UserGroupSummary {
+	var assignmentRows []struct {
+		GroupID string
+		types.RoleAssignmentSummary
+	}
+	if err := s.db.WithContext(ctx).Table("group_role_assignments AS gra").
+		Select("gra.group_id, gra.role_id, r.name AS role_name, gra.environment_id, gra.resource_type, gra.resource_id, gra.source").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("gra.group_id IN (?)", s.db.WithContext(ctx).Table("group_members").Select("group_id").Where("user_id IN ?", ids)).
+		Order("gra.source ASC, gra.role_id ASC").
+		Scan(&assignmentRows).Error; err != nil {
+		slog.ErrorContext(ctx, "failed to load group role assignments", "error", err)
+	}
+	assignments := make(map[string][]types.RoleAssignmentSummary)
+	for _, row := range assignmentRows {
+		assignments[row.GroupID] = append(assignments[row.GroupID], row.RoleAssignmentSummary)
+	}
 	var rows []struct {
 		UserID string
-		types.UserGroupSummary
+		ID     string
+		Name   string
+		Source string
 	}
 	if err := s.db.WithContext(ctx).Table("group_members AS gm").
 		Select("gm.user_id, g.id, g.name, gm.source").
@@ -1028,7 +1046,12 @@ func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][
 	}
 	groups := make(map[string][]types.UserGroupSummary)
 	for _, row := range rows {
-		groups[row.UserID] = append(groups[row.UserID], row.UserGroupSummary)
+		groups[row.UserID] = append(groups[row.UserID], types.UserGroupSummary{ //exhaustruct:enforce
+			ID:              row.ID,
+			Name:            row.Name,
+			Source:          row.Source,
+			RoleAssignments: assignments[row.ID],
+		})
 	}
 	return groups
 }
