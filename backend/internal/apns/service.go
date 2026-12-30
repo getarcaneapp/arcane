@@ -572,6 +572,9 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 		resolved, _ := metadata["resolved"].(bool)
 		title, severity = kit.Ternary(resolved, "Metrics recovered", "Metrics alert"), kit.Ternary(resolved, "info", "warning")
 		body = fmt.Sprintf("%s in %s", subject, environmentName)
+	case notifications.NotificationEventRiskAlert:
+		title, severity = "Risk score alert", "warning"
+		body = fmt.Sprintf("%s in %s", subject, environmentName)
 	}
 	envelope := types.ApnsEnvelope{
 		Version:         1,

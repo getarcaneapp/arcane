@@ -45,6 +45,11 @@
 			description: m.notifications_event_metrics_alert_description()
 		},
 		{
+			key: 'eventRiskAlert',
+			label: m.risk_score_alert(),
+			description: m.risk_score_alert_description()
+		},
+		{
 			key: 'eventContainerOom',
 			label: m.notifications_event_container_oom_label(),
 			description: m.notifications_event_container_oom_description()

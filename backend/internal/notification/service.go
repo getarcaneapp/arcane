@@ -102,6 +102,7 @@ const (
 	notificationTestTypePruneReport          = "prune-report"
 	notificationTestTypeAutoHeal             = "auto-heal"
 	notificationTestTypeMetricsAlert         = "metrics-alert"
+	notificationTestTypeRiskAlert            = "risk-alert"
 	notificationTestTypeContainerEvent       = "container-event"
 	notificationTestTypeDeploymentSuccessful = "deployment-successful"
 	notificationTestTypeDeploymentFailed     = "deployment-failed"
@@ -138,6 +139,7 @@ var (
 		notificationTestTypePruneReport:          notifications.NotificationEventPruneReport,
 		notificationTestTypeAutoHeal:             notifications.NotificationEventAutoHeal,
 		notificationTestTypeMetricsAlert:         notifications.NotificationEventMetricsAlert,
+		notificationTestTypeRiskAlert:            notifications.NotificationEventRiskAlert,
 		notificationTestTypeContainerEvent:       notifications.NotificationEventContainerDied,
 		notificationTestTypeDeploymentSuccessful: notifications.NotificationEventDeploymentSuccessful,
 		notificationTestTypeDeploymentFailed:     notifications.NotificationEventDeploymentFailed,
@@ -331,6 +333,11 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 			return 0, common.Classify(common.ErrValidation, errors.New("metrics alert payload is required"))
 		}
 		return s.sendMetricsAlertNotificationForTarget(ctx, target, *payload.MetricsAlert, nil)
+	case types.NotificationDispatchKindRiskAlert:
+		if payload.RiskAlert == nil {
+			return 0, common.Classify(common.ErrValidation, errors.New("risk alert payload is required"))
+		}
+		return s.sendRiskAlertNotificationForTarget(ctx, target, *payload.RiskAlert)
 	case types.NotificationDispatchKindDeployment:
 		deployment := payload.Deployment
 		if deployment == nil || strings.TrimSpace(deployment.Project) == "" || strings.TrimSpace(deployment.Source) == "" {
@@ -1081,6 +1088,31 @@ func (s *NotificationService) sendMetricsAlertNotificationForTarget(
 	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventMetricsAlert, notifications.MetricsAlertLabel(alert), metadata, content, progress)
 }
 
+// SendRiskAlertNotification reports the risk score reaching its threshold; it fails only when no provider got the alert.
+func (s *NotificationService) SendRiskAlertNotification(ctx context.Context, alert types.NotificationDispatchRiskAlert) error {
+	payload := types.NotificationDispatchRequest{Kind: types.NotificationDispatchKindRiskAlert, RiskAlert: &alert}
+	var err error
+	if s.config.AgentEnabled {
+		_, err = s.dispatchNotificationToManager(ctx, payload)
+	} else {
+		_, err = s.DispatchNotificationForEnvironment(ctx, types.LocalDockerEnvironmentID, payload)
+	}
+	return err
+}
+
+func (s *NotificationService) sendRiskAlertNotificationForTarget(ctx context.Context, target NotificationTarget, alert types.NotificationDispatchRiskAlert) (int, error) {
+	metadata := database.JSON{
+		"score":           alert.Score,
+		"threshold":       alert.Threshold,
+		"vulnerabilityId": alert.VulnerabilityID,
+		"imageName":       alert.ImageName,
+		"eventType":       string(notifications.NotificationEventRiskAlert),
+	}
+	content := s.templates.RiskAlert(target.EnvironmentName, alert)
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventRiskAlert)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventRiskAlert, fmt.Sprintf("Risk score %d of 100", alert.Score), metadata, content, nil)
+}
+
 func normalizeNotificationTestType(raw string) (string, notifications.NotificationEventType, error) {
 	testType := cmp.Or(strings.TrimSpace(raw), notificationTestTypeSimple)
 	eventType, ok := notificationTestEventTypes[testType]
@@ -1178,6 +1210,13 @@ func (s *NotificationService) testContent(environmentName string, provider notif
 			Threshold:       90,
 			DurationMinutes: 5,
 			Resolved:        false,
+		})
+	case testType == notificationTestTypeRiskAlert:
+		return s.templates.RiskAlert(environmentName, types.NotificationDispatchRiskAlert{
+			VulnerabilityID: "CVE-2025-1234",
+			ImageName:       "nginx:latest",
+			Score:           92,
+			Threshold:       90,
 		})
 	case testType == notificationTestTypeDeploymentSuccessful || testType == notificationTestTypeDeploymentFailed:
 		return s.templates.Deployment(environmentName, types.NotificationDispatchDeployment{
