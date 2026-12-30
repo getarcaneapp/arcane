@@ -27,7 +27,7 @@
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import {
 		UniversalMobileCard,
 		type BulkAction,
@@ -72,7 +72,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { remoteDestinationOptions as buildRemoteDestinationOptions } from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -259,7 +259,9 @@
 	async function handleDelete(backup: VolumeBackupEntry) {
 		openConfirmDialog({
 			title: m.common_remove_title({ resource: m.volumes_workspace_backup() }),
-			message: m.volumes_backup_delete_confirm(),
+			message: m.common_remove_confirm({
+				resource: `${m.project_backup_name({ name: backup.volumeName })} (${formatDateTime(backup.createdAt)})`
+			}),
 			confirm: {
 				label: m.common_remove(),
 				destructive: true,
@@ -281,18 +283,34 @@
 	}
 
 	function handleDeleteSelected(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.volume_backups_remove_selected_title_one()
+				: m.volume_backups_remove_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.volume_backups_remove_selected_message_one()
+				: m.volume_backups_remove_selected_message({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_remove_success({ resource: m.volumes_workspace_backup() })
+				: m.common_bulk_remove_success({ count: ids.length, resource: m.volumes_backups_title() });
+		const failure =
+			ids.length === 1
+				? m.common_remove_failed({ resource: m.volumes_workspace_backup() })
+				: m.common_bulk_remove_failed({ count: ids.length, resource: m.volumes_backups_title() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.volume_backups_remove_selected_title({ count: ids.length }),
-			message: m.volume_backups_remove_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			run: (id) => volumeBackupService.deleteBackup(id, currentEnvId),
 			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.volumes_backups_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_remove_partial({ success, total, failed, resource: m.volumes_backups_title() }),
-				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.volumes_backups_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (deletingSelected = loading),
 			onComplete: invalidateBackups,
@@ -353,7 +371,10 @@
 		let usageWarning = '';
 		const usage = await tryCatch(volumeService.getVolumeUsage(volumeName, environmentId));
 		if (usage.data?.inUse && usage.data.containers?.length > 0) {
-			usageWarning = m.volumes_backup_restore_in_use_warning({ count: usage.data.containers.length });
+			usageWarning =
+				usage.data.containers.length === 1
+					? m.volumes_backup_restore_in_use_warning_one()
+					: m.volumes_backup_restore_in_use_warning({ count: usage.data.containers.length });
 		}
 
 		openConfirmDialog({
@@ -416,7 +437,7 @@
 	const columns = [
 		{ accessorKey: 'id', title: m.common_id(), sortable: true, cell: IdCell },
 		...backupRunColumns({ status: StatusCell, trigger: TriggerCell, destination: DestinationCell, size: SizeCell }),
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 		{
 			accessorKey: 'remoteSnapshotId',
 			title: m.volume_backup_remote_snapshot(),
@@ -467,16 +488,12 @@
 	<BackupSizeCell size={item.size} />
 {/snippet}
 
-{#snippet CreatedCell({ item }: { item: VolumeBackupEntry })}
-	<CreatedAtCell value={item.createdAt} />
-{/snippet}
-
 {#snippet RemoteSnapshotCell({ item }: { item: VolumeBackupEntry })}
 	<code class="text-xs">{item.remoteSnapshotId || m.volume_backup_not_uploaded()}</code>
 {/snippet}
 
 {#snippet ErrorCell({ item }: { item: VolumeBackupEntry })}
-	<span class="line-clamp-2 max-w-80 text-xs text-destructive">{item.error || '-'}</span>
+	<span class="line-clamp-2 max-w-80 text-xs text-destructive">{item.error || '—'}</span>
 {/snippet}
 
 {#snippet RowActions({ item }: { item: VolumeBackupEntry })}
@@ -535,7 +552,7 @@
 		<div class="flex flex-wrap items-center justify-end gap-2">
 			<ArcaneButton
 				action="create"
-				customLabel={m.volume_backup_add_schedule()}
+				customLabel={m.system_backups_add_schedule()}
 				onclick={() => {
 					editingBackupPolicyId = undefined;
 					policySession += 1;
@@ -612,7 +629,7 @@
 		]}
 		footer={{
 			label: m.common_created(),
-			getValue: (item) => formatDateTimeShort(item.createdAt),
+			getValue: (item) => item.createdAt,
 			icon: ClockIcon
 		}}
 		rowActions={RowActions}
@@ -763,7 +780,6 @@
 		<ArcaneButton action="cancel" onclick={() => (showRemoteDestinationDialog = false)} disabled={creating} />
 		<ArcaneButton
 			action="create"
-			customLabel={m.volumes_backup_create()}
 			onclick={createS3Backup}
 			loading={creating}
 			disabled={
@@ -780,7 +796,6 @@
 			idPrefix="volume-backup-policy"
 			policies={backupPolicies}
 			policyId={editingBackupPolicyId}
-			addTitle={m.volume_backup_add_schedule()}
 			description={m.volume_backup_policy_description()}
 			enabledDescription={m.volume_backup_policy_enabled_description()}
 			defaultSchedule="0 2 * * *"

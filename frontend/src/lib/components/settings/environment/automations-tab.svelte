@@ -25,7 +25,8 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, UPDATE_DELAY_LABEL } from '#lib/utils/container-auto-update.js';
 	import { AUTO_HEAL_LABEL, isContainerLabelDisabled, isContainerLabelEnabled } from '#lib/utils/container-labels.js';
-	import { actAcrossEnvironments, listScopes } from '#lib/utils/environments.js';
+	import { actAcrossEnvironments, limitEnvironments, listScopes, throwIfAllFailed } from '#lib/utils/environments.js';
+	import { trySync } from '#lib/utils/try-catch.js';
 
 	import SettingsSidebar, { sidebarItem } from '../settings-sidebar.svelte';
 	import AutomationScope from './automation-scope.svelte';
@@ -179,6 +180,16 @@
 		}),
 		enabled: containerEnvironments.length > 0 && (updateOpen || healOpen)
 	}));
+
+	const containersError = $derived(
+		containersQuery.error ??
+			trySync(() =>
+				throwIfAllFailed(
+					containersQuery.data?.failedEnvironments ?? [],
+					limitEnvironments(containerEnvironments).included.length
+				)
+			).error
+	);
 
 	const containers = $derived([
 		...new Map((containersQuery.data?.data ?? []).map((container) => [containerName(container), container])).values()
@@ -473,7 +484,7 @@
 				mixed={!!mixed('autoUpdateExcludedContainers')}
 				disabled={autoUpdateListLocked}
 				loading={containersQuery.isLoading}
-				error={containersQuery.error}
+				error={containersError}
 				containers={containers.map((item) => ({ name: containerName(item), labelState: autoUpdateLabelState(item) }))}
 			/>
 		{/snippet}
@@ -573,7 +584,7 @@
 				mixed={!!mixed('autoHealExcludedContainers')}
 				disabled={autoHealListLocked}
 				loading={containersQuery.isLoading}
-				error={containersQuery.error}
+				error={containersError}
 				containers={containers.map((item) => ({ name: containerName(item), labelState: autoHealLabelState(item) }))}
 			/>
 		{/snippet}
@@ -762,13 +773,6 @@
 					{#if mixed(job.key)}
 						{m.enabled_on_some_agents()}
 					{:else}
-						<span
-							class={
-								enabled
-									? 'size-2 shrink-0 rounded-full bg-primary'
-									: 'size-2 shrink-0 rounded-full border border-muted-foreground'
-							}
-						></span>
 						{enabled ? m.on() : m.off()}
 					{/if}
 					{#if values[0]}

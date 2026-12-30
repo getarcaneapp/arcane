@@ -107,10 +107,10 @@
 				edgeLabel: '#cbd5e1',
 				edgeStroke: 'rgba(148, 163, 184, 0.42)',
 				backgroundDots: 'rgba(148, 163, 184, 0.22)',
-				minimapBackground: 'rgba(15, 23, 42, 0.92)',
-				minimapMask: 'rgba(15, 23, 42, 0.45)',
+				minimapBackground: 'var(--diagram-surface)',
+				minimapMask: 'color-mix(in srgb, var(--diagram-flow-background) 45%, transparent)',
 				minimapMaskStroke: 'rgba(148, 163, 184, 0.34)',
-				nodeShadow: '0 18px 52px rgba(2, 6, 23, 0.42)'
+				nodeShadow: '0 18px 52px rgba(0, 0, 0, 0.42)'
 			};
 		}
 		return {
@@ -128,15 +128,15 @@
 		if (darkMode) {
 			switch ((driver ?? '').toLowerCase()) {
 				case 'bridge':
-					return { background: '#083344', surface: '#0f172a', border: '#22d3ee', text: '#cffafe' };
+					return { background: '#083344', surface: 'var(--diagram-surface)', border: '#22d3ee', text: '#cffafe' };
 				case 'overlay':
-					return { background: '#3b0764', surface: '#111827', border: '#a855f7', text: '#f3e8ff' };
+					return { background: '#3b0764', surface: 'var(--diagram-surface)', border: '#a855f7', text: '#f3e8ff' };
 				case 'ipvlan':
-					return { background: '#7c2d12', surface: '#111827', border: '#fb923c', text: '#ffedd5' };
+					return { background: '#7c2d12', surface: 'var(--diagram-surface)', border: '#fb923c', text: '#ffedd5' };
 				case 'macvlan':
-					return { background: '#881337', surface: '#111827', border: '#f472b6', text: '#fce7f3' };
+					return { background: '#881337', surface: 'var(--diagram-surface)', border: '#f472b6', text: '#fce7f3' };
 				default:
-					return { background: '#1e293b', surface: '#0f172a', border: '#94a3b8', text: '#e2e8f0' };
+					return { background: '#1e293b', surface: 'var(--diagram-surface)', border: '#94a3b8', text: '#e2e8f0' };
 			}
 		}
 
@@ -158,14 +158,14 @@
 		if (darkMode) {
 			switch ((status ?? '').toLowerCase()) {
 				case 'running':
-					return { background: '#064e3b', surface: '#0f172a', border: '#34d399', text: '#d1fae5' };
+					return { background: '#064e3b', surface: 'var(--diagram-surface)', border: '#34d399', text: '#d1fae5' };
 				case 'paused':
-					return { background: '#78350f', surface: '#111827', border: '#fbbf24', text: '#fef3c7' };
+					return { background: '#78350f', surface: 'var(--diagram-surface)', border: '#fbbf24', text: '#fef3c7' };
 				case 'exited':
 				case 'dead':
-					return { background: '#7f1d1d', surface: '#111827', border: '#f87171', text: '#fee2e2' };
+					return { background: '#7f1d1d', surface: 'var(--diagram-surface)', border: '#f87171', text: '#fee2e2' };
 				default:
-					return { background: '#1e293b', surface: '#0f172a', border: '#94a3b8', text: '#e2e8f0' };
+					return { background: '#1e293b', surface: 'var(--diagram-surface)', border: '#94a3b8', text: '#e2e8f0' };
 			}
 		}
 
@@ -592,22 +592,20 @@
 	}
 
 	:global(.dark) .network-diagram-shell {
-		--diagram-shell-background:
-			radial-gradient(circle at top left, rgba(14, 165, 233, 0.14), transparent 28%),
-			radial-gradient(circle at top right, rgba(124, 58, 237, 0.16), transparent 24%),
-			linear-gradient(180deg, rgba(12, 18, 32, 0.96), rgba(8, 12, 24, 0.98));
+		--diagram-shell-background: var(--background);
 		--diagram-shell-border: color-mix(in srgb, var(--border) 82%, transparent);
-		--diagram-shell-shadow: 0 24px 72px rgba(2, 6, 23, 0.5);
-		--diagram-node-hover-shadow: 0 28px 64px rgba(2, 6, 23, 0.54);
+		--diagram-shell-shadow: 0 24px 72px rgba(0, 0, 0, 0.5);
+		--diagram-node-hover-shadow: 0 28px 64px rgba(0, 0, 0, 0.54);
 		--diagram-node-selected-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
-		--diagram-controls-background: rgba(15, 23, 42, 0.92);
-		--diagram-controls-foreground: rgb(226, 232, 240);
-		--diagram-controls-border: rgba(148, 163, 184, 0.18);
-		--diagram-controls-shadow: 0 14px 32px rgba(2, 6, 23, 0.36);
-		--diagram-flow-background: #0b1220;
-		--diagram-edge-label-background: rgba(15, 23, 42, 0.92);
-		--diagram-minimap-border: rgba(148, 163, 184, 0.18);
-		--diagram-minimap-shadow: 0 14px 32px rgba(2, 6, 23, 0.36);
+		--diagram-surface: var(--surface);
+		--diagram-controls-background: var(--surface);
+		--diagram-controls-foreground: var(--foreground);
+		--diagram-controls-border: var(--border);
+		--diagram-controls-shadow: 0 14px 32px rgba(0, 0, 0, 0.36);
+		--diagram-flow-background: var(--background);
+		--diagram-edge-label-background: var(--surface);
+		--diagram-minimap-border: var(--border);
+		--diagram-minimap-shadow: 0 14px 32px rgba(0, 0, 0, 0.36);
 	}
 
 	:global(.network-diagram-flow .svelte-flow__renderer) {

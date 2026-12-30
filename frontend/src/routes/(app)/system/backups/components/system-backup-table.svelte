@@ -14,7 +14,7 @@
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import {
@@ -52,7 +52,7 @@
 	} from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { bytes } from '#lib/utils/formatting.js';
 
 	type BackupRow = EnvironmentRow<SystemVolumeBackupHistoryEntry>;
 
@@ -108,7 +108,7 @@
 			filterOptions: backupManagementFilterOptions()
 		},
 		...backupRunColumns({ status: StatusCell, trigger: TriggerCell, destination: DestinationCell, size: SizeCell }),
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: CreatedAtCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 		{ accessorKey: 'error', title: m.common_error(), sortable: false, cell: ErrorCell }
 	]);
 	// A selection spans pages and each backup type deletes through its own endpoint, so the selection keeps its rows.
@@ -185,7 +185,7 @@
 {#snippet SizeCell({ item }: { item: BackupRow })}<BackupSizeCell size={item.size} />{/snippet}
 {#snippet ErrorCell({ item }: { item: BackupRow })}
 	<span class="max-w-72 truncate text-destructive">
-		{item.error || '-'}
+		{item.error || '—'}
 	</span>
 {/snippet}
 
@@ -284,7 +284,7 @@
 				show: mobileFieldVisibility['size'] ?? true
 			}
 		]}
-		footer={{ label: m.common_created(), getValue: (item) => formatDateTimeShort(item.createdAt), icon: ClockIcon }}
+		footer={{ label: m.common_created(), getValue: (item) => item.createdAt, icon: ClockIcon }}
 		rowActions={RowActions}
 	/>
 {/snippet}

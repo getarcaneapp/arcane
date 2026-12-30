@@ -108,7 +108,7 @@ function getProjectIdFromPageUrl(url: string): string {
 }
 
 function createProjectButton(page: Page) {
-	return page.getByRole('button', { name: 'Create Project', exact: true }).and(page.locator('button'));
+	return page.getByRole('button', { name: 'Create', exact: true }).and(page.locator('button'));
 }
 
 async function addEnvFile(page: Page) {

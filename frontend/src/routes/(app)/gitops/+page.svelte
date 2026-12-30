@@ -83,7 +83,11 @@
 			gitOpsSyncService.importSyncs(environmentId, syncs),
 		onSuccess: async (response) => {
 			if (response.failedCount === 0) {
-				toast.success(m.git_sync_import_success({ count: response.successCount }));
+				toast.success(
+					response.successCount === 1
+						? m.git_sync_import_success_one()
+						: m.git_sync_import_success({ count: response.successCount })
+				);
 				isImportDialogOpen = false;
 			} else {
 				if (response.successCount > 0) {
@@ -94,7 +98,11 @@
 						})
 					);
 				} else {
-					toast.error(m.git_sync_import_failed_count({ count: response.failedCount }));
+					toast.error(
+						response.failedCount === 1
+							? m.git_sync_import_failed_count_one()
+							: m.git_sync_import_failed_count({ count: response.failedCount })
+					);
 				}
 
 				response.errors?.slice(0, 3).forEach((err) => toast.error(err));
@@ -213,7 +221,7 @@
 					id: 'create',
 					action: 'create',
 					placement: 'primary',
-					label: m.common_add_button({ resource: m.resource_sync_cap() }),
+					label: m.git_sync_add_title(),
 					onclick: () => {
 						pickedEnvironmentId = '';
 						openCreateSyncDialog();

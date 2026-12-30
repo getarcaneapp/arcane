@@ -108,18 +108,34 @@
 		if (selectedIds.length === 0) return;
 		const ids = [...selectedIds];
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.events_col_event() })
+				: m.events_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.events_delete_selected_message_one()
+				: m.events_delete_selected_message({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.events_col_event() })
+				: m.common_bulk_delete_success({ count: ids.length, resource: m.events_title() });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.events_col_event() })
+				: m.common_bulk_delete_failed({ count: ids.length, resource: m.events_title() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.events_delete_selected_title({ count: ids.length }),
-			message: m.events_delete_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (eventId) => eventService.delete(eventId),
 			messages: {
-				success: (count) => m.common_bulk_delete_success({ count, resource: m.events_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.events_title() }),
-				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.events_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isDeleting = loading),
 			onComplete: async ({ success }) => {
@@ -133,9 +149,13 @@
 	function handleClearAll() {
 		// Captured now: the filter can change while the dialog is open, and an empty one deletes everything.
 		const ids = [...environmentIds];
+		const message =
+			counts?.total === 1
+				? m.clear_all_events_confirm_one()
+				: m.clear_all_events_confirm({ count: counts?.total ?? 0 });
 		confirmAndRun({
 			title: m.clear_all_events(),
-			message: m.clear_all_events_confirm({ count: counts?.total ?? 0 }),
+			message,
 			confirmLabel: m.clear_all(),
 			destructive: true,
 			setLoading: (loading) => (isDeleting = loading),

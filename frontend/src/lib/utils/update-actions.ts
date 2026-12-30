@@ -64,13 +64,19 @@ export function summarizeUpdateResults(results: UpdaterResult[]) {
 	const blockedOptions = { ...options, description: blocked?.error || m.update_blocked_by_vulnerability_limits() };
 
 	if (failed > 0 && updated > 0) {
-		toast.warning(m.updates_apply_partial({ updated, failed }), blocked ? blockedOptions : options);
+		toast.warning(
+			updated === 1 ? m.updates_apply_partial_one({ failed }) : m.updates_apply_partial({ updated, failed }),
+			blocked ? blockedOptions : options
+		);
 	} else if (failed > 0) {
-		toast.error(m.updates_apply_failed({ failed }), blocked ? blockedOptions : options);
+		toast.error(
+			failed === 1 ? m.updates_apply_failed_one() : m.updates_apply_failed({ failed }),
+			blocked ? blockedOptions : options
+		);
 	} else if (updated > 0 && blocked) {
-		toast.warning(m.updates_apply_success({ updated }), blockedOptions);
+		toast.warning(updated === 1 ? m.updates_apply_success_one() : m.updates_apply_success({ updated }), blockedOptions);
 	} else if (updated > 0) {
-		toast.success(m.updates_apply_success({ updated }), options);
+		toast.success(updated === 1 ? m.updates_apply_success_one() : m.updates_apply_success({ updated }), options);
 	} else if (blocked) {
 		toast.warning(m.update_blocked_by_vulnerability_limits(), { ...options, description: blocked.error });
 	} else {

@@ -4,4 +4,4 @@
 	let { size }: { size: number } = $props();
 </script>
 
-{bytes.format(size) ?? '-'}
+{bytes.format(size) ?? '—'}

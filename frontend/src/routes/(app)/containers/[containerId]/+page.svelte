@@ -158,13 +158,13 @@
 	const memoryUsagePercent = $derived(memoryLimitBytes > 0 ? (memoryUsageBytes / memoryLimitBytes) * 100 : 0);
 
 	const getPrimaryIpAddress = (networkSettings: ContainerNetworkSettings | undefined | null): string => {
-		if (!networkSettings?.networks) return 'N/A';
+		if (!networkSettings?.networks) return '—';
 
 		for (const networkName in networkSettings.networks) {
 			const net = networkSettings.networks[networkName];
 			if (net?.ipAddress) return net.ipAddress;
 		}
-		return 'N/A';
+		return '—';
 	};
 
 	const primaryIpAddress = $derived(getPrimaryIpAddress(container?.networkSettings));

@@ -87,7 +87,7 @@
 			{#if loading}
 				<Skeleton class="h-9 w-14" />
 			{:else if value === null}
-				<span class="text-3xl font-semibold text-muted-foreground" aria-label={unavailableLabel}>–</span>
+				<span class="text-3xl font-semibold text-muted-foreground" aria-label={unavailableLabel}>—</span>
 			{:else}
 				<span class="text-3xl font-semibold tabular-nums">{value}</span>
 			{/if}

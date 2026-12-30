@@ -113,7 +113,7 @@
 		{:else}
 			<StatStrip.Item
 				label={m.reclaimable()}
-				value={reclaimable.bytes === null ? null : (bytes.format(reclaimable.bytes) ?? '-')}
+				value={reclaimable.bytes === null ? null : (bytes.format(reclaimable.bytes) ?? '—')}
 				icon={TrashIcon}
 				loading={reclaimable.loading}
 			>

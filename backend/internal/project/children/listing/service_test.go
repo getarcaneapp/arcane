@@ -53,6 +53,66 @@ func TestCalculateProjectStatus(t *testing.T) {
 			},
 			want: types.ProjectStatusPartiallyRunning,
 		},
+		{
+			name: "completed one-shot with running dependent",
+			services: []types.ProjectRuntimeService{
+				{
+					Name:          "bootstrap",
+					Status:        "exited",
+					ExitedCleanly: true,
+				},
+				{
+					Name:            "app",
+					Status:          "running",
+					ContainerLabels: map[string]string{api.DependenciesLabel: "bootstrap:service_completed_successfully:false"},
+				},
+			},
+			want: types.ProjectStatusRunning,
+		},
+		{
+			name: "failed one-shot with running dependent",
+			services: []types.ProjectRuntimeService{
+				{Name: "bootstrap", Status: "exited"},
+				{
+					Name:            "app",
+					Status:          "running",
+					ContainerLabels: map[string]string{api.DependenciesLabel: "bootstrap:service_completed_successfully:false"},
+				},
+			},
+			want: types.ProjectStatusPartiallyRunning,
+		},
+		{
+			name: "clean exit without a completion dependent",
+			services: []types.ProjectRuntimeService{
+				{
+					Name:          "web",
+					Status:        "exited",
+					ExitedCleanly: true,
+				},
+				{
+					Name:            "app",
+					Status:          "running",
+					ContainerLabels: map[string]string{api.DependenciesLabel: "web:service_started:false"},
+				},
+			},
+			want: types.ProjectStatusPartiallyRunning,
+		},
+		{
+			name: "completed one-shot with nothing running",
+			services: []types.ProjectRuntimeService{
+				{
+					Name:          "bootstrap",
+					Status:        "exited",
+					ExitedCleanly: true,
+				},
+				{
+					Name:            "app",
+					Status:          "exited",
+					ContainerLabels: map[string]string{api.DependenciesLabel: "bootstrap:service_completed_successfully:false"},
+				},
+			},
+			want: types.ProjectStatusStopped,
+		},
 	}
 
 	for _, tt := range tests {

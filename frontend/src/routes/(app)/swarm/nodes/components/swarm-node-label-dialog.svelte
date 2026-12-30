@@ -93,7 +93,7 @@
 		<ArcaneButton action="cancel" onclick={handleCancel} disabled={isSubmitting} />
 		<ArcaneButton
 			action="base"
-			customLabel={m.common_add_button({ resource: m.common_labels() })}
+			customLabel={m.common_add()}
 			onclick={handleSubmit}
 			loading={isSubmitting}
 			disabled={!validation.success || isSubmitting}

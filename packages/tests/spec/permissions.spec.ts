@@ -79,7 +79,7 @@ async function editRoleThroughUI(page: Page, role: TestRole) {
 		(response) =>
 			response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/roles/${role.id}`
 	);
-	await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+	await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
 	const updated = await readApiData<TestRole>(await responsePromise, `Update role ${role.name}`);
 	await expect(page).toHaveURL('/system/roles');
 	expect(updated.description).toBe('Updated by the Playwright RBAC journey');
@@ -125,7 +125,7 @@ async function createRestrictedUserThroughUI(
 ) {
 	await page.goto('/system/users');
 	await page.getByRole('button', { name: 'Create User', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Create New User' });
+	const dialog = page.getByRole('dialog', { name: 'Create User' });
 	await expect(dialog).toBeVisible();
 
 	await dialog.getByLabel('Username', { exact: true }).fill(username);
@@ -147,7 +147,7 @@ async function createRestrictedUserThroughUI(
 
 	await dialog.getByLabel('Username', { exact: true }).fill('   ');
 	await dialog.getByLabel('Display Name', { exact: true }).fill('x'.repeat(256));
-	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(dialog.getByText('Username is required', { exact: true })).toBeVisible();
 	await expect(dialog.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 	await expect(dialog.getByText('Display Name must be 255 characters or fewer', { exact: true })).toBeVisible();
@@ -156,7 +156,7 @@ async function createRestrictedUserThroughUI(
 	await dialog.getByLabel('Username', { exact: true }).fill('x'.repeat(256));
 	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Scoped Browser User');
-	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(dialog.getByText('Username must be 255 characters or fewer', { exact: true })).toBeVisible();
 	await expect.poll(() => createRequests).toBe(0);
 	page.off('request', countCreateRequests);
@@ -169,7 +169,7 @@ async function createRestrictedUserThroughUI(
 			response.request().method() === 'POST' &&
 			new URL(response.url()).pathname === '/api/users'
 	);
-	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	const policyResponse = await policyResponsePromise;
 	expect(policyResponse.request().postDataJSON()).toMatchObject({
 		username,
@@ -190,7 +190,7 @@ async function createRestrictedUserThroughUI(
 		(response) =>
 			response.request().method() === 'PUT' && /^\/api\/users\/[^/]+\/roles$/.test(new URL(response.url()).pathname)
 	);
-	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 
 	const user = await readApiData<TestUser>(await createResponsePromise, `Create user ${username}`);
 	await readApiData<unknown[]>(await assignmentsResponsePromise, `Assign roles to ${username}`);
@@ -224,11 +224,11 @@ async function checkPasswordMinimums(page: Page, existingUsername: string) {
 			expect(updated.ok()).toBe(true);
 			await page.goto('/system/users');
 			await page.getByRole('button', { name: 'Create User', exact: true }).click();
-			const dialog = page.getByRole('dialog', { name: 'Create New User' });
+			const dialog = page.getByRole('dialog', { name: 'Create User' });
 			await dialog.getByLabel('Username', { exact: true }).fill(existingUsername);
 			await dialog.getByRole('button', { name: 'Add assignment', exact: true }).click();
 			const password = dialog.getByLabel('Password *', { exact: true });
-			const submit = dialog.getByRole('button', { name: 'Create User', exact: true });
+			const submit = dialog.getByRole('button', { name: 'Create', exact: true });
 			const requirements = dialog.getByText(`At least ${minimum} characters with ${PASSWORD_RULES}`, { exact: true });
 
 			const valid = 'Aa1!' + 'x'.repeat(minimum - 4);
@@ -778,19 +778,19 @@ test.concurrent(
 				await setCodeMirrorValue(composeEditor, TEST_COMPOSE_YAML);
 				await expect(
 					environmentAdminPage
-						.getByRole('button', { name: 'Create Project', exact: true })
+						.getByRole('button', { name: 'Create', exact: true })
 						.and(environmentAdminPage.locator('button'))
 				).toBeVisible();
 				environmentAdminPage.off('request', recordOptionalRequest);
 				expect(optionalRequests).toEqual([]);
 
 				await environmentAdminPage.goto(`/volumes/${encodeURIComponent(environmentAdminVolumeName)}?tab=backups&env=0`);
-				await expect(environmentAdminPage.getByRole('button', { name: 'Add schedule', exact: true })).toBeVisible();
+				await expect(environmentAdminPage.getByRole('button', { name: 'Create Schedule', exact: true })).toBeVisible();
 				await expect(environmentAdminPage.getByRole('button', { name: 'Create Backup', exact: true })).toBeVisible();
-				await environmentAdminPage.getByRole('button', { name: 'Add schedule', exact: true }).click();
+				await environmentAdminPage.getByRole('button', { name: 'Create Schedule', exact: true }).click();
 				const policyDialog = environmentAdminPage.getByRole('dialog');
 				await expect(policyDialog).toBeVisible();
-				await expect(policyDialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+				await expect(policyDialog.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
 				await policyDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 				await expect(policyDialog).toBeHidden();
 

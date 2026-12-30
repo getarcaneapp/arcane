@@ -26,7 +26,7 @@ async function openConvertFromDockerRun(page: Page) {
 
 	const createProjectGroup = page
 		.getByRole('group')
-		.filter({ has: page.getByRole('button', { name: 'Create Project', exact: true }) })
+		.filter({ has: page.getByRole('button', { name: 'Create', exact: true }) })
 		.first();
 	const dropdownTrigger = createProjectGroup.getByRole('button').last();
 	await expect(dropdownTrigger).toBeVisible();

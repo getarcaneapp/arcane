@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { ImageBuildRecord } from '@getarcaneapp/types';
-	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
-	import { AlertIcon, ClockIcon } from '#lib/icons/index.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
+	import { ClockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -43,7 +43,7 @@
 	}));
 	const builds = $derived(historyQuery.data?.data ?? []);
 	const failedEnvironments = $derived(historyQuery.data?.failedEnvironments ?? []);
-	const excludedCount = $derived(historyQuery.data?.excludedEnvironments?.length ?? 0);
+	const excludedEnvironments = $derived(historyQuery.data?.excludedEnvironments ?? []);
 </script>
 
 <DropdownMenu.Root bind:open>
@@ -65,31 +65,14 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-80">
 		<DropdownMenu.Label>{m.build_history()}</DropdownMenu.Label>
-		{#if failedEnvironments.length > 0 || excludedCount > 0}
+		{#if failedEnvironments.length > 0 || excludedEnvironments.length > 0}
 			<div class="space-y-1 px-1 pb-1 wrap-anywhere">
-				{#if failedEnvironments.length > 0}
-					<Alert.Root
-						variant="warning-subtle"
-						size="sm"
-						icon={AlertIcon}
-						description={m.all_environments_unavailable({
-							environments: failedEnvironments
-								.map(({ environment, message }) => `${environment.name} (${message})`)
-								.join(', ')
-						})}
-					/>
-				{/if}
-				{#if excludedCount > 0}
-					<Alert.Root
-						variant="warning-subtle"
-						size="sm"
-						icon={AlertIcon}
-						description={m.all_environments_excluded({
-							count: excludedCount,
-							limit: environments.length - excludedCount
-						})}
-					/>
-				{/if}
+				<EnvironmentAlerts
+					overview={{ failedEnvironments, excludedEnvironments }}
+					onRetry={async () => {
+						await historyQuery.refetch();
+					}}
+				/>
 			</div>
 		{/if}
 		{#if historyQuery.isPending}
@@ -98,7 +81,7 @@
 			<p class="px-2 py-1.5 text-sm text-muted-foreground" role="status">
 				{extractApiErrorMessage(historyQuery.error)}
 			</p>
-		{:else if builds.length === 0 && failedEnvironments.length === 0 && excludedCount === 0}
+		{:else if builds.length === 0 && failedEnvironments.length === 0 && excludedEnvironments.length === 0}
 			<p class="px-2 py-1.5 text-sm text-muted-foreground" role="status">{m.image_build_history_empty_title()}</p>
 		{:else}
 			{#each builds as build (`${build.environmentId}:${build.id}`)}

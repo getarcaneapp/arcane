@@ -6,6 +6,7 @@
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
@@ -16,7 +17,7 @@
 	import type { MergedUpdaterOverview } from '#lib/query/images.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { ENVIRONMENT_FILTER, environmentFilterIds, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
+	import { formatDateTime } from '#lib/utils/formatting.js';
 	import { paginateRows } from '#lib/utils/tables.js';
 
 	import UpdateActivity from './update-activity.svelte';
@@ -112,7 +113,7 @@
 		...environmentColumns<RankedRow>(),
 		{ accessorKey: 'name', title: projects ? m.project() : m.container(), sortable: true, card: 'title' },
 		{ accessorKey: 'updates', title: m.updates(), sortable: true, width: 'min', align: 'right' },
-		{ accessorKey: 'lastUpdatedAt', title: m.last_updated(), sortable: true, cell: relativeTimeCell }
+		{ accessorKey: 'lastUpdatedAt', title: m.last_updated(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<RankedRow>[]);
 	const recentColumns = $derived([
 		...environmentColumns<RecentRow>(),
@@ -126,7 +127,7 @@
 		},
 		{ accessorKey: 'name', title: m.container(), sortable: true, card: 'title' },
 		{ accessorKey: 'image', title: m.common_image(), sortable: true, cell: imageCell },
-		{ accessorKey: 'updatedAt', title: m.events_col_time(), sortable: true, cell: dateTimeCell }
+		{ accessorKey: 'updatedAt', title: m.events_col_time(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<RecentRow>[]);
 
 	const totals = $derived(overview.totals);
@@ -145,12 +146,6 @@
 
 <EnvironmentAlerts {overview} {onRetry} />
 
-{#snippet relativeTimeCell({ value }: { value: unknown })}
-	<time datetime={String(value)} title={formatDateTime(String(value))}>{formatRelativeTime(String(value))}</time>
-{/snippet}
-{#snippet dateTimeCell({ value }: { value: unknown })}
-	<time datetime={String(value)}>{formatDateTime(String(value))}</time>
-{/snippet}
 {#snippet imageCell({ value }: { value: unknown })}
 	{#if value}<MonoCell value={String(value)} />{:else}—{/if}
 {/snippet}
@@ -165,7 +160,7 @@
 		subtitle={(row) => row.environmentName}
 		fields={[
 			{ label: m.updates(), getValue: (row) => String(row.updates) },
-			{ label: m.last_updated(), getValue: (row) => formatRelativeTime(row.lastUpdatedAt) }
+			{ label: m.last_updated(), getValue: (row) => row.lastUpdatedAt, type: 'date' }
 		]}
 	/>
 {/snippet}
@@ -178,7 +173,7 @@
 		badges={[{ text: statuses[item.status].label, variant: statuses[item.status].variant }]}
 		fields={[
 			{ label: m.common_image(), getValue: (row) => row.image, icon: ImagesIcon, type: 'mono', show: !!item.image },
-			{ label: m.events_col_time(), getValue: (row) => formatDateTime(row.updatedAt) },
+			{ label: m.events_col_time(), getValue: (row) => row.updatedAt, type: 'date' },
 			{ label: m.common_error(), getValue: (row) => row.error, layout: 'stacked', show: !!item.error }
 		]}
 	/>

@@ -40,7 +40,7 @@ test.describe('Settings', () => {
 		await page.waitForLoadState('load');
 
 		await page.getByRole('button', { name: 'Add Agent', exact: true }).click();
-		await expect(page.getByText('Create New Agent')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Add Agent' })).toBeVisible();
 
 		const dialog = page.getByRole('dialog');
 		await waitForDialogReady(dialog);
@@ -54,7 +54,7 @@ test.describe('Settings', () => {
 				new URL(response.url()).pathname.startsWith('/api/agents/') &&
 				new URL(response.url()).pathname.endsWith('/deployment')
 		);
-		await page.getByRole('button', { name: 'Generate Agent Configuration', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
 		const createResponse = await createResponsePromise;
 		expect(createResponse.ok(), 'Create agent environment').toBeTruthy();
 		expect(createResponse.request().postDataJSON()).toEqual({ name: environmentName });
@@ -764,7 +764,7 @@ test.describe.concurrent('Agents', () => {
 		await expect(addButton).toBeVisible();
 		await addButton.click();
 
-		await expect(page.getByText('Create New Agent')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Add Agent' })).toBeVisible();
 		await expect(page.getByText('Agent connects outbound to the manager.')).toBeVisible();
 	}
 
@@ -780,7 +780,7 @@ test.describe.concurrent('Agents', () => {
 				await route.continue();
 			});
 
-			await page.getByRole('button', { name: 'Generate Agent Configuration', exact: true }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
 			await expect.poll(() => createRequests).toBe(0);
 		});
 
@@ -820,8 +820,8 @@ test.describe.concurrent('Agents', () => {
 			await openNewEnvironmentSheet(page);
 
 			await page.getByPlaceholder('Remote Docker Host').fill(environmentName);
-			const submitButton = page.getByRole('button', {
-				name: 'Generate Agent Configuration',
+			const submitButton = page.getByRole('dialog').getByRole('button', {
+				name: 'Add',
 				exact: true
 			});
 			await submitButton.click();

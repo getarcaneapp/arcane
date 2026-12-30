@@ -356,9 +356,6 @@ func (s *ContainerRegistryService) CreateRegistry(ctx context.Context, req types
 	if err := normalization.Normalize(&req); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.URL) == "" {
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "url", Err: errors.New("registry URL is required")})
-	}
 	registryType, err := NormalizeRegistryType(req.RegistryType)
 	if err != nil {
 		return nil, err
@@ -401,7 +398,7 @@ func (s *ContainerRegistryService) CreateRegistry(ctx context.Context, req types
 	}
 
 	registryRecord := &ContainerRegistry{
-		URL:                req.URL,
+		URL:                cmp.Or(strings.TrimSpace(req.URL), arcaneregistry.DefaultRegistryDomain),
 		Username:           kit.Ternary(registryType == RegistryTypeECR, "", req.Username),
 		Token:              encryptedToken,
 		Description:        req.Description,
@@ -426,9 +423,6 @@ func (s *ContainerRegistryService) UpdateRegistry(ctx context.Context, id string
 	if err := normalization.Normalize(&req); err != nil {
 		return nil, err
 	}
-	if submitted["url"] && strings.TrimSpace(req.URL) == "" {
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "url", Err: errors.New("registry URL is required")})
-	}
 	registryRecord, err := s.GetRegistryByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -444,10 +438,11 @@ func (s *ContainerRegistryService) UpdateRegistry(ctx context.Context, id string
 		}
 	}
 
+	registryURL := kit.Ternary(submitted["url"], cmp.Or(strings.TrimSpace(req.URL), arcaneregistry.DefaultRegistryDomain), registryRecord.URL)
 	if targetErr := validation.ValidateCredentialTargetChange(
 		"registry URL",
 		registryRecord.URL,
-		kit.Ternary(submitted["url"], &req.URL, nil),
+		&registryURL,
 		normalizeRegistryServerAddress,
 		kit.Ternary(registryRecord.RegistryType == RegistryTypeECR,
 			map[string]bool{"awsAccessKeyId": registryRecord.AWSAccessKeyID != "", "awsSecretAccessKey": registryRecord.AWSSecretAccessKey != ""},
@@ -469,7 +464,7 @@ func (s *ContainerRegistryService) UpdateRegistry(ctx context.Context, id string
 	awsAccessKeyID := kit.Ternary(submitted["awsAccessKeyId"], req.AWSAccessKeyID, registryRecord.AWSAccessKeyID)
 	if registryRecord.RegistryType == RegistryTypeECR {
 		if endpointErr := validateECRRegistryEndpoint(
-			kit.Ternary(submitted["url"], req.URL, registryRecord.URL),
+			registryURL,
 			kit.Ternary(submitted["insecure"], req.Insecure, registryRecord.Insecure),
 		); endpointErr != nil {
 			return nil, endpointErr
@@ -503,7 +498,7 @@ func (s *ContainerRegistryService) UpdateRegistry(ctx context.Context, id string
 
 	updated := ContainerRegistry{ //exhaustruct:enforce
 		BaseModel:       registryRecord.BaseModel,
-		URL:             kit.Ternary(submitted["url"], req.URL, registryRecord.URL),
+		URL:             registryURL,
 		Username:        kit.Ternary(registryRecord.RegistryType != RegistryTypeECR && submitted["username"], req.Username, registryRecord.Username),
 		Token:           cmp.Or(encryptedToken, registryRecord.Token),
 		Description:     kit.Ternary(submitted["description"], req.Description, registryRecord.Description),

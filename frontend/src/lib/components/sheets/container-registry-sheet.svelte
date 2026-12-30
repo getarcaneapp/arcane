@@ -32,7 +32,7 @@
 	const formSchema = z
 		.object({
 			registryType: z.enum(['generic', 'ecr']),
-			url: z.string().trim().min(1, m.registry_url_is_required()),
+			url: z.string().trim(),
 			username: z.string().trim(),
 			token: z.string().trim(),
 			description: z.string().trim(),
@@ -55,6 +55,7 @@
 
 			// Both key fields empty means the host's IAM role is used; otherwise they must come as a pair.
 			const storedSecretKept = isEditMode && !!registryToEdit?.awsAccessKeyId;
+			if (!data.url) addIssue('url', m.registry_url_is_required());
 			if (!data.awsRegion) addIssue('awsRegion', m.registries_aws_region_required());
 			if (data.awsSecretAccessKey && !data.awsAccessKeyId) {
 				addIssue('awsAccessKeyId', m.registries_aws_access_key_id_required());
@@ -126,7 +127,7 @@
 			label={m.registries_url()}
 			type="text"
 			placeholder={m.registries_url_placeholder()}
-			description={m.registries_url_description()}
+			description={isECR ? undefined : m.registries_url_description()}
 			bind:input={form.inputs.url}
 		/>
 
@@ -201,7 +202,7 @@
 			loading={isLoading}
 			editing={isEditMode}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.common_registry() })}
+			submitLabel={isEditMode ? m.common_save_changes() : m.common_add()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

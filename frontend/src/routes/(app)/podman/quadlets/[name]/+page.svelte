@@ -247,7 +247,7 @@
 	});
 
 	const metaItems = $derived([
-		{ icon: InfoIcon, label: m.podman_unit(), value: quadlet.unitName || '-', mono: true },
+		{ icon: InfoIcon, label: m.podman_unit(), value: quadlet.unitName || '—', mono: true },
 		...unitStatusItems,
 		...(quadlet.app ? [{ icon: ContainersIcon, label: m.podman_quadlet_app(), value: quadlet.app }] : [])
 	]);

@@ -34,9 +34,12 @@ export function containerListQuery(
 		queryKey: queryKeys.containers.list(scope, requestOptions),
 		// Deep structural sharing would copy changed rows separately in data and groups on refetch.
 		structuralSharing: !requestOptions.groupByProject,
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				containerService.getContainersForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => containerService.getContainersForEnvironment(id, request, config),
+				context
 			)
 	});
 }

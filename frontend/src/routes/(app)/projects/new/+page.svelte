@@ -222,15 +222,17 @@
 
 	async function handleSubmit() {
 		if (sourceContainerIds.length > 0 && canDeleteContainers) {
+			const single = sourceContainerIds.length === 1;
+			const removeLabel = single ? m.remove_original_containers_one() : m.remove_original_containers();
 			openConfirmDialog({
 				title: m.compose_create_project(),
-				message: m.convert_create_message(),
+				message: single ? m.convert_create_message_one() : m.convert_create_message(),
 				confirm: {
 					label: m.compose_create_project(),
 					button: 'create',
 					action: (checkboxStates) => handleCreateProject(!!checkboxStates['removeOriginals'])
 				},
-				checkboxes: [{ id: 'removeOriginals', label: m.remove_original_containers() }]
+				checkboxes: [{ id: 'removeOriginals', label: removeLabel }]
 			});
 			return;
 		}
@@ -476,7 +478,6 @@
 					showCreateButton={canCreateProject}
 					createDisabled={!projectValidation.success || hasEditorErrors || createMenuBusy}
 					createLoading={ui.saving}
-					createLabel={m.compose_create_project()}
 					createLoadingLabel={m.common_action_creating()}
 					createShortcut={['mod', 's']}
 					onCreate={() => handleSubmit()}

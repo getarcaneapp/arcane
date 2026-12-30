@@ -8,6 +8,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
@@ -43,7 +44,6 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl } from '#lib/utils/navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -193,7 +193,9 @@
 		}
 		confirmAndRun({
 			title: m.git_sync_remove_confirm(),
-			message: isDiscover(sync) ? m.git_sync_discover_remove_message() : m.git_sync_remove_message(),
+			message: isDiscover(sync)
+				? m.git_sync_discover_remove_message({ resource: safeName })
+				: m.common_remove_confirm({ resource: safeName }),
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes,
@@ -377,7 +379,7 @@
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		{#if !path}
-			<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+			<span class="text-sm text-muted-foreground">—</span>
 		{:else if fileUrl}
 			<a
 				href={fileUrl}
@@ -409,7 +411,7 @@
 	{:else if item.lastSyncStatus === 'pending'}
 		<Badge variant="amber" minWidth="20">{m.common_pending()}</Badge>
 	{:else}
-		<Badge variant="gray" minWidth="20">{m.common_na()}</Badge>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -425,7 +427,7 @@
 {/snippet}
 
 {#snippet DriftCell({ item }: { item: SyncRow })}
-	{#if isBackup(item) || isDiscover(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
+	{#if isBackup(item) || isDiscover(item)}—{:else}{@render DriftField(item)}{/if}
 {/snippet}
 
 {#snippet CommitCell({ item }: { item: SyncRow })}
@@ -453,13 +455,17 @@
 			{/if}
 		</div>
 	{:else}
-		<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
 {#snippet LastSyncCell({ item }: { item: SyncRow })}
 	{const timestamp = $derived(isBackup(item) ? item.lastBackupAt : item.lastSyncAt)}
-	<span class="text-sm">{timestamp ? formatDateTimeShort(timestamp) : m.common_never()}</span>
+	{#if timestamp}
+		<RelativeTimeCell value={timestamp} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet ModeFilter()}
@@ -520,7 +526,7 @@
 				label: m.repository_path(),
 				getValue: (item: SyncRow) =>
 					isBackup(item)
-						? (item.backupDirectory ?? m.common_na())
+						? (item.backupDirectory ?? '—')
 						: isDiscover(item)
 							? item.discoverPath || '/'
 							: item.composePath,

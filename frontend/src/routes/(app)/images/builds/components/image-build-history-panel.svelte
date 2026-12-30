@@ -9,6 +9,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -36,7 +37,6 @@
 	import {
 		buildHistoryStatusLabel,
 		formatBuildDuration,
-		formatBuildTimestamp,
 		getBuildStatusBadgeVariant,
 		getBuildTitle
 	} from '../image-build-history';
@@ -164,7 +164,7 @@
 			accessorKey: 'createdAt',
 			title: m.common_created(),
 			sortable: true,
-			cell: BuildHistoryTimeCell
+			cellComponent: RelativeTimeCell
 		},
 		{
 			accessorKey: 'durationMs',
@@ -233,11 +233,7 @@
 {/snippet}
 
 {#snippet BuildHistoryProviderCell({ value }: { value: unknown })}
-	<span class="text-sm">{String(value ?? '-') || '-'}</span>
-{/snippet}
-
-{#snippet BuildHistoryTimeCell({ value }: { value: unknown })}
-	<span class="text-sm">{formatBuildTimestamp(String(value ?? ''))}</span>
+	<span class="text-sm">{String(value || '—')}</span>
 {/snippet}
 
 {#snippet BuildHistoryDurationCell({ value }: { value: unknown })}
@@ -283,21 +279,22 @@
 		fields={[
 			{
 				label: m.common_tags(),
-				getValue: (item: ImageBuildRecord) => item.tags?.join(', ') || '-',
+				getValue: (item: ImageBuildRecord) => item.tags?.join(', ') || '—',
 				icon: TagIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['tags'] ?? true
 			},
 			{
 				label: m.build_provider(),
-				getValue: (item: ImageBuildRecord) => item.provider || '-',
+				getValue: (item: ImageBuildRecord) => item.provider || '—',
 				icon: SettingsIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['provider'] ?? true
 			},
 			{
 				label: m.common_created(),
-				getValue: (item: ImageBuildRecord) => formatBuildTimestamp(item.createdAt),
+				getValue: (item: ImageBuildRecord) => item.createdAt,
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['createdAt'] ?? true

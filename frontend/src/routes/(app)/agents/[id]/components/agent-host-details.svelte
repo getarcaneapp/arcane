@@ -19,7 +19,7 @@
 				value: host.memoryBytes ? bytes.format(host.memoryBytes) : undefined,
 				mono: false
 			},
-			{ label: m.common_docker_version(), value: host.dockerVersion, mono: false },
+			{ label: m.swarm_engine_version(), value: host.dockerVersion, mono: false },
 			{ label: m.agent_version(), value: host.agentVersion, mono: false },
 			{ label: m.public_ip(), value: host.publicIp, mono: true }
 		].filter((stat) => Boolean(stat.value))

@@ -27,9 +27,12 @@ export function volumeListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.volumes.table(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				volumeService.getVolumesForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => volumeService.getVolumesForEnvironment(id, request, config),
+				context
 			)
 	});
 }
