@@ -4,7 +4,6 @@ import type { EnvironmentFailure, Settings } from '@getarcaneapp/types';
 import { createQuery, hashKey, useQueryClient } from '@tanstack/svelte-query';
 import { SvelteSet } from 'svelte/reactivity';
 
-import { m } from '#lib/paraglide/messages.js';
 import { environmentSettingsAcrossQuery } from '#lib/query/environments.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { settingsService } from '#lib/services/settings-service.js';
@@ -13,7 +12,7 @@ import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
+import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 import { settleAcrossEnvironments } from '#lib/utils/environments.js';
 
 export function useEnvironmentSettingsScope(permissions: () => string[]) {
@@ -63,8 +62,7 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 	const failedEnvironments = $derived(
 		candidates.flatMap((environment): EnvironmentFailure[] => {
 			if (offlineIds.has(environment.id)) {
-				const status = resolveEnvironmentStatus(environment);
-				return [{ environment, message: status === 'pending' ? m.common_pending() : m.common_offline() }];
+				return [{ environment, message: getEnvironmentStatusLabel(resolveEnvironmentStatus(environment)) }];
 			}
 			if (pending || entries.some((entry) => entry.environment.id === environment.id)) return [];
 			const failure = results.data?.failedEnvironments.find((entry) => entry.environment.id === environment.id);
