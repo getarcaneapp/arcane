@@ -32,6 +32,7 @@ import (
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/resources"
 )
 
@@ -130,11 +131,11 @@ func registerManagerRoutes(api huma.API, p SetupParams) {
 		Security:    []map[string][]string{},
 		Metadata:    map[string]any{authz.MetaAccess: authz.EndpointAccessPublic},
 	}, middleware.EchoHandler(func(c *echo.Context) error {
-		if _, err := fs.Stat(resources.FS, "scalar/standalone.js"); err == nil {
-			return c.FileFS("scalar/standalone.js", resources.FS)
+		if _, err := fs.Stat(resources.FS, "scalar/standalone.js.gz"); err == nil {
+			return httpx.ServeGzip(c, "scalar/standalone.js", resources.FS)
 		}
-		if _, err := os.Stat("resources/scalar/standalone.js"); err == nil {
-			return c.File("resources/scalar/standalone.js")
+		if _, err := os.Stat("resources/scalar/standalone.js.gz"); err == nil {
+			return httpx.ServeGzip(c, "scalar/standalone.js", os.DirFS("resources"))
 		}
 		return c.Redirect(http.StatusTemporaryRedirect, "https://cdn.jsdelivr.net/npm/@scalar/api-reference")
 	}))

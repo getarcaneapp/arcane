@@ -36,7 +36,7 @@ ARG REVISION="unknown"
 ARG BUILD_TIME="unknown"
 WORKDIR /build
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git tzdata jq \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git tzdata jq \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 COPY go.work ./
@@ -57,6 +57,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     if [ "${VERSION}" = "dev" ]; then VERSION=$(jq -r '.version // "dev"' ../arcane.json); fi && \
     if [ "${REVISION}" = "unknown" ]; then REVISION=$(jq -r '.revision // "unknown"' ../arcane.json); fi && \
     if [ "${BUILD_TIME}" = "unknown" ]; then BUILD_TIME=$(jq -r '.buildTime // "unknown"' ../arcane.json); fi && \
+    TAGS="${BUILD_TAGS}${ENABLED_FEATURES:+,buildables}" && \
+    case "${VERSION}" in \
+        dev|*-*) ;; \
+        *) TAGS="${TAGS:+${TAGS},}exclude_dev_images" ;; \
+    esac && \
     export GOARCH="${TARGETARCH}" && \
     if [ "${TARGETARCH}" = "arm" ]; then \
     GOARM="${TARGETVARIANT#v}"; \
@@ -65,7 +70,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     fi && \
     CGO_ENABLED=0 GOOS=linux \
     go build \
-    -tags "${BUILD_TAGS}${ENABLED_FEATURES:+,buildables}" \
+    -tags "${TAGS}" \
     -ldflags "-w -s -X 'getarcane.dev/arcane/v3/buildables.EnabledFeatures=${ENABLED_FEATURES}' -X getarcane.dev/arcane/v3/internal/config.Version=${VERSION} -X getarcane.dev/arcane/v3/internal/config.Revision=${REVISION} -X getarcane.dev/arcane/v3/internal/config.BuildTime=${BUILD_TIME} -X getarcane.dev/arcane/v3/internal/config.NodeVersion=${NODE_VERSION} -X getarcane.dev/arcane/v3/internal/config.SvelteKitVersion=${SVELTEKIT_VERSION}" \
     -trimpath \
     -o /build/arcane \

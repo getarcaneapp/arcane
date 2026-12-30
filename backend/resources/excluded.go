@@ -1,4 +1,4 @@
-//go:build exclude_frontend
+//go:build exclude_frontend && !exclude_dev_images
 
 package resources
 

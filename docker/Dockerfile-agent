@@ -6,14 +6,14 @@ ARG ARCANE_RUNTIME_BASE_IMAGE=ghcr.io/getarcaneapp/base:distroless
 FROM --platform=$BUILDPLATFORM golang:1.27-trixie AS agent-builder
 ARG TARGETARCH
 ARG TARGETVARIANT
-ARG BUILD_TAGS="exclude_frontend"
+ARG BUILD_TAGS="exclude_frontend,exclude_dev_images"
 ARG ENABLED_FEATURES=""
 ARG VERSION="dev"
 ARG REVISION="unknown"
 ARG BUILD_TIME="unknown"
 WORKDIR /build
 
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates tzdata curl jq \
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates tzdata jq \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 COPY go.work ./

@@ -1,3 +1,6 @@
+import { readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -36,6 +39,32 @@ const activeLocaleMessages: Plugin = {
 	}
 };
 
+async function pruneToGzipOnly(dir: string): Promise<void> {
+	const entries = await readdir(dir, { withFileTypes: true });
+	const fileNames = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+
+	await Promise.all(
+		entries.map(async (entry) => {
+			const fullPath = path.join(dir, entry.name);
+			if (entry.isDirectory()) {
+				await pruneToGzipOnly(fullPath);
+				return;
+			}
+			if (!entry.isFile()) return;
+			if (entry.name.endsWith('.br') || (!entry.name.endsWith('.gz') && fileNames.has(`${entry.name}.gz`))) {
+				await rm(fullPath);
+			}
+		})
+	);
+}
+
+const staticPagesDir = process.env['BUILD_PATH'] ?? '../backend/frontend/dist';
+const staticAdapter = adapter({
+	pages: staticPagesDir,
+	fallback: 'index.html',
+	precompress: true
+});
+
 export default defineConfig({
 	lint: {
 		overrides: [
@@ -47,11 +76,13 @@ export default defineConfig({
 		tailwindcss(),
 		sveltekit({
 			preprocess: vitePreprocess(),
-			adapter: adapter({
-				pages: process.env['BUILD_PATH'] ?? '../backend/frontend/dist',
-				fallback: 'index.html',
-				precompress: true
-			})
+			adapter: {
+				...staticAdapter,
+				async adapt(builder) {
+					await staticAdapter.adapt(builder);
+					await pruneToGzipOnly(path.resolve(import.meta.dirname, staticPagesDir));
+				}
+			}
 		}),
 		paraglideVitePlugin({
 			project: './project.inlang',

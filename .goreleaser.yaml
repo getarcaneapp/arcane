@@ -27,6 +27,8 @@ builds:
     main: ./cmd/main.go
     dir: backend
     binary: arcane
+    tags:
+      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}exclude_dev_images{{ end }}'
     env:
       - CGO_ENABLED=0
     goos:
@@ -67,6 +69,7 @@ builds:
     binary: arcane-agent
     tags:
       - exclude_frontend
+      - exclude_dev_images
     env:
       - CGO_ENABLED=0
     goos:
