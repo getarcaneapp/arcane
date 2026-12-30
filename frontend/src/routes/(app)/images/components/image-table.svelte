@@ -47,6 +47,7 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { getImageDisplayName } from '#lib/utils/docker.js';
 	import {
 		environmentHref,
 		type EnvironmentPage,
@@ -182,10 +183,10 @@
 		});
 	}
 
-	async function deleteImage(id: string, environmentId: string) {
+	async function deleteImage(image: ImageRow) {
 		openConfirmDialog({
 			title: m.common_remove_title({ resource: m.resource_image() }),
-			message: m.images_remove_message(),
+			message: m.common_remove_confirm({ resource: getImageDisplayName(image) }),
 			checkboxes: [
 				{
 					id: 'force',
@@ -200,7 +201,7 @@
 					const force = !!checkboxStates['force'];
 					isLoading.removing = true;
 
-					const result = await tryCatch(imageService.deleteImage(id, { force }, environmentId));
+					const result = await tryCatch(imageService.deleteImage(image.id, { force }, image.environmentId));
 					await handleApiResultWithCallbacks({
 						result,
 						message: m.failed_to_remove_image(),
@@ -720,11 +721,7 @@
 		{#if canDeleteImage && hasPermission('images:delete', envId)}
 			<DropdownMenu.Separator />
 
-			<DropdownMenu.Item
-				variant="destructive"
-				onclick={() => deleteImage(item.id, envId)}
-				disabled={isLoading.removing}
-			>
+			<DropdownMenu.Item variant="destructive" onclick={() => deleteImage(item)} disabled={isLoading.removing}>
 				{#if isLoading.removing}
 					<Spinner class="size-4" />
 				{:else}

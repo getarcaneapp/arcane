@@ -46,8 +46,7 @@
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission, userHasPermission } from '#lib/utils/auth.js';
-	import { isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
-	import { parseImageRef } from '#lib/utils/docker.js';
+	import { getImageDisplayName, isVulnerabilityScanInProgress, parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort, nowInstantString } from '#lib/utils/formatting.js';
 	import { isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -221,12 +220,12 @@
 	});
 	const pinnedRepository = $derived.by(() => (pinnedRefs[0] ? parseImageRef(pinnedRefs[0]).repo : ''));
 
-	async function handleImageRemove(id: string) {
+	async function handleImageRemove(id: string, name: string) {
 		// The dialog outlives navigation, so it removes the image from the environment it was opened for.
 		const environmentId = currentEnvId;
 		openConfirmDialog({
 			title: m.common_remove_title({ resource: m.resource_image() }),
-			message: m.images_remove_message(),
+			message: m.common_remove_confirm({ resource: name }),
 			checkboxes: [
 				{
 					id: 'force',
@@ -398,7 +397,7 @@
 				label: m.common_remove(),
 				loading: isLoading.removing,
 				disabled: isLoading.removing,
-				onclick: () => handleImageRemove(image.id)
+				onclick: () => handleImageRemove(image.id, getImageDisplayName(image))
 			});
 		}
 		return list;
