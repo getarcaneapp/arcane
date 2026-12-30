@@ -38,6 +38,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/rustic"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -91,6 +92,7 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("inspect Arcane container: %w", err)
 	}
+	request.RusticImage = cmp.Or(request.RusticImage, volumes.ToolsImage{Repository: volumes.RusticRepoPath, Registry: "docker.io"}.Reference())
 	if _, imageInspectErr := dockerClient.ImageInspect(ctx, request.RusticImage); imageInspectErr != nil {
 		if pullErr := errors.Join(imageref.Pull(ctx, dockerClient, request.RusticImage, mobyClient.ImagePullOptions{}, nil)); pullErr != nil {
 			return fmt.Errorf("pull the Rustic image: %w", pullErr)

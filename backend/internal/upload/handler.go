@@ -17,6 +17,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -84,7 +85,7 @@ func requireUploadPermission(ctx context.Context, kind, environmentID, target st
 		return huma.Error403Forbidden("permission denied: unknown upload kind " + kind)
 	}
 	if kind == types.UploadKindVolumeBackup && target != "" {
-		return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeVolume, target, perms)
+		return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeVolume, volumes.EngineName(target), perms)
 	}
 	return middleware.RequirePermissions(ctx, environmentID, perms)
 }

@@ -32,13 +32,15 @@ type (
 	}
 
 	GetVolumeBackupPolicyInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 	}
 
 	UpdateVolumeBackupPolicyInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string                           `path:"id" doc:"Environment ID"`
-		VolumeName    string                           `path:"volumeName" doc:"Volume name"`
 		Body          types.UpdateVolumeBackupPolicies `doc:"Scheduled volume backup policies"`
 	}
 )

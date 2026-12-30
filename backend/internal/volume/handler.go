@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -61,8 +62,9 @@ type (
 	}
 
 	GetVolumeInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 	}
 
 	CreateVolumeInput struct {
@@ -71,14 +73,16 @@ type (
 	}
 
 	RenameVolumeInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string             `path:"id" doc:"Environment ID"`
-		VolumeName    string             `path:"volumeName" doc:"Current volume name"`
 		Body          types.VolumeRename `doc:"Volume rename data"`
 	}
 
 	RemoveVolumeInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 		Force         bool   `query:"force" doc:"Force removal"`
 	}
 
@@ -89,8 +93,9 @@ type (
 	}
 
 	GetVolumeUsageInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 	}
 
 	VolumeUsageResponse struct {
@@ -131,7 +136,7 @@ func (h *VolumeHandler) ListVolumes(ctx context.Context, input *ListVolumesInput
 		return &ListVolumesOutput{Body: body}, nil
 	}
 
-	volumes, paginationResp, counts, err := h.volumeService.ListVolumesPaginated(ctx, params, input.IncludeInternal)
+	listed, paginationResp, counts, err := h.volumeService.ListVolumesPaginated(ctx, params, input.IncludeInternal)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list volumes: " + err.Error())
 	}
@@ -139,7 +144,7 @@ func (h *VolumeHandler) ListVolumes(ctx context.Context, input *ListVolumesInput
 	return &ListVolumesOutput{
 		Body: types.PaginatedWithCounts[types.Volume, VolumeUsageCountsData]{
 			Success: true,
-			Data:    volumes,
+			Data:    listed,
 			Counts: VolumeUsageCountsData{
 				Inuse:  counts.Inuse,
 				Unused: counts.Unused,
@@ -173,6 +178,7 @@ func (h *VolumeHandler) CreateVolume(ctx context.Context, input *CreateVolumeInp
 		return nil, err
 	}
 
+	input.Body.Name = volumes.EngineName(input.Body.Name)
 	options := mobyClient.VolumeCreateOptions{
 		Name:       input.Body.Name,
 		Driver:     input.Body.Driver,

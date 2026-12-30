@@ -499,9 +499,12 @@ func (e *Engine) RestoreSnapshot(ctx context.Context, dockerClient *mobyClient.C
 	command := RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options)
 	mounts := append([]mobyMount.Mount{target}, options.ExtraMounts...)
 	_, err := e.run(ctx, dockerClient, repository, password, command, mounts...)
-	if err == nil && runtime.GOOS == "windows" && options.DeleteExtra {
-		options.TrustExisting = true
-		_, err = e.run(ctx, dockerClient, repository, password, RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options), mounts...)
+	if runtime.GOOS == "windows" && options.DeleteExtra {
+		firstErr := err
+		if _, err = e.run(ctx, dockerClient, repository, password, command, mounts...); err == nil && firstErr != nil {
+			slog.WarnContext(ctx, "first restore pass failed, verifying the result again", "snapshot", snapshotID, "error", firstErr)
+			_, err = e.run(ctx, dockerClient, repository, password, command, mounts...)
+		}
 	}
 	return snapshotPathError(err, options.SourcePath)
 }

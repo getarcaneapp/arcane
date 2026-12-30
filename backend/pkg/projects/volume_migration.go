@@ -133,6 +133,8 @@ func inspectProjectRenameVolumeEntry(ctx context.Context,
 	if oldName == newName || (volumeConfig.Name != oldName && volumeConfig.Name != newName) {
 		return types.VolumeRenameEntry{}, false, nil
 	}
+	composeName := newName
+	oldName, newName = volumes.EngineName(oldName), volumes.EngineName(newName)
 
 	if err := volumes.EnsureRenameTargetAbsent(ctx, dockerClient, newName); err != nil {
 		return types.VolumeRenameEntry{}, false, err
@@ -149,7 +151,7 @@ func inspectProjectRenameVolumeEntry(ctx context.Context,
 		return types.VolumeRenameEntry{}, false, ensureRenameSourceDetachedErr
 	}
 
-	newConfig := ComposeVolumeConfig(volumeConfig, key, newName, newComposeName)
+	newConfig := ComposeVolumeConfig(volumeConfig, key, composeName, newComposeName)
 	createOptions, err := ComposeVolumeCreateOptions(newConfig, oldVolume.Volume.Labels)
 	if err != nil {
 		return types.VolumeRenameEntry{}, false, err
