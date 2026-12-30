@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"mime"
-	"net/http"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -38,12 +37,11 @@ func RegisterFrontend(e *echo.Echo) error {
 
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			req := c.Request()
-			if strings.HasPrefix(req.URL.Path, "/api") || (req.Method != http.MethodGet && req.Method != http.MethodHead) {
+			if strings.HasPrefix(c.Request().URL.Path, "/api") {
 				return next(c)
 			}
 
-			p := cmp.Or(strings.TrimPrefix(req.URL.Path, "/"), indexHtmlFileConstant)
+			p := cmp.Or(strings.TrimPrefix(c.Request().URL.Path, "/"), indexHtmlFileConstant)
 			if !exists(p+".gz") && !exists(p) {
 				// Missing chunks must return 404 so SvelteKit can recover after a redeploy.
 				if strings.HasPrefix(p, "_app/") {
