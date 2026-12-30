@@ -50,7 +50,7 @@
 		inert={floatingHeaderVisible || undefined}
 		aria-hidden={floatingHeaderVisible || undefined}
 	>
-		<div class="@container max-w-full px-4 pt-3">
+		<div class={['@container max-w-full', backUrl && 'px-4 pt-3']}>
 			<div class={['flex items-start gap-3', backUrl && '@max-xl:flex-wrap']}>
 				<div class={['flex max-w-7-10 min-w-0 items-start gap-2', backUrl && '@max-xl:contents']}>
 					{#if backUrl}
@@ -110,13 +110,13 @@
 		{/if}
 
 		<div
-			class="flex min-h-0 flex-1 flex-col overflow-y-auto"
+			class={['flex min-h-0 flex-1 flex-col overflow-y-auto', !backUrl && '-mx-2 px-2']}
 			onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
 		>
 			{#if showFloatingHeader !== false}
 				{@render fullHeader()}
 			{/if}
-			<div class="flex min-h-0 flex-1 flex-col px-1 py-4 pb-2 sm:px-4">
+			<div class={['flex min-h-0 flex-1 flex-col py-4 pb-2', backUrl && 'px-1 sm:px-4']}>
 				{@render tabContent(selectedTab)}
 			</div>
 		</div>

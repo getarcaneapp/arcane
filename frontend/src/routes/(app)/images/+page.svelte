@@ -16,7 +16,7 @@
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import ImagePullSheet from '#lib/components/sheets/image-pull-sheet.svelte';
-	import { VolumesIcon, LocalFolderComputerIcon, SearchIcon } from '#lib/icons/index.js';
+	import { VolumesIcon, LocalFolderComputerIcon, SearchIcon, DownloadIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageListQuery, imageUsageCountsQuery } from '#lib/query/images.js';
@@ -261,9 +261,10 @@
 		if (canPullImage) {
 			buttons.push({
 				id: 'pull',
-				action: 'pull',
+				action: 'create',
 				placement: 'primary',
 				label: m.images_pull_image(),
+				icon: DownloadIcon,
 				onclick: () => (isPullDialogOpen = true),
 				disabled: !resourcesReady
 			});
