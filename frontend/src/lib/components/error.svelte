@@ -4,6 +4,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Empty from '@getarcaneapp/ui/empty';
+	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { ErrorNotFoundIcon } from '#lib/icons/index.js';
@@ -16,7 +17,9 @@
 		title = m.error_generic(),
 		showButton = true,
 		actionHref = resolve('/(app)/dashboard'),
-		actionLabel = m.error_go_to_dashboard()
+		actionLabel = m.error_go_to_dashboard(),
+		onRetry,
+		class: className = ''
 	}: {
 		message: string;
 		status?: number;
@@ -24,6 +27,8 @@
 		showButton?: boolean;
 		actionHref?: ResolvedPathname;
 		actionLabel?: string;
+		onRetry?: () => Promise<void>;
+		class?: string;
 	} = $props();
 
 	const environment = $derived(environmentStore.available.find((env) => env.id === page.url.searchParams.get('env')));
@@ -65,7 +70,7 @@
 	const showConnectionError = $derived(isConnectionError && !!environment);
 </script>
 
-<div class="grid h-full min-h-screen place-items-center px-6">
+<div class={cn('grid h-full min-h-screen place-items-center px-6', className)}>
 	<Empty.Root>
 		<Empty.Header>
 			<Empty.Media>
@@ -76,6 +81,9 @@
 		</Empty.Header>
 		<Empty.Content>
 			<div class="flex flex-col gap-3">
+				{#if onRetry}
+					<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={onRetry} />
+				{/if}
 				{#if showButton}
 					<ArcaneButton action="base" customLabel={actionLabel} href={actionHref} />
 				{/if}
