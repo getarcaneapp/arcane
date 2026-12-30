@@ -87,7 +87,11 @@
 		onSuccess: async (response, payload) => {
 			await queryClient.invalidateQueries({ queryKey: queryKeys.variables.all });
 			if (payload.mode === 'bulk') {
-				toast.success(m.count_variables_created({ count: payload.variables.length }));
+				toast.success(
+					payload.variables.length === 1
+						? m.count_variables_created_one()
+						: m.count_variables_created({ count: payload.variables.length })
+				);
 			} else if (payload.mode === 'edit') {
 				toast.success(m.common_update_success({ resource: m.variable() }));
 			} else {

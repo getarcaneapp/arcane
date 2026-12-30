@@ -278,10 +278,14 @@
 	categorySearch={searchAdapter}
 >
 	{#snippet resultsHeading()}
-		{m.settings_search_results({
-			query: categorySearch.searchQuery,
-			count: searchResults.length
-		})}
+		{searchResults.length === 1
+			? m.settings_search_results_one({
+					query: categorySearch.searchQuery
+				})
+			: m.settings_search_results({
+					query: categorySearch.searchQuery,
+					count: searchResults.length
+				})}
 	{/snippet}
 	{#snippet moreKeywords(count: number)}
 		{m.count_more({ count })}

@@ -945,7 +945,7 @@ test.describe('Lifecycle', () => {
 		);
 		await createButton.click();
 		const dialog = page.getByRole('dialog');
-		await expect(dialog.getByLabel('Remove original container(s) after creation')).not.toBeChecked();
+		await expect(dialog.getByLabel('Remove original container after creation')).not.toBeChecked();
 		await dialog.getByRole('button', { name: 'Create Project', exact: true }).click();
 		const project = await readApiData<CreatedProject>(
 			await responsePromise,

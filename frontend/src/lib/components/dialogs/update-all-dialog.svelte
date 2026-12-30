@@ -563,7 +563,11 @@
 						aria-expanded={planOpen}
 						onclick={() => (foldToggles = { ...foldToggles, plan: !planOpen })}
 					>
-						<span class="font-medium">{m.all_environments_count({ count: planEnvironments.length })}</span>
+						<span class="font-medium">
+							{planEnvironments.length === 1
+								? m.all_environments_count_one()
+								: m.all_environments_count({ count: planEnvironments.length })}
+						</span>
 						<ArrowRightIcon
 							class={cn('ml-auto size-3.5 text-muted-foreground transition-transform', planOpen && 'rotate-90')}
 						/>

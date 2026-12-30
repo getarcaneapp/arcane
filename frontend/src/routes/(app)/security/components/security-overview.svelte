@@ -71,6 +71,12 @@
 
 	const threatDataUnavailable = $derived(!overview.threatIntel.enabled || !overview.threatIntel.lastSyncedAt);
 
+	const imagesTotalText = $derived(
+		overview.drivers.imagesTotal === 1
+			? m.security_driver_of_images_one()
+			: m.security_driver_of_images({ count: overview.drivers.imagesTotal })
+	);
+
 	const drivers = $derived<Driver[]>([
 		{
 			key: 'knownExploited',
@@ -104,7 +110,7 @@
 			label: m.security_images_scanned(),
 			help: m.security_driver_images_scanned_help(),
 			trackDelta: false,
-			context: m.security_driver_of_images({ count: overview.drivers.imagesTotal })
+			context: imagesTotalText
 		}
 	]);
 
@@ -366,9 +372,11 @@
 									<EnvironmentCell value={image.environmentId} />
 									<span class="block truncate text-xs text-muted-foreground tabular-nums">
 										{imageUsageLabel(image)} ·
-										{m.security_findings_count({
-											count: image.findings
-										})}{#if image.knownExploited > 0}
+										{image.findings === 1
+											? m.security_findings_count_one()
+											: m.security_findings_count({
+													count: image.findings
+												})}{#if image.knownExploited > 0}
 											· {m.vuln_known_exploited_count({ count: image.knownExploited })}
 										{/if}
 									</span>

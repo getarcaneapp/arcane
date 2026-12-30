@@ -69,18 +69,34 @@
 		if (selectedIds.length === 0 || hasProtectedSelection) return;
 		const ids = [...selectedIds];
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.common_user() })
+				: m.users_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.users_delete_selected_message_one()
+				: m.users_delete_selected_message({ count: ids.length, users: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.common_user() })
+				: m.common_bulk_delete_success({ count: ids.length, resource: m.users_title() });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.resource_user() })
+				: m.common_bulk_delete_failed({ count: ids.length, resource: m.users_title() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.users_delete_selected_title({ count: ids.length }),
-			message: m.users_delete_selected_message({ count: ids.length, users: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (userId) => userService.delete(userId),
 			messages: {
-				success: (count) => m.common_bulk_delete_success({ count, resource: m.users_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.users_title() }),
-				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.users_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {

@@ -158,15 +158,24 @@
 	}
 
 	function handleBulkUpdate(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.updates_bulk_update_confirm_title_one()
+				: m.updates_bulk_update_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.updates_bulk_update_confirm_message_one()
+				: m.updates_bulk_update_confirm_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.updates_bulk_update_confirm_title({ count: ids.length }),
-			message: m.updates_bulk_update_confirm_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_update(),
 			runInEnvironment: (id, environmentId) =>
 				applyScopedUpdate('project', id, environmentId).then(throwOnUpdateFailure),
 			messages: {
-				success: (count) => m.updates_bulk_update_success({ count }),
+				success: (count) =>
+					count === 1 ? m.updates_bulk_update_success_one() : m.updates_bulk_update_success({ count }),
 				partial: (success, total, failed) => m.updates_bulk_update_partial({ success, total, failed }),
 				failure: () => m.updates_bulk_update_failed()
 			},

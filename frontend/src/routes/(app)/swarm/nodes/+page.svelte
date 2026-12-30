@@ -88,7 +88,11 @@
 				<Alert.Root variant="warning-subtle">
 					<AlertIcon class="size-4 text-warning" />
 					<Alert.Title>{m.swarm_node_agent_warning_title()}</Alert.Title>
-					<Alert.Description>{m.swarm_node_agent_warning_description({ count: uncoveredNodeCount })}</Alert.Description>
+					<Alert.Description>
+						{uncoveredNodeCount === 1
+							? m.swarm_node_agent_warning_description_one()
+							: m.swarm_node_agent_warning_description({ count: uncoveredNodeCount })}
+					</Alert.Description>
 				</Alert.Root>
 			{/if}
 

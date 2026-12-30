@@ -733,7 +733,7 @@
 			await refresh();
 		} else if (values.action === 'discover') {
 			const count = await systemBackupService.discover(values.s3DestinationId, values.recoveryKey);
-			toast.success(m.system_backups_discovered({ count }));
+			toast.success(count === 1 ? m.system_backups_discovered_one() : m.system_backups_discovered({ count }));
 			await refresh();
 		}
 		actionOpen = false;
@@ -1249,7 +1249,9 @@
 						{#if unmanagedBackupRetentionDays !== undefined}
 							<p class="text-sm text-muted-foreground">
 								{Number(unmanagedBackupRetentionDays) > 0
-									? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
+									? Number(unmanagedBackupRetentionDays) === 1
+										? m.unmanaged_backup_retention_summary_one()
+										: m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
 									: m.unmanaged_backup_retention_disabled_summary()}
 								<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">
 									{m.common_edit()}

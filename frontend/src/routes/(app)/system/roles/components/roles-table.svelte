@@ -85,18 +85,30 @@
 		if (deletableSelectedIds.length === 0) return;
 		const ids = [...deletableSelectedIds];
 
+		const title =
+			ids.length === 1
+				? m.common_delete_title({ resource: m.common_role() })
+				: m.roles_delete_selected_title({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_delete_success({ resource: m.common_role() })
+				: m.common_bulk_delete_success({ count: ids.length, resource: m.roles_title() });
+		const failure =
+			ids.length === 1
+				? m.common_delete_failed({ resource: m.resource_role() })
+				: m.common_bulk_delete_failed({ count: ids.length, resource: m.roles_title() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.roles_delete_selected_title({ count: ids.length }),
+			title,
 			message: m.roles_delete_message({ name: m.common_unknown() }),
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (roleId) => roleService.delete(roleId),
 			messages: {
-				success: (count) => m.common_bulk_delete_success({ count, resource: m.roles_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.roles_title() }),
-				failure: () => m.common_bulk_delete_failed({ count: ids.length, resource: m.roles_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
@@ -187,7 +199,11 @@
 {/snippet}
 
 {#snippet AssignedUsersCell({ item }: { item: Role })}
-	<span class="tabular-nums">{m.roles_assigned_users_count({ count: item.assignedUserCount })}</span>
+	<span class="tabular-nums">
+		{item.assignedUserCount === 1
+			? m.roles_assigned_users_count_one()
+			: m.roles_assigned_users_count({ count: item.assignedUserCount })}
+	</span>
 {/snippet}
 
 {#snippet PermissionsCell({ item }: { item: Role })}
@@ -231,7 +247,10 @@
 			},
 			{
 				label: m.roles_col_assigned_users(),
-				getValue: (item: Role) => m.roles_assigned_users_count({ count: item.assignedUserCount }),
+				getValue: (item: Role) => {
+					if (item.assignedUserCount === 1) return m.roles_assigned_users_count_one();
+					return m.roles_assigned_users_count({ count: item.assignedUserCount });
+				},
 				icon: ShieldAlertIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['assignedUsers'] ?? true

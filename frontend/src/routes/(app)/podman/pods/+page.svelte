@@ -59,7 +59,7 @@
 			actAcrossEnvironments(environments, (scope, config) => podmanService.prunePods(scope, config)),
 		onSuccess: async (results) => {
 			const count = results.reduce((total, { value }) => total + (value?.length ?? 0), 0);
-			toast.success(m.podman_pods_prune_success({ count }));
+			toast.success(count === 1 ? m.podman_pods_prune_success_one() : m.podman_pods_prune_success({ count }));
 			await queryClient.invalidateQueries({ queryKey: queryKeys.podman.podsPrefix(pageState.scope) });
 		},
 		onError: (error) => {

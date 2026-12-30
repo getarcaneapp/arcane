@@ -132,21 +132,30 @@
 			setLoadingState: (value) => (loading.play = value),
 			onSuccess: async (report) => {
 				if ((report.pods ?? []).some((pod) => (pod.containerErrors ?? []).length > 0)) {
-					toast.error(m.podman_kube_play_partial({ count: report.pods?.length ?? 0 }));
+					toast.error(
+						report.pods?.length === 1
+							? m.podman_kube_play_partial_one()
+							: m.podman_kube_play_partial({ count: report.pods?.length ?? 0 })
+					);
 				} else {
 					settledYaml = playYaml;
-					toast.success(m.podman_kube_play_success({ count: report.pods?.length ?? 0 }));
+					toast.success(
+						report.pods?.length === 1
+							? m.podman_kube_play_success_one()
+							: m.podman_kube_play_success({ count: report.pods?.length ?? 0 })
+					);
 				}
 				await invalidatePods(targetId);
 				if (targetId !== environmentId) return;
+				const podLines = (report.pods ?? []).flatMap((pod) => {
+					const id = pod.id.slice(0, 12);
+					const count = pod.containers?.length ?? 0;
+					const created =
+						count === 1 ? m.podman_kube_pod_created_one({ id }) : m.podman_kube_pod_created({ id, count });
+					return [created, ...(pod.containerErrors ?? [])];
+				});
 				updateSelection({
-					resultLines: [
-						...(report.pods ?? []).flatMap((pod) => [
-							m.podman_kube_pod_created({ id: pod.id.slice(0, 12), count: pod.containers?.length ?? 0 }),
-							...(pod.containerErrors ?? [])
-						]),
-						...(report.volumes ?? []).map((volume) => volume.name)
-					]
+					resultLines: [...podLines, ...(report.volumes ?? []).map((volume) => volume.name)]
 				});
 			}
 		});
@@ -173,7 +182,11 @@
 						message: m.podman_kube_down_failed(),
 						setLoadingState: (value) => (loading.down = value),
 						onSuccess: async (report) => {
-							toast.success(m.podman_kube_down_success({ count: report.rmReport?.length ?? 0 }));
+							toast.success(
+								report.rmReport?.length === 1
+									? m.podman_kube_down_success_one()
+									: m.podman_kube_down_success({ count: report.rmReport?.length ?? 0 })
+							);
 							await invalidatePods(targetId);
 							if (targetId !== environmentId) return;
 							updateSelection({

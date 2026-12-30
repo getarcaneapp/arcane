@@ -283,18 +283,34 @@
 	}
 
 	function handleDeleteSelected(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.volume_backups_remove_selected_title_one()
+				: m.volume_backups_remove_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.volume_backups_remove_selected_message_one()
+				: m.volume_backups_remove_selected_message({ count: ids.length });
+		const success =
+			ids.length === 1
+				? m.common_remove_success({ resource: m.volumes_workspace_backup() })
+				: m.common_bulk_remove_success({ count: ids.length, resource: m.volumes_backups_title() });
+		const failure =
+			ids.length === 1
+				? m.common_remove_failed({ resource: m.volumes_workspace_backup() })
+				: m.common_bulk_remove_failed({ count: ids.length, resource: m.volumes_backups_title() });
 		bulkConfirmAndRun({
 			ids,
-			title: m.volume_backups_remove_selected_title({ count: ids.length }),
-			message: m.volume_backups_remove_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			run: (id) => volumeBackupService.deleteBackup(id, currentEnvId),
 			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.volumes_backups_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_remove_partial({ success, total, failed, resource: m.volumes_backups_title() }),
-				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.volumes_backups_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (deletingSelected = loading),
 			onComplete: invalidateBackups,
@@ -355,7 +371,10 @@
 		let usageWarning = '';
 		const usage = await tryCatch(volumeService.getVolumeUsage(volumeName, environmentId));
 		if (usage.data?.inUse && usage.data.containers?.length > 0) {
-			usageWarning = m.volumes_backup_restore_in_use_warning({ count: usage.data.containers.length });
+			usageWarning =
+				usage.data.containers.length === 1
+					? m.volumes_backup_restore_in_use_warning_one()
+					: m.volumes_backup_restore_in_use_warning({ count: usage.data.containers.length });
 		}
 
 		openConfirmDialog({

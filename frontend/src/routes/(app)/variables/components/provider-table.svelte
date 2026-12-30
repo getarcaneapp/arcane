@@ -143,7 +143,11 @@
 	<div class="flex flex-col">
 		<span class="text-sm tabular-nums">{item.lastKeyCount}</span>
 		{#if item.lastSkippedKeyCount > 0}
-			<span class="text-xs text-muted-foreground">{m.count_keys_skipped({ count: item.lastSkippedKeyCount })}</span>
+			<span class="text-xs text-muted-foreground">
+				{item.lastSkippedKeyCount === 1
+					? m.count_keys_skipped_one()
+					: m.count_keys_skipped({ count: item.lastSkippedKeyCount })}
+			</span>
 		{/if}
 	</div>
 {/snippet}

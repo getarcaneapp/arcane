@@ -198,8 +198,12 @@
 	<div class="space-y-1 text-xs text-muted-foreground">
 		<p>
 			{bidirectional
-				? m.syncs_files_with({ count: backupPaths.length })
-				: m.commits_files_to({ count: backupPaths.length })}
+				? backupPaths.length === 1
+					? m.syncs_files_with_one()
+					: m.syncs_files_with({ count: backupPaths.length })
+				: backupPaths.length === 1
+					? m.commits_files_to_one()
+					: m.commits_files_to({ count: backupPaths.length })}
 			<span class="font-mono break-all text-foreground">{backupSummaryDestination}</span>
 		</p>
 		<p class="font-mono break-all">{backupPaths.join(', ')}</p>

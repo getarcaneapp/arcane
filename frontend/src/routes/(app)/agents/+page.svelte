@@ -87,10 +87,26 @@
 		const environmentIds = [...ids];
 		const removedIds = new SvelteSet<string>();
 
+		const message =
+			environmentIds.length === 1
+				? m.environments_remove_selected_message_one()
+				: m.environments_remove_selected_message();
+		const title =
+			environmentIds.length === 1
+				? m.common_remove_title({ resource: m.resource_environment_cap() })
+				: m.environments_remove_selected_title({ count: environmentIds.length });
+		const success =
+			environmentIds.length === 1
+				? m.common_remove_success({ resource: m.resource_environment_cap() })
+				: m.common_bulk_remove_success({ count: environmentIds.length, resource: m.environments_title() });
+		const failure =
+			environmentIds.length === 1
+				? m.common_remove_failed({ resource: m.resource_environment() })
+				: m.common_bulk_remove_failed({ count: environmentIds.length, resource: m.environments_title() });
 		bulkConfirmAndRun({
 			ids: environmentIds,
-			title: m.environments_remove_selected_title({ count: environmentIds.length }),
-			message: m.environments_remove_selected_message(),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			run: async (id) => {
@@ -98,10 +114,10 @@
 				removedIds.add(id);
 			},
 			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.environments_title() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_remove_partial({ success, total, failed, resource: m.environments_title() }),
-				failure: () => m.common_bulk_remove_failed({ count: environmentIds.length, resource: m.environments_title() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isDeleting = loading),
 			onComplete: async ({ success }) => {

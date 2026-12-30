@@ -223,18 +223,32 @@
 			return environmentId !== undefined && !isBackupVolumeName(id, environmentId);
 		});
 
+		const title =
+			idsToDelete.length === 1 ? m.remove_volume() : m.volumes_remove_selected_title({ count: idsToDelete.length });
+		const message =
+			idsToDelete.length === 1
+				? m.volumes_remove_selected_message_one()
+				: m.volumes_remove_selected_message({ count: idsToDelete.length });
+		const success =
+			idsToDelete.length === 1
+				? m.common_remove_success({ resource: m.resource_volume_cap() })
+				: m.common_bulk_remove_success({ count: idsToDelete.length, resource: m.resource_volumes_cap() });
+		const failure =
+			idsToDelete.length === 1
+				? m.common_remove_failed({ resource: m.resource_volume() })
+				: m.common_bulk_remove_failed({ count: idsToDelete.length, resource: m.resource_volumes_cap() });
 		bulkConfirmAndRun({
 			ids: idsToDelete,
-			title: m.volumes_remove_selected_title({ count: idsToDelete.length }),
-			message: m.volumes_remove_selected_message({ count: idsToDelete.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			runInEnvironment: (id, environmentId) => volumeService.deleteVolume(id, environmentId),
 			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.resource_volumes_cap() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_remove_partial({ success, total, failed, resource: m.resource_volumes_cap() }),
-				failure: () => m.common_bulk_remove_failed({ count: idsToDelete.length, resource: m.resource_volumes_cap() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async (result) => {

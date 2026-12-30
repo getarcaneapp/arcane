@@ -69,17 +69,35 @@
 		if (usage.remaining !== undefined && usage.limit !== undefined) {
 			return m.registries_pull_limit_value({ remaining: usage.remaining, limit: usage.limit });
 		}
-		return m.registries_observed_pulls_value({ count: usage.observedPulls });
+		return usage.observedPulls === 1
+			? m.registries_observed_pulls_value_one()
+			: m.registries_observed_pulls_value({ count: usage.observedPulls });
 	}
 
 	function handleDeleteSelected(ids: string[]) {
 		if (!ids?.length) return;
 		const selectedRegistryIds = [...ids];
 
+		const title =
+			selectedRegistryIds.length === 1
+				? m.common_remove_title({ resource: m.common_registry() })
+				: m.registries_remove_selected_title({ count: selectedRegistryIds.length });
+		const message =
+			selectedRegistryIds.length === 1
+				? m.registries_remove_selected_message_one()
+				: m.registries_remove_selected_message({ count: selectedRegistryIds.length });
+		const success =
+			selectedRegistryIds.length === 1
+				? m.common_remove_success({ resource: m.common_registry() })
+				: m.registries_bulk_remove_success({ count: selectedRegistryIds.length });
+		const failure =
+			selectedRegistryIds.length === 1
+				? m.common_remove_failed({ resource: m.resource_registry() })
+				: m.registries_bulk_remove_failed({ count: selectedRegistryIds.length });
 		bulkConfirmAndRun({
 			ids: selectedRegistryIds,
-			title: m.registries_remove_selected_title({ count: selectedRegistryIds.length }),
-			message: m.registries_remove_selected_message({ count: selectedRegistryIds.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			run: (id) => {
@@ -87,10 +105,10 @@
 				return containerRegistryService.deleteRegistry(id);
 			},
 			messages: {
-				success: (count) => m.registries_bulk_remove_success({ count }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_remove_partial({ success, total, failed, resource: m.registries_title() }),
-				failure: () => m.registries_bulk_remove_failed({ count: selectedRegistryIds.length })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
