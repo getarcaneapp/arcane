@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import type { Template } from '@getarcaneapp/types';
 
 	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
-	import type { Template } from '#lib/types/api.js';
 	import type { ConvertedDockerRun } from '#lib/utils/compose-flow.js';
 
 	import DockerRunConverterDialog from './docker-run-converter-dialog.svelte';

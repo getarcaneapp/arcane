@@ -1,4 +1,5 @@
 <script lang="ts" generics="TPolicy extends BackupPolicy, TUpdate extends { id?: string } = UpdateBackupPolicy">
+	import type { RemoteDestination, UpdateBackupPolicy } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -9,7 +10,6 @@
 	import BackupPolicyFields from '#lib/components/backup-policy-fields.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { remoteDestinationAllQuery } from '#lib/query/backups.js';
-	import type { RemoteDestination, UpdateBackupPolicy } from '#lib/types/api.js';
 	import type { BackupPolicy, BackupPolicyForm } from '#lib/types/ui/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
@@ -26,7 +26,6 @@
 		idPrefix,
 		policies,
 		policyId,
-		addTitle,
 		description,
 		enabledDescription,
 		enabledError = null,
@@ -50,7 +49,6 @@
 		idPrefix: string;
 		policies: TPolicy[];
 		policyId?: string;
-		addTitle: string;
 		description: string;
 		enabledDescription: string;
 		enabledError?: string | null;
@@ -203,7 +201,7 @@
 
 <ResponsiveDialog
 	bind:open
-	title={policyId ? m.jobs_edit_schedule() : addTitle}
+	title={policyId ? m.jobs_edit_schedule() : m.system_backups_add_schedule()}
 	{description}
 	contentClass={contentClass === 'sm:max-w-190' ? 'sm:max-w-190' : 'sm:max-w-180'}
 >
@@ -244,6 +242,12 @@
 			/>
 		{/if}
 		<ArcaneButton action="cancel" onclick={() => (open = false)} />
-		<ArcaneButton action="save" onclick={savePolicies} loading={saving} disabled={saving || deleting || !canSave} />
+		<ArcaneButton
+			action={policyId ? 'save' : 'create'}
+			customLabel={policyId ? m.common_save_changes() : undefined}
+			onclick={savePolicies}
+			loading={saving}
+			disabled={saving || deleting || !canSave}
+		/>
 	{/snippet}
 </ResponsiveDialog>

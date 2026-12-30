@@ -1,4 +1,5 @@
-import type { GetHostMetricsRange, User } from '#lib/types/api.js';
+import type { GetHostMetricsRange, User } from '@getarcaneapp/types';
+
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 function stableSerialize(value: unknown): string {

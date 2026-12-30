@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImageBuildRecord } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -6,7 +7,6 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { CloseIcon, RedeployIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ImageBuildRecord } from '#lib/types/api.js';
 
 	import {
 		buildHistoryStatusLabel,
@@ -39,10 +39,10 @@
 		return `${formatBuildTimestamp(build.createdAt)} · ${formatBuildDuration(build.durationMs)}`;
 	});
 	const details = $derived([
-		{ label: m.build_context(), value: build.contextDir || '-', mono: true },
-		{ label: m.build_provider(), value: build.provider || '-', mono: false },
+		{ label: m.build_context(), value: build.contextDir || '—', mono: true },
+		{ label: m.build_provider(), value: build.provider || '—', mono: false },
 		{ label: m.common_created(), value: created, mono: false },
-		{ label: m.platforms_label(), value: build.platforms?.join(', ') || '-', mono: true }
+		{ label: m.platforms_label(), value: build.platforms?.join(', ') || '—', mono: true }
 	]);
 </script>
 

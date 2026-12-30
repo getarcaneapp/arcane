@@ -1,7 +1,7 @@
+import type { ContainerSummary } from '@getarcaneapp/types';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import { containerService } from '#lib/services/container-service.js';
-import type { ContainerSummary } from '#lib/types/api.js';
 import { type EnvironmentRow, rowKey } from '#lib/utils/environments.js';
 
 const batchSize = 100;

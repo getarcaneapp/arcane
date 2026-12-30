@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import type { UpgradeJob, UpgradeJobResult, VersionInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Dialog from '@getarcaneapp/ui/dialog';
 	import { IsMobile } from '@getarcaneapp/ui/hooks/is-mobile';
@@ -17,10 +18,9 @@
 	import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 	import { clientStream } from '#lib/stores/client-stream.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
 	import { versionStore } from '#lib/stores/version.store.svelte.js';
-	import type { UpgradeJob, UpgradeJobResult, VersionInfo } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
@@ -221,18 +221,20 @@
 
 		const currentTag = version.currentTag?.trim() ?? '';
 		const currentVersion = version.currentVersion?.trim() ?? '';
+		const currentDigest = version.currentDigest?.trim() ?? '';
 		const agentNewestVersion = version.newestVersion?.trim() ?? '';
 		const managerNewestVersion = (versionInformation ?? versionStore.current)?.newestVersion?.trim() ?? '';
 		// Mirror types/version.go AlreadyOnNewest: mutable channel tags (e.g. :next, :latest)
 		// and digest-pinned refs track digests, while exact release tags move to the manager's newest version.
 		const tracksReleaseTag = !version.digestPinned && exactReleaseTagPattern.test(currentTag || currentVersion);
 
-		const releaseCandidate = tracksReleaseTag ? managerNewestVersion || agentNewestVersion : agentNewestVersion;
+		const acceptsManagerVersion = currentTag !== '' || currentDigest !== '' || !managerNewestVersion.includes('-');
+		const releaseCandidate =
+			tracksReleaseTag && acceptsManagerVersion ? managerNewestVersion || agentNewestVersion : agentNewestVersion;
 		const currentRelease = parseSemver(currentVersion) ? currentVersion : currentTag;
 		const releaseCmp = releaseCandidate ? compareSemver(releaseCandidate, currentRelease) : null;
 		const hasReleaseUpdate = tracksReleaseTag && releaseCmp !== null && releaseCmp > 0;
 
-		const currentDigest = version.currentDigest?.trim() ?? '';
 		const newestDigest = version.newestDigest?.trim() ?? '';
 		const hasDigestUpdate = currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
 
@@ -253,7 +255,10 @@
 	const planOpen = $derived(foldToggles['plan'] ?? false);
 	const onlineEnvironments = $derived(
 		environmentStore.available.filter(
-			(env) => env.enabled && isEnvironmentOnline(env) && (!canConfirm || hasPermission('system:upgrade', env.id))
+			(env) =>
+				env.enabled &&
+				(env.id === MANAGER_ENVIRONMENT_ID || isEnvironmentOnline(env)) &&
+				(!canConfirm || hasPermission('system:upgrade', env.id))
 		)
 	);
 	const versionQueries = createQueries(() => ({
@@ -272,10 +277,7 @@
 				Promise.all(results.filter((result) => result.isError && !result.data).map((result) => result.refetch()))
 		})
 	}));
-	const localDockerDisabled = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
-	const checkManager = $derived(
-		!!open && !debugDemo && !localDockerDisabled && hasPermission('system:read', MANAGER_ENVIRONMENT_ID)
-	);
+	const checkManager = $derived(!!open && !debugDemo && hasPermission('system:read', MANAGER_ENVIRONMENT_ID));
 	const managerCheck = createQuery(() => ({
 		...upgradeAvailableQuery(),
 		enabled: checkManager,
@@ -291,7 +293,6 @@
 				managerCheck.data.error)
 	);
 	const managerMessage = $derived.by(() => {
-		if (localDockerDisabled) return m.manager_update_manually();
 		if (!checkManager || checkingManager) return '';
 		if (managerCheck.isError) return extractApiErrorMessage(managerCheck.error);
 		return managerUpdatesManually ? managerCheck.data?.message : m.manager_updates_last();
@@ -562,7 +563,11 @@
 						aria-expanded={planOpen}
 						onclick={() => (foldToggles = { ...foldToggles, plan: !planOpen })}
 					>
-						<span class="font-medium">{m.all_environments_count({ count: planEnvironments.length })}</span>
+						<span class="font-medium">
+							{planEnvironments.length === 1
+								? m.all_environments_count_one()
+								: m.all_environments_count({ count: planEnvironments.length })}
+						</span>
 						<ArrowRightIcon
 							class={cn('ml-auto size-3.5 text-muted-foreground transition-transform', planOpen && 'rotate-90')}
 						/>

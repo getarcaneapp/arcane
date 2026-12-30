@@ -1,4 +1,5 @@
-import type { EnvironmentRef, PodmanStatus } from '#lib/types/api.js';
+import type { EnvironmentRef, PodmanStatus } from '@getarcaneapp/types';
+
 import { PODMAN_SYSTEMD_UNIT_LABEL } from '#lib/types/ui/podman.js';
 import { environmentHref, readableEnvironments } from '#lib/utils/environments.js';
 

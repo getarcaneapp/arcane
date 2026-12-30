@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '@getarcaneapp/types';
 	import * as Drawer from '@getarcaneapp/ui/drawer';
 	import { cn } from '@getarcaneapp/ui/utils';
 
@@ -11,7 +12,6 @@
 	import { useUpgradeCheck } from '#lib/hooks/use-upgrade-check.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '#lib/types/api.js';
 	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
 
 	import MobileUserCard from './mobile-user-card.svelte';

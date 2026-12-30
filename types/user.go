@@ -35,6 +35,7 @@ type (
 		// in profile updates while other map fields replace the whole map.
 		TablePreferences            *map[string]TablePreferences `json:"tablePreferences,omitempty" doc:"Per-table pagination, sorting, filtering, and column visibility preferences"`
 		TableWrapText               *bool                        `json:"tableWrapText,omitempty" doc:"Wrap long cell text in tables"`
+		RowActionsStyle             *string                      `json:"rowActionsStyle,omitempty" enum:"floating,compact,plain,edge" doc:"How the actions of a hovered table row look"`
 		ContainerGroupsCollapsed    *map[string]bool             `json:"containerGroupsCollapsed,omitempty" doc:"Collapsed state for grouped container tables"`
 		MobileGroupsExpanded        *map[string]bool             `json:"mobileGroupsExpanded,omitempty" doc:"Expanded state for grouped mobile cards"`
 		LogPreferences              *LogPreferences              `json:"logPreferences,omitempty" doc:"Log viewer display and streaming preferences"`
@@ -173,9 +174,10 @@ type (
 	}
 
 	UserGroupSummary struct {
-		ID     string `json:"id" doc:"ID of the group"`
-		Name   string `json:"name" doc:"Display name of the group"`
-		Source string `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap,scim"`
+		ID              string                  `json:"id" doc:"ID of the group"`
+		Name            string                  `json:"name" doc:"Display name of the group"`
+		Source          string                  `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap,scim"`
+		RoleAssignments []RoleAssignmentSummary `json:"roleAssignments" readOnly:"true" doc:"Role assignments every member inherits from the group"`
 	}
 
 	User struct {

@@ -1,5 +1,6 @@
+import type { Activity } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { Activity } from '#lib/types/api.js';
 import type { ActivityGroup } from '#lib/types/ui/activity.js';
 import { formatDate, plainDateFromInstant } from '#lib/utils/formatting.js';
 
@@ -52,7 +53,7 @@ export function findActivityGroup(groups: ActivityGroup[], key: string): Activit
 }
 
 function dayLabel(value: string, date: Temporal.PlainDate | undefined, today: Temporal.PlainDate | undefined): string {
-	if (!date || !today) return m.common_na();
+	if (!date || !today) return '—';
 	const daysAgo = date.until(today, { largestUnit: 'day' }).days;
 	if (daysAgo === 0) return m.activity_day_today();
 	if (daysAgo === 1) return m.activity_day_yesterday();

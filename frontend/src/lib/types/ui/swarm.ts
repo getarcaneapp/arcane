@@ -1,4 +1,4 @@
-import type { SwarmConfig, SwarmSecret } from '../api';
+import type { SwarmConfig, SwarmSecret } from '@getarcaneapp/types';
 
 export const SWARM_STATUS_DEPENDENCY = 'app:swarm-status';
 

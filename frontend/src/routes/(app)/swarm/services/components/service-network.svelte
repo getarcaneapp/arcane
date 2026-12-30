@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { SwarmServiceNetworkDetail, SwarmServicePort } from '@getarcaneapp/types';
+	import type { EndpointVirtualIP, NetworkAttachmentConfig } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import { DetailCard, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import { NetworksIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceNetworkDetail, SwarmServicePort } from '#lib/types/api.js';
-	import type { EndpointVirtualIP, NetworkAttachmentConfig } from '#lib/types/api.js';
 
 	interface Props {
 		ports: SwarmServicePort[];

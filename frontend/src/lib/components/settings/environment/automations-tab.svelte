@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { ContainerSummary, JobScheduleConfig } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Switch } from '@getarcaneapp/ui/switch';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
 
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import JobScheduleButton from '#lib/components/job-card/job-schedule-button.svelte';
 	import JobScheduleDialog from '#lib/components/job-card/job-schedule-dialog.svelte';
+	import { scheduleLabel } from '#lib/components/job-card/job-status.js';
 	import MixedValuesPopover from '#lib/components/settings/mixed-values-popover.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
@@ -17,13 +20,13 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { jobScheduleService } from '#lib/services/job-schedule-service.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { ContainerSummary, JobScheduleConfig } from '#lib/types/api.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, UPDATE_DELAY_LABEL } from '#lib/utils/container-auto-update.js';
 	import { AUTO_HEAL_LABEL, isContainerLabelDisabled, isContainerLabelEnabled } from '#lib/utils/container-labels.js';
-	import { actAcrossEnvironments, listScopes } from '#lib/utils/environments.js';
+	import { actAcrossEnvironments, limitEnvironments, listScopes, throwIfAllFailed } from '#lib/utils/environments.js';
+	import { trySync } from '#lib/utils/try-catch.js';
 
 	import SettingsSidebar, { sidebarItem } from '../settings-sidebar.svelte';
 	import AutomationScope from './automation-scope.svelte';
@@ -178,6 +181,16 @@
 		enabled: containerEnvironments.length > 0 && (updateOpen || healOpen)
 	}));
 
+	const containersError = $derived(
+		containersQuery.error ??
+			trySync(() =>
+				throwIfAllFailed(
+					containersQuery.data?.failedEnvironments ?? [],
+					limitEnvironments(containerEnvironments).included.length
+				)
+			).error
+	);
+
 	const containers = $derived([
 		...new Map((containersQuery.data?.data ?? []).map((container) => [containerName(container), container])).values()
 	]);
@@ -305,20 +318,6 @@
 		listInput.value = '';
 	}
 
-	function scheduleLabel(value: string): string {
-		if (value === '0 * * * *') return m.jobs_cron_example_hourly();
-		if (value === '0 */6 * * *') return m.jobs_cron_example_every_6hours();
-		if (value === '0 0 * * *') return m.jobs_cron_example_daily();
-		const minutes = Number(/^\*\/(\d+) \* \* \* \*$/.exec(value)?.[1]);
-		if (minutes > 1 && minutes < 60 && 60 % minutes === 0) {
-			return m.every_n_minutes({ count: minutes });
-		}
-		const daily = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/.exec(value);
-		if (daily?.[1] && daily[2])
-			return m.daily_at_time({ time: `${daily[2].padStart(2, '0')}:${daily[1].padStart(2, '0')}` });
-		return value;
-	}
-
 	function scheduleValues(key: ScheduleKey): string[] {
 		return [...new Set(environments.flatMap((environment) => schedulesByEnvironment.get(environment.id)?.[key] ?? []))];
 	}
@@ -379,20 +378,7 @@
 			{/if}
 		</span>
 	{:else if values[0]}
-		<button
-			type="button"
-			title={values[0]}
-			class="inline-flex min-w-0 items-center gap-1.5 rounded-sm text-xs-plus text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-			disabled={!canEditSchedules}
-			onclick={() => openSchedule(key, name)}
-		>
-			<ClockIcon class="size-3.5" />
-			<span class="sr-only">{m.jobs_schedule()}:</span>
-			<span class="truncate">{scheduleLabel(values[0])}</span>
-			{#if canEditSchedules}
-				<EditIcon class="size-3" />
-			{/if}
-		</button>
+		<JobScheduleButton schedule={values[0]} disabled={!canEditSchedules} onclick={() => openSchedule(key, name)} />
 	{:else}
 		<span class="text-sm text-muted-foreground">
 			{scheduleQuery.isLoading ? m.common_loading() : m.common_unavailable()}
@@ -498,7 +484,7 @@
 				mixed={!!mixed('autoUpdateExcludedContainers')}
 				disabled={autoUpdateListLocked}
 				loading={containersQuery.isLoading}
-				error={containersQuery.error}
+				error={containersError}
 				containers={containers.map((item) => ({ name: containerName(item), labelState: autoUpdateLabelState(item) }))}
 			/>
 		{/snippet}
@@ -598,7 +584,7 @@
 				mixed={!!mixed('autoHealExcludedContainers')}
 				disabled={autoHealListLocked}
 				loading={containersQuery.isLoading}
-				error={containersQuery.error}
+				error={containersError}
 				containers={containers.map((item) => ({ name: containerName(item), labelState: autoHealLabelState(item) }))}
 			/>
 		{/snippet}
@@ -787,13 +773,6 @@
 					{#if mixed(job.key)}
 						{m.enabled_on_some_agents()}
 					{:else}
-						<span
-							class={
-								enabled
-									? 'size-2 shrink-0 rounded-full bg-primary'
-									: 'size-2 shrink-0 rounded-full border border-muted-foreground'
-							}
-						></span>
 						{enabled ? m.on() : m.off()}
 					{/if}
 					{#if values[0]}

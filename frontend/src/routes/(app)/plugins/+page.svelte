@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { PluginInfo } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
@@ -11,6 +12,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import PluginStore from '#lib/components/plugins/plugin-store.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
@@ -28,7 +30,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { PluginInfo } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import { firstLine } from '#lib/utils/formatting.js';
@@ -199,9 +200,10 @@
 								{m.buildables_deprecated({ features: data.versionInformation.buildables.join(', ') })}
 							</p>
 						{/if}
-						{#each data.failures as failure (failure.environment.id)}
-							<p class="text-sm text-destructive">{failure.environment.name} · {failure.message}</p>
-						{/each}
+						<EnvironmentAlerts
+							overview={{ failedEnvironments: data.failures, excludedEnvironments: [] }}
+							onRetry={refresh}
+						/>
 						{#if plugins.length}
 							<ul class="divide-y border-y">
 								{#each plugins as { plugin, manager, copies, page } (plugin.id)}

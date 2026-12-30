@@ -1,6 +1,7 @@
 package user
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -14,6 +15,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,6 +104,7 @@ const (
 	ScimProvisioning
 
 	BackdropMaxBytes         = 10 << 20
+	pictureTimeout           = 15 * time.Second
 	InitialAdminPasswordFile = "initial-admin-password"
 )
 
@@ -117,6 +120,8 @@ var (
 	ErrLdapUserNotDisabled    = common.Classify(common.ErrForbidden, errors.New("LDAP users must be disabled before they can be deleted"))
 	ErrBackdropTooLarge       = common.Classify(common.ErrValidation, fmt.Errorf("background image must be %d MB or smaller", BackdropMaxBytes>>20))
 	ErrBackdropUnsupported    = common.Classify(common.ErrValidation, errors.New("unsupported image format: only PNG, JPEG and WebP are accepted"))
+
+	pictureMimeTypes = []string{"image/png", "image/jpeg", "image/webp"}
 )
 
 func DefaultArgon2Params() *Argon2Params {
@@ -1008,9 +1013,27 @@ func (s *UserService) toUserResponseDtos(ctx context.Context, users []User) []ty
 }
 
 func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][]types.UserGroupSummary {
+	var assignmentRows []struct {
+		GroupID string
+		types.RoleAssignmentSummary
+	}
+	if err := s.db.WithContext(ctx).Table("group_role_assignments AS gra").
+		Select("gra.group_id, gra.role_id, r.name AS role_name, gra.environment_id, gra.resource_type, gra.resource_id, gra.source").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("gra.group_id IN (?)", s.db.WithContext(ctx).Table("group_members").Select("group_id").Where("user_id IN ?", ids)).
+		Order("gra.source ASC, gra.role_id ASC").
+		Scan(&assignmentRows).Error; err != nil {
+		slog.ErrorContext(ctx, "failed to load group role assignments", "error", err)
+	}
+	assignments := make(map[string][]types.RoleAssignmentSummary)
+	for _, row := range assignmentRows {
+		assignments[row.GroupID] = append(assignments[row.GroupID], row.RoleAssignmentSummary)
+	}
 	var rows []struct {
 		UserID string
-		types.UserGroupSummary
+		ID     string
+		Name   string
+		Source string
 	}
 	if err := s.db.WithContext(ctx).Table("group_members AS gm").
 		Select("gm.user_id, g.id, g.name, gm.source").
@@ -1023,7 +1046,12 @@ func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][
 	}
 	groups := make(map[string][]types.UserGroupSummary)
 	for _, row := range rows {
-		groups[row.UserID] = append(groups[row.UserID], row.UserGroupSummary)
+		groups[row.UserID] = append(groups[row.UserID], types.UserGroupSummary{ //exhaustruct:enforce
+			ID:              row.ID,
+			Name:            row.Name,
+			Source:          row.Source,
+			RoleAssignments: assignments[row.ID],
+		})
 	}
 	return groups
 }
@@ -1031,7 +1059,7 @@ func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][
 func toUserResponseDto(u User, assignments []types.RoleAssignmentSummary, groups []types.UserGroupSummary, ps *authz.PermissionSet) types.User {
 	var lastLogin, avatarURL, backdropURL *string
 	if u.LastLogin != nil {
-		lastLogin = new(u.LastLogin.Format("2006-01-02T15:04:05.999999Z"))
+		lastLogin = new(u.LastLogin.UTC().Format("2006-01-02T15:04:05.999999Z"))
 	}
 	if u.HasAvatar {
 		avatarURL = new(fmt.Sprintf("/api/users/%s/avatar", u.ID))
@@ -1054,8 +1082,8 @@ func toUserResponseDto(u User, assignments []types.RoleAssignmentSummary, groups
 		Preferences:            u.Preferences,
 		RequiresPasswordChange: u.RequiresPasswordChange,
 		Disabled:               u.Disabled,
-		CreatedAt:              u.CreatedAt.Format("2006-01-02T15:04:05.999999Z"),
-		UpdatedAt:              u.UpdatedAt.Format("2006-01-02T15:04:05.999999Z"),
+		CreatedAt:              u.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999Z"),
+		UpdatedAt:              u.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999Z"),
 		RoleAssignments:        assignments,
 		Groups:                 groups,
 		IsGlobalAdmin:          ps.IsGlobalAdmin(),
@@ -1164,6 +1192,47 @@ func (s *UserService) UploadAvatar(ctx context.Context, userID string, data []by
 	return err
 }
 
+func (s *UserService) SyncAvatar(ctx context.Context, client *http.Client, userID, picture string) error {
+	maxSizeMb := s.settingsService.GetIntSetting(ctx, "avatarMaxUploadSizeMb")
+	data, decodeErr := base64.StdEncoding.DecodeString(picture)
+	if decodeErr != nil {
+		data = []byte(picture)
+	}
+	if parsed, parseErr := url.Parse(picture); parseErr == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") {
+		requestCtx, cancel := context.WithTimeout(ctx, pictureTimeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, picture, http.NoBody)
+		if err != nil {
+			return fmt.Errorf("failed to create profile picture request: %w", err)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("failed to download profile picture: %w", err)
+		}
+		defer func() {
+			_ = res.Body.Close()
+		}()
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("failed to download profile picture: unexpected status %d", res.StatusCode)
+		}
+		if data, err = io.ReadAll(io.LimitReader(res.Body, int64(maxSizeMb)<<20+1)); err != nil {
+			return fmt.Errorf("failed to read profile picture: %w", err)
+		}
+	}
+	if len(data) > maxSizeMb<<20 {
+		return fmt.Errorf("profile picture must not exceed %d MB", maxSizeMb)
+	}
+	mimeType := http.DetectContentType(data)
+	if !slices.Contains(pictureMimeTypes, mimeType) {
+		return fmt.Errorf("unsupported profile picture format %s", mimeType)
+	}
+	stored, storedType, readErr := s.GetAvatar(ctx, userID)
+	if readErr == nil && storedType == mimeType && bytes.Equal(stored, data) {
+		return nil
+	}
+	return s.UploadAvatar(ctx, userID, data, mimeType)
+}
+
 func (s *UserService) DeleteAvatar(ctx context.Context, userID string) error {
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&UserAvatar{}).Error; err != nil {
@@ -1213,7 +1282,7 @@ func (s *UserService) UploadBackdrop(ctx context.Context, userID string, r io.Re
 		return ErrBackdropTooLarge
 	}
 	mimeType := http.DetectContentType(data)
-	if !slices.Contains([]string{"image/png", "image/jpeg", "image/webp"}, mimeType) {
+	if !slices.Contains(pictureMimeTypes, mimeType) {
 		return ErrBackdropUnsupported
 	}
 	sum := sha256.Sum256(data)

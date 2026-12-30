@@ -71,6 +71,7 @@ func TestUpgradeJobAgentFailureStatus(t *testing.T) {
 }
 
 func TestSwarmSelfUpgrade(t *testing.T) {
+	t.Setenv("ARCANE_IN_CONTAINER", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {

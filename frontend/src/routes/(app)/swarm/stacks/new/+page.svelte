@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
+	import type { SwarmSyncFile } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -26,7 +27,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmSyncFile } from '#lib/types/api.js';
 	import {
 		composeWorkspaceTabs,
 		createComposeEditorSchema,
@@ -89,7 +89,7 @@
 	const backHref = $derived(
 		isEditMode ? environmentHref(`/swarm/stacks/${encodeURIComponent(initialName)}`, destinationId) : '/swarm/stacks'
 	);
-	const submitLabel = $derived(isEditMode ? m.common_save() : m.common_create_button({ resource: m.swarm_stack() }));
+	const submitLabel = $derived(isEditMode ? m.common_save_changes() : undefined);
 	const submitLoadingLabel = $derived(isEditMode ? m.common_saving() : m.common_action_creating());
 
 	const initialFormData = untrack(getInitialFormData);
@@ -392,7 +392,7 @@
 		{variant}
 		error={inputs.name.error ?? undefined}
 		originalValue={initialName}
-		placeholder={m.compose_project_name_placeholder()}
+		placeholder={m.swarm_stack_name_placeholder()}
 		canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
 		class={nameClass}
 	/>

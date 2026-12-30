@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EmailTemplatePreview } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 
 	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
@@ -8,7 +9,6 @@
 	import { EyeOnIcon, ResetIcon, TemplateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { notificationService } from '#lib/services/notification-service.js';
-	import type { EmailTemplatePreview } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

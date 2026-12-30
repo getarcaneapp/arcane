@@ -1,8 +1,8 @@
+import type { UpgradeJobResult } from '@getarcaneapp/types';
 import type { CodeBlockLineToken } from '@getarcaneapp/ui/code-block';
 import type { Attachment } from 'svelte/attachments';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { UpgradeJobResult } from '#lib/types/api.js';
 
 const completedColors = {
 	badge: 'border-success/40 bg-success/10 text-success',

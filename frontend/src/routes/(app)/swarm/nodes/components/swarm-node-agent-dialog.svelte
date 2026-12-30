@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { SwarmNode, SwarmNodeAgentDeployment } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
@@ -11,7 +12,6 @@
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import { AlertIcon, AgentConnectionIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmNode, SwarmNodeAgentDeployment } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
 
@@ -87,7 +87,7 @@
 				<Badge variant={getSwarmNodeAgentVariant(agentStatus.state)} minWidth="20">{agentStatusLabel}</Badge>
 			</KeyValueCard>
 			<KeyValueCard label={m.swarm_node_agent_environment_id()}>
-				{agentStatus.environmentName ?? deployment?.environmentId ?? agentStatus.environmentId ?? m.common_na()}
+				{agentStatus.environmentName ?? deployment?.environmentId ?? agentStatus.environmentId ?? '—'}
 			</KeyValueCard>
 		</div>
 
@@ -181,6 +181,8 @@
 					dockerRun={deployment.dockerRun}
 					dockerComposeLabel={m.common_docker_compose()}
 					dockerCompose={deployment.dockerCompose}
+					installCommandLabel={m.interactive_installer()}
+					installCommand={deployment.installCommand}
 					preClass="pr-12"
 				/>
 			</div>

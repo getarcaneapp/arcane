@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { SettingState } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import { LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { SettingState } from '#lib/types/api.js';
 
 	let { lock }: { lock?: SettingState } = $props();
 

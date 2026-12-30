@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/containerd/errdefs"
-	"github.com/distribution/reference"
 	"golang.org/x/sync/errgroup"
 
 	mobyNetwork "github.com/moby/moby/api/types/network"
@@ -28,6 +27,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
 )
 
@@ -150,7 +150,7 @@ func (s *Service) resolveServiceNodeNames(ctx context.Context, serviceID string)
 	}
 
 	tasksResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
-		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{})
+		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: make(mobyClient.Filters).Add("service", serviceID)})
 	})
 	if err != nil {
 		return nil
@@ -453,7 +453,7 @@ func (s *Service) ForceUpdateService(ctx context.Context, serviceID string) (*ty
 
 	encodedRegistryAuth := ""
 	if containerSpec := spec.TaskTemplate.ContainerSpec; containerSpec != nil {
-		containerSpec.Image = tagOnlyImage(containerSpec.Image)
+		containerSpec.Image = swarm.TagOnlyImage(containerSpec.Image)
 		encodedRegistryAuth, err = s.registryAuth(ctx, containerSpec.Image)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve registry credentials: %w", err)
@@ -473,25 +473,6 @@ func (s *Service) ForceUpdateService(ctx context.Context, serviceID string) (*ty
 	}
 
 	return &types.SwarmServiceUpdateResponse{Warnings: updateResult.Warnings}, nil
-}
-
-// tagOnlyImage drops the pinned digest from a tagged reference, because the
-// Docker client only re-resolves a tag that has no digest. Digest-only
-// references stay pinned.
-func tagOnlyImage(image string) string {
-	named, err := reference.ParseNormalizedNamed(image)
-	if err != nil {
-		return image
-	}
-	tagged, ok := named.(reference.Tagged)
-	if !ok {
-		return image
-	}
-	withTag, err := reference.WithTag(reference.TrimNamed(named), tagged.Tag())
-	if err != nil {
-		return image
-	}
-	return reference.FamiliarString(withTag)
 }
 
 func (s *Service) ScaleService(ctx context.Context, serviceID string, replicas uint64) (*types.SwarmServiceUpdateResponse, error) {

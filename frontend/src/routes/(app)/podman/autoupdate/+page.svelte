@@ -1,4 +1,10 @@
 <script lang="ts">
+	import type {
+		EnvironmentRef,
+		PodmanAutoUpdateOptions,
+		PodmanAutoUpdateResult,
+		PodmanStatus
+	} from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Table from '@getarcaneapp/ui/table';
@@ -12,12 +18,6 @@
 	import { ResourcePageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type {
-		EnvironmentRef,
-		PodmanAutoUpdateOptions,
-		PodmanAutoUpdateResult,
-		PodmanStatus
-	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { actionEnvironments, settleAcrossEnvironments } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';

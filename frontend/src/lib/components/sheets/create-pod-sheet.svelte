@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef, PodCreateRequest } from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -14,7 +15,6 @@
 	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef, PodCreateRequest } from '#lib/types/api.js';
 	import { applyApiFieldError } from '#lib/utils/api.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
@@ -963,11 +963,6 @@
 	</form>
 
 	{#snippet footer()}
-		<SheetFooterActions
-			bind:open
-			loading={isLoading}
-			onSubmit={handleSubmit}
-			submitLabel={m.common_create_button({ resource: m.podman_pod() })}
-		/>
+		<SheetFooterActions bind:open loading={isLoading} onSubmit={handleSubmit} />
 	{/snippet}
 </ResponsiveDialog.Root>

@@ -1,4 +1,11 @@
 <script lang="ts">
+	import type {
+		Environment,
+		FederatedCredential,
+		FederatedCredentialBody,
+		PaginatedFederatedCredential,
+		Role
+	} from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { Snippet } from '@getarcaneapp/ui/snippet';
@@ -14,13 +21,6 @@
 	import { federatedCredentialListQuery } from '#lib/query/federated-credentials.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { federatedCredentialService } from '#lib/services/federated-credential-service.js';
-	import type {
-		Environment,
-		FederatedCredential,
-		FederatedCredentialBody,
-		PaginatedFederatedCredential,
-		Role
-	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';

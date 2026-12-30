@@ -2,6 +2,13 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import type {
+		ContainerDetails,
+		ContainerNetworkSettings,
+		DashboardWidgetConfig,
+		ProjectIncludeFile,
+		StatsStreamPayload
+	} from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -51,13 +58,6 @@
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type {
-		ContainerDetails,
-		ContainerNetworkSettings,
-		DashboardWidgetConfig,
-		ProjectIncludeFile,
-		StatsStreamPayload
-	} from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission, scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import { runContainerLifecycleAction, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
@@ -158,13 +158,13 @@
 	const memoryUsagePercent = $derived(memoryLimitBytes > 0 ? (memoryUsageBytes / memoryLimitBytes) * 100 : 0);
 
 	const getPrimaryIpAddress = (networkSettings: ContainerNetworkSettings | undefined | null): string => {
-		if (!networkSettings?.networks) return 'N/A';
+		if (!networkSettings?.networks) return '—';
 
 		for (const networkName in networkSettings.networks) {
 			const net = networkSettings.networks[networkName];
 			if (net?.ipAddress) return net.ipAddress;
 		}
-		return 'N/A';
+		return '—';
 	};
 
 	const primaryIpAddress = $derived(getPrimaryIpAddress(container?.networkSettings));

@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ImageUpdateResponse, PaginatedProject, Project } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
-	import CheckedAtCell from '#lib/components/arcane-table/cells/checked-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import VersionCellView from '#lib/components/arcane-table/cells/version-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import {
@@ -19,11 +20,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { ImageUpdateResponse, PaginatedProject, Project } from '#lib/types/api.js';
 	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { hasShownPermission, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
+	import { blockedUpdateTitle, formatImageUpdateValue } from '#lib/utils/image-updates.js';
 	import { applyScopedUpdate, summarizeUpdateResults, throwOnUpdateFailure } from '#lib/utils/update-actions.js';
 
 	import UpdateRowActions from './update-row-actions.svelte';
@@ -76,7 +76,7 @@
 		const summaryRefs = updatedRefs.length > 0 ? updatedRefs : (updateInfo?.imageRefs ?? []);
 		const firstRef = summaryRefs[0] ?? '';
 
-		let imageSummary = '-';
+		let imageSummary = '—';
 		if (summaryRefs.length === 1) {
 			imageSummary = firstRef;
 		} else if (summaryRefs.length > 1) {
@@ -88,8 +88,8 @@
 		// A blank target means services sharing the reference disagree.
 		const hasSingleTarget = !!info && (!!info.latestVersion?.trim() || !!info.latestDigest?.trim());
 
-		let currentValue = '-';
-		let latestValue = '-';
+		let currentValue = '—';
+		let latestValue = '—';
 		if (updatedRefs.length > 1 || (info && !hasSingleTarget)) {
 			currentValue = m.images_has_updates();
 			latestValue = m.images_has_updates();
@@ -129,7 +129,7 @@
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'currentValue', id: 'version', title: m.common_version(), sortable: false, cell: VersionCell },
 		{ accessorKey: 'imageSummary', title: m.common_image(), sortable: false, cell: ImageCell },
-		{ accessorKey: 'checkedAt', title: m.last_check(), sortable: false, cellComponent: CheckedAtCell }
+		{ accessorKey: 'checkedAt', title: m.last_check(), sortable: false, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<ProjectUpdateRow>[]);
 
 	const mobileFields = [
@@ -158,15 +158,24 @@
 	}
 
 	function handleBulkUpdate(ids: string[]) {
+		const title =
+			ids.length === 1
+				? m.updates_bulk_update_confirm_title_one()
+				: m.updates_bulk_update_confirm_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.updates_bulk_update_confirm_message_one()
+				: m.updates_bulk_update_confirm_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.updates_bulk_update_confirm_title({ count: ids.length }),
-			message: m.updates_bulk_update_confirm_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_update(),
 			runInEnvironment: (id, environmentId) =>
 				applyScopedUpdate('project', id, environmentId).then(throwOnUpdateFailure),
 			messages: {
-				success: (count) => m.updates_bulk_update_success({ count }),
+				success: (count) =>
+					count === 1 ? m.updates_bulk_update_success_one() : m.updates_bulk_update_success({ count }),
 				partial: (success, total, failed) => m.updates_bulk_update_partial({ success, total, failed }),
 				failure: () => m.updates_bulk_update_failed()
 			},
@@ -227,7 +236,7 @@
 		<ImagesIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		<span
 			class="max-w-image-reference truncate text-sm"
-			title={item.imageSummary !== '-' ? item.imageSummary : undefined}
+			title={item.imageSummary !== '—' ? item.imageSummary : undefined}
 		>
 			{item.imageSummary}
 		</span>
@@ -269,7 +278,8 @@
 			},
 			{
 				label: m.last_check(),
-				getValue: (item: ProjectUpdateRow) => formatImageUpdateCheckedAt(item.checkedAt)
+				getValue: (item: ProjectUpdateRow) => item.checkedAt,
+				type: 'date' as const
 			}
 		]}
 		rowActions={RowActions}

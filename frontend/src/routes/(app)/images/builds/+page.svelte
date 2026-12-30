@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { BuildRequest, ImageBuildRecord } from '@getarcaneapp/types';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -17,7 +18,6 @@
 	import { isSessionCancelledError } from '#lib/services/api-service.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { BuildRequest, ImageBuildRecord } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -187,7 +187,7 @@
 				label: m.build_history(),
 				icon: ClockIcon,
 				badge:
-					(historyCountQuery.data?.pagination.totalItems ?? -1) >= 0
+					!historyCountQuery.data?.allFailed && (historyCountQuery.data?.pagination.totalItems ?? -1) >= 0
 						? historyCountQuery.data?.pagination.totalItems
 						: undefined
 			}
@@ -330,10 +330,7 @@
 
 <TabbedPageLayout tabItems={mainUrlTab.items} selectedTab={mainUrlTab.value} onTabChange={mainUrlTab.select}>
 	{#snippet headerInfo()}
-		<div class="flex flex-col gap-0.5">
-			<h1 class="text-sm font-semibold">{m.builds()}</h1>
-			<p class="text-xs text-muted-foreground">{m.manual_build_workspace_subtitle()}</p>
-		</div>
+		<h1 class="text-2xl font-semibold">{m.builds()}</h1>
 	{/snippet}
 
 	{#snippet headerActions()}

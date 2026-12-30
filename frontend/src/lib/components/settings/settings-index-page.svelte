@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ResolvedPathname } from '$app/types';
+	import type { Category, PermissionsManifest, User } from '@getarcaneapp/types';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 
@@ -31,7 +32,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { settingsCategoriesQuery } from '#lib/query/settings.js';
 	import { settingsSearchService } from '#lib/services/settings-search.js';
-	import type { Category, PermissionsManifest, User } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { canReachAccessSurfaceUrl } from '#lib/utils/auth.js';
 	import { normalizeCategory } from '#lib/utils/category-page.js';
@@ -278,10 +278,14 @@
 	categorySearch={searchAdapter}
 >
 	{#snippet resultsHeading()}
-		{m.settings_search_results({
-			query: categorySearch.searchQuery,
-			count: searchResults.length
-		})}
+		{searchResults.length === 1
+			? m.settings_search_results_one({
+					query: categorySearch.searchQuery
+				})
+			: m.settings_search_results({
+					query: categorySearch.searchQuery,
+					count: searchResults.length
+				})}
 	{/snippet}
 	{#snippet moreKeywords(count: number)}
 		{m.count_more({ count })}

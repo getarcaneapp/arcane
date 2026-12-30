@@ -25,6 +25,7 @@
 </script>
 
 <script lang="ts">
+	import type { Environment, Role, RoleAssignment } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
@@ -32,7 +33,6 @@
 	import * as Select from '@getarcaneapp/ui/select';
 
 	import { CloseIcon } from '#lib/icons/index.js';
-	import type { Environment, Role, RoleAssignment } from '#lib/types/api.js';
 	import {
 		BUILT_IN_ROLE_ADMIN,
 		BUILT_IN_ROLE_DEPLOYER,
@@ -186,7 +186,7 @@
 
 	{#if assignments.length === 0}
 		<p class="py-4 text-center text-sm text-muted-foreground">
-			{m.users_role_assignments_description()}
+			{m.account_no_roles()}
 		</p>
 	{/if}
 

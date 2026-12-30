@@ -1,3 +1,4 @@
+import type { EnvironmentFailure, EnvironmentRef } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
@@ -6,7 +7,6 @@ import { settingsService, emptySettings } from '#lib/services/settings-service.j
 import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 import { volumeService } from '#lib/services/volume-service.js';
 import { volumeWorkspaceService } from '#lib/services/volume-workspace-service.js';
-import type { EnvironmentFailure, EnvironmentRef } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -27,9 +27,12 @@ export function volumeListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.volumes.table(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				volumeService.getVolumesForEnvironment(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => volumeService.getVolumesForEnvironment(id, request, config),
+				context
 			)
 	});
 }

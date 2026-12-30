@@ -126,6 +126,12 @@
 	--glass-shadow-color: oklch(0 0 0 / 0.32);
 }
 
+@supports (corner-shape: squircle) {
+	:root {
+		--radius: 1.25rem;
+	}
+}
+
 @theme {
 	--font-code: var(--font-mono);
 }
@@ -146,6 +152,8 @@
 	--color-row-expanded: color-mix(in oklab, var(--foreground) 4%, transparent);
 	--color-table-head: var(--table-head);
 	--color-table-sticky: var(--table-sticky);
+	--color-row-hover-solid: color-mix(in srgb, var(--primary) 8%, var(--background));
+	--color-row-selected-solid: color-mix(in srgb, var(--primary) 18%, var(--background));
 	--color-foreground: var(--foreground);
 	--color-muted: var(--muted);
 	--color-muted-foreground: var(--muted-foreground);
@@ -220,6 +228,12 @@
 		@apply border-border outline-ring;
 	}
 
+	*,
+	::before,
+	::after {
+		corner-shape: squircle;
+	}
+
 	:where(button, input, select, textarea) {
 		min-height: revert;
 		box-shadow: revert;
@@ -281,6 +295,11 @@
 
 @utility rounded-inherit {
 	border-radius: inherit;
+	corner-shape: inherit;
+}
+
+@utility rounded-full {
+	corner-shape: round;
 }
 
 @utility hover-glow-card {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PaginatedPortMapping, PortMapping } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -9,7 +10,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { ContainersIcon, ConnectionIcon, GlobeIcon, HashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PaginatedPortMapping, PortMapping } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 
@@ -18,12 +18,10 @@
 
 	let {
 		ports,
-		selectedIds = $bindable(),
 		requestOptions = $bindable(),
 		onRetry
 	}: {
 		ports: PortPage;
-		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
 	} = $props();
@@ -173,8 +171,8 @@
 	persistKey="arcane-ports-table"
 	items={ports}
 	bind:requestOptions
-	bind:selectedIds
 	bind:mobileFieldVisibility
+	selectionDisabled={true}
 	{onRetry}
 	{columns}
 	{mobileFields}

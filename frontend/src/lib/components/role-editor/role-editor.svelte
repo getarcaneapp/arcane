@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PermissionsManifest, Role, RoleBody } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -11,7 +12,6 @@
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PermissionsManifest, Role, RoleBody } from '#lib/types/api.js';
 	import { normalizePermissionSelection } from '#lib/utils/permissions.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -146,7 +146,7 @@
 						action={role ? 'save' : 'create'}
 						type="submit"
 						class="flex-1"
-						customLabel={role ? m.roles_save_changes() : undefined}
+						customLabel={role ? m.common_save_changes() : undefined}
 						loading={isLoading}
 						disabled={isLoading}
 					/>

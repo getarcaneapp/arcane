@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { User } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { cn } from '@getarcaneapp/ui/utils';
 
@@ -8,7 +9,6 @@
 	import { ArrowDownIcon, LogoutIcon, LanguageIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { User } from '#lib/types/api.js';
 
 	type Props = {
 		user: User;

@@ -1,10 +1,11 @@
 <script lang="ts">
+	import type { Environment, GlobalVariable } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
-	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import EnvironmentScopeCell, { scopeLabel } from '#lib/components/arcane-table/cells/scope-cell.svelte';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -14,10 +15,8 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { VariableIcon, LockIcon, EditIcon, ClockIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, GlobalVariable } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
-	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
 	import {
@@ -134,7 +133,7 @@
 {/snippet}
 
 {#snippet UpdatedCell({ item }: { item: GlobalVariable })}
-	<CreatedAtCell value={updatedTimestamp(item)} />
+	<RelativeTimeCell value={updatedTimestamp(item)} />
 {/snippet}
 
 {#snippet VariableMobileCardSnippet({
@@ -169,7 +168,8 @@
 			},
 			{
 				label: m.common_updated(),
-				getValue: (item: GlobalVariable) => formatDateTime(updatedTimestamp(item)) || updatedTimestamp(item),
+				getValue: updatedTimestamp,
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['updatedAt'] ?? true

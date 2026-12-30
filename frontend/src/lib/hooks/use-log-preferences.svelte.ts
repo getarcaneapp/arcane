@@ -1,5 +1,6 @@
+import type { LogPreferences } from '@getarcaneapp/types';
+
 import userStore from '#lib/stores/user-store.svelte.js';
-import type { LogPreferences } from '#lib/types/api.js';
 import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 const MIN_LOG_MAX_LINES = 500;

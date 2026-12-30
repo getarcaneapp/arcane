@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApiKey, ApiKeyBody, ApiKeyPermissionGrant, PermissionsManifest } from '@getarcaneapp/types';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
@@ -7,7 +8,6 @@
 	import PermissionPicker from '#lib/components/role-editor/permission-picker.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { ApiKey, ApiKeyBody, ApiKeyPermissionGrant, PermissionsManifest } from '#lib/types/api.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { normalizePermissionSelection } from '#lib/utils/permissions.js';
@@ -190,7 +190,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.create_api_key()}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

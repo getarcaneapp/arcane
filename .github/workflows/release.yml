@@ -57,10 +57,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup git-cliff
-        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - name: Setup git-cliff and Just
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
-          tool: git-cliff@2.14.2
+          tool: git-cliff@2.14.2,just
 
       - name: Calculate next version
         id: version
@@ -78,6 +78,17 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "Preparing release v$version from $(git rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Setup Go
+        if: steps.version.outputs.tag != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Generate types
+        if: steps.version.outputs.tag != ''
+        run: just generate types
+
       - name: Update version files and changelog
         if: steps.version.outputs.tag != ''
         env:
@@ -89,7 +100,7 @@ jobs:
           jq --arg version "$VERSION" --arg revision "$(git rev-parse HEAD)" --arg build_time "$build_time" \
             '.version = $version | .revision = $revision | .buildTime = $build_time' .arcane.json > "$RUNNER_TEMP/arcane.json"
           mv "$RUNNER_TEMP/arcane.json" .arcane.json
-          for package in frontend packages/ui; do
+          for package in frontend packages/types packages/ui; do
             jq --tab --arg version "$VERSION" '.version = $version' "$package/package.json" > "$RUNNER_TEMP/package.json"
             mv "$RUNNER_TEMP/package.json" "$package/package.json"
           done
@@ -122,7 +133,7 @@ jobs:
           git config user.email "$bot_id+$bot_name@users.noreply.github.com"
           gh auth setup-git
 
-          git add .arcane.json frontend/package.json packages/ui/package.json CHANGELOG.md
+          git add .arcane.json frontend/package.json packages/types packages/ui/package.json CHANGELOG.md
           git commit -m "release: $VERSION"
           for tag in "$RELEASE_TAG" "cli/$RELEASE_TAG" "types/$RELEASE_TAG" "backend/$RELEASE_TAG"; do
             git tag -a "$tag" -m "$VERSION"
@@ -165,7 +176,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Just
-        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just
 
@@ -374,10 +385,14 @@ jobs:
           gh release edit "$RELEASE_TAG" --draft=false
           echo "Published [$RELEASE_TAG](https://github.com/$GH_REPO/releases/tag/$RELEASE_TAG)." >> "$GITHUB_STEP_SUMMARY"
 
-  publish-ui:
-    name: Publish UI package
+  publish-npm:
+    name: Publish npm package (${{ matrix.package }})
     needs: [prepare, publish]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [types, ui]
     permissions:
       contents: read
       id-token: write
@@ -397,10 +412,10 @@ jobs:
           run-install: false
 
       - name: Install dependencies
-        run: vp -C packages/ui install --frozen-lockfile
+        run: vp -C packages/${{ matrix.package }} install --frozen-lockfile
 
       - name: Publish
-        working-directory: packages/ui
+        working-directory: packages/${{ matrix.package }}
         run: vp pm publish --provenance --no-git-checks
 
   update-website-release-assets:

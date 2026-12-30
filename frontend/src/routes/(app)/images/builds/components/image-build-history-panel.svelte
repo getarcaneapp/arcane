@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
+	import type { ImageBuildRecord } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -9,14 +9,15 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import {
 		ArrowDownIcon,
 		ClockIcon,
-		EllipsisIcon,
 		HammerIcon,
 		InfoIcon,
 		RedeployIcon,
@@ -28,7 +29,6 @@
 	import { imageBuildListQuery } from '#lib/query/images.js';
 	import { imageBuildRecordQuery } from '#lib/query/images.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import type { ImageBuildRecord } from '#lib/types/api.js';
 	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission, isInAppPath } from '#lib/utils/auth.js';
 	import { type EnvironmentRow, readableEnvironments } from '#lib/utils/environments.js';
@@ -37,7 +37,6 @@
 	import {
 		buildHistoryStatusLabel,
 		formatBuildDuration,
-		formatBuildTimestamp,
 		getBuildStatusBadgeVariant,
 		getBuildTitle
 	} from '../image-build-history';
@@ -165,7 +164,7 @@
 			accessorKey: 'createdAt',
 			title: m.common_created(),
 			sortable: true,
-			cell: BuildHistoryTimeCell
+			cellComponent: RelativeTimeCell
 		},
 		{
 			accessorKey: 'durationMs',
@@ -234,11 +233,7 @@
 {/snippet}
 
 {#snippet BuildHistoryProviderCell({ value }: { value: unknown })}
-	<span class="text-sm">{String(value ?? '-') || '-'}</span>
-{/snippet}
-
-{#snippet BuildHistoryTimeCell({ value }: { value: unknown })}
-	<span class="text-sm">{formatBuildTimestamp(String(value ?? ''))}</span>
+	<span class="text-sm">{String(value || '—')}</span>
 {/snippet}
 
 {#snippet BuildHistoryDurationCell({ value }: { value: unknown })}
@@ -246,23 +241,18 @@
 {/snippet}
 
 {#snippet BuildHistoryRowActions({ item }: { item: BuildRow })}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger data-row-select-ignore>
-			<ArcaneButton action="inspect" tone="ghost" size="icon" showLabel={false} icon={EllipsisIcon} />
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end">
-			<DropdownMenu.Item onclick={() => openDetails(item)}>
-				<InfoIcon class="size-4" />
-				{m.common_view_details()}
+	<RowActionsMenu name={getBuildTitle(item)}>
+		<DropdownMenu.Item onclick={() => openDetails(item)}>
+			<InfoIcon class="size-4" />
+			{m.common_view_details()}
+		</DropdownMenu.Item>
+		{#if hasPermission('images:build', item.environmentId)}
+			<DropdownMenu.Item onclick={() => onApplyBuild(item, item.environmentId)}>
+				<RedeployIcon class="size-4" />
+				{m.build_rebuild()}
 			</DropdownMenu.Item>
-			{#if hasPermission('images:build', item.environmentId)}
-				<DropdownMenu.Item onclick={() => onApplyBuild(item, item.environmentId)}>
-					<RedeployIcon class="size-4" />
-					{m.build_rebuild()}
-				</DropdownMenu.Item>
-			{/if}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+		{/if}
+	</RowActionsMenu>
 {/snippet}
 
 {#snippet BuildHistoryMobileCard({
@@ -289,21 +279,22 @@
 		fields={[
 			{
 				label: m.common_tags(),
-				getValue: (item: ImageBuildRecord) => item.tags?.join(', ') || '-',
+				getValue: (item: ImageBuildRecord) => item.tags?.join(', ') || '—',
 				icon: TagIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['tags'] ?? true
 			},
 			{
 				label: m.build_provider(),
-				getValue: (item: ImageBuildRecord) => item.provider || '-',
+				getValue: (item: ImageBuildRecord) => item.provider || '—',
 				icon: SettingsIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['provider'] ?? true
 			},
 			{
 				label: m.common_created(),
-				getValue: (item: ImageBuildRecord) => formatBuildTimestamp(item.createdAt),
+				getValue: (item: ImageBuildRecord) => item.createdAt,
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: fieldVisibility['createdAt'] ?? true

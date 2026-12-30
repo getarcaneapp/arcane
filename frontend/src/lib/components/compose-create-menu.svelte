@@ -26,7 +26,7 @@
 		showCreateButton?: boolean;
 		createDisabled: boolean;
 		createLoading: boolean;
-		createLabel: string;
+		createLabel?: string;
 		createLoadingLabel: string;
 		createShortcut?: ShortcutKey[];
 		onCreate: () => void;

@@ -1,15 +1,4 @@
 <script lang="ts">
-	import * as Alert from '@getarcaneapp/ui/alert';
-	import { createQuery } from '@tanstack/svelte-query';
-	import { untrack } from 'svelte';
-
-	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
-	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
-	import { AlertIcon } from '#lib/icons/index.js';
-	import * as m from '#lib/paraglide/messages.js';
-	import { systemBackupOptionsQuery, systemProjectBackupOptionsQuery } from '#lib/query/backups.js';
-	import { systemBackupService } from '#lib/services/system-backup-service.js';
-	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type {
 		GlobalProjectBackupOption,
 		GlobalProjectBackupPolicy,
@@ -21,7 +10,18 @@
 		UpdateGlobalProjectBackupPolicy,
 		UpdateSystemBackupPolicy,
 		UpdateSystemVolumeBackupPolicy
-	} from '#lib/types/api.js';
+	} from '@getarcaneapp/types';
+	import * as Alert from '@getarcaneapp/ui/alert';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
+
+	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
+	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import { AlertIcon } from '#lib/icons/index.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import { systemBackupOptionsQuery, systemProjectBackupOptionsQuery } from '#lib/query/backups.js';
+	import { systemBackupService } from '#lib/services/system-backup-service.js';
+	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { backupPolicyUpdateFromPolicy } from '#lib/utils/backups.js';
 
@@ -293,7 +293,6 @@
 		idPrefix="system-backup-policy"
 		policies={systemPolicies}
 		{policyId}
-		addTitle={m.system_backups_add_schedule()}
 		description={m.system_backups_schedule_type_description()}
 		enabledDescription={m.system_backups_enabled_description()}
 		enabledError={recoveryKeyStored ? null : m.system_backups_recovery_key_schedule_required()}
@@ -319,7 +318,6 @@
 		idPrefix="global-project-backup-policy"
 		policies={projectPolicies}
 		{policyId}
-		addTitle={m.system_backups_add_schedule()}
 		description={m.system_backups_schedule_type_description()}
 		enabledDescription={m.back_up_selected_projects_on_schedule()}
 		defaultSchedule="0 2 * * *"
@@ -347,7 +345,6 @@
 		idPrefix="system-volume-backup-policy"
 		policies={volumePolicies}
 		{policyId}
-		addTitle={m.system_backups_add_schedule()}
 		description={m.system_backups_schedule_type_description()}
 		enabledDescription={m.system_volume_backups_enabled_description()}
 		defaultSchedule="0 2 * * *"

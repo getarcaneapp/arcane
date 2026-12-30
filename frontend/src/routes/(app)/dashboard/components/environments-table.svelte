@@ -1,6 +1,7 @@
 <script lang="ts" module>
+	import type { Environment, RiskOverview, SystemStats } from '@getarcaneapp/types';
+
 	import type { ActionButton } from '#lib/components/action-button-group/index.js';
-	import type { Environment, RiskOverview, SystemStats } from '#lib/types/api.js';
 	import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 
 	export interface EnvironmentTableRow {
@@ -31,6 +32,11 @@
 	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
+	import {
+		getEnvironmentStatusLabel,
+		getEnvironmentStatusVariant,
+		resolveEnvironmentStatus
+	} from '#lib/utils/docker.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
@@ -84,7 +90,7 @@
 			title={band.label}
 		>
 			<span class="size-2 shrink-0 rounded-full {band.barClass}"></span>
-			{risk.status === 'unavailable' ? '–' : risk.score}
+			{risk.status === 'unavailable' ? '—' : risk.score}
 		</a>
 	{:else}
 		<span class="text-xs text-muted-foreground">—</span>
@@ -105,8 +111,9 @@
 		<tbody>
 			{#each rows as row (row.environment.id)}
 				{const stats = $derived(getLiveStatsState(row.environment.id)?.stats ?? null)}
+				{const status = $derived(resolveEnvironmentStatus(row.environment))}
 				{const statsStatus = $derived(getLiveStatsStatus(row.environment))}
-				<tr class="*:transition-colors *:duration-150 hover:*:bg-row-hover">
+				<tr class="*:transition-colors *:duration-150 hover:[&>td]:bg-row-hover">
 					<td class={bodyCell}>
 						<div class="flex min-w-0 items-center gap-2">
 							<a
@@ -141,18 +148,24 @@
 					{/if}
 					{#if visible.has('status')}
 						<td class={bodyCell}>
-							<span class="flex items-center gap-2">
-								<span class={cn('size-2 rounded-full', row.online ? 'bg-success' : 'bg-muted-foreground/40')}></span>
-								<span class="text-sm text-muted-foreground">{row.online ? m.common_online() : m.common_offline()}</span>
-							</span>
+							<Badge variant={getEnvironmentStatusVariant(status)} minWidth="20">
+								{getEnvironmentStatusLabel(status)}
+							</Badge>
 						</td>
 					{/if}
 					{#if metricCount > 0 && !row.online}
 						<td class={bodyCell} colspan={metricCount}>
 							<span class="text-sm text-muted-foreground">
-								{row.environment.lastSeen
-									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen, { past: true }) })
-									: m.common_offline()}
+								{#if !row.environment.lastSeen}
+									{getEnvironmentStatusLabel(status)}
+								{:else if status === 'offline'}
+									{m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen, { past: true }) })}
+								{:else}
+									{getEnvironmentStatusLabel(status)} ·
+									{m.last_seen_time({
+										time: formatRelativeTime(row.environment.lastSeen, { past: true })
+									})}
+								{/if}
 							</span>
 						</td>
 					{:else if metricCount > 0 && row.loading}
@@ -198,7 +211,7 @@
 								{:else if row.reclaimable === null}
 									<span class="text-xs text-muted-foreground">—</span>
 								{:else}
-									<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
+									<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '—'}</span>
 								{/if}
 							</td>
 						{/if}

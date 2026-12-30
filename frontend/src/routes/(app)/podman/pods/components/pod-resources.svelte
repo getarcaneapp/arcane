@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { PodInspect } from '@getarcaneapp/types';
 	import * as Table from '@getarcaneapp/ui/table';
 
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { CpuIcon, HammerIcon, MemoryStickIcon, SecurityIcon, StatsIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PodInspect } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	interface Props {

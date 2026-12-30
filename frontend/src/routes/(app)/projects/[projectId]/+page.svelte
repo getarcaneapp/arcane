@@ -1,6 +1,16 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import type {
+		Project,
+		ProjectEdit,
+		ProjectIncludeFile,
+		ProjectRevisionDetail,
+		ProjectTag,
+		UserPreferences,
+		WorkspaceFileChange,
+		WorkspaceFileContent
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
@@ -79,16 +89,6 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-	import type {
-		Project,
-		ProjectEdit,
-		ProjectIncludeFile,
-		ProjectRevisionDetail,
-		ProjectTag,
-		UserPreferences,
-		WorkspaceFileChange,
-		WorkspaceFileContent
-	} from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -811,6 +811,7 @@
 			(old: Project | undefined) => ({
 				...old,
 				...updatedProject,
+				jobs: updatedProject.jobs,
 				overrideFileName: updatedProject.overrideFileName,
 				overrideContent: updatedProject.overrideContent
 			})
@@ -2713,8 +2714,8 @@
 			containerClass="size-9 bg-transparent ring-0"
 		/>
 		<div class="min-w-0 flex-1">
-			<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-				<div class="flex min-w-0 items-center @max-xl:flex-wrap">
+			<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+				<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
 					<ProjectDirectorySelect value={project.projectsRoot} environmentId={envId} readonly />
 					<EditableName

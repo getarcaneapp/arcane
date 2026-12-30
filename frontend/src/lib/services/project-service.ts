@@ -1,4 +1,3 @@
-import { m } from '#lib/paraglide/messages.js';
 import type {
 	CreateProjectBackupRequest,
 	ExportProjectArchive,
@@ -28,7 +27,9 @@ import type {
 	RestoreProjectBackupRequest,
 	UpdateProjectBackupPolicy,
 	UploadSession
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
+import { m } from '#lib/paraglide/messages.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { OperationStreamFrame } from '#lib/types/ui/stream.js';
 import type { UploadProgressCallback } from '#lib/types/ui/upload.js';

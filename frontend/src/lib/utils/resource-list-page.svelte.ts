@@ -7,16 +7,10 @@ export class ResourceListPageState<TReq extends SearchPaginationSortRequest> {
 	isCreateDialogOpen = $state(false);
 	scope = $derived(environmentStore.shownKey);
 	// A pick must not carry over to environments the list no longer shows.
-	selectedIds = $derived.by<string[]>(() => {
-		void this.scope;
-		return [];
-	});
+	selectedIds = $derived<string[]>((this.scope, []));
 
 	#options = $state.raw() as TReq;
-	#page = $derived.by(() => {
-		void this.scope;
-		return 1;
-	});
+	#page = $derived((this.scope, 1));
 	#requestOptions = $derived.by((): TReq => {
 		const options = this.#options;
 		if (!options.pagination || options.pagination.page === this.#page) return options;

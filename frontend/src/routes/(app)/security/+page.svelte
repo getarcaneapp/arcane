@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DockerInfo } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
@@ -38,7 +39,6 @@
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
-	import type { DockerInfo } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage, parallelRefresh } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -48,6 +48,8 @@
 		environmentFilterIds,
 		fetchAcrossEnvironments,
 		hasShownPermission,
+		limitEnvironments,
+		throwIfAllFailed,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -295,6 +297,7 @@
 				(id, request, config) => imageService.getImagesForEnvironment(id, request, config)
 			);
 		const firstPage = await fetchImagesPage(1);
+		throwIfAllFailed(firstPage.failedEnvironments ?? [], limitEnvironments(environments).included.length);
 		const imagePages = [firstPage];
 		for (
 			let page = 2;
@@ -361,13 +364,21 @@
 		}
 
 		if (failed === 0 && skipped.length > 0) {
-			toast.warning(m.security_scan_all_success({ count: succeeded }));
+			toast.warning(
+				succeeded === 1 ? m.security_scan_all_success_one() : m.security_scan_all_success({ count: succeeded })
+			);
 		} else if (failed === 0) {
-			toast.success(m.security_scan_all_success({ count: succeeded }));
+			toast.success(
+				succeeded === 1 ? m.security_scan_all_success_one() : m.security_scan_all_success({ count: succeeded })
+			);
 		} else if (succeeded === 0) {
-			toast.error(m.security_scan_all_failed({ count: failed }));
+			toast.error(failed === 1 ? m.security_scan_all_failed_one() : m.security_scan_all_failed({ count: failed }));
 		} else {
-			toast.warning(m.security_scan_all_partial({ succeeded, failed }));
+			toast.warning(
+				succeeded === 1
+					? m.security_scan_all_partial_one({ failed })
+					: m.security_scan_all_partial({ succeeded, failed })
+			);
 		}
 
 		await refreshAll();

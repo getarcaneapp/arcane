@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImageAttestation, ImageAttestationList, ImageDetailSummary } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import * as Select from '@getarcaneapp/ui/select';
@@ -7,7 +8,6 @@
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageAttestation, ImageAttestationList, ImageDetailSummary } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	const ALL_FILTER = '__all__';
@@ -53,7 +53,7 @@
 	}
 
 	function subjectLabel(attestation: ImageAttestation): string {
-		if (!attestation.subject.length) return m.common_na();
+		if (!attestation.subject.length) return '—';
 		return attestation.subject.map((subject) => subject.name || Object.values(subject.digest).join(', ')).join(', ');
 	}
 
@@ -170,13 +170,13 @@
 						<div class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 							{m.platform()}
 						</div>
-						<p class="mt-1 text-xs">{attestation.platform || m.common_na()}</p>
+						<p class="mt-1 text-xs">{attestation.platform || '—'}</p>
 					</div>
 					<div>
 						<div class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 							{m.images_attestations_statement_type()}
 						</div>
-						<p class="mt-1 font-mono text-xs break-all">{attestation.statementType || m.common_na()}</p>
+						<p class="mt-1 font-mono text-xs break-all">{attestation.statementType || '—'}</p>
 					</div>
 					<div>
 						<div class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">

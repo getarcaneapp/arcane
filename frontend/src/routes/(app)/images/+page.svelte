@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef, ImageUsageCounts } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { FileDropZone, MEGABYTE, type FileDropZoneProps } from '@getarcaneapp/ui/file-drop-zone';
 	import { Progress } from '@getarcaneapp/ui/progress';
@@ -15,7 +16,7 @@
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import ImagePullSheet from '#lib/components/sheets/image-pull-sheet.svelte';
-	import { VolumesIcon, LocalFolderComputerIcon, SearchIcon } from '#lib/icons/index.js';
+	import { VolumesIcon, LocalFolderComputerIcon, SearchIcon, DownloadIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageListQuery, imageUsageCountsQuery } from '#lib/query/images.js';
@@ -24,7 +25,6 @@
 	import { imageService } from '#lib/services/image-service.js';
 	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentRef, ImageUsageCounts } from '#lib/types/api.js';
 	import type { ChunkedUploadProgress } from '#lib/types/ui/upload.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -261,9 +261,10 @@
 		if (canPullImage) {
 			buttons.push({
 				id: 'pull',
-				action: 'pull',
+				action: 'create',
 				placement: 'primary',
 				label: m.images_pull_image(),
+				icon: DownloadIcon,
 				onclick: () => (isPullDialogOpen = true),
 				disabled: !resourcesReady
 			});

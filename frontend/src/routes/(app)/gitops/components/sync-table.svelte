@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { GitOpsSync, PaginatedWithCountsGitOpsSyncGitOpsSyncCounts } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -7,6 +8,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
@@ -30,19 +32,18 @@
 		DownloadIcon,
 		ClockIcon,
 		SettingsIcon,
-		AlertIcon
+		AlertIcon,
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { GitOpsSync, PaginatedWithCountsGitOpsSyncGitOpsSyncCounts } from '#lib/types/api.js';
 	import type { FilterMap, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl } from '#lib/utils/navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -83,6 +84,7 @@
 	const modeOptions = [
 		{ value: '', label: m.common_all() },
 		{ value: 'deploy', label: m.pull() },
+		{ value: 'discover', label: m.git_sync_discover() },
 		{ value: 'backup', label: m.push() },
 		{ value: 'bidirectional', label: m.pull_and_push() }
 	];
@@ -111,8 +113,17 @@
 		return sync.mode === 'backup';
 	}
 
+	function isDiscover(sync: GitOpsSync): boolean {
+		return sync.mode === 'discover';
+	}
+
+	function repositoryPath(sync: GitOpsSync): string {
+		if (isBackup(sync)) return sync.backupDirectory ?? '';
+		return isDiscover(sync) ? sync.discoverPath || '/' : sync.composePath;
+	}
+
 	function pushesToGit(sync: GitOpsSync): boolean {
-		return sync.mode !== 'deploy';
+		return sync.mode === 'backup' || sync.mode === 'bidirectional';
 	}
 
 	function directionLabel(sync: GitOpsSync): string {
@@ -121,6 +132,8 @@
 				return m.push();
 			case 'bidirectional':
 				return m.pull_and_push();
+			case 'discover':
+				return m.git_sync_discover();
 			default:
 				return m.pull();
 		}
@@ -132,6 +145,8 @@
 				return UploadIcon;
 			case 'bidirectional':
 				return RefreshCwIcon;
+			case 'discover':
+				return LayersIcon;
 			default:
 				return DownloadIcon;
 		}
@@ -142,6 +157,7 @@
 			case 'backup':
 				return m.backup_completed();
 			case 'bidirectional':
+			case 'discover':
 				return message || m.git_sync_success();
 			default:
 				return m.git_sync_success();
@@ -177,12 +193,14 @@
 	async function handleDeleteOne(sync: SyncRow) {
 		const safeName = sync.name ?? m.common_unknown();
 		let checkboxes;
-		if (sync.targetType === 'swarm_stack') {
+		if (!isDiscover(sync) && sync.targetType === 'swarm_stack') {
 			checkboxes = [{ id: 'removeStack', label: m.also_remove_deployed_swarm_stack(), initialState: false }];
 		}
 		confirmAndRun({
 			title: m.git_sync_remove_confirm(),
-			message: m.git_sync_remove_message(),
+			message: isDiscover(sync)
+				? m.git_sync_discover_remove_message({ resource: safeName })
+				: m.common_remove_confirm({ resource: safeName }),
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes,
@@ -330,6 +348,9 @@
 		{:else}
 			<span class="font-medium">{item.name}</span>
 		{/if}
+		{#if item.parentSyncId}
+			<Badge variant="outline" size="xs">{m.discovered()}</Badge>
+		{/if}
 		<LifecycleIndicator scriptPath={item.preDeployScriptPath} />
 	</span>
 {/snippet}
@@ -350,8 +371,8 @@
 {/snippet}
 
 {#snippet PathCell({ item }: { item: SyncRow })}
-	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
-	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
+	{const path = $derived(repositoryPath(item))}
+	{const route = $derived(isBackup(item) || isDiscover(item) ? 'tree' : 'blob')}
 	{const fileUrl = $derived(
 		item.repository?.url && path
 			? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider)
@@ -360,7 +381,7 @@
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		{#if !path}
-			<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+			<span class="text-sm text-muted-foreground">—</span>
 		{:else if fileUrl}
 			<a
 				href={fileUrl}
@@ -392,7 +413,7 @@
 	{:else if item.lastSyncStatus === 'pending'}
 		<Badge variant="amber" minWidth="20">{m.common_pending()}</Badge>
 	{:else}
-		<Badge variant="gray" minWidth="20">{m.common_na()}</Badge>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
@@ -408,7 +429,7 @@
 {/snippet}
 
 {#snippet DriftCell({ item }: { item: SyncRow })}
-	{#if isBackup(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
+	{#if isBackup(item) || isDiscover(item)}—{:else}{@render DriftField(item)}{/if}
 {/snippet}
 
 {#snippet CommitCell({ item }: { item: SyncRow })}
@@ -436,13 +457,17 @@
 			{/if}
 		</div>
 	{:else}
-		<span class="text-sm text-muted-foreground">{m.common_na()}</span>
+		<span class="text-sm text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
 {#snippet LastSyncCell({ item }: { item: SyncRow })}
 	{const timestamp = $derived(isBackup(item) ? item.lastBackupAt : item.lastSyncAt)}
-	<span class="text-sm">{timestamp ? formatDateTimeShort(timestamp) : m.common_never()}</span>
+	{#if timestamp}
+		<RelativeTimeCell value={timestamp} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet ModeFilter()}
@@ -501,7 +526,7 @@
 			},
 			{
 				label: m.repository_path(),
-				getValue: (item: SyncRow) => (isBackup(item) ? (item.backupDirectory ?? m.common_na()) : item.composePath),
+				getValue: (item: SyncRow) => repositoryPath(item) || '—',
 				icon: FolderIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['composePath'] ?? true
@@ -513,7 +538,7 @@
 				component: DriftField,
 				icon: AlertIcon,
 				iconVariant: 'gray' as const,
-				show: !isBackup(item) && (mobileFieldVisibility['drift'] ?? true)
+				show: !isBackup(item) && !isDiscover(item) && (mobileFieldVisibility['drift'] ?? true)
 			},
 			{
 				label: item.mode === 'bidirectional' ? m.git_sync_status() : m.backup_state(),
@@ -570,7 +595,7 @@
 				onclick={() => handlePerformSync(item)}
 				disabled={isLoading.syncing || (pushesToGit(item) && !canRunPush(item))}
 			>
-				{#if pushesToGit(item)}
+				{#if pushesToGit(item) || isDiscover(item)}
 					<RefreshCwIcon class="size-4" />
 					{m.git_sync_perform()}
 				{:else}

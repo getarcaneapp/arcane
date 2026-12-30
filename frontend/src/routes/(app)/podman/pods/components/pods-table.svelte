@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PaginatedPod, Pod } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -14,14 +17,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginatedPod, Pod, PodmanPodActionAction } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { podmanStateVariant } from '#lib/utils/podman.js';
 
-	import { confirmRemovePod, podActionLabels, podActionPermissions, runPodAction } from '../pod-actions';
+	import { availablePodActions, confirmRemovePod, podActionIcons, podActionLabels, runPodAction } from '../pod-actions';
 
 	type PodRow = EnvironmentRow<Pod>;
 
@@ -42,8 +43,6 @@
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.podsPrefix(scope) });
 	}
 
-	const lifecycleActions: PodmanPodActionAction[] = ['start', 'stop', 'restart', 'pause', 'unpause', 'kill'];
-
 	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
 
 	const columns = $derived([
@@ -53,7 +52,7 @@
 		{ accessorKey: 'status', title: m.common_status(), sortable: true, cell: StatusCell },
 		{ accessorKey: 'containers', title: m.containers(), cell: ContainersCell },
 		{ accessorKey: 'networks', title: m.resource_networks_cap(), cell: NetworksCell },
-		{ accessorKey: 'created', title: m.common_created(), sortable: true, cell: CreatedCell }
+		{ accessorKey: 'created', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell }
 	] satisfies ColumnSpec<PodRow>[]);
 
 	const mobileFields = [
@@ -84,11 +83,7 @@
 {/snippet}
 
 {#snippet NetworksCell({ item }: { item: PodRow })}
-	{item.networks?.join(', ') || '-'}
-{/snippet}
-
-{#snippet CreatedCell({ item }: { item: PodRow })}
-	{formatDateTimeShort(item.created)}
+	{item.networks?.join(', ') || '—'}
 {/snippet}
 
 {#snippet PodMobileCard({
@@ -121,7 +116,7 @@
 			(mobileFieldVisibility['created'] ?? true)
 				? {
 						label: m.common_created(),
-						getValue: (item: PodRow) => formatDateTimeShort(item.created),
+						getValue: (item: PodRow) => item.created,
 						icon: CalendarIcon
 					}
 				: undefined
@@ -146,14 +141,20 @@
 			{m.common_inspect()}
 		</DropdownMenu.Item>
 		{const allowedActions = $derived(
-			lifecycleActions.filter((action) => hasPermission(podActionPermissions[action], item.environmentId))
+			availablePodActions(
+				item.status,
+				(item.containers ?? []).map((container) => container.status),
+				item.environmentId
+			)
 		)}
 		{#if allowedActions.length > 0}
 			<DropdownMenu.Separator />
 			{#each allowedActions as action (action)}
-				<DropdownMenu.Item onclick={() => runPodAction(item, action, invalidatePods)}>
-					{podActionLabels[action]()}
-				</DropdownMenu.Item>
+				<ActionMenuItem
+					icon={podActionIcons[action]}
+					label={podActionLabels[action]()}
+					onclick={() => runPodAction(item, action, invalidatePods)}
+				/>
 			{/each}
 		{/if}
 		{#if hasPermission('podman-pods:delete', item.environmentId)}

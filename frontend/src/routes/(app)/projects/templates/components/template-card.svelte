@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Template } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -16,7 +17,6 @@
 		MoveToFolderIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Template } from '#lib/types/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 
 	let {

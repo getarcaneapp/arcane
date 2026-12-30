@@ -1,15 +1,15 @@
-import { queryOptions } from '@tanstack/svelte-query';
-
-import { queryKeys } from '#lib/query/query-keys.js';
-import { imageService } from '#lib/services/image-service.js';
-import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 import type {
 	EnvironmentFailure,
 	EnvironmentRef,
 	PatchTarget,
 	Vulnerability,
 	VulnerabilityScanResult
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import { queryOptions } from '@tanstack/svelte-query';
+
+import { queryKeys } from '#lib/query/query-keys.js';
+import { imageService } from '#lib/services/image-service.js';
+import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { isVulnerabilityScanInProgress, stabilizeFailedVulnerabilitySummary } from '#lib/utils/docker.js';
 import { fetchAcrossEnvironments, type EnvironmentRow } from '#lib/utils/environments.js';
@@ -33,10 +33,14 @@ export function vulnerabilityListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.vulnerabilities.allByEnvironment(scope, request),
-		queryFn: async () =>
+		queryFn: async (context) =>
 			mapVulnerabilityPage(
-				await fetchAcrossEnvironments(environments, request, (id, environmentRequest, config) =>
-					vulnerabilityService.getAllVulnerabilitiesForEnvironment(id, environmentRequest, config)
+				await fetchAcrossEnvironments(
+					environments,
+					request,
+					(id, environmentRequest, config) =>
+						vulnerabilityService.getAllVulnerabilitiesForEnvironment(id, environmentRequest, config),
+					context
 				),
 				request
 			)
@@ -50,9 +54,12 @@ export function patchTargetListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.images.patchTargets(scope, requestOptions),
-		queryFn: async (): Promise<PatchTargetPage> => {
-			const page = await fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				imageService.listPatchTargets(request, id, config)
+		queryFn: async (context): Promise<PatchTargetPage> => {
+			const page = await fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => imageService.listPatchTargets(request, id, config),
+				context
 			);
 			return { ...page, data: page.data.map((target) => ({ ...target, id: target.imageId })) };
 		}

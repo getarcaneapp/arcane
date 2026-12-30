@@ -42,6 +42,7 @@ type (
 		validatedKeyCache *cache.Cache[string, ApiKey]
 		rejectedKeyCache  *cache.Cache[string, struct{}]
 		lastUsedWrites    map[string]time.Time
+		argon2Match       atomic.Pointer[string]
 		cacheKeyPepper    []byte
 		cacheGen          atomic.Uint64
 		cacheFillMu       sync.Mutex
@@ -242,7 +243,15 @@ func (s *ApiKeyService) apiKeyMatches(ctx context.Context, keyHash, rawKey strin
 	if digest, ok := strings.CutPrefix(keyHash, apiKeySHA256HashPrefix); ok {
 		return subtle.ConstantTimeCompare([]byte(digest), []byte(kit.SHA256Hex(rawKey))) == 1
 	}
-	return s.userService.ValidatePassword(ctx, keyHash, rawKey) == nil
+	match := s.hashRawAPIKey(rawKey) + keyHash
+	if kit.FromPtr(s.argon2Match.Load()) == match {
+		return true
+	}
+	if s.userService.ValidatePassword(ctx, keyHash, rawKey) != nil {
+		return false
+	}
+	s.argon2Match.Store(&match)
+	return true
 }
 
 func (s *ApiKeyService) upgradeAPIKeyHash(ctx context.Context, apiKey ApiKey, rawKey string) {

@@ -1,7 +1,6 @@
 <script lang="ts">
+	import type { Activity } from '@getarcaneapp/types';
 	import { onMount } from 'svelte';
-
-	import type { Activity } from '#lib/types/api.js';
 
 	import { activityDurationLabel } from './activity-labels';
 

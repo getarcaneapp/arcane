@@ -63,6 +63,6 @@
 	{statCards}
 >
 	{#snippet mainContent()}
-		<SwarmTasksTable {tasks} bind:requestOptions={pageState.requestOptions} onRetry={() => tasksQuery.refetch()} />
+		<SwarmTasksTable {tasks} bind:requestOptions={pageState.requestOptions} onRetry={refresh} />
 	{/snippet}
 </ResourcePageLayout>

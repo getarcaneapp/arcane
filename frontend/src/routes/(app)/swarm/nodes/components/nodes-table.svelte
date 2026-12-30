@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PaginatedSwarmNode, SwarmNode, SwarmNodeAgentDeployment } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -24,7 +25,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { PaginatedSwarmNode, SwarmNode, SwarmNodeAgentDeployment } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
@@ -327,7 +327,7 @@
 		{ accessorKey: 'labels', title: m.common_labels(), cell: LabelsCell },
 		{
 			id: 'agent',
-			title: m.agent(),
+			title: m.connection(),
 			accessorFn: (node) => node.agent?.state ?? 'none',
 			cell: AgentCell
 		},
@@ -339,7 +339,7 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'availability', label: m.swarm_availability(), defaultVisible: true },
 		{ id: 'labels', label: m.common_labels(), defaultVisible: true },
-		{ id: 'agent', label: m.agent(), defaultVisible: true },
+		{ id: 'agent', label: m.connection(), defaultVisible: true },
 		{ id: 'engineVersion', label: m.swarm_engine_version(), defaultVisible: false }
 	];
 
@@ -465,7 +465,7 @@
 				show: mobileFieldVisibility['labels'] ?? true
 			},
 			{
-				label: m.agent(),
+				label: m.connection(),
 				getValue: (item: NodeRow) => getSwarmNodeAgentLabel(item.agent?.state),
 				icon: AgentConnectionIcon,
 				iconVariant: 'gray' as const,

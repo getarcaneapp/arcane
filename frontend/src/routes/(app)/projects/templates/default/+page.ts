@@ -1,4 +1,5 @@
-import type { GlobalVariable, Template } from '#lib/types/api.js';
+import type { GlobalVariable, Template } from '@getarcaneapp/types';
+
 import { loadTemplateAuthoringData } from '#lib/utils/template-load.js';
 
 import type { PageLoad } from './$types';

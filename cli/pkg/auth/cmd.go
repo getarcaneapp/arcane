@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +25,8 @@ import (
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
 )
+
+var totpCodePattern = regexp.MustCompile(`^\d{6}$`)
 
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,8 +50,8 @@ func newLoginCmd() *cobra.Command {
 		Use:   "login",
 		Short: "Sign in with your browser, or with a username and password",
 		Long: "Sign in to Arcane. Without --username, you sign in with your identity provider in a browser.\n\n" +
-			"With --username, Arcane asks for your password. If your account uses MFA, it also asks for one of your recovery codes, because passkeys need a browser. " +
-			"You can pipe the password on the first line of stdin and the recovery code on the second.\n\n" +
+			"With --username, Arcane asks for your password. If your account uses MFA, it also asks for a code from your authenticator app or one of your recovery codes. Passkeys need a browser. " +
+			"You can pipe the password on the first line of stdin and the code on the second.\n\n" +
 			"With --json, the tokens are printed and not saved.",
 		Example: `  arcane-cli auth login
   arcane-cli auth login --username alex
@@ -136,13 +140,16 @@ func passwordLogin(cmd *cobra.Command, c *client.Client, username, passwordFile,
 		return types.AuthenticationResponse{}, fmt.Errorf("sign-in failed: %w", err)
 	}
 	if login.Data.Status == types.AuthenticationStatusMFARequired {
-		output.Warning("This account uses MFA. Enter one of your recovery codes. Each code works once.")
-		code, codeErr := cmdutil.ReadSecret(cmd, recoveryFile, "Recovery code", "recovery-file")
+		challenge := kit.FromPtr(login.Data.MFA)
+		acceptsTOTP := recoveryFile == "" && slices.Contains(challenge.Methods, "totp")
+		output.Warning("This account uses MFA. Enter %sone of your recovery codes. Each recovery code works once.", kit.Ternary(acceptsTOTP, "the code from your authenticator app or ", ""))
+		code, codeErr := cmdutil.ReadSecret(cmd, recoveryFile, kit.Ternary(acceptsTOTP, "Authenticator or recovery code", "Recovery code"), "recovery-file")
 		if codeErr != nil {
 			return types.AuthenticationResponse{}, codeErr
 		}
-		login, err = c.DoJSON[types.ApiResponse[types.AuthenticationResponse]](cmd.Context(), http.MethodPost, clitypes.AuthMFARecovery(), map[string]string{
-			"transactionId": kit.FromPtr(login.Data.MFA).TransactionID,
+		isTOTP := acceptsTOTP && totpCodePattern.MatchString(strings.Join(strings.Fields(code), ""))
+		login, err = c.DoJSON[types.ApiResponse[types.AuthenticationResponse]](cmd.Context(), http.MethodPost, kit.Ternary(isTOTP, clitypes.AuthMFATOTP(), clitypes.AuthMFARecovery()), map[string]string{
+			"transactionId": challenge.TransactionID,
 			"code":          code,
 		})
 		if err != nil {
@@ -535,7 +542,7 @@ func pollDeviceToken(cmd *cobra.Command, c *client.Client, deviceAuth types.Oidc
 				return types.AuthenticationResponse{}, errors.New("device authorization denied")
 			case strings.Contains(lower, "mfa_required"):
 				return types.AuthenticationResponse{}, errors.New("this account uses MFA, which the browser sign-in for the CLI cannot complete; " +
-					"run `arcane-cli auth login --username <name>` and enter your password and a recovery code")
+					"run `arcane-cli auth login --username <name>` and enter your password and an authenticator or recovery code")
 			default:
 				return types.AuthenticationResponse{}, fmt.Errorf("device token exchange failed: %w", &client.StatusError{StatusCode: tokenResp.StatusCode, Body: string(tokenBody)})
 			}

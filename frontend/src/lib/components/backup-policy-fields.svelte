@@ -1,9 +1,10 @@
 <script lang="ts">
+	import type { RemoteDestination, SystemBackupRun } from '@getarcaneapp/types';
+
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { RemoteDestination, SystemBackupRun } from '#lib/types/api.js';
 	import type { BackupPolicyForm } from '#lib/types/ui/backup.js';
 	import { backupDestinationOptions, remoteDestinationOptions } from '#lib/utils/backups.js';
 

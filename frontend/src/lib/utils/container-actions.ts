@@ -1,3 +1,4 @@
+import type { Activity } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -5,7 +6,6 @@ import { m } from '#lib/paraglide/messages.js';
 import { containerService } from '#lib/services/container-service.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import type { Activity } from '#lib/types/api.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
@@ -114,7 +114,7 @@ export function confirmAndRemoveContainer({
 }: ConfirmAndRemoveContainerOptions) {
 	openConfirmDialog({
 		title: m.common_remove_title({ resource: m.resource_container() }),
-		message: m.containers_remove_confirm_message({ resource: containerName }),
+		message: m.common_remove_confirm({ resource: containerName }),
 		checkboxes: [
 			{ id: 'force', label: m.containers_remove_force_label(), initialState: false },
 			{ id: 'volumes', label: m.containers_remove_volumes_label(), initialState: false }
@@ -192,7 +192,8 @@ export function bulkContainerUpdateOptions(onAccepted: (activity: Activity) => v
 	return {
 		runInEnvironment: (id: string, environmentId: string) => containerService.updateContainer(id, environmentId),
 		messages: {
-			success: (count: number) => m.containers_bulk_update_accepted({ count }),
+			success: (count: number) =>
+				count === 1 ? m.containers_bulk_update_accepted_one() : m.containers_bulk_update_accepted({ count }),
 			partial: (success: number, total: number, failed: number) =>
 				m.containers_bulk_update_accept_partial({ success, total, failed }),
 			failure: () => m.containers_bulk_update_accept_failed()

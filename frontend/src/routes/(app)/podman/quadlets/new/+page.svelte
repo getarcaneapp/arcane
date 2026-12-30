@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { QuadletDetail } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -18,7 +19,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { QuadletDetail } from '#lib/types/api.js';
 	import { PODMAN_QUADLET_TYPES } from '#lib/types/ui/podman.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -88,7 +88,10 @@
 	);
 
 	const fileName = $derived(`${baseName.trim()}.${quadletType}`);
-	const analysis = $derived(analyzeQuadlet(content, quadletType));
+	const draftAnalysis = $derived(analyzeQuadlet(content, quadletType));
+	const analysis = $derived(
+		content === templates[quadletType] && !baseName.trim() ? { ...draftAnalysis, diagnostics: [] } : draftAnalysis
+	);
 	const installSchema = z.object({
 		name: z
 			.string()

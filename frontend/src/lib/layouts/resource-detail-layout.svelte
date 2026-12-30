@@ -7,6 +7,7 @@
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	interface Props {
 		backUrl?: string;
@@ -34,6 +35,7 @@
 		class: className = ''
 	}: Props = $props();
 
+	const backTitle = $derived(backLabel ? m.common_back_to({ resource: backLabel }) : undefined);
 	let scrollY = $state(0);
 	const showFloatingHeader = $derived(scrollY > 120);
 </script>
@@ -48,7 +50,14 @@
 			class="bubble-shadow-lg flex items-center gap-3 rounded-lg border border-border/60 bg-popover/95 px-4 py-2 backdrop-blur-md supports-backdrop-filter:bg-popover/85"
 		>
 			{#if backUrl}
-				<ArcaneButton action="base" tone="ghost" href={backUrl} class="size-8 rounded-md p-0">
+				<ArcaneButton
+					action="base"
+					tone="ghost"
+					href={backUrl}
+					class="size-8 rounded-md p-0"
+					title={backTitle}
+					aria-label={backTitle}
+				>
 					<ArrowLeftIcon class="size-4" />
 				</ArcaneButton>
 
@@ -65,22 +74,23 @@
 	</div>
 {/if}
 
-<div class={cn('space-y-6 pb-8', className)}>
-	<div class="space-y-3">
-		<div class="flex flex-wrap items-start gap-3">
-			<div class="flex min-w-0 flex-1 basis-56 items-start gap-2">
+<div class={cn('space-y-4 pb-8', className)}>
+	<div class="@container space-y-3 px-4 pt-3">
+		<div class="flex items-start gap-3 @max-xl:flex-wrap">
+			<div class="flex max-w-7-10 min-w-0 items-start gap-2 @max-xl:contents">
 				{#if backUrl}
-					<ArcaneButton action="base" tone="ghost" size="icon" href={backUrl} class="size-8 shrink-0" title={backLabel}>
+					<ArcaneButton action="base" tone="ghost" href={backUrl} title={backTitle} aria-label={backTitle}>
 						<ArrowLeftIcon class="size-4" />
+						{m.common_back()}
 					</ArcaneButton>
 				{/if}
-				<div class="min-w-0 flex-1">
-					<div class="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-						<div class="flex min-w-0 items-baseline max-sm:flex-wrap">
+				<div class="min-w-0 @max-xl:order-last @max-xl:w-full">
+					<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+						<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 							{#if environmentId}
 								<EnvironmentDestinationSelect value={environmentId} variant="prefix" readonly />
 							{/if}
-							<h1 class="truncate text-lg font-semibold sm:text-xl" {title}>{title}</h1>
+							<h1 class="truncate text-sm font-semibold" {title}>{title}</h1>
 						</div>
 						{@render badges?.()}
 					</div>
@@ -90,11 +100,13 @@
 				</div>
 			</div>
 
-			<ActionButtonGroup buttons={actions} class="ml-auto shrink-0" />
+			<ActionButtonGroup buttons={actions} class="min-w-9 flex-1 basis-0" />
 		</div>
 
 		{@render headerExtra?.()}
 	</div>
 
-	{@render children()}
+	<div class="space-y-6 px-1 sm:px-4">
+		{@render children()}
+	</div>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -13,7 +14,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageListQuery } from '#lib/query/images.js';
 	import { projectListQuery } from '#lib/query/projects.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseAutomationList } from '#lib/utils/container-auto-update.js';

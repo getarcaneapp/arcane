@@ -1,9 +1,9 @@
 <script lang="ts">
+	import type { GitOpsSync } from '@getarcaneapp/types';
 	import type { BadgeVariant } from '@getarcaneapp/ui/badge';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitOpsSync } from '#lib/types/api.js';
 
 	let { sync }: { sync: GitOpsSync } = $props();
 

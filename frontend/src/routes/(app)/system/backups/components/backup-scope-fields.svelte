@@ -1,12 +1,13 @@
 <script lang="ts" module>
-	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type {
 		GlobalProjectBackupOption,
 		GlobalProjectVolume,
 		SystemBackupOption,
 		SystemBackupPolicy,
 		SystemVolumeBackupOption
-	} from '#lib/types/api.js';
+	} from '@getarcaneapp/types';
+
+	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 
 	export function projectOptionValue(option: { environmentId?: string; id: string }): string {
 		return option.environmentId ? `${option.environmentId}:${option.id}` : option.id;

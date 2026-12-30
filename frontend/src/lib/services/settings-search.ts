@@ -1,4 +1,4 @@
-import type { Category, SearchResponse } from '#lib/types/api.js';
+import type { Category, SearchResponse } from '@getarcaneapp/types';
 
 import { apiClient } from './api-service';
 

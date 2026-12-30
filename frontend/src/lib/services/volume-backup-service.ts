@@ -8,7 +8,8 @@ import type {
 	UpdateBackupPolicy,
 	VolumeBackupEntry,
 	VolumeBackupPolicyCollection
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
 import type { BackupFileBrowseRequest } from '#lib/types/ui/backup.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { downloadFromUrl } from '#lib/utils/browser-download.js';

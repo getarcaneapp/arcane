@@ -1,5 +1,6 @@
+import type { DockerInfo, PodmanInfo, PodmanInfoIDMap, PodmanStatus } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { DockerInfo, PodmanInfo, PodmanInfoIDMap, PodmanStatus } from '#lib/types/api.js';
 import { bytes, firstLine, formatDateTimeShort } from '#lib/utils/formatting.js';
 
 type Value = string | number | null | undefined;
@@ -35,12 +36,12 @@ function tags(label: string, items: string[] | undefined): EngineRow[] {
 }
 
 function formatTime(value: string | undefined): string {
-	if (!value) return '-';
+	if (!value) return '—';
 	return formatDateTimeShort(value) || value;
 }
 
 function shortCommit(commit: { ID?: string } | undefined | null): string {
-	return commit?.ID?.slice(0, 12) || '-';
+	return commit?.ID?.slice(0, 12) || '—';
 }
 
 function formatIdMap(entries: PodmanInfoIDMap[] | undefined): string {
@@ -130,7 +131,7 @@ export function dockerEngineView(docker: DockerInfo): EngineView {
 			{ label: m.common_stopped(), value: docker.ContainersStopped ?? 0, dot: 'bg-destructive' },
 			{ label: m.images(), value: docker.Images ?? 0, dot: 'bg-info' },
 			{ label: m.common_cpus(), value: docker.NCPU ?? 0 },
-			{ label: m.docker_info_memory_label(), value: docker.MemTotal ? bytes.format(docker.MemTotal) : '-' },
+			{ label: m.docker_info_memory_label(), value: docker.MemTotal ? bytes.format(docker.MemTotal) : '—' },
 			{ label: m.goroutines(), value: docker.NGoroutines ?? 0 },
 			{ label: m.docker_info_file_descriptors(), value: docker.NFd ?? 0 }
 		],
@@ -260,7 +261,7 @@ export function podmanEngineView(podman: PodmanInfo, status: PodmanStatus): Engi
 			{ label: m.podman_pods_title(), value: status.podCount, dot: 'bg-primary' },
 			{ label: m.images(), value: store.imageStore.number, dot: 'bg-info' },
 			{ label: m.common_cpus(), value: host.cpus },
-			{ label: m.docker_info_memory_label(), value: host.memTotal ? bytes.format(host.memTotal) : '-' }
+			{ label: m.docker_info_memory_label(), value: host.memTotal ? bytes.format(host.memTotal) : '—' }
 		],
 		sections: [
 			{

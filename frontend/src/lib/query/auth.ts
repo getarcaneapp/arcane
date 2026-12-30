@@ -1,3 +1,4 @@
+import type { User } from '@getarcaneapp/types';
 import { hashKey, queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
@@ -10,7 +11,6 @@ import { toAppVersionInformation } from '#lib/services/version-service.js';
 import { ALL_ENVIRONMENTS_REQUEST, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { versionStore } from '#lib/stores/version.store.svelte.js';
-import type { User } from '#lib/types/api.js';
 import type { Session } from '#lib/types/ui/auth.js';
 import { isAuthRejectionError } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

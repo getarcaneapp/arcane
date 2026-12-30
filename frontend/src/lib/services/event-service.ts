@@ -1,4 +1,5 @@
-import type { Event, EventSeverityCounts, PaginatedEvent } from '#lib/types/api.js';
+import type { Event, EventSeverityCounts, PaginatedEvent } from '@getarcaneapp/types';
+
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 

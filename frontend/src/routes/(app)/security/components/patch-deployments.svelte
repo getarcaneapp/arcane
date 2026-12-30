@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DecidePatchDeploymentAction, EnvironmentRef, PatchDeployment } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
@@ -16,7 +17,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { DecidePatchDeploymentAction, EnvironmentRef, PatchDeployment } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -147,6 +147,9 @@
 		if (targets.length > 1) {
 			const counts = { count: targets.length, agents: agents.size };
 			message = action === 'approve' ? m.approve_selected_patches(counts) : m.reject_selected_patches(counts);
+			if (agents.size === 1) {
+				message = action === 'approve' ? m.approve_selected_patches_one(counts) : m.reject_selected_patches_one(counts);
+			}
 		}
 		bulkConfirmAndRun({
 			ids: targets.map(rowKey),

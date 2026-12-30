@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -29,7 +30,6 @@
 	import { gitOpsBackupHistoryQuery, gitOpsProjectBackupQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -349,7 +349,9 @@
 								<span class="min-w-0 flex-1 truncate font-medium">{firstLine(entry.message)}</span>
 								<span class="flex items-center gap-1 text-xs text-muted-foreground">
 									<FileTextIcon class="size-3.5" />
-									{m.changed_files_count({ count: entry.files.length })}
+									{entry.files.length === 1
+										? m.changed_files_count_one()
+										: m.changed_files_count({ count: entry.files.length })}
 								</span>
 								<span class="text-xs text-muted-foreground" title={formatDateTimeShort(entry.date)}>
 									{formatRelativeTime(entry.date)}

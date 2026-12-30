@@ -9,6 +9,7 @@
 		yaml: 'compose',
 		env: 'env',
 		json: 'none',
+		ini: 'none',
 		toml: 'none',
 		dockerfile: 'none',
 		shell: 'none',
@@ -24,10 +25,9 @@
 		yaml: async () => [(await import('@codemirror/lang-yaml')).yaml()],
 		env: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/properties')).properties)],
 		json: async () => [(await import('@codemirror/lang-json')).json()],
+		ini: async () => [StreamLanguage.define((await import('./stream-languages')).ini)],
 		toml: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/toml')).toml)],
-		dockerfile: async () => [
-			StreamLanguage.define((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile)
-		],
+		dockerfile: async () => [StreamLanguage.define((await import('./stream-languages')).dockerfile)],
 		shell: async () => [StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell)],
 		javascript: async () => [(await import('@codemirror/lang-javascript')).javascript({ jsx: true })],
 		typescript: async () => [(await import('@codemirror/lang-javascript')).javascript({ typescript: true, jsx: true })],
@@ -759,6 +759,7 @@
 		yaml: createEnterIndentKeymap('yaml'),
 		env: createEnterIndentKeymap('env'),
 		json: createEnterIndentKeymap('json'),
+		ini: createEnterIndentKeymap('ini'),
 		toml: createEnterIndentKeymap('toml'),
 		dockerfile: createEnterIndentKeymap('dockerfile'),
 		shell: createEnterIndentKeymap('shell'),
@@ -1152,7 +1153,7 @@
 		font-size: 0.72rem;
 		font-weight: 700;
 		padding: 0.25rem 0.5rem;
-		border-radius: 0.4rem;
+		border-radius: calc(var(--radius) / 2);
 		text-align: center;
 	}
 	.merge-pane-label-new {
@@ -1178,6 +1179,7 @@
 		line-height: 1;
 		padding: 0.22rem 0.45rem;
 		border-radius: 999px;
+		corner-shape: round;
 	}
 	.merge-badge-add {
 		color: var(--success);
@@ -1272,7 +1274,7 @@
 		font-size: 0.75rem;
 		line-height: 1.4;
 		pointer-events: none;
-		border-radius: 0.5rem;
+		border-radius: calc(var(--radius) / 1.5);
 		border: 1px solid var(--border);
 		background: color-mix(in oklab, var(--background) 96%, black 4%);
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);

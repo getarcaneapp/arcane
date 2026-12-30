@@ -1,8 +1,8 @@
 <script lang="ts">
+	import type { AgentHostInfo } from '@getarcaneapp/types';
 	import { cn } from '@getarcaneapp/ui/utils';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { AgentHostInfo } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	let { host }: { host: AgentHostInfo } = $props();
@@ -19,7 +19,7 @@
 				value: host.memoryBytes ? bytes.format(host.memoryBytes) : undefined,
 				mono: false
 			},
-			{ label: m.common_docker_version(), value: host.dockerVersion, mono: false },
+			{ label: m.swarm_engine_version(), value: host.dockerVersion, mono: false },
 			{ label: m.agent_version(), value: host.agentVersion, mono: false },
 			{ label: m.public_ip(), value: host.publicIp, mono: true }
 		].filter((stat) => Boolean(stat.value))

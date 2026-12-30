@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Project, ProjectExportOptions, ProjectVolume } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -12,7 +13,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectExportOptionsQuery } from '#lib/query/projects.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { Project, ProjectExportOptions, ProjectVolume } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

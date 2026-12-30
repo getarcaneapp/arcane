@@ -1,6 +1,7 @@
+import type { Activity } from '@getarcaneapp/types';
+
 import { jobNameLabel, jobStatusLabel } from '#lib/components/job-card/job-status.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { Activity } from '#lib/types/api.js';
 import { parseInstant } from '#lib/utils/formatting.js';
 
 const statusDisplay = new Map(
@@ -126,7 +127,7 @@ export function activityDurationLabel(activity: Activity | null | undefined): st
 	const durationMs =
 		activity?.durationMs ?? (startedAt ? startedAt.until(Temporal.Now.instant()).total('milliseconds') : 0);
 	if (!durationMs || Number.isNaN(durationMs)) {
-		return m.common_na();
+		return '—';
 	}
 	if (durationMs < 1000) {
 		return m.activity_duration_ms({ ms: Math.max(0, Math.round(durationMs)) });

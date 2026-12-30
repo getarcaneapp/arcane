@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ImageUpdateResponse, PreStartHook, ProjectRuntimeService } from '@getarcaneapp/types';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { cn } from '@getarcaneapp/ui/utils';
 	import { mode } from 'mode-watcher';
@@ -22,7 +23,6 @@
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import type { ImageUpdateResponse, PreStartHook, ProjectRuntimeService } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

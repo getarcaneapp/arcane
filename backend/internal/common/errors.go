@@ -46,6 +46,7 @@ var (
 	ErrTokenValidation                   = Classify(ErrUnauthorized, errors.New("Invalid token claims"))
 	ErrSessionRevoked                    = Classify(ErrUnauthorized, errors.New("Session has been revoked"))
 	ErrSwarmSelfUpgrade                  = Classify(ErrConflict, errors.New("cannot self-update a Docker Swarm service. Redeploy the stack or use docker service update --image on a manager node"))
+	ErrRestartRequested                  = fmt.Errorf("restart requested: %w", context.Canceled)
 	ErrUpgradeInProgress                 = Classify(ErrConflict, errors.New("an upgrade is already in progress"))
 	ErrUpgradeJobInProgress              = Classify(ErrConflict, errors.New("an upgrade job is already in progress"))
 	ErrUpdaterNoContainersMatched        = Classify(ErrBadRequest, errors.New("no compose-managed containers matched the requested resources"))
@@ -62,6 +63,7 @@ var (
 	ErrGlobalVariableScopeRequired       = Classify(ErrValidation, errors.New("At least one agent is required when a variable is not scoped to all agents"))
 	ErrGlobalVariableSecretValueRequired = Classify(ErrValidation, errors.New("A new value is required when making a secret variable readable"))
 	ErrImageUntagged                     = Classify(ErrBadRequest, errors.New("image has no tag; only tagged images can be patched"))
+	ErrImageLastTag                      = Classify(ErrConflict, errors.New("cannot remove the last tag of an image because that deletes the image; remove the image instead"))
 	ErrImageLocalOnly                    = Classify(ErrBadRequest, errors.New("locally built image has no registry source to patch from; rebuild it to update its packages"))
 	ErrPatchRequiresContainerdImageStore = Classify(
 		ErrBadRequest,

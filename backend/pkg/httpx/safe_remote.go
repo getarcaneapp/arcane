@@ -160,11 +160,11 @@ func NewPrivateNetworkHTTPClient(cfg PrivateNetworkClientConfig) *http.Client {
 			DisableProxy:          true,
 		})),
 		Timeout:       max(cfg.Timeout, 0),
-		CheckRedirect: sameOriginRedirect,
+		CheckRedirect: SameOriginRedirect,
 	}
 }
 
-func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+func SameOriginRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 5 {
 		return errors.New("stopped after 5 redirects")
 	}

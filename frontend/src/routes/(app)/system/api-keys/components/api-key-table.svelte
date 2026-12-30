@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ApiKey, PaginatedApiKey } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -7,6 +8,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -16,13 +18,12 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { ApiKey, PaginatedApiKey } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { formatOptionalDateTime, isPastDate } from '#lib/utils/formatting.js';
+	import { formatDateTimeShort, isPastDate } from '#lib/utils/formatting.js';
 
 	let {
 		apiKeys,
@@ -88,22 +89,33 @@
 			return;
 		}
 		if (selectedStaticApiKeyCount > 0) {
-			toast.info(m.api_key_bulk_delete_static_skipped({ count: selectedStaticApiKeyCount }));
+			toast.info(
+				selectedStaticApiKeyCount === 1
+					? m.api_key_bulk_delete_static_skipped_one()
+					: m.api_key_bulk_delete_static_skipped({ count: selectedStaticApiKeyCount })
+			);
 		}
 		const ids = [...selectedDeletableApiKeyIds];
 
+		const title =
+			ids.length === 1 ? m.api_key_delete_selected_title_one() : m.api_key_delete_selected_title({ count: ids.length });
+		const message =
+			ids.length === 1
+				? m.api_key_delete_selected_message_one()
+				: m.api_key_delete_selected_message({ count: ids.length });
 		bulkConfirmAndRun({
 			ids,
-			title: m.api_key_delete_selected_title({ count: ids.length }),
-			message: m.api_key_delete_selected_message({ count: ids.length }),
+			title,
+			message,
 			confirmLabel: m.common_delete(),
 			destructive: true,
 			run: (apiKeyId) => apiKeyService.delete(apiKeyId),
 			messages: {
-				success: (count) => m.api_key_bulk_delete_success({ count }),
+				success: (count) => (count === 1 ? m.account_api_key_deleted() : m.api_key_bulk_delete_success({ count })),
 				partial: (success, total, failed) =>
 					m.common_bulk_delete_partial({ success, total, failed, resource: m.api_key_page_title() }),
-				failure: () => m.api_key_bulk_delete_failed({ count: ids.length })
+				failure: () =>
+					ids.length === 1 ? m.api_key_bulk_delete_failed_one() : m.api_key_bulk_delete_failed({ count: ids.length })
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
@@ -164,7 +176,7 @@
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: ApiKey })}
-	<span class="text-muted-foreground">{item.description || '-'}</span>
+	<span class="text-muted-foreground">{item.description || '—'}</span>
 {/snippet}
 
 {#snippet KeyPrefixCell({ item }: { item: ApiKey })}
@@ -177,7 +189,7 @@
 {#snippet ExpiresCell({ item }: { item: ApiKey })}
 	<div class="flex items-center gap-2">
 		{#if item.expiresAt}
-			<span class={isPastDate(item.expiresAt) ? 'text-destructive' : ''}>{formatOptionalDateTime(item.expiresAt)}</span>
+			<span class={isPastDate(item.expiresAt) ? 'text-destructive' : ''}>{formatDateTimeShort(item.expiresAt)}</span>
 		{:else}
 			<span class="text-muted-foreground">{m.common_never()}</span>
 		{/if}
@@ -186,7 +198,11 @@
 {/snippet}
 
 {#snippet LastUsedCell({ item }: { item: ApiKey })}
-	{formatOptionalDateTime(item.lastUsedAt)}
+	{#if item.lastUsedAt}
+		<RelativeTimeCell value={item.lastUsedAt} />
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.common_never()}</span>
+	{/if}
 {/snippet}
 
 {#snippet ApiKeyMobileCardSnippet({
@@ -210,21 +226,22 @@
 		fields={[
 			{
 				label: m.common_description(),
-				getValue: (item: ApiKey) => item.description || '-',
+				getValue: (item: ApiKey) => item.description || '—',
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['description'] ?? true
 			},
 			{
 				label: m.api_key_expires_at(),
-				getValue: (item: ApiKey) => (item.expiresAt ? formatOptionalDateTime(item.expiresAt) : m.common_never()),
+				getValue: (item: ApiKey) => (item.expiresAt ? formatDateTimeShort(item.expiresAt) : m.common_never()),
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['expiresAt'] ?? true
 			},
 			{
 				label: m.last_used(),
-				getValue: (item: ApiKey) => formatOptionalDateTime(item.lastUsedAt),
+				getValue: (item: ApiKey) => item.lastUsedAt ?? m.common_never(),
+				type: item.lastUsedAt ? ('date' as const) : ('text' as const),
 				icon: ApiKeyIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastUsedAt'] ?? true

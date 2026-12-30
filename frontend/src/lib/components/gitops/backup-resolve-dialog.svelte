@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitOpsBackupFileChange, GitOpsResolveBackupConflictRequest, GitOpsSync } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
@@ -10,7 +11,6 @@
 	import { gitOpsBackupPreviewQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsBackupFileChange, GitOpsResolveBackupConflictRequest, GitOpsSync } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

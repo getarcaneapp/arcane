@@ -1,4 +1,3 @@
-import { m } from '#lib/paraglide/messages.js';
 import type {
 	BuildRequest,
 	ContainerRegistryCredential,
@@ -25,7 +24,9 @@ import type {
 	UpdaterOptions,
 	UpdaterOverview,
 	UpdaterResult
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+
+import { m } from '#lib/paraglide/messages.js';
 import type { ImageAttestationRequestOptions, ImagePullResult } from '#lib/types/ui/image.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { OperationStreamFrame } from '#lib/types/ui/stream.js';
@@ -94,6 +95,12 @@ class ImageService extends BaseAPIService {
 	async tagImage(imageId: string, request: ImageTagRequest, environmentId: string): Promise<MessageResponse> {
 		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/images/${encodeURIComponent(imageId)}/tag`, request)
+		);
+	}
+
+	async untagImage(imageId: string, reference: string, environmentId: string): Promise<MessageResponse> {
+		return this.handleResponse(
+			this.api.delete(`/agents/${environmentId}/images/${encodeURIComponent(imageId)}/tag`, { params: { reference } })
 		);
 	}
 

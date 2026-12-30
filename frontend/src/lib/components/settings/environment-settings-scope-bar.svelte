@@ -1,19 +1,22 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import type { EnvironmentFailure, EnvironmentRef } from '@getarcaneapp/types';
 
+	import EnvironmentIssues from '#lib/components/environment-issues.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 
 	let {
 		selectedId,
 		environments,
-		offlineCount
+		failedEnvironments,
+		onRetry
 	}: {
 		selectedId: string;
 		environments: (EnvironmentRef & { offline: boolean })[];
-		offlineCount: number;
+		failedEnvironments: EnvironmentFailure[];
+		onRetry?: () => Promise<unknown>;
 	} = $props();
 
 	function select(environmentId: string | undefined) {
@@ -28,7 +31,8 @@
 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 	<span class="text-sm text-muted-foreground">{m.applying_settings_for()}</span>
 	<EnvironmentDestinationSelect bind:value={() => selectedId, select} {environments} allOption />
-	{#if offlineCount > 0}
-		<span class="text-xs text-warning">{m.offline_environments_not_included({ count: offlineCount })}</span>
+	{#if failedEnvironments.length > 0}
+		<EnvironmentIssues {failedEnvironments} {onRetry} />
+		<span class="text-xs text-muted-foreground">{m.settings_skip_unavailable_agents()}</span>
 	{/if}
 </div>

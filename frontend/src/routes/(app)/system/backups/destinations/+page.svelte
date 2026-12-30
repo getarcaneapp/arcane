@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RemoteDestination, RemoteDestinationBody } from '@getarcaneapp/types';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -13,7 +14,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { RemoteDestination, RemoteDestinationBody } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { discoverDestinationBackups } from '#lib/utils/backups.js';
@@ -111,7 +111,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.s3_destination_add(),
+				label: m.common_add_button({ resource: m.destination() }),
 				onclick: openCreate,
 				disabled: isReadOnly
 			}
@@ -124,7 +124,7 @@
 		icon={CloudStorageIcon}
 		title={m.remote_destinations_empty_title()}
 		description={m.remote_destinations_empty_description()}
-		actionLabel={isReadOnly || !canCreateDestination ? undefined : m.s3_destination_add()}
+		actionLabel={isReadOnly || !canCreateDestination ? undefined : m.common_add_button({ resource: m.destination() })}
 		onAction={openCreate}
 	/>
 {/snippet}

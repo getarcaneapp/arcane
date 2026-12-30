@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PodmanStatus } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -10,7 +11,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanInfoQuery } from '#lib/query/podman.js';
 	import { dockerInfoQuery } from '#lib/query/system.js';
-	import type { PodmanStatus } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 
@@ -44,7 +44,7 @@
 		<div class="grid grid-cols-label-value items-baseline gap-x-4 py-2">
 			<span class="text-sm text-muted-foreground">{entry.label}</span>
 			<span class={['text-right text-sm wrap-anywhere', entry.mono && 'font-mono']}>
-				{entry.value === undefined || entry.value === null || entry.value === '' ? '-' : entry.value}
+				{entry.value === undefined || entry.value === null || entry.value === '' ? '—' : entry.value}
 			</span>
 		</div>
 	{:else if entry.kind === 'tags'}
@@ -56,7 +56,7 @@
 				{#each withOccurrenceKeys(entry.items) as { value: item, key } (key)}
 					<Badge variant="outline">{item}</Badge>
 				{:else}
-					<span class="text-sm text-muted-foreground">-</span>
+					<span class="text-sm text-muted-foreground">—</span>
 				{/each}
 			</div>
 		</div>
@@ -73,7 +73,7 @@
 		<div class="grid grid-cols-label-value items-center gap-x-4 py-2">
 			<span class="text-sm text-muted-foreground">{m.docker_info_git_commit_label()}</span>
 			<div class="flex items-center justify-end gap-1.5">
-				<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono text-sm">{entry.value?.slice(0, 8) ?? '-'}</code>
+				<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono text-sm">{entry.value?.slice(0, 8) ?? '—'}</code>
 				{#if entry.value}
 					<CopyButton text={entry.value} size="icon" class="size-6" title={m.docker_copy_commit_hash()} />
 				{/if}
@@ -112,7 +112,7 @@
 						{/if}
 						{stat.label}
 					</div>
-					<span class="text-xl font-semibold tabular-nums">{stat.value ?? '-'}</span>
+					<span class="text-xl font-semibold tabular-nums">{stat.value ?? '—'}</span>
 				</div>
 			{/each}
 		</div>

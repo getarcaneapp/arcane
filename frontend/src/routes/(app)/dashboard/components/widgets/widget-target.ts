@@ -1,5 +1,6 @@
+import type { DashboardWidgetConfig, Environment } from '@getarcaneapp/types';
+
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import type { DashboardWidgetConfig, Environment } from '#lib/types/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 
 import { shouldLoadEnvironment } from '../../overview.helpers';

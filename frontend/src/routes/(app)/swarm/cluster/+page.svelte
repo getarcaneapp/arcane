@@ -1,16 +1,15 @@
 <script lang="ts">
-	import * as Alert from '@getarcaneapp/ui/alert';
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import { AlertIcon } from '#lib/icons/index.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmStatusQuery } from '#lib/query/swarm.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { readableEnvironments } from '#lib/utils/environments.js';
 
@@ -23,6 +22,7 @@
 			...swarmStatusQuery(environments),
 			select: (status) => ({
 				failedEnvironments: status.failedEnvironments,
+				excludedEnvironments: status.excludedEnvironments,
 				rows: environments.map((environment) => ({
 					environment,
 					status: status.byEnvironment.find((entry) => entry.environment.id === environment.id)?.data
@@ -31,7 +31,6 @@
 		};
 	});
 	const rows = $derived(statusQuery.data?.rows ?? []);
-	const failedEnvironments = $derived(statusQuery.data?.failedEnvironments ?? []);
 
 	let panelEnvironment = $state.raw<EnvironmentRef | null>(null);
 	let panelOpen = $state(false);
@@ -71,20 +70,10 @@
 <ResourcePageLayout title={m.cluster()} class="pb-6" {actionButtons}>
 	{#snippet mainContent()}
 		<div class="space-y-4 pb-6">
-			{#if failedEnvironments.length > 0}
-				<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<Alert.Description>
-							{m.all_environments_unavailable({
-								environments: failedEnvironments
-									.map(({ environment, message }) => `${environment.name} (${message})`)
-									.join(', ')
-							})}
-						</Alert.Description>
-						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={refresh} />
-					</div>
-				</Alert.Root>
-			{/if}
+			<EnvironmentAlerts
+				overview={statusQuery.data ?? { failedEnvironments: [], excludedEnvironments: [] }}
+				onRetry={refresh}
+			/>
 
 			<Card.Root>
 				<Card.Content>
@@ -106,8 +95,10 @@
 										<Badge variant="blue">{m.worker()}</Badge>
 									{:else if row.status?.locked}
 										<Badge variant="amber">{m.swarm_cluster_locked()}</Badge>
-									{:else}
+									{:else if row.status}
 										<Badge variant="gray">{m.swarm_cluster_not_initialized()}</Badge>
+									{:else}
+										<Badge variant="gray">{m.common_unavailable()}</Badge>
 									{/if}
 									{#if
 										row.status?.clusterId &&

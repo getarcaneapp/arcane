@@ -1,11 +1,16 @@
 <script lang="ts">
+	import type {
+		PermissionAction,
+		PermissionPreset,
+		PermissionResource,
+		PermissionsManifest
+	} from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Input } from '@getarcaneapp/ui/input';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { PermissionAction, PermissionPreset, PermissionResource, PermissionsManifest } from '#lib/types/api.js';
 	import { normalizePermissionSelection, removePermissionSelection } from '#lib/utils/permissions.js';
 
 	type Props = {

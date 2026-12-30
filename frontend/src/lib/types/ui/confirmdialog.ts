@@ -15,6 +15,7 @@ export interface ConfirmDialogOptions {
 		id: string;
 		label: string;
 		initialState?: boolean;
+		disabled?: boolean;
 	}>;
 }
 

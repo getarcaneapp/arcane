@@ -5,7 +5,7 @@
 **/.env
 **/.env.*
 !**/.env.example
-!tests/setup/projects/test-project-static/.env
+!packages/tests/setup/projects/test-project-static/.env
 /backend/.bin
 /backend/data
 /backend/frontend/dist

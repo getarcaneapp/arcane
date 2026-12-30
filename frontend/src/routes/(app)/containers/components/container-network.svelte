@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import type { ContainerDetails } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -15,7 +16,6 @@
 	import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { networkService } from '#lib/services/network-service.js';
-	import type { ContainerDetails } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getCustomHostname } from '#lib/utils/docker.js';
@@ -181,14 +181,14 @@
 					<KeyValueGrid>
 						{#each
 							[
-								{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || m.common_na() },
-								{ label: m.common_gateway(), value: rawNetworkConfig.gateway || m.common_na() },
-								{ label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || m.common_na() },
+								{ label: m.containers_ip_address(), value: rawNetworkConfig.ipAddress || '—' },
+								{ label: m.common_gateway(), value: rawNetworkConfig.gateway || '—' },
+								{ label: m.containers_mac_address(), value: rawNetworkConfig.macAddress || '—' },
 								{
 									label: m.common_subnet(),
 									value: rawNetworkConfig.ipPrefixLen
 										? `${rawNetworkConfig.ipAddress}/${rawNetworkConfig.ipPrefixLen}`
-										: m.common_na()
+										: '—'
 								}
 							] as field (field.label)
 						}
@@ -202,7 +202,7 @@
 									: rawNetworkConfig.globalIPv6Address}
 							</KeyValueCard>
 							<KeyValueCard label={m.ipv6_gateway()} valueTitle={m.common_click_to_select()}>
-								{rawNetworkConfig.ipv6Gateway || m.common_na()}
+								{rawNetworkConfig.ipv6Gateway || '—'}
 							</KeyValueCard>
 						{/if}
 

@@ -1,3 +1,4 @@
+import type { EnvironmentRef, PodmanStatus } from '@getarcaneapp/types';
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { m } from '#lib/paraglide/messages.js';
@@ -10,7 +11,6 @@ import { networkService } from '#lib/services/network-service.js';
 import { podmanService } from '#lib/services/podman-service.js';
 import { volumeService } from '#lib/services/volume-service.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-import type { EnvironmentRef, PodmanStatus } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
@@ -22,9 +22,12 @@ export function podmanPodListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.podman.pods(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				podmanService.getPods(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => podmanService.getPods(id, request, config),
+				context
 			)
 	});
 }
@@ -36,9 +39,12 @@ export function podmanQuadletListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.podman.quadlets(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				podmanService.getQuadlets(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => podmanService.getQuadlets(id, request, config),
+				context
 			)
 	});
 }
@@ -50,9 +56,12 @@ export function podmanSecretListQuery(
 ) {
 	return queryOptions({
 		queryKey: queryKeys.podman.secrets(scope, requestOptions),
-		queryFn: () =>
-			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
-				podmanService.getSecrets(id, request, config)
+		queryFn: (context) =>
+			fetchAcrossEnvironments(
+				environments,
+				requestOptions,
+				(id, request, config) => podmanService.getSecrets(id, request, config),
+				context
 			)
 	});
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ProjectJob } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { cn } from '@getarcaneapp/ui/utils';
 	import { toast } from 'svelte-sonner';
@@ -9,7 +10,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { operationWatchStore } from '#lib/stores/operation-watch.store.svelte.js';
-	import type { ProjectJob } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 

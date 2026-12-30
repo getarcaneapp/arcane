@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PaginatedTemplate, Template } from '@getarcaneapp/types';
 	import * as InputGroup from '@getarcaneapp/ui/input-group';
 	import * as Select from '@getarcaneapp/ui/select';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -12,7 +13,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
-	import type { PaginatedTemplate, Template } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';

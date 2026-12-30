@@ -373,8 +373,10 @@ func newNodeAgentDeployCmd() *cobra.Command {
 					dockerErr := output.PrintText(strings.TrimSpace(snippet.DockerRun) + "\n")
 					output.Header("Docker Compose")
 					composeErr := output.PrintText(strings.TrimSpace(snippet.DockerCompose) + "\n")
+					output.Header("Interactive installer")
+					installErr := output.PrintText(snippet.InstallCommand + "\n")
 					output.Info("The enrollment token in these commands is shown only once.")
-					return errors.Join(dockerErr, composeErr)
+					return errors.Join(dockerErr, composeErr, installErr)
 				},
 			})
 		},

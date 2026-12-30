@@ -1,5 +1,6 @@
+import type { PaginatedTemplate, TemplateRegistry } from '@getarcaneapp/types';
+
 import { templateListQuery, templateRegistriesQuery } from '#lib/query/templates.js';
-import type { PaginatedTemplate, TemplateRegistry } from '#lib/types/api.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { resolveInitialTableRequest } from '#lib/utils/tables.js';
 import { tryCatch } from '#lib/utils/try-catch.js';

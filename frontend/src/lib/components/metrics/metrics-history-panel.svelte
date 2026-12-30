@@ -1,4 +1,11 @@
 <script lang="ts">
+	import type {
+		GetHostMetricsRange,
+		HostMetricPoint,
+		HostMetricsHistory,
+		MetricsHistoryResourceMetricPoint,
+		ResourceMetricPoint
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Progress } from '@getarcaneapp/ui/progress';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -27,13 +34,6 @@
 		isAgentOutdatedError,
 		projectMetricsQuery
 	} from '#lib/query/metrics.js';
-	import type {
-		GetHostMetricsRange,
-		HostMetricPoint,
-		HostMetricsHistory,
-		MetricsHistoryResourceMetricPoint,
-		ResourceMetricPoint
-	} from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import {
 		bytes,

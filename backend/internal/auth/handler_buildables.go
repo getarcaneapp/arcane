@@ -89,7 +89,7 @@ func (h *autoLoginHandler) Login(c *echo.Context) error {
 		case errors.Is(err, ErrLocalAuthDisabled):
 			return c.JSON(http.StatusBadRequest, types.ErrorResponse{Error: "Local authentication is disabled"})
 		case errors.Is(err, ErrMFARequired):
-			return c.JSON(http.StatusForbidden, types.ErrorResponse{Error: "passkey MFA is required; auto-login cannot bypass MFA"})
+			return c.JSON(http.StatusForbidden, types.ErrorResponse{Error: "MFA is required; auto-login cannot bypass MFA"})
 		default:
 			return c.JSON(http.StatusInternalServerError, types.ErrorResponse{Error: "Authentication failed"})
 		}

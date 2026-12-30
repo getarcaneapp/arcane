@@ -187,6 +187,7 @@ func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferenc
 		BackdropBlur:                cmp.Or(patch.BackdropBlur, base.BackdropBlur),
 		TablePreferences:            mergeTablePreferences(base.TablePreferences, patch.TablePreferences),
 		TableWrapText:               cmp.Or(patch.TableWrapText, base.TableWrapText),
+		RowActionsStyle:             cmp.Or(patch.RowActionsStyle, base.RowActionsStyle),
 		ContainerGroupsCollapsed:    cmp.Or(patch.ContainerGroupsCollapsed, base.ContainerGroupsCollapsed),
 		MobileGroupsExpanded:        cmp.Or(patch.MobileGroupsExpanded, base.MobileGroupsExpanded),
 		LogPreferences:              cmp.Or(patch.LogPreferences, base.LogPreferences),

@@ -29,6 +29,7 @@ type (
 		Handler http.Handler  // the Echo instance, for in-process re-dispatch
 		Request *http.Request // clone of the outer request captured before auth; carries no scope
 		Resolve EnvironmentResolver
+		writer  *BoundedResponseWriter
 		Path    string
 		IDs     []string
 		Body    []byte
@@ -57,6 +58,8 @@ type (
 	// BoundedResponseWriter captures an in-process HTTP response up to Limit bytes.
 	BoundedResponseWriter struct {
 		Headers  http.Header
+		sink     *io.PipeWriter
+		idle     *time.Timer
 		Body     bytes.Buffer
 		Limit    int
 		Status   int
@@ -147,6 +150,35 @@ func CollectEnvironmentData[T any](ctx context.Context, overrides url.Values, me
 	}, nil
 }
 
+func StreamEnvironment(ctx context.Context, scope *EnvironmentScope, id string) io.Reader {
+	ctx, cancel := context.WithCancelCause(ctx)
+	reader, sink := io.Pipe()
+	context.AfterFunc(ctx, func() {
+		_ = sink.CloseWithError(context.Cause(ctx))
+	})
+	idle := time.AfterFunc(environmentRequestTimeout, func() {
+		cancel(errors.New("request timed out"))
+	})
+	go func() {
+		_, err := dispatchEnvironment[struct{}](ctx, &EnvironmentScope{
+			Handler: scope.Handler,
+			Request: scope.Request,
+			Path:    scope.Path,
+			Body:    scope.Body,
+			writer: &BoundedResponseWriter{
+				Headers: make(http.Header),
+				Limit:   environmentResponseLimit,
+				sink:    sink,
+				idle:    idle,
+			},
+		}, id, nil)
+		idle.Stop()
+		_ = sink.CloseWithError(cmp.Or(context.Cause(ctx), err))
+		cancel(nil)
+	}()
+	return reader
+}
+
 func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id string, overrides url.Values) (value R, err error) {
 	defer concurrency.RecoverToError(&err, "environment aggregate worker", "environmentId", id)
 	rest, ok := strings.CutPrefix(scope.Request.URL.EscapedPath(), environmentsPathPrefix)
@@ -175,11 +207,13 @@ func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id
 }
 
 // DispatchRequest serves target in-process as the caller of scope.Request and decodes the JSON response.
-// ctx must carry a deadline.
 func DispatchRequest[R any](ctx context.Context, scope *EnvironmentScope, target *url.URL) (value R, err error) {
-	deadline, _ := ctx.Deadline()
-	requestCtx, cancel := context.WithDeadline(scope.Request.Context(), deadline)
+	requestCtx, cancel := context.WithCancel(scope.Request.Context())
 	defer cancel()
+	if deadline, ok := ctx.Deadline(); ok {
+		requestCtx, cancel = context.WithDeadline(requestCtx, deadline)
+		defer cancel()
+	}
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 
@@ -189,7 +223,7 @@ func DispatchRequest[R any](ctx context.Context, scope *EnvironmentScope, target
 	header.Del("If-None-Match")
 	header.Del("If-Modified-Since")
 
-	writer := &BoundedResponseWriter{Headers: make(http.Header), Limit: environmentResponseLimit}
+	writer := cmp.Or(scope.writer, &BoundedResponseWriter{Headers: make(http.Header), Limit: environmentResponseLimit})
 	scope.Handler.ServeHTTP(writer, (&http.Request{
 		Method:        scope.Request.Method,
 		URL:           target,
@@ -224,6 +258,8 @@ func DispatchRequest[R any](ctx context.Context, scope *EnvironmentScope, target
 		}
 		_ = json.Unmarshal(writer.Body.Bytes(), &body)
 		return value, errors.New(cmp.Or(body.Detail, body.Title, body.Message, body.Data.Error, body.Error, http.StatusText(status), fmt.Sprintf("status %d", status)))
+	case writer.sink != nil:
+		return value, nil
 	}
 	if decodeErr := json.Unmarshal(writer.Body.Bytes(), &value); decodeErr != nil {
 		return value, fmt.Errorf("invalid response: %w", decodeErr)
@@ -241,6 +277,11 @@ func (w *BoundedResponseWriter) WriteHeader(status int) {
 
 func (w *BoundedResponseWriter) Write(p []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
+	if w.sink != nil && w.Status < http.StatusMultipleChoices {
+		w.idle.Stop()
+		defer w.idle.Reset(environmentRequestTimeout)
+		return w.sink.Write(p)
+	}
 	if w.Overflow || w.Body.Len()+len(p) > w.Limit {
 		w.Overflow = true
 		return 0, errResponseTooLarge

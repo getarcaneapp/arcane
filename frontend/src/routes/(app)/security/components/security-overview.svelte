@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ImageUsedBy, RiskDrivers, RiskImage } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
@@ -13,7 +14,6 @@
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
 	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon, ShieldCheckIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { RiskDrivers, RiskImage } from '#lib/types/api.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import {
 		getRiskBandDisplay,
@@ -21,7 +21,8 @@
 		getSeverityLabel,
 		getSeveritySegments,
 		type MergedRiskOverview,
-		type ShareBarSegment
+		type ShareBarSegment,
+		usedByLabel
 	} from '#lib/utils/vulnerability.js';
 
 	interface Props {
@@ -71,6 +72,12 @@
 
 	const threatDataUnavailable = $derived(!overview.threatIntel.enabled || !overview.threatIntel.lastSyncedAt);
 
+	const imagesTotalText = $derived(
+		overview.drivers.imagesTotal === 1
+			? m.security_driver_of_images_one()
+			: m.security_driver_of_images({ count: overview.drivers.imagesTotal })
+	);
+
 	const drivers = $derived<Driver[]>([
 		{
 			key: 'knownExploited',
@@ -104,7 +111,7 @@
 			label: m.security_images_scanned(),
 			help: m.security_driver_images_scanned_help(),
 			trackDelta: false,
-			context: m.security_driver_of_images({ count: overview.drivers.imagesTotal })
+			context: imagesTotalText
 		}
 	]);
 
@@ -127,6 +134,17 @@
 		}
 	}
 </script>
+
+{#snippet usedByLine(usedBy?: ImageUsedBy[])}
+	{#if usedBy?.length}
+		<span
+			class="block max-w-full truncate text-xs text-muted-foreground"
+			title={usedBy.map((user) => user.name).join(', ')}
+		>
+			{usedByLabel(usedBy)}
+		</span>
+	{/if}
+{/snippet}
 
 {#snippet Delta(value: number | null | undefined)}
 	{#if value !== null && value !== undefined && value !== 0}
@@ -191,6 +209,7 @@
 							{/if}
 						</span>
 						<span class="font-mono text-xs">{driver.pkgName} → {driver.fixedVersion}</span>
+						{@render usedByLine(driver.usedBy)}
 					</button>
 				{/if}
 			</div>
@@ -325,6 +344,7 @@
 													: m.security_images_affected({ count: finding.imagesAffected })}
 											</span>
 										</span>
+										{@render usedByLine(finding.usedBy)}
 									</span>
 									<span class="text-right">
 										{#if findingRank === 'risk'}
@@ -366,12 +386,15 @@
 									<EnvironmentCell value={image.environmentId} />
 									<span class="block truncate text-xs text-muted-foreground tabular-nums">
 										{imageUsageLabel(image)} ·
-										{m.security_findings_count({
-											count: image.findings
-										})}{#if image.knownExploited > 0}
+										{image.findings === 1
+											? m.security_findings_count_one()
+											: m.security_findings_count({
+													count: image.findings
+												})}{#if image.knownExploited > 0}
 											· {m.vuln_known_exploited_count({ count: image.knownExploited })}
 										{/if}
 									</span>
+									{@render usedByLine(image.usedBy)}
 								</span>
 								<span class="flex items-center gap-3">
 									<span class="h-1.5 w-20 overflow-hidden rounded-full bg-muted" title={band.label}>
@@ -382,7 +405,7 @@
 									</span>
 									<span class="w-8 text-right text-sm font-semibold tabular-nums">
 										{#if image.scoreStatus === 'unavailable'}
-											<span class="text-muted-foreground" aria-label={band.label}>–</span>
+											<span class="text-muted-foreground" aria-label={band.label}>—</span>
 										{:else}
 											{image.riskScore}
 										{/if}

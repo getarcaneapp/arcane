@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitOpsSync, GitOpsSyncBody } from '@getarcaneapp/types';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -7,7 +8,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { mergedSettingsQuery } from '#lib/query/settings.js';
-	import type { GitOpsSync, GitOpsSyncBody } from '#lib/types/api.js';
 
 	import GitOpsSyncForm from './gitops-sync-form.svelte';
 
@@ -37,8 +37,8 @@
 	let selectedMode = $state<NonNullable<GitOpsSync['mode']>>(untrack(() => syncToEdit?.mode ?? mode ?? 'deploy'));
 	const isBackupMode = $derived(selectedMode === 'backup');
 	const submitLabel = $derived.by(() => {
-		if (isEditMode) return isBackupMode ? m.common_save() : m.common_save_changes();
-		return isBackupMode ? m.save_and_back_up() : m.common_add_button({ resource: m.resource_sync_cap() });
+		if (isEditMode) return m.common_save_changes();
+		return isBackupMode ? m.save_and_back_up() : m.common_add();
 	});
 
 	const settingsQuery = createQuery(() => {
@@ -53,7 +53,7 @@
 <ResponsiveDialog
 	bind:open
 	title={isEditMode ? m.git_sync_edit_title() : m.git_sync_add_title()}
-	description={isEditMode ? m.common_edit_description() : m.git_sync_add_description()}
+	description={syncToEdit ? syncToEdit.name : m.git_sync_add_description()}
 	contentClass="sm:max-w-3xl"
 >
 	{#if settingsQuery.data}

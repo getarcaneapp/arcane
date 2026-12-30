@@ -1,3 +1,4 @@
+import type { UpdaterResourceResult, UpdaterResult } from '@getarcaneapp/types';
 import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -6,7 +7,6 @@ import BaseAPIService from '#lib/services/api-service.js';
 import { imageService } from '#lib/services/image-service.js';
 import { userService } from '#lib/services/user-service.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
-import type { UpdaterResourceResult, UpdaterResult } from '#lib/types/api.js';
 import { activityToastOptions } from '#lib/utils/activity-toast.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { acrossEnvironmentsNote, actAcrossEnvironments, actionEnvironments } from '#lib/utils/environments.js';
@@ -64,13 +64,19 @@ export function summarizeUpdateResults(results: UpdaterResult[]) {
 	const blockedOptions = { ...options, description: blocked?.error || m.update_blocked_by_vulnerability_limits() };
 
 	if (failed > 0 && updated > 0) {
-		toast.warning(m.updates_apply_partial({ updated, failed }), blocked ? blockedOptions : options);
+		toast.warning(
+			updated === 1 ? m.updates_apply_partial_one({ failed }) : m.updates_apply_partial({ updated, failed }),
+			blocked ? blockedOptions : options
+		);
 	} else if (failed > 0) {
-		toast.error(m.updates_apply_failed({ failed }), blocked ? blockedOptions : options);
+		toast.error(
+			failed === 1 ? m.updates_apply_failed_one() : m.updates_apply_failed({ failed }),
+			blocked ? blockedOptions : options
+		);
 	} else if (updated > 0 && blocked) {
-		toast.warning(m.updates_apply_success({ updated }), blockedOptions);
+		toast.warning(updated === 1 ? m.updates_apply_success_one() : m.updates_apply_success({ updated }), blockedOptions);
 	} else if (updated > 0) {
-		toast.success(m.updates_apply_success({ updated }), options);
+		toast.success(updated === 1 ? m.updates_apply_success_one() : m.updates_apply_success({ updated }), options);
 	} else if (blocked) {
 		toast.warning(m.update_blocked_by_vulnerability_limits(), { ...options, description: blocked.error });
 	} else {

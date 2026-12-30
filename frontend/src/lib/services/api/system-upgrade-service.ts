@@ -1,4 +1,4 @@
-import type { UpgradeCheckResult, UpgradeJob, VersionInfo } from '#lib/types/api.js';
+import type { UpgradeCheckResult, UpgradeJob, VersionInfo } from '@getarcaneapp/types';
 
 import { apiClient, type APIRequestConfig } from '../api-service';
 

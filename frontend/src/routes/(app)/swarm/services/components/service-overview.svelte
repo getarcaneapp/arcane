@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SwarmServiceInspect } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import {
@@ -10,7 +11,6 @@
 	} from '#lib/components/resource-detail/index.js';
 	import { ConnectionIcon, LayersIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { SwarmServiceInspect } from '#lib/types/api.js';
 	import { SWARM_STACK_LABEL } from '#lib/utils/docker.js';
 	import {
 		capitalizeFirstLetter,
@@ -49,8 +49,8 @@
 		}
 	});
 	const metaItems = $derived<DetailMetaItem[]>([
-		{ icon: VolumesIcon, value: truncateImageDigest(serviceImage) || m.common_na(), mono: true },
-		{ icon: LayersIcon, label: m.swarm_stack(), value: stackName || m.common_na() }
+		{ icon: VolumesIcon, value: truncateImageDigest(serviceImage) || '—', mono: true },
+		{ icon: LayersIcon, label: m.swarm_stack(), value: stackName || '—' }
 	]);
 </script>
 
@@ -66,16 +66,16 @@
 			<KeyValueCard label={m.common_version()} valueTitle={m.common_click_to_select()}>{versionIndex}</KeyValueCard>
 
 			<KeyValueCard label={m.common_created()} valueFormat="text">
-				{formatRelativeTime(service.createdAt) || m.common_na()}
+				{formatRelativeTime(service.createdAt) || '—'}
 				<div class="text-xs font-normal text-muted-foreground">
-					{formatDateTimeShort(service.createdAt) || m.common_na()}
+					{formatDateTimeShort(service.createdAt) || '—'}
 				</div>
 			</KeyValueCard>
 
 			<KeyValueCard label={m.common_updated()} valueFormat="text">
-				{formatRelativeTime(service.updatedAt) || m.common_na()}
+				{formatRelativeTime(service.updatedAt) || '—'}
 				<div class="text-xs font-normal text-muted-foreground">
-					{formatDateTimeShort(service.updatedAt) || m.common_na()}
+					{formatDateTimeShort(service.updatedAt) || '—'}
 				</div>
 			</KeyValueCard>
 
@@ -90,7 +90,7 @@
 						{/each}
 					</div>
 				{:else}
-					{m.common_na()}
+					—
 				{/if}
 			</KeyValueCard>
 
@@ -104,7 +104,7 @@
 					</div>
 					{#if updateCompletedAt}
 						<div class="text-xs text-muted-foreground">
-							{formatRelativeTime(updateCompletedAt) || m.common_na()}
+							{formatRelativeTime(updateCompletedAt) || '—'}
 						</div>
 					{/if}
 				</KeyValueCard>

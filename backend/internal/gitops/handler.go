@@ -8,9 +8,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -27,8 +30,9 @@ type (
 		Search        string `query:"search" doc:"Search query"`
 		Sort          string `query:"sort" doc:"Column to sort by"`
 		Order         string `query:"order" default:"asc" doc:"Sort direction"`
-		Mode          string `query:"mode" doc:"Filter by direction (deploy, backup, or bidirectional)"`
+		Mode          string `query:"mode" doc:"Filter by direction (deploy, backup, bidirectional, or discover)"`
 		ProjectID     string `query:"projectId" doc:"Filter by linked project ID"`
+		ParentSyncID  string `query:"parentSyncId" doc:"Filter by parent discovery sync ID"`
 		RepositoryID  string `query:"repositoryId" doc:"Filter by repository ID"`
 		AutoSync      string `query:"autoSync" doc:"Filter by automatic sync (true or false)"`
 		Start         int    `query:"start" default:"0" doc:"Start index"`
@@ -123,6 +127,12 @@ func requireConditionPermissions(ctx context.Context, environmentID string, cond
 	return nil
 }
 
+func requirePrunePermission(ctx context.Context, environmentID, targetType string) error {
+	// Every other value deploys a project.
+	target := kit.Ternary(targetType == "swarm_stack", targetType, "project")
+	return requireConditionPermissions(ctx, environmentID, authz.GitOpsDiscoverPruneConditions, "discoverPrune", target)
+}
+
 func (h *GitOpsSyncHandler) requireBackupSyncPermission(ctx context.Context, environmentID, syncID string, conditions authz.PermissionConditions, extra ...string) error {
 	sync, err := h.syncService.GetSyncByID(ctx, environmentID, syncID)
 	if err != nil {
@@ -145,7 +155,13 @@ func (h *GitOpsSyncHandler) requireBackupSyncPermission(ctx context.Context, env
 
 func (h *GitOpsSyncHandler) ListSyncs(ctx context.Context, input *ListGitOpsSyncsInput) (*ListGitOpsSyncsOutput, error) {
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
-	for key, value := range map[string]string{"mode": input.Mode, "projectId": input.ProjectID, "repositoryId": input.RepositoryID, "autoSync": input.AutoSync} {
+	for key, value := range map[string]string{
+		"mode":         input.Mode,
+		"projectId":    input.ProjectID,
+		"parentSyncId": input.ParentSyncID,
+		"repositoryId": input.RepositoryID,
+		"autoSync":     input.AutoSync,
+	} {
 		params.Filters[key] = cmp.Or(value, params.Filters[key])
 	}
 
@@ -183,8 +199,13 @@ func (h *GitOpsSyncHandler) CreateSync(ctx context.Context, input *CreateGitOpsS
 	if backupErr := requireConditionPermissions(ctx, input.EnvironmentID, authz.GitOpsModeConditions, "mode", input.Body.Mode); backupErr != nil {
 		return nil, backupErr
 	}
+	if input.Body.DiscoverPrune {
+		if pruneErr := requirePrunePermission(ctx, input.EnvironmentID, input.Body.TargetType); pruneErr != nil {
+			return nil, pruneErr
+		}
+	}
 
-	sync, err := h.syncService.CreateSync(ctx, input.EnvironmentID, SyncUpdate{
+	sync, err := h.syncService.CreateSync(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), input.EnvironmentID, SyncUpdate{
 		Request:   input.Body,
 		Submitted: submitted,
 		Actor:     handlerutil.CurrentActor(ctx),
@@ -215,7 +236,7 @@ func (h *GitOpsSyncHandler) ImportSyncs(ctx context.Context, input *ImportGitOps
 
 	actor := handlerutil.CurrentActor(ctx)
 
-	response, err := h.syncService.ImportSyncs(ctx, input.EnvironmentID, input.Body, actor)
+	response, err := h.syncService.ImportSyncs(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), input.EnvironmentID, input.Body, actor)
 	if err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
@@ -284,6 +305,18 @@ func (h *GitOpsSyncHandler) UpdateSync(ctx context.Context, input *UpdateGitOpsS
 	); backupErr != nil {
 		return nil, backupErr
 	}
+	// The source counts too: whoever picks it decides what a pruning sync destroys.
+	if submitted["discoverPrune"] || submitted["targetType"] || submitted["repositoryId"] || submitted["branch"] {
+		current, currentErr := h.syncService.GetSyncByID(ctx, input.EnvironmentID, input.SyncID)
+		if currentErr != nil {
+			return nil, huma.NewError(common.ToAPIError(currentErr).HTTPStatus(), "Failed to retrieve GitOps sync")
+		}
+		if kit.Ternary(submitted["discoverPrune"], input.Body.DiscoverPrune, current.DiscoverPrune) {
+			if pruneErr := requirePrunePermission(ctx, input.EnvironmentID, kit.Ternary(submitted["targetType"], input.Body.TargetType, current.TargetType)); pruneErr != nil {
+				return nil, pruneErr
+			}
+		}
+	}
 
 	sync, err := h.syncService.UpdateSync(ctx, input.EnvironmentID, input.SyncID, SyncUpdate{
 		Request:   input.Body,
@@ -339,7 +372,7 @@ func (h *GitOpsSyncHandler) PerformSync(ctx context.Context, input *GitOpsSyncAc
 	}
 	actor := handlerutil.CurrentActor(ctx)
 
-	result, err := h.syncService.PerformSync(ctx, SyncRequest{
+	result, err := h.syncService.PerformSync(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), SyncRequest{
 		ChangedFilesOnly: input.ChangedFilesOnly,
 		EnvironmentID:    input.EnvironmentID,
 		SyncID:           input.SyncID,
@@ -466,7 +499,7 @@ func (h *GitOpsSyncHandler) ResolveBackupConflict(ctx context.Context, input *Re
 	}
 	actor := handlerutil.CurrentActor(ctx)
 
-	result, err := h.syncService.ResolveBackupConflict(ctx, input.EnvironmentID, input.SyncID, input.Body, actor)
+	result, err := h.syncService.ResolveBackupConflict(activity.ActivityRuntimeContext(ctx, h.syncService.jobs.Context()), input.EnvironmentID, input.SyncID, input.Body, actor)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to resolve Git backup conflict: "+err.Error())

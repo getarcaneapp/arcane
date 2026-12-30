@@ -238,6 +238,7 @@ html.reduce-effects *::after {
 	--grid-template-columns-split-2-3: minmax(0, 2fr) minmax(0, 3fr);
 	--grid-template-columns-split-6-5: minmax(0, 1.2fr) minmax(0, 1fr);
 	--grid-template-columns-build-form: minmax(0, 36rem) minmax(0, 1fr);
+	--grid-template-columns-sign-in-path: minmax(0, 1fr) 1.625rem minmax(0, 1.12fr) 1.625rem 8.25rem;
 
 	--height-screen-70: 70vh;
 	--height-screen-inset-1: calc(100dvh - 1rem);
@@ -357,6 +358,11 @@ html.reduce-effects *::after {
 	.cm-scroller,
 	.xterm {
 		letter-spacing: normal;
+	}
+
+	.svelte-easy-crop-round,
+	.svelte-flow__handle {
+		corner-shape: round;
 	}
 
 	* {

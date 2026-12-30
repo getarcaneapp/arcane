@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Environment, GlobalVariable, Provider } from '@getarcaneapp/types';
 	import * as ArcaneTooltip from '@getarcaneapp/ui/arcane-tooltip';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
@@ -17,11 +18,9 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, LockIcon, RefreshIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, GlobalVariable, Provider } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission } from '#lib/utils/auth.js';
-	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
 	import ProviderIcon from './provider-icon.svelte';
@@ -263,8 +262,8 @@
 			},
 			{
 				label: m.common_updated(),
-				getValue: (row: SecretRow) =>
-					row.updatedAt ? formatDateTime(row.updatedAt) || row.updatedAt : m.common_never(),
+				getValue: (row: SecretRow) => row.updatedAt ?? '',
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['updatedAt'] ?? true

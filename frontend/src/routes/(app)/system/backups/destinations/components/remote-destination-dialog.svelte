@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RemoteDestination, RemoteDestinationAuthorization, RemoteDestinationBody } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { Snippet } from '@getarcaneapp/ui/snippet';
@@ -15,7 +16,6 @@
 	import { ExternalLinkIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { remoteDestinationService } from '#lib/services/remote-destination-service.js';
-	import type { RemoteDestination, RemoteDestinationAuthorization, RemoteDestinationBody } from '#lib/types/api.js';
 	import { remoteDestinationTypeLabels } from '#lib/utils/backups.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -108,7 +108,7 @@
 	const submitLabel = $derived.by(() => {
 		if (!connectionVerified) return m.test_connection();
 		if (destination) return m.common_save_changes();
-		return m.remote_destination_add_title();
+		return m.common_add();
 	});
 
 	let credential = $state<'password' | 'key'>('password');
@@ -326,7 +326,7 @@
 <ResponsiveDialog
 	bind:open
 	variant="sheet"
-	title={destination ? m.remote_destination_edit_title() : m.remote_destination_add_title()}
+	title={destination ? m.remote_destination_edit_title() : m.common_add_button({ resource: m.destination() })}
 	description={m.remote_destination_dialog_description()}
 	contentClass="sm:max-w-160"
 >

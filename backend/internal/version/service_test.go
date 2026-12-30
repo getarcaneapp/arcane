@@ -40,6 +40,7 @@ type (
 )
 
 func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBuild(t *testing.T) {
+	t.Setenv("ARCANE_IN_CONTAINER", "true")
 	ctx := t.Context()
 	db := setupImageUpdateTestDB(t)
 

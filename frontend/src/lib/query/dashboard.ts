@@ -1,14 +1,3 @@
-import { queryOptions } from '@tanstack/svelte-query';
-
-import { queryKeys } from '#lib/query/query-keys.js';
-import { containerService } from '#lib/services/container-service.js';
-import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
-import { eventService } from '#lib/services/event-service.js';
-import { imageService } from '#lib/services/image-service.js';
-import { jobScheduleService } from '#lib/services/job-schedule-service.js';
-import { projectService } from '#lib/services/project-service.js';
-import { systemService } from '#lib/services/system-service.js';
-import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 import type {
 	ContainerStatusCounts,
 	EnvironmentFailure,
@@ -20,7 +9,18 @@ import type {
 	ProjectStatusCounts,
 	SystemDiskUsage,
 	VersionInfo
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import { queryOptions } from '@tanstack/svelte-query';
+
+import { queryKeys } from '#lib/query/query-keys.js';
+import { containerService } from '#lib/services/container-service.js';
+import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
+import { eventService } from '#lib/services/event-service.js';
+import { imageService } from '#lib/services/image-service.js';
+import { jobScheduleService } from '#lib/services/job-schedule-service.js';
+import { projectService } from '#lib/services/project-service.js';
+import { systemService } from '#lib/services/system-service.js';
+import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 import { environmentScope, readAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
 import { fetchRiskOverview } from '#lib/utils/vulnerability.js';
 

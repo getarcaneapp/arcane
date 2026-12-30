@@ -70,6 +70,7 @@ type (
 		PreDeployExtraMounts   *string        `json:"preDeployExtraMounts,omitempty" doc:"Extra bind mounts for the pre-deploy runner, one src:target[:ro|:rw] per line, both paths absolute"`
 		LastSyncAt             *time.Time     `json:"lastSyncAt,omitempty" readOnly:"true"`
 		ProjectID              *string        `json:"projectId,omitempty" doc:"Existing project: required for a backup or bidirectional sync, optional for a deploy sync to adopt it; ignored on update"`
+		ParentSyncID           *string        `json:"parentSyncId,omitempty" readOnly:"true" doc:"Parent discovery sync that manages this sync"`
 
 		PreDeployRunnerImage *string `json:"preDeployRunnerImage,omitempty" doc:"Image that runs the pre-deploy script; empty uses the lifecycleDefaultRunnerImage setting"`
 
@@ -95,13 +96,16 @@ type (
 		Branch          string   `json:"branch" required:"false" doc:"Branch to sync from or back up to; required on create"`
 		ComposePath     string   `json:"composePath" required:"false" doc:"Compose file path in the repository; required for a deploy sync, set by Arcane for a backup or bidirectional sync"`
 		ID              string   `json:"id" readOnly:"true"`
-		TargetType      string   `json:"targetType" required:"false" doc:"What the sync deploys: project (default) or, for a deploy sync only, swarm_stack, which takes no projectId or pre-deploy script"`
-		Mode            string   `json:"mode" required:"false" enum:",deploy,backup,bidirectional" doc:"deploy (default) applies the repository, backup commits to it, bidirectional both; ignored on update"`
+		TargetType      string   `json:"targetType" required:"false" doc:"What the sync deploys: project (default) or, for deploy/discover syncs, swarm_stack (no projectId or pre-deploy script)"`
+		Mode            string   `json:"mode" required:"false" enum:",deploy,backup,bidirectional,discover" doc:"deploy (default), backup, bidirectional, or discover (auto-discovery); ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
+		DiscoverPath    string   `json:"discoverPath,omitempty" doc:"Repository directory to scan for compose files; empty scans the repository root; discover syncs only"`
 		CommitMessage   string   `json:"commitMessage,omitempty" maxLength:"200" doc:"Pushed commit subject; {project} and {user} are replaced; empty uses the default; backup and bidirectional syncs only"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true" enum:"never,pending,backing_up,backed_up,paused,failed,needs_attention"`
 		RedeployPolicy  string   `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`
 		BackupPaths     []string `json:"backupPaths,omitempty" doc:"Project-relative files and directories included in the sync; backup and bidirectional syncs only"`
+		DiscoverInclude []string `json:"discoverInclude,omitempty" doc:"Relative path or glob patterns to include during discovery; discover syncs only"`
+		DiscoverExclude []string `json:"discoverExclude,omitempty" doc:"Relative path or glob patterns to exclude during discovery; discover syncs only"`
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`
 
@@ -118,6 +122,7 @@ type (
 		PullImageAfterSync bool `json:"pullImageAfterSync" required:"false" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
 
 		RedeployAfterSync bool `json:"redeployAfterSync" required:"false" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
+		DiscoverPrune     bool `json:"discoverPrune,omitempty" required:"false" doc:"Destroy managed projects or swarm stacks when their compose file is removed from the repository; discover syncs only"`
 		BackupOnSave      bool `json:"backupOnSave" required:"false" doc:"Run the sync when project files are saved in Arcane; defaults to true, backup and bidirectional syncs only"`
 		BackupPending     bool `json:"backupPending" readOnly:"true"`
 	}
@@ -129,6 +134,7 @@ type (
 		DeploySyncs        int `json:"deploySyncs"`
 		BackupSyncs        int `json:"backupSyncs"`
 		BidirectionalSyncs int `json:"bidirectionalSyncs"`
+		DiscoverSyncs      int `json:"discoverSyncs"`
 	}
 
 	GitOpsPreDeployConfigRequest struct {
@@ -293,6 +299,7 @@ const (
 	GitOpsSyncModeDeploy                                    = "deploy"
 	GitOpsSyncModeBackup                                    = "backup"
 	GitOpsSyncModeBidirectional                             = "bidirectional"
+	GitOpsSyncModeDiscover                                  = "discover"
 	GitOpsRedeployPolicyRunning                             = "running"
 	GitOpsRedeployPolicyAlways                              = "always"
 	GitOpsRedeployPolicyNever                               = "never"

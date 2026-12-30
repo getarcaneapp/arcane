@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GoroutineLeakReport } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
 	import { cn } from '@getarcaneapp/ui/utils';
@@ -7,7 +8,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { diagnosticsService } from '#lib/services/diagnostics-service.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { GoroutineLeakReport } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -95,7 +95,7 @@
 			{:else if count > 0}
 				<span class="inline-flex items-center gap-1.5 font-medium">
 					<AlertIcon class="size-4" />
-					{m.diagnostics_leaks_count({ count })}
+					{count === 1 ? m.diagnostics_leaks_count_one() : m.diagnostics_leaks_count({ count })}
 				</span>
 			{:else}
 				{m.diagnostics_leaks_none()}

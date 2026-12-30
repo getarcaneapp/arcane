@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PaginatedQuadletDetail, PodmanStatus, QuadletDetail } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -14,7 +15,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginatedQuadletDetail, PodmanStatus, QuadletDetail } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
@@ -101,11 +101,11 @@
 {/snippet}
 
 {#snippet UnitCell({ item }: { item: QuadletRow })}
-	<span class="font-mono text-xs text-muted-foreground">{item.unitName || '-'}</span>
+	<span class="font-mono text-xs text-muted-foreground">{item.unitName || '—'}</span>
 {/snippet}
 
 {#snippet AppCell({ item }: { item: QuadletRow })}
-	{item.app || '-'}
+	{item.app || '—'}
 {/snippet}
 
 {#snippet QuadletMobileCard({
@@ -134,14 +134,14 @@
 			},
 			{
 				label: m.podman_unit(),
-				getValue: (item: QuadletRow) => item.unitName || '-',
+				getValue: (item: QuadletRow) => item.unitName || '—',
 				icon: FileTextIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['unitName'] ?? true
 			},
 			{
 				label: m.podman_quadlet_app(),
-				getValue: (item: QuadletRow) => item.app || '-',
+				getValue: (item: QuadletRow) => item.app || '—',
 				icon: FileTextIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['app'] ?? false

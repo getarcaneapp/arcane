@@ -1,5 +1,6 @@
 <script lang="ts" module>
-	import type { Settings } from '#lib/types/api.js';
+	import type { Settings } from '@getarcaneapp/types';
+
 	import type { FormInputs } from '#lib/types/ui/form.js';
 
 	export type SettingsTextField<K extends keyof Settings & string = keyof Settings & string> = {

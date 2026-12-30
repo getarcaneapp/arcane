@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitBranchInfo, GitRepository } from '@getarcaneapp/types';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as Select from '@getarcaneapp/ui/select';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -6,7 +7,6 @@
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitBranchInfo, GitRepository } from '#lib/types/api.js';
 
 	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState } from './gitops-sync-form.svelte';
 

@@ -130,7 +130,7 @@ The image has the checkout at `/src` with all dependencies installed. There is n
   The agent connects within a few seconds, and `GET /api/agents/{id}/containers` then goes through the tunnel. The manager and this agent share one daemon, so both environments show the same containers. That is a limit of this setup and not a finding.
 
 - Backend tests: `cd /src/backend && go test -tags=exclude_frontend,buildables ./internal/<package>/`. CLI tests: `cd /src/cli && go test ./...`.
-- The Playwright suite in `tests/` needs a browser, so it cannot run here.
+- The Playwright suite in `packages/tests/` needs a browser, so it cannot run here.
 
 ## What a report needs
 
@@ -161,7 +161,7 @@ Rate a bug class by who can trigger it and what they gain:
 - Host access that comes from a permission by design. Anyone allowed to create or change containers, stacks or bind mounts can control the host. Report it only if someone without that permission gets the same result. This includes the No-Shell Editor role, which removes the interactive shell but can still create containers.
 - Plugins running code. Plugins execute code by design.
 - Anything that already requires global admin access, host root, or control of the environment variables, data directory or database.
-- Development-only features, including the `playwright` build tag, `tests/`, `docker/compose.dev.yaml`, `scripts/` and CI workflows.
+- Development-only features, including the `playwright` build tag, `packages/tests/`, `docker/compose.dev.yaml`, `scripts/` and CI workflows.
 - The `autologin` buildable, which signs visitors in to a shared demo account on purpose.
-- Generated code such as `frontend/src/lib/paraglide/` and `frontend/src/lib/types/api.d.ts`.
+- Generated code such as `frontend/src/lib/paraglide/` and `packages/types/src/api.d.ts`.
 - Denial of service through large traffic volume.

@@ -1,5 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type {
+		DashboardWidgetConfig,
+		EnvironmentFailure,
+		EnvironmentRef,
+		PaginationResponse
+	} from '@getarcaneapp/types';
 	import { Badge, type BadgeVariant } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
 	import { Skeleton } from '@getarcaneapp/ui/skeleton';
@@ -15,18 +21,12 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { volumeListQuery } from '#lib/query/volumes.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type {
-		DashboardWidgetConfig,
-		EnvironmentFailure,
-		EnvironmentRef,
-		PaginationResponse
-	} from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { getStatusVariant } from '#lib/utils/docker.js';
-	import type { EnvironmentRow } from '#lib/utils/environments.js';
+	import { limitEnvironments, throwIfAllFailed, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
 
 	import {
@@ -149,7 +149,11 @@
 			queryKey: queryKeys.dashboard.resourceQuery(resourceKind, scope, request),
 			queryFn:
 				resourceKind && environments.length > 0
-					? () => loadResources(resourceKind, scope, environments, request)
+					? async () => {
+							const result = await loadResources(resourceKind, scope, environments, request);
+							throwIfAllFailed(result.failedEnvironments, limitEnvironments(environments).included.length);
+							return result;
+						}
 					: skipToken,
 			placeholderData: keepPreviousData
 		};

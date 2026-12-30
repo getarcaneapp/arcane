@@ -1,4 +1,12 @@
 import { resolve } from '$app/paths';
+import type {
+	EnvironmentRef,
+	ImageBuildRecord,
+	PermissionsManifest,
+	ResourceSearchResult,
+	SystemBackupRun,
+	User
+} from '@getarcaneapp/types';
 
 import {
 	ApiKeyIcon,
@@ -23,14 +31,6 @@ import {
 	type IconType
 } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import type {
-	EnvironmentRef,
-	ImageBuildRecord,
-	PermissionsManifest,
-	ResourceSearchResult,
-	SystemBackupRun,
-	User
-} from '#lib/types/api.js';
 import { canReachShownAccessSurface, hasPermission } from '#lib/utils/auth.js';
 import { backupStatusLabel } from '#lib/utils/backups.js';
 import { environmentHref, limitEnvironments } from '#lib/utils/environments.js';

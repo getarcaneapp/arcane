@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, Provider } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -14,11 +15,9 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { ApiKeyIcon, ClockIcon, EditIcon, GlobeIcon, RefreshIcon, VariableIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment, Provider } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { hasAnyPermission } from '#lib/utils/auth.js';
-	import { formatDateTime } from '#lib/utils/formatting.js';
 
 	import InjectedBadge from './injected-badge.svelte';
 	import ProviderIcon from './provider-icon.svelte';
@@ -144,7 +143,11 @@
 	<div class="flex flex-col">
 		<span class="text-sm tabular-nums">{item.lastKeyCount}</span>
 		{#if item.lastSkippedKeyCount > 0}
-			<span class="text-xs text-muted-foreground">{m.count_keys_skipped({ count: item.lastSkippedKeyCount })}</span>
+			<span class="text-xs text-muted-foreground">
+				{item.lastSkippedKeyCount === 1
+					? m.count_keys_skipped_one()
+					: m.count_keys_skipped({ count: item.lastSkippedKeyCount })}
+			</span>
 		{/if}
 	</div>
 {/snippet}
@@ -202,8 +205,8 @@
 			},
 			{
 				label: m.last_fetched(),
-				getValue: (item: Provider) =>
-					item.lastFetchedAt ? formatDateTime(item.lastFetchedAt) || item.lastFetchedAt : m.common_never(),
+				getValue: (item: Provider) => item.lastFetchedAt ?? '',
+				type: 'date' as const,
 				icon: ClockIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['lastFetchedAt'] ?? true

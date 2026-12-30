@@ -1,0 +1,23 @@
+{
+	"name": "@getarcaneapp/types",
+	"version": "3.5.1",
+	"description": "The TypeScript types of the Arcane API",
+	"license": "BSD-3-Clause",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/getarcaneapp/arcane.git",
+		"directory": "packages/types"
+	},
+	"files": [
+		"src"
+	],
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./src/api.d.ts"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

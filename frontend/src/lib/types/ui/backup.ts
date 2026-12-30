@@ -1,4 +1,4 @@
-import type { PaginatedBackupFileEntry, SystemBackupRun, UpdateBackupPolicy, VolumeBackup } from '../api';
+import type { PaginatedBackupFileEntry, SystemBackupRun, UpdateBackupPolicy, VolumeBackup } from '@getarcaneapp/types';
 
 export type BackupRun = SystemBackupRun & Partial<Pick<VolumeBackup, 'format' | 'type'>>;
 

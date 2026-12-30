@@ -255,6 +255,8 @@ func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project 
 		Drift:                  gitOpsSync.Drift,
 		Deployment:             gitOpsSync.Deployment,
 		ChangedFilesOnly:       gitOpsSync.ChangedFilesOnly,
+		ClonePath:              gitOpsSync.ClonePath,
+		Attempt:                gitOpsSync.Attempt,
 		BaseModel:              gitOpsSync.BaseModel,
 		Environment:            gitOpsSync.Environment,
 		Repository:             gitOpsSync.Repository,
@@ -305,6 +307,11 @@ func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project 
 		BackupFailureReason:    gitOpsSync.BackupFailureReason,
 		LastBackupAt:           gitOpsSync.LastBackupAt,
 		LastBackupSnapshot:     gitOpsSync.LastBackupSnapshot,
+		ParentSyncID:           gitOpsSync.ParentSyncID,
+		DiscoverPath:           gitOpsSync.DiscoverPath,
+		DiscoverInclude:        gitOpsSync.DiscoverInclude,
+		DiscoverExclude:        gitOpsSync.DiscoverExclude,
+		DiscoverPrune:          gitOpsSync.DiscoverPrune,
 	}
 	*project = Project{ //exhaustruct:enforce
 		BaseModel:          project.BaseModel,
@@ -1034,11 +1041,8 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *Pr
 			}
 		}
 
-		composeFile, err := projects.DetectComposeFile(ctx, projectsDirectory, proj.Path)
+		composeFile, err := projects.DetectDirectoryComposeFile(ctx, proj.Path)
 		if err != nil {
-			if errors.Is(err, common.ErrProjectEnvUnreadable) {
-				return "", err
-			}
 			return "", common.Classify(common.ErrProjectComposeFileNotFound, fmt.Errorf("Project compose file not found: %w", err))
 		}
 		return composeFile, nil
@@ -2863,7 +2867,11 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 	}
 
 	// Runtime status/counts refresh even without the full runtime service array; DB values are only a fallback.
-	services, serr := s.projectRuntimeServices(ctx, proj, env)
+	var services []types.ProjectRuntimeService
+	var serr error
+	if !opts.SkipRuntime {
+		services, serr = s.projectRuntimeServices(ctx, proj, env)
+	}
 	_, runningCount := listing.ServiceCounts(services)
 	runtimeServices := kit.Ternary(serr == nil && services != nil && (opts.IncludeRuntimeServices || opts.IncludeUpdateInfo), services, nil)
 	meta := s.ProjectMetadata(ctx, *proj, env)

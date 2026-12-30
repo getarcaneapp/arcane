@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { BackupRepositoryKeyCheck, SystemBackupRecoveryKeyCheck } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge, type BadgeVariant } from '@getarcaneapp/ui/badge';
@@ -15,7 +16,6 @@
 	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
-	import type { BackupRepositoryKeyCheck, SystemBackupRecoveryKeyCheck } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { backupDestinationLabel, backupDestinationName } from '#lib/utils/backups.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

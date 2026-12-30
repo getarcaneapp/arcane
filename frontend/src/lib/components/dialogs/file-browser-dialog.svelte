@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { FileTreeNode } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
 	import { ScrollArea } from '@getarcaneapp/ui/scroll-area';
@@ -9,7 +10,6 @@
 	import { FolderOpenIcon, FileTextIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryFilesQuery } from '#lib/query/git-repositories.js';
-	import type { FileTreeNode } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	type FileBrowserDialogProps = {

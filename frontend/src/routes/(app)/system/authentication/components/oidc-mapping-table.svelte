@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, OidcRoleMapping, Role } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -13,7 +14,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { oidcMappingService } from '#lib/services/oidc-mapping-service.js';
-	import type { Environment, OidcRoleMapping, Role } from '#lib/types/api.js';
 	import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import {
 		BUILT_IN_ROLE_ADMIN,

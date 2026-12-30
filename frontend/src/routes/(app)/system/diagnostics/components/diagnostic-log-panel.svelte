@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Entry } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -10,7 +11,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { FileTextIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Entry } from '#lib/types/api.js';
 	import { formatTime } from '#lib/utils/formatting.js';
 	import { createBackendLogsWebSocket } from '#lib/utils/ws.js';
 
@@ -115,7 +115,7 @@
 <div class="overflow-hidden rounded-xl border border-border/60">
 	<div class="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/30 px-3 py-2">
 		<span class="text-xs text-muted-foreground tabular-nums">
-			{m.diagnostics_logs_count({ count: filtered.length })}
+			{filtered.length === 1 ? m.diagnostics_logs_count_one() : m.diagnostics_logs_count({ count: filtered.length })}
 		</span>
 
 		<div class="ml-auto flex flex-wrap items-center gap-2">

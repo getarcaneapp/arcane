@@ -19,21 +19,21 @@ const chromeTheme = EditorView.theme({
 		backgroundColor: 'var(--background)',
 		color: 'var(--foreground)',
 		border: '1px solid var(--input)',
-		borderRadius: '0.25rem'
+		borderRadius: 'calc(var(--radius) / 3)'
 	},
 	'.cm-button': {
 		backgroundImage: 'none',
 		backgroundColor: 'var(--secondary)',
 		color: 'var(--secondary-foreground)',
 		border: '1px solid var(--border)',
-		borderRadius: '0.25rem',
+		borderRadius: 'calc(var(--radius) / 3)',
 		'&:active': { backgroundImage: 'none', backgroundColor: 'var(--accent)' }
 	},
 	'.cm-tooltip': {
 		backgroundColor: 'var(--popover)',
 		color: 'var(--popover-foreground)',
 		border: '1px solid var(--border)',
-		borderRadius: '0.375rem'
+		borderRadius: 'calc(var(--radius) / 2)'
 	},
 	'.cm-tooltip-section:not(:first-child)': { borderTop: '1px solid var(--border)' },
 	'.cm-tooltip-autocomplete ul li[aria-selected]': {

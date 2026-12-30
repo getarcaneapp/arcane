@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type {
+		Environment,
+		Group,
+		GroupIdpMapping,
+		GroupMember,
+		GroupRoleAssignment,
+		Role,
+		User
+	} from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Checkbox } from '@getarcaneapp/ui/checkbox';
@@ -20,15 +29,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { groupService } from '#lib/services/group-service.js';
-	import type {
-		Environment,
-		Group,
-		GroupIdpMapping,
-		GroupMember,
-		GroupRoleAssignment,
-		Role,
-		User
-	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -355,7 +355,7 @@
 				<ArcaneButton
 					action={group ? 'save' : 'create'}
 					type="submit"
-					customLabel={group ? m.roles_save_changes() : undefined}
+					customLabel={group ? m.common_save_changes() : undefined}
 					loading={isLoading}
 					disabled={isLoading || !validation.success}
 				/>

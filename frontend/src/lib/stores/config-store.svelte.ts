@@ -1,8 +1,9 @@
+import type { Settings } from '@getarcaneapp/types';
+
 import { DEFAULT_CACHE_MINUTES, queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import type { Settings } from '#lib/types/api.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 
 let resolved = $state.raw<ResolvedSettings>();

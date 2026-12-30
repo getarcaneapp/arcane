@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/moby/patternmatcher"
+
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -133,9 +135,47 @@ func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[strin
 	return submitted["redeployPolicy"] && req.RedeployPolicy != "" && req.RedeployPolicy != types.GitOpsRedeployPolicyRunning
 }
 
+func hasDiscoverOptions(submitted map[string]bool) bool {
+	return submitted["discoverPath"] || submitted["discoverInclude"] || submitted["discoverExclude"] || submitted["discoverPrune"]
+}
+
+func hasSingleStackOptions(submitted map[string]bool) bool {
+	return submitted["composePath"] || submitted["composeOverridePath"] || submitted["projectName"]
+}
+
+func normalizeDiscoverOptions(req *types.GitOpsSync) error {
+	invalid := func(field string, err error) error {
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: field, Err: err})
+	}
+	req.DiscoverPath = strings.TrimSpace(req.DiscoverPath)
+	if req.DiscoverPath == "." {
+		req.DiscoverPath = ""
+	}
+	if req.DiscoverPath != "" {
+		cleaned, err := kit.NormalizeRelativePath(req.DiscoverPath)
+		if err != nil {
+			return invalid("discoverPath", fmt.Errorf("invalid discovery path: %w", err))
+		}
+		req.DiscoverPath = cleaned
+	}
+	for field, patterns := range map[string]*[]string{"discoverInclude": &req.DiscoverInclude, "discoverExclude": &req.DiscoverExclude} {
+		*patterns = kit.Unique(kit.TrimNonEmpty(*patterns))
+		if _, err := patternmatcher.New(*patterns); err != nil {
+			return invalid(field, fmt.Errorf("invalid discovery pattern: %w", err))
+		}
+	}
+	return nil
+}
+
 func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdate) error {
 	switch {
-	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
+	case syncRecord.ParentSyncID != nil:
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "parentSyncId", Err: errDiscoveredReadOnly})
+	case syncRecord.Mode != types.GitOpsSyncModeDiscover && hasDiscoverOptions(change.Submitted):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverOptions})
+	case syncRecord.Mode == types.GitOpsSyncModeDiscover && hasSingleStackOptions(change.Submitted):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverSingleStack})
+	case !slices.Contains(projectInternal.GitOpsPushModes, syncRecord.Mode) && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
 	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
 		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { Environment } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 
 	import { DownloadIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Environment } from '#lib/types/api.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 
 	import AgentHostDetails from './agent-host-details.svelte';
@@ -73,7 +73,9 @@
 							</div>
 							{#if cert.daysRemaining !== undefined}
 								<div class="font-medium">
-									{m.environments_agent_mtls_certificate_days_remaining({ count: cert.daysRemaining })}
+									{cert.daysRemaining === 1
+										? m.environments_agent_mtls_certificate_days_remaining_one()
+										: m.environments_agent_mtls_certificate_days_remaining({ count: cert.daysRemaining })}
 								</div>
 							{/if}
 						</div>

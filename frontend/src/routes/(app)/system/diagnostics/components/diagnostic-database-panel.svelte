@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { DatabaseDiagnostics, DatabaseInfo, DatabasePool } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import * as Table from '@getarcaneapp/ui/table';
 	import { onMount, type Snippet } from 'svelte';
 
 	import { m } from '#lib/paraglide/messages.js';
-	import type { DatabaseDiagnostics, DatabaseInfo, DatabasePool } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 	import { createDatabaseDiagnosticsWebSocket } from '#lib/utils/ws.js';
 

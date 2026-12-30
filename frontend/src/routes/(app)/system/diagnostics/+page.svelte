@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Diagnostics, GoroutineLeakReport } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
@@ -31,7 +32,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { diagnosticsService } from '#lib/services/diagnostics-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { Diagnostics, GoroutineLeakReport } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -402,7 +402,11 @@
 						{#if diag.runtime.leakedGoroutines > 0}
 							<Alert.Root variant="destructive">
 								<AlertIcon class="size-4" />
-								<Alert.Title>{m.diagnostics_leaks_count({ count: diag.runtime.leakedGoroutines })}</Alert.Title>
+								<Alert.Title>
+									{diag.runtime.leakedGoroutines === 1
+										? m.diagnostics_leaks_count_one()
+										: m.diagnostics_leaks_count({ count: diag.runtime.leakedGoroutines })}
+								</Alert.Title>
 								<Alert.Description>
 									<div class="flex flex-wrap items-center gap-3">
 										{m.diagnostics_leaks_hint()}

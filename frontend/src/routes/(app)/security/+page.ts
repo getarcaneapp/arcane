@@ -5,6 +5,7 @@ import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
+import { AgentsUnavailableError } from '#lib/utils/environments.js';
 import { resolveInitialTableRequest } from '#lib/utils/tables.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import {
@@ -62,7 +63,10 @@ export const load: PageLoad = async ({ parent }) => {
 
 	const securityData = await tryCatch(
 		Promise.all([
-			queryClient.query(vulnerabilityOverviewQuery(scope)),
+			queryClient.query(vulnerabilityOverviewQuery(scope)).catch((err: unknown) => {
+				if (err instanceof AgentsUnavailableError) return null;
+				throw err;
+			}),
 			queryClient.query(vulnerabilityListQuery(scope, vulnerabilityEnvironments(), requestForApi))
 		])
 	);

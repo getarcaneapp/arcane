@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Settings, VersionInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
@@ -9,7 +10,6 @@
 	import { ExternalLinkIcon, GithubIcon, BookOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Settings, VersionInfo } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -98,11 +98,11 @@
 
 		{@render infoRowWithCopy(m.version_info_full_commit(), displayInfo.revision, displayInfo.revision)}
 
-		{@render infoRow(m.go_version(), displayInfo.goVersion || '-')}
+		{@render infoRow(m.go_version(), displayInfo.goVersion || '—')}
 
-		{@render infoRow(m.version_info_node_version(), displayInfo.nodeVersion || '-')}
+		{@render infoRow(m.version_info_node_version(), displayInfo.nodeVersion || '—')}
 
-		{@render infoRow(m.version_info_sveltekit_version(), displayInfo.svelteKitVersion || '-')}
+		{@render infoRow(m.version_info_sveltekit_version(), displayInfo.svelteKitVersion || '—')}
 
 		{#if displayInfo.buildTime && displayInfo.buildTime !== 'unknown'}
 			{@render infoRow(m.build_time(), displayInfo.buildTime, false)}
@@ -159,7 +159,7 @@
 	<div class="flex flex-col items-start gap-1 border-b border-border/50 py-3 last:border-0">
 		<span class="text-sm font-medium text-foreground">{label}</span>
 		<span class={['break-all text-muted-foreground', mono ? 'font-mono text-xs' : 'text-sm']} title={value ?? ''}>
-			{value || '-'}
+			{value || '—'}
 		</span>
 	</div>
 {/snippet}

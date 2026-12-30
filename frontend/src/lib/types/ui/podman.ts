@@ -1,4 +1,4 @@
-import type { KubeGenerateRequest, QuadletDetail } from '../api';
+import type { KubeGenerateRequest, QuadletDetail } from '@getarcaneapp/types';
 
 export const PODMAN_STATUS_DEPENDENCY = 'app:podman-status';
 

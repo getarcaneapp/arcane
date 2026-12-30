@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { GlobalVariable, GlobalVariableBody, Provider } from '@getarcaneapp/types';
 	import * as Tabs from '@getarcaneapp/ui/tabs';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -15,7 +16,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { variableListQuery } from '#lib/query/variables.js';
 	import { variableService } from '#lib/services/variable-service.js';
-	import type { GlobalVariable, GlobalVariableBody, Provider } from '#lib/types/api.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -87,7 +87,11 @@
 		onSuccess: async (response, payload) => {
 			await queryClient.invalidateQueries({ queryKey: queryKeys.variables.all });
 			if (payload.mode === 'bulk') {
-				toast.success(m.count_variables_created({ count: payload.variables.length }));
+				toast.success(
+					payload.variables.length === 1
+						? m.count_variables_created_one()
+						: m.count_variables_created({ count: payload.variables.length })
+				);
 			} else if (payload.mode === 'edit') {
 				toast.success(m.common_update_success({ resource: m.variable() }));
 			} else {
@@ -151,7 +155,7 @@
 				id: 'create',
 				action: 'create',
 				placement: 'primary',
-				label: m.common_add_button({ resource: isSecretsTab ? m.secret() : m.variable() }),
+				label: isSecretsTab ? m.create_secret() : m.create_variable(),
 				onclick: () => openCreateSheet(isSecretsTab)
 			});
 		}

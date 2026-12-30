@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { EnvironmentFailure } from '@getarcaneapp/types';
 	import * as Card from '@getarcaneapp/ui/card';
 
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
@@ -13,7 +14,6 @@
 		UpdateIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentFailure } from '#lib/types/api.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
@@ -113,7 +113,7 @@
 		{:else}
 			<StatStrip.Item
 				label={m.reclaimable()}
-				value={reclaimable.bytes === null ? null : (bytes.format(reclaimable.bytes) ?? '-')}
+				value={reclaimable.bytes === null ? null : (bytes.format(reclaimable.bytes) ?? '—')}
 				icon={TrashIcon}
 				loading={reclaimable.loading}
 			>

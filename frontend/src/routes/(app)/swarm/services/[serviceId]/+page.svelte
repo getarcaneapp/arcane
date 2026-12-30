@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type {
+		SwarmServiceInspect,
+		SwarmServiceMount,
+		SwarmServiceNetworkDetail,
+		SwarmServicePort
+	} from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
@@ -38,12 +44,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmServiceQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type {
-		SwarmServiceInspect,
-		SwarmServiceMount,
-		SwarmServiceNetworkDetail,
-		SwarmServicePort
-	} from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
@@ -322,7 +322,11 @@
 			message: m.common_update_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
 			setLoadingState: (v) => (isLoading.scale = v),
 			onSuccess: async () => {
-				toast.success(m.swarm_service_scale_success({ name: serviceName, replicas }));
+				toast.success(
+					replicas === 1
+						? m.swarm_service_scale_success_one({ name: serviceName })
+						: m.swarm_service_scale_success({ name: serviceName, replicas })
+				);
 				scaleDialogOpen = false;
 				await refreshData();
 			}
@@ -457,8 +461,8 @@
 		<ServiceEditorDialog
 			bind:open={editOpen}
 			title={`${m.common_edit()} ${m.swarm_service()}`}
-			description={m.common_edit_description()}
-			submitLabel={m.common_save()}
+			description={serviceName}
+			submitLabel={m.common_save_changes()}
 			initialSpec={editSpec}
 			isLoading={isLoading.update}
 			onSubmit={handleUpdate}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerResourceSample } from '@getarcaneapp/types';
 	import { Badge, type BadgeVariant } from '@getarcaneapp/ui/badge';
 	import { cn } from '@getarcaneapp/ui/utils';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -7,7 +8,6 @@
 	import MetricRing, { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerDetailQuery } from '#lib/query/containers.js';
-	import type { ContainerResourceSample } from '#lib/types/api.js';
 	import { scopedStreamNeedsAgentUpgrade } from '#lib/utils/auth.js';
 	import type { DashboardWidget } from '#lib/utils/dashboard-layout.js';
 	import { rowKey } from '#lib/utils/environments.js';
@@ -134,7 +134,7 @@
 		<div class="flex min-w-0 flex-col items-center gap-3 @md:flex-row">
 			<MetricRing percent={percent ?? 0} {variant} tone={getUsageTone(percent ?? 0)} size={80} stroke={6}>
 				<span class={cn('text-lg font-semibold tabular-nums', TONE_TEXT[getUsageTone(percent ?? 0)])}>
-					{percent === undefined ? '--' : `${percent.toFixed(1)}%`}
+					{percent === undefined ? '—' : `${percent.toFixed(1)}%`}
 				</span>
 			</MetricRing>
 			<div class="min-w-0 text-center @md:text-left">

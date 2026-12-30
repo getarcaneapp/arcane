@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerRegistry, ContainerRegistryBody } from '@getarcaneapp/types';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
@@ -8,7 +9,6 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerRegistry, ContainerRegistryBody } from '#lib/types/api.js';
 	import { parseLines } from '#lib/utils/form-parsers.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -32,7 +32,7 @@
 	const formSchema = z
 		.object({
 			registryType: z.enum(['generic', 'ecr']),
-			url: z.string().trim().min(1, m.registry_url_is_required()),
+			url: z.string().trim(),
 			username: z.string().trim(),
 			token: z.string().trim(),
 			description: z.string().trim(),
@@ -55,6 +55,7 @@
 
 			// Both key fields empty means the host's IAM role is used; otherwise they must come as a pair.
 			const storedSecretKept = isEditMode && !!registryToEdit?.awsAccessKeyId;
+			if (!data.url) addIssue('url', m.registry_url_is_required());
 			if (!data.awsRegion) addIssue('awsRegion', m.registries_aws_region_required());
 			if (data.awsSecretAccessKey && !data.awsAccessKeyId) {
 				addIssue('awsAccessKeyId', m.registries_aws_access_key_id_required());
@@ -126,7 +127,7 @@
 			label={m.registries_url()}
 			type="text"
 			placeholder={m.registries_url_placeholder()}
-			description={m.registries_url_description()}
+			description={isECR ? undefined : m.registries_url_description()}
 			bind:input={form.inputs.url}
 		/>
 
@@ -201,7 +202,7 @@
 			loading={isLoading}
 			editing={isEditMode}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.common_registry() })}
+			submitLabel={isEditMode ? m.common_save_changes() : m.common_add()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

@@ -19,7 +19,8 @@
 		| 'oidcProviderName'
 		| 'oidcProviderLogoUrl'
 		| 'oidcScopes'
-		| 'oidcGroupsClaim';
+		| 'oidcGroupsClaim'
+		| 'oidcPictureClaim';
 
 	type TextField = SettingsTextField<TextFieldKey>;
 
@@ -72,6 +73,12 @@
 			label: m.oidc_groups_claim_label(),
 			helpText: m.oidc_groups_claim_help(),
 			placeholder: m.oidc_groups_claim_placeholder()
+		},
+		{
+			key: 'oidcPictureClaim',
+			label: m.oidc_picture_claim_label(),
+			helpText: m.oidc_picture_claim_help(),
+			placeholder: m.oidc_picture_claim_placeholder()
 		}
 	];
 

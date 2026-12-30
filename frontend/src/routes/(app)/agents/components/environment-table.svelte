@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Environment, PaginatedEnvironment, VersionInfo } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -30,13 +31,17 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { Environment, PaginatedEnvironment, VersionInfo } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
-	import { bytes, capitalizeFirstLetter } from '#lib/utils/formatting.js';
+	import {
+		getEnvironmentStatusLabel,
+		getEnvironmentStatusVariant,
+		isEnvironmentOnline,
+		resolveEnvironmentStatus
+	} from '#lib/utils/docker.js';
+	import { bytes } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { DashboardLiveStats } from '../../dashboard/live-stats.svelte';
@@ -292,26 +297,12 @@
 	]);
 
 	let mobileFieldVisibility = $state.raw<Record<string, boolean>>({});
-
-	const statusDotClass: Record<string, string> = {
-		online: 'bg-success',
-		pending: 'bg-warning'
-	};
 </script>
 
 {#snippet EnvironmentCell({ item }: { item: Environment })}
-	{const statusValue = $derived(resolveEnvironmentStatus(item))}
 	<div class="flex items-center gap-3">
-		<div class="relative">
-			<div class="flex size-8 items-center justify-center rounded-lg bg-muted">
-				<EnvironmentsIcon class="size-4 text-muted-foreground" />
-			</div>
-			<div
-				class={[
-					'absolute -top-1 -right-1 size-3 rounded-full border-2 border-background',
-					statusDotClass[statusValue] ?? 'bg-destructive'
-				]}
-			></div>
+		<div class="flex size-8 items-center justify-center rounded-lg bg-muted">
+			<EnvironmentsIcon class="size-4 text-muted-foreground" />
 		</div>
 		<div class="flex min-w-0 flex-col gap-0.5 leading-tight">
 			<a
@@ -328,10 +319,9 @@
 	</div>
 {/snippet}
 
-{#snippet StatusCell({ value }: { value: unknown })}
-	{const statusValue = $derived(String(value))}
-	{const variant = $derived(getEnvironmentStatusVariant(statusValue as Environment['status']))}
-	<Badge {variant} minWidth="20">{capitalizeFirstLetter(statusValue) || m.common_unknown()}</Badge>
+{#snippet StatusCell({ item }: { item: Environment })}
+	{const status = $derived(resolveEnvironmentStatus(item))}
+	<Badge variant={getEnvironmentStatusVariant(status)} minWidth="20">{getEnvironmentStatusLabel(status)}</Badge>
 {/snippet}
 
 {#snippet TypeCell({ value }: { value: unknown })}
@@ -456,7 +446,7 @@
 		fields={[
 			{
 				label: m.common_status(),
-				getValue: (item: Environment) => capitalizeFirstLetter(resolveEnvironmentStatus(item)),
+				getValue: (item: Environment) => getEnvironmentStatusLabel(resolveEnvironmentStatus(item)),
 				icon: StatsIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['status'] ?? true

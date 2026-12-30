@@ -1,18 +1,21 @@
 <script lang="ts">
+	import type { AuthenticationResponse, MFAChallenge } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Button } from '@getarcaneapp/ui/button';
 	import * as InputGroup from '@getarcaneapp/ui/input-group';
 	import { Label } from '@getarcaneapp/ui/label';
-	import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+	import {
+		browserSupportsWebAuthn,
+		startAuthentication,
+		type PublicKeyCredentialRequestOptionsJSON
+	} from '@simplewebauthn/browser';
 	import { z } from 'zod/v4';
 
 	import { ApiKeyIcon, AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
-	import type { AuthenticationResponse, MFAChallenge } from '#lib/types/api.js';
-	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
-	import { createForm } from '#lib/utils/settings.svelte.js';
+	import { normalizeAuthenticationError, totpCodeSchema } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -25,9 +28,13 @@
 		onCancel?: () => void;
 	} = $props();
 
-	const recoverySchema = z.object({ recoveryCode: z.string().trim().min(1) });
-	const recoveryForm = createForm(recoverySchema, { recoveryCode: '' });
-	const recoveryValid = $derived(recoverySchema.safeParse(recoveryForm.data()).success);
+	const recoveryCodeSchema = z.string().trim().min(1);
+	const passkeyOffered = $derived(challenge.methods.includes('passkey') && browserSupportsWebAuthn());
+	const totpOffered = $derived(challenge.methods.includes('totp'));
+	let recoveryChosen = $state(false);
+	const usesTotp = $derived(totpOffered && !recoveryChosen);
+	let code = $state('');
+	const validation = $derived((usesTotp ? totpCodeSchema : recoveryCodeSchema).safeParse(code));
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
@@ -66,15 +73,24 @@
 		}
 	}
 
-	async function completeWithRecoveryCode(event: SubmitEvent) {
+	function switchCodeType() {
+		recoveryChosen = !recoveryChosen;
+		code = '';
+		error = null;
+	}
+
+	async function completeWithCode(event: SubmitEvent) {
 		event.preventDefault();
-		const data = recoveryForm.validate();
-		if (!data) return;
+		if (!validation.success) return;
 
 		busy = true;
 		error = null;
 		try {
-			const response = await tryCatch(passkeyService.finishRecovery(challenge.transactionId, data.recoveryCode));
+			const response = await tryCatch(
+				usesTotp
+					? passkeyService.finishTOTP(challenge.transactionId, validation.data)
+					: passkeyService.finishRecovery(challenge.transactionId, validation.data)
+			);
 			if (response.error !== null) {
 				error = normalizeAuthenticationError(response.error, m.auth_mfa_failed()).message;
 				return;
@@ -102,40 +118,48 @@
 		<Alert.Root variant="destructive" icon={AlertIcon} heading={m.auth_failed_title()} description={error} />
 	{/if}
 
-	<ArcaneButton
-		action="login"
-		icon={ApiKeyIcon}
-		customLabel={m.auth_mfa_use_passkey()}
-		hoverEffect="none"
-		loading={busy}
-		disabled={busy}
-		onclick={() => void completeWithPasskey()}
-	/>
+	{#if passkeyOffered}
+		<ArcaneButton
+			action="login"
+			icon={ApiKeyIcon}
+			customLabel={m.auth_mfa_use_passkey()}
+			hoverEffect="none"
+			loading={busy}
+			disabled={busy}
+			onclick={() => void completeWithPasskey()}
+		/>
 
-	<div class="relative flex items-center">
-		<div class="w-full border-t border-border/60"></div>
-		<span
-			class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
-		>
-			{m.auth_or_continue()}
-		</span>
-	</div>
+		<div class="relative flex items-center">
+			<div class="w-full border-t border-border/60"></div>
+			<span
+				class="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground"
+			>
+				{m.auth_or_continue()}
+			</span>
+		</div>
+	{/if}
 
-	<form class="space-y-3" onsubmit={completeWithRecoveryCode}>
-		<Label for="mfa-recovery-code">{m.auth_mfa_recovery_code()}</Label>
+	<form class="space-y-3" onsubmit={completeWithCode}>
+		<Label for="mfa-code">{usesTotp ? m.auth_mfa_totp_code() : m.auth_mfa_recovery_code()}</Label>
 		<InputGroup.Root role={undefined}>
 			<InputGroup.Input
-				id="mfa-recovery-code"
-				name="recoveryCode"
+				id="mfa-code"
+				name="code"
 				autocomplete="one-time-code"
-				placeholder={m.auth_mfa_recovery_code_placeholder()}
-				bind:value={recoveryForm.inputs.recoveryCode.value}
+				inputmode={usesTotp ? 'numeric' : 'text'}
+				placeholder={usesTotp ? m.auth_mfa_totp_code_placeholder() : m.auth_mfa_recovery_code_placeholder()}
+				bind:value={code}
 				disabled={busy}
 			/>
 		</InputGroup.Root>
-		<Button type="submit" variant="outline" class="w-full" disabled={busy || !recoveryValid}>
-			{m.auth_mfa_use_recovery_code()}
+		<Button type="submit" variant="outline" class="w-full" disabled={busy || !validation.success}>
+			{usesTotp ? m.auth_mfa_verify_code() : m.auth_mfa_use_recovery_code()}
 		</Button>
+		{#if totpOffered}
+			<Button type="button" variant="link" size="sm" class="w-full" disabled={busy} onclick={switchCodeType}>
+				{usesTotp ? m.auth_mfa_use_recovery_code() : m.auth_mfa_use_totp()}
+			</Button>
+		{/if}
 	</form>
 
 	{#if onCancel}

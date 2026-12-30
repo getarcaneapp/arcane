@@ -12,7 +12,7 @@ all: frontend go actions
 frontend:
     vp -C frontend update -L
     vp -C packages/ui update -L
-    vp -C tests update -L
+    vp -C packages/tests update -L
     vpx corepack up
     vp update -L
     vp migrate

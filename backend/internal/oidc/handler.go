@@ -211,7 +211,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 		return nil, huma.Error400BadRequest("OIDC callback failed: " + err.Error())
 	}
 
-	// Reconcile the provider identity first, then require passkey MFA before
+	// Reconcile the provider identity first, then require MFA before
 	// creating a session for accounts that enabled it.
 	meta := handlerutil.SessionMetaFromContext(ctx, input.UserAgent)
 	userModel, isNewUser, err := h.authService.PrepareOidcLogin(ctx, *userInfo, tokenResp)
@@ -225,6 +225,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 		}
 		return nil, huma.Error500InternalServerError("Authentication failed")
 	}
+	h.oidcService.SyncAvatar(ctx, userModel.ID, userInfo.Extra)
 
 	clearStateCookie := cookie.BuildClearOidcStateCookieString(cookie.SecureCookieFromContext(ctx))
 	setCookies := []string{clearStateCookie}
@@ -323,6 +324,7 @@ func (h *OidcHandler) ExchangeDeviceToken(ctx context.Context, input *ExchangeDe
 		}
 		return nil, huma.Error500InternalServerError("Authentication failed")
 	}
+	h.oidcService.SyncAvatar(ctx, userModel.ID, userInfo.Extra)
 	if userModel.PasskeyMFAEnabled {
 		return nil, huma.Error403Forbidden("mfa_required")
 	}

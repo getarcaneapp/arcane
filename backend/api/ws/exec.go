@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ func (h *WebSocketHandler) ContainerTerminal(c *echo.Context) error {
 		return err
 	}
 	if accessErr := h.containerService.CheckContainerAccess(c.Request().Context(), c.Param("id"), authz.PermContainersExec, containerID); accessErr != nil {
-		return c.JSON(http.StatusForbidden, map[string]any{"success": false, "error": "permission denied: " + authz.PermContainersExec})
+		return writeAccessError(c, accessErr)
 	}
 
 	conn, unregister, ok := h.acceptWS(c, types.WSKindContainerExec, containerID)

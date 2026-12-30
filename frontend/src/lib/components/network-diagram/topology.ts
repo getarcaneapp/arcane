@@ -1,5 +1,6 @@
+import type { EnvironmentFailure, EnvironmentRef, NetworkTopologyEdge, NetworkTopologyNode } from '@getarcaneapp/types';
+
 import { networkService } from '#lib/services/network-service.js';
-import type { EnvironmentFailure, EnvironmentRef, NetworkTopologyEdge, NetworkTopologyNode } from '#lib/types/api.js';
 import {
 	environmentRows,
 	readAcrossEnvironments,

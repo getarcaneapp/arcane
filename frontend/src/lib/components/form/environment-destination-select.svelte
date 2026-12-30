@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as Select from '@getarcaneapp/ui/select';
@@ -9,8 +10,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentRef } from '#lib/types/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
+	import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 	import { environmentName } from '#lib/utils/environments.js';
 
 	let {
@@ -42,6 +43,12 @@
 
 	function pick(environmentId: string) {
 		value = environmentId;
+	}
+
+	function unavailableLabel(environmentId: string): string {
+		const environment = environmentStore.available.find((env) => env.id === environmentId);
+		if (!environment || isEnvironmentOnline(environment)) return m.common_unavailable();
+		return getEnvironmentStatusLabel(resolveEnvironmentStatus(environment));
 	}
 
 	function environmentIcon(environmentId: string) {
@@ -112,7 +119,7 @@
 						{#if env.offline}
 							<AlertIcon class="size-4 text-warning" />
 							<span class="truncate text-muted-foreground">
-								{env.name}<span class="sr-only">— {m.common_offline()}</span>
+								{env.name}<span class="sr-only">— {unavailableLabel(env.id)}</span>
 							</span>
 						{:else}
 							{@render environmentGlyph(env.id)}

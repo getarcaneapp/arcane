@@ -91,7 +91,9 @@
 			>
 				<ArcaneButton
 					action="base"
-					customLabel="{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}"
+					customLabel="{m.manage()} · {formInputs.projectsDirectories.value.length === 1
+						? m.directory_count_one()
+						: m.directory_count({ count: formInputs.projectsDirectories.value.length })}"
 					onclick={() => {
 						draft = formInputs.projectsDirectories.value.map((row) => ({ ...row }));
 						open = true;

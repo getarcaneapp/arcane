@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	charmLog "charm.land/log/v2"
+	"github.com/distribution/reference"
 	"github.com/docker/go-units"
 	"github.com/spf13/cobra"
 
@@ -157,6 +159,57 @@ func newTagCmd() *cobra.Command {
 				Method: http.MethodPost, Path: path, Body: types.ImageTagRequest{Repository: repository, Tag: tag}, FailureMessage: "failed to tag image",
 				Render: func(types.MessageResponse) error {
 					output.Success("Tagged %s as %s", args[0], args[1])
+					return nil
+				},
+			})
+		},
+	}
+}
+
+func newUntagCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:          "untag <name:tag>",
+		Short:        "Remove one tag from an image and keep the image",
+		Example:      `  arcane-cli images untag registry.example.com/nginx:prod`,
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+
+			resolved, _, err := ImageRef.Resolve(cmd.Context(), c, args[0], false)
+			if err != nil {
+				return err
+			}
+
+			tag := strings.TrimSpace(args[0])
+			named, err := reference.ParseNormalizedNamed(tag)
+			if err != nil {
+				return fmt.Errorf("invalid image tag %q: %w", tag, err)
+			}
+			candidates := []string{reference.FamiliarString(named), named.String()}
+			if named.String() != tag {
+				candidates = append(candidates, "localhost/"+tag)
+			}
+			for _, candidate := range candidates {
+				if slices.Contains(resolved.RepoTags, candidate) {
+					tag = candidate
+					break
+				}
+			}
+
+			confirmed, err := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to remove the tag %s?", tag)})
+			if err != nil || !confirmed {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
+				Method:         http.MethodDelete,
+				Path:           clitypes.ImageTag(c.EnvID(), resolved.ID) + "?reference=" + url.QueryEscape(tag),
+				FailureMessage: "failed to remove image tag",
+				Render: func(types.MessageResponse) error {
+					output.Success("Tag %s removed", tag)
 					return nil
 				},
 			})

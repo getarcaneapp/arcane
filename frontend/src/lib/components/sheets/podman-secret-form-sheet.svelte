@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentRef, PodmanSecret, PodmanSecretCreateResponse } from '@getarcaneapp/types';
 	import * as Accordion from '@getarcaneapp/ui/accordion';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
@@ -15,7 +16,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
-	import type { EnvironmentRef, PodmanSecret, PodmanSecretCreateResponse } from '#lib/types/api.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';
@@ -110,7 +110,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={existing ? m.swarm_secrets_edit_title() : m.create_secret()}
+	title={existing ? m.edit_secret() : m.create_secret()}
 	{description}
 	contentClass="sm:max-w-150"
 >
@@ -199,7 +199,7 @@
 			submitDisabled={submitting || !validation.success}
 			submitLoading={submitting}
 			onSubmit={handleSubmit}
-			submitLabel={existing ? m.common_save_changes() : m.create_secret()}
+			submitLabel={existing ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

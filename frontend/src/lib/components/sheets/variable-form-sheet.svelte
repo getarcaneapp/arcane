@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Environment, GlobalVariable, GlobalVariableBody } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Label } from '@getarcaneapp/ui/label';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
@@ -12,7 +13,6 @@
 	import EnvironmentScopeSelect from '#lib/components/sheets/environment-scope-select.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Environment, GlobalVariable, GlobalVariableBody } from '#lib/types/api.js';
 	import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { parseEnvText, normalizeVariableKeyInput } from '#lib/utils/env-file.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -176,20 +176,13 @@
 		}
 		return isSecretForm ? m.create_secret() : m.create_variable();
 	});
-
-	const submitLabel = $derived.by(() => {
-		if (isEditMode) {
-			return m.common_save_changes();
-		}
-		return m.common_add_button({ resource: isSecretForm ? m.secret() : m.variable() });
-	});
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
 	title={dialogTitle}
-	description={isEditMode ? (variableToEdit?.key ?? '') : m.common_add_description()}
+	description={isEditMode ? (variableToEdit?.key ?? '') : m.variable_form_description()}
 	contentClass="sm:max-w-135"
 >
 	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
@@ -240,7 +233,12 @@
 			<div class="text-xs text-muted-foreground">
 				<span>{m.count_parsed({ count: parsed.entries.length })}</span>
 				{#if parsed.invalidLines.length > 0}
-					<span>&middot; {m.count_lines_could_not_be_parsed({ count: parsed.invalidLines.length })}</span>
+					<span>
+						&middot;
+						{parsed.invalidLines.length === 1
+							? m.count_lines_could_not_be_parsed_one()
+							: m.count_lines_could_not_be_parsed({ count: parsed.invalidLines.length })}
+					</span>
 				{/if}
 			</div>
 
@@ -333,7 +331,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			{submitLabel}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

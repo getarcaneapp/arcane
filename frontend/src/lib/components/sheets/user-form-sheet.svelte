@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { Environment, Role, User, UserBody, UserRoleAssignmentInput } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
 	import { untrack } from 'svelte';
@@ -11,7 +12,6 @@
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { Environment, Role, User, UserBody, UserRoleAssignmentInput } from '#lib/types/api.js';
 	import { isGlobalAdmin } from '#lib/utils/auth.js';
 	import { passwordRequirements } from '#lib/utils/password-policy.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -176,7 +176,7 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={isEditMode ? m.users_edit_title() : m.users_create_new_title()}
+	title={isEditMode ? m.users_edit_title() : m.common_create_button({ resource: m.common_user() })}
 	description={sheetDescription}
 	contentClass="sm:max-w-160"
 >
@@ -268,7 +268,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_create_button({ resource: m.common_user() })}
+			submitLabel={isEditMode ? m.common_save_changes() : undefined}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

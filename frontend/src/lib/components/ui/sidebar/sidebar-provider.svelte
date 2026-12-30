@@ -48,7 +48,7 @@
 		style:--sidebar-width={SIDEBAR_WIDTH}
 		style:--sidebar-width-icon={SIDEBAR_WIDTH_ICON}
 		style:--sidebar-gap-width={sidebar.open ? SIDEBAR_WIDTH : SIDEBAR_WIDTH_ICON}
-		class={cn('group/sidebar-wrapper flex h-dvh w-full has-data-[variant=inset]:bg-sidebar', className)}
+		class={cn('group/sidebar-wrapper flex h-dvh w-full', className)}
 		bind:this={ref}
 		{...restProps}
 	>

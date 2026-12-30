@@ -1,34 +1,31 @@
 <script lang="ts">
-	import { cn } from '@getarcaneapp/ui/utils';
+	import { m } from '#lib/paraglide/messages.js';
 
+	import ActionButton, { type ImageCropperActionButtonProps } from './image-cropper-action-button.svelte';
 	import { useImageCropperTrigger } from './image-cropper-state.svelte.js';
-	import type { ImageCropperUploadTriggerProps } from './types';
 
 	let {
 		ref = $bindable(null),
-		class: className,
-		children,
-		type = 'button',
-		onclick,
-		...rest
-	}: ImageCropperUploadTriggerProps = $props();
+		action = 'base',
+		size = 'sm',
+		customLabel = m.account_change_photo(),
+		disabled = false,
+		tone = undefined,
+		class: className = undefined,
+		onclick
+	}: ImageCropperActionButtonProps = $props();
 
 	const triggerState = useImageCropperTrigger();
 </script>
 
-<button
-	{...rest}
-	bind:this={ref}
-	{type}
-	onclick={(event) => {
-		onclick?.(event);
-		if (event.defaultPrevented) return;
-		document.getElementById(triggerState.rootState.id)?.click();
-	}}
-	class={cn(
-		'group/avatar relative overflow-hidden rounded-xl hover:cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-70',
-		className
-	)}
->
-	{@render children?.()}
-</button>
+<ActionButton
+	bind:ref
+	{action}
+	{size}
+	{tone}
+	{customLabel}
+	{disabled}
+	class={className}
+	{onclick}
+	onAction={() => document.getElementById(triggerState.rootState.id)?.click()}
+/>

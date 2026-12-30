@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { PaginatedWithCountsVolumeVolumeUsageCountsData, Volume, VolumeSizeInfo } from '@getarcaneapp/types';
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -9,6 +10,7 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import InUseStatus from '#lib/components/arcane-table/cells/in-use-status.svelte';
+	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -22,7 +24,6 @@
 	import { volumeBackupVolumeNamesQuery, volumeSizesQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { PaginatedWithCountsVolumeVolumeUsageCountsData, Volume, VolumeSizeInfo } from '#lib/types/api.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
@@ -37,7 +38,6 @@
 		rowKey,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { bytes } from '#lib/utils/formatting.js';
 	import { inUseBadge } from '#lib/utils/mobile-card-badges.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -223,18 +223,32 @@
 			return environmentId !== undefined && !isBackupVolumeName(id, environmentId);
 		});
 
+		const title =
+			idsToDelete.length === 1 ? m.remove_volume() : m.volumes_remove_selected_title({ count: idsToDelete.length });
+		const message =
+			idsToDelete.length === 1
+				? m.volumes_remove_selected_message_one()
+				: m.volumes_remove_selected_message({ count: idsToDelete.length });
+		const success =
+			idsToDelete.length === 1
+				? m.common_remove_success({ resource: m.resource_volume_cap() })
+				: m.common_bulk_remove_success({ count: idsToDelete.length, resource: m.resource_volumes_cap() });
+		const failure =
+			idsToDelete.length === 1
+				? m.common_remove_failed({ resource: m.resource_volume() })
+				: m.common_bulk_remove_failed({ count: idsToDelete.length, resource: m.resource_volumes_cap() });
 		bulkConfirmAndRun({
 			ids: idsToDelete,
-			title: m.volumes_remove_selected_title({ count: idsToDelete.length }),
-			message: m.volumes_remove_selected_message({ count: idsToDelete.length }),
+			title,
+			message,
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			runInEnvironment: (id, environmentId) => volumeService.deleteVolume(id, environmentId),
 			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.resource_volumes_cap() }),
+				success: () => success,
 				partial: (success, total, failed) =>
 					m.common_bulk_remove_partial({ success, total, failed, resource: m.resource_volumes_cap() }),
-				failure: () => m.common_bulk_remove_failed({ count: idsToDelete.length, resource: m.resource_volumes_cap() })
+				failure: () => failure
 			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async (result) => {
@@ -250,7 +264,7 @@
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
 		{ accessorKey: 'inUse', title: m.common_status(), sortable: true, cell: StatusCell },
 		{ accessorKey: 'size', title: m.common_size(), sortable: true, cell: SizeCell, align: 'right' },
-		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
+		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: RelativeTimeCell },
 		{ accessorKey: 'driver', title: m.common_driver(), sortable: true }
 	] satisfies ColumnSpec<VolumeRow>[]);
 
@@ -320,13 +334,9 @@
 		</span>
 	{:else}
 		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>
-			-
+			—
 		</span>
 	{/if}
-{/snippet}
-
-{#snippet CreatedCell({ value }: { value: unknown })}
-	{formatDateTimeShort(String(value))}
 {/snippet}
 
 {#snippet VolumeMobileCardSnippet({
@@ -358,7 +368,7 @@
 			(mobileFieldVisibility['createdAt'] ?? true)
 				? {
 						label: m.common_created(),
-						getValue: (item) => formatDateTimeShort(String(item.createdAt)),
+						getValue: (item) => item.createdAt,
 						icon: CalendarIcon
 					}
 				: undefined

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EnvironmentBody } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import * as ResponsiveDialog from '@getarcaneapp/ui/responsive-dialog';
@@ -15,7 +16,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
-	import type { EnvironmentBody } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -80,7 +80,11 @@
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={createdEnvironment ? m.environments_created_title() : m.environments_create_new_agent()}
+	title={
+		createdEnvironment
+			? m.environments_created_title()
+			: m.common_add_button({ resource: m.resource_environment_cap() })
+	}
 	description={
 		createdEnvironment ? m.environments_created_description() : m.environments_create_new_agent_description()
 	}
@@ -134,6 +138,8 @@
 						dockerRun={createdSnippets.dockerRun}
 						dockerComposeLabel={m.common_docker_compose()}
 						dockerCompose={createdSnippets.dockerCompose}
+						installCommandLabel={m.interactive_installer()}
+						installCommand={createdSnippets.installCommand}
 					/>
 				{/if}
 
@@ -161,7 +167,7 @@
 					class="w-full"
 					disabled={isSubmittingNewAgent}
 					loading={isSubmittingNewAgent}
-					customLabel={m.environments_generate_config()}
+					customLabel={m.common_add()}
 				/>
 			</form>
 		{/if}

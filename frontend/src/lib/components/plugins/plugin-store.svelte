@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PluginInfo } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as InputGroup from '@getarcaneapp/ui/input-group';
@@ -15,7 +16,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
-	import type { PluginInfo } from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { firstLine } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

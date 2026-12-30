@@ -636,6 +636,7 @@ func (h *EnvironmentHandler) CreateDeploymentSnippets(ctx context.Context, input
 			Data: types.DeploymentSnippet{
 				DockerRun:       snippets.DockerRun,
 				DockerCompose:   snippets.DockerCompose,
+				InstallCommand:  snippets.InstallCommand,
 				EnrollmentToken: snippets.EnrollmentToken,
 				MTLS: func() *types.DeploymentSnippetMTLS {
 					if snippets.MTLS == nil {
@@ -652,10 +653,11 @@ func (h *EnvironmentHandler) CreateDeploymentSnippets(ctx context.Context, input
 						})
 					}
 					return &types.DeploymentSnippetMTLS{
-						DockerRun:     snippets.MTLS.DockerRun,
-						DockerCompose: snippets.MTLS.DockerCompose,
-						Files:         files,
-						HostDirHint:   snippets.MTLS.HostDirHint,
+						DockerRun:      snippets.MTLS.DockerRun,
+						DockerCompose:  snippets.MTLS.DockerCompose,
+						InstallCommand: snippets.MTLS.InstallCommand,
+						Files:          files,
+						HostDirHint:    snippets.MTLS.HostDirHint,
 					}
 				}(),
 			},

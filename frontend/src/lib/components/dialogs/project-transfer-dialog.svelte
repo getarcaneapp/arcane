@@ -17,6 +17,13 @@
 </script>
 
 <script lang="ts">
+	import type {
+		Project,
+		ProjectTransferCheck,
+		ProjectTransferPreflight,
+		ProjectTransferRequest,
+		ProjectTransferResource
+	} from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import { Input } from '@getarcaneapp/ui/input';
@@ -33,13 +40,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import type {
-		Project,
-		ProjectTransferCheck,
-		ProjectTransferPreflight,
-		ProjectTransferRequest,
-		ProjectTransferResource
-	} from '#lib/types/api.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { createProjectNameSchema } from '#lib/utils/compose-flow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';

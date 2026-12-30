@@ -1,5 +1,6 @@
+import type { ContainerSummary } from '@getarcaneapp/types';
+
 import { m } from '#lib/paraglide/messages.js';
-import type { ContainerSummary } from '#lib/types/api.js';
 import { COMPOSE_PROJECT_LABEL } from '#lib/utils/docker.js';
 
 export type ActionStatus =
@@ -106,6 +107,5 @@ export function getContainerStatusLabel(state: string): string {
 }
 
 export function formatUsagePercent(percent: number | undefined, stopped: boolean): string {
-	if (stopped) return m.common_na();
-	return percent === undefined ? '--' : `${percent.toFixed(1)}%`;
+	return stopped || percent === undefined ? '—' : `${percent.toFixed(1)}%`;
 }

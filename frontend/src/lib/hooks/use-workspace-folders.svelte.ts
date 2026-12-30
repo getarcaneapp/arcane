@@ -1,10 +1,10 @@
+import type { Workspace, WorkspaceFileEntry } from '@getarcaneapp/types';
 import { createQueries, hashKey, useQueryClient, type CreateQueryOptions, type QueryKey } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
 import { toast } from 'svelte-sonner';
 import { SvelteSet } from 'svelte/reactivity';
 
 import { m } from '#lib/paraglide/messages.js';
-import type { Workspace, WorkspaceFileEntry } from '#lib/types/api.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import {

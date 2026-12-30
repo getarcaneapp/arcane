@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '@getarcaneapp/types';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as CodeBlock from '@getarcaneapp/ui/code-block';
 	import type { CodeBlockLineVariant } from '@getarcaneapp/ui/code-block';
@@ -9,7 +10,6 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitOpsBackupHistoryQuery, gitOpsBackupRevisionQuery } from '#lib/query/gitops.js';
-	import type { GitOpsBackupHistoryEntry, GitOpsSync } from '#lib/types/api.js';
 	import { formatDateTimeShort, firstLine } from '#lib/utils/formatting.js';
 
 	let {
@@ -88,7 +88,11 @@
 								<code class="rounded-xl bg-muted px-1.5 py-0.5 font-mono">{entry.commit.slice(0, 7)}</code>
 								<span>{formatDateTimeShort(entry.date)}</span>
 								<span>{entry.author}</span>
-								<span>{m.changed_files_count({ count: entry.files.length })}</span>
+								<span>
+									{entry.files.length === 1
+										? m.changed_files_count_one()
+										: m.changed_files_count({ count: entry.files.length })}
+								</span>
 							</span>
 							<span class="text-sm font-medium break-words">{firstLine(entry.message)}</span>
 						</button>

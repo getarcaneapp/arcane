@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { AuthLogin, AuthenticationResponse, MFAChallenge as MFAChallengeData } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Card from '@getarcaneapp/ui/card';
@@ -18,13 +19,13 @@
 
 	import AuthAmbient from '#lib/components/auth/auth-ambient.svelte';
 	import MFAChallenge from '#lib/components/auth/mfa-challenge.svelte';
-	import { AlertIcon, ApiKeyIcon, LockIcon, UserIcon, GithubIcon, OpenIdIcon } from '#lib/icons/index.js';
+	import OidcProviderIcon from '#lib/components/auth/oidc-provider-icon.svelte';
+	import { AlertIcon, ApiKeyIcon, LockIcon, UserIcon, GithubIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { authService, MFARequiredError } from '#lib/services/auth-service.js';
 	import { passkeyService } from '#lib/services/passkey-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { AuthLogin, AuthenticationResponse, MFAChallenge as MFAChallengeData } from '#lib/types/api.js';
 	import { normalizeAuthenticationError } from '#lib/utils/auth.js';
 	import { logoBranding } from '#lib/utils/branding.js';
 	import { getApplicationLogo } from '#lib/utils/docker.js';
@@ -350,11 +351,7 @@
 											icon={null}
 											customLabel=""
 										>
-											{#if oidcProviderLogoUrl}
-												<img src={oidcProviderLogoUrl} alt="" class="size-4 object-contain" />
-											{:else}
-												<OpenIdIcon class="size-4" />
-											{/if}
+											<OidcProviderIcon logoUrl={oidcProviderLogoUrl} />
 											<span class="truncate">{oidcButtonLabel}</span>
 										</ArcaneButton>
 									{/if}

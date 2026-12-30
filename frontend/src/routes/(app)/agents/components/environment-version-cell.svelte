@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { Environment } from '@getarcaneapp/types';
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { upgradeVersionInfoQuery } from '#lib/query/system.js';
-	import type { Environment } from '#lib/types/api.js';
 
 	let { environment, isOnline }: { environment: Environment; isOnline: boolean } = $props();
 

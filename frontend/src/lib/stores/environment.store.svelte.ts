@@ -1,9 +1,9 @@
+import type { Environment, EnvironmentRef, PaginatedEnvironment } from '@getarcaneapp/types';
 import { PersistedState } from 'runed';
 import { untrack } from 'svelte';
 
 import { queryClient } from '#lib/query/client.js';
 import { queryKeys } from '#lib/query/query-keys.js';
-import type { Environment, EnvironmentRef, PaginatedEnvironment } from '#lib/types/api.js';
 import { isEnvironmentOnline } from '#lib/utils/docker.js';
 
 export const LOCAL_DOCKER_ENVIRONMENT_ID = '0';

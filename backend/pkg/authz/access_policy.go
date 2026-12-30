@@ -145,6 +145,7 @@ var (
 		settingsCategorySurface("diagnostics", "/system/diagnostics", "Diagnostics", AccessScopeModeGlobalOnly, []string{PermDiagnosticsRead}),
 		settingsCategorySurface("branding", "/system/branding", "Branding", AccessScopeModeGlobalOnly, []string{PermSettingsUpdate}),
 		settingsCategorySurface("connectivity", "/system/connectivity", "Connectivity", AccessScopeModeGlobalOnly, []string{PermSettingsUpdate}),
+		settingsCategorySurface("providers", "/variables/providers", "Providers", AccessScopeModeGlobalOnly, []string{PermVariablesProvidersList, PermVariablesProvidersRead}),
 		settingsCategorySurface("storage", "/settings/storage", "Storage & Limits", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("docker", "/settings/docker", "Docker", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("security", "/settings/security", "Security", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),

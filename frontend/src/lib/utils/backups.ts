@@ -1,11 +1,3 @@
-import { toast } from 'svelte-sonner';
-
-import { m } from '#lib/paraglide/messages.js';
-import { APIError } from '#lib/services/api-service.js';
-import { systemBackupService } from '#lib/services/system-backup-service.js';
-import { volumeBackupService } from '#lib/services/volume-backup-service.js';
-import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
-import userStore from '#lib/stores/user-store.svelte.js';
 import type {
 	BackupRepositoryStats,
 	DiscoverVolumeBackupsResponse,
@@ -16,7 +8,15 @@ import type {
 	SystemVolumeBackupHistoryEntry,
 	UpdateBackupPolicy,
 	VolumeBackupEntry
-} from '#lib/types/api.js';
+} from '@getarcaneapp/types';
+import { toast } from 'svelte-sonner';
+
+import { m } from '#lib/paraglide/messages.js';
+import { APIError } from '#lib/services/api-service.js';
+import { systemBackupService } from '#lib/services/system-backup-service.js';
+import { volumeBackupService } from '#lib/services/volume-backup-service.js';
+import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import userStore from '#lib/stores/user-store.svelte.js';
 import type { BackupPolicy, BackupRun } from '#lib/types/ui/backup.js';
 import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -147,7 +147,11 @@ export async function discoverDestinationBackups(destinationId: string): Promise
 	if (policiesResult.error !== null || !policiesResult.data.recoveryKeyStored) return;
 	const systemResult = await tryCatch(systemBackupService.discover(destinationId, ''));
 	if (systemResult.error === null && systemResult.data > 0) {
-		toast.success(m.system_backups_discovered({ count: systemResult.data }));
+		toast.success(
+			systemResult.data === 1
+				? m.system_backups_discovered_one()
+				: m.system_backups_discovered({ count: systemResult.data })
+		);
 	}
 	if (userStore.hasPermission('system-backups:update', GLOBAL_SCOPE)) {
 		const projectResult = await tryCatch(systemBackupService.discoverProjectBackups(destinationId));
@@ -155,7 +159,11 @@ export async function discoverDestinationBackups(destinationId: string): Promise
 			toast.error(m.failed_to_discover_project_backups(), { description: extractApiErrorMessage(projectResult.error) });
 		} else {
 			if (projectResult.data.count > 0) {
-				toast.success(m.found_project_backups({ count: projectResult.data.count }));
+				toast.success(
+					projectResult.data.count === 1
+						? m.found_project_backups_one()
+						: m.found_project_backups({ count: projectResult.data.count })
+				);
 			}
 			for (const failure of projectResult.data.errors ?? []) {
 				toast.warning(m.failed_to_discover_project_backups(), { description: failure });
@@ -165,7 +173,11 @@ export async function discoverDestinationBackups(destinationId: string): Promise
 	const volumeResult = await tryCatch(volumeBackupService.discoverBackups(destinationId, LOCAL_DOCKER_ENVIRONMENT_ID));
 	if (volumeResult.error === null) {
 		if (volumeResult.data.count > 0) {
-			toast.success(m.volume_backups_discovered({ count: volumeResult.data.count }));
+			toast.success(
+				volumeResult.data.count === 1
+					? m.volume_backups_discovered_one()
+					: m.volume_backups_discovered({ count: volumeResult.data.count })
+			);
 		}
 		for (const failure of volumeResult.data.errors ?? []) {
 			toast.warning(m.volume_backups_discover_failed(), { description: failure });
@@ -284,16 +296,28 @@ export function refreshBackupHistory(refresh: Promise<unknown>): void {
 }
 
 export function backupBulkRemoveOptions(count: number) {
+	const title =
+		count === 1
+			? m.common_remove_title({ resource: m.volumes_workspace_backup() })
+			: m.remove_selected_backups_title({ count });
+	const success =
+		count === 1
+			? m.common_remove_success({ resource: m.volumes_workspace_backup() })
+			: m.common_bulk_remove_success({ count, resource: m.backups() });
+	const failure =
+		count === 1
+			? m.common_remove_failed({ resource: m.volumes_workspace_backup() })
+			: m.common_bulk_remove_failed({ count, resource: m.backups() });
 	return {
-		title: m.remove_selected_backups_title({ count }),
-		message: m.remove_selected_backups_message(),
+		title,
+		message: count === 1 ? m.remove_selected_backups_message_one() : m.remove_selected_backups_message(),
 		confirmLabel: m.common_remove(),
 		destructive: true,
 		messages: {
-			success: (succeeded: number) => m.common_bulk_remove_success({ count: succeeded, resource: m.backups() }),
+			success: () => success,
 			partial: (success: number, total: number, failed: number) =>
 				m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
-			failure: () => m.common_bulk_remove_failed({ count, resource: m.backups() })
+			failure: () => failure
 		},
 		// Backup deletes hold a lease, so concurrent ones would reject each other.
 		sequential: true

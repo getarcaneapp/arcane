@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ImageUpdateResponse } from '@getarcaneapp/types';
 	import { CopyButton } from '@getarcaneapp/ui/copy-button';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import { createMutation } from '@tanstack/svelte-query';
@@ -26,7 +27,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageUpdateResponse } from '#lib/types/api.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';

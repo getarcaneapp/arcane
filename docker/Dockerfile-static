@@ -9,6 +9,7 @@ COPY ${TARGETPLATFORM}/arcane ./arcane
 
 ENV ARCANE_ENVIRONMENT=production
 ENV ARCANE_PORT=3552
+ENV ARCANE_IN_CONTAINER=true
 
 # The container starts as "root", but arcane drops to the requetsed PUID and PGID after the runtime is initialized 
 USER 0:0

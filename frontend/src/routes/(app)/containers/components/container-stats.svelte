@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ContainerDetails, StatsStreamPayload } from '@getarcaneapp/types';
 	import { Progress } from '@getarcaneapp/ui/progress';
 	import { Skeleton } from '@getarcaneapp/ui/skeleton';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
@@ -8,7 +9,6 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { AlertIcon, StatsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ContainerDetails, StatsStreamPayload } from '#lib/types/api.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
 	interface Props {

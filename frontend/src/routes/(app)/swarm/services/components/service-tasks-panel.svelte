@@ -44,7 +44,9 @@
 					<h2>{m.tasks()}</h2>
 				</Card.Title>
 				<Card.Description>
-					{m.swarm_service_tasks_count({ count: tasks.length })}
+					{tasks.length === 1
+						? m.swarm_service_tasks_count_one()
+						: m.swarm_service_tasks_count({ count: tasks.length })}
 				</Card.Description>
 			</div>
 			<ArcaneButton action="refresh" onclick={() => tasksQuery.refetch()} disabled={isLoading} />
@@ -84,7 +86,7 @@
 								</div>
 								<div class="flex items-center gap-1">
 									<ConnectionIcon class="size-3 text-muted-foreground" />
-									<span class="truncate text-sm text-foreground">{task.nodeName || m.common_na()}</span>
+									<span class="truncate text-sm text-foreground">{task.nodeName || '—'}</span>
 								</div>
 							</div>
 							<div>

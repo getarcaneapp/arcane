@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { Volume, VolumeBackupEntry, VolumeWorkspaceFileChange } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
-	import { Badge } from '@getarcaneapp/ui/badge';
 	import * as Card from '@getarcaneapp/ui/card';
 	import { Label } from '@getarcaneapp/ui/label';
 	import { ResponsiveDialog } from '@getarcaneapp/ui/responsive-dialog';
@@ -38,6 +38,8 @@
 		GlobeIcon,
 		ContainersIcon,
 		FileTextIcon,
+		FolderOpenIcon,
+		BackupIcon,
 		AlertIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -46,7 +48,6 @@
 	import { volumeBackupHasPathQuery, volumeBackupListQuery, volumeWorkspaceFolderQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { volumeWorkspaceService } from '#lib/services/volume-workspace-service.js';
-	import type { Volume, VolumeBackupEntry, VolumeWorkspaceFileChange } from '#lib/types/api.js';
 	import type { VolumeWorkspaceFileContent } from '#lib/types/ui/volume.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -97,9 +98,9 @@
 	const createdDate = $derived(volume?.createdAt ? formatDateTimeShort(volume.createdAt) : m.common_unknown());
 
 	const tabItems = $derived([
-		{ value: 'overview', label: m.common_overview() },
-		{ value: 'workspace', label: m.workspace() },
-		{ value: 'backups', label: m.volumes_nav_backups() }
+		{ value: 'overview', label: m.common_overview(), icon: VolumesIcon },
+		{ value: 'workspace', label: m.workspace(), icon: FolderOpenIcon },
+		{ value: 'backups', label: m.volumes_nav_backups(), icon: BackupIcon }
 	]);
 	const urlTab = useUrlTab({
 		tabs: () => tabItems,
@@ -794,7 +795,7 @@
 	}
 
 	function formatWorkspaceBackupLabel(backup: VolumeBackupEntry): string {
-		return `${backup.id} · ${bytes.format(backup.size) ?? '-'}`;
+		return `${backup.id} · ${bytes.format(backup.size) ?? '—'}`;
 	}
 
 	async function downloadVolumeWorkspaceFile(relativePath: string) {
@@ -1161,22 +1162,14 @@
 {#if volume}
 	<TabbedPageLayout backUrl="/volumes" backLabel={m.common_back()} {tabItems} {selectedTab} {onTabChange}>
 		{#snippet headerInfo()}
-			<div class="flex flex-col gap-1">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={currentEnvId} variant="prefix" readonly />
 					<h1 class="min-w-0 truncate text-sm font-semibold sm:max-w-56 md:max-w-72 lg:max-w-88" title={volume.name}>
 						{volume.name}
 					</h1>
 				</div>
-				<div class="flex flex-wrap items-center gap-2 pt-1">
-					<InUseStatus inUse={volume.inUse} />
-					{#if volume.driver}
-						<Badge variant="blue" minWidth="20">{volume.driver}</Badge>
-					{/if}
-					{#if volume.scope}
-						<Badge variant="purple" minWidth="20">{volume.scope}</Badge>
-					{/if}
-				</div>
+				<InUseStatus inUse={volume.inUse} />
 			</div>
 		{/snippet}
 

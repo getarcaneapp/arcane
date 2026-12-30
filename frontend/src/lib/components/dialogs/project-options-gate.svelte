@@ -1,11 +1,11 @@
 <script lang="ts">
+	import type { ProjectExportOptions } from '@getarcaneapp/types';
 	import * as Alert from '@getarcaneapp/ui/alert';
 	import { Spinner } from '@getarcaneapp/ui/spinner';
 	import type { Snippet } from 'svelte';
 
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { ProjectExportOptions } from '#lib/types/api.js';
 
 	let {
 		options,

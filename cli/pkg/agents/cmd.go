@@ -405,7 +405,7 @@ func newCreateCmd() *cobra.Command {
 						return fmt.Errorf("failed to create deployment snippets: %w", snippetsErr)
 					}
 					printEnrollment(snippets.Data.EnrollmentToken)
-					printSnippets(snippets.Data.DockerRun, snippets.Data.DockerCompose)
+					printSnippets(snippets.Data.DockerRun, snippets.Data.DockerCompose, snippets.Data.InstallCommand)
 					return nil
 				},
 			})

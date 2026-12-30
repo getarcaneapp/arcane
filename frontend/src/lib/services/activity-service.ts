@@ -1,4 +1,5 @@
-import type { Activity, ActivityClearHistoryResult, ActivityDetail, PaginatedActivity } from '#lib/types/api.js';
+import type { Activity, ActivityClearHistoryResult, ActivityDetail, PaginatedActivity } from '@getarcaneapp/types';
+
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 

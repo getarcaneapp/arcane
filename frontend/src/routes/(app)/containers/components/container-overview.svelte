@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ContainerDetails } from '@getarcaneapp/types';
 	import { Badge } from '@getarcaneapp/ui/badge';
 	import { Button } from '@getarcaneapp/ui/button';
 	import { Switch } from '@getarcaneapp/ui/switch';
@@ -15,7 +16,6 @@
 	import { PlayIcon, StopIcon, NetworksIcon, VolumesIcon, HealthIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
-	import type { ContainerDetails } from '#lib/types/api.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { AUTO_UPDATE_LABEL, type AutoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { formatDateTimeShort, formatElapsedTime, formatRelativeTime, parseInstant } from '#lib/utils/formatting.js';
@@ -102,7 +102,7 @@
 	);
 
 	const metaItems = $derived.by(() => {
-		const imageLabel = container.image || m.common_na();
+		const imageLabel = container.image || '—';
 		const imageHref = container.imageId
 			? resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(environmentId)}`, { imageId: container.imageId })
 			: undefined;
@@ -111,7 +111,7 @@
 			items.push({
 				icon: PlayIcon,
 				label: m.common_uptime(),
-				value: formatElapsedTime(startedInstant) || m.common_na()
+				value: formatElapsedTime(startedInstant) || '—'
 			});
 		} else {
 			items.push({ icon: StopIcon, value: container.state?.status || m.common_stopped() });
@@ -173,24 +173,24 @@
 			{/if}
 
 			<KeyValueCard label={m.common_created()} valueFormat="text">
-				{formatRelativeTime(createdInstant) || m.common_na()}
+				{formatRelativeTime(createdInstant) || '—'}
 				<div class="text-xs font-normal text-muted-foreground">
-					{formatDateTimeShort(createdInstant) || m.common_na()}
+					{formatDateTimeShort(createdInstant) || '—'}
 				</div>
 			</KeyValueCard>
 
 			{#if container.state?.running}
 				<KeyValueCard label={m.common_started()} valueFormat="text">
-					{formatRelativeTime(startedInstant) || m.common_na()}
+					{formatRelativeTime(startedInstant) || '—'}
 					<div class="text-xs font-normal text-muted-foreground">
-						{formatDateTimeShort(startedInstant) || m.common_na()}
+						{formatDateTimeShort(startedInstant) || '—'}
 					</div>
 				</KeyValueCard>
 			{:else if container.state?.finishedAt && !container.state.finishedAt.startsWith('0001')}
 				<KeyValueCard label={m.common_finished()} valueFormat="text">
-					{formatRelativeTime(finishedInstant) || m.common_na()}
+					{formatRelativeTime(finishedInstant) || '—'}
 					<div class="text-xs font-normal text-muted-foreground">
-						{formatDateTimeShort(finishedInstant) || m.common_na()}
+						{formatDateTimeShort(finishedInstant) || '—'}
 					</div>
 				</KeyValueCard>
 			{/if}
@@ -208,7 +208,7 @@
 					/>
 					<span class="text-sm font-medium text-foreground">
 						{#if !autoUpdateStatusAvailable}
-							{m.common_na()}
+							—
 						{:else if autoUpdateEnabled}
 							{m.common_enabled()}
 						{:else}
