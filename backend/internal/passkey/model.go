@@ -78,6 +78,17 @@ type (
 		UserID   string `json:"userId" gorm:"column:user_id;not null;index"`
 		CodeHash string `json:"-" gorm:"column:code_hash;not null;uniqueIndex"`
 	}
+
+	// A row exists only while the user's passkey_mfa_enabled is true.
+	TOTPCredential struct {
+		CreatedAt time.Time `json:"createdAt" gorm:"column:created_at;not null"`
+		UpdatedAt time.Time `json:"updatedAt" gorm:"column:updated_at;not null"`
+
+		UserID         string `json:"userId" gorm:"column:user_id;primaryKey"`
+		Secret         string `json:"-" gorm:"column:secret;not null"`
+		LastUsedStep   uint64 `json:"-" gorm:"column:last_used_step;not null"`
+		FailedAttempts int    `json:"-" gorm:"column:failed_attempts;not null;default:0"`
+	}
 )
 
 func (Passkey) TableName() string {
@@ -94,4 +105,8 @@ func (AuthTransaction) TableName() string {
 
 func (PasskeyRecoveryCode) TableName() string {
 	return "passkey_recovery_codes"
+}
+
+func (TOTPCredential) TableName() string {
+	return "totp_credentials"
 }

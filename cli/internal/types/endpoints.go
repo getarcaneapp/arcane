@@ -26,6 +26,8 @@ func AuthLogout() string { return "/api/auth/logout" }
 
 func AuthLogin() string { return "/api/auth/login" }
 
+func AuthMFATOTP() string { return "/api/auth/mfa/totp" }
+
 func AuthMFARecovery() string { return "/api/auth/mfa/recovery" }
 
 func AuthSessions() string { return "/api/auth/sessions" }
