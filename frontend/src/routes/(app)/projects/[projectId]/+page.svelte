@@ -811,6 +811,7 @@
 			(old: Project | undefined) => ({
 				...old,
 				...updatedProject,
+				jobs: updatedProject.jobs,
 				overrideFileName: updatedProject.overrideFileName,
 				overrideContent: updatedProject.overrideContent
 			})

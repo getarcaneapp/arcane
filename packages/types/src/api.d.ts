@@ -4172,6 +4172,7 @@ export type ProjectJob = {
 	manualAllowed: boolean;
 	name: string;
 	profiles?: string[];
+	pullPolicy?: string;
 	schedules: ProjectJobSchedule[];
 };
 export type ProjectJobSchedule = {

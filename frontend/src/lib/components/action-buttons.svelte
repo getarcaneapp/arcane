@@ -377,7 +377,8 @@
 			});
 			return;
 		}
-		confirmProjectRedeploy(name ?? id, (policy) => handleRedeploy(watch, target, policy));
+		const project = queryClient.getQueryData<Project>(queryKeys.projects.detail(environmentId, id));
+		confirmProjectRedeploy(name ?? id, project, (policy) => handleRedeploy(watch, target, policy));
 	}
 
 	async function handleRedeploy(watch: boolean, target: ActionTarget, pullPolicy?: ProjectDeployOptions['pullPolicy']) {

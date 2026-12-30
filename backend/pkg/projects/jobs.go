@@ -56,6 +56,7 @@ func ProjectJobs(project *composeTypes.Project) []types.ProjectJob {
 		jobs = append(jobs, types.ProjectJob{
 			Name:          name,
 			Image:         job.Image,
+			PullPolicy:    job.PullPolicy,
 			Profiles:      job.Profiles,
 			Schedules:     schedules,
 			ManualAllowed: !compose.ManualTriggerDisabled(job),
