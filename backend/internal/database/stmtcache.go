@@ -16,6 +16,7 @@ import (
 type (
 	stmtCachePool struct {
 		*sql.DB
+		gorm      *gorm.DB
 		stmts     *lru.Cache[string, *sql.Stmt]
 		preparing map[string]struct{}
 		mu        sync.Mutex
@@ -34,7 +35,7 @@ const (
 	stmtWarmTimeout       = 30 * time.Second
 )
 
-func newStmtCachePool(ctx context.Context, db *sql.DB) (*stmtCachePool, error) {
+func newStmtCachePool(ctx context.Context, gormDB *gorm.DB, db *sql.DB) (*stmtCachePool, error) {
 	ctx = context.WithoutCancel(ctx)
 	evict := func(_ string, stmt *sql.Stmt) {
 		closeEvictedStmt(ctx, stmt)
@@ -45,6 +46,7 @@ func newStmtCachePool(ctx context.Context, db *sql.DB) (*stmtCachePool, error) {
 	}
 	return &stmtCachePool{
 		DB:        db,
+		gorm:      gormDB,
 		stmts:     stmts,
 		preparing: make(map[string]struct{}),
 	}, nil
@@ -111,7 +113,9 @@ func (p *stmtCachePool) warm(ctx context.Context, query string) {
 	}()
 }
 
-func (p *stmtCachePool) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+func (p *stmtCachePool) ExecContext(ctx context.Context, query string, args ...any) (_ sql.Result, err error) {
+	query, done := p.observe(ctx, query)
+	defer func() { done(err) }()
 	stmt, err := p.stmt(ctx, query)
 	if err != nil {
 		return nil, err
@@ -119,7 +123,9 @@ func (p *stmtCachePool) ExecContext(ctx context.Context, query string, args ...a
 	return stmt.ExecContext(ctx, args...)
 }
 
-func (p *stmtCachePool) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+func (p *stmtCachePool) QueryContext(ctx context.Context, query string, args ...any) (_ *sql.Rows, err error) {
+	query, done := p.observe(ctx, query)
+	defer func() { done(err) }()
 	stmt, err := p.stmt(ctx, query)
 	if err != nil {
 		return nil, err
@@ -127,7 +133,9 @@ func (p *stmtCachePool) QueryContext(ctx context.Context, query string, args ...
 	return stmt.QueryContext(ctx, args...)
 }
 
-func (p *stmtCachePool) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+func (p *stmtCachePool) QueryRowContext(ctx context.Context, query string, args ...any) (row *sql.Row) {
+	query, done := p.observe(ctx, query)
+	defer func() { done(row.Err()) }()
 	stmt, err := p.stmt(ctx, query)
 	if err != nil {
 		return p.DB.QueryRowContext(ctx, query, args...)
@@ -176,7 +184,9 @@ func (t *stmtCacheTx) forget(query string) {
 	t.mu.Unlock()
 }
 
-func (t *stmtCacheTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+func (t *stmtCacheTx) ExecContext(ctx context.Context, query string, args ...any) (_ sql.Result, err error) {
+	query, done := t.pool.observe(ctx, query)
+	defer func() { done(err) }()
 	stmt, ok := t.stmt(ctx, query)
 	if !ok {
 		return t.Tx.ExecContext(ctx, query, args...)
@@ -188,7 +198,9 @@ func (t *stmtCacheTx) ExecContext(ctx context.Context, query string, args ...any
 	return result, err
 }
 
-func (t *stmtCacheTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+func (t *stmtCacheTx) QueryContext(ctx context.Context, query string, args ...any) (_ *sql.Rows, err error) {
+	query, done := t.pool.observe(ctx, query)
+	defer func() { done(err) }()
 	stmt, ok := t.stmt(ctx, query)
 	if !ok {
 		return t.Tx.QueryContext(ctx, query, args...)
@@ -200,7 +212,9 @@ func (t *stmtCacheTx) QueryContext(ctx context.Context, query string, args ...an
 	return rows, err
 }
 
-func (t *stmtCacheTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+func (t *stmtCacheTx) QueryRowContext(ctx context.Context, query string, args ...any) (row *sql.Row) {
+	query, done := t.pool.observe(ctx, query)
+	defer func() { done(row.Err()) }()
 	stmt, ok := t.stmt(ctx, query)
 	if !ok {
 		return t.Tx.QueryRowContext(ctx, query, args...)

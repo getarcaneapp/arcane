@@ -12,8 +12,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -25,6 +23,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
@@ -36,30 +35,9 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-type (
-	testProjectRow struct {
-		database.BaseModel
-		BuildImageRefsJSON *string `gorm:"column:build_image_refs_json"`
-		Name               string
-		Path               string
-	}
-)
-
 func setupImageProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&testProjectRow{},
-		&settingsInternal.SettingVariable{},
-		&imageupdateInternal.ImageUpdateRecord{},
-		&eventInternal.Event{},
-		&kvInternal.KVEntry{},
-	))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func TestMapDockerImagesToDTOs_PopulatesPinnedReferences(t *testing.T) {
@@ -118,15 +96,10 @@ func TestMapDockerImagesToDTOs_PopulatesPinnedReferences(t *testing.T) {
 }
 
 func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}))
+	db := databaseTesting.New(t)
 
 	svc := NewImageService(ImageServiceParams{
-		DB: &database.DB{DB: db},
+		DB: db,
 	})
 	now := time.Now().UTC()
 
@@ -173,25 +146,19 @@ func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(
 func setupImageServiceAuthTest(t *testing.T) (*ImageService, *database.DB) {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}, &testProjectRow{}))
+	db := databaseTesting.New(t)
 
 	crypto.InitEncryption(crypto.Config{
 		Environment:   string(config.AppEnvironmentTest),
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
 
-	dbWrap := &database.DB{DB: db}
 	return NewImageService(ImageServiceParams{
 		RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
-			DB:        dbWrap,
-			KVService: kvInternal.NewKVService(dbWrap),
+			DB:        db,
+			KVService: kvInternal.NewKVService(db),
 		}),
-	}), dbWrap
+	}), db
 }
 
 func createTestPullRegistry(t *testing.T, db *database.DB, localUrl, username, token string) {
@@ -297,15 +264,10 @@ func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 
 func newImageTestDockerService(t *testing.T, server *httptest.Server) *dockerInternal.DockerClientService {
 	t.Helper()
-	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gdb.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     &database.DB{DB: gdb},
+		DB:     db,
 		Config: &config.Config{},
 		Env:    settingsInternal.Env{},
 	})
@@ -332,17 +294,10 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 	return cli
 }
 
-func (testProjectRow) TableName() string { return "projects" }
-
 func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}))
+	db := databaseTesting.New(t)
 	svc := NewImageService(ImageServiceParams{
-		DB: &database.DB{DB: db},
+		DB: db,
 	})
 	now := time.Now().UTC()
 	firstLabels := map[string]string{

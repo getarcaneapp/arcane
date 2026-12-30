@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 )
 
@@ -41,7 +42,7 @@ func TestKVService_ListByPrefix_EscapesLikeWildcards(t *testing.T) {
 	require.ElementsMatch(t, []string{`path\prefix:real`}, kvEntryKeysForPrefixTest(pathEntries))
 }
 
-func kvEntryKeysForPrefixTest(entries []KVEntry) []string {
+func kvEntryKeysForPrefixTest(entries []database.KVEntry) []string {
 	keys := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		keys = append(keys, entry.Key)

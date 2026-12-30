@@ -12,6 +12,10 @@ proto:
     {{ just_executable() }} lint proto
     cd {{ tunnel_proto_dir }} && ../.bin/buf generate
 
+# Database queries from backend/internal/database/queries
+queries:
+    cd backend && {{ sqlc }} generate
+
 # Frontend types from the backend API schemas
 [arg('check', long, value='--check')]
 types check='':

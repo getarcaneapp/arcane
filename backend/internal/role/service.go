@@ -126,7 +126,7 @@ func (s *RoleService) BackfillLegacyRoleAssignments(ctx context.Context) error {
 
 	var inserted int64
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		claimed, err := kvInternal.NewKVService(&database.DB{DB: tx}).CreateIfAbsent(ctx, legacyRoleBackfillCompletedKey, time.Now().UTC().Format(time.RFC3339))
+		claimed, err := kvInternal.NewKVService(&database.DB{DB: tx, Queries: database.New(tx.Statement.ConnPool)}).CreateIfAbsent(ctx, legacyRoleBackfillCompletedKey, time.Now().UTC().Format(time.RFC3339))
 		if err != nil {
 			return fmt.Errorf("failed to claim legacy role backfill marker: %w", err)
 		}

@@ -32,6 +32,7 @@ import (
 type (
 	DB struct {
 		*gorm.DB
+		*Queries
 		Reader *sql.DB
 	}
 
@@ -209,16 +210,15 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 	}
 	if readDSN == "" {
 		var pool *stmtCachePool
-		if pool, err = newStmtCachePool(ctx, sqlDB); err != nil {
+		if pool, err = newStmtCachePool(ctx, gormDB, sqlDB); err != nil {
 			return nil, err
 		}
 		gormDB.ConnPool = pool
 		gormDB.Statement.ConnPool = pool
-		return db, nil
-	}
-	if db.Reader, err = attachSQLiteReadPool(ctx, gormDB, sqlDB, readDSN); err != nil {
+	} else if db.Reader, err = attachSQLiteReadPool(ctx, gormDB, sqlDB, readDSN); err != nil {
 		return nil, err
 	}
+	db.Queries = New(gormDB.ConnPool)
 	return db, nil
 }
 
@@ -389,6 +389,12 @@ func IsForeignKeyError(db *gorm.DB, err error) bool {
 	}
 	translator, ok := db.Dialector.(gorm.ErrorTranslator)
 	return ok && errors.Is(translator.Translate(err), gorm.ErrForeignKeyViolated)
+}
+
+func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(New(tx.Statement.ConnPool))
+	})
 }
 
 func (db *DB) Close() error {
