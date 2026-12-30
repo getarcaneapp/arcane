@@ -46,8 +46,10 @@ const (
 	containerEventCooldown = 5 * time.Minute
 	// A die this soon after a kill or OOM is explained by it and is not a crash of its own.
 	containerExpectedDieWindow = 5 * time.Minute
-	containerEventBufferSize   = 64
-	containerEventMaxSends     = 4
+	// Only this soon after a die does the engine's current state still explain it.
+	containerStopCheckWindow = 10 * time.Second
+	containerEventBufferSize = 64
+	containerEventMaxSends   = 4
 )
 
 // terminatedExitCodes are the exit codes of SIGHUP, SIGINT, SIGQUIT, SIGKILL and SIGTERM.
@@ -160,17 +162,13 @@ func (f *containerEventFilter) claim(containerEvent types.NotificationDispatchCo
 		return false
 	}
 	f.prune(at)
-	// An older event must not shorten the cooldown of a newer one.
-	if at.After(f.notified[key]) {
-		f.notified[key] = at
-	}
+	f.notified[key] = at
 	return true
 }
 
 func (f *containerEventFilter) coolingDown(key string, at time.Time) bool {
 	last, ok := f.notified[key]
-	// Stop checks run concurrently, so a replayed older event can arrive after a newer one.
-	return ok && at.Sub(last).Abs() < containerEventCooldown
+	return ok && at.Sub(last) < containerEventCooldown
 }
 
 // prune drops entries of containers that were stopped or killed without being removed.
@@ -192,12 +190,15 @@ func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEven
 	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
 	defer cancel()
 	attributes := msg.Actor.Attributes
-	stopped, err := inspector.ContainerStoppedByUser(ctx, msg.Actor.ID, types.QuadletUnit(attributes), time.Unix(0, msg.TimeNano))
-	if err == nil {
-		return stopped
+	diedAt := time.Unix(0, msg.TimeNano)
+	stopped, err := inspector.ContainerStoppedByUser(ctx, msg.Actor.ID, types.QuadletUnit(attributes), diedAt)
+	if err == nil && !stopped {
+		return false
 	}
 	// Podman only removes --rm containers by itself, so any other that is already gone was removed on request.
-	if persistent && errors.Is(err, common.ErrNotFound) {
+	removed := persistent && errors.Is(err, common.ErrNotFound)
+	// A crash replayed after a disconnect may have been stopped or removed long after it happened.
+	if (stopped || removed) && time.Since(diedAt) < containerStopCheckWindow {
 		return true
 	}
 	// Podman cannot tell, so only a SIGTERM exit or an Arcane operation counts. 137 may be an OOM kill, and right after
@@ -225,6 +226,8 @@ func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus
 		filter.setPersistent(persistent)
 	}
 	go learnPersistent()
+	decided := make(chan struct{})
+	close(decided)
 	for {
 		select {
 		case <-ctx.Done():
@@ -243,12 +246,16 @@ func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus
 			if !notify {
 				continue
 			}
+			// Checks run at the same time but are decided in event order, which the cooldown depends on.
+			previous, current := decided, make(chan struct{})
+			decided = current
 			// Working off the event loop keeps a slow engine or provider from making the bus drop events.
 			go func() {
-				if msg.Action == mobyEvents.ActionDie && s.stoppedOnPurpose(ctx, msg, persistent, signalled, inspector) {
-					return
-				}
-				if !filter.claim(containerEvent, at) {
+				stopped := msg.Action == mobyEvents.ActionDie && s.stoppedOnPurpose(ctx, msg, persistent, signalled, inspector)
+				<-previous
+				send := !stopped && filter.claim(containerEvent, at)
+				close(current)
+				if !send {
 					return
 				}
 				select {

@@ -123,14 +123,6 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			},
 		},
 		{
-			name: "older crash replayed after a newer one notifies and keeps the newer cooldown",
-			steps: []step{
-				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), wantEvent: true, wantType: died, wantExit: "1"},
-				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), after: -containerEventCooldown, wantEvent: true, wantType: died, wantExit: "2"},
-				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "3"}), after: containerEventCooldown + time.Minute},
-			},
-		},
-		{
 			name: "cooldown is per container",
 			steps: []step{
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), wantEvent: true, wantType: died, wantExit: "1"},
@@ -185,6 +177,7 @@ func TestStoppedOnPurpose(t *testing.T) {
 		persistent bool
 		signalled  bool
 		updating   bool
+		replayed   bool
 		want       bool
 	}{
 		{name: "stop with any exit code", exitCode: "1", inspector: fakePodmanInspector{stopped: true}, want: true},
@@ -196,6 +189,8 @@ func TestStoppedOnPurpose(t *testing.T) {
 		{name: "arcane stop after a reload signal", exitCode: "1", inspector: fakePodmanInspector{err: errUnknown}, updating: true, want: true},
 		{name: "crash right after a reload signal from arcane", exitCode: "1", inspector: fakePodmanInspector{err: errUnknown}, signalled: true, updating: true},
 		{name: "removed container", exitCode: "137", inspector: fakePodmanInspector{err: errGone}, persistent: true, want: true},
+		{name: "crash replayed after a later removal", exitCode: "1", inspector: fakePodmanInspector{err: errGone}, persistent: true, replayed: true},
+		{name: "crash replayed after a later stop", exitCode: "1", inspector: fakePodmanInspector{stopped: true}, persistent: true, replayed: true},
 		{name: "removed --rm container", exitCode: "137", inspector: fakePodmanInspector{err: errGone}},
 		{name: "removed --rm container after sigterm", exitCode: "143", inspector: fakePodmanInspector{err: errGone}, want: true},
 	}
@@ -206,6 +201,10 @@ func TestStoppedOnPurpose(t *testing.T) {
 				defer svc.eventSvc.BeginComposeSuppressionWindow("web")()
 			}
 			msg := containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": tt.exitCode, "com.docker.compose.project": "web"})
+			msg.TimeNano = time.Now().UnixNano()
+			if tt.replayed {
+				msg.TimeNano -= int64(time.Minute)
+			}
 			require.Equal(t, tt.want, svc.stoppedOnPurpose(t.Context(), msg, tt.persistent, tt.signalled, tt.inspector))
 		})
 	}
