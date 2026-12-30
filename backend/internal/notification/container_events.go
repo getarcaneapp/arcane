@@ -114,7 +114,10 @@ func (f *containerEventFilter) claim(containerEvent types.NotificationDispatchCo
 		return false
 	}
 	f.prune(at)
-	f.notified[key] = at
+	// An older event must not shorten the cooldown of a newer one.
+	if at.After(f.notified[key]) {
+		f.notified[key] = at
+	}
 	return true
 }
 
