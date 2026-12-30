@@ -78,7 +78,9 @@
 		const key = `${stack.environmentId}:${stack.name}`;
 		if (checkingStacks[key]) return;
 		checkingStacks = { ...checkingStacks, [key]: true };
-		const checked = await tryCatch(imageService.checkMultipleImages(stack.updateInfo?.imageRefs ?? [], stack.environmentId));
+		const checked = await tryCatch(
+			imageService.checkMultipleImages(stack.updateInfo?.imageRefs ?? [], stack.environmentId)
+		);
 		if (checked.error !== null) {
 			toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(checked.error) });
 		} else {

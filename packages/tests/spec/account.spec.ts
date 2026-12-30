@@ -52,6 +52,12 @@ async function login(page: Page, username: string, password: string, expectedPat
 	await expect(page.locator('main').first()).toBeVisible();
 }
 
+async function logOut(page: Page, displayName: string) {
+	await page.locator('[data-slot="sidebar"]').getByRole('button', { name: displayName }).click();
+	await page.getByRole('menu').getByRole('button', { name: 'Log out', exact: true }).click();
+	await expect(page).toHaveURL('/login');
+}
+
 function readRootFontVariable(page: Page, variable: string) {
 	return page.evaluate((name) => document.documentElement.style.getPropertyValue(name), variable);
 }
@@ -111,7 +117,7 @@ test.concurrent(
 			try {
 				await login(accountPage, username, initialPassword);
 				await accountPage.goto('/account');
-				await expect(accountPage.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
+				await expect(accountPage.getByRole('heading', { name: 'Account Journey Initial', level: 1 })).toBeVisible();
 
 				await accountPage.getByLabel('Display Name', { exact: true }).fill(displayName);
 				await accountPage.getByLabel('Email', { exact: true }).fill(email);
@@ -120,6 +126,7 @@ test.concurrent(
 				);
 				const updatedProfile = await readApiData<AccountUser>(profileResponse, 'Update account profile');
 				expect(updatedProfile).toMatchObject({ displayName, email });
+				await expect(accountPage.getByRole('heading', { name: displayName, level: 1 })).toBeVisible();
 
 				await accountPage.getByLabel('Display Name', { exact: true }).fill('Unsaved account name');
 				await accountPage.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -138,14 +145,11 @@ test.concurrent(
 				const avatarUser = await readApiData<AccountUser>(await avatarUploadResponsePromise, 'Upload account avatar');
 				expect(avatarUser.avatarUrl).toBeTruthy();
 
-				const profileSection = accountPage
-					.locator('section')
-					.filter({ has: accountPage.getByRole('heading', { name: 'Profile', exact: true }) });
 				const avatarDeleteResponsePromise = accountPage.waitForResponse(
 					(response) =>
 						response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/api/auth/me/avatar'
 				);
-				await profileSection.getByRole('button', { name: 'Remove', exact: true }).click();
+				await accountPage.getByRole('button', { name: 'Remove profile picture', exact: true }).click();
 				await accountPage
 					.getByRole('dialog', { name: 'Remove profile picture' })
 					.getByRole('button', { name: 'Remove', exact: true })
@@ -299,21 +303,21 @@ test.concurrent(
 				await accountPage.getByRole('button', { name: 'Sign out other sessions', exact: true }).click();
 				expect((await logoutOtherResponsePromise).ok()).toBe(true);
 
-				await accountPage.getByLabel('Current password', { exact: true }).fill(initialPassword);
-				await accountPage.getByLabel('New password', { exact: true }).fill(updatedPassword);
-				await accountPage.getByLabel('Confirm new password', { exact: true }).fill(updatedPassword);
+				await accountPage.getByRole('button', { name: 'Change Password', exact: true }).click();
+				const passwordDialog = accountPage.getByRole('dialog', { name: 'Change Password' });
+				await waitForDialogReady(passwordDialog);
+				await passwordDialog.getByLabel('Current password', { exact: true }).fill(initialPassword);
+				await passwordDialog.getByLabel('New password', { exact: true }).fill(updatedPassword);
+				await passwordDialog.getByLabel('Confirm new password', { exact: true }).fill(updatedPassword);
 				const passwordResponsePromise = accountPage.waitForResponse(
 					(response) =>
 						response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/password'
 				);
-				await accountPage.getByRole('button', { name: 'Update password', exact: true }).click();
+				await passwordDialog.getByRole('button', { name: 'Change Password', exact: true }).click();
 				expect((await passwordResponsePromise).ok()).toBe(true);
+				await expect(passwordDialog).toBeHidden();
 
-				const dangerZone = accountPage
-					.locator('section')
-					.filter({ has: accountPage.getByRole('heading', { name: 'Danger zone', exact: true }) });
-				await dangerZone.getByRole('button', { name: 'Log out', exact: true }).click();
-				await expect(accountPage).toHaveURL('/login');
+				await logOut(accountPage, displayName);
 				await login(accountPage, username, updatedPassword, landingPage);
 			} finally {
 				pageErrors.stop();
@@ -335,6 +339,7 @@ test.concurrent(
 		const suffix = Date.now().toString(36);
 		const username = `e2e-passkey-${suffix}`;
 		const password = 'E2e-passkey-user-123!';
+		const displayName = 'Passkey Browser User';
 		const renamedPasskey = `Virtual authenticator ${suffix}`;
 		let user: AccountUser | null = null;
 		let passkeyContext: BrowserContext | null = null;
@@ -345,7 +350,7 @@ test.concurrent(
 					data: {
 						username,
 						password,
-						displayName: 'Passkey Browser User',
+						displayName,
 						email: `${username}@example.test`
 					}
 				}),
@@ -398,12 +403,19 @@ test.concurrent(
 				);
 				await addPasskeyButton.click();
 				const registered = await readApiData<Passkey>(await registrationResponsePromise, 'Register virtual passkey');
-				const passkeyRow = passkeyPage.locator('li').filter({ hasText: registered.name });
+				await expect(passkeyPage.getByText('Nothing else needed', { exact: true })).toBeVisible();
+				await expect(passkeyPage.getByText('Enough on its own', { exact: true })).toBeVisible();
+
+				const managePasskeysButton = passkeyPage.getByRole('button', { name: 'Manage Passkeys', exact: true });
+				const passkeysDialog = passkeyPage.getByRole('dialog', { name: 'Manage Passkeys' });
+				await managePasskeysButton.click();
+				await waitForDialogReady(passkeysDialog);
+				const passkeyRow = passkeysDialog.locator('li').filter({ hasText: registered.name });
 				await expect(passkeyRow).toBeVisible();
 
 				await passkeyRow.getByRole('button', { name: 'Rename', exact: true }).click();
-				await passkeyPage.getByRole('textbox', { name: 'Name', exact: true }).fill(renamedPasskey);
-				await passkeyPage.getByRole('button', { name: 'Save', exact: true }).click();
+				await passkeysDialog.getByRole('textbox', { name: 'Name', exact: true }).fill(renamedPasskey);
+				await passkeysDialog.getByRole('button', { name: 'Save', exact: true }).click();
 				const stepUpDialog = passkeyPage.getByRole('dialog', { name: 'Confirm your identity' });
 				await expect(stepUpDialog).toBeVisible();
 				await stepUpDialog.getByPlaceholder('Enter your current password', { exact: true }).fill(password);
@@ -415,8 +427,11 @@ test.concurrent(
 				await stepUpDialog.getByRole('button', { name: 'Continue with password', exact: true }).click();
 				const renamed = await readApiData<Passkey>(await renameResponsePromise, 'Rename virtual passkey');
 				expect(renamed.name).toBe(renamedPasskey);
-				const renamedRow = passkeyPage.locator('li').filter({ hasText: renamedPasskey });
+				const renamedRow = passkeysDialog.locator('li').filter({ hasText: renamedPasskey });
 				await expect(renamedRow).toBeVisible();
+				await expect(stepUpDialog).toBeHidden();
+				await passkeysDialog.getByRole('button', { name: 'Close', exact: true }).first().click();
+				await expect(passkeysDialog).toBeHidden();
 
 				await passkeyPage.getByRole('button', { name: 'Enable MFA', exact: true }).click();
 				const mfaDialog = passkeyPage.getByRole('dialog', { name: 'Passkey MFA' });
@@ -434,12 +449,9 @@ test.concurrent(
 					.getByRole('listitem');
 				await expect(recoveryCodes).toHaveCount(10);
 				await passkeyPage.getByRole('button', { name: "I've saved it", exact: true }).click();
+				await expect(passkeyPage.getByText('Needs a second step', { exact: true })).toBeVisible();
 
-				const dangerZone = passkeyPage
-					.locator('section')
-					.filter({ has: passkeyPage.getByRole('heading', { name: 'Danger zone', exact: true }) });
-				await dangerZone.getByRole('button', { name: 'Log out', exact: true }).click();
-				await expect(passkeyPage).toHaveURL('/login');
+				await logOut(passkeyPage, displayName);
 
 				await login(passkeyPage, username, password, '/login');
 				const usePasskeyButton = passkeyPage.getByRole('button', {
@@ -458,17 +470,8 @@ test.concurrent(
 				await expect(passkeyPage.locator('main').first()).toBeVisible();
 
 				await passkeyPage.goto('/account');
-				await dangerZone.getByRole('button', { name: 'Log out', exact: true }).click();
-				await expect(passkeyPage).toHaveURL('/login');
+				await logOut(passkeyPage, displayName);
 				await passkeyPage.getByRole('button', { name: 'Passkey', exact: true }).click();
-				await expect
-					.poll(
-						async () => new URL(passkeyPage.url()).pathname === '/dashboard' || (await usePasskeyButton.isVisible())
-					)
-					.toBe(true);
-				if (await usePasskeyButton.isVisible()) {
-					await usePasskeyButton.click();
-				}
 				await expect(passkeyPage).toHaveURL('/dashboard');
 				await expect(passkeyPage.locator('main').first()).toBeVisible();
 
@@ -487,7 +490,9 @@ test.concurrent(
 				expect((await mfaDisableResponsePromise).ok()).toBe(true);
 				await expect(passkeyPage.getByRole('button', { name: 'Enable MFA', exact: true })).toBeVisible();
 
-				const finalPasskeyRow = passkeyPage.locator('li').filter({ hasText: renamedPasskey });
+				await managePasskeysButton.click();
+				await waitForDialogReady(passkeysDialog);
+				const finalPasskeyRow = passkeysDialog.locator('li').filter({ hasText: renamedPasskey });
 				await finalPasskeyRow.getByRole('button', { name: 'Delete', exact: true }).click();
 				const deleteDialog = passkeyPage.getByRole('dialog', { name: 'Delete passkey' });
 				const passkeyDeleteResponsePromise = passkeyPage.waitForResponse(
@@ -498,6 +503,7 @@ test.concurrent(
 				await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click();
 				expect((await passkeyDeleteResponsePromise).ok()).toBe(true);
 				await expect(finalPasskeyRow).toHaveCount(0);
+				await expect(passkeysDialog.getByText('No passkeys registered', { exact: true })).toBeVisible();
 			} finally {
 				pageErrors.stop();
 				expect(pageErrors.errors, `Passkey journey page errors:\n${formatPageErrors(pageErrors.errors)}`).toEqual([]);

@@ -30,8 +30,16 @@ type (
 
 	MFAStatus struct {
 		Enabled                bool `json:"enabled"`
+		TOTPEnabled            bool `json:"totpEnabled"`
 		PasskeyCount           int  `json:"passkeyCount"`
 		RecoveryCodesRemaining int  `json:"recoveryCodesRemaining"`
+	}
+
+	TOTPEnrollment struct {
+		ExpiresAt  time.Time `json:"expiresAt"`
+		CeremonyID string    `json:"ceremonyId"`
+		Secret     string    `json:"secret" doc:"Secret to type into an authenticator app"`
+		QRCode     []byte    `json:"qrCode" doc:"PNG image of the QR code for the secret"`
 	}
 
 	StepUpGrant struct {

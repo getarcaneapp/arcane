@@ -313,7 +313,9 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *userInternal
 	}
 	source = cmp.Or(strings.TrimSpace(source), sessionInternal.UserSessionSourceLocal)
 	mfaMethod = strings.TrimSpace(mfaMethod)
-	if localUser.PasskeyMFAEnabled && source != sessionInternal.UserSessionSourcePasskey && mfaMethod != sessionInternal.PasskeyMFAMethod && mfaMethod != sessionInternal.RecoveryCodeMFAMethod {
+	mfaPassed := source == sessionInternal.UserSessionSourcePasskey ||
+		slices.Contains([]string{sessionInternal.PasskeyMFAMethod, sessionInternal.TOTPMFAMethod, sessionInternal.RecoveryCodeMFAMethod}, mfaMethod)
+	if localUser.PasskeyMFAEnabled && !mfaPassed {
 		return nil, ErrMFARequired
 	}
 	sessionMeta := types.SessionMeta{

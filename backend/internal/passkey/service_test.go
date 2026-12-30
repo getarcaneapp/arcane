@@ -29,6 +29,7 @@ func newPasskeyServiceTestDB(t *testing.T) *database.DB {
 		&PasskeyCeremony{},
 		&AuthTransaction{},
 		&PasskeyRecoveryCode{},
+		&TOTPCredential{},
 	))
 
 	db := &database.DB{DB: gormDB}

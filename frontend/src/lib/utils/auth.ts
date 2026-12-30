@@ -1,6 +1,7 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 import type { PermissionsManifest, ResourceGrant, User } from '@getarcaneapp/types';
+import { z } from 'zod/v4';
 
 import { m } from '#lib/paraglide/messages.js';
 import { APIError } from '#lib/services/api-service.js';
@@ -13,6 +14,8 @@ import {
 	getRouteAccessSurfaces,
 	pathMatchesAccessSurface
 } from '#lib/utils/access-policy.js';
+
+export const totpCodeSchema = z.string().regex(/^(\s*\d){6}\s*$/);
 
 export function normalizeAuthenticationError(
 	error: unknown,

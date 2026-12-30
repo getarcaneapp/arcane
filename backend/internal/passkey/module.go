@@ -87,6 +87,15 @@ func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService 
 		Security:    public,
 	}, h.FinishMFA)
 	huma.Register(api, huma.Operation{
+		OperationID: "finish-totp-mfa",
+		Method:      http.MethodPost,
+		Path:        "/auth/mfa/totp",
+		Summary:     "Use an authenticator app code",
+		Description: "Validate an authenticator app code for a pending MFA transaction and create the authenticated session",
+		Tags:        []string{"Auth", "MFA"},
+		Security:    public,
+	}, h.UseTOTP)
+	huma.Register(api, huma.Operation{
 		OperationID: "use-passkey-recovery-code",
 		Method:      http.MethodPost,
 		Path:        "/auth/mfa/recovery",
@@ -173,7 +182,7 @@ func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService 
 		OperationID: "get-passkey-mfa-status",
 		Method:      http.MethodGet,
 		Path:        "/auth/me/mfa",
-		Summary:     "Get passkey MFA status",
+		Summary:     "Get MFA status",
 		Tags:        []string{"Auth", "MFA"},
 		Security:    interactive,
 	}, h.GetMFAStatus)
@@ -181,7 +190,7 @@ func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService 
 		OperationID: "enable-passkey-mfa",
 		Method:      http.MethodPost,
 		Path:        "/auth/me/mfa/enable",
-		Summary:     "Enable passkey MFA",
+		Summary:     "Enable MFA",
 		Tags:        []string{"Auth", "MFA"},
 		Security:    interactive,
 	}, h.EnableMFA)
@@ -189,7 +198,7 @@ func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService 
 		OperationID: "disable-passkey-mfa",
 		Method:      http.MethodPost,
 		Path:        "/auth/me/mfa/disable",
-		Summary:     "Disable passkey MFA",
+		Summary:     "Disable MFA",
 		Tags:        []string{"Auth", "MFA"},
 		Security:    interactive,
 	}, h.DisableMFA)
@@ -201,4 +210,37 @@ func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService 
 		Tags:        []string{"Auth", "MFA"},
 		Security:    interactive,
 	}, h.RegenerateRecoveryCodes)
+	huma.Register(api, huma.Operation{
+		OperationID: "begin-totp-enrollment",
+		Method:      http.MethodPost,
+		Path:        "/auth/me/mfa/totp/begin",
+		Summary:     "Begin authenticator app setup",
+		Tags:        []string{"Auth", "MFA"},
+		Security:    interactive,
+	}, h.BeginTOTPEnrollment)
+	huma.Register(api, huma.Operation{
+		OperationID: "finish-totp-enrollment",
+		Method:      http.MethodPost,
+		Path:        "/auth/me/mfa/totp/finish",
+		Summary:     "Finish authenticator app setup",
+		Description: "Save the authenticator app and turn on MFA; returns recovery codes when MFA was off",
+		Tags:        []string{"Auth", "MFA"},
+		Security:    interactive,
+	}, h.FinishTOTPEnrollment)
+	huma.Register(api, huma.Operation{
+		OperationID: "remove-totp",
+		Method:      http.MethodDelete,
+		Path:        "/auth/me/mfa/totp",
+		Summary:     "Remove the authenticator app",
+		Tags:        []string{"Auth", "MFA"},
+		Security:    interactive,
+	}, h.RemoveTOTP)
+	huma.Register(api, huma.Operation{
+		OperationID: "totp-step-up",
+		Method:      http.MethodPost,
+		Path:        "/auth/me/mfa/totp/reauth",
+		Summary:     "Reauthenticate with an authenticator app code",
+		Tags:        []string{"Auth", "MFA"},
+		Security:    interactive,
+	}, h.TOTPStepUp)
 }

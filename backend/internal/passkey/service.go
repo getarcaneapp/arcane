@@ -96,6 +96,7 @@ const (
 	passkeyCeremonyPurposeMFA          = "mfa"
 	passkeyCeremonyPurposeRegistration = "registration"
 	passkeyCeremonyPurposeStepUp       = "step_up"
+	passkeyCeremonyPurposeTOTP         = "totp"
 	authTransactionKindMFA             = "mfa"
 	authTransactionKindStepUp          = "step_up"
 	authTransactionKindMobilePasskey   = "mobile_passkey"
@@ -116,9 +117,9 @@ var (
 	ErrPasskeyNotFound           = errors.New("passkey not found")
 	ErrPasskeyExists             = errors.New("passkey already registered")
 	ErrPasskeyStepUpRequired     = errors.New("fresh step-up authentication is required")
-	ErrPasskeyMFAEnabled         = errors.New("passkey MFA must be disabled first")
-	ErrPasskeyMFAAlreadyEnabled  = errors.New("passkey MFA is already enabled")
-	ErrPasskeyMFANotEnabled      = errors.New("passkey MFA is not enabled")
+	ErrPasskeyMFAEnabled         = errors.New("MFA must be disabled first")
+	ErrPasskeyMFAAlreadyEnabled  = errors.New("MFA is already enabled")
+	ErrPasskeyMFANotEnabled      = errors.New("MFA is not enabled")
 	ErrPasskeyNoCredential       = errors.New("no passkeys are registered")
 	ErrPasskeyLastCredential     = errors.New("cannot remove the last usable authentication method")
 	ErrPasskeyRecoveryCode       = errors.New("invalid recovery code")
@@ -296,20 +297,9 @@ func (s *PasskeyService) BeginPasskeyLogin(ctx context.Context) (*PasskeyChallen
 }
 
 func (s *PasskeyService) BeginMFAAuthentication(ctx context.Context, userID string, meta types.SessionMeta, source string) (*types.MFAChallenge, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	adapter, err := s.loadWebAuthnUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if len(adapter.credentials) == 0 {
-		return nil, ErrPasskeyNoCredential
-	}
-
 	transaction := newAuthTransaction(userID, authTransactionKindMFA, source, meta, nil, nil)
 	if createMFATransactionErr := s.db.WithContext(ctx).Create(transaction).Error; createMFATransactionErr != nil {
 		return nil, fmt.Errorf("failed to create MFA transaction: %w", createMFATransactionErr)
@@ -344,8 +334,20 @@ func (s *PasskeyService) beginMFAForTransaction(ctx context.Context, transaction
 	if err != nil {
 		return nil, err
 	}
-	if len(adapter.credentials) == 0 {
-		return nil, ErrPasskeyNoCredential
+	totpEnrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), transaction.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if s.initErr != nil || len(adapter.credentials) == 0 {
+		if !totpEnrolled {
+			return nil, ErrPasskeyNoCredential
+		}
+		return &types.MFAChallenge{
+			TransactionID: transaction.ID,
+			Method:        sessionInternal.TOTPMFAMethod,
+			Methods:       []string{sessionInternal.TOTPMFAMethod},
+			ExpiresAt:     transaction.ExpiresAt,
+		}, nil
 	}
 	// A transaction has one active assertion at a time. Replacing an older
 	// pending ceremony prevents a client from accumulating reusable challenges.
@@ -368,8 +370,11 @@ func (s *PasskeyService) beginMFAForTransaction(ctx context.Context, transaction
 	return &types.MFAChallenge{
 		TransactionID: transaction.ID,
 		Method:        sessionInternal.PasskeyMFAMethod,
-		Options:       assertion.Response,
-		ExpiresAt:     ceremony.ExpiresAt,
+		Methods: kit.Ternary(totpEnrolled,
+			[]string{sessionInternal.PasskeyMFAMethod, sessionInternal.TOTPMFAMethod},
+			[]string{sessionInternal.PasskeyMFAMethod}),
+		Options:   assertion.Response,
+		ExpiresAt: ceremony.ExpiresAt,
 	}, nil
 }
 
@@ -424,7 +429,7 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, userID, sessionI
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.authorizeManagement(ctx, userID, sessionID, stepUpToken, true); err != nil {
+	if err := s.authorizeEnrollment(ctx, userID, sessionID, stepUpToken); err != nil {
 		return nil, err
 	}
 
@@ -498,6 +503,9 @@ func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegis
 	row, err := s.persistCredential(ctx, req.UserID, credential, req.Name)
 	if err != nil {
 		return nil, err
+	}
+	if discardErr := discardPendingEnrollments(s.db.WithContext(ctx), req.UserID); discardErr != nil {
+		return nil, discardErr
 	}
 	summary := passkeySummary(*row)
 	return &summary, nil
@@ -640,9 +648,6 @@ func (s *PasskeyService) FinishMFA(ctx context.Context, transactionID string, pa
 }
 
 func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, code string) (*AuthenticationCompletion, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	normalized := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
 	if normalized == "" {
 		return nil, ErrPasskeyRecoveryCode
@@ -743,23 +748,21 @@ func (s *PasskeyService) FinishStepUp(ctx context.Context, transactionID, sessio
 }
 
 func (s *PasskeyService) CreatePasswordStepUpGrant(ctx context.Context, userID, sessionID string) (*types.StepUpGrant, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	if err := s.ensureActiveSession(ctx, userID, sessionID); err != nil {
 		return nil, err
 	}
+	return s.createStepUpGrant(ctx, userID, sessionID)
+}
+
+func (s *PasskeyService) createStepUpGrant(ctx context.Context, userID, sessionID string) (*types.StepUpGrant, error) {
 	transaction := newAuthTransaction(userID, authTransactionKindStepUp, sessionInternal.UserSessionSourceLocal, types.SessionMeta{}, &sessionID, nil)
 	if err := s.db.WithContext(ctx).Create(transaction).Error; err != nil {
-		return nil, fmt.Errorf("failed to create password step-up transaction: %w", err)
+		return nil, fmt.Errorf("failed to create step-up transaction: %w", err)
 	}
 	return s.issueStepUpGrant(ctx, transaction.ID)
 }
 
 func (s *PasskeyService) VerifyStepUpToken(ctx context.Context, userID, sessionID, token string) error {
-	if s.initErr != nil {
-		return ErrPasskeyServiceUnavailable
-	}
 	token = strings.TrimSpace(token)
 	if token == "" || strings.TrimSpace(userID) == "" || strings.TrimSpace(sessionID) == "" {
 		return ErrPasskeyStepUpRequired
@@ -778,9 +781,6 @@ func (s *PasskeyService) VerifyStepUpToken(ctx context.Context, userID, sessionI
 }
 
 func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]types.PasskeySummary, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	var rows []Passkey
 	if err := s.db.WithContext(ctx).Where("user_id = ? AND rp_id = ?", userID, s.rpID).Order("created_at ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to list passkeys: %w", err)
@@ -793,14 +793,15 @@ func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]typ
 }
 
 func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oidcEnabled bool) (*types.PasskeyCapabilities, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	user, err := s.loadUserModel(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	passkeyCount, err := s.countPasskeys(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	totpEnrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), userID)
 	if err != nil {
 		return nil, err
 	}
@@ -811,9 +812,9 @@ func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oid
 		PasskeyCount:               passkeyCount,
 		HasLocalPassword:           hasPassword,
 		HasOIDCFallback:            hasOIDC,
-		CanEnrollWithActiveSession: passkeyCount == 0,
-		CanDeleteLastPasskey:       passkeyCount == 1 && !user.PasskeyMFAEnabled && (hasPassword || hasOIDC),
-		RequiresStepUp:             passkeyCount > 0,
+		CanEnrollWithActiveSession: passkeyCount == 0 && !user.PasskeyMFAEnabled,
+		CanDeleteLastPasskey:       passkeyCount == 1 && (!user.PasskeyMFAEnabled || totpEnrolled) && (hasPassword || hasOIDC),
+		RequiresStepUp:             passkeyCount > 0 || user.PasskeyMFAEnabled,
 	}, nil
 }
 
@@ -821,7 +822,7 @@ func (s *PasskeyService) RenamePasskey(ctx context.Context, req RenamePasskeyReq
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
-	if err := s.authorizeManagement(ctx, req.UserID, req.SessionID, req.StepUpToken, false); err != nil {
+	if err := s.VerifyStepUpToken(ctx, req.UserID, req.SessionID, req.StepUpToken); err != nil {
 		return nil, err
 	}
 	name, err := normalizePasskeyName(req.Name)
@@ -850,7 +851,7 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 	if s.initErr != nil {
 		return ErrPasskeyServiceUnavailable
 	}
-	if err := s.authorizeManagement(ctx, req.UserID, req.SessionID, req.StepUpToken, false); err != nil {
+	if err := s.VerifyStepUpToken(ctx, req.UserID, req.SessionID, req.StepUpToken); err != nil {
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -863,7 +864,13 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 			return fmt.Errorf("failed to count passkeys: %w", err)
 		}
 		if user.PasskeyMFAEnabled && count <= 1 {
-			return ErrPasskeyMFAEnabled
+			totpEnrolled, err := totpEnrolledInDB(tx, req.UserID)
+			if err != nil {
+				return err
+			}
+			if !totpEnrolled {
+				return ErrPasskeyMFAEnabled
+			}
 		}
 		if count <= 1 {
 			hasPassword := strings.TrimSpace(user.PasswordHash) != ""
@@ -881,9 +888,6 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 }
 
 func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*types.MFAStatus, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	user, err := s.loadUserModel(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -896,13 +900,19 @@ func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*type
 	if countRecoveryCodesErr := s.db.WithContext(ctx).Model(&PasskeyRecoveryCode{}).Where("user_id = ? AND used_at IS NULL", userID).Count(&recoveryCodes).Error; countRecoveryCodesErr != nil {
 		return nil, fmt.Errorf("failed to count recovery codes: %w", countRecoveryCodesErr)
 	}
-	return &types.MFAStatus{Enabled: user.PasskeyMFAEnabled, PasskeyCount: passkeyCount, RecoveryCodesRemaining: int(recoveryCodes)}, nil
+	totpEnrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), userID)
+	if err != nil {
+		return nil, err
+	}
+	return &types.MFAStatus{
+		Enabled:                user.PasskeyMFAEnabled,
+		TOTPEnabled:            totpEnrolled,
+		PasskeyCount:           passkeyCount,
+		RecoveryCodesRemaining: int(recoveryCodes),
+	}, nil
 }
 
 func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepUpToken string) ([]string, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	if err := s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken); err != nil {
 		return nil, err
 	}
@@ -925,16 +935,7 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 		if user.PasskeyMFAEnabled {
 			return ErrPasskeyMFAAlreadyEnabled
 		}
-		if enableMFAErr := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", true).Error; enableMFAErr != nil {
-			return fmt.Errorf("failed to enable passkey MFA: %w", enableMFAErr)
-		}
-		if clearRecoveryCodesErr := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; clearRecoveryCodesErr != nil {
-			return fmt.Errorf("failed to replace recovery codes: %w", clearRecoveryCodesErr)
-		}
-		if createRecoveryCodesErr := tx.Create(&rows).Error; createRecoveryCodesErr != nil {
-			return fmt.Errorf("failed to create recovery codes: %w", createRecoveryCodesErr)
-		}
-		return nil
+		return enableMFAInTx(tx, userID, rows)
 	})
 	if err != nil {
 		return nil, err
@@ -943,10 +944,33 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 	return codes, nil
 }
 
-func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, stepUpToken string) error {
-	if s.initErr != nil {
-		return ErrPasskeyServiceUnavailable
+func enableMFAInTx(tx *gorm.DB, userID string, recoveryCodes []PasskeyRecoveryCode) error {
+	if err := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", true).Error; err != nil {
+		return fmt.Errorf("failed to enable MFA: %w", err)
 	}
+	if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
+		return fmt.Errorf("failed to replace recovery codes: %w", err)
+	}
+	if err := tx.Create(&recoveryCodes).Error; err != nil {
+		return fmt.Errorf("failed to create recovery codes: %w", err)
+	}
+	return nil
+}
+
+func disableMFAInTx(tx *gorm.DB, userID string) error {
+	if err := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", false).Error; err != nil {
+		return fmt.Errorf("failed to disable MFA: %w", err)
+	}
+	if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
+		return fmt.Errorf("failed to delete recovery codes: %w", err)
+	}
+	if err := tx.Where("user_id = ?", userID).Delete(&TOTPCredential{}).Error; err != nil {
+		return fmt.Errorf("failed to delete authenticator: %w", err)
+	}
+	return nil
+}
+
+func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, stepUpToken string) error {
 	if err := s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken); err != nil {
 		return err
 	}
@@ -958,11 +982,8 @@ func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, step
 		if !user.PasskeyMFAEnabled {
 			return ErrPasskeyMFANotEnabled
 		}
-		if err := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", false).Error; err != nil {
-			return fmt.Errorf("failed to disable passkey MFA: %w", err)
-		}
-		if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
-			return fmt.Errorf("failed to delete recovery codes: %w", err)
+		if err := disableMFAInTx(tx, userID); err != nil {
+			return err
 		}
 		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, tx, userID, sessionID); err != nil {
 			return fmt.Errorf("failed to revoke sessions after MFA disable: %w", err)
@@ -977,9 +998,6 @@ func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, step
 }
 
 func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, sessionID, stepUpToken string) ([]string, error) {
-	if s.initErr != nil {
-		return nil, ErrPasskeyServiceUnavailable
-	}
 	if err := s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken); err != nil {
 		return nil, err
 	}
@@ -1010,9 +1028,6 @@ func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, se
 }
 
 func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) error {
-	if s.initErr != nil {
-		return ErrPasskeyServiceUnavailable
-	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user userInternal.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
@@ -1021,11 +1036,8 @@ func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) err
 			}
 			return fmt.Errorf("failed to load user for MFA reset: %w", err)
 		}
-		if err := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", false).Error; err != nil {
-			return fmt.Errorf("failed to disable passkey MFA: %w", err)
-		}
-		if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
-			return fmt.Errorf("failed to delete recovery codes: %w", err)
+		if err := disableMFAInTx(tx, userID); err != nil {
+			return err
 		}
 		if err := tx.Where("user_id = ?", userID).Delete(&PasskeyCeremony{}).Error; err != nil {
 			return fmt.Errorf("failed to delete passkey ceremonies: %w", err)
@@ -1208,18 +1220,28 @@ func (s *PasskeyService) issueStepUpGrant(ctx context.Context, transactionID str
 	return &types.StepUpGrant{Token: token, ExpiresAt: transaction.ExpiresAt}, nil
 }
 
-func (s *PasskeyService) authorizeManagement(ctx context.Context, userID, sessionID, stepUpToken string, allowFirstEnrollment bool) error {
-	if strings.TrimSpace(sessionID) == "" {
-		return ErrPasskeyStepUpRequired
-	}
+// authorizeEnrollment lets an account without any factor add its first one with just an active session.
+func (s *PasskeyService) authorizeEnrollment(ctx context.Context, userID, sessionID, stepUpToken string) error {
 	count, err := s.countPasskeys(ctx, userID)
 	if err != nil {
 		return err
 	}
-	if allowFirstEnrollment && count == 0 {
+	user, err := s.loadUserModel(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if count == 0 && !user.PasskeyMFAEnabled {
 		return s.ensureActiveSession(ctx, userID, sessionID)
 	}
 	return s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken)
+}
+
+// discardPendingEnrollments stops an enrollment that began without step-up from finishing after another factor exists.
+func discardPendingEnrollments(db *gorm.DB, userID string) error {
+	if err := db.Where("user_id = ? AND purpose IN ?", userID, []string{passkeyCeremonyPurposeRegistration, passkeyCeremonyPurposeTOTP}).Delete(&PasskeyCeremony{}).Error; err != nil {
+		return fmt.Errorf("failed to discard pending enrollments: %w", err)
+	}
+	return nil
 }
 
 func (s *PasskeyService) loadUserModel(ctx context.Context, userID string) (*userInternal.User, error) {

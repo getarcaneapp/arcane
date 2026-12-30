@@ -20,8 +20,9 @@ import (
 func newMFACmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mfa",
-		Short: "Manage passkey MFA for your account",
-		Long:  "Manage passkey MFA for your account. With MFA on, signing in needs your password plus a passkey or a recovery code.\n\n" + stepUpNote,
+		Short: "Manage MFA for your account",
+		Long: "Manage MFA for your account. With MFA on, signing in needs your password plus a passkey, an authenticator app code or a recovery code. " +
+			"Set up an authenticator app on the Account page of the web UI.\n\n" + stepUpNote,
 	}
 	cmd.AddCommand(newMFAStatusCmd(), newMFAEnableCmd(), newMFADisableCmd(), newMFARecoveryCmd())
 	return cmd
@@ -30,7 +31,7 @@ func newMFACmd() *cobra.Command {
 func newMFAStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "status",
-		Short:        "Show whether MFA is on and how many recovery codes are left",
+		Short:        "Show whether MFA is on, whether you use an authenticator app, and how many recovery codes are left",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -45,8 +46,9 @@ func newMFAStatusCmd() *cobra.Command {
 			if cmdutil.JSONOutputEnabled(cmd) {
 				return cmdutil.PrintJSON(status)
 			}
-			output.Header("Passkey MFA")
+			output.Header("MFA")
 			output.KeyValue("MFA", kit.Ternary(status.Enabled, "On", "Off"))
+			output.KeyValue("Authenticator App", kit.Ternary(status.TOTPEnabled, "Set up", "Not set up"))
 			output.KeyValue("Passkeys", status.PasskeyCount)
 			switch {
 			case status.Enabled:
@@ -55,7 +57,7 @@ func newMFAStatusCmd() *cobra.Command {
 					output.Info("Create new recovery codes with `arcane-cli auth mfa recovery`")
 				}
 			case status.PasskeyCount == 0:
-				output.Info("Add a passkey on the Account page of the web UI before you turn MFA on")
+				output.Info("Set up an authenticator app or add a passkey on the Account page of the web UI first")
 			default:
 				output.Info("Turn it on with `arcane-cli auth mfa enable`")
 			}
@@ -67,9 +69,10 @@ func newMFAStatusCmd() *cobra.Command {
 func newMFAEnableCmd() *cobra.Command {
 	var passwordFile string
 	cmd := &cobra.Command{
-		Use:          "enable",
-		Short:        "Turn on MFA and get recovery codes",
-		Long:         "Turn on MFA and get 10 recovery codes. From then on, signing in needs a passkey or a recovery code. This command line can only use recovery codes.\n\n" + stepUpNote,
+		Use:   "enable",
+		Short: "Turn on MFA and get recovery codes",
+		Long: "Turn on MFA with your passkeys and get 10 recovery codes. From then on, signing in needs a passkey or a recovery code. This command line cannot use passkeys.\n\n" +
+			"To use an authenticator app instead, set it up on the Account page of the web UI. That also turns MFA on.\n\n" + stepUpNote,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -85,7 +88,7 @@ func newMFAEnableCmd() *cobra.Command {
 				return errors.New("MFA is already on; create new recovery codes with `arcane-cli auth mfa recovery`")
 			}
 			if status.PasskeyCount == 0 {
-				return errors.New("you have no passkeys; add one on the Account page of the web UI first")
+				return errors.New("you have no passkeys; add one or set up an authenticator app on the Account page of the web UI")
 			}
 			return runWithStepUp(cmd, c, stepUpSpec[types.RecoveryCodesResponse]{
 				Method:         http.MethodPost,
@@ -110,9 +113,9 @@ func newMFADisableCmd() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:   "disable",
-		Short: "Turn off MFA and delete your recovery codes",
+		Short: "Turn off MFA, remove your authenticator app and delete your recovery codes",
 		Long: "Turn off MFA. Signing in then needs only your password or identity provider. " +
-			"Your recovery codes stop working and your other sessions are signed out. Your passkeys stay registered.\n\n" + stepUpNote,
+			"Your authenticator app is removed, your recovery codes stop working and your other sessions are signed out. Your passkeys stay registered.\n\n" + stepUpNote,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -128,7 +131,7 @@ func newMFADisableCmd() *cobra.Command {
 				return errors.New("MFA is already off")
 			}
 			confirmed, err := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
-				Label: "Turn off MFA? Signing in will need only your password or identity provider. Your recovery codes stop working and your other sessions are signed out.",
+				Label: "Turn off MFA? Signing in will need only your password or identity provider. Your authenticator app is removed, your recovery codes stop working and your other sessions are signed out.",
 				Force: opts.force,
 			})
 			if err != nil || !confirmed {
@@ -140,7 +143,7 @@ func newMFADisableCmd() *cobra.Command {
 				PasswordFile:   opts.passwordFile,
 				FailureMessage: "failed to turn off MFA",
 				Render: func(types.MessageResponse) error {
-					output.Success("MFA is off. Your recovery codes no longer work and your other sessions are signed out.")
+					output.Success("MFA is off. Your authenticator app is removed, your recovery codes no longer work and your other sessions are signed out.")
 					return nil
 				},
 			})
