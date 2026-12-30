@@ -120,7 +120,8 @@ func (f *containerEventFilter) claim(containerEvent types.NotificationDispatchCo
 
 func (f *containerEventFilter) coolingDown(key string, at time.Time) bool {
 	last, ok := f.notified[key]
-	return ok && at.Sub(last) < containerEventCooldown
+	// Stop checks run concurrently, so a replayed older event can arrive after a newer one.
+	return ok && at.Sub(last).Abs() < containerEventCooldown
 }
 
 // prune drops entries of containers that were stopped or killed without being removed.

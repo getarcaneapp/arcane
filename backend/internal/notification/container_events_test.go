@@ -104,6 +104,13 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			},
 		},
 		{
+			name: "older crash replayed after a newer one notifies",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), wantEvent: true, wantType: died, wantExit: "1"},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), after: -containerEventCooldown, wantEvent: true, wantType: died, wantExit: "2"},
+			},
+		},
+		{
 			name: "cooldown is per container",
 			steps: []step{
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), wantEvent: true, wantType: died, wantExit: "1"},
