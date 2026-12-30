@@ -59,6 +59,10 @@
 	{/snippet}
 
 	<form id="totp-setup-form" class="space-y-4 pb-1" onsubmit={finish}>
+		{#if !window.isSecureContext}
+			<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} description={m.account_totp_insecure()} />
+		{/if}
+
 		<img
 			src="data:image/png;base64,{enrollment.qrCode}"
 			alt={m.account_totp_qr_alt()}

@@ -5619,7 +5619,7 @@
   "auth_mfa_verify_code": "Verify code",
   "auth_mfa_use_totp": "Use authenticator code",
   "account_totp_title": "Authenticator app",
-  "account_totp_description": "Use 6-digit codes from an app on your phone as your second step. Works without HTTPS. Adding one turns MFA on.",
+  "account_totp_description": "Use 6-digit codes from an app on your phone as your second step. Adding one turns MFA on.",
   "account_totp_enabled_description": "You can use codes from your app as your second step.",
   "account_totp_add": "Add Authenticator App",
   "account_totp_added": "Authenticator app added",
@@ -5629,6 +5629,7 @@
   "account_totp_removed": "Authenticator app removed",
   "account_totp_remove_failed": "Could not remove authenticator app",
   "account_totp_setup_description": "Scan the QR code with your authenticator app. Then enter the code the app shows.",
+  "account_totp_insecure": "This connection is not encrypted, so others on the network could read this key. If you can, set it up over HTTPS or a VPN.",
   "account_totp_qr_alt": "QR code for your authenticator app",
   "account_totp_secret": "Cannot scan it? Enter this key in the app",
   "account_totp_lost": "Lost your authenticator app? Ask an admin to run \"arcane admin reset-mfa\" for your account."

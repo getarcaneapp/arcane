@@ -1931,19 +1931,22 @@ func TestMigration00155_TOTPCredentialsUpDown(t *testing.T) {
 	rawDB := migratedSQLiteDB(t, 155)
 	rawDB.SetMaxOpenConns(1)
 	_, err := rawDB.ExecContext(ctx, `
-		INSERT INTO users (id, username, password_hash, passkey_mfa_enabled) VALUES ('app', 'app', '', true), ('both', 'both', '', true);
-		INSERT INTO totp_credentials (user_id, secret, last_used_step, created_at, updated_at) VALUES
-			('app', 's', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), ('both', 's', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-		INSERT INTO passkeys (id, user_id, rp_id, credential_id, public_key, name) VALUES ('p', 'both', 'rp', x'01', x'01', 'Key');`)
+		INSERT INTO users (id, username, password_hash, passkey_mfa_enabled) VALUES ('app', 'app', '', true);
+		INSERT INTO totp_credentials (user_id, secret, last_used_step, created_at, updated_at) VALUES ('app', 's', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`)
 	require.NoError(t, err)
 
+	err = migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154)
+	require.ErrorContains(t, err, "1 account(s) use an authenticator app")
+	var mfaEnabled bool
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT passkey_mfa_enabled FROM users JOIN totp_credentials ON user_id = id`).Scan(&mfaEnabled))
+	assert.True(t, mfaEnabled)
+
+	_, err = rawDB.ExecContext(ctx, `DELETE FROM totp_credentials`)
+	require.NoError(t, err)
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154))
 	var count int
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'totp_credentials'`).Scan(&count))
 	assert.Zero(t, count)
-	var withMFA string
-	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(id) FROM users WHERE passkey_mfa_enabled`).Scan(&withMFA))
-	assert.Equal(t, "both", withMFA)
 }
 
 func TestMigration00154_ProviderRefreshIntervalUpDown(t *testing.T) {
