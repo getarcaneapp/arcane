@@ -168,6 +168,24 @@ func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.C
 	return rt.Client.ContainerTop(ctx, containerID)
 }
 
+// ContainerStoppedByUser reports whether a container that just died was stopped or restarted on request.
+// It is always false on Docker, which sends a kill event before such a die.
+func (s *Service) ContainerStoppedByUser(ctx context.Context, containerID string) (bool, error) {
+	rt, err := s.detect(ctx)
+	if errors.Is(err, common.ErrPodmanNotDetected) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	container, err := rt.Client.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return false, err
+	}
+	// A requested restart clears StoppedByUser, but only a restart policy raises RestartCount.
+	return container.State.StoppedByUser || (container.State.Running && container.RestartCount == 0), nil
+}
+
 func (s *Service) PodCount(ctx context.Context) kit.Option[int] {
 	items, err := s.pods.List(ctx)
 	if err != nil {

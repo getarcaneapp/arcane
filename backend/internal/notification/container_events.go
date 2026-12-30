@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	mobyEvents "github.com/moby/moby/api/types/events"
@@ -13,12 +14,14 @@ import (
 
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
 type containerEventFilter struct {
 	expectedDie map[string]time.Time
 	notified    map[string]time.Time
+	mu          sync.Mutex
 }
 
 const (
@@ -40,6 +43,8 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 	if internal, _ := kit.ParseBool(msg.Actor.Attributes[selfcontainer.InternalResourceLabel]); internal {
 		return types.NotificationDispatchContainerEvent{}, false
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	id := msg.Actor.ID
 	var eventType notifications.NotificationEventType
 	var exitCode string
@@ -95,6 +100,13 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (t
 	}, true
 }
 
+// forget drops an event that needed no notification, so its cooldown cannot hide a later crash.
+func (f *containerEventFilter) forget(containerEvent types.NotificationDispatchContainerEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.notified, containerEvent.ContainerID+containerEvent.EventType)
+}
+
 // prune drops entries of containers that were stopped or killed without being removed.
 func (f *containerEventFilter) prune(now time.Time) {
 	for key, at := range f.notified {
@@ -109,8 +121,21 @@ func (f *containerEventFilter) prune(now time.Time) {
 	}
 }
 
+// stoppedOnPurpose tells a requested stop from a crash on Podman, which sends no kill event before the die.
+func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEvents.Message, stoppedByUser func(context.Context, string) (bool, error)) bool {
+	ctx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
+	defer cancel()
+	stopped, err := stoppedByUser(ctx, msg.Actor.ID)
+	if err == nil {
+		return stopped
+	}
+	// A recreated container is often removed before it can be inspected. 143 means it exited on SIGTERM.
+	return msg.Actor.Attributes["exitCode"] == "143" ||
+		s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, msg.Actor.Attributes["name"], msg.Actor.Attributes["com.docker.compose.project"])
+}
+
 // WatchContainerEvents sends notifications for container OOM kills, crashes and failing health checks.
-func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus *bus.DockerEventBus) error {
+func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus *bus.DockerEventBus, stoppedByUser func(context.Context, string) (bool, error)) error {
 	messages, unsubscribe := eventBus.Subscribe(mobyEvents.ContainerEventType, bus.SubscribeOptions{Buffer: new(containerEventBufferSize)})
 	defer unsubscribe()
 	filter := newContainerEventFilter()
@@ -128,8 +153,12 @@ func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus
 			if !notify {
 				continue
 			}
-			// Sending off the event loop keeps a slow provider from making the bus drop events.
+			// Working off the event loop keeps a slow engine or provider from making the bus drop events.
 			go func() {
+				if msg.Action == mobyEvents.ActionDie && s.stoppedOnPurpose(ctx, msg, stoppedByUser) {
+					filter.forget(containerEvent)
+					return
+				}
 				select {
 				case sends <- struct{}{}:
 					defer func() { <-sends }()

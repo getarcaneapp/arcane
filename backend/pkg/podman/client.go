@@ -50,8 +50,11 @@ type (
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
 		State struct {
-			ConmonPid uint32 `json:"ConmonPid"`
+			ConmonPid     uint32 `json:"ConmonPid"`
+			Running       bool   `json:"Running"`
+			StoppedByUser bool   `json:"StoppedByUser"`
 		} `json:"State"`
+		RestartCount int `json:"RestartCount"`
 	}
 
 	request struct {
