@@ -1,12 +1,9 @@
 package rustic
 
-import (
-	"runtime"
-
-	kit "kit.getarcane.app"
-)
-
 const (
+	// DefaultImage is published by getarcaneapp/tools, which adds Windows to upstream's Linux image.
+	DefaultImage = "ghcr.io/getarcaneapp/rustic:v0.12.0"
+
 	CacheVolume = "arcane-rustic-cache"
 
 	// SecretsVolumePrefix names the short-lived volumes that hold a run's plain-text secrets.
@@ -14,6 +11,3 @@ const (
 
 	secretsDir = "arcane-secrets"
 )
-
-// DefaultImage is published by getarcaneapp/tools for Windows, where upstream has no image.
-var DefaultImage = "ghcr.io/" + kit.Ternary(runtime.GOOS == "windows", "getarcaneapp", "rustic-rs") + "/rustic:v0.12.0"
