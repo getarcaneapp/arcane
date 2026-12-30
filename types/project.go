@@ -376,6 +376,7 @@ type (
 	ProjectJob struct {
 		Name          string               `json:"name" doc:"Job name"`
 		Image         string               `json:"image,omitempty" doc:"Job image"`
+		PullPolicy    string               `json:"pullPolicy,omitempty" doc:"Pull policy declared by the job"`
 		Profiles      []string             `json:"profiles,omitempty" doc:"Compose profiles the job belongs to"`
 		Schedules     []ProjectJobSchedule `json:"schedules" doc:"Schedule triggers registered with the engine on deploy"`
 		ManualAllowed bool                 `json:"manualAllowed" doc:"Whether the job can be run on demand"`
