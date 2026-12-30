@@ -1036,7 +1036,7 @@ func (s *UserService) userGroups(ctx context.Context, ids []string) map[string][
 func toUserResponseDto(u User, assignments []types.RoleAssignmentSummary, groups []types.UserGroupSummary, ps *authz.PermissionSet) types.User {
 	var lastLogin, avatarURL, backdropURL *string
 	if u.LastLogin != nil {
-		lastLogin = new(u.LastLogin.Format("2006-01-02T15:04:05.999999Z"))
+		lastLogin = new(u.LastLogin.UTC().Format("2006-01-02T15:04:05.999999Z"))
 	}
 	if u.HasAvatar {
 		avatarURL = new(fmt.Sprintf("/api/users/%s/avatar", u.ID))
@@ -1059,8 +1059,8 @@ func toUserResponseDto(u User, assignments []types.RoleAssignmentSummary, groups
 		Preferences:            u.Preferences,
 		RequiresPasswordChange: u.RequiresPasswordChange,
 		Disabled:               u.Disabled,
-		CreatedAt:              u.CreatedAt.Format("2006-01-02T15:04:05.999999Z"),
-		UpdatedAt:              u.UpdatedAt.Format("2006-01-02T15:04:05.999999Z"),
+		CreatedAt:              u.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999Z"),
+		UpdatedAt:              u.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999Z"),
 		RoleAssignments:        assignments,
 		Groups:                 groups,
 		IsGlobalAdmin:          ps.IsGlobalAdmin(),
