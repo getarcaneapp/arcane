@@ -147,11 +147,6 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		EnvironmentService: p.EnvironmentService,
 		Tunnels:            p.Tunnels,
 	})
-	// Tests build the service without an image service; stacks then list without update info.
-	var updateInfoByRefs func(ctx context.Context, imageRefs []string) (map[string]*types.ImageUpdateInfo, error)
-	if p.ImageService != nil {
-		updateInfoByRefs = p.ImageService.GetUpdateInfoByImageRefs
-	}
 	s.stacks = stacks.NewService(stacks.ServiceParams{
 		DockerService:    p.DockerService,
 		EnsureManager:    s.ensureSwarmManager,
@@ -159,7 +154,7 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		PaginateServices: s.services.PaginateSummaries,
 		ForceUpdate:      s.services.ForceUpdateService,
 		RegistryAuth:     p.RegistryService.GetRegistryAuthForImage,
-		UpdateInfoByRefs: updateInfoByRefs,
+		UpdateInfoByRefs: p.ImageService.GetUpdateInfoByImageRefs,
 		SettingsService:  p.SettingsService,
 	})
 	s.configs = configs.NewService(p.DockerService, s.ensureSwarmManager)

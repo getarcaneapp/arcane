@@ -95,7 +95,7 @@ func TestMapDockerImagesToDTOs_PopulatesPinnedReferences(t *testing.T) {
 		},
 	}
 
-	usageMap := BuildVolumeUsageMap(containers, nil)
+	usageMap := dockerInternal.BuildImageUsageMap(containers, nil)
 	items := MapDockerImagesToDTOs(dockerImages, containers, usageMap, nil, nil)
 
 	require.Len(t, items, 2)

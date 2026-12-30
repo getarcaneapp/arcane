@@ -45,7 +45,7 @@ type (
 	}
 
 	ImageUsedBy struct {
-		Type string `json:"type" enum:"project,container"`
+		Type string `json:"type" enum:"stack,project,container"`
 		Name string `json:"name"`
 		ID   string `json:"id,omitempty"`
 	}

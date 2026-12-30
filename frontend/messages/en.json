@@ -5644,6 +5644,5 @@
   "account_your_ldap_password": "your LDAP password",
   "account_your_password": "your password",
   "account_profile_managed_by": "Profile details are managed by {provider}.",
-  "account_passkey_only_way_in": "This passkey is your only way to sign in, so you cannot delete it.",
-  "vuln_used_by": "Used by {names}"
+  "account_passkey_only_way_in": "This passkey is your only way to sign in, so you cannot delete it."
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/distribution/reference"
 
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
@@ -311,6 +312,25 @@ func preserveExistingResolvedImage(spec *mobySwarm.ServiceSpec, existing mobySwa
 func stripImageDigest(image string) string {
 	image, _, _ = strings.Cut(strings.TrimSpace(image), "@")
 	return image
+}
+
+// TagOnlyImage drops the pinned digest from a tagged reference, because the
+// Docker client only re-resolves a tag that has no digest. Digest-only
+// references stay pinned.
+func TagOnlyImage(image string) string {
+	named, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return image
+	}
+	tagged, ok := named.(reference.Tagged)
+	if !ok {
+		return image
+	}
+	withTag, err := reference.WithTag(reference.TrimNamed(named), tagged.Tag())
+	if err != nil {
+		return image
+	}
+	return reference.FamiliarString(withTag)
 }
 
 func resolveRegistryAuthForSpec(

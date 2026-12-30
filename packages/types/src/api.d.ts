@@ -2409,7 +2409,7 @@ export type ImageUsageCounts = {
 export type ImageUsedBy = {
 	id?: string;
 	name: string;
-	type: 'project' | 'container';
+	type: 'stack' | 'project' | 'container';
 };
 export type ImportGitOpsSyncRequest = {
 	autoSync: boolean;
@@ -4739,7 +4739,7 @@ export type RiskFinding = {
 	runningImagesAffected: number;
 	severity: 'UNKNOWN' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 	title?: string;
-	usedBy?: string[];
+	usedBy?: ImageUsedBy[];
 	vulnerabilityId: string;
 };
 export type RiskImage = {
@@ -4757,7 +4757,7 @@ export type RiskImage = {
 	riskScore: number;
 	runningContainers: number;
 	scoreStatus: 'complete' | 'unavailable';
-	usedBy?: string[];
+	usedBy?: ImageUsedBy[];
 };
 export type RiskOverview = {
 	computedAt: string;
@@ -4791,7 +4791,7 @@ export type RiskScoreDriver = {
 	knownExploited: boolean;
 	pkgName: string;
 	risk: number;
-	usedBy?: string[];
+	usedBy?: ImageUsedBy[];
 	vulnerabilityId: string;
 };
 export type RiskTrendPoint = {

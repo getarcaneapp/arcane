@@ -33,6 +33,7 @@
 		ShieldCheckIcon,
 		ProjectsIcon,
 		ContainersIcon,
+		LayersIcon,
 		TagIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -504,7 +505,11 @@
 			</Badge>
 		{:else}
 			<Badge variant="outline" maxWidth="resource-name" title={usage.name}>
-				<ContainersIcon class="size-3 shrink-0" />
+				{#if usage.type === 'stack'}
+					<LayersIcon class="size-3 shrink-0" />
+				{:else}
+					<ContainersIcon class="size-3 shrink-0" />
+				{/if}
 				<span class="min-w-0 truncate">{usage.name}</span>
 			</Badge>
 		{/if}

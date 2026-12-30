@@ -785,6 +785,27 @@ func InUseImageIDs(containers []mobyContainer.Summary) map[string]struct{} {
 	return inUseImageIDs
 }
 
+// BuildImageUsageMap names what uses each image: the swarm stack or project a container belongs to, else the container.
+func BuildImageUsageMap(containers []mobyContainer.Summary, projectIDByName map[string]string) map[string][]types.ImageUsedBy {
+	usageMap := make(map[string][]types.ImageUsedBy)
+	for _, c := range containers {
+		if c.ImageID == "" {
+			continue
+		}
+		user := types.ImageUsedBy{Type: "container", Name: cmp.Or(docker.ContainerNameFromNames(c.Names), c.ID), ID: c.ID}
+		if stackName := c.Labels[types.SwarmStackNamespaceLabel]; stackName != "" {
+			user = types.ImageUsedBy{Type: "stack", Name: stackName}
+		} else if projectName := docker.ComposeProjectLabel(c.Labels); projectName != "" {
+			user = types.ImageUsedBy{Type: "project", Name: projectName, ID: projectIDByName[projectName]}
+		}
+		if !slices.Contains(usageMap[c.ImageID], user) {
+			usageMap[c.ImageID] = append(usageMap[c.ImageID], user)
+		}
+	}
+
+	return usageMap
+}
+
 func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summary, now time.Time) types.ImageUsageCounts {
 	inUseImageIDs := InUseImageIDs(containers)
 	var counts types.ImageUsageCounts

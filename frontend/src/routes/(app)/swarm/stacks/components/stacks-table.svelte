@@ -4,6 +4,7 @@
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
+	import { SvelteSet } from 'svelte/reactivity';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import RelativeTimeCell from '#lib/components/arcane-table/cells/relative-time-cell.svelte';
@@ -22,11 +23,12 @@
 	import { imageService } from '#lib/services/image-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getProjectUpdateStatus, getProjectUpdateText, getProjectUpdateVariant } from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
+	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 
 	import { bringDownStack, bringUpStack } from '../stack-actions.js';
 
@@ -72,22 +74,22 @@
 		});
 	}
 
-	let checkingStacks = $state.raw<Record<string, boolean>>({});
+	const checkingStacks = new SvelteSet<string>();
 
 	async function handleCheckUpdates(stack: StackRow) {
-		const key = `${stack.environmentId}:${stack.name}`;
-		if (checkingStacks[key]) return;
-		checkingStacks = { ...checkingStacks, [key]: true };
-		const checked = await tryCatch(
-			imageService.checkMultipleImages(stack.updateInfo?.imageRefs ?? [], stack.environmentId)
-		);
-		if (checked.error !== null) {
-			toast.error(m.containers_check_updates_failed(), { description: extractApiErrorMessage(checked.error) });
-		} else {
-			toast.success(m.images_update_check_completed());
-			await invalidateSwarmStackLists(queryClient, stack.environmentId);
-		}
-		checkingStacks = { ...checkingStacks, [key]: false };
+		const key = rowKey(stack);
+		checkingStacks.add(key);
+		await handleApiResultWithCallbacks({
+			result: await tryCatch(imageService.checkMultipleImages(stack.updateInfo?.imageRefs ?? [], stack.environmentId)),
+			message: m.containers_check_updates_failed(),
+			setLoadingState: (loading) => {
+				if (!loading) checkingStacks.delete(key);
+			},
+			onSuccess: async (results) => {
+				summarizeUpdateCheckResult({ errorMessage: Object.values(results).find(({ error }) => error)?.error });
+				await invalidateSwarmStackLists(queryClient, stack.environmentId);
+			}
+		});
 	}
 
 	function stackActionOptions(stack: StackRow) {
@@ -142,7 +144,7 @@
 			updateInfo={item.updateInfo}
 			environmentId={item.environmentId}
 			onCheck={hasPermission('image-updates:check', item.environmentId) ? () => handleCheckUpdates(item) : undefined}
-			checking={!!checkingStacks[`${item.environmentId}:${item.name}`]}
+			checking={checkingStacks.has(rowKey(item))}
 		/>
 	{/if}
 {/snippet}

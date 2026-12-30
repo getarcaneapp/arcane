@@ -126,11 +126,15 @@ func renderOverview(data types.RiskOverview) error {
 
 	imageHeaders := []string{"IMAGE", "RISK", "USE", "USED BY", "CRITICAL", "HIGH", "FIXABLE", "KNOWN EXPLOITED"}
 	if err := cmdutil.PrintAgentTable("Images at Most Risk", imageHeaders, data.RiskiestImages, func(image types.RiskImage) []string {
+		usedBy := make([]string, 0, len(image.UsedBy))
+		for _, user := range image.UsedBy {
+			usedBy = append(usedBy, user.Name)
+		}
 		return []string{
 			image.ImageName,
 			riskText(image.VulnerabilityPatchPriority),
 			string(image.Exposure),
-			strings.Join(image.UsedBy, ", "),
+			strings.Join(usedBy, ", "),
 			strconv.Itoa(image.Critical),
 			strconv.Itoa(image.High),
 			strconv.Itoa(image.Fixable),

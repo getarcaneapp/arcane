@@ -1,7 +1,6 @@
 package imageupdate
 
 import (
-	"strings"
 	"time"
 
 	kit "kit.getarcane.app"
@@ -104,73 +103,5 @@ func (i *ImageUpdateRecord) UpdateInfo() *types.ImageUpdateInfo {
 		AuthUsername:   kit.FromPtr(i.AuthUsername),
 		AuthRegistry:   kit.FromPtr(i.AuthRegistry),
 		UsedCredential: i.UsedCredential,
-	}
-}
-
-// SummarizeUpdateInfo rolls the per-image update records of a project or swarm stack into one status.
-func SummarizeUpdateInfo(
-	imageRefs []string,
-	updateInfoByRef map[string]*types.ImageUpdateInfo,
-	serviceUpdates map[string]types.ProjectServiceUpdateInfo,
-) *types.ProjectUpdateInfo {
-	checkedByRef := make(map[string]types.ImageUpdateInfo)
-	var updatedRefs, notPulledRefs []string
-	var errorMessages []string
-	var latestCheckTime *time.Time
-	for _, imageRef := range imageRefs {
-		info := updateInfoByRef[imageRef]
-		if info == nil {
-			continue
-		}
-		checkedByRef[imageRef] = *info
-		if info.HasUpdate {
-			updatedRefs = append(updatedRefs, imageRef)
-		}
-		if info.UpdateType == UpdateTypeNotPulled {
-			notPulledRefs = append(notPulledRefs, imageRef)
-		}
-		if strings.TrimSpace(info.Error) != "" {
-			errorMessages = append(errorMessages, strings.TrimSpace(info.Error))
-		}
-		if !info.CheckTime.IsZero() && (latestCheckTime == nil || info.CheckTime.After(*latestCheckTime)) {
-			latestCheckTime = new(info.CheckTime)
-		}
-	}
-
-	return &types.ProjectUpdateInfo{
-		ServiceUpdates: serviceUpdates,
-		Status: func() string {
-			switch {
-			case len(imageRefs) == 0:
-				return "unknown"
-			case len(updatedRefs) > 0:
-				return "has_update"
-			case len(errorMessages) > 0:
-				return "error"
-			case len(notPulledRefs) > 0:
-				return "not_pulled"
-			case len(checkedByRef) == len(imageRefs):
-				return "up_to_date"
-			default:
-				return "unknown"
-			}
-		}(),
-		HasUpdate:         len(updatedRefs) > 0,
-		ImageCount:        len(imageRefs),
-		CheckedImageCount: len(checkedByRef),
-		ImagesWithUpdates: len(updatedRefs),
-		ImagesNotPulled:   len(notPulledRefs),
-		ErrorCount:        len(errorMessages),
-		ErrorMessage: func() *string {
-			if len(errorMessages) == 0 {
-				return nil
-			}
-			return new(errorMessages[0])
-		}(),
-		ImageRefs:          append([]string(nil), imageRefs...),
-		UpdatedImageRefs:   updatedRefs,
-		NotPulledImageRefs: notPulledRefs,
-		UpdateInfoByRef:    kit.Ternary(len(checkedByRef) > 0, checkedByRef, nil),
-		LastCheckedAt:      latestCheckTime,
 	}
 }
