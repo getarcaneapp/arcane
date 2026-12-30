@@ -14,6 +14,7 @@ import (
 	kit "kit.getarcane.app"
 
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -26,6 +27,10 @@ func unaffected(ctx context.Context, repo *goGit.Repository, current *object.Com
 	}
 	if previous == current.Hash {
 		return true
+	}
+	// The stacks of a discovery sync each compare their own files.
+	if sync.Mode == types.GitOpsSyncModeDiscover {
+		return false
 	}
 	base, err := repo.CommitObject(previous)
 	if err != nil {
@@ -61,6 +66,12 @@ func unaffected(ctx context.Context, repo *goGit.Repository, current *object.Com
 		}
 	}
 	return true
+}
+
+// RedeploysUnchanged reports whether a direct run (button or webhook) redeploys without a Git change, to refresh a mutable image tag.
+func RedeploysUnchanged(ctx context.Context, sync *projectInternal.GitOpsSync) bool {
+	run, hasRun := jobcontext.Run(ctx)
+	return sync.EffectiveRedeployPolicy() == types.GitOpsRedeployPolicyAlways && (!hasRun || run.Trigger == "manual" || (run.JobID == "" && run.Trigger == ""))
 }
 
 func (source *preparedSyncSource) deployment(sync *projectInternal.GitOpsSync, result *types.NotificationDispatchDeployment) *types.NotificationDispatchDeployment {

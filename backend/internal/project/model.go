@@ -81,6 +81,7 @@ type (
 		Repository     *gitrepoInternal.GitRepository   `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
 		ProjectID      *string                          `json:"projectId,omitempty" sortable:"true"`
 		Project        *Project                         `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
+		ParentSyncID   *string                          `json:"parentSyncId,omitempty" gorm:"column:parent_sync_id;index:idx_gitops_syncs_parent_sync_id"`
 		SyncedFiles    *string                          `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
 		LastSyncAt     *time.Time                       `json:"lastSyncAt,omitempty" sortable:"true"`
 		LastSyncStatus *string                          `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
@@ -111,24 +112,30 @@ type (
 		// Docker network mode for the runner: "none" denies access; "bridge", "host", or a named network enables it.
 		PreDeployNetworkMode string `json:"preDeployNetworkMode" gorm:"column:pre_deploy_network_mode;default:'none'"`
 
-		// Backup mode ("backup" commits saved project files to the repository;
-		// "deploy" is the original pull direction).
-		Mode                string               `json:"mode" gorm:"column:mode;default:'deploy'" sortable:"true" search:"mode,backup,deploy,direction"`
+		// Sync mode: "deploy" applies a single compose stack, "backup" pushes project files,
+		// "bidirectional" does both, and "discover" scans a repository and manages child deploy syncs.
+		Mode                string               `json:"mode" gorm:"column:mode;default:'deploy'" sortable:"true" search:"mode,backup,deploy,discover,direction"`
 		BackupDirectory     string               `json:"backupDirectory" gorm:"column:backup_directory" sortable:"true" search:"backup,directory,destination,folder"`
+		ClonePath           string               `json:"-" gorm:"-"` // checkout shared by a discovery run; read instead of cloning and never discarded
+		DiscoverPath        string               `json:"discoverPath" gorm:"column:discover_path;not null;default:''" sortable:"true" search:"discover,directory,path,folder"`
 		CommitMessage       string               `json:"commitMessage" gorm:"column:commit_message;not null;default:''"`
 		RedeployPolicy      string               `json:"redeployPolicy" gorm:"column:redeploy_policy;not null;default:'running'"`
 		BackupPaths         database.StringSlice `json:"backupPaths" gorm:"column:backup_paths;type:text"`
+		DiscoverInclude     database.StringSlice `json:"discoverInclude" gorm:"column:discover_include;type:text"`
+		DiscoverExclude     database.StringSlice `json:"discoverExclude" gorm:"column:discover_exclude;type:text"`
 		SyncInterval        int                  `json:"syncInterval" sortable:"true" search:"interval,frequency,schedule,cron,minutes"` // in minutes
 		MaxSyncFiles        int                  `json:"maxSyncFiles" gorm:"column:max_sync_files"`                                      // 0 = unlimited; env var overrides take precedence
 		MaxSyncTotalSize    int64                `json:"maxSyncTotalSize" gorm:"column:max_sync_total_size"`                             // bytes; 0 = unlimited; env var overrides take precedence
 		MaxSyncBinarySize   int64                `json:"maxSyncBinarySize" gorm:"column:max_sync_binary_size"`                           // bytes; 0 = unlimited; env var overrides take precedence
 		PreDeployTimeoutSec int                  `json:"preDeployTimeoutSec" gorm:"column:pre_deploy_timeout_sec;default:60"`
+		Attempt             int                  `json:"-" gorm:"-"` // scheduler attempt of this run, 0 outside the scheduler
 		ChangedFilesOnly    bool                 `json:"-" gorm:"-"`
 		AutoSync            bool                 `json:"autoSync" sortable:"true" search:"auto,automatic,sync,continuous,scheduled"`
 		SyncDirectory       bool                 `json:"syncDirectory" gorm:"column:sync_directory"`
 		PullImageAfterSync  bool                 `json:"pullImageAfterSync" gorm:"column:pull_image_after_sync;default:false"`
 		RedeployAfterSync   bool                 `json:"redeployAfterSync" gorm:"column:redeploy_after_sync;default:false"`
 		PendingRedeploy     bool                 `json:"-" gorm:"column:pending_redeploy;not null;default:false"`
+		DiscoverPrune       bool                 `json:"discoverPrune" gorm:"column:discover_prune;not null;default:false"`
 
 		BackupOnSave   bool `json:"backupOnSave" gorm:"column:backup_on_save"`
 		BackupPending  bool `json:"backupPending" gorm:"column:backup_pending;default:false"`

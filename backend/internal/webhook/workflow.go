@@ -79,7 +79,10 @@ func (s *WebhookService) discoverTargets(ctx context.Context, t flow.Task) (any,
 	}
 	ids := make([]string, 0, len(targets))
 	for _, target := range targets {
-		ids = append(ids, target.ID)
+		// The discovery sync runs its own stacks.
+		if target.ParentSyncID == nil {
+			ids = append(ids, target.ID)
+		}
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids), nil

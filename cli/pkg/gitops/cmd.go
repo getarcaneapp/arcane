@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -21,13 +22,14 @@ import (
 type (
 	listOptions struct {
 		cmdutil.SearchFlags
-		mode     string
-		repo     string
-		project  string
-		autoSync string
-		limit    int
-		start    int
-		all      bool
+		mode         string
+		repo         string
+		project      string
+		parentSyncID string
+		autoSync     string
+		limit        int
+		start        int
+		all          bool
 	}
 )
 
@@ -45,13 +47,16 @@ var (
 			return strings.Contains(strings.ToLower(item.ID), identifierLower) ||
 				strings.Contains(strings.ToLower(item.Name), identifierLower) || strings.EqualFold(item.Name, original)
 		},
+		Exact: func(item types.GitOpsSync, _, original string) bool {
+			return strings.EqualFold(item.Name, original) || strings.EqualFold(item.ID, original)
+		},
 		Label: func(match types.GitOpsSync) string {
 			return fmt.Sprintf("%s (%s, %s)", match.Name, match.ID, cmp.Or(kit.FromPtr(match.LastSyncStatus), "-"))
 		},
 		Promote: func(match types.GitOpsSync) *types.GitOpsSync { return &match },
 	}
 
-	syncModes = []string{types.GitOpsSyncModeDeploy, types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional}
+	syncModes = []string{types.GitOpsSyncModeDeploy, types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional, types.GitOpsSyncModeDiscover}
 )
 
 func Command() *cobra.Command {
@@ -91,6 +96,7 @@ func newListCmd() *cobra.Command {
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.mode, "mode", "", "", "Only show syncs with this mode", syncModes...)
 	cmd.Flags().StringVar(&opts.repo, "repo-id", "", "Only show syncs that use this repository (ID or name)")
 	cmd.Flags().StringVar(&opts.project, "project-id", "", "Only show syncs linked to this project ID")
+	cmd.Flags().StringVar(&opts.parentSyncID, "parent-sync-id", "", "Only show syncs managed by this discovery sync ID")
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.autoSync, "auto-sync", "", "", "Only show syncs with automatic sync on (true) or off (false)", "true", "false")
 	opts.Register(cmd, "name, branch or path", "name", "repositoryId", "branch", "composePath", "projectName", "syncInterval", "autoSync", "lastSyncAt")
 	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of syncs to show")
@@ -122,7 +128,13 @@ func (o *listOptions) run(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	query := o.Query()
-	for name, value := range map[string]string{"mode": o.mode, "repositoryId": repositoryID, "projectId": o.project, "autoSync": o.autoSync} {
+	for name, value := range map[string]string{
+		"mode":         o.mode,
+		"repositoryId": repositoryID,
+		"projectId":    o.project,
+		"parentSyncId": o.parentSyncID,
+		"autoSync":     o.autoSync,
+	} {
 		if value != "" {
 			query.Set(name, value)
 		}
@@ -168,11 +180,22 @@ func runGet(cmd *cobra.Command, args []string) error {
 	output.KeyValue("ID", resolved.ID)
 	output.KeyValue("Name", resolved.Name)
 	output.KeyValue("Mode", cmp.Or(resolved.Mode, types.GitOpsSyncModeDeploy))
+	if parentID := kit.FromPtr(resolved.ParentSyncID); parentID != "" {
+		output.KeyValue("Parent Sync", parentID)
+	}
 	output.KeyValue("Repository", cmp.Or(kit.FromPtr(resolved.Repository).Name, resolved.RepositoryID))
 	output.KeyValue("Branch", resolved.Branch)
-	output.KeyValue("Compose Path", resolved.ComposePath)
-	output.KeyValue("Override Path", resolved.ComposeOverridePath)
-	output.KeyValue(kit.Ternary(resolved.TargetType == targetSwarmStack, "Swarm Stack", "Project Name"), resolved.ProjectName)
+	if resolved.Mode == types.GitOpsSyncModeDiscover {
+		output.KeyValue("Discover Path", cmp.Or(resolved.DiscoverPath, "/"))
+		output.KeyValue("Discover Include", resolved.DiscoverInclude)
+		output.KeyValue("Discover Exclude", resolved.DiscoverExclude)
+		output.KeyValue("Discover Prune", resolved.DiscoverPrune)
+		output.KeyValue("Target Type", cmp.Or(resolved.TargetType, "project"))
+	} else {
+		output.KeyValue("Compose Path", resolved.ComposePath)
+		output.KeyValue("Override Path", resolved.ComposeOverridePath)
+		output.KeyValue(kit.Ternary(resolved.TargetType == targetSwarmStack, "Swarm Stack", "Project Name"), resolved.ProjectName)
+	}
 	if resolved.Mode == types.GitOpsSyncModeBackup || resolved.Mode == types.GitOpsSyncModeBidirectional {
 		output.KeyValue("Backup Directory", resolved.BackupDirectory)
 		output.KeyValue("Backup Paths", resolved.BackupPaths)
@@ -227,10 +250,17 @@ func newDeleteCmd() *cobra.Command {
 				return err
 			}
 
+			if opts.removeStack && resolved.Mode == types.GitOpsSyncModeDiscover {
+				return errors.New("a discovery sync has no stack of its own to remove; delete the stacks it discovered separately")
+			}
+
 			name := cmp.Or(resolved.Name, resolved.ID)
 			prompt := fmt.Sprintf("Delete GitOps sync %s? Its project and files stay, but no longer follow the Git repository.", name)
-			if resolved.Mode == types.GitOpsSyncModeBackup {
+			switch resolved.Mode {
+			case types.GitOpsSyncModeBackup:
 				prompt = fmt.Sprintf("Delete GitOps sync %s? Its project is no longer backed up to Git. The files already pushed stay there.", name)
+			case types.GitOpsSyncModeDiscover:
+				prompt = fmt.Sprintf("Delete GitOps discovery sync %s? Its discovered child syncs and projects stay, detached from automatic discovery.", name)
 			}
 			path := clitypes.GitOpsSync(c.EnvID(), resolved.ID)
 			if opts.removeStack {
@@ -300,7 +330,7 @@ func newStatusCmd() *cobra.Command {
 						for _, change := range drift.Runtime {
 							output.KeyValue("Runtime", change)
 						}
-					} else if data.Mode != types.GitOpsSyncModeBackup {
+					} else if data.Mode != types.GitOpsSyncModeBackup && data.Mode != types.GitOpsSyncModeDiscover {
 						output.KeyValue("Drift", "unknown")
 					}
 					return nil

@@ -32,7 +32,8 @@
 		DownloadIcon,
 		ClockIcon,
 		SettingsIcon,
-		AlertIcon
+		AlertIcon,
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -83,6 +84,7 @@
 	const modeOptions = [
 		{ value: '', label: m.common_all() },
 		{ value: 'deploy', label: m.pull() },
+		{ value: 'discover', label: m.git_sync_discover() },
 		{ value: 'backup', label: m.push() },
 		{ value: 'bidirectional', label: m.pull_and_push() }
 	];
@@ -111,8 +113,17 @@
 		return sync.mode === 'backup';
 	}
 
+	function isDiscover(sync: GitOpsSync): boolean {
+		return sync.mode === 'discover';
+	}
+
+	function repositoryPath(sync: GitOpsSync): string {
+		if (isBackup(sync)) return sync.backupDirectory ?? '';
+		return isDiscover(sync) ? sync.discoverPath || '/' : sync.composePath;
+	}
+
 	function pushesToGit(sync: GitOpsSync): boolean {
-		return sync.mode !== 'deploy';
+		return sync.mode === 'backup' || sync.mode === 'bidirectional';
 	}
 
 	function directionLabel(sync: GitOpsSync): string {
@@ -121,6 +132,8 @@
 				return m.push();
 			case 'bidirectional':
 				return m.pull_and_push();
+			case 'discover':
+				return m.git_sync_discover();
 			default:
 				return m.pull();
 		}
@@ -132,6 +145,8 @@
 				return UploadIcon;
 			case 'bidirectional':
 				return RefreshCwIcon;
+			case 'discover':
+				return LayersIcon;
 			default:
 				return DownloadIcon;
 		}
@@ -142,6 +157,7 @@
 			case 'backup':
 				return m.backup_completed();
 			case 'bidirectional':
+			case 'discover':
 				return message || m.git_sync_success();
 			default:
 				return m.git_sync_success();
@@ -177,12 +193,14 @@
 	async function handleDeleteOne(sync: SyncRow) {
 		const safeName = sync.name ?? m.common_unknown();
 		let checkboxes;
-		if (sync.targetType === 'swarm_stack') {
+		if (!isDiscover(sync) && sync.targetType === 'swarm_stack') {
 			checkboxes = [{ id: 'removeStack', label: m.also_remove_deployed_swarm_stack(), initialState: false }];
 		}
 		confirmAndRun({
 			title: m.git_sync_remove_confirm(),
-			message: m.common_remove_confirm({ resource: safeName }),
+			message: isDiscover(sync)
+				? m.git_sync_discover_remove_message({ resource: safeName })
+				: m.common_remove_confirm({ resource: safeName }),
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			checkboxes,
@@ -330,6 +348,9 @@
 		{:else}
 			<span class="font-medium">{item.name}</span>
 		{/if}
+		{#if item.parentSyncId}
+			<Badge variant="outline" size="xs">{m.discovered()}</Badge>
+		{/if}
 		<LifecycleIndicator scriptPath={item.preDeployScriptPath} />
 	</span>
 {/snippet}
@@ -350,8 +371,8 @@
 {/snippet}
 
 {#snippet PathCell({ item }: { item: SyncRow })}
-	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
-	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
+	{const path = $derived(repositoryPath(item))}
+	{const route = $derived(isBackup(item) || isDiscover(item) ? 'tree' : 'blob')}
 	{const fileUrl = $derived(
 		item.repository?.url && path
 			? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider)
@@ -408,7 +429,7 @@
 {/snippet}
 
 {#snippet DriftCell({ item }: { item: SyncRow })}
-	{#if isBackup(item)}—{:else}{@render DriftField(item)}{/if}
+	{#if isBackup(item) || isDiscover(item)}—{:else}{@render DriftField(item)}{/if}
 {/snippet}
 
 {#snippet CommitCell({ item }: { item: SyncRow })}
@@ -505,7 +526,7 @@
 			},
 			{
 				label: m.repository_path(),
-				getValue: (item: SyncRow) => (isBackup(item) ? (item.backupDirectory ?? '—') : item.composePath),
+				getValue: (item: SyncRow) => repositoryPath(item) || '—',
 				icon: FolderIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['composePath'] ?? true
@@ -517,7 +538,7 @@
 				component: DriftField,
 				icon: AlertIcon,
 				iconVariant: 'gray' as const,
-				show: !isBackup(item) && (mobileFieldVisibility['drift'] ?? true)
+				show: !isBackup(item) && !isDiscover(item) && (mobileFieldVisibility['drift'] ?? true)
 			},
 			{
 				label: item.mode === 'bidirectional' ? m.git_sync_status() : m.backup_state(),
@@ -574,7 +595,7 @@
 				onclick={() => handlePerformSync(item)}
 				disabled={isLoading.syncing || (pushesToGit(item) && !canRunPush(item))}
 			>
-				{#if pushesToGit(item)}
+				{#if pushesToGit(item) || isDiscover(item)}
 					<RefreshCwIcon class="size-4" />
 					{m.git_sync_perform()}
 				{:else}

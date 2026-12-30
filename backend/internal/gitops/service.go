@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -125,6 +126,7 @@ type (
 		EnvironmentID    string
 		SyncID           string
 		Resolve          string
+		clonePath        string
 		Attempt          int
 		ChangedFilesOnly bool
 	}
@@ -140,6 +142,9 @@ const (
 var (
 	errBidirectionalOverride    = errors.New("a compose override path cannot be set on a bidirectional sync")
 	errBidirectionalBinaryLimit = errors.New("the binary size limit does not apply to a bidirectional sync and must be 0")
+	errDiscoverOptions          = errors.New("discovery options require mode \"discover\"")
+	errDiscoveredReadOnly       = errors.New("a discovered sync takes its settings from its discovery sync; change them there")
+	errDiscoverSingleStack      = errors.New("a discovery sync cannot be tied to one project or compose file")
 	errRepositoryDisabled       = common.Classify(common.ErrBadRequest, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is disabled")})
 
 	syncRuns = func() metric.Int64Counter {
@@ -263,6 +268,7 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		EventService:   p.EventService,
 		LogError:       logError,
 		UnregisterJob:  s.jobs.Unregister,
+		Discover:       s.discover,
 	})
 	s.backup = backup.New(backup.Params{
 		DB:             p.DB,
@@ -440,8 +446,8 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 	if term := strings.TrimSpace(params.Search); term != "" {
 		searchPattern := "%" + term + "%"
 		q = q.Where(
-			"name LIKE ? OR branch LIKE ? OR compose_path LIKE ? OR backup_directory LIKE ?",
-			searchPattern, searchPattern, searchPattern, searchPattern,
+			"name LIKE ? OR branch LIKE ? OR compose_path LIKE ? OR backup_directory LIKE ? OR discover_path LIKE ?",
+			searchPattern, searchPattern, searchPattern, searchPattern, searchPattern,
 		)
 	}
 
@@ -450,6 +456,7 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 
 	q = pagination.ApplyFilter(q, "repository_id", params.Filters["repositoryId"])
 	q = pagination.ApplyFilter(q, "project_id", params.Filters["projectId"])
+	q = pagination.ApplyFilter(q, "parent_sync_id", params.Filters["parentSyncId"])
 
 	var row struct {
 		Total         int64
@@ -457,14 +464,16 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 		Successful    int64
 		Backups       int64
 		Bidirectional int64
+		Discover      int64
 	}
 	if err := q.Session(&gorm.Session{}).Select(
 		"COUNT(*) AS total, "+
 			"COALESCE(SUM(CASE WHEN auto_sync = ? THEN 1 ELSE 0 END), 0) AS active, "+
 			"COALESCE(SUM(CASE WHEN last_sync_status = ? THEN 1 ELSE 0 END), 0) AS successful, "+
 			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS backups, "+
-			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS bidirectional",
-		true, "success", types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional,
+			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS bidirectional, "+
+			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS discover",
+		true, "success", types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional, types.GitOpsSyncModeDiscover,
 	).Scan(&row).Error; err != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to get sync counts: %w", err)
 	}
@@ -472,9 +481,10 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 		TotalSyncs:         int(row.Total),
 		ActiveSyncs:        int(row.Active),
 		SuccessfulSyncs:    int(row.Successful),
-		DeploySyncs:        int(row.Total - row.Backups - row.Bidirectional),
+		DeploySyncs:        int(row.Total - row.Backups - row.Bidirectional - row.Discover),
 		BackupSyncs:        int(row.Backups),
 		BidirectionalSyncs: int(row.Bidirectional),
+		DiscoverSyncs:      int(row.Discover),
 	}
 
 	paginationResp, err := pagination.PaginateAndSortDB(pagination.QueryParams{ //exhaustruct:enforce
@@ -529,6 +539,7 @@ func (s *GitOpsSyncService) AggregateSyncs(ctx context.Context, params paginatio
 			DeploySyncs:        acc.DeploySyncs + next.DeploySyncs,
 			BackupSyncs:        acc.BackupSyncs + next.BackupSyncs,
 			BidirectionalSyncs: acc.BidirectionalSyncs + next.BidirectionalSyncs,
+			DiscoverSyncs:      acc.DiscoverSyncs + next.DiscoverSyncs,
 		}
 	}))
 	if err != nil {
@@ -589,9 +600,14 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is required")})
 	case strings.TrimSpace(change.Request.Branch) == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "branch", Err: errors.New("branch is required")})
-	case mode != types.GitOpsSyncModeDeploy && !slices.Contains(projectInternal.GitOpsPushModes, mode):
+	case mode != types.GitOpsSyncModeDeploy && mode != types.GitOpsSyncModeDiscover && !slices.Contains(projectInternal.GitOpsPushModes, mode):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: fmt.Errorf("unsupported sync mode %q", change.Request.Mode)})
-	case mode == types.GitOpsSyncModeDeploy && (change.Request.BackupDirectory != "" || len(change.Request.BackupPaths) > 0 || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
+	case mode != types.GitOpsSyncModeDiscover && hasDiscoverOptions(change.Submitted):
+		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverOptions})
+	case mode == types.GitOpsSyncModeDiscover && (hasSingleStackOptions(change.Submitted) || kit.FromPtr(change.Request.ProjectID) != ""):
+		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errDiscoverSingleStack})
+	case !slices.Contains(projectInternal.GitOpsPushModes, mode) &&
+		(change.Request.BackupDirectory != "" || len(change.Request.BackupPaths) > 0 || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options require mode \"backup\" or \"bidirectional\"")})
 	case mode == types.GitOpsSyncModeBidirectional && change.Request.TargetType != "" && change.Request.TargetType != "project":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "targetType", Err: errors.New("a bidirectional sync must target a project")})
@@ -609,7 +625,15 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	case mode == types.GitOpsSyncModeDeploy && strings.TrimSpace(change.Request.ComposePath) == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "composePath", Err: errors.New("compose path is required")})
 	}
-	if err := validateSwarmStackName(change.Request.TargetType, cmp.Or(change.Request.ProjectName, change.Request.Name)); err != nil {
+	// The stacks a discovery sync finds are named after their directories, so it has no project name of its own.
+	projectName := ""
+	if mode != types.GitOpsSyncModeDiscover {
+		projectName = cmp.Or(change.Request.ProjectName, change.Request.Name)
+		if err := validateSwarmStackName(change.Request.TargetType, projectName); err != nil {
+			return nil, err
+		}
+	}
+	if err := normalizeDiscoverOptions(&change.Request); err != nil {
 		return nil, err
 	}
 
@@ -658,8 +682,12 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		ComposeOverridePath:  strings.TrimSpace(change.Request.ComposeOverridePath),
 		EnvContent:           nullableTrimmedString(change.Request.EnvContent),
 		TargetType:           change.Request.TargetType,
-		ProjectName:          cmp.Or(change.Request.ProjectName, change.Request.Name),
+		ProjectName:          projectName,
 		Mode:                 mode,
+		DiscoverPath:         change.Request.DiscoverPath,
+		DiscoverInclude:      change.Request.DiscoverInclude,
+		DiscoverExclude:      change.Request.DiscoverExclude,
+		DiscoverPrune:        change.Request.DiscoverPrune,
 		AutoSync:             change.Request.AutoSync,
 		SyncInterval:         kit.Ternary(change.Submitted["syncInterval"], change.Request.SyncInterval, 60),
 		SyncDirectory:        change.Request.SyncDirectory,
@@ -815,8 +843,11 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 	if modeErr := validateUpdateMode(syncRecord, change); modeErr != nil {
 		return nil, modeErr
 	}
+	if discoverErr := normalizeDiscoverOptions(&change.Request); discoverErr != nil {
+		return nil, discoverErr
+	}
 	// Only checked when the name or target changes, so unrelated edits to an existing sync still save.
-	if change.Submitted["targetType"] || change.Submitted["projectName"] {
+	if syncRecord.Mode != types.GitOpsSyncModeDiscover && (change.Submitted["targetType"] || change.Submitted["projectName"]) {
 		if nameErr := validateSwarmStackName(
 			kit.Ternary(change.Submitted["targetType"], change.Request.TargetType, syncRecord.TargetType),
 			kit.Ternary(change.Submitted["projectName"], change.Request.ProjectName, syncRecord.ProjectName),
@@ -876,10 +907,14 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		"maxSyncFiles":        {column: "max_sync_files", value: change.Request.MaxSyncFiles, current: syncRecord.MaxSyncFiles},
 		"maxSyncTotalSize":    {column: "max_sync_total_size", value: change.Request.MaxSyncTotalSize, current: syncRecord.MaxSyncTotalSize},
 		"maxSyncBinarySize":   {column: "max_sync_binary_size", value: change.Request.MaxSyncBinarySize, current: syncRecord.MaxSyncBinarySize},
+		"discoverPath":        {column: "discover_path", value: change.Request.DiscoverPath, current: syncRecord.DiscoverPath},
+		"discoverInclude":     {column: "discover_include", value: database.StringSlice(change.Request.DiscoverInclude), current: syncRecord.DiscoverInclude},
+		"discoverExclude":     {column: "discover_exclude", value: database.StringSlice(change.Request.DiscoverExclude), current: syncRecord.DiscoverExclude},
+		"discoverPrune":       {column: "discover_prune", value: change.Request.DiscoverPrune, current: syncRecord.DiscoverPrune},
 	} {
 		if change.Submitted[field] {
 			updates[update.column] = update.value
-			changed = append(changed, update.value != cmp.Or(update.current, update.value))
+			changed = append(changed, !reflect.DeepEqual(update.value, cmp.Or(update.current, update.value)))
 		}
 	}
 
@@ -974,6 +1009,16 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 	return s.GetSyncByID(ctx, environmentID, id)
 }
 
+func (s *GitOpsSyncService) waitForSync(ctx context.Context, id string) (*runs.Lease, error) {
+	admitCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
+	defer cancel()
+	lease, err := s.jobs.Acquire(admitCtx, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to wait for active GitOps sync: %w", err)
+	}
+	return lease, nil
+}
+
 func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id string, opts SyncDelete) (deleteErr error) {
 	// Even a row that can no longer be loaded must stop firing; an in-flight run re-reads it and skips.
 	s.jobs.Unregister(ctx, id)
@@ -988,11 +1033,9 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 	}()
 
 	if opts.RemoveStack && loadErr == nil && syncRecord.TargetType == "swarm_stack" {
-		admitCtx, cancelAdmit := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
-		lease, leaseErr := s.jobs.Acquire(admitCtx, id)
-		cancelAdmit()
+		lease, leaseErr := s.waitForSync(ctx, id)
 		if leaseErr != nil {
-			return fmt.Errorf("failed to wait for active GitOps sync: %w", leaseErr)
+			return leaseErr
 		}
 		defer lease.Release(ctx)
 		if stackErr := s.swarmService.RemoveStack(ctx, syncRecord.EnvironmentID, syncRecord.ProjectName); stackErr != nil && !errdefs.IsNotFound(stackErr) {
@@ -1096,11 +1139,15 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		pushed, backupErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
 		return pushed.Result, backupErr
 	}
-	syncRecord.ChangedFilesOnly = req.ChangedFilesOnly
+	syncRecord.ChangedFilesOnly, syncRecord.ClonePath, syncRecord.Attempt = req.ChangedFilesOnly, req.clonePath, req.Attempt
 	if syncRecord.Mode == types.GitOpsSyncModeBidirectional && kit.FromPtr(syncRecord.ProjectID) != "" {
 		syncResult, syncErr = s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
 	} else {
 		syncResult, syncErr = s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
+	}
+	// Each discovered stack already reported its own deployment, files and drift.
+	if syncRecord.Mode == types.GitOpsSyncModeDiscover {
+		return syncResult, syncErr
 	}
 	if report := syncRecord.Deployment; report != nil && ctx.Err() == nil {
 		retrying := req.Attempt > 0 && req.Attempt < 3 && flow.Retryable(syncErr)
@@ -1233,7 +1280,7 @@ func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, input GetSyncStat
 		return nil, err
 	}
 	drift := syncRecord.Drift
-	if input.CheckDrift && syncRecord.Mode != types.GitOpsSyncModeBackup {
+	if input.CheckDrift && syncRecord.Mode != types.GitOpsSyncModeBackup && syncRecord.Mode != types.GitOpsSyncModeDiscover {
 		drift, err = s.checkDrift(ctx, syncRecord)
 		if err != nil {
 			return nil, err
@@ -1268,7 +1315,7 @@ func (s *GitOpsSyncService) ObserveMetrics(meter metric.Meter) error {
 		metric.WithDescription("GitOps syncs by last observed drift state"), metric.WithUnit("{sync}"),
 		metric.WithInt64Callback(func(ctx context.Context, observer metric.Int64Observer) error {
 			var records []projectInternal.GitOpsSync
-			if queryErr := s.db.WithContext(ctx).Select("drift").Where("mode <> ?", types.GitOpsSyncModeBackup).Find(&records).Error; queryErr != nil {
+			if queryErr := s.db.WithContext(ctx).Select("drift").Where("mode NOT IN ?", []string{types.GitOpsSyncModeBackup, types.GitOpsSyncModeDiscover}).Find(&records).Error; queryErr != nil {
 				return queryErr
 			}
 			counts := map[string]int64{"unknown": 0, "in_sync": 0, "configuration": 0, "runtime": 0, "both": 0}
@@ -1363,7 +1410,7 @@ func (s *GitOpsSyncService) CleanupOrphanedSyncsOnStartup(ctx context.Context) e
 func (s *GitOpsSyncService) ReconcileDirectorySyncProjectsOnStartup(ctx context.Context) error {
 	var syncs []projectInternal.GitOpsSync
 	if err := s.db.WithContext(ctx).
-		Where("sync_directory = ?", true).
+		Where("sync_directory = ? AND mode <> ?", true, types.GitOpsSyncModeDiscover).
 		Find(&syncs).Error; err != nil {
 		return fmt.Errorf("failed to list directory syncs for startup reconciliation: %w", err)
 	}

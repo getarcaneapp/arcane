@@ -27,6 +27,7 @@
 	type Props = {
 		form: GitOpsSyncFormState;
 		bidirectional: boolean;
+		discover: boolean;
 		isEditMode: boolean;
 		selectedTargetType: GitOpsSyncTargetType;
 		onTargetTypeChange: (value: GitOpsSyncTargetType) => void;
@@ -35,6 +36,7 @@
 		lockedLimits: LockedLimits;
 		lifecycleEnabled: boolean;
 		canManageLifecycle: boolean;
+		missingPrunePermission: string | undefined;
 		hookConfigured: boolean;
 		source: Snippet<[boolean]>;
 		browseButton: Snippet<[GitOpsSyncBrowseTarget]>;
@@ -43,6 +45,7 @@
 	let {
 		form,
 		bidirectional,
+		discover,
 		isEditMode,
 		selectedTargetType,
 		onTargetTypeChange,
@@ -51,6 +54,7 @@
 		lockedLimits,
 		lifecycleEnabled,
 		canManageLifecycle,
+		missingPrunePermission,
 		hookConfigured,
 		source,
 		browseButton
@@ -134,7 +138,7 @@
 		/>
 	</div>
 
-	{#if !isEditMode && selectedTargetType === 'project'}
+	{#if !discover && !isEditMode && selectedTargetType === 'project'}
 		<SelectWithLabel
 			id="deployProject"
 			label={m.project()}
@@ -146,7 +150,36 @@
 		/>
 	{/if}
 
-	{@render source(true)}
+	{@render source(!discover)}
+
+	{#if discover}
+		<FormInput
+			label={m.git_sync_discover_path()}
+			type="text"
+			placeholder={m.git_sync_discover_path_placeholder()}
+			helpText={m.git_sync_discover_path_help()}
+			bind:input={inputs.discoverPath}
+		/>
+
+		<div class="grid gap-3 sm:grid-cols-2">
+			<FormInput
+				type="textarea"
+				label={m.git_sync_discover_include()}
+				placeholder={m.git_sync_discover_include_placeholder()}
+				helpText={m.git_sync_discover_include_help()}
+				bind:input={inputs.discoverInclude}
+				class="[&_textarea]:font-mono [&_textarea]:text-xs"
+			/>
+			<FormInput
+				type="textarea"
+				label={m.git_sync_discover_exclude()}
+				placeholder={m.git_sync_discover_exclude_placeholder()}
+				helpText={m.git_sync_discover_exclude_help()}
+				bind:input={inputs.discoverExclude}
+				class="[&_textarea]:font-mono [&_textarea]:text-xs"
+			/>
+		</div>
+	{/if}
 {/if}
 
 <div class="space-y-2">
@@ -174,6 +207,25 @@
 			description={m.common_auto_sync_description()}
 			showAutoSyncError
 		/>
+	{/if}
+
+	{#if discover}
+		<div class="flex items-center justify-between gap-4 py-3">
+			<div class="min-w-0">
+				<Label for="discoverPruneSwitch" class="mb-0">{m.git_sync_discover_prune()}</Label>
+				<p class="text-xs text-muted-foreground">
+					{m.git_sync_discover_prune_description()}
+					{#if missingPrunePermission}
+						{m.git_sync_discover_prune_permission_required({ permission: missingPrunePermission })}
+					{/if}
+				</p>
+			</div>
+			<Switch
+				id="discoverPruneSwitch"
+				bind:checked={inputs.discoverPrune.value}
+				disabled={!!missingPrunePermission && !inputs.discoverPrune.value}
+			/>
+		</div>
 	{/if}
 
 	<div class="flex items-center justify-between gap-4 py-3">

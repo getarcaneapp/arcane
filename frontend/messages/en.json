@@ -5644,5 +5644,20 @@
   "account_your_ldap_password": "your LDAP password",
   "account_your_password": "your password",
   "account_profile_managed_by": "Profile details are managed by {provider}.",
-  "account_passkey_only_way_in": "This passkey is your only way to sign in, so you cannot delete it."
+  "account_passkey_only_way_in": "This passkey is your only way to sign in, so you cannot delete it.",
+  "git_sync_discover": "Discover",
+  "git_sync_discover_description": "Scan a repository for compose files and manage each discovered stack automatically.",
+  "git_sync_discover_path": "Discovery Path",
+  "git_sync_discover_path_placeholder": "Leave empty for repository root",
+  "git_sync_discover_path_help": "Subdirectory inside the repository to scan for compose files.",
+  "git_sync_discover_include": "Include Patterns",
+  "git_sync_discover_include_placeholder": "apps/**\ninfra/*",
+  "git_sync_discover_include_help": "Optional relative paths or glob patterns to include, one per line. A pattern also covers everything below it. Leave empty to include all discovered stacks.",
+  "git_sync_discover_exclude": "Exclude Patterns",
+  "git_sync_discover_exclude_placeholder": "wgdashboard\nportainer*",
+  "git_sync_discover_exclude_help": "Optional relative paths or glob patterns to skip, one per line. A pattern also covers everything below it.",
+  "git_sync_discover_prune": "Prune Removed Stacks",
+  "git_sync_discover_prune_description": "Destroy managed projects or swarm stacks when their compose file disappears from the repository. When off, removed stacks are only unlinked from GitOps.",
+  "git_sync_discover_prune_permission_required": "Pruning requires the {permission} permission.",
+  "git_sync_discover_remove_message": "Are you sure you want to remove {resource}? Its discovered child syncs and projects will stay intact, detached from automatic discovery."
 }

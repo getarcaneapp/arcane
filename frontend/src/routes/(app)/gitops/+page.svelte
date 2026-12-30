@@ -121,7 +121,8 @@
 		successfulSyncs: 0,
 		deploySyncs: 0,
 		backupSyncs: 0,
-		bidirectionalSyncs: 0
+		bidirectionalSyncs: 0,
+		discoverSyncs: 0
 	};
 	const syncCounts = $derived(resourcesReady ? (syncs.counts ?? syncCountsFallback) : syncCountsFallback);
 
@@ -130,7 +131,9 @@
 	let dialogProjectId = $state<string | undefined>(undefined);
 
 	function parseSyncMode(value: string | null): NonNullable<GitOpsSync['mode']> | undefined {
-		return value === 'deploy' || value === 'backup' || value === 'bidirectional' ? value : undefined;
+		return value === 'deploy' || value === 'backup' || value === 'bidirectional' || value === 'discover'
+			? value
+			: undefined;
 	}
 
 	afterNavigate(() => {
@@ -175,6 +178,11 @@
 	}
 
 	function openEditSyncDialog(sync: GitOpsSync) {
+		// A discovered sync takes its settings from its discovery sync.
+		if (sync.parentSyncId) {
+			void openEditSyncDialogById(sync.environmentId, sync.parentSyncId);
+			return;
+		}
 		syncToEdit = sync;
 		dialogTargetType = undefined;
 		dialogMode = undefined;

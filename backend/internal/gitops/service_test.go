@@ -63,7 +63,7 @@ type (
 
 func newGitOpsTestDockerService(t *testing.T, settingsService *settingsInternal.SettingsService) *dockerInternal.DockerClientService {
 	t.Helper()
-	cli, err := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
+	cli, err := mobyClient.New(mobyClient.WithHost(cmp.Or(os.Getenv("DOCKER_HOST"), "tcp://127.0.0.1:1")), mobyClient.WithAPIVersion("1.41"))
 	require.NoError(t, err)
 	return dockerInternal.NewDockerClientService(t.Context(), nil, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(cli)
 }
@@ -585,7 +585,7 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		DB:              db,
 		RepoService:     repoService,
 		ProjectService:  projectService,
-		DockerService:   newGitOpsTestDockerService(t, settingsService),
+		DockerService:   dockerService,
 		EventService:    eventService,
 		SettingsService: settingsService,
 		Ctx:             ctx,

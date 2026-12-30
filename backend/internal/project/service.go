@@ -255,6 +255,8 @@ func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project 
 		Drift:                  gitOpsSync.Drift,
 		Deployment:             gitOpsSync.Deployment,
 		ChangedFilesOnly:       gitOpsSync.ChangedFilesOnly,
+		ClonePath:              gitOpsSync.ClonePath,
+		Attempt:                gitOpsSync.Attempt,
 		BaseModel:              gitOpsSync.BaseModel,
 		Environment:            gitOpsSync.Environment,
 		Repository:             gitOpsSync.Repository,
@@ -305,6 +307,11 @@ func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project 
 		BackupFailureReason:    gitOpsSync.BackupFailureReason,
 		LastBackupAt:           gitOpsSync.LastBackupAt,
 		LastBackupSnapshot:     gitOpsSync.LastBackupSnapshot,
+		ParentSyncID:           gitOpsSync.ParentSyncID,
+		DiscoverPath:           gitOpsSync.DiscoverPath,
+		DiscoverInclude:        gitOpsSync.DiscoverInclude,
+		DiscoverExclude:        gitOpsSync.DiscoverExclude,
+		DiscoverPrune:          gitOpsSync.DiscoverPrune,
 	}
 	*project = Project{ //exhaustruct:enforce
 		BaseModel:          project.BaseModel,

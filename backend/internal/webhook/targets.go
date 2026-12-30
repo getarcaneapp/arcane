@@ -145,6 +145,9 @@ func (s *WebhookService) authorizeTargets(ctx context.Context, ps *authz.Permiss
 		return common.Classify(common.ErrNotFound, errors.New("webhook target not found on this agent"))
 	}
 	for _, target := range targets {
+		if cfg.TargetMode != targetSelected && target.ParentSyncID != nil {
+			continue
+		}
 		if authErr := wh.authorizeTarget(ps, target); authErr != nil {
 			return authErr
 		}
