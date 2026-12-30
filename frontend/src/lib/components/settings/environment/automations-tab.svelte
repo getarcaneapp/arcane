@@ -773,13 +773,6 @@
 					{#if mixed(job.key)}
 						{m.enabled_on_some_agents()}
 					{:else}
-						<span
-							class={
-								enabled
-									? 'size-2 shrink-0 rounded-full bg-primary'
-									: 'size-2 shrink-0 rounded-full border border-muted-foreground'
-							}
-						></span>
 						{enabled ? m.on() : m.off()}
 					{/if}
 					{#if values[0]}

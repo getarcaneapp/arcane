@@ -43,7 +43,7 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createDashboardWidget, pinDashboardAction } from '#lib/utils/dashboard-layout.js';
-	import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
+	import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -585,14 +585,7 @@
 					{#if !environment.enabled}
 						{m.environments_warning_disabled()}
 					{:else if !isCurrentlyOnline}
-						{m.common_status()}:
-						{#if currentStatus === 'pending'}
-							{m.common_pending()}
-						{:else if currentStatus === 'error'}
-							{m.common_error()}
-						{:else}
-							{m.common_offline()}
-						{/if}
+						{m.common_status()}: {getEnvironmentStatusLabel(currentStatus)}
 					{:else if !settings}
 						{m.environments_warning_no_settings()}
 					{/if}
