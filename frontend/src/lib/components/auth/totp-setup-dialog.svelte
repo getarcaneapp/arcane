@@ -59,6 +59,7 @@
 	{/snippet}
 
 	<form id="totp-setup-form" class="space-y-4 pb-1" onsubmit={finish}>
+		<!-- Allowed on purpose: instances without HTTPS cannot use passkeys, so this is their only second factor. -->
 		{#if !window.isSecureContext}
 			<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} description={m.account_totp_insecure()} />
 		{/if}
