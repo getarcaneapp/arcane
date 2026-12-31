@@ -6597,6 +6597,7 @@ export type VersionInfo = {
 	shortRevision: string;
 	signInProvider?: string;
 	svelteKitVersion: string;
+	swarmServiceId?: string;
 	updateAvailable: boolean;
 };
 export type VersionStreamEvent = {

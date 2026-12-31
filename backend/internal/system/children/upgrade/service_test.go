@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
@@ -35,6 +38,16 @@ import (
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
 )
+
+type agentVersionTransport struct {
+	environmentInternal.RemoteTransport
+	digest string
+}
+
+func (a agentVersionTransport) ProxyJSONRequest(_ context.Context, _, _, _ string, _ []byte, out any) error {
+	*out.(*types.VersionInfo) = types.VersionInfo{CurrentDigest: a.digest}
+	return nil
+}
 
 func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientService {
 	t.Helper()
@@ -129,7 +142,7 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/services/svc"):
 					_, _ = fmt.Fprintf(w, `{"ID":"svc","Version":{"Index":7},"Spec":{"Name":"arcane","TaskTemplate":{"ContainerSpec":{"Image":%q}}},"UpdateStatus":%s}`, oldImage, updateStatus)
 				default:
-					_, _ = io.WriteString(w, `{"Id":"arcane","Config":{"Labels":{"com.getarcaneapp.arcane":"true","com.docker.swarm.service.id":"svc"}}}`)
+					_, _ = fmt.Fprintf(w, `{"Id":"arcane","Config":{"Image":%q,"Labels":{"com.getarcaneapp.arcane":"true","com.docker.swarm.service.id":"svc"}}}`, oldImage)
 				}
 			}))
 			defer server.Close()
@@ -171,6 +184,96 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.True(t, available)
+		})
+	}
+}
+
+func TestSwarmAgentsShareOneServiceUpdate(t *testing.T) {
+	const image = "ghcr.io/getarcaneapp/agent:latest"
+	oldDigest, newDigest := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	pausedStatus := `{"State":"paused","StartedAt":"2026-01-01T00:00:00Z"}`
+	tests := []struct {
+		name         string
+		specDigest   string
+		statusBefore string
+		statusAfter  string
+		agentDigest  string
+		want         UpgradeResultStatus
+	}{
+		{name: "completed", specDigest: oldDigest, statusBefore: "null", statusAfter: `{"State":"completed"}`, agentDigest: newDigest, want: UpgradeResultStatusUpdated},
+		{name: "paused after this agent", specDigest: oldDigest, statusBefore: "null", statusAfter: pausedStatus, agentDigest: newDigest, want: UpgradeResultStatusUpdated},
+		{name: "rolled back", specDigest: oldDigest, statusBefore: "null", statusAfter: `{"State":"rollback_completed"}`, agentDigest: newDigest, want: UpgradeResultStatusFailed},
+		{name: "earlier rollout paused before this agent", specDigest: newDigest, statusBefore: pausedStatus, statusAfter: pausedStatus, agentDigest: oldDigest, want: UpgradeResultStatusTriggered},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var updates atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/services/agents/update"):
+					updates.Add(1)
+					_, _ = io.WriteString(w, "{}")
+				case strings.HasSuffix(r.URL.Path, "/distribution/"+image+"/json"):
+					_, _ = fmt.Fprintf(w, `{"Descriptor":{"digest":%q}}`, newDigest)
+				case strings.HasSuffix(r.URL.Path, "/services/other"):
+					_, _ = io.WriteString(w, `{"ID":"other","Spec":{"TaskTemplate":{"ContainerSpec":{"Image":"nginx"}}}}`)
+				default:
+					digest, status := tt.specDigest, tt.statusBefore
+					if updates.Load() > 0 {
+						digest, status = newDigest, tt.statusAfter
+					}
+					_, _ = fmt.Fprintf(w, `{"ID":"agents","Spec":{"TaskTemplate":{"ContainerSpec":{"Image":%q,"Env":["ARCANE_AGENT_TOKEN=x"]}}},"UpdateStatus":%s}`, image+"@"+digest, status)
+				}
+			}))
+			defer server.Close()
+			client, err := mobyClient.New(mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), mobyClient.WithAPIVersion("1.47"))
+			require.NoError(t, err)
+			db := databaseTesting.New(t)
+			settings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+				Ctx:    t.Context(),
+				DB:     db,
+				Config: &config.Config{},
+				Env:    settingsInternal.Env{},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, settings.Stop(context.WithoutCancel(t.Context()))) })
+			require.NoError(t, settings.SetBoolSetting(t.Context(), "updateCheckEnabled", false))
+			s := NewService(ServiceParams{
+				DB:              db,
+				DockerService:   newSettingsDockerService(t, client),
+				VersionService:  versionInternal.NewVersionService(versionInternal.VersionServiceParams{SettingsService: settings}),
+				RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db}),
+			})
+			s.environments = &environmentInternal.EnvironmentService{RemoteTransport: agentVersionTransport{digest: tt.agentDigest}}
+
+			_, ok := s.agentSwarmService(t.Context(), "other")
+			require.False(t, ok, "a service without an agent token is not an agent service")
+			service, ok := s.agentSwarmService(t.Context(), "agents")
+			require.True(t, ok)
+
+			job := &UpgradeJob{Status: UpgradeJobStatusRunning, Results: UpgradeJobResults{{EnvironmentID: "a"}, {EnvironmentID: "b"}}}
+			require.NoError(t, db.WithContext(t.Context()).Create(job).Error)
+			var wg sync.WaitGroup
+			for range job.Results {
+				wg.Go(func() {
+					if _, updateErr := s.updateAgentSwarmService(t.Context(), job.ID, service, ""); updateErr != nil {
+						t.Errorf("update agent service: %v", updateErr)
+					}
+				})
+			}
+			wg.Wait()
+			require.Equal(t, int32(1), updates.Load())
+
+			for index := range job.Results {
+				update, updateErr := s.updateAgentSwarmService(t.Context(), job.ID, service, "")
+				require.NoError(t, updateErr)
+				confirmCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+				status, message := s.confirmSwarmAgent(confirmCtx, &progressSink{service: s, job: job, index: index}, update, types.VersionInfo{CurrentDigest: oldDigest})
+				cancel()
+				require.Equal(t, tt.want, status, message)
+			}
+			require.Equal(t, int32(1), updates.Load())
 		})
 	}
 }
