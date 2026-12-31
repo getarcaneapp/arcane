@@ -3,7 +3,6 @@ package system
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -164,16 +163,10 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 		DockerHostMemory: s.GetDockerHostMemory,
 	})
 	s.backup = systembackup.NewService(systembackup.Dependencies{
-		DB:       p.DB,
-		Policies: p.Policies,
-		SQLDB:    p.DB.DB.DB,
-		ActorStore: func() (*sql.DB, error) {
-			store, err := p.Actors.Store()
-			if err != nil {
-				return nil, err
-			}
-			return store.DB()
-		},
+		DB:                    p.DB,
+		Policies:              p.Policies,
+		SQLDB:                 p.DB.DB.DB,
+		ActorStore:            p.Actors.Store,
 		Docker:                p.DockerService,
 		Volumes:               p.VolumeService,
 		Engine:                p.BackupEngine,
