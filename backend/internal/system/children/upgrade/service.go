@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
@@ -57,6 +59,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -116,6 +119,7 @@ type (
 		executable    string
 		containerName string
 		binaryPath    string
+		serviceID     string
 		// targetImage is what the recreated container runs; pullImage is the immutable reference pulled (same unless frozen).
 		targetImage string
 		pullImage   string
@@ -181,6 +185,7 @@ const (
 	upgraderUnchangedMessage                     = "already up to date"
 	upgradeJobManagerWatchTimeout                = 15 * time.Minute
 	upgradeJobManagerNoRestartGrace              = 15 * time.Second
+	swarmServicePollInterval                     = 3 * time.Second
 )
 
 var (
@@ -265,7 +270,8 @@ func (s *Service) CanUpgrade(ctx context.Context) (bool, error) {
 	}
 	containerLabels := kit.FromPtr(self.Config).Labels
 	if labels.IsSwarmTask(containerLabels) {
-		return false, common.ErrSwarmSelfUpgrade
+		managerErr := s.requireSwarmManager(ctx)
+		return managerErr == nil, managerErr
 	}
 	if unit := types.QuadletUnit(containerLabels); unit != "" {
 		return false, fmt.Errorf("arcane runs from the Quadlet unit %s; update it with podman auto-update instead", unit)
@@ -380,7 +386,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	}
 	config := kit.FromPtr(current.Config)
 	if labels.IsSwarmTask(config.Labels) {
-		return nil, common.ErrSwarmSelfUpgrade
+		return s.prepareSwarmUpgrade(ctx, user, current, target, targetVersion)
 	}
 	if unit := types.QuadletUnit(config.Labels); unit != "" {
 		return nil, fmt.Errorf("systemd unit %s: %w", unit, common.ErrContainerQuadletManaged)
@@ -435,6 +441,190 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	}, nil
 }
 
+func (s *Service) requireSwarmManager(ctx context.Context) error {
+	info, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return cli.Info(ctx, mobyClient.InfoOptions{})
+	})
+	if err != nil {
+		return fmt.Errorf("check for a Swarm manager node: %w", err)
+	}
+	if !info.Info.Swarm.ControlAvailable {
+		return fmt.Errorf("this node is not a Swarm manager: %w", common.ErrSwarmSelfUpgrade)
+	}
+	return nil
+}
+
+func (s *Service) inspectSwarmService(ctx context.Context, serviceID string) (mobySwarm.Service, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+		return cli.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
+	})
+	if err != nil {
+		return mobySwarm.Service{}, fmt.Errorf("inspect Swarm service %s: %w", serviceID, err)
+	}
+	if result.Service.Spec.TaskTemplate.ContainerSpec == nil {
+		return mobySwarm.Service{}, fmt.Errorf("service %s does not run a container", serviceID)
+	}
+	return result.Service, nil
+}
+
+func (s *Service) prepareSwarmUpgrade(
+	ctx context.Context,
+	user types.Actor,
+	current mobyContainer.InspectResponse,
+	target updater.SelfUpdateTarget,
+	targetVersion string,
+) (*preparedUpgrade, error) {
+	if err := s.requireSwarmManager(ctx); err != nil {
+		return nil, err
+	}
+	containerLabels := kit.FromPtr(current.Config).Labels
+	serviceID, _ := labels.Lookup(containerLabels, labels.LabelSwarmServiceID)
+	serviceName, _ := labels.Lookup(containerLabels, labels.LabelSwarmServiceName)
+	service, err := s.inspectSwarmService(ctx, cmp.Or(strings.TrimSpace(serviceID), strings.TrimSpace(serviceName)))
+	if err != nil {
+		return nil, err
+	}
+
+	info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx, false))
+	targetImage := strings.TrimSpace(target.NewImageRef)
+	if targetImage == "" {
+		// Swarm pins the tag to a digest; only the bare tag resolves to a newer image.
+		if targetImage, err = resolveSelfUpgradeTargetImage(swarm.TagOnlyImage(service.Spec.TaskTemplate.ContainerSpec.Image), &types.VersionInfo{
+			NewestVersion: cmp.Or(strings.TrimSpace(targetVersion), info.NewestVersion),
+			NewestDigest:  info.NewestDigest,
+		}); err != nil {
+			return nil, fmt.Errorf("resolve upgrade target image: %w", err)
+		}
+	}
+
+	metadata := database.JSON{
+		"action":      "system_upgrade_swarm",
+		"method":      "swarm",
+		"containerId": current.ID,
+		"serviceId":   service.ID,
+		"serviceName": service.Spec.Name,
+		"targetImage": targetImage,
+		"fromVersion": info.CurrentVersion,
+	}
+	if logUserEventErr := s.eventService.LogUserEvent(ctx, eventInternal.EventTypeSystemUpgrade, user.ID, user.Username, metadata); logUserEventErr != nil {
+		slog.WarnContext(ctx, "Failed to log upgrade event", "error", logUserEventErr)
+	}
+
+	toVersion := cmp.Or(strings.TrimSpace(targetVersion), info.NewestVersion, info.NewestDigest, targetImage)
+	s.progress.start(info.CurrentVersion, toVersion)
+	return &preparedUpgrade{
+		current:     current,
+		metadata:    metadata,
+		serviceID:   service.ID,
+		targetImage: targetImage,
+		fromVersion: info.CurrentVersion,
+		toVersion:   toVersion,
+	}, nil
+}
+
+// updateSwarmService returns once the outcome is known; normally Swarm replaces this process first.
+func (s *Service) updateSwarmService(ctx context.Context, prepared *preparedUpgrade) (string, error) {
+	service, err := s.inspectSwarmService(ctx, prepared.serviceID)
+	if err != nil {
+		return "", err
+	}
+	spec := service.Spec
+	previousImage := spec.TaskTemplate.ContainerSpec.Image
+	slog.InfoContext(ctx, "Updating Swarm service", "service", spec.Name, "image", prepared.targetImage)
+	s.progress.emit(types.UpgradeProgressEventLog, 0, fmt.Sprintf(`time=%s level=INFO msg="Updating Swarm service" service=%q image=%q`,
+		time.Now().UTC().Format(time.RFC3339Nano), spec.Name, prepared.targetImage))
+
+	registryAuth, err := s.registryService.GetRegistryAuthForImage(ctx, prepared.targetImage)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to resolve registry credentials for the Swarm service image; continuing anonymously", "image", prepared.targetImage, "error", err)
+	}
+	spec.TaskTemplate.ContainerSpec.Image = prepared.targetImage
+	updated, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
+		return cli.ServiceUpdate(ctx, service.ID, mobyClient.ServiceUpdateOptions{
+			Version:             service.Version,
+			Spec:                spec,
+			EncodedRegistryAuth: registryAuth,
+			QueryRegistry:       true,
+		})
+	})
+	if err != nil {
+		return "", fmt.Errorf("update Swarm service %s: %w", spec.Name, err)
+	}
+	for _, warning := range updated.Warnings {
+		slog.WarnContext(ctx, "Swarm service update warning", "service", spec.Name, "warning", warning)
+		s.progress.emit(types.UpgradeProgressEventLog, 0, fmt.Sprintf(`time=%s level=WARN msg=%q`, time.Now().UTC().Format(time.RFC3339Nano), warning))
+	}
+	s.progress.emit(types.UpgradeProgressEventStage, pullPercentCeiling, string(UpgradeStageUpgrading))
+
+	ctx, cancel := context.WithTimeout(ctx, upgradeJobManagerWatchTimeout)
+	defer cancel()
+	var reported mobySwarm.UpdateStatus
+	var completedAt time.Time
+	for {
+		current, inspectErr := s.inspectSwarmService(ctx, service.ID)
+		if inspectErr != nil {
+			slog.WarnContext(ctx, "Failed to check the Swarm service update", "service", spec.Name, "error", inspectErr)
+		} else {
+			status := kit.FromPtr(current.UpdateStatus)
+			// An unchanged status still describes the previous update.
+			if reflect.DeepEqual(current.UpdateStatus, service.UpdateStatus) {
+				status = mobySwarm.UpdateStatus{}
+			}
+			if status.State != reported.State || status.Message != reported.Message {
+				reported = status
+				s.progress.emit(types.UpgradeProgressEventLog, 0, fmt.Sprintf(`time=%s level=INFO msg="Swarm service update" state=%q status=%q`,
+					time.Now().UTC().Format(time.RFC3339Nano), status.State, status.Message))
+			}
+			if slices.Contains([]mobySwarm.UpdateState{
+				mobySwarm.UpdateStatePaused,
+				mobySwarm.UpdateStateRollbackStarted,
+				mobySwarm.UpdateStateRollbackPaused,
+				mobySwarm.UpdateStateRollbackCompleted,
+			}, status.State) {
+				return "", fmt.Errorf("swarm stopped the update (%s): %s", status.State, status.Message)
+			}
+			if current.Spec.TaskTemplate.ContainerSpec.Image == previousImage {
+				if !strings.Contains(previousImage, "@") {
+					return "", fmt.Errorf("could not resolve %s in its registry, so Swarm has nothing new to run", prepared.targetImage)
+				}
+				s.progress.emit(types.UpgradeProgressEventLog, 0, fmt.Sprintf("Swarm service %s is %s", spec.Name, upgraderUnchangedMessage))
+				s.progress.finish("")
+				return "", nil
+			}
+			if status.State == mobySwarm.UpdateStateCompleted {
+				completedAt = cmp.Or(completedAt, time.Now())
+				if time.Since(completedAt) >= upgradeJobManagerNoRestartGrace {
+					return s.confirmSwarmReplacement(ctx, prepared)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return "", fmt.Errorf("timed out waiting for Swarm to replace Arcane in service %s", spec.Name)
+			}
+			// Swarm is stopping this process: the new task settles the outcome.
+			return service.ID, nil
+		case <-time.After(swarmServicePollInterval):
+		}
+	}
+}
+
+// The updater can also target another Arcane container on this node, which Swarm replaces while this process lives on.
+func (s *Service) confirmSwarmReplacement(ctx context.Context, prepared *preparedUpgrade) (string, error) {
+	old, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		return compat.ContainerInspectWithCompatibility(ctx, cli, prepared.current.ID, mobyClient.ContainerInspectOptions{})
+	})
+	if err != nil && !errdefs.IsNotFound(err) {
+		return "", fmt.Errorf("check whether Swarm replaced Arcane: %w", err)
+	}
+	if kit.FromPtr(old.Container.State).Running {
+		return "", errors.New("the Swarm service update completed, but Arcane was not restarted")
+	}
+	s.progress.finish("")
+	return prepared.serviceID, nil
+}
+
 func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgrade) (_ string, err error) {
 	defer s.upgrading.Store(false)
 	defer func() {
@@ -445,6 +635,9 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	s.progress.emit(types.UpgradeProgressEventStage, 0, string(UpgradeStagePulling))
 	if prepared.executable != "" {
 		return s.replaceExecutable(ctx, prepared)
+	}
+	if prepared.serviceID != "" {
+		return s.updateSwarmService(ctx, prepared)
 	}
 
 	// The upgrader runs from the target image, so the upgrade CLI is the new version.
