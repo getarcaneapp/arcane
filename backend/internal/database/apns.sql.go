@@ -18,7 +18,7 @@ VALUES ($1, $2, $3, 0, $4, $5, $6)
 type CreateApnsOutboxEntryParams struct {
 	ID            string
 	EventID       string
-	Envelope      string
+	Envelope      string `json:"-"`
 	NextAttemptAt time.Time
 	CreatedAt     time.Time
 	UpdatedAt     *time.Time
@@ -205,7 +205,7 @@ type ListDueApnsOutboxParams struct {
 
 type ListDueApnsOutboxRow struct {
 	ID            string
-	Envelope      string
+	Envelope      string `json:"-"`
 	Attempts      int32
 	NextAttemptAt time.Time
 }

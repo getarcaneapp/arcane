@@ -27,7 +27,7 @@ SELECT config, CAST(config AS TEXT) AS stored FROM notification_settings WHERE p
 `
 
 type GetNotificationConfigRow struct {
-	Config JSON
+	Config JSON `json:"-"`
 	Stored string
 }
 
@@ -101,7 +101,7 @@ RETURNING id, provider, enabled, config, created_at, updated_at
 type SaveNotificationSettingParams struct {
 	Provider string
 	Enabled  *bool
-	Config   JSON
+	Config   JSON `json:"-"`
 	Now      *time.Time
 	Previous string
 }

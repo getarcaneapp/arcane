@@ -362,7 +362,7 @@ type SaveRemoteDestinationParams struct {
 	Bucket          string
 	Region          string
 	AccessKeyID     string
-	SecretAccessKey string
+	SecretAccessKey string `json:"-"`
 	Prefix          *string
 	UseSSL          bool
 	ForcePathStyle  bool
@@ -403,7 +403,7 @@ type UpdateRemoteDestinationParams struct {
 	Bucket          string
 	Region          string
 	AccessKeyID     string
-	SecretAccessKey string
+	SecretAccessKey string `json:"-"`
 	Prefix          *string
 	UseSSL          bool
 	ForcePathStyle  bool

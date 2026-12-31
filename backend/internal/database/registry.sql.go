@@ -269,7 +269,7 @@ type SaveContainerRegistryParams struct {
 	ID                  string
 	URL                 string
 	Username            string
-	Token               string
+	Token               string `json:"-"`
 	Description         *string
 	Insecure            bool
 	Enabled             bool
@@ -277,9 +277,9 @@ type SaveContainerRegistryParams struct {
 	UpdatedAt           *time.Time
 	RegistryType        string
 	AWSAccessKeyID      *string
-	AWSSecretAccessKey  *string
+	AWSSecretAccessKey  *string `json:"-"`
 	AWSRegion           *string
-	ECRToken            *string
+	ECRToken            *string `json:"-"`
 	ECRTokenGeneratedAt *time.Time
 	RepositoryNames     StringSlice
 }
@@ -312,14 +312,14 @@ WHERE id = $4 AND registry_type = 'ecr' AND url = $5 AND COALESCE(aws_region, ''
 `
 
 type SetContainerRegistryECRTokenParams struct {
-	ECRToken            *string
+	ECRToken            *string `json:"-"`
 	ECRTokenGeneratedAt *time.Time
 	UpdatedAt           *time.Time
 	ID                  string
 	URL                 string
 	AWSRegion           *string
 	AWSAccessKeyID      *string
-	AWSSecretAccessKey  *string
+	AWSSecretAccessKey  *string `json:"-"`
 }
 
 func (q *Queries) SetContainerRegistryECRToken(ctx context.Context, arg SetContainerRegistryECRTokenParams) error {
@@ -344,13 +344,13 @@ WHERE id = $13 AND registry_type = $14 AND url = $15 AND username = $16 AND toke
 type UpdateContainerRegistryParams struct {
 	URL                        string
 	Username                   string
-	Token                      string
+	Token                      string `json:"-"`
 	Description                *string
 	Insecure                   bool
 	Enabled                    bool
 	UpdatedAt                  *time.Time
 	AWSAccessKeyID             *string
-	AWSSecretAccessKey         *string
+	AWSSecretAccessKey         *string `json:"-"`
 	AWSRegion                  *string
 	ClearECRToken              bool
 	RepositoryNames            StringSlice
@@ -358,13 +358,13 @@ type UpdateContainerRegistryParams struct {
 	RegistryType               string
 	PreviousURL                string
 	PreviousUsername           string
-	PreviousToken              string
+	PreviousToken              string `json:"-"`
 	PreviousDescription        *string
 	PreviousInsecure           bool
 	PreviousEnabled            bool
 	PreviousRepositoryNames    string
 	PreviousAWSAccessKeyID     *string
-	PreviousAWSSecretAccessKey *string
+	PreviousAWSSecretAccessKey *string `json:"-"`
 	PreviousAWSRegion          *string
 }
 

@@ -24,7 +24,7 @@ type CreateProviderParams struct {
 	PresetID             string
 	Definition           string
 	Inputs               string
-	Credentials          string
+	Credentials          string `json:"-"`
 	Path                 string
 	KeyPrefix            string
 	RefreshInterval      string
@@ -432,7 +432,7 @@ type UpdateProviderParams struct {
 	PresetID             string
 	Definition           string
 	Inputs               string
-	Credentials          string
+	Credentials          string `json:"-"`
 	Path                 string
 	KeyPrefix            string
 	RefreshInterval      string

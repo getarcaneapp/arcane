@@ -527,7 +527,7 @@ type SaveGitCredentialParams struct {
 	Name      string
 	Host      string
 	AuthType  string
-	Secret    string
+	Secret    string `json:"-"`
 	Managed   bool
 }
 
@@ -560,8 +560,8 @@ type SaveGitRepositoryParams struct {
 	URL                    string
 	AuthType               string
 	Username               *string
-	Token                  *string
-	SSHKey                 *string
+	Token                  *string `json:"-"`
+	SSHKey                 *string `json:"-"`
 	Description            *string
 	Enabled                bool
 	CreatedAt              time.Time
@@ -569,8 +569,8 @@ type SaveGitRepositoryParams struct {
 	SSHHostKeyVerification string
 	CommitAuthorName       string
 	CommitAuthorEmail      string
-	SigningKey             string
-	SigningKeyPassphrase   string
+	SigningKey             string `json:"-"`
+	SigningKeyPassphrase   string `json:"-"`
 	Provider               string
 	CredentialID           *string
 }
@@ -623,21 +623,21 @@ type UpdateGitRepositoryParams struct {
 	URL                           string
 	AuthType                      string
 	CredentialID                  *string
-	Token                         *string
-	SSHKey                        *string
+	Token                         *string `json:"-"`
+	SSHKey                        *string `json:"-"`
 	SSHHostKeyVerification        string
-	SigningKey                    string
-	SigningKeyPassphrase          string
+	SigningKey                    string `json:"-"`
+	SigningKeyPassphrase          string `json:"-"`
 	UpdatedAt                     *time.Time
 	ID                            string
 	CheckedURL                    string
 	CheckedAuthType               string
 	CheckedCredentialID           *string
-	CheckedToken                  *string
-	CheckedSSHKey                 *string
+	CheckedToken                  *string `json:"-"`
+	CheckedSSHKey                 *string `json:"-"`
 	CheckedSSHHostKeyVerification string
-	CheckedSigningKey             string
-	CheckedSigningKeyPassphrase   string
+	CheckedSigningKey             string `json:"-"`
+	CheckedSigningKeyPassphrase   string `json:"-"`
 }
 
 func (q *Queries) UpdateGitRepository(ctx context.Context, arg UpdateGitRepositoryParams) (GitRepository, error) {

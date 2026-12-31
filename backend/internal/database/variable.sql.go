@@ -20,7 +20,7 @@ type CreateGlobalVariableParams struct {
 	CreatedAt            time.Time
 	UpdatedAt            *time.Time
 	Key                  string
-	Value                string
+	Value                string `json:"-"`
 	IsSecret             bool
 	AllEnvironments      bool
 	InjectIntoContainers bool
@@ -285,7 +285,7 @@ WHERE id = $7
 
 type UpdateGlobalVariableParams struct {
 	Key                  string
-	Value                string
+	Value                string `json:"-"`
 	IsSecret             bool
 	AllEnvironments      bool
 	InjectIntoContainers bool

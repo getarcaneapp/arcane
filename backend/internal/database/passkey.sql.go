@@ -19,7 +19,7 @@ type AcceptTOTPCodeParams struct {
 	Step   uint64
 	Now    time.Time
 	UserID string
-	Secret string
+	Secret string `json:"-"`
 }
 
 func (q *Queries) AcceptTOTPCode(ctx context.Context, arg AcceptTOTPCodeParams) (int64, error) {
@@ -42,7 +42,7 @@ WHERE id = $4 AND status = $5
 
 type CompleteAuthTransactionParams struct {
 	Completed  string
-	SecretHash *string
+	SecretHash *string `json:"-"`
 	Now        *time.Time
 	ID         string
 	Pending    string
@@ -100,7 +100,7 @@ WHERE user_id = $2 AND code_hash = $3 AND used_at IS NULL
 type ConsumeRecoveryCodeParams struct {
 	Now      *time.Time
 	UserID   string
-	CodeHash string
+	CodeHash string `json:"-"`
 }
 
 func (q *Queries) ConsumeRecoveryCode(ctx context.Context, arg ConsumeRecoveryCodeParams) (int64, error) {
@@ -183,7 +183,7 @@ type CreateAuthTransactionParams struct {
 	Source      string
 	UserAgent   *string
 	IpAddress   *string
-	SecretHash  *string
+	SecretHash  *string `json:"-"`
 	Status      string
 	ExpiresAt   time.Time
 	CompletedAt *time.Time
@@ -282,7 +282,7 @@ type CreatePasskeyCeremonyParams struct {
 	SessionID         *string
 	AuthTransactionID *string
 	RpID              string
-	SessionData       string
+	SessionData       string `json:"-"`
 	ExpiresAt         time.Time
 	ConsumedAt        *time.Time
 	CreatedAt         time.Time
@@ -314,7 +314,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
 type CreateRecoveryCodeParams struct {
 	ID        string
 	UserID    string
-	CodeHash  string
+	CodeHash  string `json:"-"`
 	UsedAt    *time.Time
 	CreatedAt time.Time
 	UpdatedAt *time.Time
@@ -340,7 +340,7 @@ ON CONFLICT DO NOTHING
 
 type CreateTOTPParams struct {
 	UserID         string
-	Secret         string
+	Secret         string `json:"-"`
 	LastUsedStep   uint64
 	FailedAttempts int32
 	CreatedAt      time.Time
@@ -562,7 +562,7 @@ type GetMFAFactorsParams struct {
 
 type GetMFAFactorsRow struct {
 	PasskeyMfaEnabled bool
-	PasswordHash      string
+	PasswordHash      string `json:"-"`
 	OidcSubjectID     *string
 	Passkeys          int64
 	RecoveryCodes     int64
@@ -594,7 +594,7 @@ type GetStepUpGrantParams struct {
 	SessionID  *string
 	Kind       string
 	Status     string
-	SecretHash *string
+	SecretHash *string `json:"-"`
 }
 
 type GetStepUpGrantRow struct {

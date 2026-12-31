@@ -48,7 +48,7 @@ type ApiKey struct {
 	ID            string
 	Name          string
 	Description   *string
-	KeyHash       string
+	KeyHash       string `json:"-"`
 	KeyPrefix     string
 	UserID        *string
 	ExpiresAt     *time.Time
@@ -89,7 +89,7 @@ type AuthTransaction struct {
 	Source      string
 	UserAgent   *string
 	IpAddress   *string
-	SecretHash  *string
+	SecretHash  *string `json:"-"`
 	Status      string
 	ExpiresAt   time.Time
 	CompletedAt *time.Time
@@ -122,7 +122,7 @@ type ContainerRegistry struct {
 	ID                  string
 	URL                 string
 	Username            string
-	Token               string
+	Token               string `json:"-"`
 	Description         *string
 	Insecure            bool
 	Enabled             bool
@@ -130,9 +130,9 @@ type ContainerRegistry struct {
 	UpdatedAt           *time.Time
 	RegistryType        string
 	AWSAccessKeyID      *string
-	AWSSecretAccessKey  *string
+	AWSSecretAccessKey  *string `json:"-"`
 	AWSRegion           *string
-	ECRToken            *string
+	ECRToken            *string `json:"-"`
 	ECRTokenGeneratedAt *time.Time
 	RepositoryNames     StringSlice
 }
@@ -193,7 +193,7 @@ type GitCredential struct {
 	Name      string
 	Host      string
 	AuthType  string
-	Secret    string
+	Secret    string `json:"-"`
 	Managed   bool
 }
 
@@ -203,8 +203,8 @@ type GitRepository struct {
 	URL                    string
 	AuthType               string
 	Username               *string
-	Token                  *string
-	SSHKey                 *string
+	Token                  *string `json:"-"`
+	SSHKey                 *string `json:"-"`
 	Description            *string
 	Enabled                bool
 	CreatedAt              time.Time
@@ -212,8 +212,8 @@ type GitRepository struct {
 	SSHHostKeyVerification string
 	CommitAuthorName       string
 	CommitAuthorEmail      string
-	SigningKey             string
-	SigningKeyPassphrase   string
+	SigningKey             string `json:"-"`
+	SigningKeyPassphrase   string `json:"-"`
 	Provider               string
 	CredentialID           *string
 }
@@ -223,7 +223,7 @@ type GlobalVariable struct {
 	CreatedAt            time.Time
 	UpdatedAt            *time.Time
 	Key                  string
-	Value                string
+	Value                string `json:"-"`
 	IsSecret             bool
 	AllEnvironments      bool
 	InjectIntoContainers bool
@@ -307,7 +307,7 @@ type ImageBuild struct {
 
 type KVEntry struct {
 	Key       string
-	Value     string
+	Value     string `json:"-"`
 	CreatedAt time.Time
 	UpdatedAt *time.Time
 }
@@ -316,7 +316,7 @@ type NotificationSetting struct {
 	ID        uint
 	Provider  string
 	Enabled   *bool
-	Config    JSON
+	Config    JSON `json:"-"`
 	CreatedAt *time.Time
 	UpdatedAt *time.Time
 }
@@ -364,7 +364,7 @@ type PasskeyCeremony struct {
 	SessionID         *string
 	AuthTransactionID *string
 	RpID              string
-	SessionData       string
+	SessionData       string `json:"-"`
 	ExpiresAt         time.Time
 	ConsumedAt        *time.Time
 	CreatedAt         time.Time
@@ -380,7 +380,7 @@ type Provider struct {
 	PresetID             string
 	Definition           string
 	Inputs               string
-	Credentials          string
+	Credentials          string `json:"-"`
 	Path                 string
 	KeyPrefix            string
 	AllEnvironments      bool
@@ -401,7 +401,7 @@ type RemoteDestination struct {
 	Bucket          string
 	Region          string
 	AccessKeyID     string
-	SecretAccessKey string
+	SecretAccessKey string `json:"-"`
 	Prefix          *string
 	UseSSL          bool
 	ForcePathStyle  bool
@@ -434,7 +434,7 @@ type TemplateRegistry struct {
 type User struct {
 	ID                       string
 	Username                 string
-	PasswordHash             string
+	PasswordHash             string `json:"-"`
 	DisplayName              *string
 	Email                    *string
 	Roles                    LegacyRoles
@@ -442,8 +442,8 @@ type User struct {
 	LastLogin                *time.Time
 	CreatedAt                time.Time
 	UpdatedAt                *time.Time
-	OidcAccessToken          *string
-	OidcRefreshToken         *string
+	OidcAccessToken          *string `json:"-"`
+	OidcRefreshToken         *string `json:"-"`
 	OidcAccessTokenExpiresAt *time.Time
 	Locale                   *string
 	RequiresPasswordChange   bool
@@ -489,7 +489,7 @@ type UserRoleAssignment struct {
 type UserSession struct {
 	ID                    string
 	UserID                string
-	RefreshTokenHash      string
+	RefreshTokenHash      string `json:"-"`
 	UserAgent             *string
 	IpAddress             *string
 	CreatedAt             time.Time
@@ -506,7 +506,7 @@ type UserSession struct {
 type Webhook struct {
 	ID              string
 	Name            string
-	TokenHash       string
+	TokenHash       string `json:"-"`
 	TokenPrefix     string
 	TargetType      string
 	ActionType      string
