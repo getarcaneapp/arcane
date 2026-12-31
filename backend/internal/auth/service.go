@@ -570,11 +570,11 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *us
 		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), localUser.ID, roleInternal.RoleAssignmentSourceOidc, assignments); assignErr != nil {
 			return assignErr
 		}
-		claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, tx)
+		claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, database.New(tx.Statement.ConnPool))
 		if loadErr != nil {
 			return loadErr
 		}
-		if groupErr := groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{
+		if groupErr := groupInternal.SyncUserMembershipsInDB(ctx, database.New(tx.Statement.ConnPool), groupInternal.MembershipSync{
 			ClaimGroups: claimGroups,
 			UserID:      localUser.ID,
 			Source:      groupInternal.SourceOidc,

@@ -14,7 +14,7 @@ import (
 
 	kit "kit.getarcane.app"
 
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	"getarcane.dev/arcane/v3/internal/database"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
@@ -151,7 +151,7 @@ func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 	}
 }
 
-func toGroupResource(g *groupInternal.Group, memberIDs []string, baseURL string) types.ScimGroup {
+func toGroupResource(g *database.Group, memberIDs []string, baseURL string) types.ScimGroup {
 	members := make([]types.ScimGroupMember, len(memberIDs))
 	for i, id := range memberIDs {
 		members[i] = types.ScimGroupMember{Value: id}

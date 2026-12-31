@@ -224,33 +224,6 @@ func (q *Queries) FindEnvironmentIDs(ctx context.Context, ids IDs) ([]string, er
 	return items, nil
 }
 
-const findGroupIDs = `-- name: FindGroupIDs :many
-SELECT id FROM groups WHERE id IN (SELECT key FROM json_each($1))
-`
-
-func (q *Queries) FindGroupIDs(ctx context.Context, ids IDs) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, findGroupIDs, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const findRoleIDs = `-- name: FindRoleIDs :many
 SELECT id FROM roles WHERE id IN (SELECT key FROM json_each($1))
 `

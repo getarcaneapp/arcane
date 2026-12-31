@@ -150,6 +150,3 @@ SELECT id FROM environments WHERE id IN (SELECT key FROM json_each(sqlc.narg('id
 
 -- name: FindUserIDs :many
 SELECT id FROM users WHERE id IN (SELECT key FROM json_each(sqlc.narg('ids')));
-
--- name: FindGroupIDs :many
-SELECT id FROM groups WHERE id IN (SELECT key FROM json_each(sqlc.narg('ids')));
