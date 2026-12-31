@@ -622,7 +622,7 @@ func (s *Service) startSwarmUpdate(ctx context.Context, service mobySwarm.Servic
 			return swarmUpdate{}, fmt.Errorf("pin %s to its digest: %w", targetImage, err)
 		}
 	}
-	spec.TaskTemplate.ContainerSpec.Image = reference.FamiliarString(pinned)
+	spec.TaskTemplate.ContainerSpec.Image = reference.FamiliarString(pinned) // keep: Swarm needs the rest of the inspected spec back unchanged
 	updated, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return cli.ServiceUpdate(ctx, service.ID, mobyClient.ServiceUpdateOptions{
 			Version:             service.Version,
@@ -1379,8 +1379,11 @@ func (s *Service) updateAgentSwarmService(ctx context.Context, jobID string, ser
 		}
 		var logs []string
 		update, err := s.startSwarmUpdate(ctx, service, targetImage, func(line string) { logs = append(logs, line) })
-		update.logs = logs
-		return update, err
+		return swarmUpdate{ //exhaustruct:enforce
+			previousStatus: update.previousStatus,
+			serviceID:      update.serviceID,
+			logs:           logs,
+		}, err
 	}))
 	return start.(func() (swarmUpdate, error))()
 }
@@ -1388,11 +1391,11 @@ func (s *Service) updateAgentSwarmService(ctx context.Context, jobID string, ser
 // resumedSwarmUpdate follows an update an earlier process may have started. Sending it again would make
 // the new image its own rollback target.
 func resumedSwarmUpdate(service mobySwarm.Service, jobCreatedAt time.Time) swarmUpdate {
-	update := swarmUpdate{serviceID: service.ID}
-	if startedAt := kit.FromPtr(service.UpdateStatus).StartedAt; startedAt != nil && startedAt.Before(jobCreatedAt) {
-		update.previousStatus = service.UpdateStatus
+	startedAt := kit.FromPtr(service.UpdateStatus).StartedAt
+	return swarmUpdate{
+		previousStatus: kit.Ternary(startedAt != nil && startedAt.Before(jobCreatedAt), service.UpdateStatus, nil),
+		serviceID:      service.ID,
 	}
-	return update
 }
 
 // confirmSwarmAgent waits for the rollout to end before trusting a new version, because a rollback takes it away again.
