@@ -132,8 +132,6 @@ type (
 	swarmUpdate struct {
 		previousStatus *mobySwarm.UpdateStatus
 		serviceID      string
-		previousImage  string
-		targetImage    string
 		logs           []string
 	}
 
@@ -599,8 +597,6 @@ func (s *Service) startSwarmUpdate(ctx context.Context, service mobySwarm.Servic
 	update := swarmUpdate{
 		previousStatus: service.UpdateStatus,
 		serviceID:      service.ID,
-		previousImage:  spec.TaskTemplate.ContainerSpec.Image,
-		targetImage:    targetImage,
 	}
 	slog.InfoContext(ctx, "Updating Swarm service", "service", spec.Name, "image", targetImage)
 	log(fmt.Sprintf(`time=%s level=INFO msg="Updating Swarm service" service=%q image=%q`, time.Now().UTC().Format(time.RFC3339Nano), spec.Name, targetImage))
@@ -609,7 +605,24 @@ func (s *Service) startSwarmUpdate(ctx context.Context, service mobySwarm.Servic
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to resolve registry credentials for the Swarm service image; continuing anonymously", "image", targetImage, "error", err)
 	}
-	spec.TaskTemplate.ContainerSpec.Image = targetImage
+	// Swarm accepts an image it cannot resolve and stops the healthy task before the pull fails.
+	resolved, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.DistributionInspectResult, error) {
+		return cli.DistributionInspect(ctx, targetImage, mobyClient.DistributionInspectOptions{EncodedRegistryAuth: registryAuth})
+	})
+	if err != nil {
+		return swarmUpdate{}, fmt.Errorf("could not resolve %s in its registry, so the Swarm service was not changed: %w", targetImage, err)
+	}
+	pinned, err := reference.ParseNormalizedNamed(targetImage)
+	if err != nil {
+		return swarmUpdate{}, fmt.Errorf("parse target image %q: %w", targetImage, err)
+	}
+	if _, isDigested := pinned.(reference.Digested); !isDigested {
+		pinned, err = reference.WithDigest(reference.TagNameOnly(pinned), resolved.Descriptor.Digest)
+		if err != nil {
+			return swarmUpdate{}, fmt.Errorf("pin %s to its digest: %w", targetImage, err)
+		}
+	}
+	spec.TaskTemplate.ContainerSpec.Image = reference.FamiliarString(pinned)
 	updated, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return cli.ServiceUpdate(ctx, service.ID, mobyClient.ServiceUpdateOptions{
 			Version:             service.Version,
@@ -642,11 +655,7 @@ func (u swarmUpdate) check(current mobySwarm.Service, runningDigest string) (sta
 	}, status.State) {
 		return status, false, fmt.Errorf("swarm stopped the update (%s): %s", status.State, status.Message)
 	}
-	image := current.Spec.TaskTemplate.ContainerSpec.Image
-	_, specDigest, pinned := strings.Cut(image, "@")
-	if !pinned && image == u.previousImage {
-		return status, false, fmt.Errorf("could not resolve %s in its registry, so Swarm has nothing new to run", u.targetImage)
-	}
+	_, specDigest, pinned := strings.Cut(current.Spec.TaskTemplate.ContainerSpec.Image, "@")
 	return status, pinned && specDigest == runningDigest, nil
 }
 

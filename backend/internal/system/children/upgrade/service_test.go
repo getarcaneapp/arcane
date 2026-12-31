@@ -105,6 +105,11 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			wantUpdate:     oldImage,
 		},
 		{
+			name:    "unresolvable image leaves the service alone",
+			info:    `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
+			wantErr: "could not resolve " + image,
+		},
+		{
 			name:           "new digest that Swarm rolls back fails",
 			info:           `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
 			registryDigest: newDigest,
@@ -138,7 +143,14 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/info"):
 					_, _ = io.WriteString(w, tt.info)
 				case strings.HasSuffix(r.URL.Path, "/distribution/"+image+"/json"):
+					if tt.registryDigest == "" {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
 					_, _ = fmt.Fprintf(w, `{"Descriptor":{"digest":%q}}`, tt.registryDigest)
+				case strings.Contains(r.URL.Path, "/distribution/"):
+					// The Docker client's own lookup of the pinned image fails: the digest must still be sent.
+					w.WriteHeader(http.StatusInternalServerError)
 				case strings.HasSuffix(r.URL.Path, "/services/svc"):
 					_, _ = fmt.Fprintf(w, `{"ID":"svc","Version":{"Index":7},"Spec":{"Name":"arcane","TaskTemplate":{"ContainerSpec":{"Image":%q}}},"UpdateStatus":%s}`, oldImage, updateStatus)
 				default:
@@ -176,7 +188,7 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			} else {
 				require.ErrorContains(t, triggerErr, tt.wantErr)
 			}
-			if tt.wantUpdate == "" {
+			if !strings.Contains(tt.info, "ControlAvailable") {
 				require.False(t, available)
 				require.ErrorIs(t, err, common.ErrConflict)
 				require.ErrorIs(t, triggerErr, common.ErrConflict)
