@@ -8,6 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -63,13 +65,13 @@ type (
 	}
 )
 
-func toNotificationSettingsDTO(setting NotificationSettings) types.NotificationSettings {
+func toNotificationSettingsDTO(setting database.NotificationSetting) types.NotificationSettings {
 	//exhaustruct:enforce
 	return types.NotificationSettings{
 		ID:       setting.ID,
 		Provider: types.NotificationProvider(setting.Provider),
-		Enabled:  setting.Enabled,
-		Config:   types.JsonObject(RedactNotificationConfigCredentials(setting.Provider, setting.Config)),
+		Enabled:  kit.FromPtr(setting.Enabled),
+		Config:   types.JsonObject(RedactNotificationConfigCredentials(notifications.NotificationProvider(setting.Provider), setting.Config)),
 	}
 }
 
