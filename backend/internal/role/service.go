@@ -1098,10 +1098,13 @@ func (s *RoleService) ValidatePermissionsAgainstCaller(caller *authz.PermissionS
 	return validatePermissionSetAgainstCaller(caller, desired, "")
 }
 
-func (s *RoleService) ValidateRoleAssignmentAgainstCaller(ctx context.Context, caller *authz.PermissionSet, roleID string, environmentID *string) error {
-	role, err := s.GetRole(ctx, roleID)
+func (s *RoleService) ValidateRoleAssignmentAgainstCaller(ctx context.Context, tx *database.Queries, caller *authz.PermissionSet, roleID string, environmentID *string) error {
+	role, err := tx.GetRole(ctx, roleID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return common.ErrRoleNotFound
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to load role: %w", err)
 	}
 
 	desired := []string(role.Permissions)

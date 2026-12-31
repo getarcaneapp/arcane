@@ -17,7 +17,7 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
-        initialisms: [id, url, aws, ecr, ssl, cpu, ssh]
+        initialisms: [id, url, aws, ecr, ssl, cpu, ssh, ttl]
         rename:
           kv: KVEntry
           s3_destination: RemoteDestination
@@ -132,3 +132,9 @@ sql:
             go_type:
               type: int
               pointer: true
+          - column: federated_credentials.audiences
+            go_type:
+              type: StringSlice
+          - column: federated_credentials.token_ttl_seconds
+            go_type:
+              type: int
