@@ -483,7 +483,7 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, versionSettings.Stop(context.WithoutCancel(t.Context()))) })
-	require.NoError(t, versionSettings.SetBoolSetting(ctx, "updateCheckEnabled", false))
+	require.NoError(t, versionSettings.UpdateSetting(ctx, "updateCheckEnabled", "false"))
 
 	versionSvc := versionInternal.NewVersionService(versionInternal.VersionServiceParams{
 		AppVersion:      "v9.9.9-new",

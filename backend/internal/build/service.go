@@ -704,7 +704,7 @@ func (s *BuildService) lockSourceTags(ctx context.Context, keys []string) (func(
 
 func (s *BuildService) holdReplacedImage(ctx context.Context, imageRef, imageID string) func() {
 	holdRef := fmt.Sprintf("arcane-rebuild-hold:%x", sha256.Sum256([]byte(refs.NormalizeImageUpdateRef(imageRef))))
-	endSuppression := s.eventService.BeginDockerResourceSuppressionWindow("image", "", holdRef)
+	endSuppression := s.eventService.Correlation.BeginResourceWindow("image", "", holdRef)
 	hold := func(ctx context.Context, source string) error {
 		_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
 			return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: source, Target: holdRef})

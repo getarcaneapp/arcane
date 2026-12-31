@@ -742,7 +742,7 @@ func (s *ProjectService) stopProject(ctx context.Context, projectID string, serv
 	if len(services) == 0 {
 		return nil
 	}
-	defer s.eventService.BeginComposeSuppressionWindow(model.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(model.Name)()
 	// A stop cancelled partway would leave a slow container to exit after the restart skipped it.
 	if stopErr := composeStopProjectServices(context.WithoutCancel(ctx), types.ComposeTarget{
 		Project:    model,
@@ -780,7 +780,7 @@ func (s *ProjectService) startProject(ctx context.Context, projectID string, ser
 	if len(services) == 0 {
 		return nil
 	}
-	defer s.eventService.BeginComposeSuppressionWindow(model.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(model.Name)()
 	if startErr := projects.ComposeStart(ctx, types.ComposeTarget{
 		Project:    model,
 		DockerHost: dockerHost,
@@ -1434,7 +1434,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		}
 	}
 
-	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(compProj.Name)()
 
 	if updateProjectStatusErr := s.updateProjectStatus(ctx, projectID, ProjectStatusDeploying); updateProjectStatusErr != nil {
 		return tagsSaved, updateProjectStatusErr
@@ -1640,7 +1640,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 					return nil, guardErr
 				}
 			}
-			closeSuppression = s.eventService.BeginComposeSuppressionWindow(model.Name)
+			closeSuppression = s.eventService.Correlation.BeginComposeWindow(model.Name)
 			return model, nil
 		},
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
@@ -1707,7 +1707,7 @@ func (s *ProjectService) downProject(ctx context.Context, projectFromDb *Project
 		return fmt.Errorf("failed to update project status to stopping: %w", updateProjectStatusErr)
 	}
 
-	defer s.eventService.BeginComposeSuppressionWindow(proj.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(proj.Name)()
 
 	if composeDownErr := projects.ComposeDown(ctx, types.ComposeDownOptions{
 		Project:    proj,
@@ -2166,7 +2166,7 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 			return fmt.Errorf("failed to prepare project volumes for removal: %w", prepareErr)
 		}
 		defer release()
-		defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
+		defer s.eventService.Correlation.BeginComposeWindow(compProj.Name)()
 		if derr := projects.ComposeDown(ctx, types.ComposeDownOptions{
 			Project:       compProj,
 			DockerHost:    dockerHost,
@@ -2499,7 +2499,7 @@ func (s *ProjectService) pullProjectImages(
 		return nil
 	}
 
-	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(compProj.Name)()
 
 	pull := s.deployment.ImageOperations(&user, credentials, nil).Pull
 	var pullErrs []error
@@ -2593,7 +2593,7 @@ func (s *ProjectService) RunProjectJob(ctx context.Context, projectID, jobName s
 		slog.WarnContext(ctx, "failed to load registry auth for compose pulls", "error", authErr)
 	}
 
-	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(compProj.Name)()
 
 	jobTimeout := timeouts.GetDuration(s.settingsService.GetSettingsConfig().JobRunTimeout.AsInt(), timeouts.DefaultJobRun)
 	exitCode, runErr := projects.ComposeRunJob(ctx, types.ComposeRunJobOptions{
@@ -2646,7 +2646,7 @@ func (s *ProjectService) BuildProjectServices(ctx context.Context, projectID str
 		return fmt.Errorf("failed to load compose project in %s: %w", projectFromDb.Path, derr)
 	}
 
-	defer s.eventService.BeginComposeSuppressionWindow(projectModel.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(projectModel.Name)()
 
 	return s.composeCoordinator.BuildServices(ctx, projectID, projectModel, options, progressWriter, s.deployment.ImageOperations(user, nil, nil))
 }
@@ -2679,7 +2679,7 @@ func (s *ProjectService) RestartProject(ctx context.Context, projectID string, s
 		return fmt.Errorf("failed to update project status to restarting: %w", updateProjectStatusErr)
 	}
 
-	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
+	defer s.eventService.Correlation.BeginComposeWindow(compProj.Name)()
 
 	if composeRestartErr := projects.ComposeRestart(ctx, types.ComposeTarget{
 		Project:    compProj,

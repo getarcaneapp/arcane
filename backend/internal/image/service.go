@@ -452,9 +452,9 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, options Remov
 		return id
 	}()
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("image", id, imageName)()
+	defer s.eventService.Correlation.BeginResourceWindow("image", id, imageName)()
 	if inspectErr == nil {
-		defer s.eventService.BeginDockerResourceSuppressionWindow("image", imageDetails.ID, "")()
+		defer s.eventService.Correlation.BeginResourceWindow("image", imageDetails.ID, "")()
 		tagReleases := make([]func(), 0, len(imageDetails.RepoTags))
 		defer func() {
 			for _, release := range slices.Backward(tagReleases) {
@@ -462,7 +462,7 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, options Remov
 			}
 		}()
 		for _, tag := range imageDetails.RepoTags {
-			tagReleases = append(tagReleases, s.eventService.BeginDockerResourceSuppressionWindow("image", "", tag))
+			tagReleases = append(tagReleases, s.eventService.Correlation.BeginResourceWindow("image", "", tag))
 		}
 	}
 	removed, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
@@ -546,7 +546,7 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 
 	slog.DebugContext(ctx, "Attempting to pull image", "image", imageName, "externalCredCount", len(externalCreds))
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", imageName)()
+	defer s.eventService.Correlation.BeginResourceWindow("image", "", imageName)()
 	var streamErr, rejectedErr error
 	for pullOptions := range s.PullOptionsWithAuth(ctx, imageName, externalCreds) {
 		logWriter := docker.NewLogLineWriter(progressWriter)
@@ -689,7 +689,7 @@ func (s *ImageService) TagImage(ctx context.Context, source string, req types.Im
 	s.tagMu.Lock()
 	defer s.tagMu.Unlock()
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", target)()
+	defer s.eventService.Correlation.BeginResourceWindow("image", "", target)()
 	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
 		return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: source, Target: target})
 	})
@@ -743,7 +743,7 @@ func (s *ImageService) UntagImage(ctx context.Context, imageID, target string, u
 		return common.ErrImageLastTag
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("image", imageID, target)()
+	defer s.eventService.Correlation.BeginResourceWindow("image", imageID, target)()
 	removed, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
 		return dockerClient.ImageRemove(ctx, target, mobyClient.ImageRemoveOptions{})
 	})

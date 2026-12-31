@@ -34,7 +34,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -50,7 +49,7 @@ type (
 		Created        *concurrency.Signal[*database.Event]
 		Changes        *concurrency.Signal[types.EnvironmentChanges]
 		changeKinds    map[string]map[string]uint64
-		correlation    *correlation.Service
+		Correlation    *Correlation
 		db             *database.DB
 		cfg            *config.Config
 		httpClient     *http.Client
@@ -245,7 +244,7 @@ func NewEventService(db *database.DB, cfg *config.Config, httpClient *http.Clien
 		Changes:     concurrency.NewSignal[types.EnvironmentChanges](),
 		changeEpoch: uuid.New().String(),
 		changeKinds: map[string]map[string]uint64{},
-		correlation: correlation.NewService(time.Now),
+		Correlation: NewCorrelation(time.Now),
 		db:          db,
 		cfg:         cfg,
 		httpClient:  httpClient,
@@ -1008,7 +1007,7 @@ func (s *EventService) runDockerEvents(ctx context.Context, containers, images, 
 				continue
 			}
 		case <-ticker.C:
-			s.correlation.Prune()
+			s.Correlation.Prune()
 			continue
 		}
 		s.RecordDockerEvent(ctx, msg)
@@ -1030,7 +1029,7 @@ func (s *EventService) RecordDockerEvent(ctx context.Context, msg mobyEvents.Mes
 		}
 		return
 	}
-	if s.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, *req.ResourceName, msg.Actor.Attributes["com.docker.compose.project"]) {
+	if s.Correlation.ShouldSuppress(string(msg.Type), msg.Actor.ID, *req.ResourceName, msg.Actor.Attributes["com.docker.compose.project"]) {
 		s.PublishChange("0", string(msg.Type))
 		return
 	}
@@ -1144,30 +1143,6 @@ func mapDaemonEvent(msg mobyEvents.Message) (CreateEventRequest, bool) {
 	}, true
 }
 
-func (s *EventService) MarkDockerExpectation(resourceType, resourceID, resourceName string) {
-	s.correlation.MarkExpectation(resourceType, resourceID, resourceName)
-}
-
-func (s *EventService) BeginComposeSuppressionWindow(composeProject string) func() {
-	return s.correlation.BeginComposeWindow(composeProject)
-}
-
-func (s *EventService) BeginDockerResourceSuppressionWindow(resourceType, resourceID, resourceName string) func() {
-	return s.correlation.BeginResourceWindow(resourceType, resourceID, resourceName)
-}
-
-func (s *EventService) BeginDockerTypeSuppressionWindow(resourceType string) func() {
-	return s.correlation.BeginTypeWindow(resourceType)
-}
-
-func (s *EventService) SetDockerUpdatingContainers(source func() []string) {
-	s.correlation.SetUpdatingContainers(source)
-}
-
-func (s *EventService) ShouldSuppressDaemonEvent(resourceType, actorID, actorName, composeProject string) bool {
-	return s.correlation.ShouldSuppress(resourceType, actorID, actorName, composeProject)
-}
-
 func (s *EventService) correlateCreatedEvent(req CreateEventRequest) {
 	if req.ResourceType == nil || req.Metadata["source"] == "docker" {
 		return
@@ -1187,5 +1162,5 @@ func (s *EventService) correlateCreatedEvent(req CreateEventRequest) {
 	default:
 		return
 	}
-	s.correlation.MarkExpectation(*req.ResourceType, kit.FromPtr(req.ResourceID), kit.FromPtr(req.ResourceName))
+	s.Correlation.MarkExpectation(*req.ResourceType, kit.FromPtr(req.ResourceID), kit.FromPtr(req.ResourceName))
 }

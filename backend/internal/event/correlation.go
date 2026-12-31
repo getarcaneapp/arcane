@@ -1,4 +1,4 @@
-package correlation
+package event
 
 import (
 	"slices"
@@ -24,7 +24,7 @@ type (
 		active  int
 	}
 
-	Service struct {
+	Correlation struct {
 		expectations       map[expectation]time.Time
 		windows            map[windowKey]window
 		now                func() time.Time
@@ -38,15 +38,15 @@ const (
 	suppressionWindowGrace = 10 * time.Second
 )
 
-func NewService(now func() time.Time) *Service {
-	return &Service{
+func NewCorrelation(now func() time.Time) *Correlation {
+	return &Correlation{
 		expectations: make(map[expectation]time.Time),
 		windows:      make(map[windowKey]window),
 		now:          now,
 	}
 }
 
-func (c *Service) prune(now time.Time) {
+func (c *Correlation) prune(now time.Time) {
 	for key, expiry := range c.expectations {
 		if !now.Before(expiry) {
 			delete(c.expectations, key)
@@ -59,13 +59,13 @@ func (c *Service) prune(now time.Time) {
 	}
 }
 
-func (c *Service) Prune() {
+func (c *Correlation) Prune() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.prune(c.now())
 }
 
-func (c *Service) MarkExpectation(resourceType, resourceID, resourceName string) {
+func (c *Correlation) MarkExpectation(resourceType, resourceID, resourceName string) {
 	switch resourceType {
 	case "container", "image", "volume", "network":
 	default:
@@ -84,14 +84,14 @@ func (c *Service) MarkExpectation(resourceType, resourceID, resourceName string)
 	c.expectations[expectation{resourceType: resourceType, resourceID: resourceID, resourceName: resourceName}] = now.Add(expectationTTL)
 }
 
-func (c *Service) BeginComposeWindow(composeProject string) func() {
+func (c *Correlation) BeginComposeWindow(composeProject string) func() {
 	if composeProject == "" {
 		return func() {}
 	}
 	return c.beginWindows([]windowKey{{kind: "compose", name: composeProject}})
 }
 
-func (c *Service) BeginResourceWindow(resourceType, resourceID, resourceName string) func() {
+func (c *Correlation) BeginResourceWindow(resourceType, resourceID, resourceName string) func() {
 	if resourceName == "name" {
 		resourceName = ""
 	}
@@ -101,14 +101,7 @@ func (c *Service) BeginResourceWindow(resourceType, resourceID, resourceName str
 	return c.beginWindows([]windowKey{{kind: "resource", resource: expectation{resourceType: resourceType, resourceID: resourceID, resourceName: resourceName}}})
 }
 
-func (c *Service) BeginTypeWindow(resourceType string) func() {
-	if resourceType == "" {
-		return func() {}
-	}
-	return c.beginWindows([]windowKey{{kind: "type", name: resourceType}})
-}
-
-func (c *Service) beginWindows(keys []windowKey) func() {
+func (c *Correlation) beginWindows(keys []windowKey) func() {
 	c.mu.Lock()
 	c.prune(c.now())
 	for _, key := range keys {
@@ -129,13 +122,13 @@ func (c *Service) beginWindows(keys []windowKey) func() {
 	})
 }
 
-func (c *Service) SetUpdatingContainers(source func() []string) {
+func (c *Correlation) SetUpdatingContainers(source func() []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.updatingContainers = source
 }
 
-func (c *Service) ShouldSuppress(resourceType, actorID, actorName, composeProject string) bool {
+func (c *Correlation) ShouldSuppress(resourceType, actorID, actorName, composeProject string) bool {
 	c.mu.Lock()
 	updating := c.updatingContainers
 	c.mu.Unlock()
@@ -164,10 +157,6 @@ func (c *Service) ShouldSuppress(resourceType, actorID, actorName, composeProjec
 			}
 		case "compose":
 			if composeProject == key.name {
-				return true
-			}
-		case "type":
-			if key.name == resourceType {
 				return true
 			}
 		}

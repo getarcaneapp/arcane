@@ -1,4 +1,4 @@
-package correlation
+package event
 
 import (
 	"strings"
@@ -30,7 +30,7 @@ func TestDockerExpectationIdentityAndExpiry(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := time.Now()
-			svc := NewService(func() time.Time { return now })
+			svc := NewCorrelation(func() time.Time { return now })
 			svc.MarkExpectation(tc.kind, tc.expectedID, tc.expectedName)
 			require.Equal(t, tc.want, svc.ShouldSuppress(tc.kind, tc.actorID, tc.actorName, ""))
 			require.False(t, svc.ShouldSuppress("other", tc.actorID, tc.actorName, ""))
@@ -48,7 +48,7 @@ func TestDockerSuppressionWindowsOverlapAndGrace(t *testing.T) {
 		name := kit.Ternary(compose, "compose", "resource")
 		t.Run(name, func(t *testing.T) {
 			now := time.Now()
-			svc := NewService(func() time.Time { return now })
+			svc := NewCorrelation(func() time.Time { return now })
 			open := func() func() {
 				if compose {
 					return svc.BeginComposeWindow("demo")

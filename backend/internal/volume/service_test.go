@@ -270,7 +270,7 @@ func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	settingsService := newVolumeTestSettingsService(t)
-	require.NoError(t, settingsService.SetIntSetting(t.Context(), "volumeWorkspaceMaxEntries", 2))
+	require.NoError(t, settingsService.UpdateSetting(t.Context(), "volumeWorkspaceMaxEntries", "2"))
 	service := NewVolumeService(VolumeServiceParams{
 		Config:          &config.Config{},
 		DockerService:   newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server)),

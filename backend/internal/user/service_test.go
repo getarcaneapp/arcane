@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -447,7 +448,7 @@ func TestLdapManagedUserGuards(t *testing.T) {
 	})
 	require.NoError(t, err)
 	setLdapEnabled := func(enabled bool) {
-		require.NoError(t, settingsSvc.SetBoolSetting(ctx, "ldapEnabled", enabled))
+		require.NoError(t, settingsSvc.UpdateSetting(ctx, "ldapEnabled", strconv.FormatBool(enabled)))
 	}
 
 	setLdapEnabled(true)

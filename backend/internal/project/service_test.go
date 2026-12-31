@@ -1359,8 +1359,8 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 	upCalled := false
 	forceRecreate := false
 	composeUpProjectServices = func(_ context.Context, opts types.ComposeUpOptions) error {
-		assert.True(t, eventService.ShouldSuppressDaemonEvent("container", "replacement", "app", opts.Project.Name))
-		assert.False(t, eventService.ShouldSuppressDaemonEvent("image", "pulled-image", "", ""))
+		assert.True(t, eventService.Correlation.ShouldSuppress("container", "replacement", "app", opts.Project.Name))
+		assert.False(t, eventService.Correlation.ShouldSuppress("image", "pulled-image", "", ""))
 		upCalled = true
 		assert.Equal(t, []string{"app", "dormant", "sidecar"}, opts.Project.ServiceNames(), "stopped dependents stay in the model for recreation")
 		forceRecreate = opts.ForceRecreate
@@ -1413,7 +1413,7 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		DiscoverTags: true,
 	})
 	require.Error(t, err)
-	assert.False(t, eventService.ShouldSuppressDaemonEvent("container", "unrelated", "unrelated", "other-project"))
+	assert.False(t, eventService.Correlation.ShouldSuppress("container", "unrelated", "unrelated", "other-project"))
 	assert.True(t, upCalled)
 	assert.Equal(t, []string{"app", "sidecar"}, stopped)
 	assert.True(t, forceRecreate, "service updates must force recreate after pulling the updated image")

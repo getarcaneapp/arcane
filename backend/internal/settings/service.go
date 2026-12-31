@@ -876,14 +876,6 @@ func (s *SettingsService) GetStringSetting(ctx context.Context, key string) stri
 	})
 }
 
-func (s *SettingsService) SetBoolSetting(ctx context.Context, key string, value bool) error {
-	return s.UpdateSetting(ctx, key, strconv.FormatBool(value))
-}
-
-func (s *SettingsService) SetIntSetting(ctx context.Context, key string, value int) error {
-	return s.UpdateSetting(ctx, key, strconv.Itoa(value))
-}
-
 // SetContainerListed updates a container list for a container's automation setting. The mode is read
 // under the same lock as the list, so a concurrent mode change cannot flip the entry's meaning.
 func (s *SettingsService) SetContainerListed(ctx context.Context, change ContainerListChange) error {

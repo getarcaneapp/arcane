@@ -222,8 +222,8 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 			http.NotFound(w, r)
 			return
 		}
-		assert.True(t, eventService.ShouldSuppressDaemonEvent("image", "", "registry.example.com/team/app:latest", ""))
-		assert.False(t, eventService.ShouldSuppressDaemonEvent("image", "", "registry.example.com/team/other:latest", ""))
+		assert.True(t, eventService.Correlation.ShouldSuppress("image", "", "registry.example.com/team/app:latest", ""))
+		assert.False(t, eventService.Correlation.ShouldSuppress("image", "", "registry.example.com/team/other:latest", ""))
 		authHeaders = append(authHeaders, r.Header.Get(mobyRegistry.AuthHeader))
 		if len(authHeaders) == 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

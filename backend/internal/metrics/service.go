@@ -92,10 +92,6 @@ func NewMetricsService(p MetricsServiceParams) *MetricsService {
 	}
 }
 
-func (s *MetricsService) Enabled(ctx context.Context) bool {
-	return s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory)
-}
-
 func (s *MetricsService) SampleInterval(ctx context.Context) time.Duration {
 	return max(time.Duration(s.settingsService.GetIntSetting(ctx, "metricsSampleInterval"))*time.Second, minSampleInterval)
 }
@@ -106,7 +102,7 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	s.sampleMu.Lock()
 	defer s.sampleMu.Unlock()
 
-	history := s.Enabled(ctx)
+	history := s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory)
 	checkAlerts := s.settingsService.GetBoolSetting(ctx, "metricsAlertsEnabled")
 	if !history {
 		clear(s.containers)
@@ -344,7 +340,7 @@ func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) 
 	}
 	//exhaustruct:enforce
 	return types.HostMetricsHistory{
-		MetricsHistory: newHistory(window, s.Enabled(ctx), points),
+		MetricsHistory: newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points),
 		Disks:          kit.FromPtr(s.latestDisks.Load()),
 	}, nil
 }
@@ -364,7 +360,7 @@ func (s *MetricsService) ContainerHistory(ctx context.Context, containerID strin
 	for _, row := range rows {
 		points = append(points, resourcePoint(database.ListProjectMetricBucketsRow(row)))
 	}
-	return newHistory(window, s.Enabled(ctx), points), nil
+	return newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points), nil
 }
 
 func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
@@ -385,5 +381,5 @@ func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r
 	for _, row := range rows {
 		points = append(points, resourcePoint(row))
 	}
-	return newHistory(window, s.Enabled(ctx), points), nil
+	return newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points), nil
 }

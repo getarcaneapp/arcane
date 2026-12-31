@@ -506,7 +506,7 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("volume", options.Name, options.Name)()
+	defer s.eventService.Correlation.BeginResourceWindow("volume", options.Name, options.Name)()
 	created, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
 		return dockerClient.VolumeCreate(ctx, options)
 	})
@@ -523,7 +523,7 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		return nil, fmt.Errorf("failed to create volume: %w", err)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("volume", created.Volume.Name, created.Volume.Name)()
+	defer s.eventService.Correlation.BeginResourceWindow("volume", created.Volume.Name, created.Volume.Name)()
 	vol, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, created.Volume.Name, mobyClient.VolumeInspectOptions{})
 	})
@@ -601,7 +601,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 		slog.WarnContext(ctx, "could not stop volume browse helper before delete", "volume", name, "error", stopErr.Error())
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("volume", name, name)()
+	defer s.eventService.Correlation.BeginResourceWindow("volume", name, name)()
 	if _, volumeRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 		return dockerClient.VolumeRemove(ctx, name, mobyClient.VolumeRemoveOptions{Force: force})
 	}); volumeRemoveErr != nil {
